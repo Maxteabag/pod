@@ -265,7 +265,7 @@ impl Desk {
                             );
                             known.keep_standing(with.fleet, kept.clone()).await;
                         }
-                    } else if kept.seen_at_ms().is_none() {
+                    } else {
                         with.fleet
                             .keep_said(
                                 KIND,
