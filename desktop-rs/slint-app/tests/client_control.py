@@ -77,6 +77,8 @@ class Handler(BaseHTTPRequestHandler):
                 host.episode_requested = True
                 return self.send({"artifact": episode})
             return self.send({"artifacts": [episode] if getattr(host, "episode_requested", False) else []})
+        if path == "/dashboards":
+            return self.send({"dashboards": [dict(id="fleet", title="Fleet")]})
         if path in ("/media/episode", "/media/closing"):
             if self.headers.get("Authorization") != "Bearer " + host.token:
                 host.errors.append(("missing media bearer", path))
@@ -209,7 +211,12 @@ def exercise(a, b):
     a.enqueue("insert", "menubar.add", tab="updates", index=1)
     a.enqueue("pin", "menubar.pin_dashboard", dashboard_id="fleet")
     assert a.result("pin")["settings"]["menubar"] == dict(tabs=["chats", "updates", "settings"], pinned_dashboards=["fleet"])
-    assert a.result("pin")["nav_actions"] == ["chats", "updates", "settings", "nav/dashboards/fleet"]
+    # The bar shows the dashboard when the Host has listed it, after the receipt.
+    pinned = ["chats", "updates", "settings", "nav/dashboards/fleet"]
+    try:
+        a.wait(lambda: a.states[-1]["nav_actions"] == pinned)
+    except AssertionError as late:
+        raise AssertionError(a.states[-1]["nav_actions"]) from late
     a.enqueue("move", "menubar.reorder", tabs=["updates", "settings", "chats"])
     a.enqueue("unpin", "menubar.unpin_dashboard", dashboard_id="fleet")
     a.enqueue("remove", "menubar.remove", tab="updates")

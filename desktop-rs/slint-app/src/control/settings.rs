@@ -242,11 +242,15 @@ pub(super) fn apply(app: &Rc<App>, w: &AppWindow, patch: &Value) -> Result<(), S
                 for (k, val) in v.as_object().unwrap() {
                     m[k] = val.clone()
                 }
-                let mut e = app.engine.borrow_mut();
-                e.settings_mut().set(menu::KEY, m);
-                if patch["desktop"].get("nav_rail").is_none() {
-                    e.settings_mut().set("appearance/navRail", true);
+                {
+                    let mut e = app.engine.borrow_mut();
+                    e.settings_mut().set(menu::KEY, m);
+                    if patch["desktop"].get("nav_rail").is_none() {
+                        e.settings_mut().set("appearance/navRail", true);
+                    }
                 }
+                // A dashboard pinned here shows once this computer lists it.
+                menu::prime(app, false);
             }
             "desktop.sidebar_open" => w.set_sidebar_visible(on),
             "desktop.artifacts_panel_open" => {
