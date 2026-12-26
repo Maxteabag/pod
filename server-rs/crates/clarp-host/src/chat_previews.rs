@@ -122,28 +122,6 @@ pub fn fate_meta_refs<'a>(
     }
 }
 
-/// Fast path using pre-extracted event metadata on [`crate::hub::Published`], avoiding
-/// per-client JSON re-parsing on SSE fan-out.
-#[cfg(test)]
-pub fn fate_meta(meta: Option<&crate::hub::PreviewMeta>, full: impl Fn(&Chat) -> bool) -> Fate {
-    match fate_meta_refs(meta, |session, agent_id| {
-        full(&Chat {
-            session: session.to_owned(),
-            agent_id: agent_id.to_owned(),
-        })
-    }) {
-        FateRef::Send => Fate::Send,
-        FateRef::SendAndPreview { session, agent_id } => Fate::SendAndPreview(Chat {
-            session: session.to_owned(),
-            agent_id: agent_id.to_owned(),
-        }),
-        FateRef::Preview { session, agent_id } => Fate::Preview(Chat {
-            session: session.to_owned(),
-            agent_id: agent_id.to_owned(),
-        }),
-    }
-}
-
 /// What becomes of a numbered event on a stream that shows previews, by whose it is: `full`
 /// says whether a chat is shown whole.
 pub fn fate(json: &str, full: impl Fn(&Chat) -> bool) -> Fate {

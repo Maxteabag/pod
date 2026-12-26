@@ -190,12 +190,6 @@ impl OpenAiCompatibleListener {
         self
     }
 
-    /// Overrides the display provider label used in diagnostics.
-    pub fn with_provider_name(mut self, name: impl Into<String>) -> Self {
-        self.provider_name = name.into();
-        self
-    }
-
     pub fn provider_name(&self) -> &str {
         &self.provider_name
     }
