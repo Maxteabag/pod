@@ -2,13 +2,16 @@
 
 Every run here installs into a disposable home of its own. systemctl, journalctl, curl and
 coredumpctl are stand-ins on the front of the path, so no live install, unit or data is touched:
-each test checks that before it runs install-host.
+each test checks that before it runs install-host. Each installs on a free port of its own too:
+install-host waits up to 30 seconds for its port, and a live Host on this computer holds the
+default one.
 """
 import hashlib
 import json
 import os
 import pathlib
 import shutil
+import socket
 import sqlite3
 import subprocess
 import time
@@ -46,6 +49,12 @@ echo "--thinking-display: expected one of summarized, omitted"
 """
 
 
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
 class Machine:
     """A disposable home with stand-ins for systemd, and builds to install from."""
 
@@ -67,6 +76,7 @@ class Machine:
         skills.mkdir()
         (skills / "manifest.json").write_text("{}\n")
         self.skills = skills
+        self.listen = f"127.0.0.1:{free_port()}"
         self.env = {
             "HOME": str(self.home),
             "XDG_DATA_HOME": str(self.home / ".local/share"),
@@ -107,7 +117,7 @@ class Machine:
         return self.run("--from", str(self.base / f"dist-{letter}"), "--skills-from", str(self.skills),
                         "--claude", str(self.standin / "claude"),
                         "--seats-tool", "off", "--whisper", "off", "--speech-keys", "off",
-                        "--push-keys", "off", "--push-relay", "off", "--start")
+                        "--push-keys", "off", "--push-relay", "off", "--listen", self.listen, "--start")
 
     def backdate(self, minutes: int):
         """The release installed now has been current for this many minutes."""
