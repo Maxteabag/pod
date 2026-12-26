@@ -1,5 +1,5 @@
 //! JANITORS: what the connected Host's janitors run on (feature
-//! `janitor_default_tiers`, Host contract 312), listed only where the Host has
+//! `janitor_default_tiers`, Host contract 313), listed only where the Host has
 //! the two tiers and has said what they are. The Deep tier is also what
 //! proactive thinking runs on, so its section shows no model of its own there.
 
