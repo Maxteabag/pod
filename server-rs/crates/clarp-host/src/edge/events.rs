@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// After this long without an event, a stream is sent a heartbeat.
+const HEARTBEAT: Duration = Duration::from_secs(10);
+
 #[derive(Debug, Deserialize)]
 pub(super) struct EventsQuery {
     pub(super) last_event_id: Option<u64>,
