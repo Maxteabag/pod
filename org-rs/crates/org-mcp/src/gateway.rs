@@ -275,32 +275,6 @@ pub(super) async fn gateway_proxy(
 
     let out_req = out_req.json(&upstream_payload);
     gateway.before_dispatch(approval.as_ref())?;
-    let upstream_resp = out_req.send().await.map_err(|_| {
-        ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "upstream_unreachable",
-            "failed to reach upstream MCP server",
-        )
-    })?;
-
-    if upstream_resp.status().is_redirection() {
-        return Err(ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "upstream_redirect_blocked",
-            "upstream MCP server attempted a redirect",
-        ));
-    }
-
-    let upstream_status = upstream_resp.status().as_u16();
-    let resp_body: Value = upstream_resp.json().await.map_err(|_| {
-        ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "upstream_invalid_json",
-            "upstream MCP server returned invalid JSON",
-        )
-    })?;
-
-    let latency_ms = started.elapsed().as_millis() as i64;
     let audit_action = if req.method == "tools/call" {
         "mcp.tools.call"
     } else {
@@ -311,30 +285,86 @@ pub(super) async fn gateway_proxy(
         None => format!("mcp:{server_id}"),
     };
 
-    let status = StatusCode::from_u16(upstream_status).unwrap_or(StatusCode::OK);
-    let response = (status, Json(resp_body)).into_response();
+    // The upstream may have done what it was asked however the call ends: it answers what cannot
+    // be read, or not in time, or the caller hangs up. The evidence is written in every case, on
+    // a task of its own that does not end with the request.
+    let db = state.db.clone();
+    let agent = agent_id.clone();
+    let call = tokio::spawn(async move {
+        let mut upstream_status = None;
+        let answer = exchange(out_req, &mut upstream_status).await;
+        let mut evidence = json!({
+            "user_id": principal.user_id,
+            "agent_id": agent,
+            "server_id": server_id,
+            "tool_name": tool_name,
+            "method": req.method,
+            "decision": "allowed",
+            "upstream_status": upstream_status,
+            "latency_ms": started.elapsed().as_millis() as i64,
+        });
+        if let Err(error) = &answer {
+            evidence["error"] = json!(error.code);
+        }
+        db.write(|conn| {
+            record_audit(
+                conn,
+                Some(&principal.user_id),
+                audit_action,
+                &resource,
+                "allowed",
+                &evidence,
+            )
+        })?;
+        answer
+    });
+    let answer = call
+        .await
+        .map_err(|_| ApiError::internal("the MCP call was cut short"))?;
 
-    // The upstream call happened even if the caller has since lost access.
-    // Commit the evidence before propagating a delivery denial.
-    state.db.write(|conn| {
-        record_audit(
-            conn,
-            Some(&principal.user_id),
-            audit_action,
-            &resource,
-            "allowed",
-            &json!({
-                "user_id": principal.user_id,
-                "agent_id": agent_id,
-                "server_id": server_id,
-                "tool_name": tool_name,
-                "method": req.method,
-                "decision": "allowed",
-                "upstream_status": upstream_status,
-                "latency_ms": latency_ms,
-            }),
-        )?;
-        Ok(gateway.reader(conn))
-    })??;
-    Ok(response)
+    // The caller may have lost access meanwhile, and then is told nothing of the answer.
+    state.db.write(|conn| gateway.reader(conn).map(drop))?;
+    let (status, body) = answer?;
+    Ok((status, Json(body)).into_response())
+}
+
+const ANSWER_LIMIT: usize = 32 * 1024 * 1024;
+
+async fn exchange(
+    request: reqwest::RequestBuilder,
+    upstream_status: &mut Option<u16>,
+) -> Result<(StatusCode, Value), ApiError> {
+    let failed = |code: &str, message: &str| ApiError::new(StatusCode::BAD_GATEWAY, code, message);
+    let mut answer = request.send().await.map_err(|_| {
+        failed(
+            "upstream_unreachable",
+            "failed to reach upstream MCP server",
+        )
+    })?;
+    let status = answer.status();
+    *upstream_status = Some(status.as_u16());
+    if status.is_redirection() {
+        return Err(failed(
+            "upstream_redirect_blocked",
+            "upstream MCP server attempted a redirect",
+        ));
+    }
+    let unreadable = || {
+        failed(
+            "upstream_invalid_json",
+            "upstream MCP server returned invalid JSON",
+        )
+    };
+    let mut body = Vec::new();
+    while let Some(chunk) = answer.chunk().await.map_err(|_| unreadable())? {
+        if body.len() + chunk.len() > ANSWER_LIMIT {
+            return Err(failed(
+                "upstream_too_large",
+                "upstream MCP server returned too much",
+            ));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    let body = serde_json::from_slice(&body).map_err(|_| unreadable())?;
+    Ok((status, body))
 }

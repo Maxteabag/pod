@@ -1,5 +1,6 @@
 mod user_patch;
 
+use crate::group_slug::{group_slug, SHARED_FALLBACK};
 use crate::members::{account, require_other_owner, Session};
 use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
@@ -385,28 +386,6 @@ struct CreateScimGroupRequest {
     members: Vec<ScimMemberRef>,
 }
 
-fn slugify(name: &str) -> String {
-    let mut out = String::with_capacity(name.len());
-    let mut prev_dash = false;
-    for ch in name.trim().chars() {
-        if ch.is_ascii_alphanumeric() {
-            out.push(ch.to_ascii_lowercase());
-            prev_dash = false;
-        } else if !prev_dash && !out.is_empty() {
-            out.push('-');
-            prev_dash = true;
-        }
-    }
-    while out.ends_with('-') {
-        out.pop();
-    }
-    if out.is_empty() {
-        "group".to_string()
-    } else {
-        out
-    }
-}
-
 fn load_scim_group_json(conn: &Connection, group_id: &str) -> Result<Value, ApiError> {
     let (id, slug, name): (String, String, String) = conn.query_row(
         "SELECT id, slug, name FROM groups WHERE id = ?1",
@@ -442,7 +421,7 @@ async fn create_scim_group(
     let slug = req
         .slug
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| slugify(&req.display_name));
+        .unwrap_or_else(|| group_slug(&req.display_name));
     let now = now_ms();
     let group_id = format!("grp_{}", uuid::Uuid::new_v4().simple());
 
@@ -450,8 +429,8 @@ async fn create_scim_group(
         auth.check(conn)?;
         let existing: Option<String> = conn
             .query_row(
-                "SELECT id FROM groups WHERE slug = ?1",
-                params![slug],
+                "SELECT id FROM groups WHERE slug = ?1 OR (slug = ?2 AND name = ?3)",
+                params![slug, SHARED_FALLBACK, req.display_name.trim()],
                 |r| r.get(0),
             )
             .optional()?;
@@ -523,6 +502,59 @@ fn parse_remove_member_path(path: &str) -> Option<String> {
     Some(rest[..end].to_string())
 }
 
+enum Removed {
+    All,
+    These(Vec<String>),
+}
+
+/// Whom a `remove` takes out of the group. One that names members and cannot be read is refused:
+/// answered with a success, the provider would believe that they have lost their access.
+fn removed_members(path: &str, value: Option<&Value>) -> Result<Removed, ApiError> {
+    if let Some(id) = parse_remove_member_path(path) {
+        return Ok(Removed::These(vec![id]));
+    }
+    let value = value.filter(|v| !v.is_null());
+    if path.eq_ignore_ascii_case("members") {
+        return Ok(value.map_or(Removed::All, |v| {
+            Removed::These(extract_member_ids(Some(v)))
+        }));
+    }
+    if path.is_empty() {
+        if let Some(value) = value {
+            let members = value.get("members").unwrap_or(value);
+            return Ok(Removed::These(extract_member_ids(Some(members))));
+        }
+    } else if !path.to_ascii_lowercase().starts_with("members") {
+        // An attribute of the group that is not kept here.
+        return Ok(Removed::These(Vec::new()));
+    }
+    Err(ApiError::bad_request(
+        "invalid_path",
+        "remove needs a path that names the members",
+    ))
+}
+
+fn keep_only(conn: &Connection, group_id: &str, ids: &[String]) -> Result<(), ApiError> {
+    let has_owner: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM group_members gm JOIN users u ON u.id = gm.user_id
+         WHERE group_id = ?1 AND u.role = 'org_owner')",
+        [group_id],
+        |r| r.get(0),
+    )?;
+    if has_owner {
+        return Err(ApiError::forbidden(
+            "owner_required",
+            "SCIM cannot replace owner memberships",
+        ));
+    }
+    conn.execute(
+        "DELETE FROM group_members WHERE group_id=?1
+         AND user_id NOT IN (SELECT value FROM json_each(?2))",
+        params![group_id, serde_json::to_string(ids)?],
+    )?;
+    Ok(())
+}
+
 fn check_scim_member(conn: &Connection, id: &str, adding: bool) -> Result<(), ApiError> {
     let (role, active) = account(conn, id)?;
     if role == Role::OrgOwner {
@@ -592,21 +624,19 @@ async fn patch_scim_group(
                         }
                     }
                     "remove" => {
-                        if let Some(uid) = parse_remove_member_path(path) {
+                        let ids = match removed_members(path, val)? {
+                            Removed::All => {
+                                keep_only(conn, &group_id, &[])?;
+                                continue;
+                            }
+                            Removed::These(ids) => ids,
+                        };
+                        for uid in ids {
                             check_scim_member(conn, &uid, false)?;
                             conn.execute(
                                 "DELETE FROM group_members WHERE group_id = ?1 AND user_id = ?2",
                                 params![group_id, uid],
                             )?;
-                        } else {
-                            let ids = extract_member_ids(val);
-                            for uid in ids {
-                                check_scim_member(conn, &uid, false)?;
-                                conn.execute(
-                                    "DELETE FROM group_members WHERE group_id = ?1 AND user_id = ?2",
-                                    params![group_id, uid],
-                                )?;
-                            }
                         }
                     }
                     "replace" => {
@@ -619,18 +649,7 @@ async fn patch_scim_group(
                             None
                         };
                         if let Some(ids) = ids {
-                            let has_owner: bool = conn.query_row(
-                                "SELECT EXISTS(SELECT 1 FROM group_members gm JOIN users u ON u.id = gm.user_id
-                                 WHERE group_id = ?1 AND u.role = 'org_owner')", [&group_id], |r| r.get(0),
-                            )?;
-                            if has_owner {
-                                return Err(ApiError::forbidden("owner_required", "SCIM cannot replace owner memberships"));
-                            }
-                            conn.execute(
-                                "DELETE FROM group_members WHERE group_id=?1
-                                 AND user_id NOT IN (SELECT value FROM json_each(?2))",
-                                params![group_id,serde_json::to_string(&ids)?],
-                            )?;
+                            keep_only(conn, &group_id, &ids)?;
                             for uid in ids {
                                 check_scim_member(conn, &uid, true)?;
                                 conn.execute(

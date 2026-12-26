@@ -2,6 +2,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use org_core::auth::Session;
 use org_core::{now_ms, record_audit, ApiError, AppState, Principal};
 use regex::Regex;
 use rusqlite::{params, OptionalExtension};
@@ -147,9 +148,45 @@ fn format_attributed_prompt(display_name: &str, body: &str) -> String {
     format!("[{label}]: {body}")
 }
 
+fn may_use_group(principal: &Principal, group_slug: &str) -> Result<(), ApiError> {
+    if principal.is_external_guest() {
+        return Err(ApiError::forbidden(
+            "guest_forbidden",
+            "external guests cannot use shared org agents",
+        ));
+    }
+    if !principal.is_org_admin() && !principal.is_member_of(group_slug) {
+        return Err(ApiError::forbidden(
+            "forbidden_group",
+            "caller does not belong to the agent's group",
+        ));
+    }
+    Ok(())
+}
+
+/// Scrubs each text of a list, and notes the ones that held something.
+fn scrub_list(
+    field: &str,
+    texts: &[String],
+    total: &mut usize,
+    noted: &mut Vec<String>,
+) -> Vec<String> {
+    let mut clean = Vec::with_capacity(texts.len());
+    for (idx, text) in texts.iter().enumerate() {
+        let (text, n) = scrub_text(text);
+        if n > 0 {
+            *total += n;
+            noted.push(format!("{field}[{idx}]"));
+        }
+        clean.push(text);
+    }
+    clean
+}
+
 async fn transfer_agent(
     State(state): State<AppState>,
     principal: Principal,
+    session: Session,
     Json(req): Json<TransferAgentRequest>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     if principal.is_external_guest() {
@@ -170,12 +207,7 @@ async fn transfer_agent(
             "mode must be 'clean_handoff' or 'scrubbed_history'",
         ));
     }
-    if !principal.is_org_admin() && !principal.is_member_of(&req.group_slug) {
-        return Err(ApiError::forbidden(
-            "forbidden_group",
-            "caller does not belong to the target group",
-        ));
-    }
+    may_use_group(&principal, &req.group_slug)?;
 
     let mut total_redactions = 0usize;
     let mut redacted_fields = Vec::new();
@@ -192,6 +224,10 @@ async fn transfer_agent(
         redacted_fields.push("summary".to_string());
     }
 
+    let (total, noted) = (&mut total_redactions, &mut redacted_fields);
+    let skills = scrub_list("skills", &req.skills, total, noted);
+    let artifacts = scrub_list("artifacts", &req.artifacts, total, noted);
+
     let mut scrubbed_transcript = Vec::new();
     for (idx, entry) in req.transcript.iter().enumerate() {
         let (clean_text, n) = scrub_text(&entry.text);
@@ -199,9 +235,14 @@ async fn transfer_agent(
             total_redactions += n;
             redacted_fields.push(format!("transcript[{idx}].text"));
         }
+        let (role, n) = scrub_text(&entry.role);
+        if n > 0 {
+            total_redactions += n;
+            redacted_fields.push(format!("transcript[{idx}].role"));
+        }
         if req.mode == "scrubbed_history" {
             scrubbed_transcript.push(TranscriptEntry {
-                role: entry.role.clone(),
+                role,
                 text: clean_text,
             });
         }
@@ -209,12 +250,14 @@ async fn transfer_agent(
 
     let agent_id = format!("agt_{}", uuid::Uuid::new_v4().simple());
     let now = now_ms();
-    let skills_json = serde_json::to_string(&req.skills)?;
-    let artifacts_json = serde_json::to_string(&req.artifacts)?;
+    let skills_json = serde_json::to_string(&skills)?;
+    let artifacts_json = serde_json::to_string(&artifacts)?;
     let transcript_json = serde_json::to_string(&scrubbed_transcript)?;
     let redacted_fields_json = serde_json::to_string(&redacted_fields)?;
 
-    state.db.with_conn(|conn| {
+    // The body may have been long in coming: who is asking is checked again as it is written.
+    session.write(&state.db, |conn, principal| {
+        may_use_group(&principal, &req.group_slug)?;
         conn.execute(
             "INSERT INTO shared_agents (
                 id, name, group_slug, mode, summary, skills_json, artifacts_json,
@@ -335,17 +378,10 @@ async fn list_agents(
 
 async fn post_agent_turn(
     State(state): State<AppState>,
-    principal: Principal,
+    session: Session,
     Path(agent_id): Path<String>,
     Json(req): Json<PostTurnRequest>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    if principal.is_external_guest() {
-        return Err(ApiError::forbidden(
-            "guest_forbidden",
-            "external guests cannot post turns to shared org agents",
-        ));
-    }
-
     let body = req
         .body
         .or(req.prompt)
@@ -354,10 +390,15 @@ async fn post_agent_turn(
         .ok_or_else(|| ApiError::bad_request("empty_body", "turn body must be non-empty"))?;
 
     let turn_id = format!("trn_{}", uuid::Uuid::new_v4().simple());
-    let attributed_prompt = format_attributed_prompt(&principal.display_name, &body);
     let now = now_ms();
 
-    state.db.with_conn(|conn| {
+    let (principal, attributed_prompt) = session.write(&state.db, |conn, principal| {
+        if principal.is_external_guest() {
+            return Err(ApiError::forbidden(
+                "guest_forbidden",
+                "external guests cannot post turns to shared org agents",
+            ));
+        }
         let group_slug: Option<String> = conn
             .query_row(
                 "SELECT group_slug FROM shared_agents WHERE id = ?1",
@@ -371,12 +412,8 @@ async fn post_agent_turn(
                 "shared agent not found",
             ));
         };
-        if !principal.is_org_admin() && !principal.is_member_of(&group_slug) {
-            return Err(ApiError::forbidden(
-                "forbidden_group",
-                "caller does not have access to this shared agent's group",
-            ));
-        }
+        may_use_group(&principal, &group_slug)?;
+        let attributed_prompt = format_attributed_prompt(&principal.display_name, &body);
         conn.execute(
             "INSERT INTO agent_turns (id, agent_id, from_user_id, from_display_name, body, attributed_prompt, ts_ms)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -402,7 +439,7 @@ async fn post_agent_turn(
                 "group_slug": group_slug,
             }),
         )?;
-        Ok(())
+        Ok((principal, attributed_prompt))
     })?;
 
     Ok((
@@ -505,10 +542,11 @@ mod tests {
                 "group_slug": "sales",
                 "mode": "scrubbed_history",
                 "summary": "Uses key sk-ant-secretkey123456 from /home/alice/project",
-                "skills": ["sales-rfp"],
-                "artifacts": ["art-1"],
+                "skills": ["sales-rfp", "ghp_skill567890abcdef"],
+                "artifacts": ["art-1", "/home/alice/deal.pdf"],
                 "transcript": [
-                    {"role": "user", "text": secret_transcript}
+                    {"role": "user", "text": secret_transcript},
+                    {"role": "sk-role-1122334455", "text": "hello"}
                 ]
             })),
         )
@@ -521,6 +559,9 @@ mod tests {
             .expect("redacted_fields");
         assert!(fields.contains(&json!("summary")));
         assert!(fields.contains(&json!("transcript[0].text")));
+        assert!(fields.contains(&json!("transcript[1].role")));
+        assert!(fields.contains(&json!("skills[1]")) && !fields.contains(&json!("skills[0]")));
+        assert!(fields.contains(&json!("artifacts[1]")));
 
         // Verify stored agent via GET /v1/agents?group_slug=sales has zero leaked secrets.
         let (st, listed) =
@@ -531,6 +572,8 @@ mod tests {
             "sk-proj-998877",
             "sk-ant-secretkey",
             "ghp_123456",
+            "ghp_skill",
+            "sk-role-",
             "gho_abcdef",
             "xoxb-112233",
             "AKIAIOSFODNN7EXAMPLE",

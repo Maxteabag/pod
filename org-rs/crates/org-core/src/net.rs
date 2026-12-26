@@ -98,6 +98,14 @@ pub fn is_blocked_ipv6(ip: Ipv6Addr) -> bool {
         );
         return is_blocked_ipv4(v4);
     }
+    // Local-use NAT64 64:ff9b:1::/48, and the tunnels Teredo 2001::/32 and 6to4 2002::/16: each
+    // carries an IPv4 address inside, private ones too, and no public service is reached by them.
+    if (s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 1)
+        || (s[0] == 0x2001 && s[1] == 0)
+        || s[0] == 0x2002
+    {
+        return true;
+    }
     // Discard-only prefix 0100::/64
     if s[0] == 0x0100 && s[1] == 0 && s[2] == 0 && s[3] == 0 {
         return true;
@@ -353,6 +361,9 @@ mod tests {
             "https://[fc00::1]/ula",
             "https://[fe80::1]/link-local",
             "https://[64:ff9b::169.254.169.254]/nat64-metadata",
+            "https://[64:ff9b:1::a9fe:a9fe]/local-nat64-metadata",
+            "https://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/teredo",
+            "https://[2002:a9fe:a9fe::1]/6to4-metadata",
             "https://2130706433/decimal-loopback",
             "https://0x7f000001/hex-loopback",
             "http://example.com/cleartext",
@@ -372,6 +383,7 @@ mod tests {
         // Public HTTPS URLs pass syntax validation.
         assert!(validate_outbound_url("https://api.example.com/mcp", false).is_ok());
         assert!(validate_outbound_url("https://93.184.216.34/mcp", false).is_ok());
+        assert!(validate_outbound_url("https://[2001:4860:4860::8888]/mcp", false).is_ok());
     }
 
     #[test]

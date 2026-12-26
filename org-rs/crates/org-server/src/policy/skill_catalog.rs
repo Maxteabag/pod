@@ -114,10 +114,21 @@ fn visible(
     Ok(out)
 }
 
+/// The numbers of a version, and whether it is a release: text puts 1.9.0 above 1.10.0.
+fn version_order(version: &str) -> (Vec<u64>, bool) {
+    let version = version.trim().trim_start_matches(['v', 'V']);
+    let numbers = version.split(['-', '+']).next().unwrap_or(version);
+    let release = !version[numbers.len()..].starts_with('-');
+    let numbers = numbers.split('.').map(|n| n.parse().unwrap_or(0));
+    (numbers.collect(), release)
+}
+
+/// The strictest policy decides, then the newest version. Of equals the first is kept, as listed.
 fn pick_strictest_skill(candidates: Vec<SkillSummary>) -> Option<SkillSummary> {
     candidates
         .into_iter()
-        .max_by_key(|s| governance_policy_rank(&s.policy))
+        .rev()
+        .max_by_key(|s| (governance_policy_rank(&s.policy), version_order(&s.version)))
 }
 
 pub(super) fn resolve_effective_skills_conn(
@@ -166,4 +177,59 @@ pub(super) fn resolve_effective_skills_conn(
     }
 
     Ok(resolved)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn skill(id: &str, version: &str, policy: &str) -> SkillSummary {
+        SkillSummary {
+            id: id.into(),
+            name: "release".into(),
+            version: version.into(),
+            scope: "org".into(),
+            description: String::new(),
+            policy: policy.into(),
+            locked: false,
+            enabled: true,
+            tags: Vec::new(),
+            content: String::new(),
+            sha256: String::new(),
+        }
+    }
+
+    fn picked(skills: &[(&str, &str, &str)]) -> String {
+        let skills = skills.iter().map(|(id, v, p)| skill(id, v, p)).collect();
+        pick_strictest_skill(skills).unwrap().id
+    }
+
+    #[test]
+    fn the_newest_version_of_the_strictest_policy_is_shipped() {
+        let approved = "approved";
+        assert_eq!(
+            picked(&[("new", "2.0.0", approved), ("old", "1.0.0", approved)]),
+            "new"
+        );
+        // As the catalogue lists them, by text.
+        assert_eq!(
+            picked(&[("nine", "1.9.0", approved), ("ten", "1.10.0", approved)]),
+            "ten"
+        );
+        assert_eq!(
+            picked(&[
+                ("draft", "1.0.0-rc.1", approved),
+                ("out", "1.0.0", approved)
+            ]),
+            "out"
+        );
+        assert_eq!(
+            picked(&[("first", "same", approved), ("second", "same", approved)]),
+            "first"
+        );
+        assert_eq!(
+            picked(&[("new", "2.0.0", approved), ("must", "1.0.0", "required")]),
+            "must"
+        );
+    }
 }

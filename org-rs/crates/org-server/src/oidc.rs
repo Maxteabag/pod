@@ -1,5 +1,6 @@
 mod identity;
 mod jwt;
+use crate::group_slug::group_slug;
 use crate::members::Session;
 use axum::extract::State;
 use axum::routing::{get, post};
@@ -189,6 +190,11 @@ async fn oidc_start(
 
     state.db.write(|conn| {
         identity::current(conn, &cfg)?;
+        // Anyone may start a sign-in. Those never finished are not kept.
+        conn.execute(
+            "DELETE FROM oidc_states WHERE expires_at < ?1",
+            [now - 60 * 60 * 1000],
+        )?;
         conn.execute(
             "INSERT INTO oidc_states (state, redirect_uri, code_challenge, code_challenge_method, device_name, expires_at, used)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
@@ -255,28 +261,6 @@ fn role_precedence(role: &Role) -> u8 {
         Role::GroupAdmin => 2,
         Role::OrgAdmin => 3,
         Role::OrgOwner => 4,
-    }
-}
-
-fn slugify(name: &str) -> String {
-    let mut out = String::with_capacity(name.len());
-    let mut prev_dash = false;
-    for ch in name.trim().chars() {
-        if ch.is_ascii_alphanumeric() {
-            out.push(ch.to_ascii_lowercase());
-            prev_dash = false;
-        } else if !prev_dash && !out.is_empty() {
-            out.push('-');
-            prev_dash = true;
-        }
-    }
-    while out.ends_with('-') {
-        out.pop();
-    }
-    if out.is_empty() {
-        "group".to_string()
-    } else {
-        out
     }
 }
 
@@ -617,7 +601,7 @@ async fn oidc_callback(
                 "UPDATE group_members SET is_group_admin=0 WHERE user_id=?1", [&user_id],
             )?;
             for raw_g in &raw_groups {
-                let slug = slugify(raw_g);
+                let slug = group_slug(raw_g);
                 let group_id: String = match conn
                     .query_row(
                         "SELECT id FROM groups WHERE slug = ?1 OR LOWER(name) = LOWER(?2) LIMIT 1",

@@ -420,7 +420,12 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
         "ALTER TABLE mcp_servers ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0",
     ];
     for sql in alters {
-        let _ = conn.execute(sql, []);
+        match conn.execute(sql, []) {
+            Ok(_) => {}
+            // The column is there already.
+            Err(err) if err.to_string().contains("duplicate column name") => {}
+            Err(err) => return Err(err.into()),
+        }
     }
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
     // A used legacy code is accepted history. A pending legacy code has no
@@ -448,6 +453,12 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
         )?;
     }
     tx.execute_batch(MEMBERSHIP_INVARIANTS)?;
+    // The code of a device sign-in lives for minutes. What it held is not kept over a restart.
+    tx.execute(
+        "UPDATE device_auth_sessions SET host_token = NULL
+         WHERE expires_at <= unixepoch('subsec') * 1000 AND host_token IS NOT NULL",
+        [],
+    )?;
     let has_disabled: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info('managed_hosts') WHERE name='disabled')",
         [],
@@ -526,3 +537,38 @@ BEGIN
       AND (created_by = OLD.id OR target_user_id = OLD.id);
 END;
 "#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opening_again_passes_and_a_migration_that_fails_is_told() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA_SQL).unwrap();
+        run_migrations(&conn).unwrap();
+        conn.execute(
+            "INSERT INTO device_auth_sessions
+                (device_code, user_code, host_name, mode, status, host_token, expires_at, created_at)
+             VALUES ('dc_a', 'A', 'host', 'personal', 'approved', 'pod_ht_left', 1, 0)",
+            [],
+        )
+        .unwrap();
+        run_migrations(&conn).unwrap();
+        let left: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM device_auth_sessions WHERE host_token IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0);
+
+        let broken = Connection::open_in_memory().unwrap();
+        broken.execute_batch(SCHEMA_SQL).unwrap();
+        broken
+            .execute_batch("DROP TABLE skills; CREATE VIEW skills AS SELECT 1 AS id;")
+            .unwrap();
+        assert!(run_migrations(&broken).is_err());
+    }
+}

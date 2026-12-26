@@ -706,3 +706,90 @@ async fn failed_connector_calls_audit_safely_and_redact_secrets_from_502_and_aud
     handle.abort();
     Ok(())
 }
+
+#[tokio::test]
+async fn a_call_is_on_record_when_the_connector_changes_before_its_answer() -> Result<()> {
+    use axum::{routing::post, Router};
+
+    // The administrator changes the connector while the tool runs.
+    let db = Arc::new(Mutex::new(Connection::open_in_memory()?));
+    let changed = Arc::clone(&db);
+    let router = Router::new().route(
+        "/mcp",
+        post(move |Json(v): Json<Value>| {
+            let changed = Arc::clone(&changed);
+            async move {
+                let result = if v["method"] == "tools/list" {
+                    json!({"resultType": "complete", "tools": [{"name": "search"}]})
+                } else {
+                    changed
+                        .lock()
+                        .unwrap()
+                        .execute("DELETE FROM connector_grants", [])
+                        .unwrap();
+                    json!({"resultType": "complete", "content": [{"type": "text", "text": "ran"}]})
+                };
+                Json(json!({"jsonrpc": "2.0", "id": v["id"], "result": result}))
+            }
+        }),
+    );
+    let (base, handle) = spawn_mock_server(router).await;
+    let broker = Broker::new(Arc::clone(&db), None, true)?;
+    let admin = Actor("alice", true);
+    broker.catalog(
+        &admin,
+        "PUT",
+        "docs",
+        "",
+        json!({"id": "docs", "url": format!("{base}/mcp"), "read_only_tools": ["search"]}),
+    )?;
+    let grant: oauth::Grant = serde_json::from_value(json!({
+        "access": "tok", "refresh": null, "expires": now() + 3600, "scopes": ["read"],
+        "client": "pub", "token": format!("{base}/token"), "revoke": null,
+        "resource": format!("{base}/mcp"), "issuer": base
+    }))?;
+    let sealed = broker.key.seal("alice", "docs", "grant", &grant)?;
+    broker.write(|db| {
+        db.execute(
+            "INSERT INTO connector_grants(who,id,secret,login) VALUES('alice','docs',?,'login1')",
+            [&sealed],
+        )?;
+        Ok(())
+    })?;
+
+    let call = json!({"name": "search", "arguments": {}, "session": "s1"});
+    let answer = broker
+        .dispatch(&admin, "POST", "docs/call", &serde_json::to_vec(&call)?)
+        .await;
+    assert!(matches!(answer, Err(Error::Forbidden)));
+    let ended: i64 = db.lock().unwrap().query_row(
+        "SELECT COUNT(*) FROM connector_audit WHERE who='alice' AND event='call_succeeded'",
+        [],
+        |r| r.get(0),
+    )?;
+    assert_eq!(ended, 1);
+    handle.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_member_host_is_told_that_its_login_ended() -> Result<()> {
+    use axum::{response::IntoResponse, routing::get, Router};
+
+    let router = Router::new().route(
+        "/v1/connectors",
+        get(|| async { Error::Reconnect.into_response() }),
+    );
+    let (base, handle) = spawn_mock_server(router).await;
+    let member = MemberHost {
+        base: &base,
+        token: "t",
+        member: "alice",
+        agent: "a",
+        session: "s",
+    };
+    let answer = member.forward("GET", "", b"").await;
+    assert!(matches!(answer, Err(Error::Reconnect)));
+    handle.abort();
+    Ok(())
+}

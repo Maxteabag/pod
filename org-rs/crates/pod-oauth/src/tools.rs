@@ -334,10 +334,10 @@ impl Broker {
             }
             Err(err) => ("call_failed", err.audit_detail()),
         };
-        self.authorized(actor, |db, p| {
-            call.check(db, p, actor)?;
-            store::audit_with_detail(db, &p.user, id, event, detail.as_deref())
-        })?;
+        // The call is over, whatever has changed since. How it ended is written before the caller,
+        // who may have lost the connector meanwhile, is refused the answer.
+        self.write(|db| store::audit_with_detail(db, &call.user, id, event, detail.as_deref()))?;
+        self.authorized(actor, |db, p| call.check(db, p, actor))?;
         result
     }
 }

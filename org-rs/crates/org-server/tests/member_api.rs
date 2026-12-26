@@ -120,6 +120,8 @@ mod concurrency;
 mod invitations;
 #[path = "member_api/management.rs"]
 mod management;
+#[path = "member_api/sign_in_and_groups.rs"]
+mod sign_in_and_groups;
 
 impl Server {
     async fn memory() -> Self {

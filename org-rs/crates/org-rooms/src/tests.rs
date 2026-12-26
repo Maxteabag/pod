@@ -394,3 +394,89 @@ async fn rooms_sse_live_delivery_last_event_id_catchup_and_room_stopped() {
         .unwrap();
     assert!(next.is_none(), "removed member received another SSE frame");
 }
+
+#[tokio::test]
+async fn a_subscriber_far_behind_gets_every_message_once_and_in_order() {
+    let state = AppState::new_in_memory("Acme SSE").expect("state");
+    let (user_id, token) = create_test_user_and_token(
+        &state,
+        "alice@acme.test",
+        "Alice",
+        Role::Member,
+        &["engineering"],
+        &[],
+    )
+    .expect("alice");
+    let app = router().with_state(state.clone());
+    let (st, room) = send_json(
+        &app,
+        "POST",
+        "/v1/rooms",
+        Some(&token),
+        Some(json!({"name": "busy", "kind": "group", "group_slug": "engineering"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let room_id = room["room_id"].as_str().expect("room_id").to_string();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+
+    // Posts without giving the stream's task a turn: it finds the broadcast queue run over.
+    let post = |numbers: std::ops::Range<usize>| {
+        let seqs = state
+            .db
+            .write(|conn| {
+                let mut seqs = Vec::new();
+                for n in numbers {
+                    conn.execute(
+                        "INSERT INTO room_messages (
+                            id, room_id, from_user_id, from_display_name, trust_tier, body,
+                            mentions_json, hop_count, artifacts_json, ts_ms, org_signature
+                         ) VALUES (?1, ?2, ?3, 'Alice', 'member', ?4, '[]', 0, '[]', 1, '')",
+                        params![format!("msg_{n}"), room_id, user_id, format!("<{n}>")],
+                    )?;
+                    seqs.push(conn.last_insert_rowid());
+                }
+                Ok(seqs)
+            })
+            .unwrap();
+        for seq in seqs {
+            state.room_events.publish(
+                &room_id,
+                RoomSseEvent {
+                    event_type: "message".to_string(),
+                    id: seq.to_string(),
+                    data: Value::Null,
+                },
+            );
+        }
+    };
+    let bodies = |text: &str| -> Vec<usize> {
+        text.split("\"body\":\"<")
+            .skip(1)
+            .map(|rest| rest.split('>').next().unwrap().parse().unwrap())
+            .collect()
+    };
+
+    // More than one page of history, then more than the queue holds.
+    post(0..1100);
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let events = format!("{base}/v1/rooms/{room_id}/events");
+    let subscribe = |after: Option<&'static str>| {
+        let mut request = client.get(&events).bearer_auth(&token);
+        if let Some(after) = after {
+            request = request.header("Last-Event-ID", after);
+        }
+        request.send()
+    };
+    let mut returning = subscribe(Some("0")).await.unwrap();
+    let mut fresh = subscribe(None).await.unwrap();
+    let mut seen = read_through(&mut returning, "<1099>").await;
+    post(1100..1500);
+    seen += &read_through(&mut returning, "<1499>").await;
+    assert_eq!(bodies(&seen), (0..1500).collect::<Vec<_>>());
+
+    let new = read_through(&mut fresh, "<1499>").await;
+    assert_eq!(bodies(&new), (1100..1500).collect::<Vec<_>>());
+}
