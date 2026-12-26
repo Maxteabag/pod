@@ -176,6 +176,9 @@ impl Lane {
                     self.frame(frame?, starting)?;
                 }
                 Ok(Input::ProviderGone) => {
+                    // Said once: kept for the loop, which leaves on it. Taken here alone, the
+                    // lane stayed with no Codex and was given the turns after.
+                    self.deferred.push_back(Input::ProviderGone);
                     return Err(io::Error::other("Codex app-server disconnected"));
                 }
                 Ok(event) if self.deferred.len() < BUFFER_MOST => self.deferred.push_back(event),

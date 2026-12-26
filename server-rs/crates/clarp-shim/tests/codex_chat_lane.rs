@@ -633,3 +633,40 @@ read -r end || :
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+#[test]
+fn a_lane_whose_codex_ends_while_a_request_waits_leaves_and_takes_no_further_turn() {
+    let fake = r#"#!/bin/sh
+set -eu
+read -r init
+printf '%s\n' '{"id":1,"result":{}}'
+read -r initialized
+read -r resume
+printf '%s\n' '{"id":2,"result":{"thread":{"id":"old-thread"}}}'
+read -r turn
+case "$turn" in (*'"method":"turn/start"'*) ;; (*) exit 1 ;; esac
+exit 3
+"#;
+    // No idle time: only the end of its Codex makes this lane leave.
+    let mut lane = Lane::start(
+        "codex-chat-died",
+        fake,
+        |root| json!({"threadId": "old-thread", "cwd": root}),
+    );
+    let claim = lane.claim();
+    let refused = ask(
+        &lane.socket,
+        &Request::Prompt {
+            claim: claim.clone(),
+            text: "hello".into(),
+            model: None,
+            effort: None,
+            token: None,
+        },
+    );
+    assert_eq!(refused["ok"], false, "{refused}");
+    // The attempt ended in its spool, and the lane is gone: the next turn gets a new one.
+    finished(&claim.spool);
+    assert!(!lane.ended(Duration::from_secs(10)).success());
+    assert!(!lane.socket.exists());
+}
