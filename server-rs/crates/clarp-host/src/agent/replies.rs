@@ -232,12 +232,12 @@ pub(super) fn refuse_for(
                 | Ask::NativeGoalRetired { .. }
                 // Its answer is dropped: the launch that asked takes that as a no.
                 | Ask::ClaudeLane(_)
-                | Ask::CodexLaneFull(_)
+                | Ask::CodexLaneFull(..)
                 // An agent that is gone runs no attempt.
-                | Ask::MuseMissed(_)
+                | Ask::MuseMissed(..)
                 | Ask::MuseTake
                 | Ask::MuseTaken
-                | Ask::OpenCodeOwnServer(_),
+                | Ask::OpenCodeOwnServer(..),
             ) => {}
             Ok(Ask::Artifact { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::ClaimLine { answer }) => drop(answer.send(Err(refusal()))),

@@ -5,7 +5,7 @@ pub(super) enum Ask {
     ClaudeLane(claude_lane::Ask),
     /// A Codex chat turn found no lane place free and reached no lane: it runs in a process of
     /// its own (issue 786).
-    CodexLaneFull(Box<ShimOrder>),
+    CodexLaneFull(Box<ShimOrder>, launcher::Starting),
     NativeGoal {
         action: clarp_shim::codex_lane::GoalAction,
         objective: String,
@@ -23,14 +23,14 @@ pub(super) enum Ask {
         released: bool,
     },
     /// The Muse lane did not take this attempt, and nothing of it reached Muse: it runs on exec.
-    MuseMissed(Box<ShimOrder>),
+    MuseMissed(Box<ShimOrder>, launcher::Starting),
     /// An exec turn of a Muse agent is gone: the lane may take the session.
     MuseTake,
     /// The Muse lane's take of the session answered.
     MuseTaken,
     /// The OpenCode lane refused an attempt before anything reached OpenCode: it runs on its
     /// own server.
-    OpenCodeOwnServer(Box<ShimOrder>),
+    OpenCodeOwnServer(Box<ShimOrder>, launcher::Starting),
     SetMove {
         to: Option<clarp_kernel::agent_moves::Target>,
         answer: Answer<clarp_kernel::agent_moves::Receipt>,

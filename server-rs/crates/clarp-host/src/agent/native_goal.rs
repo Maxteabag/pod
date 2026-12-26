@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use clarp_actor::native_goal::{NativeGoal, Ownership};
 use clarp_kernel::agent_goal::{Goal, Status as GoalStatus};
+use clarp_kernel::turn::TurnId;
 use clarp_shim::codex_lane::{GoalAction, Request, Snapshot};
 
 use crate::lane::Want;
@@ -248,6 +249,21 @@ impl Worker {
         Ok(())
     }
 
+    /// The launch that waits for the lane to leave, when its turn is stopped: it is gone at once.
+    pub(super) fn native_stopped_waiting(&mut self, turn: TurnId) -> bool {
+        let waiting = self.native.after_retire.as_ref();
+        if waiting.is_none_or(|order| order.turn != turn) {
+            return false;
+        }
+        let attempt = self
+            .native
+            .after_retire
+            .take()
+            .map_or(1, |order| order.attempt);
+        tell(&self.tx, turn, attempt, Told::Gone);
+        true
+    }
+
     pub(super) fn launch_on_native_lane(&mut self, order: Box<ShimOrder>) {
         self.native.idle_lane = false;
         if self.native.retiring {
@@ -331,11 +347,26 @@ impl Worker {
         let profile = self.setup.profile.clone();
         let login = self.native_login();
         let tx = self.tx.clone();
+        let starting = self.launches.begin(turn, &socket);
         self.setup.runtime.spawn_blocking(move || {
             let start = || {
                 let asked = wanted.as_ref().map(|(model, effort)| (model, effort));
                 reap(lane.start(&launcher, &profile, &login, thread.as_deref(), asked, want)?);
                 Ok::<(), std::io::Error>(())
+            };
+            // Whether the attempt may be given to the lane. A chat turn stopped while the lane
+            // started is not. A goal's goes to the lane all the same, which is then told of the
+            // Stop and pauses the goal with it.
+            let stopped = std::cell::Cell::new(false);
+            let admitted = || {
+                if !launch_permitted(&tx, turn, attempt) {
+                    return Err(std::io::Error::other("the actor stopped this attempt"));
+                }
+                if !needed && !starting.may_start() {
+                    stopped.set(true);
+                    return Err(std::io::Error::other("stopped while its lane started"));
+                }
+                Ok(())
             };
             let result = (|| {
                 if !launch_permitted(&tx, turn, attempt) {
@@ -347,9 +378,7 @@ impl Worker {
                 if stopping {
                     lane.recover_stop()?;
                 }
-                if !launch_permitted(&tx, turn, attempt) {
-                    return Err(std::io::Error::other("the actor stopped this attempt"));
-                }
+                admitted()?;
                 let first = lane.submit((*order).clone(), submission.clone(), token.clone());
                 // Nothing of the attempt reached Codex (no spool): the same attempt goes to a
                 // new lane, once.
@@ -358,12 +387,14 @@ impl Worker {
                 // retirement does (issue 861).
                 crate::lane::once_more(first, &spool, lane.endpoint(), !needed, || {
                     start()?;
-                    if !launch_permitted(&tx, turn, attempt) {
-                        return Err(std::io::Error::other("the actor stopped this attempt"));
-                    }
+                    admitted()?;
                     lane.submit(*order, submission, token)
                 })
             })();
+            if stopped.get() {
+                tell(&tx, turn, attempt, Told::Gone);
+                return;
+            }
             // No place for an optional lane, or one refused for its login that had not let go
             // within TURN_LEAVE_WAIT, and nothing of the attempt reached a lane: the agent's
             // thread runs it in a process of its own.
@@ -371,7 +402,7 @@ impl Worker {
                 && (crate::lane::NoPlace::is(error) || crate::lane::LoginChanged::is(error))
                 && !spool.try_exists().unwrap_or(true)
             {
-                let _ = tx.send(Ask::CodexLaneFull(order));
+                let _ = tx.send(Ask::CodexLaneFull(order, starting));
                 return;
             }
             // An absent reply cannot prove that Codex did not take the attempt.
@@ -389,6 +420,7 @@ impl Worker {
                 answer,
             });
             if pending {
+                starting.on_a_lane(&socket);
                 super::launcher::follow(&socket, &|out| tell(&tx, turn, attempt, out));
             } else {
                 // The lane may have completed between the reply and attaching.

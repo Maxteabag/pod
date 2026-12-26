@@ -76,11 +76,11 @@ impl Worker {
             | Ask::NativeGoalReconciled(_)
             | Ask::NativeGoalRetired { .. }
             | Ask::ClaudeLane(_)
-            | Ask::CodexLaneFull(_)
-            | Ask::MuseMissed(_)
+            | Ask::CodexLaneFull(..)
+            | Ask::MuseMissed(..)
             | Ask::MuseTake
             | Ask::MuseTaken
-            | Ask::OpenCodeOwnServer(_) => unreachable!("lane asks handled above"),
+            | Ask::OpenCodeOwnServer(..) => unreachable!("lane asks handled above"),
             // Answered above, where what they change is published first.
             Ask::Artifact { .. }
             | Ask::ChangeTool { .. }
@@ -209,13 +209,9 @@ impl Worker {
                 self.claude_lane_ask(ask);
                 ControlFlow::Break(Ok(()))
             }
-            Ask::CodexLaneFull(order) => {
+            Ask::CodexLaneFull(order, starting) => {
                 self.codex_bypass = Some((order.turn, order.attempt));
-                if self.terminals > 0 {
-                    self.behind_terminal = Some(order);
-                } else {
-                    self.carry_out_now(Action::Launch(order));
-                }
+                self.launch_given_back(order, &starting);
                 ControlFlow::Break(Ok(()))
             }
             // A Claude lane runs on the login it started with: it leaves once idle, and the
@@ -233,12 +229,12 @@ impl Worker {
                 self.muse_taken();
                 ControlFlow::Break(Ok(()))
             }
-            Ask::MuseMissed(order) => {
-                self.muse_missed(order);
+            Ask::MuseMissed(order, starting) => {
+                self.muse_missed(order, &starting);
                 ControlFlow::Break(Ok(()))
             }
-            Ask::OpenCodeOwnServer(order) => {
-                self.opencode_own_server(order);
+            Ask::OpenCodeOwnServer(order, starting) => {
+                self.opencode_own_server(order, &starting);
                 ControlFlow::Break(Ok(()))
             }
             other => ControlFlow::Continue(other),

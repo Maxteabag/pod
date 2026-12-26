@@ -211,6 +211,7 @@ impl Worker {
             .turns
             .token(&self.setup.record.agent_id, order.turn.0);
         let tx = self.tx.clone();
+        let starting = self.launches.begin(order.turn, &order.socket);
         self.setup.runtime.spawn_blocking(move || {
             let (turn, attempt) = (order.turn, order.attempt);
             let ready = |lane: &Lane| {
@@ -235,7 +236,7 @@ impl Worker {
                 lane.take().is_ok() && ready(&lane)
             };
             if !(ready(&lane) || begin()) {
-                let _ = tx.send(Ask::MuseMissed(order));
+                let _ = tx.send(Ask::MuseMissed(order, starting));
                 return;
             }
             if !launch_permitted(&tx, turn, attempt) {
@@ -245,6 +246,11 @@ impl Worker {
                     attempt,
                     Told::Failed("the actor no longer admits this attempt".into()),
                 );
+                return;
+            }
+            // Stopped while the lane started: nothing of the turn is given to it.
+            if !starting.may_start() {
+                tell(&tx, turn, attempt, Told::Gone);
                 return;
             }
             let mut submitted = lane.submit(&order, token.clone());
@@ -271,31 +277,32 @@ impl Worker {
                         );
                         return;
                     }
+                    if !starting.may_start() {
+                        tell(&tx, turn, attempt, Told::Gone);
+                        return;
+                    }
                     submitted = lane.submit(&order, token);
                 }
             }
             // The lane makes the spool before anything reaches Muse: with no spool, nothing did,
             // and the attempt runs on exec instead of waiting for another lane.
             if reached() {
+                starting.on_a_lane(&order.socket);
                 launcher::follow(&order.socket, &|out| tell(&tx, turn, attempt, out));
             } else {
                 if let Err(error) = submitted {
                     eprintln!("clarp-host: the Muse lane did not take a turn: {error}");
                 }
-                let _ = tx.send(Ask::MuseMissed(order));
+                let _ = tx.send(Ask::MuseMissed(order, starting));
             }
         });
     }
 
     /// The lane did not take the attempt: it runs on exec, past what already admitted it (the
     /// account pool), and behind a terminal opened meanwhile, as Claude's lane does it.
-    pub(super) fn muse_missed(&mut self, order: Box<ShimOrder>) {
+    pub(super) fn muse_missed(&mut self, order: Box<ShimOrder>, starting: &launcher::Starting) {
         self.muse.bypass = Some((order.turn, order.attempt));
-        if self.terminals > 0 {
-            self.behind_terminal = Some(order);
-        } else {
-            self.carry_out_now(Action::Launch(order));
-        }
+        self.launch_given_back(order, starting);
     }
 
     /// The agent's Muse lane leaves, bounded as the terminal's own wait for an idle lane is: before

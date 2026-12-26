@@ -554,7 +554,7 @@ impl Starting {
     }
 
     /// Whether the shim may still be started. One stopped first never is.
-    fn may_start(&self) -> bool {
+    pub(crate) fn may_start(&self) -> bool {
         let mut state = self.state();
         if matches!(*state, Start::StopAsked(_)) {
             *state = Start::Over;
@@ -583,6 +583,20 @@ impl Starting {
         };
         *state = Start::Over;
         asked
+    }
+
+    /// A lane has the attempt, and its shim listens at the turn's `socket`: a Stop that came
+    /// while the lane started is told to it now, and every later one goes there.
+    pub(crate) fn on_a_lane(&self, socket: &Path) {
+        if let Some(grace_ms) = self.started() {
+            ask_to_stop(socket, grace_ms);
+        }
+    }
+
+    /// The lane did not take the attempt. Whether a Stop came meanwhile: the attempt is then
+    /// not to be launched in any other way either.
+    pub(crate) fn stopped_before_a_lane_took_it(&self) -> bool {
+        self.over().is_some()
     }
 
     /// Whether a launch still holds this and has not come to the end of starting.
