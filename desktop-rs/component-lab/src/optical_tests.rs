@@ -57,10 +57,8 @@ fn empty_or_displaced_ink_cannot_report_success() {
 fn card() -> RgbaImage {
     let mut image = RgbaImage::new(260, 180);
     paint(&mut image, [10, 10, 250, 170], 40);
-    paint(&mut image, [40, 42, 120, 58], 230);
-    paint(&mut image, [188, 38, 220, 62], 120);
-    paint(&mut image, [190, 40, 218, 60], 40);
-    paint(&mut image, [199, 43, 209, 57], 230);
+    paint(&mut image, [40, 38, 64, 62], 230);
+    paint(&mut image, [74, 42, 154, 58], 230);
     paint(&mut image, [40, 89, 220, 91], 130);
     paint(&mut image, [40, 118, 165, 142], 230);
     image
@@ -72,10 +70,8 @@ fn stacked_card_requires_each_piece_in_its_own_row() {
     let report = analyze_and_annotate("kit-card", "calibration", 2., &image).0;
     assert!(report.symmetric, "{report:?}");
     for (name, rect) in [
-        ("title", [40, 42, 120, 58]),
-        ("key", [188, 38, 220, 62]),
-        ("key digit", [199, 43, 209, 57]),
-        ("key rim", [188, 38, 220, 40]),
+        ("icon", [40, 38, 64, 62]),
+        ("title", [74, 42, 154, 58]),
         ("rule", [40, 89, 220, 91]),
         ("body", [40, 118, 165, 142]),
     ] {
@@ -98,8 +94,9 @@ fn the_card_inset_is_independent_of_its_width() {
 #[test]
 fn balanced_outer_bounds_cannot_hide_drift_within_the_card() {
     for (name, old, new) in [
-        ("low title", [40, 42, 120, 58], [40, 46, 120, 62]),
-        ("off-centre digit", [199, 43, 209, 57], [203, 43, 213, 57]),
+        ("low title", [74, 42, 154, 58], [74, 46, 154, 62]),
+        ("low icon", [40, 38, 64, 62], [40, 42, 64, 66]),
+        ("shifted icon", [40, 38, 64, 62], [46, 38, 70, 62]),
         ("dropped rule", [40, 89, 220, 91], [40, 93, 220, 95]),
         ("shifted body", [40, 118, 165, 142], [48, 118, 173, 142]),
     ] {

@@ -41,15 +41,6 @@ impl Area {
     fn height(self) -> u32 {
         self.b - self.t + 1
     }
-
-    fn inset(self, n: u32) -> Option<Self> {
-        (self.width() > n * 2 && self.height() > n * 2).then(|| Self {
-            l: self.l + n,
-            r: self.r - n,
-            t: self.t + n,
-            b: self.b - n,
-        })
-    }
 }
 
 pub(super) struct Measure<F> {
@@ -135,14 +126,8 @@ impl<F: Fn(u32, u32) -> bool> Measure<F> {
         ])
     }
 
-    fn rim(&self, k: Area) -> bool {
-        let wide = |y| (k.l..=k.r).filter(|&x| (self.ink)(x, y)).count() * 2 >= k.width() as usize;
-        let tall = |x| (k.t..=k.b).filter(|&y| (self.ink)(x, y)).count() * 2 >= k.height() as usize;
-        wide(k.t) && wide(k.b) && tall(k.l) && tall(k.r)
-    }
-
     fn card(&self, content: Area) -> Verdict {
-        // Three rows: the whole header (title and key), a hairline, then text.
+        // Three rows: the whole header (icon and title), a hairline, then text.
         let mut runs: Vec<Area> = Vec::new();
         for y in content.t..=content.b {
             if !(content.l..=content.r).any(|x| (self.ink)(x, y)) {
@@ -161,7 +146,7 @@ impl<F: Fn(u32, u32) -> bool> Measure<F> {
         let &[header, rule, body] = runs.as_slice() else {
             return Err("expected distinct header, rule and body rows");
         };
-        let (title, key) = self.split(header)?;
+        let (icon, title) = self.split(header)?;
         let line = self.bounds(rule).ok_or("missing divider")?;
         let body = self.bounds(body).ok_or("missing card body")?;
         if line.height() as f32 > 2. * self.scale
@@ -176,32 +161,22 @@ impl<F: Fn(u32, u32) -> bool> Measure<F> {
             return Err("expected one continuous inset rule");
         }
         if [
-            title.l.abs_diff(line.l),
+            icon.l.abs_diff(line.l),
             body.l.abs_diff(line.l),
-            key.r.abs_diff(line.r),
         ]
         .into_iter()
         .any(|d| d as f32 / self.scale > 2.5)
         {
             return Err("card content and divider insets disagree");
         }
-        if !self.rim(key) {
-            return Err("incomplete key frame");
+        if icon.width() as f32 > 16. * self.scale || (title.width() as f32) < 12. * self.scale {
+            return Err("missing or split card icon and title");
         }
-        let digit = key
-            .inset((2. * self.scale).ceil() as u32)
-            .and_then(|k| self.bounds(k))
-            .ok_or("missing key digit")?;
-        if (digit.cx() - key.cx()).abs() > 1.25 * self.scale {
-            return Err("key digit is not centered horizontally");
-        }
-        // The heading and key share a line, the digit sits in the key,
-        // and the two lines balance on either side of the central rule.
+        // The icon and heading share a line, and the two lines balance on either side of the central rule.
         let middle = self.frame.cy();
         Ok(vec![
-            self.band("title", title, key.cy()),
-            self.band("key", key, title.cy()),
-            self.band("digit", digit, key.cy()),
+            self.band("icon", icon, title.cy()),
+            self.band("title", title, icon.cy()),
             self.band("divider", line, middle),
             self.band("body", body, 2. * middle - title.cy()),
         ])
