@@ -35,7 +35,9 @@ if "work for the peer" in text:
         "content": [{"type": "text", "text": "working for the peer"}]})
     (root / "peer-working").touch()
     steered, words = prompt()
-    (root / "steered").write_text(words)
+    # Named only once it is whole: the test reads it as soon as it is there.
+    (root / "steered.part").write_text(words)
+    (root / "steered.part").rename(root / "steered")
     say("user", isReplay=True, uuid=steered, message={"role": "user", "content": []})
     answer("answered: owner says hi" if "owner says hi" in words else "answered", uid, steered)
     raise SystemExit(0)

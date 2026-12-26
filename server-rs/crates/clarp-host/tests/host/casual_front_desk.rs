@@ -550,7 +550,9 @@ say("assistant", message={"id": "msg_work", "role": "assistant",
     "content": [{"type": "text", "text": "Working."}]})
 (root / "working").touch()
 steered, words = prompt()
-(root / "steered").write_text(words)
+# Named only once it is whole: the test reads it as soon as it is there.
+(root / "steered.part").write_text(words)
+(root / "steered.part").rename(root / "steered")
 say("user", isReplay=True, uuid=steered, message={"role": "user", "content": []})
 say("assistant", message={"id": "msg_done", "role": "assistant",
     "content": [{"type": "text", "text": "Both done."}]})
