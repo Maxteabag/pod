@@ -1,7 +1,7 @@
 //! Agent-row quota status (`Rows`), pool verdicts, and periodic quota watcher.
 
 use std::collections::BTreeMap;
-use std::sync::PoisonError;
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Value, json};
 
@@ -20,6 +20,22 @@ pub struct Rows {
     desk: Value,
     /// The model each tool that is near a limit or used up runs for an agent that names none.
     defaults: BTreeMap<String, String>,
+    judged: Judged,
+}
+
+/// What was judged from these rows, once for each tool and the model asked about: many agents
+/// ask, of few models, and the rows never change once they are made. It says nothing the rows
+/// do not, so rows are equal whatever of them was judged.
+#[derive(Default)]
+struct Judged(Mutex<BTreeMap<String, OfModels>>);
+
+/// By model: what an agent's row says of its account, and whether another seat has room.
+type OfModels = BTreeMap<String, (Value, bool)>;
+
+impl PartialEq for Judged {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 impl Rows {
@@ -31,6 +47,7 @@ impl Rows {
             selectors: Default::default(),
             desk: Value::Null,
             defaults: BTreeMap::new(),
+            judged: Judged::default(),
         }
     }
 
@@ -46,7 +63,22 @@ impl Rows {
     /// Whether another seat of its tool has room and this Host moves the tool to it, for an
     /// agent on `model` (`availability`: a turn refused for a usage limit is then a switch).
     pub fn spare_seat(&self, tool: &str, model: &str) -> bool {
-        self.failover(tool, model) == clarp_kernel::quota_near::Failover::Spare
+        self.judged(tool, model, |(_, spare)| *spare)
+    }
+
+    /// Reads what an agent's row says of its account ([`Rows::of`]) and whether another seat
+    /// has room for it ([`Rows::spare_seat`]), judged the first time it is asked.
+    fn judged<T>(&self, tool: &str, model: &str, read: impl FnOnce(&(Value, bool)) -> T) -> T {
+        let mut judged = self.judged.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(known) = judged.get(tool).and_then(|models| models.get(model)) {
+            return read(known);
+        }
+        let spare = self.failover(tool, model) == clarp_kernel::quota_near::Failover::Spare;
+        let now = (self.judge_row(tool, model), spare);
+        let answer = read(&now);
+        let models = judged.entry(tool.to_string()).or_default();
+        models.insert(model.to_string(), now);
+        answer
     }
 
     /// Whether another seat would take a turn of an agent on `model` from its tool.
@@ -72,6 +104,10 @@ impl Rows {
 
     /// What the row of an agent on this tool and model says of its account.
     pub fn of(&self, tool: &str, model: &str) -> Value {
+        self.judged(tool, model, |(row, _)| row.clone())
+    }
+
+    fn judge_row(&self, tool: &str, model: &str) -> Value {
         if let Some(used_up) = self.looked.used_up.get(tool) {
             let (failover, regains) = self.used_up_failover(tool, model);
             return clarp_kernel::quota_near::used_up_row(used_up, failover, regains);
@@ -122,6 +158,7 @@ pub async fn rows(app: &crate::edge::App) -> Rows {
         selectors: selectors.map(|pool| pool.tool()).collect(),
         desk,
         defaults,
+        judged: Judged::default(),
     };
     let asking = rows.looked.near.keys().chain(rows.looked.used_up.keys());
     for tool in asking {
@@ -294,4 +331,52 @@ pub fn watch(app: &crate::edge::App) {
             look_again(&app).await;
         }
     });
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use clarp_kernel::recovery::Accounts;
+
+    fn near_with_seats(spare: f64) -> Rows {
+        let seat = |active: bool, used: f64| {
+            let window = |kind: &str| json!({ "kind": kind, "used_ratio": used, "stale": false });
+            json!({
+                "active_default": active,
+                "state": "ok",
+                "windows": [window("5h"), window("7d"), window("model:opus")],
+            })
+        };
+        let mut rows = Rows::unasked();
+        rows.accounts = Accounts::Select;
+        rows.selectors.insert(CLAUDE);
+        let near = json!({ "state": "near", "provider_id": CLAUDE, "window": "five_hour" });
+        rows.looked.near = std::sync::Arc::new([(CLAUDE.to_string(), near)].into());
+        rows.desk = json!({
+            "served_at": 1,
+            "providers": [{
+                "provider": CLAUDE, "inventory": "ok", "stale": false, "read_state": "ok",
+                "accounts": [seat(true, 0.85), seat(false, 0.99), seat(false, spare)],
+            }],
+        });
+        rows
+    }
+
+    #[test]
+    fn an_agent_asked_about_again_is_told_what_the_first_of_its_model_was() {
+        for (spare, takes) in [(0.1, true), (0.99, false)] {
+            let rows = near_with_seats(spare);
+            for _ in 0..2 {
+                for model in ["", "claude-opus-5-6", "claude-sonnet-5-6"] {
+                    assert_eq!(rows.spare_seat(CLAUDE, model), takes);
+                    assert_eq!(rows.of(CLAUDE, model), rows.judge_row(CLAUDE, model));
+                    assert_eq!(rows.of(CLAUDE, model).is_null(), takes);
+                    assert!(rows.of(CODEX, model).is_null());
+                }
+            }
+            // What was asked of them does not make them other rows.
+            assert!(rows == near_with_seats(spare));
+        }
+    }
 }
