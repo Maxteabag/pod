@@ -3492,11 +3492,15 @@ finds something worth saying.
 - **Lingering**: one shared background mind (never one per agent). At most every six hours, outside
   quiet hours, it reads the exchanges that are new since it last read each chat where it is on
   (rapid messages before one answer are one exchange; turns started by another agent or a trigger
-  are left out), looks further where it finds that worth it, keeps one plain notebook
+  are left out) and the taps delivered there meanwhile. It is told the local date, day, time and time
+  zone. It looks further where it finds that worth it: a loose end in the work, or something real
+  in the world, found on the web, that meets what the user loves, where they are and what day it is.
+  It keeps one plain notebook, its lasting memory of the user and of what led to each tap
   (`lingering-notebook.md` in the Host's data folder, the version before each change kept as
   `lingering-notebook.md.bak`) and rarely taps the user in the chat it is about, which may be any
   chat where it is on. It works from the Host's default folder and as no agent. With nothing new to
-  read it asks no model.
+  read it asks its model once a local day at most, since what the notebook holds may meet the date,
+  and never while the notebook is empty.
 
 Both have full access, as a turn of an agent has: every tool, the user's settings, skills and MCP
 servers, and no permission asked for. (Claude Code is held to the chosen MCP servers where the owner

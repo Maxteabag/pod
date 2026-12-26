@@ -765,6 +765,30 @@ fn lingering_reads_the_new_exchanges_once_keeps_its_notebook_and_taps_the_chat_i
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(checks(&place).len(), 1);
     assert_eq!(taps(&host, &session, "lingering").len(), 1);
+    host.kill();
+    // On another day it thinks again though the user said nothing more: what it remembers may
+    // meet the date. It is told what it told them, and not what it has read.
+    let state = data.join("proactive-state.json");
+    let mut ledger: Value =
+        serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
+    let last = ledger["last_sweep_ms"].as_i64().unwrap();
+    ledger["last_sweep_ms"] = json!(last - 2 * 24 * 60 * 60 * 1000);
+    std::fs::write(&state, ledger.to_string()).unwrap();
+    let _host = place.start_in("lingering-owner", &args, &world);
+    wait_for("the thought of a new day", || checks(&place).len() == 2);
+    let asked = checks(&place);
+    let prompt = asked[1]["prompt"].as_str().unwrap();
+    assert!(
+        prompt.contains(&format!(
+            "] #{session}\nYou told the user: Worth a look: the README."
+        )),
+        "{prompt}"
+    );
+    assert!(!prompt.contains("User: What is here?"), "{prompt}");
+    assert!(
+        prompt.contains("- the user looked at the files"),
+        "{prompt}"
+    );
 }
 
 /// Off, a check leaves no trace of its reasoning on the disk; on, the model's own line is kept
