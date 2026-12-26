@@ -191,3 +191,22 @@ fn a_failed_read_of_the_rooms_keeps_them() {
     app.handle_failure("agent-conversations", "not found", 404);
     assert!(app.rooms.is_empty());
 }
+
+#[test]
+fn another_hosts_settings_do_not_decide_what_a_message_does() {
+    let mut app = app();
+    let info = object(json!({"capabilities":{"features":["send_while_busy", "proactive_thinking"]}}));
+    app.send_while_working_server_info(&info);
+    app.send_while_working_event(clarp_core::send_while_working::EVENT, "", &object(json!({"while_busy":"take_over"})));
+    app.set_send_while_working(clarp_core::send_while_working::Mode::StopAndSend);
+    app.proactive_server_info(&info);
+    app.set_proactive(&[("second_thought_enabled", json!(true))]);
+    app.set_base_url(B);
+
+    app.send_while_working_server_info(&info);
+    app.proactive_server_info(&info);
+    let mut body = json!({});
+    app.send_while_working_field(&mut body);
+    assert_eq!(body["while_busy"], "steer", "this Host has not said otherwise");
+    assert_eq!(app.proactive_settings(), clarp_core::proactive::Settings::default());
+}
