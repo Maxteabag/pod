@@ -133,8 +133,6 @@ mod events_rows_options;
 mod files;
 #[path = "host/fluid_call.rs"]
 mod fluid_call;
-#[path = "host/oracle_agent_mind.rs"]
-mod oracle_agent_mind;
 #[path = "host/folder_missing.rs"]
 mod folder_missing;
 #[path = "host/goal_keeper_prompt.rs"]
@@ -239,6 +237,8 @@ mod notification_review;
 mod opencode_chat_lane;
 #[path = "host/opencode_usage.rs"]
 mod opencode_usage;
+#[path = "host/oracle_agent_mind.rs"]
+mod oracle_agent_mind;
 #[path = "host/oracle_direct.rs"]
 mod oracle_direct;
 #[path = "host/oracle_eleven.rs"]
