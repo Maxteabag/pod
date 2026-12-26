@@ -64,6 +64,7 @@ pub async fn layer(request: Request, next: Next) -> Response {
         .get::<crate::list_delta::Requested>()
         .is_some();
     let ignore_clock_fields = request.uri().path() == "/artifacts";
+    let is_snapshot = request.uri().path() == "/agents/snapshot";
     let held: Option<String> = {
         let mut iter = request
             .headers()
@@ -116,6 +117,9 @@ pub async fn layer(request: Request, next: Next) -> Response {
     let Some((tag, exact_digest)) = crate::packed::run_heavy(move || {
         if ignore_clock_fields {
             let (tag, exact) = tag_and_exact_ignoring_clock(&caller, &hashed);
+            (tag, Some(exact))
+        } else if is_snapshot {
+            let (tag, exact) = snapshot_tag(&caller, &hashed);
             (tag, Some(exact))
         } else {
             let raw = tag_raw(&caller, &hashed);
@@ -248,6 +252,45 @@ pub(crate) fn tag_and_exact_ignoring_clock(caller: &Caller, body: &[u8]) -> (Str
     let mut exact_raw = [0u8; 16];
     exact_raw.copy_from_slice(&exact_final[..16]);
     (hex16(&tag_raw), ExactDigest(exact_raw))
+}
+
+/// Where a snapshot says what time it was made, when nothing else in it goes by that time: the
+/// digits of `server_now_ms` in a Lockdown that is off. While one is on, `remaining_seconds`
+/// goes with it and both are news.
+fn idle_clock(body: &[u8]) -> Option<std::ops::Range<usize>> {
+    const OFF: &[u8] = b"\"lockdown\":{\"active\":false";
+    const NOW: &[u8] = b"\"server_now_ms\":";
+    // A quote inside a string is escaped, so this is the key and never an agent's words. It
+    // stands behind the rows, so it is looked for from the end.
+    let from = body.windows(OFF.len()).rposition(|at| at == OFF)?;
+    let object = &body[from..];
+    let object = &object[..object.iter().position(|&byte| byte == b'}')?];
+    let digits = from + object.windows(NOW.len()).position(|at| at == NOW)? + NOW.len();
+    let length = body[digits..].iter().take_while(|b| b.is_ascii_digit());
+    Some(digits..digits + length.count())
+}
+
+/// The tag of a snapshot, which does not change with the time it was made alone, and the digest
+/// of its exact bytes: one pass over them, and the digits the tag leaves out.
+pub(crate) fn snapshot_tag(caller: &Caller, body: &[u8]) -> (String, ExactDigest) {
+    let Some(clock) = idle_clock(body) else {
+        let raw = tag_raw(caller, body);
+        return (hex16(&raw), ExactDigest(raw));
+    };
+    let mut digest = Sha256::new();
+    digest_caller(&mut digest, caller);
+    digest.update(&body[..clock.start]);
+    digest.update(b"*");
+    digest.update(&body[clock.end..]);
+    let whole = digest.finalize();
+    let mut raw = [0u8; 16];
+    raw.copy_from_slice(&whole[..16]);
+    let mut exact = Sha256::new();
+    exact.update(whole);
+    exact.update(&body[clock]);
+    let mut exact_raw = [0u8; 16];
+    exact_raw.copy_from_slice(&exact.finalize()[..16]);
+    (hex16(&raw), ExactDigest(exact_raw))
 }
 
 /// Tag for `/artifacts`, ignoring wall-clock `server_now` and ticking `elapsed_ms` digits so
@@ -401,6 +444,42 @@ mod tests {
         .await;
         assert_eq!(changed.status(), StatusCode::OK);
         assert_ne!(etag(&changed), tag);
+    }
+
+    #[test]
+    fn a_snapshot_made_later_keeps_its_tag_until_something_in_it_changed() {
+        let body = |active: bool, now: i64, title: &str| {
+            json(&serde_json::json!({
+                "agents": [{"title": title}],
+                "lockdown": {"active": active, "remaining_seconds": 5, "server_now_ms": now},
+                "roster": [],
+            }))
+        };
+        let tag = |body: &[u8]| snapshot_tag(&owner(), body);
+        let (first, exact) = tag(&body(false, 1_000, "a"));
+        let (later, exact_later) = tag(&body(false, 2_000, "a"));
+        assert_eq!(first, later);
+        // The packed bytes that are kept are kept by what they are, the time included.
+        assert_ne!(exact, exact_later);
+        assert_ne!(first, tag(&body(false, 1_000, "b")).0);
+        // A Lockdown that is on counts down by this time.
+        assert_ne!(
+            tag(&body(true, 1_000, "a")).0,
+            tag(&body(true, 2_000, "a")).0
+        );
+        // An agent's words are not the field.
+        let said = r#""lockdown":{"active":false,"server_now_ms":1}"#;
+        assert_ne!(first, tag(&body(false, 1_000, said)).0);
+        // Another caller's tag is another one.
+        let limited = Caller {
+            limited: true,
+            ..owner()
+        };
+        assert_ne!(first, snapshot_tag(&limited, &body(false, 1_000, "a")).0);
+    }
+
+    fn json(value: &serde_json::Value) -> Vec<u8> {
+        serde_json::to_vec(value).unwrap()
     }
 
     #[tokio::test]
