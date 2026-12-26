@@ -105,17 +105,20 @@ pub(super) fn prompt_blocks(
             .and_then(|name| name.to_str())
             .unwrap_or("file")
             .to_string();
-        let block = match kind {
-            Kind::Link => {
-                schema::resource_link(&format!("file://{}", path.display()), &name, mime, size)
-            }
-            Kind::Image => {
-                carried += size;
-                schema::image_block(mime, STANDARD.encode(std::fs::read(&path)?))
-            }
-            Kind::Audio => {
-                carried += size;
-                schema::audio_block(mime, STANDARD.encode(std::fs::read(&path)?))
+        let block = if kind == Kind::Link {
+            schema::resource_link(&format!("file://{}", path.display()), &name, mime, size)
+        } else {
+            // One that went, or may not be read, is the turn's loss and not its end.
+            let Ok(bytes) = std::fs::read(&path) else {
+                refused("missing")?;
+                continue;
+            };
+            carried += size;
+            let data = STANDARD.encode(bytes);
+            if kind == Kind::Image {
+                schema::image_block(mime, data)
+            } else {
+                schema::audio_block(mime, data)
             }
         };
         emit(&said(
