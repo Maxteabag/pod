@@ -4339,7 +4339,7 @@ contract 0 and therefore older than any app minimum.
 Inside that window, features are negotiated per surface rather than by
 version. `/server-info` also carries `capabilities.features`, the product
 surfaces this Host implements (`oracle`, `heartbeat`, …,
-`FEATURES` in `server-rs/crates/clarp-host/src/edge.rs`), so a client hides an entry point the Host
+`FEATURES` in `server-rs/crates/clarp-host/src/edge/capabilities.rs`), so a client hides an entry point the Host
 lacks instead of showing a dead toggle; a Host that sends no block hides
 nothing. The same idea drives the per-surface catalogues: backends
 (`/agent-model-options`, above), sign-in rows (`/backend-auth` lists every
