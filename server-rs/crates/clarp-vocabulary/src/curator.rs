@@ -57,7 +57,7 @@ Include, spelled exactly as the agent should receive them:
 - names and compounds in the user's own languages, and technical terms that sound like ordinary words;
 - the CORRECT form of anything the user's earlier voice messages show was misheard. The user's messages are themselves speech-to-text output and contain errors: when a phrase makes no sense, work out from context which real name was meant and list that name. Never list the misheard form;
 - a few domain terms not yet mentioned but likely next, only when the topic makes them probable.
-<active_agents> are the user's other agents, the latest active first. The user can name one aloud here, for example to have work handed to it or to ask what it did. Judge from the conversation which of them, if any, are likely to be named, and list those; most of a long roster is noise.
+<active_agents> are the user's other agents. Their order says only who worked last, not who will be named. The user can name one aloud here, for example to have work handed to it or to ask what it did. Judge from the conversation which of them are likely to be named; often that is none. A name the conversation gives no reason for costs what any bad term costs: ordinary words that sound like it come out as that name.
 <written_by_the_user> are words the user wrote down for the speech engine, and what was misheard before. They chose these themselves: list those that can come up here.
 The names in <agent_spoken_to>, <active_agents> and <written_by_the_user> are spelled correctly. A word that sounds like one of them is that name misheard: list the name, never the near-duplicate.
 Exclude: ordinary dictionary words in any language, hashes, ids, paths, file names, code symbols nobody says aloud, dates, numbers, agent names that are only noise, and duplicates or variants of one term.
@@ -192,8 +192,9 @@ fn term(raw: &str) -> Option<String> {
     Some(short.trim_end().to_string())
 }
 
-/// The terms in a model's answer, in its order. `Err`: why there are none.
-pub fn terms_in(answer: &str) -> Result<Vec<String>, String> {
+/// The terms in a model's answer, in its order, and how many of its entries no engine takes: a
+/// repeat, a sentence, no text, or one past [`MOST_TERMS`]. `Err`: why there are no terms.
+pub fn terms_in(answer: &str) -> Result<(Vec<String>, usize), String> {
     let array = answer
         .find('[')
         .zip(answer.rfind(']'))
@@ -211,7 +212,8 @@ pub fn terms_in(answer: &str) -> Result<Vec<String>, String> {
     if terms.is_empty() {
         return Err("the answer lists no terms".into());
     }
-    Ok(terms)
+    let refused = listed.len() - terms.len();
+    Ok((terms, refused))
 }
 
 /// A list that was curated, and what it was made from.
@@ -364,11 +366,13 @@ mod tests {
         let answer = format!(
             "```json\n[\"Clarp\", \"clarp\", \"a, b\", 7, \"\", \"{long}\", \"one two three four five six\"]\n```"
         );
-        let terms = terms_in(&answer).unwrap();
+        let (terms, refused) = terms_in(&answer).unwrap();
         assert_eq!(terms, ["Clarp", "a b", &long[..TERM_CHARS]]);
+        assert_eq!(refused, 4);
         let many: Vec<String> = (0..150).map(|n| format!("Term{n}")).collect();
-        let terms = terms_in(&serde_json::to_string(&many).unwrap()).unwrap();
+        let (terms, refused) = terms_in(&serde_json::to_string(&many).unwrap()).unwrap();
         assert_eq!(terms, many[..MOST_TERMS]);
+        assert_eq!(refused, 50);
         for none in ["I cannot do that.", "[]", "[not json]", "] ["] {
             assert!(terms_in(none).is_err(), "{none}");
         }

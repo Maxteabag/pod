@@ -376,7 +376,10 @@ async fn curate(app: &App, key: &str, claim: Claim, asked: String, mut list: Cur
         .map_err(|why| why.words())
         .and_then(|answer| curator::terms_in(&answer))
     {
-        Ok(terms) => {
+        Ok((terms, refused)) => {
+            if refused > 0 {
+                eprintln!("clarp-host: {refused} terms of a curated list are none an engine takes");
+            }
             list.terms = terms;
             app.ears.vocab.keep_curated(&app.fleet, key, &list).await;
             claim.keep(list);
