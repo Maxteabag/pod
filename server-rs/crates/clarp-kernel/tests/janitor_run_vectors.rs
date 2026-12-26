@@ -359,3 +359,45 @@ fn a_run_of_a_time_has_one_id_and_is_given_the_owners_words() {
     assert_ne!(id, runs::run_id("nightly", 3, 1_806_057_000_001));
     assert_ne!(id, runs::run_id("daily", 3, 1_806_057_000_000));
 }
+
+/// A task whose models the owner changed while its run was out stood at "running" for ever: the
+/// run was refused its end at every look, and nothing else ended it.
+#[test]
+fn a_run_whose_models_changed_while_it_was_out_ends_and_its_task_goes_on() {
+    let vectors = vectors();
+    let mut host = Host::of(&vectors);
+    let mut book = Book::default();
+    let mut out = None;
+    for step in vectors["stories"][0]["steps"].as_array().unwrap() {
+        let now = step["now"].as_i64().unwrap();
+        if step["ask"] == "tick" {
+            looked(&mut book, &host, &step["given"], now);
+        } else {
+            let _ = asked(&mut book, &mut host, step, now);
+        }
+        out = book.progress.iter().find_map(|(id, state)| {
+            let run = state.active_run_id.clone()?;
+            Some((id.clone(), run, now + 60_000))
+        });
+        if out.is_some() {
+            break;
+        }
+    }
+    let (id, run, now) = out.expect("the story hands a run over");
+    let agent = book.runs[&run].agent_id.clone();
+    host.agents.get_mut(&agent).unwrap().model = "another-model".to_string();
+
+    let ended = Ended {
+        failed: false,
+        why: String::new(),
+    };
+    assert!(book.look(&id, Some(&ended), &host, now).is_none());
+    assert!(!book.runs[&run].out());
+    assert_eq!(book.runs[&run].status, "cancelled");
+    let state = &book.progress[&id];
+    assert_eq!(state.active_run_id, None);
+    let next = state.next_run_at.expect("the task has a next time");
+    assert!(next > now);
+    // And at that time it runs.
+    assert!(book.look(&id, None, &host, next).is_some());
+}
