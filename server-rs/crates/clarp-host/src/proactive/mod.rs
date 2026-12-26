@@ -16,10 +16,15 @@
 //! boundaries: who may be read at all ([`eligible`]) and where it is on, the owner's quiet hours, a
 //! fleet-wide cap on taps a day ([`ledger`]), and the time a run may take ([`WITHIN`]).
 //!
+//! Quiet hours and the cap are limits on what reaches the user ([`Limit`], enforced in
+//! [`deliver`]). A Second Thought thinks whatever the hour; what it finds then is held ([`held`])
+//! and judged once more when it may be said. Lingering sweeps outside quiet hours only.
+//!
 //! Where the owner asks for it, why each check spoke or stayed silent is kept ([`audit`]).
 
 pub(crate) mod audit;
 pub(crate) mod exchanges;
+pub(crate) mod held;
 pub(crate) mod ledger;
 mod lingering;
 mod routes;
@@ -402,14 +407,58 @@ fn written(ms: i64) -> String {
         .unwrap_or_default()
 }
 
-/// How a check whose message [`deliver`] did not deliver ended.
-const UNDELIVERED: &str = "dropped: turned off, quiet hours or budget";
+/// What stands between a tap and the user now, though the tap may be said later.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Limit {
+    QuietHours,
+    BudgetSpent,
+}
+
+impl Limit {
+    /// The limit at the local `hour` with `taps` delivered today, if there is one.
+    pub(crate) fn now(settings: &Settings, hour: u8, taps: u32) -> Option<Self> {
+        if settings.quiet_at(hour) {
+            Some(Self::QuietHours)
+        } else if taps >= settings.daily_budget {
+            Some(Self::BudgetSpent)
+        } else {
+            None
+        }
+    }
+
+    /// The limit on this Host now.
+    fn of(app: &App, settings: &Settings) -> Option<Self> {
+        let local = local_now(app);
+        let taps = ledger::taps_today(app, &day_of(&local));
+        Self::now(settings, hour_of(&local), taps)
+    }
+
+    fn words(self) -> &'static str {
+        match self {
+            Self::QuietHours => "quiet hours",
+            Self::BudgetSpent => "daily budget spent",
+        }
+    }
+}
+
+/// What became of a tap handed to [`deliver`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Delivery {
+    /// It is in the chat.
+    Said,
+    /// Not now.
+    Limited(Limit),
+    /// The track is off for this agent, or the agent is not here any more.
+    Off,
+    /// The chat could not be written to.
+    Failed,
+}
 
 /// Writes a tap into the agent's chat as a quiet row of the Host's, once under `name`, after the
 /// last checks of the hard boundaries, any of which may have changed since the run began: the
 /// track is still on for this agent and the agent still here, not in quiet hours, and the fleet's
-/// taps of today not spent. Answers whether it was delivered.
-async fn deliver(app: &App, member: &Member, track: Track, name: &str, text: &str) -> bool {
+/// taps of today not spent.
+async fn deliver(app: &App, member: &Member, track: Track, name: &str, text: &str) -> Delivery {
     let agent_id = &member.record.agent_id;
     let directory = app.fleet.directory();
     let settings = Settings::of(&directory);
@@ -417,28 +466,41 @@ async fn deliver(app: &App, member: &Member, track: Track, name: &str, text: &st
         .by_id(agent_id)
         .is_some_and(|now| runs_for(&directory, &settings, track, &now.record));
     drop(directory);
+    if !on || member.agent.view().status.moved.is_some() {
+        return Delivery::Off;
+    }
     let now = local_now(app);
-    if !on || member.agent.view().status.moved.is_some() || settings.quiet_at(hour_of(&now)) {
-        return false;
+    if settings.quiet_at(hour_of(&now)) {
+        return Delivery::Limited(Limit::QuietHours);
     }
     let row_id = format!("{ROW_PREFIX}{}-{agent_id}-{name}", track.word());
-    if !ledger::take(app, &day_of(&now), settings.daily_budget) {
-        return false;
+    let day = day_of(&now);
+    if !ledger::take(app, &day, settings.daily_budget) {
+        return Delivery::Limited(Limit::BudgetSpent);
     }
     let text = text.trim();
     match member.agent.note(row_id.clone(), text.to_owned()).await {
-        Ok(written) => {
-            if written {
-                tell(app, &member.record, &row_id, text);
-            }
-            written
+        Ok(true) => {
+            tell(app, &member.record, &row_id, text);
+            let said = ledger::Said {
+                at_ms: app.clock.now_ms(),
+                session: member.record.session.clone(),
+                text: text.to_owned(),
+            };
+            ledger::said(app, &day, said);
+            Delivery::Said
+        }
+        // It was said before the Host went away: nobody hears it twice, and it costs one tap.
+        Ok(false) => {
+            ledger::give_back(app, &day);
+            Delivery::Said
         }
         Err(why) => {
             eprintln!(
                 "clarp-host: proactive tap for {} was not written: {}",
                 member.record.session, why.0
             );
-            false
+            Delivery::Failed
         }
     }
 }

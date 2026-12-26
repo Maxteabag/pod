@@ -1,6 +1,6 @@
 //! What proactive thinking keeps between runs, in files of the Host's data folder: the taps
-//! delivered today (the fleet-wide cap), where Lingering stopped reading each chat, when it last
-//! thought, and its notebook.
+//! delivered today and what they said (the fleet-wide cap), where Lingering stopped reading each
+//! chat, when it last thought, and its notebook.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write as _;
@@ -18,6 +18,14 @@ pub(crate) const LEDGER_FILE: &str = "proactive-state.json";
 pub(crate) const NOTEBOOK_FILE: &str = "lingering-notebook.md";
 pub(crate) const NOTEBOOK_BACKUP: &str = "lingering-notebook.md.bak";
 
+/// One tap that was delivered: when, into which chat, and its words.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Said {
+    pub at_ms: i64,
+    pub session: String,
+    pub text: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Ledger {
     /// The local day `taps` counts.
@@ -25,6 +33,9 @@ pub(crate) struct Ledger {
     pub day: String,
     #[serde(default)]
     pub taps: u32,
+    /// What those taps said, oldest first: a check is told what the user heard today already.
+    #[serde(default)]
+    pub said: Vec<Said>,
     /// Per agent id: the revision of its conversation Lingering has read up to.
     #[serde(default)]
     pub cursors: BTreeMap<String, u64>,
@@ -45,12 +56,25 @@ impl Ledger {
         if self.day != day {
             self.day = day.to_owned();
             self.taps = 0;
+            self.said.clear();
         }
         if self.taps >= budget {
             return false;
         }
         self.taps += 1;
         true
+    }
+
+    /// Gives back a tap taken on `day` that reached nobody.
+    pub(crate) fn give_back(&mut self, day: &str) {
+        if self.day == day {
+            self.taps = self.taps.saturating_sub(1);
+        }
+    }
+
+    /// What was said on `day`, oldest first.
+    pub(crate) fn said_on(&self, day: &str) -> &[Said] {
+        if self.day == day { &self.said } else { &[] }
     }
 }
 
@@ -74,7 +98,11 @@ pub(crate) fn with<T>(app: &App, change: impl FnOnce(&mut Ledger) -> (T, bool)) 
     let ledger = all.entry(path.clone()).or_insert_with(|| read_file(&path));
     let (answer, changed) = change(ledger);
     if changed
-        && let Err(why) = write_atomically(&path, &serde_json::to_vec(ledger).unwrap_or_default())
+        && let Err(why) = write_with_mode(
+            &path,
+            &serde_json::to_vec(ledger).unwrap_or_default(),
+            0o600,
+        )
     {
         eprintln!("clarp-host: the proactive ledger was not written: {why}");
     }
@@ -92,6 +120,21 @@ pub(crate) fn take(app: &App, day: &str, budget: u32) -> bool {
         let taken = ledger.take(day, budget);
         (taken, true)
     })
+}
+
+/// Gives back a tap of `day` that reached nobody.
+pub(crate) fn give_back(app: &App, day: &str) {
+    with(app, |ledger| (ledger.give_back(day), true));
+}
+
+/// Writes down what a delivered tap of `day` said.
+pub(crate) fn said(app: &App, day: &str, said: Said) {
+    with(app, |ledger| {
+        if ledger.day == day {
+            ledger.said.push(said);
+        }
+        ((), true)
+    });
 }
 
 /// Writes `bytes` to `path` so that a reader finds either the old file or the new one whole.

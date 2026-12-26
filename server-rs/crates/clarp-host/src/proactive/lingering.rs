@@ -14,7 +14,7 @@ use clarp_actor::conversation::{Versioned, Which};
 use serde_json::Value;
 
 use super::audit::{self, Entry, Verdict};
-use super::{Settings, Track, exchanges, ledger};
+use super::{Delivery, Limit, Settings, Track, exchanges, ledger};
 use crate::config::EffectiveGateway;
 use crate::edge::App;
 use crate::fleet::Member;
@@ -268,13 +268,17 @@ async fn sweep(app: &App) -> Option<String> {
             continue;
         };
         let id = crate::ids::hex(6);
-        let verdict = if super::deliver(app, member, Track::Lingering, &id, text).await {
-            spoke += 1;
-            verdict("spoke", text)
-        } else {
-            verdict(super::UNDELIVERED, "")
+        let outcome = match super::deliver(app, member, Track::Lingering, &id, text).await {
+            Delivery::Said => {
+                spoke += 1;
+                "spoke"
+            }
+            Delivery::Limited(Limit::QuietHours) => "dropped: quiet hours",
+            Delivery::Limited(Limit::BudgetSpent) => "dropped: daily budget spent",
+            Delivery::Off => "dropped: turned off",
+            Delivery::Failed => "error: not written",
         };
-        audited(Some(member), &verdict);
+        audited(Some(member), &verdict(outcome, text));
     }
     Some(format!(
         "read {} exchanges in {read} chats, {spoke} of {} taps delivered",

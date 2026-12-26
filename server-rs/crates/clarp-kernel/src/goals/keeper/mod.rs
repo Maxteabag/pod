@@ -49,13 +49,20 @@ const STOPPED_ON_PROVIDER: [&str; 6] = [
     "unknown",
 ];
 /// How much of what was said goes into a prompt, and how long a prompt may be in all.
-const DELTA_SIGNS: usize = 40_000;
+pub const DELTA_SIGNS: usize = 40_000;
 const PROMPT_BYTES: usize = 100_000;
-const STEPS_MOST: usize = 60;
+pub const STEPS_MOST: usize = 60;
+/// How much is shown of one message, of one use of a tool, of a helper's last report, of the
+/// words its last turn ended with, and of a job's title.
+pub const MESSAGE_SIGNS: usize = 1500;
+pub const TOOL_SIGNS: usize = 140;
+pub const REPORT_SIGNS: usize = 600;
+pub const LAST_WORDS_SIGNS: usize = 300;
+pub const TITLE_SIGNS: usize = 80;
 /// How many helpers and jobs a sheet of facts names, and how long before a goal a helper
 /// may have been made to count as its helper.
 pub const HELPERS_MOST: usize = 8;
-const JOBS_MOST: usize = 10;
+pub const JOBS_MOST: usize = 10;
 const HELPER_LOOKBACK_MS: i64 = 3_600_000;
 /// What is done to a goal that changes its state: such an event is folded for a short
 /// time only.
@@ -518,7 +525,7 @@ fn tool_line(tool: &Map<String, Value>) -> String {
         .map_or("?".to_string(), text);
     format!(
         "[tool {name}: {}]",
-        first(&said.map(text).unwrap_or_default(), 140)
+        first(&said.map(text).unwrap_or_default(), TOOL_SIGNS)
     )
 }
 
@@ -554,11 +561,11 @@ pub fn delta(world: &World<'_>, since_ms: i64, until_ms: i64) -> (String, Vec<St
                 }
             };
             if !said.is_empty() {
-                parts.push(format!("(from {from}) {}", first(said, 1500)));
+                parts.push(format!("(from {from}) {}", first(said, MESSAGE_SIGNS)));
             }
         } else {
             if !said.is_empty() {
-                parts.push(first(said, 1500));
+                parts.push(first(said, MESSAGE_SIGNS));
             }
             parts.extend(row.tools.iter().filter_map(Value::as_object).map(tool_line));
         }
@@ -625,8 +632,8 @@ pub fn fact_sheet(world: &World<'_>, now: i64) -> (Value, Vec<String>) {
             };
             json!({
                 "helper": helper.session, "backend": helper.backend, "state": state,
-                "last_report_to_owner": helper.last_report.as_deref().map(|said| first(said, 600)),
-                "last_turn_end": helper.last_final.as_deref().map(|said| first(said, 300)),
+                "last_report_to_owner": helper.last_report.as_deref().map(|said| first(said, REPORT_SIGNS)),
+                "last_turn_end": helper.last_final.as_deref().map(|said| first(said, LAST_WORDS_SIGNS)),
             })
         })
         .collect();
@@ -639,7 +646,7 @@ pub fn fact_sheet(world: &World<'_>, now: i64) -> (Value, Vec<String>) {
     newest.truncate(JOBS_MOST);
     let jobs: Vec<Value> = newest
         .iter()
-        .map(|job| json!({ "title": first(job.title.as_deref().unwrap_or_default(), 80), "kind": job.kind, "state": job_state(job) }))
+        .map(|job| json!({ "title": first(job.title.as_deref().unwrap_or_default(), TITLE_SIGNS), "kind": job.kind, "state": job_state(job) }))
         .collect();
     let refs = newest
         .iter()

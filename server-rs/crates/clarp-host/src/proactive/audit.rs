@@ -4,7 +4,7 @@
 //!
 //! Off until the owner turns it on, and while it is off nothing is written. It is one private
 //! file of the Host's data folder that holds the last [`MOST_ENTRIES`] checks: the model's note
-//! and the start of a message it spoke, both cut short and with what is plainly a secret taken
+//! and the start of a message it spoke, held or had dropped, both cut short and with what is plainly a secret taken
 //! out, and never the conversation that was read.
 
 use std::path::Path;
@@ -22,7 +22,7 @@ use crate::fleet::AgentRecord;
 pub(crate) const AUDIT_FILE: &str = "proactive-audit.jsonl";
 /// The most entries kept: the oldest go first.
 pub(crate) const MOST_ENTRIES: usize = 300;
-/// The most characters kept of the model's note, and of a message it spoke.
+/// The most characters kept of the model's note, and of its message.
 pub(crate) const MOST_NOTE: usize = 500;
 pub(crate) const MOST_PREVIEW: usize = 160;
 
@@ -39,11 +39,11 @@ pub(crate) struct Entry {
     pub agent_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn_id: Option<u64>,
-    /// `spoke`, `silent`, or `skipped`, `dropped` or `error`, a colon and why.
+    /// `spoke`, `silent`, or `held`, `skipped`, `dropped` or `error`, a colon and why.
     pub outcome: String,
     /// The model's own line on why; empty where no model answered.
     pub private_note: String,
-    /// The start of what it said; empty unless it spoke.
+    /// The start of what it said, or would have said where it was held or dropped; else empty.
     pub message_preview: String,
     pub provider: String,
     pub model: String,
@@ -55,7 +55,7 @@ pub(crate) struct Entry {
 pub(super) struct Verdict {
     pub outcome: &'static str,
     pub note: String,
-    /// What was delivered; empty unless it spoke.
+    /// What was delivered, held or dropped; empty where it had nothing to say.
     pub message: String,
 }
 
@@ -98,8 +98,7 @@ impl Entry {
 /// Words as the trail keeps them. Secrets go before the cut, so that no cut leaves half of one
 /// that is no longer recognised.
 pub(super) fn kept(text: &str, most: usize) -> String {
-    let text = clarp_kernel::janitors::runs::redact(text);
-    let text = crate::client_events::redact_text(text.trim());
+    let text = crate::redaction::without_secrets(text.trim());
     python::first(&text, most).to_owned()
 }
 

@@ -1,13 +1,87 @@
 //! Gathering a goal's world (conversations, ledger events, and activity window).
 
 use super::*;
+use crate::bound_privacy::{self, Withheld};
+use crate::redaction::without_secrets;
 
 // ---- a goal's world --------------------------------------------------------------------------
 
+/// What stands for the words of an agent bound to a model provider of its own, which no model of
+/// the Host's reads: neither what it wrote nor what was answered to it.
+pub(super) const NOT_SHOWN: &str =
+    "(not shown: to or from an agent bound to a model provider of its own)";
+
+/// `text` with what is plainly a secret taken out, then in at most `most` signs, and saying so
+/// where it is cut.
+pub(super) fn fitted(text: &str, most: usize) -> String {
+    let text = without_secrets(python::strip(text));
+    let signs = text.chars().count();
+    if signs <= most {
+        return text;
+    }
+    let told = format!(" [cut: {signs} characters in all]");
+    let room = most.saturating_sub(told.chars().count());
+    clip(&text, room) + &told
+}
+
+/// The words of a row as the model may read them, in at most `most` signs, and its uses of
+/// tools, each by its name and what it was for. `withheld`: the agents whose words no model of
+/// the Host's reads.
+pub(super) fn words_of(
+    shown: &Value,
+    withheld: Option<&Withheld>,
+    most: usize,
+) -> (Option<String>, Vec<Value>) {
+    let mut shown = shown.clone();
+    if withheld.is_some_and(|withheld| withheld.walk(&mut shown)) && shown["words_withheld"] == true
+    {
+        return (Some(NOT_SHOWN.to_string()), Vec::new());
+    }
+    let text = shown["text"].as_str().filter(|said| !said.is_empty());
+    let text = text.map(|said| fitted(said, most));
+    let used = |name: &Value, what: &Value| {
+        let name = fitted(name.as_str().unwrap_or("?"), rules::TITLE_SIGNS);
+        let what = fitted(what.as_str().unwrap_or_default(), rules::TOOL_SIGNS);
+        json!({ "name": name, "summary": what })
+    };
+    let cards = shown["tools"].as_array().into_iter().flatten();
+    let mut tools: Vec<Value> = cards
+        .map(|card| {
+            let what = ["summary", "description", "file_path"];
+            let what = what.iter().find(|key| python::truthy(&card[**key]));
+            used(&card["name"], what.map_or(&Value::Null, |key| &card[*key]))
+        })
+        .collect();
+    // What a tool's own reader shows of a call stands for its card.
+    let cells = shown["display_cells"].as_array().into_iter().flatten();
+    tools.extend(cells.map(|cell| {
+        let what = match &cell["summary"] {
+            Value::String(summary) if !summary.is_empty() => &cell["summary"],
+            _ => &cell["lines"][0]["text"],
+        };
+        used(&cell["title"], what)
+    }));
+    (text, tools)
+}
+
+/// Whose words are held back from the model that reads a goal's world.
+struct Words {
+    withheld: Option<Withheld>,
+}
+
 /// A row of a conversation as the keeper's rules read it. `since_ms`: the time the reading
-/// began after, so that the row was written after it, whenever it was begun.
-fn row_of(agent_id: &str, version: &Versioned, since_ms: i64, now: i64) -> rules::Row {
+/// began after, so that the row was written after it, whenever it was begun. `words`: with what
+/// it says, for an update; a look needs only that it was said.
+fn row_of(
+    agent_id: &str,
+    version: &Versioned,
+    (since_ms, now): (i64, i64),
+    words: Option<&Words>,
+) -> rules::Row {
     let shown = wire::row(version);
+    let (text, tools) = words.map_or((None, Vec::new()), |words| {
+        words_of(&shown, words.withheld.as_ref(), rules::MESSAGE_SIGNS)
+    });
     let said = |key: &str| {
         let said = shown[key].as_str().filter(|said| !said.is_empty());
         said.map(str::to_string)
@@ -24,8 +98,8 @@ fn row_of(agent_id: &str, version: &Versioned, since_ms: i64, now: i64) -> rules
         seq: i64::try_from(version.revision >> 20).unwrap_or(i64::MAX),
         role: said("role"),
         timestamp: said("timestamp"),
-        text: None,
-        tools: Vec::new(),
+        text,
+        tools,
         updated_at: if version.live {
             now
         } else {
@@ -38,12 +112,14 @@ fn row_of(agent_id: &str, version: &Versioned, since_ms: i64, now: i64) -> rules
 }
 
 /// Reads on in an agent's conversation from where it was read to. The first time, from the
-/// revision the conversation had at `since_ms`.
+/// revision the conversation had at `since_ms`. Answers its newest rows, and how many older ones
+/// were let go.
 async fn read_on(
     member: &Member,
     seen: &mut Seen,
     now: i64,
-) -> Result<Vec<rules::Row>, Unavailable> {
+    words: Option<&Words>,
+) -> Result<(Vec<rules::Row>, usize), Unavailable> {
     let agent_id = &member.record.agent_id;
     if !seen.agents.contains_key(agent_id) {
         let revision = if member.agent.view().status.head_revision == 0 {
@@ -54,17 +130,18 @@ async fn read_on(
         let begun = Read {
             revision,
             rows: Vec::new(),
+            left_out: 0,
         };
         seen.agents.insert(agent_id.clone(), begun);
     }
     let since_ms = seen.since_ms;
     let Some(read) = seen.agents.get_mut(agent_id) else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), 0));
     };
     while member.agent.view().status.head_revision > read.revision {
         let page = member.agent.after(read.revision, PAGE, Which::All).await?;
         for version in &page.entries {
-            let row = row_of(agent_id, version, since_ms, now);
+            let row = row_of(agent_id, version, (since_ms, now), words);
             read.rows.retain(|held| held.message_id != row.message_id);
             read.rows.push(row);
         }
@@ -74,8 +151,10 @@ async fn read_on(
             break;
         }
     }
-    read.rows.drain(..read.rows.len().saturating_sub(PAGE));
-    Ok(read.rows.clone())
+    let over = read.rows.len().saturating_sub(PAGE);
+    read.rows.drain(..over);
+    read.left_out += over;
+    Ok((read.rows.clone(), read.left_out))
 }
 
 /// What the keeper's rules read of a goal: its checkpoints and how its work goes on, without
@@ -125,7 +204,11 @@ pub(super) struct Gathered {
     pub(super) owner: String,
     pub(super) owner_name: String,
     pub(super) helpers: Vec<rules::Helper>,
+    /// How many more helpers the goal has than are read.
+    pub(super) helpers_not_shown: usize,
     pub(super) rows: Vec<rules::Row>,
+    /// How many older rows since the last update were let go.
+    pub(super) rows_left_out: usize,
     pub(super) jobs: Vec<rules::Job>,
     pub(super) events: Vec<rules::Event>,
     pub(super) ended: Option<rules::Ended>,
@@ -157,8 +240,41 @@ impl Gathered {
     }
 }
 
+/// What each helper wrote to the owner last, by the helper's id, from the owner's newest rows.
+async fn last_reports(owner: &Member, words: &Words) -> HashMap<String, String> {
+    let mut reports = HashMap::new();
+    if let Ok(page) = owner.agent.tail(PAGE, Which::All).await {
+        for version in &page.entries {
+            let shown = wire::row(version);
+            let sender = shown["sender_agent_id"].as_str().unwrap_or_default();
+            if shown["role"] == "user"
+                && !sender.is_empty()
+                && let (Some(said), _) =
+                    words_of(&shown, words.withheld.as_ref(), rules::REPORT_SIGNS)
+            {
+                reports.insert(sender.to_string(), said);
+            }
+        }
+    }
+    reports
+}
+
+/// The words an agent's last turn ended with, from its newest rows.
+async fn last_words(member: &Member, words: &Words) -> Option<String> {
+    let page = member.agent.tail(PAGE / 4, Which::All).await.ok()?;
+    let closing = page.entries.iter().rev().filter(|row| row.turn.is_some());
+    let mut ends = closing.map(wire::row).filter(|row| row["phase"] == "final");
+    words_of(
+        &ends.next()?,
+        words.withheld.as_ref(),
+        rules::LAST_WORDS_SIGNS,
+    )
+    .0
+}
+
 /// Reads a goal's world. `full`: from the goal's own start, where it was never updated.
-/// `whole`: with the plan that the model reads. Returns no world for a non-active goal.
+/// `whole`: with the plan and the words that the model reads. Returns no world for a non-active
+/// goal.
 pub(super) async fn gather(
     app: &App,
     directory: &Directory,
@@ -236,16 +352,33 @@ pub(super) async fn gather(
                 && rules::is_helper(record.created_at_ms, false, plan.created_at)
         })
         .collect();
-    helping.sort_by_key(|member| member.record.created_at_ms);
+    // Those that did something last come first: a goal may have had many more over its days.
+    helping.sort_by_cached_key(|member| {
+        let made = member.record.created_at_ms;
+        std::cmp::Reverse((last_written(member).unwrap_or(made), made))
+    });
+    let helpers_not_shown = helping.len().saturating_sub(rules::HELPERS_MOST);
     helping.truncate(rules::HELPERS_MOST);
 
-    // What each of them said since, read on from where it was read to.
+    // What each of them said since, read on from where it was read to. A look holds no words; an
+    // update reads them anew, by who may be read now.
+    let words = whole.then(|| Words {
+        withheld: bound_privacy::withheld_of(app, &bound_privacy::Reader::Unknown),
+    });
+    let mut anew = Seen {
+        since_ms,
+        agents: HashMap::new(),
+        ledger: None,
+    };
+    let reading = if whole { &mut anew } else { &mut seen };
     let mut rows = Vec::new();
+    let mut rows_left_out = 0;
     let mut everyone = vec![owner];
     everyone.extend(helping.iter().copied());
     for member in &everyone {
-        if let Ok(said) = read_on(member, &mut seen, now).await {
+        if let Ok((said, left_out)) = read_on(member, reading, now, words.as_ref()).await {
             rows.extend(said);
+            rows_left_out += left_out;
         }
     }
     seen.agents.retain(|agent_id, _| {
@@ -254,39 +387,41 @@ pub(super) async fn gather(
     });
     app.keeper.put(plan_id, seen);
 
-    let helpers = helping
-        .iter()
-        .map(|member| {
-            let record = &member.record;
-            rules::Helper {
-                agent_id: record.agent_id.clone(),
-                session: record.session.clone(),
-                backend: record.backend.clone(),
-                helper_state: member.shown_helper_state().map(str::to_owned),
-                archived: record.archived_at_ms.is_some(),
-                last_report: None,
-                last_final: None,
-            }
-        })
-        .collect();
+    let mut reports = match &words {
+        Some(words) if !helping.is_empty() => last_reports(owner, words).await,
+        _ => HashMap::new(),
+    };
+    let mut helpers = Vec::new();
+    for member in &helping {
+        let record = &member.record;
+        let last_final = match &words {
+            Some(words) => last_words(member, words).await,
+            None => None,
+        };
+        helpers.push(rules::Helper {
+            agent_id: record.agent_id.clone(),
+            session: record.session.clone(),
+            backend: record.backend.clone(),
+            helper_state: member.shown_helper_state().map(str::to_owned),
+            archived: record.archived_at_ms.is_some(),
+            last_report: reports.remove(&record.agent_id),
+            last_final,
+        });
+    }
 
     let mut jobs = Vec::new();
     for member in &everyone {
         for job in &member.agent.view().jobs {
+            let why = &job.terminal_reason;
             jobs.push(rules::Job {
                 job_id: job.id.clone(),
                 agent_id: member.record.agent_id.clone(),
-                kind: if job.kind == "sub-agent" {
-                    "sub-agent"
-                } else {
-                    "job"
-                }
-                .into(),
-                title: None,
+                kind: fitted(&job.kind, rules::TITLE_SIGNS),
+                title: Some(fitted(&job.title, rules::TITLE_SIGNS)),
                 status: job.status.as_str().to_string(),
                 started_at: job.started_at_ms,
                 terminal_at: job.terminal_at_ms,
-                terminal_reason: None,
+                terminal_reason: (!why.is_empty()).then(|| fitted(why, rules::TOOL_SIGNS)),
             });
         }
     }
@@ -324,7 +459,9 @@ pub(super) async fn gather(
         owner: owner_id.to_string(),
         owner_name: name.to_string(),
         helpers,
+        helpers_not_shown,
         rows,
+        rows_left_out,
         jobs,
         events,
         ended: Some(ended),

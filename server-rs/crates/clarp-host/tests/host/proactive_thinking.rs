@@ -5,7 +5,7 @@ use super::*;
 /// speaks, unless a file `silent` lies beside it or the words it checks are "Never mind.". While a file `hold` lies beside it, a check
 /// answers only once a file `go` does too. Asked whether a finding still matters, it says so
 /// unless a file `moot` lies beside it.
-const CLAUDE: &str = r##"#!/usr/bin/env python3
+pub(crate) const CLAUDE: &str = r##"#!/usr/bin/env python3
 import json
 import os
 import pathlib
@@ -74,7 +74,7 @@ fn row(host: &Host, session: &str) -> Value {
         .clone()
 }
 
-fn checks(place: &Place) -> Vec<Value> {
+pub(crate) fn checks(place: &Place) -> Vec<Value> {
     std::fs::read_to_string(place.root.join("checks.jsonl"))
         .unwrap_or_default()
         .lines()
@@ -108,7 +108,7 @@ fn assert_full_access(argv: &[&str]) {
 }
 
 /// A phone of the owner's that leaves the Host a token for alerts.
-fn phone(host: &Host, session: &str) {
+pub(crate) fn phone(host: &Host, session: &str) {
     let (phone, _) = pair(host, "Phone", "full");
     let grant = format!(
         "pg1.{}.{}.{}",
@@ -124,7 +124,7 @@ fn phone(host: &Host, session: &str) {
 }
 
 /// The alerts the relay was handed for taps (event `update`), each one's payload.
-fn tap_pushes(relay: &StandInRelay) -> Vec<Value> {
+pub(crate) fn tap_pushes(relay: &StandInRelay) -> Vec<Value> {
     relay
         .taken()
         .into_iter()
@@ -139,7 +139,7 @@ fn tap_pushes(relay: &StandInRelay) -> Vec<Value> {
 }
 
 /// The ids of the chat's taps of this track, oldest first.
-fn taps(host: &Host, session: &str, track: &str) -> Vec<String> {
+pub(crate) fn taps(host: &Host, session: &str, track: &str) -> Vec<String> {
     host.turns(session)
         .iter()
         .filter(|row| row["proactive"] == track)
@@ -377,7 +377,7 @@ fn a_second_thought_runs_only_where_it_is_on_and_speaks_into_that_chat_with_the_
     assert_ne!(told["CLARP_PROVIDER_TURN"], "");
     assert_eq!(host.get("/proactive-settings")["taps_today"], 1);
 
-    // The day's one tap is spent: the next turn is not even checked.
+    // The day's one tap is spent: the next turn is checked, and what it found is held.
     host.send(&session, "One more?", "proactive-3");
     wait_for("the third turn", || {
         host.turns(&session)
@@ -386,8 +386,10 @@ fn a_second_thought_runs_only_where_it_is_on_and_speaks_into_that_chat_with_the_
             .count()
             == 3
     });
-    std::thread::sleep(Duration::from_secs(4));
-    assert_eq!(checks(&place).len(), 1);
+    wait_for("the check of the third turn", || checks(&place).len() == 2);
+    let held = place.root.join("data/proactive-held.json");
+    wait_for("the finding that is held", || held.exists());
+    assert_eq!(host.get("/proactive-settings")["taps_today"], 1);
     // The agent's conversation goes on in its own session, which the check never touched.
     let turns = std::fs::read_to_string(place.root.join("turns.jsonl")).unwrap();
     let resumed: Vec<String> = turns
@@ -431,7 +433,7 @@ fn a_second_thought_runs_only_where_it_is_on_and_speaks_into_that_chat_with_the_
     assert_eq!(restarted.get("/proactive-settings")["daily_budget"], 1);
 }
 
-/// In quiet hours nothing is checked. A check goes on when the user writes on, beside the agent's
+/// A check goes on when the user writes on, beside the agent's
 /// next turn, and the model then judges from what was said since whether its finding still
 /// matters: it speaks to where the chat is now, or says nothing.
 #[test]
@@ -450,23 +452,10 @@ fn a_check_goes_on_when_the_chat_does_and_the_model_judges_whether_it_still_matt
         let (status, changed) = host.ask("PUT", "/proactive-settings", Some(&settings));
         assert_eq!(status, 200, "{changed}");
     };
-    // The Hosts of the tests live in UTC.
-    let hour = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-        / 3600
-        % 24;
     put(
-        json!({"second_thought_enabled": true, "quiet_hours_start": hour,
-               "quiet_hours_end": (hour + 2) % 24, "audit_log": true}),
+        json!({"second_thought_enabled": true, "quiet_hours_start": 0, "quiet_hours_end": 0,
+               "audit_log": true}),
     );
-    host.send(&session, "What is here?", "moved-1");
-    wait_for("the turn in quiet hours", || host.state(&session) == "done");
-    std::thread::sleep(Duration::from_secs(4));
-    assert!(checks(&place).is_empty());
-
-    put(json!({"quiet_hours_start": 0, "quiet_hours_end": 0}));
     std::fs::write(place.root.join("hold"), "").unwrap();
     host.send(&session, "And now?", "moved-2");
     wait_for("the check that is held", || checks(&place).len() == 1);
@@ -524,7 +513,6 @@ fn a_check_goes_on_when_the_chat_does_and_the_model_judges_whether_it_still_matt
         entries.retain(|entry| entry["outcome"] == outcome);
         std::mem::take(entries)
     };
-    assert_eq!(kept("skipped: quiet hours").len(), 1);
     wait_for("both taps in the trail", || kept("spoke").len() == 2);
     let spoke = kept("spoke");
     let anew = spoke
@@ -566,10 +554,13 @@ fn a_check_goes_on_when_the_chat_does_and_the_model_judges_whether_it_still_matt
     });
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(texts().len(), 2, "{:?}", texts());
-    let dropped = kept("dropped: turned off, quiet hours or budget");
+    let dropped = kept("dropped: turned off");
     assert_eq!(dropped.len(), 1, "{dropped:?}");
     assert_eq!(dropped[0]["private_note"], "a new fact");
-    assert_eq!(dropped[0]["message_preview"], "");
+    assert_eq!(
+        dropped[0]["message_preview"],
+        "On second thought: ask for the statement first."
+    );
 }
 
 /// Codex and Antigravity check with the same full access, in the agent's folder, and keep no
