@@ -95,20 +95,20 @@ export component PaneStatusStrip inherits VerticalLayout {
             }
         }
     }
-    if root.pane.stall == "" && root.pane.live-status != "" && ChatLook.live-status-line: live-status-bar := Rectangle {
+    if root.pane.stall == "" && root.pane.live-status.length > 0 && ChatLook.live-status-line: live-status-bar := Rectangle {
         property <bool> is-stopped: root.pane.live-state == "interrupted";
         background: transparent;
         height: Grid.u14;
         accessible-role: text;
         accessible-id: "live-status:" + root.pane.id;
-        accessible-label: root.pane.live-status;
+        accessible-label: root.pane.live-status[0];
         HorizontalLayout {
             padding-left: Math.max(Space.medium, (parent.width - (Look.measure > 0px ? Math.min(parent.width - Space.panel, Look.measure + Space.page) : Math.min(parent.width - Space.panel, Grid.u410))) / 2 + Space.small);
             padding-right: Math.max(Space.medium, (parent.width - (Look.measure > 0px ? Math.min(parent.width - Space.panel, Look.measure + Space.page) : Math.min(parent.width - Space.panel, Grid.u410))) / 2 + Space.small);
             spacing: Space.room;
             if live-status-bar.is-stopped: Text {
                 horizontal-stretch: 1;
-                text: root.pane.live-status;
+                text: root.pane.live-status[0];
                 color: Palette.muted;
                 font-size: ChromeText.detail;
                 overflow: elide;
@@ -126,7 +126,7 @@ export component PaneStatusStrip inherits VerticalLayout {
                 accessible-role: none;
             }
             if !live-status-bar.is-stopped: Text {
-                text: root.pane.live-status;
+                text: root.pane.live-status[0];
                 color: root.pane.live-busy ? Palette.chrome-text : live-status-bar.is-stopped ? Palette.warning : Palette.muted;
                 font-size: ChromeText.detail;
                 overflow: elide;

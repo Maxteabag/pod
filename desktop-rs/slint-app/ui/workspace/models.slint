@@ -181,7 +181,9 @@ export struct PaneView {
     // "Working…" under the transcript (Show when ready, agent working).
     working: bool,
     // Live status words and the state that selects the icon. Both are empty when idle.
-    live-status: string,
+    // The words count the seconds of a running tool, so they are a list of one:
+    // changing them there leaves this struct, and all of the pane that reads it, as it is.
+    live-status: [string],
     live-state: string,
     live-busy: bool,
     live-stop-key: string,

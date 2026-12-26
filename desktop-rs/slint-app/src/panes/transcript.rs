@@ -12,6 +12,13 @@ use crate::view::fork_tag;
 
 mod splice;
 
+/// The live status words change in place: the pane's struct stays equal while
+/// they count, so a second passing repaints the words and not the whole pane.
+pub(super) fn sync_live_status(slot: &mut ModelRc<SharedString>, words: String) {
+    let words = if words.is_empty() { Vec::new() } else { vec![words.into()] };
+    crate::model_sync::sync_nested_model_rc(slot, words);
+}
+
 impl App {
     pub(super) fn pane_view(&self, pane: &PaneState) -> PaneView {
         let mut view = pane.view.clone();
@@ -147,7 +154,7 @@ impl App {
             // the typing dots.
             view.working = false;
         }
-        view.live_status = status.into();
+        sync_live_status(&mut view.live_status, status);
         view.live_state = state.into();
         view.live_busy = busy;
         view.live_stop_key = key.into();

@@ -80,7 +80,7 @@ fn lines(row: &crate::MessageRow) -> Vec<String> {
 }
 
 fn status() -> String {
-    view().live_status.to_string()
+    view().live_status.row_data(0).unwrap_or_default().to_string()
 }
 
 /// A message row's text as revealed so far.
