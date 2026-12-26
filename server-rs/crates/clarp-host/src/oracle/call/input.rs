@@ -261,7 +261,11 @@ impl RetiredInput {
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Disconnected {
+    /// The phone left while something was being written: how much of it went out is not known.
     Phone,
+    /// The phone had left before the write began: nothing of it went out, so the voice can
+    /// still be told that its call is over.
+    PhoneBefore,
     Replaced,
     Provider,
 }
@@ -311,6 +315,12 @@ async fn transfer_until<T>(
     transfer: impl Future<Output = Result<T, ()>>,
     limit: Duration,
 ) -> Result<T, Disconnected> {
+    if stopped.try_recv().is_ok() {
+        return Err(Disconnected::Replaced);
+    }
+    if line.disconnected() {
+        return Err(Disconnected::PhoneBefore);
+    }
     tokio::select! {
         biased;
         Some(()) = stopped.recv() => Err(Disconnected::Replaced),
@@ -584,11 +594,19 @@ mod tests {
             Err(Disconnected::Replaced)
         );
         assert!(!line.disconnected());
-        drop(carrier);
+        {
+            let mut half_written = std::pin::pin!(connected::<()>(&line, &mut stopped, pending()));
+            assert!(half_written.as_mut().now_or_never().is_none());
+            drop(carrier);
+            assert_eq!(half_written.await, Err(Disconnected::Phone));
+        }
         assert!(line.disconnected());
         assert_eq!(
-            connected::<()>(&line, &mut stopped, pending()).await,
-            Err(Disconnected::Phone)
+            connected::<()>(&line, &mut stopped, async {
+                panic!("nothing is written for a phone that has left")
+            })
+            .await,
+            Err(Disconnected::PhoneBefore)
         );
     }
 
