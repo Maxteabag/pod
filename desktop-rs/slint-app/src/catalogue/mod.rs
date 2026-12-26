@@ -18,6 +18,7 @@ use clarp_core::{prefs as core_prefs, settings::Settings, tr};
 
 use crate::{App, AppWindow};
 
+mod janitors;
 pub mod lanes;
 mod language;
 mod prefs;

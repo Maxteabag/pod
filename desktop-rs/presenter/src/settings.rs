@@ -121,6 +121,7 @@ pub fn shown_number(value: f64, step: f64, unit: &str) -> String {
 pub const SECTIONS: &[&str] = &[
     "CHATS",
     "PROACTIVE THINKING",
+    "JANITORS",
     "BEHAVIOUR",
     "EXPERIMENTS",
     "APPEARANCE",
@@ -145,6 +146,8 @@ pub fn section_title(section: &str) -> String {
         // i18n: Settings page, section heading: chat settings (noun)
         "CHATS" => tr!("Chats"),
         "PROACTIVE THINKING" => clarp_core::proactive::section_title(),
+        // i18n: Settings page, section heading: background helpers that tidy up, and the models they run on (noun)
+        "JANITORS" => tr!("Janitors"),
         // i18n: Settings page, section heading: features still being tried (noun)
         "EXPERIMENTS" => tr!("Experiments"),
         // i18n: Settings page, section heading: what happens when the app opens (noun)

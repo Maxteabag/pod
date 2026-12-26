@@ -1,0 +1,40 @@
+#. Settings, section heading (noun): background helpers and the models they run on
+msgid "Janitors"
+msgstr "जैनिटर"
+
+#. Settings > Janitors, row label (provider): the helpers that must answer quickly
+msgid "Fast janitors"
+msgstr "तेज़ जैनिटर"
+
+#. Settings > Janitors, under Fast janitors: which ones they are
+msgid "Message routing, alerts, decisions, intentions and stories."
+msgstr "मैसेज रूटिंग, अलर्ट, निर्णय, इरादे और स्टोरी।"
+
+#. Settings > Janitors, row label (noun): the fast janitors' AI model
+msgid "Fast model"
+msgstr "तेज़ मॉडल"
+
+#. Settings > Janitors, under Fast model
+msgid "Runs often while you wait, so speed counts."
+msgstr "अक्सर तब चलता है जब आप इंतज़ार कर रहे होते हैं, इसलिए गति मायने रखती है।"
+
+#. Settings > Janitors, row label (noun): how hard the fast janitors' model thinks
+msgid "Fast effort"
+msgstr "तेज़ प्रयास स्तर"
+
+#. Settings > Janitors, row label (provider): the helpers whose judgment matters more than speed
+msgid "Deep janitors"
+msgstr "गहन जैनिटर"
+
+#. Settings > Janitors, under Deep janitors: which ones they are
+msgid "Second Thought, Lingering, Goal keeper and speech vocabulary."
+msgstr "दूसरी राय, पृष्ठभूमि विचार, लक्ष्य रक्षक और वाक् शब्दावली।"
+
+#. Settings > Janitors, row label (noun): the deep janitors' AI model
+msgid "Deep model"
+msgstr "गहन मॉडल"
+
+#. Settings > Janitors, row label (noun): how hard the deep janitors' model thinks
+msgid "Deep effort"
+msgstr "गहन प्रयास स्तर"
+

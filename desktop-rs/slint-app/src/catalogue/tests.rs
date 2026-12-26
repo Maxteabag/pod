@@ -258,6 +258,12 @@ fn registered_settings_split_cleanly_between_client_and_host_and_cross_scope_sea
         "proactive-quiet-start",
         "proactive-quiet-end",
         "proactive-daily-limit",
+        "fast-janitors",
+        "fast-janitors-model",
+        "fast-janitors-effort",
+        "deep-janitors",
+        "deep-janitors-model",
+        "deep-janitors-effort",
     ] {
         let s = setting(id).unwrap_or_else(|| panic!("{id} must be registered"));
         assert_eq!(scope_for(s.id(), s.section), SettingScope::Host, "{id} must be Host");

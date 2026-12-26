@@ -325,6 +325,8 @@ fn settings_client_vs_host_scope_classification_and_categories() {
         ("lingering", "PROACTIVE THINKING"),
         ("proactive-model", "PROACTIVE THINKING"),
         ("proactive-daily-limit", "PROACTIVE THINKING"),
+        ("fast-janitors", "JANITORS"),
+        ("deep-janitors-model", "JANITORS"),
         ("voice-provider", "VOICE & AUDIO"),
         ("voice-fallback", "VOICE & AUDIO"),
         ("transcription-engine", "VOICE & AUDIO"),
@@ -378,6 +380,7 @@ fn settings_client_vs_host_scope_classification_and_categories() {
     assert!(section_in_scope_category(SettingScope::Host, "CHATS", "chats"));
     assert!(section_in_scope_category(SettingScope::Host, "NOTIFICATIONS", "chats"));
     assert!(section_in_scope_category(SettingScope::Host, "PROACTIVE THINKING", "chats"));
+    assert!(section_in_scope_category(SettingScope::Host, "JANITORS", "chats"));
     assert!(section_in_scope_category(SettingScope::Host, "VOICE & AUDIO", "speech"));
     assert!(section_in_scope_category(SettingScope::Host, "HOST STATUS", "status"));
     assert!(!section_in_scope_category(SettingScope::Host, "HOST", "status"));
