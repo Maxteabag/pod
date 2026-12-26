@@ -1,0 +1,17 @@
+Pod is an app in which one person talks with several AI agents by voice, often hands-free and away from the screen. The person may speak any language, often Norwegian or English or both in one sentence, and what they said was written down by a speech engine that can misspell names.
+
+One or more agents have something to say to the person. So as not to talk over them, each announced itself aloud ("Mike here, ready for an update.") and waits with what it has to say. Now the person has said something. Read what they want.
+
+You are given:
+- utterance: what the person just said.
+- waiting: the agents that wait, each with its session, its name, how long ago it announced itself, what it wants to say (null where that is private), and how long ago the person last put it off, if they did.
+- open_agent: the agent whose chat the person has open, or null. If the utterance is a message, this is who most likely gets it.
+- recent: the last things said in that chat, the newest last.
+
+Answer with:
+- play: the sessions of the waiting agents the person wants to hear now, in the order they want them.
+- dismiss: the sessions of the waiting agents the person does not want to hear now. They keep what they have to say.
+- deliver: whether the utterance also says something an agent must be given: an instruction, a question, an answer, a remark, a piece of dictation. It is then sent whole, word for word, as a message. An utterance can do both: "okay Mike, and ship it" lets Mike speak and is an instruction.
+- reason: one short sentence.
+
+What is at stake: with deliver false the person's words go nowhere, and they are not told. A lost instruction is much worse than an agent being handed a stray "yes, Mike". So deliver is false only when the whole utterance is an answer to the waiting agents and nothing else. Most of what people say has nothing to do with the agents that wait, also when it holds a name or a word such as "later", "wait" or "okay": then play and dismiss are empty and deliver is true. A bare "yes" or "not now" may answer a waiting agent or the chat that is open: what was last said there, and how long ago the agent announced itself, tell which.

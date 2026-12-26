@@ -3,8 +3,10 @@
 //! `fixtures/herald-vectors.json` is written by `server-rs/tools/herald-vectors.py`: what
 //! the Python Host's herald did, step by step, in scripts of what happens (clips arrive, the
 //! user opens an agent, sends, speaks, time passes, settings change, the herald's voice
-//! fails), and what its classifier made of things a user might say. The same must come of
-//! the same here.
+//! fails). The same must come of the same here.
+//!
+//! What the user's words meant to who waits is taken from the record: here a model reads them
+//! (`clarp-host`, `voice/herald_answer.rs`).
 //!
 //! One thing is each Host's own and is compared without it: when the user lets two agents
 //! speak in one breath, which of the two is played first. The Python Host keeps the raised
@@ -14,9 +16,7 @@
 
 use std::collections::BTreeMap;
 
-use clarp_kernel::herald::{
-    AWAITING_MS, Herald, Moment, OTHER_WORDS_MOST, Play, SHORT_MOST, Settings, Taken, meant, words,
-};
+use clarp_kernel::herald::{AWAITING_MS, Herald, Moment, Play, SHORT_MOST, Settings, Taken, words};
 use serde_json::{Value, json};
 
 fn vectors() -> Value {
@@ -51,7 +51,6 @@ fn the_heralds_words_and_settings_are_the_python_hosts() {
         vectors["awaiting_s"].as_f64().unwrap() * 1000.0
     );
     assert_eq!(vectors["most_short"], SHORT_MOST);
-    assert_eq!(vectors["residual"], OTHER_WORDS_MOST);
     // Kept and read back; what the Python Host kept is read as it reads it.
     let set = Settings {
         disabled: true,
@@ -129,36 +128,6 @@ fn the_heralds_words_and_settings_are_the_python_hosts() {
     }
 }
 
-#[test]
-fn what_a_user_says_means_what_the_python_host_takes_it_to_mean() {
-    let vectors = vectors();
-    let (mut utterances, mut signals) = (0, 0);
-    for room in vectors["said"].as_array().unwrap() {
-        let names = texts(&room["names"]);
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        for row in room["rows"].as_array().unwrap() {
-            let text = row["text"].as_str().unwrap();
-            let found = meant(text, &names);
-            utterances += 1;
-            signals += usize::from(!found.grants.is_empty() || !found.declines.is_empty());
-            assert_eq!(
-                found.grants,
-                texts(&row["grants"]),
-                "{text:?} among {names:?}: who may speak"
-            );
-            assert_eq!(
-                found.declines,
-                texts(&row["declines"]),
-                "{text:?} among {names:?}: who is to wait"
-            );
-        }
-    }
-    assert!(
-        utterances >= 100 && signals >= 60,
-        "{utterances}, {signals}"
-    );
-}
-
 /// Something that was played, as both Hosts' records are compared: which clip (`None`: the
 /// herald's own), whose, and whether across agents; or that the herald's clip was made.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -202,7 +171,8 @@ struct Room {
 
 impl Room {
     /// Does one step; gives what was played and what the Python Host's record calls the result.
-    fn act(&mut self, step: &Value) -> (Vec<Heard>, Value) {
+    /// `answer`: that result, of which whom the user let speak and whom they put off is taken.
+    fn act(&mut self, step: &Value, answer: &Value) -> (Vec<Heard>, Value) {
         let said = |key: &str| step[key].as_str().unwrap().to_string();
         match step["do"].as_str().unwrap() {
             "focus" => {
@@ -233,13 +203,9 @@ impl Room {
                 (Vec::new(), Value::Null)
             }
             "say" => {
-                let names = self.names.clone();
-                let name_of = move |session: &str| names.get(session).cloned().unwrap_or_default();
-                let (granted, declined, plays) = self.herald.said(&said("text"), &name_of);
-                (
-                    heard_here(plays),
-                    json!({ "granted": granted, "declined": declined }),
-                )
+                let (play, dismiss) = (texts(&answer["granted"]), texts(&answer["declined"]));
+                let plays = self.herald.answered(&play, &dismiss, self.now_ms);
+                (heard_here(plays), answer.clone())
             }
             "clip" => {
                 let (session, n) = (said("session"), step["n"].as_u64().unwrap());
@@ -264,7 +230,7 @@ impl Room {
                     Taken::Raise(attempt) => {
                         // What happens while the herald's clip is being made.
                         if let Some(during) = step.get("during") {
-                            heard.extend(self.act(during).0);
+                            heard.extend(self.act(during, &Value::Null).0);
                         }
                         if self.voice_works {
                             heard.push(Heard::Made(session.clone()));
@@ -314,7 +280,7 @@ fn the_herald_does_what_the_python_hosts_does_step_by_step() {
         };
         for (place, row) in script["steps"].as_array().unwrap().iter().enumerate() {
             let step = &row["step"];
-            let (heard, result) = room.act(step);
+            let (heard, result) = room.act(step, &row["result"]);
             steps += 1;
             let there = heard_there(&row["heard"]);
             raised += usize::from(
@@ -421,4 +387,50 @@ fn focused_session_suppresses_herald_even_while_awaiting_another_agent() {
         }]
     );
     assert!(herald.pending().is_empty());
+}
+
+#[test]
+fn who_is_put_off_keeps_the_hand_up_and_can_be_heard_later() {
+    let mut herald: Herald<u64> = Herald::default();
+    let at = Moment {
+        open: "rachel",
+        now_ms: 1_000_000,
+    };
+    for (session, clip) in [("mike", 1), ("bella", 2)] {
+        let taken = herald.ingest((session, clip), (Some(400), true), at, Settings::default());
+        let Taken::Raise(attempt) = taken else {
+            panic!("expected {session} to raise a hand");
+        };
+        assert_eq!(herald.made(&attempt, true, at).len(), 1);
+    }
+    let (mike, bella) = ("mike".to_string(), "bella".to_string());
+    // Bella may speak and Mike is to wait: he does, and it is known since when.
+    let plays = herald.answered(
+        std::slice::from_ref(&bella),
+        std::slice::from_ref(&mike),
+        1_005_000,
+    );
+    assert_eq!(
+        plays,
+        [Play::Clip {
+            session: bella.clone(),
+            clip: 2,
+            across: true
+        }]
+    );
+    let waiting = herald.waiting();
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(
+        (
+            waiting[0].session.as_str(),
+            waiting[0].held.as_slice(),
+            waiting[0].since_ms,
+            waiting[0].put_off_ms
+        ),
+        ("mike", [1].as_slice(), 1_000_000, Some(1_005_000))
+    );
+    // One who was opened while the user's words were read is not played again.
+    assert!(herald.answered(&[bella], &[], 1_006_000).is_empty());
+    assert_eq!(herald.answered(&[mike], &[], 1_007_000).len(), 1);
+    assert!(herald.waiting().is_empty());
 }

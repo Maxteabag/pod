@@ -3,24 +3,23 @@
 //! When an agent says something aloud and its user is not with that agent, the reply is
 //! not played over whatever the user is doing. A short clip is played instead, "<name>
 //! here, ready for an update.", and the reply is held until the user turns to that agent:
-//! opens it, writes to it, or says yes and its name. A reply of a few words is played at
+//! opens it, writes to it, or says that it may speak ([`Herald::answered`]). A reply of a few words is played at
 //! once. The user is with an agent when it is the open/focused one, or for a minute after a
 //! message went to it. A focused agent never raises a herald, even while awaiting another.
 //!
-//! This is the Python Host's rule (`server/lib/herald.py`, `server/lib/intent.py`), and it
-//! is on there unless the owner turns it off. Here it is a machine without clocks, voices
+//! This is the Python Host's rule (`server/lib/herald.py`), and it is on there unless the
+//! owner turns it off. What the user's words mean to who waits is not read here: a model does
+//! (`clarp-host`, `voice/herald_answer.rs`). Here it is a machine without clocks, voices
 //! or streams of its own: it is told what happens and says what is to be played. Making
 //! the herald's clip takes an engine and a while, so a clip that raises a hand is taken in
 //! two steps ([`Herald::ingest`], [`Herald::made`]), and what happens in between is taken
 //! as it comes.
 //!
-//! Held to the Python Host's own manager and classifier by
+//! Held to the Python Host's own manager by
 //! `tests/fixtures/herald-vectors.json`.
 
 use std::collections::BTreeMap;
-use std::sync::LazyLock;
 
-use regex::Regex;
 use serde_json::{Value, json};
 
 use crate::python;
@@ -196,6 +195,18 @@ pub enum Taken<C> {
     Raise(Attempt),
 }
 
+/// An agent whose hand is up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reply<C> {
+    pub session: String,
+    /// What it holds, in the order it came.
+    pub held: Vec<C>,
+    /// When its hand went up.
+    pub since_ms: i64,
+    /// When the user last said "not now" to it.
+    pub put_off_ms: Option<i64>,
+}
+
 /// Where the user is when a clip arrives.
 #[derive(Debug, Clone, Copy)]
 pub struct Moment<'a> {
@@ -213,6 +224,9 @@ pub struct Herald<C> {
     held: BTreeMap<String, Vec<C>>,
     /// The sessions whose hand is up, in the order their heralds played.
     pending: Vec<String>,
+    /// When each of them raised it, and when the user last put it off.
+    raised: BTreeMap<String, i64>,
+    put_off: BTreeMap<String, i64>,
     /// The sessions whose herald is being made, each with the attempt's number.
     inflight: BTreeMap<String, u64>,
     attempts: u64,
@@ -224,6 +238,8 @@ impl<C> Default for Herald<C> {
             awaiting: None,
             held: BTreeMap::new(),
             pending: Vec::new(),
+            raised: BTreeMap::new(),
+            put_off: BTreeMap::new(),
             inflight: BTreeMap::new(),
             attempts: 0,
         }
@@ -241,9 +257,16 @@ impl<C: Clone> Herald<C> {
         self.held.get(session).map_or(&[], Vec::as_slice)
     }
 
+    /// The hand of a session comes down.
+    fn lower(&mut self, session: &str) {
+        self.pending.retain(|pending| pending != session);
+        self.raised.remove(session);
+        self.put_off.remove(session);
+    }
+
     /// Everything that is held of one session is played, across agents or as it comes.
     fn flush(&mut self, session: &str, across: bool) -> Vec<Play<C>> {
-        self.pending.retain(|pending| pending != session);
+        self.lower(session);
         let held = self.held.remove(session).unwrap_or_default();
         held.into_iter()
             .map(|clip| Play::Clip {
@@ -263,7 +286,7 @@ impl<C: Clone> Herald<C> {
         held.retain(|clip| !is_it(clip));
         if held.is_empty() {
             self.held.remove(session);
-            self.pending.retain(|pending| pending != session);
+            self.lower(session);
         }
     }
 
@@ -381,185 +404,39 @@ impl<C: Clone> Herald<C> {
             return self.flush(session, false);
         }
         self.pending.push(session.to_string());
+        self.raised.insert(session.to_string(), at.now_ms);
         vec![Play::Herald {
             session: session.to_string(),
         }]
     }
 
-    /// The user said something. `name_of` gives a session's agent's name. A yes with the
-    /// name of an agent whose hand is up lets what it holds be played; a no leaves it
-    /// held. Gives the sessions that were granted and those that were declined, and what
-    /// is played.
-    pub fn said(
-        &mut self,
-        text: &str,
-        name_of: &dyn Fn(&str) -> String,
-    ) -> (Vec<String>, Vec<String>, Vec<Play<C>>) {
-        if self.pending.is_empty() {
-            return (Vec::new(), Vec::new(), Vec::new());
-        }
-        // An agent without a name cannot be called. Of two with one name the later is.
-        let mut session_of: BTreeMap<String, String> = BTreeMap::new();
-        let mut names: Vec<String> = Vec::new();
-        for session in &self.pending {
-            let name = name_of(session);
-            if name.is_empty() {
-                continue;
-            }
-            if session_of.insert(name.clone(), session.clone()).is_none() {
-                names.push(name);
+    /// Who waits with a hand up, in the order they raised it, and what each holds.
+    pub fn waiting(&self) -> Vec<Reply<C>> {
+        let each = self.pending.iter().map(|session| Reply {
+            session: session.clone(),
+            held: self.held(session).to_vec(),
+            since_ms: self.raised.get(session).copied().unwrap_or_default(),
+            put_off_ms: self.put_off.get(session).copied(),
+        });
+        each.collect()
+    }
+
+    /// The user answered those whose hands are up: what the ones in `play` hold is played, in
+    /// that order, and the ones in `dismiss` hold on to it with their hands still up, so that the
+    /// user can let them speak later. Who has no hand up is passed over: they were heard, or
+    /// opened, while the user's words were read.
+    pub fn answered(&mut self, play: &[String], dismiss: &[String], now_ms: i64) -> Vec<Play<C>> {
+        for session in dismiss {
+            if self.pending.contains(session) {
+                self.put_off.insert(session.clone(), now_ms);
             }
         }
-        let listed: Vec<&str> = names.iter().map(String::as_str).collect();
-        let meant = meant(text, &listed);
-        let sessions = |names: &[String]| -> Vec<String> {
-            let found = names.iter().filter_map(|name| session_of.get(name));
-            found.cloned().collect()
-        };
-        let (granted, declined) = (sessions(&meant.grants), sessions(&meant.declines));
         let mut plays = Vec::new();
-        for session in &granted {
-            plays.extend(self.flush(session, true));
-        }
-        (granted, declined, plays)
-    }
-}
-
-// ---- what the user meant ----------------------------------------------------------------------
-
-/// "Go ahead, talk."
-const YES: &str = r"yes|yeah|yep|yup|sure|ok|okay|go\s*ahead|go\s*on|go\s*for\s*it|shoot|tell\s*me|talk(?:\s*to\s*me)?|what(?:'s| is)\s*up|what(?:'s| is)\s*it|let(?:'s| us)\s*hear\s*(?:it|you)?|hit\s*me|i'?m\s*listening";
-/// "Not now."
-const NO: &str = r"not\s*now|later|in\s*a\s*(?:minute|sec(?:ond)?|moment|bit)|hold\s*on|wait|hush|shh+|be\s*quiet|quiet|stop\s*talking";
-/// What follows a name that is called: "Rachel, what's up".
-const CALLED: &str = r"what(?:'s| is)?\s*(?:up|it|going\s*on)|go|talk|shoot|tell\s*me";
-/// A yes or a no is a command, and the words of one are few: with more words than this
-/// beside the names and the phrases, what was said is a message.
-pub const OTHER_WORDS_MOST: usize = 2;
-
-fn pattern(text: String) -> Regex {
-    // Written here, not read from anywhere: one that does not compile is a mistake in this
-    // file, which the tests of the vectors would not get past.
-    #[allow(clippy::expect_used)]
-    Regex::new(&text).expect("a pattern of this module compiles")
-}
-
-static A_YES: LazyLock<Regex> = LazyLock::new(|| pattern(format!(r"(?:^|\s)(?:{YES})(?:\s|$)")));
-static A_NO: LazyLock<Regex> = LazyLock::new(|| pattern(format!(r"(?:^|\s)(?:{NO})(?:\s|$)")));
-/// Any of the phrases, with what ends it apart: a phrase ends before a blank or at the end,
-/// and the blank is the next phrase's to begin at.
-static A_PHRASE: LazyLock<Regex> =
-    LazyLock::new(|| pattern(format!(r"(?:^|\s)(?:{YES}|{NO}|{CALLED})(\s|$)")));
-static CALLED_FIRST: LazyLock<Regex> = LazyLock::new(|| pattern(format!("^(?:{CALLED})")));
-static MARKS: LazyLock<Regex> = LazyLock::new(|| pattern(r#"[.,;:!?"]+"#.to_string()));
-
-/// What the user's words mean for the agents whose hands are up.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Meant {
-    /// The names that may speak.
-    pub grants: Vec<String>,
-    /// The names that are to wait.
-    pub declines: Vec<String>,
-}
-
-/// Small letters, no marks, one blank between words. Apostrophes stay: "what's".
-fn plain(text: &str) -> String {
-    let small = text.to_lowercase();
-    let unmarked = MARKS.replace_all(python::strip(&small), " ").into_owned();
-    let mut plain = String::with_capacity(unmarked.len());
-    let mut in_blank = false;
-    for sign in unmarked.chars() {
-        if python::blank(sign) {
-            if !in_blank {
-                plain.push(' ');
+        for session in play {
+            if self.pending.contains(session) {
+                plays.extend(self.flush(session, true));
             }
-            in_blank = true;
-        } else {
-            plain.push(sign);
-            in_blank = false;
         }
+        plays
     }
-    plain
-}
-
-/// A name as a whole word.
-fn named(name: &str) -> Option<Regex> {
-    Regex::new(&format!(r"\b{}\b", regex::escape(&name.to_lowercase()))).ok()
-}
-
-/// How many words a plain utterance has beside the names and the phrases.
-fn other_words(plain: &str, names: &[&str]) -> usize {
-    let mut rest = String::with_capacity(plain.len());
-    let mut at = 0;
-    while at <= plain.len() {
-        let Some(found) = A_PHRASE.captures_at(plain, at) else {
-            break;
-        };
-        let (Some(whole), Some(end)) = (found.get(0), found.get(1)) else {
-            break;
-        };
-        rest.push_str(&plain[at..whole.start()]);
-        rest.push(' ');
-        // The phrase ends where its end begins; a phrase of nothing cannot be.
-        at = end.start().max(whole.start() + 1);
-    }
-    rest.push_str(plain.get(at..).unwrap_or(""));
-    for name in names {
-        if let Some(name) = named(name) {
-            rest = name.replace_all(&rest, " ").into_owned();
-        }
-    }
-    rest.split(python::blank)
-        .filter(|word| !word.is_empty())
-        .count()
-}
-
-/// What an utterance means for each of the names: a yes near the name or the name called
-/// lets it speak, a no near the name (or a bare no, when it is the only name) makes it
-/// wait. Strict on purpose: a yes that is missed is asked for again, and a backlog nobody
-/// asked for is not played.
-pub fn meant(text: &str, names: &[&str]) -> Meant {
-    let mut meant = Meant::default();
-    if text.is_empty() || names.is_empty() {
-        return meant;
-    }
-    let plain = plain(text);
-    if other_words(&plain, names) > OTHER_WORDS_MOST {
-        return meant;
-    }
-    let bare_no = A_NO.is_match(&plain);
-    let words: Vec<&str> = plain.split(' ').filter(|word| !word.is_empty()).collect();
-    let as_said = python::strip(text).to_lowercase();
-    for name in names {
-        let small = name.to_lowercase();
-        let Some(as_word) = named(name) else {
-            continue;
-        };
-        if !as_word.is_match(&plain) {
-            if bare_no && names.len() == 1 {
-                meant.declines.push((*name).to_string());
-            }
-            continue;
-        }
-        let Some(place) = words.iter().position(|word| *word == small) else {
-            continue;
-        };
-        // The three words before the name and after it: no wider, so that "go ahead
-        // Rachel but Bella later" does not let Bella speak.
-        let around = words[place.saturating_sub(3)..words.len().min(place + 4)].join(" ");
-        if A_YES.is_match(&around) {
-            meant.grants.push((*name).to_string());
-            continue;
-        }
-        if A_NO.is_match(&around) {
-            meant.declines.push((*name).to_string());
-            continue;
-        }
-        let after = words[place + 1..words.len().min(place + 5)].join(" ");
-        let asked = Regex::new(&format!(r"\b{}\b\s*\?", regex::escape(&small)));
-        if CALLED_FIRST.is_match(&after) || asked.is_ok_and(|asked| asked.is_match(&as_said)) {
-            meant.grants.push((*name).to_string());
-        }
-    }
-    meant
 }

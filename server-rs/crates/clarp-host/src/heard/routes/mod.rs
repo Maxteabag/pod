@@ -359,9 +359,12 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
     let joined = heard::joined(&said.segments);
     let text = heard::kept(&joined);
     let mut answer = heard::answer(&text, &trace, hands_free);
-    // A yes or a no to an agent whose hand is up is a word to the herald, and no message:
-    // the app is told, and sends nothing.
-    if !text.is_empty() && app.mouth.heard(&text).await {
+    // Words that a model reads as an answer to an agent whose hand is up, and nothing more, are
+    // no message: the app is told, and sends nothing.
+    if !text.is_empty()
+        && crate::voice::herald_answer::taken(app, &text, recorded_for.map(|member| &**member))
+            .await
+    {
         answer["herald_consumed"] = json!(true);
     }
     let duration = clarp_heard::format_duration_ms(said.seconds);

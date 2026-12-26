@@ -45,8 +45,8 @@ pub(crate) use types::body_text;
 pub use types::{ApiError, Asker, Door};
 
 // The contract, the features and which of them this Host has as it is set up.
-pub use capabilities::{FEATURES, HOST_CONTRACT, MIN_IOS_CONTRACT};
 use capabilities::features;
+pub use capabilities::{FEATURES, HOST_CONTRACT, MIN_IOS_CONTRACT};
 
 mod app;
 pub use app::{App, router};
