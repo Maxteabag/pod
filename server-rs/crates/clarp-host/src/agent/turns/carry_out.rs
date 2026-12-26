@@ -52,6 +52,9 @@ impl Worker {
                 let tx = self.tx.clone();
                 let (turn, attempt) = (order.turn, order.attempt);
                 let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                // A turn that is over holds its own no longer.
+                self.gateway_cancels
+                    .retain(|_, cancel| Arc::strong_count(cancel) > 1);
                 self.gateway_cancels.insert(turn, cancel.clone());
                 let spawned = std::thread::Builder::new()
                     .name(format!("gateway-{}", turn.0))

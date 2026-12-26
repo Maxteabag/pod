@@ -21,7 +21,7 @@ use crate::config::EffectiveGateway;
 use crate::launcher::Told;
 
 pub use super::gateway_mcp::GatewayMcpEndpoint;
-use super::gateway_mcp::ToolCatalog;
+use super::gateway_mcp::{Tools, arguments_of};
 use super::gateway_wait as wait;
 
 /// Default maximum tool-call loop iterations per gateway turn.
@@ -226,7 +226,13 @@ pub fn run_gateway_turn(
     );
     messages.push(json!({"role": "user", "content": shielded_user}));
 
-    let catalog = ToolCatalog::discover(&req.mcp_servers, req.org_policy.as_ref());
+    let tools = Tools::found(&req.mcp_servers, req.org_policy.as_ref(), cancel)?;
+    if let Some((user, model)) = tools.missed() {
+        let text = scrub_egress(&user).scrubbed;
+        emit(&json!({"type": "notice", "code": "mcp_unavailable", "text": text}));
+        let before_prompt = messages.len() - 1;
+        messages.insert(before_prompt, json!({"role": "system", "content": model}));
+    }
     let agent = gateway_http_agent();
     let max_rounds = req.max_tool_rounds.max(1);
     let mut tool_calls_executed = 0usize;
@@ -248,7 +254,7 @@ pub fn run_gateway_turn(
             req,
             &dlp.active_profile,
             &messages,
-            &catalog.openai_tools,
+            tools.offered(),
             cancel,
             &mut emit,
         )?;
@@ -281,22 +287,19 @@ pub fn run_gateway_turn(
             if cancel.load(Ordering::Acquire) {
                 return Err("gateway turn cancelled".to_string());
             }
-            let parsed_args =
-                serde_json::from_str::<Value>(&tc.arguments).unwrap_or_else(|_| json!({}));
+            let arguments = arguments_of(&tc.arguments);
             emit(&json!({
                 "type": "tool_start",
                 "id": tc.id,
                 "name": tc.name,
-                "input": parsed_args,
+                "input": arguments.as_ref().map_or_else(|_| json!(tc.arguments), Value::clone),
             }));
             rpc_seq += 1;
-            let (raw_output, is_err) = match catalog.execute(
-                &req.mcp_servers,
-                req.org_policy.as_ref(),
-                rpc_seq,
-                &tc.name,
-                parsed_args,
-            ) {
+            let done = match arguments {
+                Ok(arguments) => tools.call(cancel, rpc_seq, &tc.name, arguments)?,
+                Err(why) => Err(why),
+            };
+            let (raw_output, is_err) = match done {
                 Ok(out) => {
                     tool_calls_executed += 1;
                     (out, false)
