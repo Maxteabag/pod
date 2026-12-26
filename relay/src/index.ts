@@ -191,7 +191,9 @@ export class HostRelay implements DurableObject {
     });
   }
 
-  private async abortStreamsForHost(target: WebSocket | null, reason: string): Promise<void> {
+  // Never waits for a stream to end: abort() settles only once the write under way is taken, and a
+  // phone that stopped reading never takes it. Waiting kept the Host from connecting again.
+  private abortStreamsForHost(target: WebSocket | null, reason: string): void {
     for (const [id, p] of [...this.pending]) {
       if (target !== null && p.hostWs !== target) continue;
       this.pending.delete(id);
@@ -202,7 +204,7 @@ export class HostRelay implements DurableObject {
         }
       } else {
         p.fail(new Error(reason));
-        await p.writer?.abort(reason).catch(() => {});
+        void p.writer?.abort(reason).catch(() => {});
       }
     }
     if (target === null) {
@@ -238,8 +240,9 @@ export class HostRelay implements DurableObject {
     const headPromise = new Promise<{ status: number; headers: Headers; readable: ReadableStream<Uint8Array> | null }>((resolve, reject) => {
       this.pending.set(id, { head: resolve, fail: reject, hostWs: host, isWs: false, isHead, backlogBytes: 0 });
     });
-    // Prevent unhandled rejection if we exit before awaiting headPromise.
-    headPromise.catch(() => {});
+    // Settles when the Host answered or the request failed. Handling the rejection here also
+    // prevents an unhandled one if we exit before awaiting headPromise.
+    const settled = headPromise.then(() => undefined, () => undefined);
 
     // The relay hands a packed answer to the phone byte for byte (below), so the Host may pack it
     // for a phone that takes gzip: a JSON answer, and an event stream that asks with gzip=1. The
@@ -256,12 +259,21 @@ export class HostRelay implements DurableObject {
     if (!this.sendToHost(host, json(K.REQ, id, { method: request.method, path, headers, passthrough_encoding: true }))) {
       return failSend();
     }
-    // Stream the request body in bounded chunks, then mark its end.
+    // Stream the request body in bounded chunks, then mark its end. The Host serves a request once
+    // its body is whole, so an answer before that is a refusal, an abort or a lost Host: the rest
+    // of the body is not wanted, and a phone that stalls in it must not keep its stream.
+    let whole = true;
     if (request.body) {
       const reader = request.body.getReader();
       try {
         for (;;) {
-          const { value, done } = await reader.read();
+          const read = await Promise.race([settled, reader.read()]);
+          if (!read) {
+            whole = false;
+            void reader.cancel("request is over").catch(() => {});
+            break;
+          }
+          const { value, done } = read;
           if (done) break;
           for (let o = 0; o < value.length; o += CHUNK) {
             if (!this.sendToHost(host, frame(K.REQ_BODY, id, value.subarray(o, o + CHUNK)))) {
@@ -277,7 +289,7 @@ export class HostRelay implements DurableObject {
         return new Response(JSON.stringify({ error: "request body read failed" }), { status: 502, headers: { "content-type": "application/json" } });
       }
     }
-    if (!this.sendToHost(host, frame(K.REQ_END, id))) {
+    if (whole && !this.sendToHost(host, frame(K.REQ_END, id))) {
       return failSend();
     }
 
@@ -305,7 +317,7 @@ export class HostRelay implements DurableObject {
     const replaced = this.ctx.getWebSockets("host");
     for (const old of replaced) safeClose(old, 1012, "replaced");
     if (replaced.length > 0 || this.pending.size > 0 || this.ctx.getWebSockets("client").length > 0) {
-      await this.abortStreamsForHost(null, "host replaced");
+      this.abortStreamsForHost(null, "host replaced");
     }
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1], ["host"]);
@@ -348,6 +360,7 @@ export class HostRelay implements DurableObject {
       return;
     }
     if (typeof message === "string") return; // control text from host (only "ping", auto-answered)
+    if (message.byteLength < 5) return; // no frame of the protocol: it names no stream
     const { kind, id, payload } = parse(message);
     let p = this.pending.get(id);
     if (p && p.hostWs && p.hostWs !== ws) return;
@@ -358,24 +371,35 @@ export class HostRelay implements DurableObject {
     if (!p) { if (kind !== K.ABORT && kind !== K.RES_END && kind !== K.WS_CLOSE) this.sendToHost(ws, frame(K.ABORT, id)); return; }
     switch (kind) {
       case K.RES_HEAD: {
-        const h = JSON.parse(new TextDecoder().decode(payload)) as { status: number; headers: Record<string, string> };
+        if (!p.head) break; // one head per request, and none for a WebSocket
         const headers = new Headers();
+        let status: number;
         let rawContentLength: string | undefined;
-        for (const [k, v] of Object.entries(h.headers)) {
-          const lower = k.toLowerCase();
-          if (lower === "content-length") {
-            rawContentLength = v;
-            continue;
+        try {
+          const h = JSON.parse(new TextDecoder().decode(payload)) as { status: number; headers: Record<string, string> };
+          status = h.status;
+          for (const [k, v] of Object.entries(h.headers)) {
+            const lower = k.toLowerCase();
+            if (lower === "content-length") {
+              rawContentLength = String(v);
+              continue;
+            }
+            if (!HOP_BY_HOP.has(lower)) headers.append(k, v);
           }
-          if (!HOP_BY_HOP.has(lower)) headers.append(k, v);
+        } catch {
+          // An answer that cannot be read fails its own request at once, and no other.
+          this.pending.delete(id);
+          this.sendToHost(ws, frame(K.ABORT, id));
+          p.fail(new Error("unreadable answer from host"));
+          break;
         }
-        const noBody = Boolean(p.isHead) || h.status === 204 || h.status === 304;
+        const noBody = Boolean(p.isHead) || status === 204 || status === 205 || status === 304;
         const parsedLen = rawContentLength !== undefined && /^\d+$/.test(rawContentLength.trim())
           ? Number(rawContentLength.trim()) : NaN;
         const validLength = Number.isSafeInteger(parsedLen);
         const fixed = !noBody && validLength && parsedLen > 0
           && !headers.has("content-encoding") && typeof FixedLengthStream === "function";
-        if (validLength && (p.isHead || (h.status === 206 && fixed))) {
+        if (validLength && (p.isHead || (status === 206 && fixed))) {
           headers.set("content-length", String(parsedLen));
         }
         let readable: ReadableStream<Uint8Array> | null = null;
@@ -390,7 +414,7 @@ export class HostRelay implements DurableObject {
           writer.closed.catch(() => { if (this.pending.delete(id)) this.sendToHost(ws, frame(K.ABORT, id)); });
           readable = stream.readable;
         }
-        p.head?.({ status: h.status, headers, readable });
+        p.head({ status, headers, readable });
         p.head = undefined;
         break;
       }
@@ -412,7 +436,12 @@ export class HostRelay implements DurableObject {
         }, () => {});
         break;
       }
-      case K.RES_END: p.writer?.close().catch(() => {}); this.pending.delete(id); break;
+      case K.RES_END:
+        this.pending.delete(id);
+        // With the stream forgotten, the 60 s limit no longer finds it: say here that no head came.
+        if (p.head) p.fail(new Error("host ended without an answer"));
+        p.writer?.close().catch(() => {});
+        break;
       case K.WS_ACCEPT: break;
       case K.WS_MSG: {
         try {
@@ -429,10 +458,12 @@ export class HostRelay implements DurableObject {
         break;
       }
       case K.WS_CLOSE: {
-        const c = JSON.parse(new TextDecoder().decode(payload)) as { code?: number; reason?: string };
+        let c: { code?: number; reason?: string } = {};
+        try { c = JSON.parse(new TextDecoder().decode(payload)) ?? {}; } catch {} // closed all the same
         if (p.clientWs) this.untrackClient(p.clientWs);
-        safeClose(p.clientWs, c.code ?? 1000, c.reason ?? "");
+        safeClose(p.clientWs, c.code ?? 1000, String(c.reason ?? ""));
         this.pending.delete(id);
+        if (p.head) p.fail(new Error("host ended without an answer"));
         break;
       }
       case K.ABORT:
@@ -455,11 +486,11 @@ export class HostRelay implements DurableObject {
     }
     // Always clean up any streams still tied to the closing Host socket itself,
     // even when a successor Host socket is already active.
-    await this.abortStreamsForHost(ws, "host disconnected");
+    this.abortStreamsForHost(ws, "host disconnected");
     const activeHost = this.host();
     if (activeHost && activeHost !== ws) return;
     // No active Host remains: fail any remaining hibernated/untracked streams too.
-    await this.abortStreamsForHost(null, "host disconnected");
+    this.abortStreamsForHost(null, "host disconnected");
   }
 
   async webSocketError(ws: WebSocket, _e: unknown): Promise<void> {
