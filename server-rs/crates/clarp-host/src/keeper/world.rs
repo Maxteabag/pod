@@ -21,7 +21,7 @@ pub(super) fn fitted(text: &str, most: usize) -> String {
     }
     let told = format!(" [cut: {signs} characters in all]");
     let room = most.saturating_sub(told.chars().count());
-    clip(&text, room) + &told
+    python::first(&text, room).to_string() + &told
 }
 
 /// The words of a row as the model may read them, in at most `most` signs, and its uses of

@@ -172,7 +172,7 @@ impl GoalBook {
             item.completed_at = TERMINAL_ITEM_STATUSES.contains(&status).then_some(now);
             item.status = status.to_string();
             if let Some(detail) = detail {
-                item.detail = clip(detail, 2_000);
+                item.detail = cut(detail, 2_000);
             }
         }
         plan.updated_at = now;
@@ -206,8 +206,8 @@ impl GoalBook {
         update: &Update<'_>,
         now: i64,
     ) -> Result<(Change, Vec<Value>), NotUpdated> {
-        let progress = clip(crate::python::strip(update.progress), 2_000);
-        let next_work = clip(crate::python::strip(update.next_work), 1_000);
+        let progress = cut(crate::python::strip(update.progress), 2_000);
+        let next_work = cut(crate::python::strip(update.next_work), 1_000);
         if progress.is_empty() {
             return Err(NotUpdated::Invalid("updater checkpoint requires progress"));
         }
@@ -238,7 +238,7 @@ impl GoalBook {
                 item.active_ms += (now - started).max(0);
             }
             changed.push(json!({
-                "item_id": item_id, "from": item.status, "status": status, "note": clip(said, 500),
+                "item_id": item_id, "from": item.status, "status": status, "note": cut(said, 500),
             }));
             // A paused goal's work is not running: its clock stays stopped.
             item.started_at = (status == "in_progress" && running).then_some(now);
@@ -262,7 +262,7 @@ impl GoalBook {
             }),
         );
         let detail = json!({
-            "reason": format!("Goal keeper: {}", clip(&progress, 200)), "by": "goal-keeper",
+            "reason": format!("Goal keeper: {}", cut(&progress, 200)), "by": "goal-keeper",
             "model": update.model, "steps": changed, "source_refs": sources,
         });
         let revision = plan.revision;

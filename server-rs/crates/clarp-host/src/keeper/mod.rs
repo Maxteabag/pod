@@ -36,8 +36,8 @@ use std::time::{Duration, Instant};
 
 use clarp_actor::conversation::{Versioned, Which};
 use clarp_kernel::conversation::Entry;
-use clarp_kernel::goals::Goal;
 use clarp_kernel::goals::keeper::{self as rules, ROLE};
+use clarp_kernel::goals::{Goal, cut};
 use clarp_kernel::janitors::book::Agent;
 use clarp_kernel::janitors::demand::in_scope;
 use clarp_kernel::python;
@@ -128,10 +128,6 @@ struct Read {
     rows: Vec<rules::Row>,
     /// How many older rows were let go of.
     left_out: usize,
-}
-
-fn clip(text: &str, most: usize) -> String {
-    text.chars().take(most).collect()
 }
 
 impl Desk {
