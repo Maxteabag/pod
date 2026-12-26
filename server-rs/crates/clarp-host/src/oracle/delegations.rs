@@ -12,6 +12,7 @@
 //! The routes answer as the Python Host's (`server/lib/routes/oracle.py`).
 
 use std::collections::{BTreeSet, HashMap};
+use std::time::Duration;
 
 use axum::Router;
 use axum::http::StatusCode;
@@ -67,6 +68,9 @@ async fn written(app: &App, book: &mut Book) -> Result<(), Unavailable> {
     Ok(())
 }
 
+/// How long an agent has to say what became of a turn of its own.
+const FATE_ANSWERS_WITHIN: Duration = Duration::from_secs(1);
+
 /// What became of the turn of a delegation, as the agent it was handed to says, and the
 /// session of that agent's tool as it is now. An agent that is no longer there has no
 /// turns.
@@ -92,13 +96,21 @@ async fn fate_of(app: &App, row: &Delegation) -> Result<(TurnFate, String), Unav
 /// The delegations that are not over are held against what became of their turns: one
 /// whose turn began is under way; one whose turn ended is ended at the moment the turn
 /// was, with its answer, or as failed with the words its failure was told in; and one
-/// whose turn is gone failed.
-async fn looked_again(app: &App, book: &mut Book) -> Result<(), Unavailable> {
+/// whose turn is gone failed. One whose agent cannot say now stays as it stands: an agent
+/// that does not open, or that a slow disk holds, is no reason to refuse the others' work.
+async fn looked_again(app: &App, book: &mut Book) {
     let open = book.rows().iter().filter(|row| row.status.active());
     let open: Vec<Delegation> = open.cloned().collect();
+    // Each agent answers from its own thread: they are asked together.
+    let asked = open.into_iter().map(|row| async move {
+        let said = tokio::time::timeout(FATE_ANSWERS_WITHIN, fate_of(app, &row)).await;
+        (row, said)
+    });
     let mut fates = Vec::new();
-    for row in open {
-        let (fate, tool_session) = fate_of(app, &row).await?;
+    for (row, said) in futures_util::future::join_all(asked).await {
+        let Ok(Ok((fate, tool_session))) = said else {
+            continue;
+        };
         // A delegation taken before the agent's tool had a session is told with it from
         // the moment the tool has one.
         book.tool_session(&row.delegation_id, &tool_session);
@@ -148,7 +160,6 @@ async fn looked_again(app: &App, book: &mut Book) -> Result<(), Unavailable> {
         },
         now,
     );
-    Ok(())
 }
 
 /// The book for one request: looked at again, handed to the request, and written once the
@@ -159,7 +170,7 @@ async fn with_book<T>(
 ) -> Result<T, ApiError> {
     let mut held = app.oracle.delegations.lock().await;
     let book = opened(app, &mut held).await?;
-    looked_again(app, book).await?;
+    looked_again(app, book).await;
     let answered = request(book).await;
     written(app, book).await?;
     answered

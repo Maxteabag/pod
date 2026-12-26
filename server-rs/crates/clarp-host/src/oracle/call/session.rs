@@ -25,6 +25,7 @@ enum Pending {
     },
 }
 
+mod beside;
 mod drive;
 mod mind;
 mod readout;
@@ -68,6 +69,8 @@ struct Session<'a> {
     unkept: bool,
     /// The checkpoint that is being written beside the talk, at most one at a time.
     saving: Option<Saving>,
+    /// The look at this call's delegations that a tick asked for.
+    looking: beside::Beside<Vec<Delegation>>,
     /// PCM and Done already admitted by the phone at an input handoff.
     retired: RetiredInput,
     /// The agent that thinks behind the voice, in a call that has one.
@@ -102,6 +105,23 @@ impl Session<'_> {
         }
         let rows = delegations::rows_of(self.app, self.machine.owned()).await;
         rows.unwrap_or_default()
+    }
+
+    /// The same for a tick, which never stands still for them. `None`: the book, or an agent
+    /// that something was handed to, is slow to answer, and a later tick has them.
+    async fn rows_in_time(&mut self) -> Option<Vec<Delegation>> {
+        if self.machine.owned().is_empty() {
+            return Some(Vec::new());
+        }
+        let (app, owned) = (self.app, self.machine.owned());
+        let asks = || {
+            let (app, owned) = (app.clone(), owned.clone());
+            async move {
+                let rows = delegations::rows_of(&app, &owned).await;
+                rows.unwrap_or_default()
+            }
+        };
+        self.looking.answer(asks).await
     }
 
     /// What the conversation said to keep of the talk is kept. `false`: the thread is no
@@ -558,7 +578,9 @@ impl Session<'_> {
         self.mind_speaks().await;
         let now = self.now();
         let looks = self.machine.tick(&mut self.said, now);
-        let rows = self.rows().await;
+        let Some(rows) = self.rows_in_time().await else {
+            return;
+        };
         if self.machine.live_webrtc() {
             self.said.phone(webrtc::work(&rows));
         }

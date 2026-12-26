@@ -10,6 +10,7 @@ use clarp_kernel::fluid::Fluid;
 use clarp_kernel::oracle::mind;
 use clarp_protocol::requests::SendRequest;
 
+use super::beside::Beside;
 use super::*;
 use crate::edge::{OracleDestination, send_oracle_message_from};
 use crate::voice_timeline;
@@ -36,6 +37,10 @@ pub(super) struct Mind {
     sending: bool,
     /// Since when it has words of the user's that it has not finished with.
     at_work_since: Option<i64>,
+    /// What is new in its conversation, and up to where that read it, as a tick asked for it.
+    reading: Beside<(Option<u64>, Vec<Versioned>)>,
+    /// That it is at rest, to be said after what it wrote until then.
+    rested: Option<String>,
 }
 
 impl Mind {
@@ -50,17 +55,34 @@ impl Mind {
             taken: BTreeSet::new(),
             sending: false,
             at_work_since: None,
+            reading: Beside::default(),
+            rested: None,
         })
     }
 
-    /// What of its conversation is new since it was read.
-    async fn news(&mut self) -> Vec<Versioned> {
-        let agent = &self.member.agent;
-        let mut read_to = match self.read_to {
+    /// What of its conversation is new since it was read. `None`: it is slow to answer, and a
+    /// later tick has it.
+    async fn news(&mut self) -> Option<Vec<Versioned>> {
+        let (member, read_to, began_ms) = (&self.member, self.read_to, self.began_ms);
+        let asks = || Self::read(member.clone(), read_to, began_ms);
+        let (read_to, news) = self.reading.answer(asks).await?;
+        self.read_to = read_to;
+        Some(news)
+    }
+
+    /// The rows of the agent's conversation after `read_to`, or since `began_ms` where it was
+    /// not read yet, and up to where it is read with them.
+    async fn read(
+        member: Arc<Member>,
+        read_to: Option<u64>,
+        began_ms: i64,
+    ) -> (Option<u64>, Vec<Versioned>) {
+        let agent = &member.agent;
+        let mut read_to = match read_to {
             Some(read_to) => read_to,
-            None => match agent.revision_at(self.began_ms).await {
+            None => match agent.revision_at(began_ms).await {
                 Ok(at) => at,
-                Err(_) => return Vec::new(),
+                Err(_) => return (None, Vec::new()),
             },
         };
         let mut news = Vec::new();
@@ -76,8 +98,7 @@ impl Mind {
                 break;
             }
         }
-        self.read_to = Some(read_to);
-        news
+        (Some(read_to), news)
     }
 
     /// The text of a row the voice is to be given: a finished reply of this call's time that
@@ -149,6 +170,7 @@ impl Session<'_> {
         };
         mind.sending = true;
         mind.at_work_since = Some(now.wall_ms);
+        mind.rested = None;
         let trace = ids::hex(8);
         let session = mind.member.record.session.clone();
         voice_timeline::record(
@@ -199,9 +221,14 @@ impl Session<'_> {
         let Some(mind) = &mut self.mind else {
             return;
         };
-        // Taken before the rows are read: what it wrote last is among them.
-        let rests = mind.rests();
-        for row in mind.news().await {
+        // Taken before the rows are asked for: what it wrote last is among them.
+        if mind.reading.is_idle() && mind.rested.is_none() {
+            mind.rested = mind.rests();
+        }
+        let Some(news) = mind.news().await else {
+            return;
+        };
+        for row in news {
             let Some(text) = mind.takes(row) else {
                 continue;
             };
@@ -213,7 +240,7 @@ impl Session<'_> {
                     "detail": { "thread_id": self.call.thread_id, "given": given } }),
             );
         }
-        if let Some(fact) = rests {
+        if let Some(fact) = mind.rested.take() {
             self.machine.mind_state(&fact, &mut self.said);
         }
     }

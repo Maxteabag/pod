@@ -500,6 +500,7 @@ async fn clean_close_during_admission_blocks_ordinary_and_eleven_tool_launch() {
                 came,
                 unkept: false,
                 saving: None,
+                looking: beside::Beside::default(),
                 retired: RetiredInput::default(),
                 mind: None,
             };
