@@ -182,13 +182,11 @@ impl<F: Fn(u32, u32) -> bool> Measure<F> {
         ])
     }
 
-    // The typing indicator is transparent. Read its complete silhouette,
-    // including the outer halves of the last dot and of the leading text.
-    fn typing(&self, slices: &[Band]) -> Verdict {
-        let f = self.frame;
+    /// The marks in `area`, each a run of inked columns.
+    fn columns(&self, area: Area) -> Vec<Area> {
         let mut columns: Vec<Area> = Vec::new();
-        for x in f.l..=f.r {
-            let Some(column) = self.bounds(Area { l: x, r: x, ..f }) else {
+        for x in area.l..=area.r {
+            let Some(column) = self.bounds(Area { l: x, r: x, ..area }) else {
                 continue;
             };
             if let Some(last) = columns.last_mut().filter(|c| c.r + 1 == x) {
@@ -199,6 +197,42 @@ impl<F: Fn(u32, u32) -> bool> Measure<F> {
                 columns.push(column);
             }
         }
+        columns
+    }
+
+    /// Icon, title, clock and chevron on one line. The title's first letter
+    /// stands for it: a capital has no descender to pull its middle down.
+    fn row(&self, outlined: bool) -> Verdict {
+        let f = self.frame;
+        // Inside the outline and its rounded corners.
+        let (dx, dy) = if outlined { (6. * self.scale, 3. * self.scale) } else { (0., 0.) };
+        let (dx, dy) = (dx.round() as u32, dy.round() as u32);
+        let marks = self.columns(Area { l: f.l + dx, t: f.t + dy, r: f.r.saturating_sub(dx), b: f.b.saturating_sub(dy) });
+        let details = f.l + f.width() * 3 / 4;
+        let [icon, title, ..] = marks.as_slice() else {
+            return Err("missing row icon and title");
+        };
+        let (Some(clock), Some(chevron)) = (marks.iter().find(|m| m.l >= details), marks.last()) else {
+            return Err("missing row details");
+        };
+        if icon.width() as f32 > 16. * self.scale || title.l >= details {
+            return Err("working row requires icon, title and details");
+        }
+        // A row without an outline has only its own line to keep to.
+        let line = if outlined { f.cy() } else { title.cy() };
+        Ok(vec![
+            self.band("icon", *icon, line),
+            self.band("title", *title, line),
+            self.band("clock", *clock, line),
+            self.band("chevron", *chevron, line),
+        ])
+    }
+
+    // The typing indicator is transparent. Read its complete silhouette,
+    // including the outer halves of the last dot and of the leading text.
+    fn typing(&self, slices: &[Band]) -> Verdict {
+        let f = self.frame;
+        let columns = self.columns(f);
         let [caption @ .., a, b, c] = columns.as_slice() else {
             return Err("missing typing dots");
         };
@@ -229,9 +263,8 @@ impl<F: Fn(u32, u32) -> bool> Measure<F> {
 
     pub fn roles(&self, story: &str, content: Area, slices: &[Band]) -> Verdict {
         match story {
-            "working-pill" | "working-pill-shimmer" if slices.len() != 3 => {
-                Err("working row requires icon, title and details")
-            }
+            "working-pill" | "working-pill-shimmer" => self.row(true),
+            "live-tool-step" => self.row(false),
             "typing-indicator" => self.typing(slices),
             "status-pill" | "kit-badge" => self.pair("dot", content),
             "kit-chip" => self.pair("key", content),
