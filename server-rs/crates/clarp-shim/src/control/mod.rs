@@ -25,6 +25,7 @@ const HOLD_RETRY_AFTER: Duration = Duration::from_millis(25);
 /// A stopped child can need a short window to finish exec and unblock its parent.
 const HOLD_RETRY_WINDOW: Duration = Duration::from_millis(10);
 pub(crate) const ENDED_WHILE_HELD: &str = "the tool was ended while it was held";
+const NOT_STILL: &str = "the tool did not stand still within the bound";
 /// How often a Stop's grace looks whether anything of the tool's group is left.
 const GROUP_LOOKED_AT: Duration = Duration::from_millis(50);
 /// How long a shim whose tool has ended waits for the requests that reached it to be answered.
@@ -624,9 +625,8 @@ impl Control {
                 }
                 _ => {
                     drop(hold);
-                    let why = "the tool did not stand still within the bound";
-                    self.let_go(&format!("refused: {why}"));
-                    return Err(why);
+                    self.let_go(&format!("refused: {NOT_STILL}"));
+                    return Err(NOT_STILL);
                 }
             }
             drop(hold);
@@ -720,11 +720,16 @@ impl Control {
 
     fn let_go_at_the_bound(&self) {
         let mut hold = self.hold.lock().unwrap_or_else(PoisonError::into_inner);
-        while let Hold::Held { until, .. } = *hold {
+        while let Hold::Held { until, timing, .. } = *hold {
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 drop(hold);
-                self.let_go("let go at the bound");
+                // The hold itself may be about to refuse for the same bound: whichever of the
+                // two comes first says the same.
+                match timing.still {
+                    Some(_) => self.let_go("let go at the bound"),
+                    None => self.let_go(&format!("refused: {NOT_STILL}")),
+                };
                 return;
             }
             (hold, _) = self
