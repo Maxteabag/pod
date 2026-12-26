@@ -28,9 +28,9 @@ fn canonical_module_ids_keys_and_aliases_cover_all_modules() {
         (ClarpModule::Goals, "goals", "goals"),
         (ClarpModule::Intentions, "intentions", "intentions"),
         (ClarpModule::Janitors, "janitors", "janitors"),
-        (ClarpModule::Podcasts, "podcasts", "podcasts"),
         (ClarpModule::CarMode, "carMode", "car_mode"),
         (ClarpModule::Watch, "watch", "watch"),
+        (ClarpModule::Widgets, "widgets", "widgets"),
         (ClarpModule::Flic, "flic", "flic"),
     ];
     for (module, id, host_key) in expected {

@@ -546,7 +546,7 @@ fn voice_descriptor() -> FeatureDescriptor {
             order: 10,
         }),
         sse_event_kinds: &["tts-ready", "voice-clip", "audio", "tts-error"],
-        artifact_kinds: &["audio"],
+        artifact_kinds: &["audio", "podcast"],
         data_requirements: &[
             FeatureDataRequirement::TranscriptionCapabilities,
             FeatureDataRequirement::VoicePlayback,
@@ -755,21 +755,6 @@ fn janitors_descriptor() -> FeatureDescriptor {
     }
 }
 
-fn podcasts_descriptor() -> FeatureDescriptor {
-    FeatureDescriptor {
-        id: ClarpModule::Podcasts,
-        is_core: false,
-        nav_item: None,
-        extra_nav_items: Vec::new(),
-        commands: Vec::new(),
-        settings_section: None,
-        sse_event_kinds: &["podcast-updated", "artifact-updated"],
-        artifact_kinds: &["podcast"],
-        data_requirements: &[FeatureDataRequirement::ArtifactsFeed],
-        cross_host_enabled: false,
-    }
-}
-
 fn car_mode_descriptor() -> FeatureDescriptor {
     FeatureDescriptor {
         id: ClarpModule::CarMode,
@@ -788,6 +773,22 @@ fn car_mode_descriptor() -> FeatureDescriptor {
 fn watch_descriptor() -> FeatureDescriptor {
     FeatureDescriptor {
         id: ClarpModule::Watch,
+        is_core: false,
+        nav_item: None,
+        extra_nav_items: Vec::new(),
+        commands: Vec::new(),
+        settings_section: None,
+        sse_event_kinds: &[],
+        artifact_kinds: &[],
+        data_requirements: &[],
+        cross_host_enabled: false,
+    }
+}
+
+// Widgets live on the phone; the desktop only knows the Host has them.
+fn widgets_descriptor() -> FeatureDescriptor {
+    FeatureDescriptor {
+        id: ClarpModule::Widgets,
         is_core: false,
         nav_item: None,
         extra_nav_items: Vec::new(),
@@ -835,9 +836,9 @@ pub fn catalog() -> Vec<Box<dyn PodDesktopFeature>> {
         Box::new(feature(ClarpModule::Stories, stories_descriptor)),
         Box::new(feature(ClarpModule::Goals, goals_descriptor)),
         Box::new(feature(ClarpModule::Janitors, janitors_descriptor)),
-        Box::new(feature(ClarpModule::Podcasts, podcasts_descriptor)),
         Box::new(feature(ClarpModule::CarMode, car_mode_descriptor)),
         Box::new(feature(ClarpModule::Watch, watch_descriptor)),
+        Box::new(feature(ClarpModule::Widgets, widgets_descriptor)),
         Box::new(feature(ClarpModule::Flic, flic_descriptor)),
     ]
 }

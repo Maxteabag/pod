@@ -69,14 +69,10 @@ fn host_protocol_modules_and_presets_match_desktop_core() {
     let host_wire_keys: HashSet<String> = host_key_arms.iter().map(|(_, k)| k.clone()).collect();
 
     // Organization talks to standalone pod-org-host rather than the personal Host manifest.
-    // The Desktop module and the Host implementation ship on separate branches.
-    let before_recordings = fs::read_to_string(proto_path.parent().unwrap().join("../../clarp-host/src/edge.rs"))
-        .is_ok_and(|edge| edge.contains("pub const HOST_CONTRACT: u64 = 276;"));
     let desktop_host_keys: HashSet<String> = ClarpModule::ALL
         .iter()
         .copied()
         .filter(|m| *m != ClarpModule::Organization)
-        .filter(|m| !before_recordings || *m != ClarpModule::Recordings)
         .map(|m| m.host_key().to_string())
         .collect();
     assert_eq!(
