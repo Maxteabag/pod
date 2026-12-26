@@ -740,9 +740,6 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("claude_mcp_mode", 284),
 ];
 
-/// After this long without an event, a stream is sent a heartbeat.
-const HEARTBEAT: Duration = Duration::from_secs(10);
-
 mod app;
 pub use app::{App, router};
 
