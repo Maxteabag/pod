@@ -71,6 +71,7 @@ mod studio_checks;
 mod startup_checks;
 // ---- live items
 mod live_checks;
+mod display_off_checks;
 mod observe_checks;
 mod a2a_checks;
 mod row_overlap_checks;
@@ -139,6 +140,7 @@ mod nested_helper_checks;
 mod narrow_checks;
 // ---- the Host's kept processes in the settings (lane_settings)
 mod lanes_checks;
+mod long_chat_cost;
 // ---- native forms (render_spec) in the chat
 mod render_spec_checks;
 // ---- Settings → Language switches the window's language at once
@@ -761,6 +763,7 @@ pub fn start_check(name: &str, out: String) {
         "liquid-prism" => liquid_prism::check_theme(out),
         "animated-themes" => animated_themes::run(out),
         "native-glass" => animated_themes::native(out),
+        "display-off" => display_off_checks::display_off_check(out),
         "artifact-canvas" => artifact_checks::canvas_check(out),
         "composer" => composer_check(out),
         "panes" => panes_check(out),
@@ -903,6 +906,7 @@ pub fn start_check(name: &str, out: String) {
         "explorer" => explorer_checks::explorer_check(out),
         #[cfg(target_os = "linux")]
         "frame-budget" => budget_checks::frame_budget_check(out),
+        "long-chat-cost" => long_chat_cost::long_chat_cost_check(out),
         "a2a" => {
             row_overlap_checks::watch();
             a2a_checks::a2a_check(out)
