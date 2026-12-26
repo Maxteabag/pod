@@ -6,6 +6,21 @@ use row_overlap_checks::{id_of, rect as bounds, visit};
 use slint::platform::Key;
 use std::collections::BTreeSet;
 
+/// "SCOPE:CATEGORY[:SETTING]" (`CLARP_SHOT_COMMAND=settings-at:…`): one
+/// Settings page, at a row.
+pub(in crate::e2e) fn open_at(app: &crate::App, w: &AppWindow, at: &str) {
+    let mut parts = at.splitn(3, ':');
+    let (scope, category) = (parts.next().unwrap_or("client"), parts.next().unwrap_or("all"));
+    settings_view::open(app, w);
+    settings_view::scope_chosen(app, w, scope);
+    settings_view::category_chosen(app, w, category);
+    if let Some(id) = parts.next() {
+        let at = w.get_setting_rows().iter().position(|row| row.id == id);
+        check(at.is_some(), &format!("{id} listed before the shot"));
+        w.set_setting_current(at.map_or(-1, |i| i as i32));
+    }
+}
+
 fn inspect_page(w: &AppWindow, seen: &mut BTreeSet<String>) -> Option<(f32, f32)> {
     let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
     let list = chrome_layout_checks::descendant(&root, "settings-list")?;

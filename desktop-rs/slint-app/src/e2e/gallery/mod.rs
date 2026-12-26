@@ -45,7 +45,7 @@ mod presets;
 mod publications;
 mod queuebar;
 mod scrollbars;
-mod settings;
+pub(super) mod settings;
 pub(super) mod sheets;
 mod values;
 

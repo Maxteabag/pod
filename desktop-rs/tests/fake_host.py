@@ -369,6 +369,12 @@ tool_explanation_settings = {"enabled": True, "detail_level": 2}
 # Coordination between agents (feature hidden_coordination, Host contract
 # 120): off until a check turns it on; the Host's value, and each chat's own.
 coordination = {"on": False, "visibility": "hide", "overrides": {}}
+# Proactive thinking (feature proactive_thinking, Host contract 304): off
+# until --proactive; the Host's global settings, and each agent's own choice
+# on its row.
+proactive = {"on": False, "settings": {"second_thought_enabled": True, "lingering_enabled": False,
+                                       "provider": "claude", "model": "claude-opus-5-6", "quiet_hours_start": 22,
+                                       "quiet_hours_end": 8, "daily_budget": 4, "taps_today": 1}}
 # The owner's settings of lanes (feature lane_settings, Rust Host contract
 # 178): off until /__control/lane-settings turns it on. `settings` are the
 # values the Host uses, `held` what the lanes hold now.
@@ -2073,6 +2079,8 @@ class Handler(BaseHTTPRequestHandler):
                 features.append("spoken_when_asked")
             if coordination["on"]:
                 features.append("hidden_coordination")
+            if proactive["on"]:
+                features.append("proactive_thinking")
             if transit["on"]:
                 features.append("agent_backend_transit")
             if audience_returns:
@@ -2148,6 +2156,9 @@ class Handler(BaseHTTPRequestHandler):
                     "active":{"conversation_id":parent["conversation_id"], "message_count":len(turns["rachel"]),
                               "preview":turns["rachel"][-1]["text"] if turns["rachel"] else ""},
                     "sessions":[{"history_id":"hist-first","title":"First discussion","message_count":3}]})
+        if url.path == "/proactive-settings" and proactive["on"]:
+            with state_lock:
+                return self.reply(200, proactive["settings"])
         if url.path == "/agents/snapshot":
             if not roster_release.wait(30):
                 return self.reply(503, {"error": "fixture held roster snapshot"})
@@ -2824,6 +2835,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"path": f"/srv/data/uploads/{suffix}", "name": name})
             return self.reply(200, {"path": f"/srv/uploads/{name}", "name": name})
         body = json.loads(raw or b"{}")
+        if url.path == "/agent-proactive" and proactive["on"]:
+            record({"method": "POST", "path": url.path, "body": body})
+            with state_lock:
+                for agent in agents:
+                    if agent["session"] == body.get("session"):
+                        agent.update({k: v for k, v in body.items() if k in ("second_thought", "lingering")})
+                        return self.reply(200, agent)
+            return self.reply(404, {"error": "no such agent"})
         if module_contract == "257" and url.path.startswith("/modules/"):
             return self.module_write("POST", url.path, body)
         if url.path == "/server-update" and os.environ.get("CLARP_TEST_HOST_UPDATE"):
@@ -4120,6 +4139,10 @@ def do_PUT(self):
     record({"method": "PUT", "path": url.path, "body": body})
     if not self.authorized():
         return self.reply(401, {"error": "unauthorized"})
+    if url.path == "/proactive-settings" and proactive["on"]:
+        with state_lock:
+            proactive["settings"].update(body)
+            return self.reply(200, proactive["settings"])
     if url.path.startswith("/turn-queue/"):
         item = url.path.split("/")[2]
         with state_lock:
@@ -4230,6 +4253,7 @@ def main():
     parser.add_argument("--timed-row", action="store_true", help="show an ongoing turn for elapsed-time layout review")
     parser.add_argument("--rich", action="store_true")
     parser.add_argument("--branch-example", action="store_true")
+    parser.add_argument("--proactive", action="store_true", help="offer proactive thinking (Second Thought, Lingering)")
     args = parser.parse_args()
     global notification_events_offered, chat_read_cursor
     chat_read_cursor = args.chat_read_cursor
@@ -4255,6 +4279,10 @@ def main():
     if args.rich:
         become_rich()
     fill_roster(args.roster)
+    if args.proactive:
+        proactive["on"] = True
+        for agent in agents:
+            agent.update(second_thought="default", lingering="default", proactive_eligible=True)
     if args.branch_example and args.roster:
         for i, agent in enumerate(agents[2:]):
             agent["last_activity"] = now - (22 + i) * 60_000
