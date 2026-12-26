@@ -6,6 +6,8 @@ use tokio::time::Instant as Clock;
 const PCM_INTERVAL: Duration = Duration::from_millis(40);
 const VAD_TAIL: Duration = Duration::from_millis(840);
 const IDLE_PCM_INTERVAL: Duration = Duration::from_secs(20);
+/// How long a request of the voice waits for the user's words it was made from.
+const WORDS_WITHIN: Duration = Duration::from_secs(10);
 
 pub(super) struct Connection {
     pub(super) session: muse::Session,
@@ -17,6 +19,8 @@ pub(super) struct Connection {
     reconnects: u32,
     billed: Duration,
     metered: bool,
+    /// The request that waits for its words, and since when.
+    wordless: Option<(String, Clock)>,
 }
 
 pub(super) async fn open(app: &App, choice: &Value, direct: bool) -> Option<Upstream> {
@@ -45,6 +49,7 @@ pub(super) async fn open(app: &App, choice: &Value, direct: bool) -> Option<Upst
             reconnects: 0,
             billed: Duration::ZERO,
             metered: false,
+            wordless: None,
         })),
         events: VecDeque::new(),
         failures: Vec::new(),
@@ -55,6 +60,35 @@ pub(super) async fn open(app: &App, choice: &Value, direct: bool) -> Option<Upst
 impl Connection {
     pub(super) fn setup_deadline(&self) -> Option<Clock> {
         (!self.session.ready()).then_some(self.socket_opened + Duration::from_secs(20))
+    }
+
+    /// Time passed: a request whose words did not come is answered, so that the voice does not
+    /// wait for it in silence.
+    pub(super) fn passes(&mut self, now: Clock) -> Vec<Effect> {
+        let Some(id) = self.session.wordless() else {
+            self.wordless = None;
+            return Vec::new();
+        };
+        match &self.wordless {
+            Some((held, since)) if held == id => {
+                if now.saturating_duration_since(*since) < WORDS_WITHIN {
+                    return Vec::new();
+                }
+            }
+            _ => {
+                self.wordless = Some((id.to_owned(), now));
+                return Vec::new();
+            }
+        }
+        self.wordless = None;
+        realtime::convert_effects(self.session.give_up_on_words())
+    }
+
+    /// The Host read nothing for this long: that time is not the provider's.
+    pub(super) fn excuse(&mut self, away: Duration) {
+        if let Some((_, since)) = &mut self.wordless {
+            *since += away;
+        }
     }
 
     pub(super) fn silence_at(&self) -> Option<Clock> {
@@ -193,5 +227,55 @@ impl Upstream {
                 }),
         );
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_waits_ten_seconds_for_its_words_and_each_has_its_own_time() {
+        let opened = Clock::now();
+        let mut line = Connection {
+            session: muse::Session::new("rain".into(), false),
+            address: String::new(),
+            opened,
+            socket_opened: opened,
+            next_silence: opened,
+            last_audio: None,
+            reconnects: 0,
+            billed: Duration::ZERO,
+            metered: false,
+            wordless: None,
+        };
+        let told = |line: &mut Connection, kind: &str, mut message: Value| {
+            message["type"] = json!(kind);
+            line.receive(&json!({"type":kind,"message":message}))
+        };
+        line.send(&json!({"type":"session.start","session":{}}), "key");
+        told(&mut line, "session.created", json!({}));
+        let asks = |line: &mut Connection, item: &str, id: &str| {
+            let spoken = json!({"item_id":item});
+            told(line, "input_audio_buffer.speech_started", spoken.clone());
+            told(line, "input_audio_buffer.committed", spoken);
+            let request = json!({"delegation_id":id});
+            told(line, "conversation.delegation.created", request);
+        };
+        asks(&mut line, "one", "first");
+        assert!(line.passes(opened).is_empty());
+        // The user spoke again: the next request has a time of its own.
+        asks(&mut line, "two", "second");
+        let later = opened + WORDS_WITHIN;
+        assert!(line.passes(later).is_empty());
+        line.excuse(Duration::from_secs(1));
+        assert!(line.passes(later + WORDS_WITHIN).is_empty());
+        let over = later + WORDS_WITHIN + Duration::from_secs(1);
+        let answered = line.passes(over);
+        assert!(
+            matches!(&answered[..], [Effect::Send(output), Effect::Send(_)]
+            if output["message"]["item"]["delegation_id"] == "second")
+        );
+        assert!(line.passes(over + WORDS_WITHIN).is_empty(), "once");
     }
 }

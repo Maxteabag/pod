@@ -36,6 +36,20 @@ impl Session {
         effects
     }
 
+    /// Nobody was heard for long, and the provider neither ended the onset nor
+    /// took it as input: a noise, or a microphone that went off in the middle.
+    /// What waits to be read out goes on. The buffer stays, so words that are
+    /// committed after all are heard as any are. A stop or a Done has its own
+    /// deadline and is not let go.
+    pub fn abandon_input(&mut self) -> Vec<Effect> {
+        let mut effects = Vec::new();
+        if self.ready() && self.listening() && !self.input.awaiting_commit() {
+            self.let_go = true;
+            self.reply(&mut effects);
+        }
+        effects
+    }
+
     /// Independent waits can overlap. A cancellation before creation still
     /// needs the original creation receipt. Only its arrival starts the
     /// response-ID-specific cancellation wait.

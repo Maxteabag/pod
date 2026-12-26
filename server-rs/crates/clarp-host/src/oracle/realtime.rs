@@ -191,7 +191,7 @@ impl Session {
 
     pub(super) fn send(&mut self, event: &Value) -> Vec<Effect> {
         let now = Instant::now();
-        if matches!(&self.provider, Provider::ElevenLabs(session) if session.listening())
+        if self.listening()
             && event["type"] == "session.input_audio.append"
             && let Some(audio) = event["audio"].as_str()
             && clarp_kernel::python::b64decode(audio).is_some_and(|pcm| audible(&pcm))
@@ -209,13 +209,20 @@ impl Session {
         if now.saturating_duration_since(self.heard) < ONSET_WAIT {
             return Vec::new();
         }
-        match &mut self.provider {
-            Provider::ElevenLabs(session) if session.listening() => {
-                let effects = session.abandon_input();
-                self.observe_wait(now, &effects);
-                convert_effects(effects)
-            }
-            _ => Vec::new(),
+        if !self.listening() {
+            return Vec::new();
+        }
+        self.update(now, |provider| match provider {
+            Provider::ElevenLabs(session) => session.abandon_input(),
+            Provider::OpenAI(session) => session.abandon_input(),
+        })
+    }
+
+    /// Whether the provider heard somebody begin, and nothing came of it yet.
+    fn listening(&self) -> bool {
+        match &self.provider {
+            Provider::ElevenLabs(session) => session.listening(),
+            Provider::OpenAI(session) => session.listening(),
         }
     }
 

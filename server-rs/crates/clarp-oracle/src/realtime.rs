@@ -123,6 +123,9 @@ pub struct Session {
     ask_for_clarification: bool,
     question_audio: fn(&str) -> bool,
     speech: Speech,
+    // Nobody was heard for long after the onset that `speech` listens to. It
+    // holds back no readout, and a commit of it still counts.
+    let_go: bool,
     response: Response,
     // Stable across unrelated events and replays. Keep provider strings
     // out of the Host's deadline map, including on every PCM packet.
@@ -156,6 +159,7 @@ impl Session {
             ask_for_clarification: false,
             question_audio: |_| true,
             speech: Speech::Quiet,
+            let_go: false,
             response: Response::Idle,
             utterance: 0,
             generation: 0,
@@ -199,9 +203,11 @@ impl Session {
         self.utterance
     }
 
-    /// Includes the wait for a matching commit after a stop or Done.
+    /// Includes the wait for a matching commit after a stop or Done, also of
+    /// an onset that was let go before it.
     pub fn listening(&self) -> bool {
         matches!(self.speech, Speech::Listening(_))
+            && (!self.let_go || self.input.awaiting_commit())
     }
 
     /// An automatic result is credited at its first context write. Only
@@ -214,7 +220,8 @@ impl Session {
             && self.handed.is_empty()
             && match &self.speech {
                 Speech::Quiet => true,
-                Speech::Listening(_) | Speech::Unclear => false,
+                Speech::Listening(_) => !self.listening(),
+                Speech::Unclear => false,
                 Speech::Committed(turn) => {
                     !turn.needs_reply && !matches!(turn.words, Words::ToolWaiting { .. })
                 }
@@ -477,6 +484,7 @@ impl Session {
                     self.supersede_input(effects);
                     self.utterance += 1;
                     self.speech = Speech::Listening(item.to_owned());
+                    self.let_go = false;
                     if ended {
                         self.finish_input(effects);
                     }
