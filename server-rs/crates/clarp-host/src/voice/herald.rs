@@ -293,3 +293,8 @@ impl Mouth {
         self.tell(&self.fleet.directory(), plays, None, None);
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+#[path = "herald_tests.rs"]
+mod tests;
