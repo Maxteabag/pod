@@ -187,6 +187,9 @@ pub struct TurnDone {
     pub full_text: String,
     /// The agent still waits for an answer from the user: the push makes a sound.
     pub needs_response: bool,
+    /// The user typed the message it answers in the desktop app: the phone hears of it only
+    /// once they have left the desk.
+    pub asked_from_desktop: bool,
     /// What the owner switches it by ([`clarp_kernel::notify_events`]).
     pub event: Event,
     pub agent_id: String,
@@ -229,6 +232,8 @@ pub struct Requested {
     pub order: Order,
     /// Original issue boundary when a restart assigned a new delivery order.
     pub(crate) issued: Option<crate::fleet::chat_cursor::Stamp>,
+    /// What the arbiter said of it before, where it was kept off the phone.
+    pub(crate) held: reminders::Held,
 }
 
 /// A ring of an agent as it is now, and what happened to it: `ring` for the incoming call,

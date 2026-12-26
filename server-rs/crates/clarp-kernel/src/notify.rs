@@ -2,7 +2,8 @@
 //!
 //! The rule is small on purpose: a turn tells the user when it ended with something meant
 //! for the user. Telling is a badge and an unread mark; a push follows unless the agent is
-//! muted or the user sat at the desk when asking. What agents say to each other, and what
+//! muted or the user asked at the desk. (The Host still offers a reply asked at the desk to the
+//! phone once the user has left it.) What agents say to each other, and what
 //! the Host does on a schedule, stays in the conversation and tells nobody.
 //!
 //! These are the Python Host's rules (`server/lib/policies/notifications.py`), decision for
@@ -18,7 +19,7 @@ const USER_FACING: [&str; 2] = ["user", "watcher"];
 /// reply.
 const NOTIFYING: [&str; 2] = ["speak", "text-reply"];
 /// The app a message names itself as when it was sent from the desk.
-const DESKTOP: &str = "desktop";
+pub const DESKTOP: &str = "desktop";
 
 /// The turn that ended, as far as the rule looks at it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -5,6 +5,15 @@ mod glance;
 
 pub(super) use glance::{badge_chat, told_state, waits_for_an_account, working_for_badge};
 
+/// Whether what this agent tells its user is put to the Attention Arbiter even where the
+/// owner's switch for it is off. A muted, snoozed, helper or quiet agent pages nobody.
+fn reaches_arbiter(record: &crate::fleet::AgentRecord, now: i64) -> bool {
+    !record.muted
+        && !record.is_helper()
+        && !record.is_quiet()
+        && record.active_snoozed_until(now).is_none()
+}
+
 impl Worker {
     /// Publishes the agent's view and tells the clients what changed since they were last told.
     pub(super) fn show(&mut self, changed: Changed, joined_reads: &[JoinedRead]) {
@@ -470,41 +479,42 @@ impl Worker {
                 // Attention Arbiter for non-muted replies on needs-only agents so urgent
                 // outages are never silently dropped.
                 let needs_only_reply_candidate = event == clarp_kernel::notify_events::Event::Reply
-                    && !record.muted
-                    && !record.is_helper()
-                    && !record.is_quiet()
-                    && record.active_snoozed_until(now).is_none();
-                let push =
-                    (told["push"] == true && (alert || needs_only_reply_candidate)).then(|| {
-                        if alert {
-                            alert_queued = true;
-                        }
-                        TurnDone {
-                            badge: told["badge"] == true,
-                            unread: told["unread"] == true,
-                            session: record.session.clone(),
-                            persona: record.persona.clone(),
-                            notification_id: id.clone(),
-                            preview: crate::pusher::preview_of(
-                                &record,
-                                told["preview"].as_str().unwrap_or(""),
-                            ),
-                            full_text: match &reply.entry {
-                                Entry::Reply(said) => {
-                                    crate::pusher::full_text_of(&record, &said.text)
-                                }
-                                _ => String::new(),
-                            },
-                            needs_response,
-                            event,
-                            agent_id: record.agent_id.clone(),
-                            message_id: told["message_id"].as_str().unwrap_or("").to_string(),
-                            category: crate::pusher::REPLY_CATEGORY.to_string(),
-                            body_loc,
-                            extra,
-                            ..TurnDone::default()
-                        }
-                    });
+                    && reaches_arbiter(&record, now);
+                // What was asked in the desktop app is answered there. Whether the user is still
+                // at the desk is known when the push would go out, so the pusher decides, and
+                // the badge is refreshed here whatever it decides.
+                let asked_from_desktop = client == clarp_kernel::notify::DESKTOP;
+                let may_push =
+                    told["push"] == true || (asked_from_desktop && told["muted"] == false);
+                let push = (may_push && (alert || needs_only_reply_candidate)).then(|| {
+                    if alert && !asked_from_desktop {
+                        alert_queued = true;
+                    }
+                    TurnDone {
+                        badge: told["badge"] == true,
+                        unread: told["unread"] == true,
+                        session: record.session.clone(),
+                        persona: record.persona.clone(),
+                        notification_id: id.clone(),
+                        preview: crate::pusher::preview_of(
+                            &record,
+                            told["preview"].as_str().unwrap_or(""),
+                        ),
+                        full_text: match &reply.entry {
+                            Entry::Reply(said) => crate::pusher::full_text_of(&record, &said.text),
+                            _ => String::new(),
+                        },
+                        needs_response,
+                        asked_from_desktop,
+                        event,
+                        agent_id: record.agent_id.clone(),
+                        message_id: told["message_id"].as_str().unwrap_or("").to_string(),
+                        category: crate::pusher::REPLY_CATEGORY.to_string(),
+                        body_loc,
+                        extra,
+                        ..TurnDone::default()
+                    }
+                });
                 notices.push((told, push));
             }
         }
@@ -549,16 +559,18 @@ impl Worker {
                 crate::notify_settings::alerts_in(directory.as_deref(), event, &record, now);
             let mut told = told;
             told["alert"] = json!(alert);
-            let push = if alert {
+            // A switched-off failure is still handed to the Attention Arbiter, as a reply is:
+            // an outage can be worth the interruption.
+            let push = (alert || reaches_arbiter(&record, now))
+                .then(|| crate::pusher::failed(&record, &told));
+            if alert {
                 alert_queued = true;
-                Some(crate::pusher::failed(&record, &told))
             } else {
                 // A switched-off failure can mark unread without showing a popup.
                 // Apps from before this event pop up any `user-notification` whatever its
                 // `alert` says, and know no `chat-unread`, which they leave alone.
                 told["type"] = json!(crate::notify_settings::CHAT_UNREAD);
-                None
-            };
+            }
             notices.push((told, push));
         }
         if !alert_queued

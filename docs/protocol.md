@@ -1988,7 +1988,8 @@ Rules:
 - `client` names the app that sent it (lowercase letters, digits and `-`, at
   most 32; anything else is ignored). The desktop app sends `"desktop"`: the
   reply to that message still badges and marks the chat unread, but is not
-  pushed to the phone (reason `speak-desktop` / `text-reply-desktop`).
+  pushed to the phone while a desk is present (`push: false`, reason
+  `speak-desktop` / `text-reply-desktop`). Once the desk is left it can be.
   Feature `desktop_send_quiet_push`.
 
 Response `200`:

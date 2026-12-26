@@ -59,7 +59,7 @@ fn storyteller_excludes_private_and_non_user_agents() {
 }
 
 #[test]
-fn storyteller_reference_survives_discard_and_windows_roll_at_exact_boundaries() {
+fn storyteller_reference_survives_discard_and_only_the_ceiling_limits_how_often() {
     let mut book = ArtifactBook::new();
     let add = |book: &mut ArtifactBook, at, reference: &str| {
         let item = book
@@ -91,26 +91,24 @@ fn storyteller_reference_survives_discard_and_windows_roll_at_exact_boundaries()
         book.apply(&ArtifactBook::record(&item, at));
         item
     };
+    let blocked =
+        |book: &ArtifactBook, reference: &str, now| StoryGuard::blocked(book, reference, now, 2);
     let mut first = add(&mut book, 0, "storyteller:a:r");
-    assert_eq!(
-        StoryGuard::blocked(&book, "storyteller:a:r", 1),
-        Some("already_posted")
-    );
-    assert_eq!(
-        StoryGuard::blocked(&book, "new", 10_799_999),
-        Some("cooldown")
-    );
-    assert_eq!(StoryGuard::blocked(&book, "new", 10_800_000), None);
+    assert_eq!(blocked(&book, "storyteller:a:r", 1), Some("already_posted"));
+    // A minute after the last one is the Storyteller's to judge.
+    assert_eq!(blocked(&book, "new", 60_000), None);
+    assert_eq!(StoryGuard::left(&book, 60_000, 2), 1);
     add(&mut book, 10_800_000, "manual");
     for now in [10_800_001, 86_399_999] {
-        assert_eq!(StoryGuard::blocked(&book, "new", now), Some("daily_cap"));
+        assert_eq!(blocked(&book, "new", now), Some("daily_cap"));
+        assert_eq!(StoryGuard::left(&book, now, 2), 0);
     }
-    assert_eq!(StoryGuard::blocked(&book, "new", 86_400_000), None);
+    assert_eq!(blocked(&book, "new", 86_400_000), None);
     first.deleted_at = Some(20_000_000);
     book.apply(&ArtifactBook::record(&first, 20_000_000));
-    assert_eq!(StoryGuard::blocked(&book, "new", 22_000_000), None);
+    assert_eq!(blocked(&book, "new", 22_000_000), None);
     assert_eq!(
-        StoryGuard::blocked(&book, "storyteller:a:r", 22_000_000),
+        blocked(&book, "storyteller:a:r", 22_000_000),
         Some("already_posted")
     );
 }
