@@ -157,7 +157,7 @@ fn an_agent_that_is_not_there_costs_the_others_nothing() {
 }
 
 #[test]
-fn frontier_guard_rejects_weak_models_and_keeps_flagships() {
+fn the_host_falls_back_to_no_weak_model_and_uses_the_one_the_owner_chose() {
     for weak in [
         "gemini-3.8-flash",
         "gemini-2.5-flash-lite",
@@ -191,7 +191,17 @@ fn frontier_guard_rejects_weak_models_and_keeps_flagships() {
     };
     let resolved = resolve_frontier_runtime(&settings, &defaults).unwrap();
     assert_eq!(resolved.backend, "codex");
-    assert_eq!(resolved.model.as_deref(), Some("gpt-6.3-astra"));
+    assert_eq!(resolved.model.as_deref(), Some("gemini-3.8-flash-low"));
+
+    // With no choice of its own it asks the Fast tier, whichever model that is.
+    let fast = JanitorDefaults {
+        backend: "agy-acp".to_string(),
+        model: "gemini-3.8-flash".to_string(),
+        effort: String::new(),
+    };
+    let resolved = resolve_frontier_runtime(&rules::Settings::default(), &fast).unwrap();
+    assert_eq!(resolved.backend, "agy-acp");
+    assert_eq!(resolved.model.as_deref(), Some("gemini-3.8-flash"));
 }
 
 #[test]

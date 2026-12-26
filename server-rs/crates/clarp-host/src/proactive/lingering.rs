@@ -207,8 +207,8 @@ async fn sweep(app: &App) -> Option<String> {
         .replace("{new}", &news);
     let question = clarp_backend::Question {
         prompt,
-        model: Some(settings.model.clone()),
-        effort: None,
+        model: settings.model_asked(),
+        effort: settings.effort_asked(),
     };
     // It is no agent: it works from the Host's own folder, and its tools reach this Host.
     let workspace = once::Workspace {

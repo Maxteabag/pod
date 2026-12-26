@@ -45,6 +45,7 @@ pub mod events_only;
 pub mod goals;
 mod inbox;
 pub mod intentions;
+pub(crate) mod janitor_defaults;
 pub mod janitors;
 pub mod meetings;
 mod module_store;

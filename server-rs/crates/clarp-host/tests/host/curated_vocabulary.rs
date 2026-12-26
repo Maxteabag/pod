@@ -18,6 +18,7 @@ of=chat
 grep -q "<agent_spoken_to>(none" ".asked-$$" && of=host
 asked=$(ls | grep -c "^$of-")
 mv ".asked-$$" "$of-$asked"
+printf "%s\n" "$@" > "../argv-$of-$asked"
 if [ $of = host ]; then
   echo "[\"Host$asked\", \"Hobbles\"]"
 else
@@ -90,6 +91,16 @@ fn a_recording_is_heard_with_the_list_the_model_wrote_and_nothing_beside_it() {
         });
     };
 
+    let deep =
+        json!({"deep": {"backend": "claude", "model": "claude-fable-5-2", "effort": "high"}});
+    let (status, set) = host.ask("PATCH", "/janitors/defaults", Some(&deep));
+    assert_eq!(status, 200, "{set}");
+    assert_eq!(
+        set["fast"]["backend"], "",
+        "the other tier stays as it was: {set}"
+    );
+    assert_eq!(host.get("/proactive-settings")["model"], "claude-fable-5-2");
+
     let koko = host.new_agent("Koko");
     let hobbles = host.new_agent("Hobbles");
     // Nothing was said yet: there is nothing to curate from, and no agent's name stands in.
@@ -111,6 +122,11 @@ fn a_recording_is_heard_with_the_list_the_model_wrote_and_nothing_beside_it() {
     assert!(asked.contains("[USER] ask about the Ringerikskraft demo"));
     assert!(asked.contains("<agent_spoken_to>Koko</agent_spoken_to>"));
     assert!(asked.contains("<active_agents note=\"latest active first\">Hobbles</active_agents>"));
+    let argv = std::fs::read_to_string(place.root.join("argv-chat-0")).unwrap();
+    assert!(
+        argv.contains("--model\nclaude-fable-5-2\n") && argv.contains("--effort\nhigh\n"),
+        "it is asked on the Deep Janitor Default: {argv}"
+    );
     let asked = &questions("host")[0];
     assert!(asked.contains("[USER] ask about the Ringerikskraft demo"));
     assert!(asked.contains(">Koko, Hobbles</active_agents>"));

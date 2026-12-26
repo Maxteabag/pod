@@ -30,7 +30,7 @@ mod lingering;
 mod routes;
 mod second_thought;
 
-pub(crate) use routes::{agent_set, audit_clear, audit_get, get, set};
+pub(crate) use routes::{agent_set, audit_clear, audit_get, get, runtime_changed, set};
 
 use std::time::Duration;
 
@@ -38,6 +38,7 @@ use clarp_kernel::python;
 use serde_json::{Value, json};
 
 use crate::edge::App;
+use crate::features::janitor_defaults::JanitorDefaults;
 use crate::fleet::{AgentRecord, Directory, Member};
 
 /// The kind of the event every app is told a change of the global settings by.
@@ -48,7 +49,7 @@ pub(crate) const ROSTER_KIND: &str = "proactive";
 /// row `proactive` ([`delivered_kind`]).
 pub(crate) const ROW_PREFIX: &str = "proactive-";
 
-/// The model these checks run on unless the owner chooses another. In the eval of 25 Dec 2026 a
+/// The model the Deep janitors run on unless the owner chooses another. In the eval of 25 Dec 2026 a
 /// small model was right in none of the times it spoke and harmful in most; the frontier model
 /// was useful in 13 of 15. A weaker model is a worse product here, not a cheaper one.
 pub(crate) const DEFAULT_PROVIDER: &str = "claude";
@@ -83,6 +84,7 @@ const KEY_SECOND_THOUGHT: &str = "proactive.second_thought_enabled";
 const KEY_LINGERING: &str = "proactive.lingering_enabled";
 const KEY_PROVIDER: &str = "proactive.provider";
 const KEY_MODEL: &str = "proactive.model";
+const KEY_EFFORT: &str = "proactive.effort";
 const KEY_QUIET_START: &str = "proactive.quiet_hours_start";
 const KEY_QUIET_END: &str = "proactive.quiet_hours_end";
 const KEY_BUDGET: &str = "proactive.daily_budget";
@@ -151,8 +153,11 @@ impl Choice {
 pub(crate) struct Settings {
     pub second_thought: bool,
     pub lingering: bool,
+    /// The tool, the model and the effort of every Deep janitor, not of these two tracks alone
+    /// ([`crate::features::janitor_defaults::Tier::Deep`]). Empty: the tool's own.
     pub provider: String,
     pub model: String,
+    pub effort: String,
     /// The local hour quiet begins and the hour it ends; the same hour twice: never quiet.
     pub quiet_start: u8,
     pub quiet_end: u8,
@@ -169,6 +174,7 @@ impl Default for Settings {
             lingering: false,
             provider: DEFAULT_PROVIDER.to_owned(),
             model: DEFAULT_MODEL.to_owned(),
+            effort: String::new(),
             quiet_start: 22,
             quiet_end: 8,
             daily_budget: 4,
@@ -180,6 +186,14 @@ impl Default for Settings {
 impl Settings {
     /// The settings as `stored` has them; what is not stored or is no value is the default.
     pub(crate) fn read<'a>(stored: impl Fn(&str) -> Option<&'a str>) -> Self {
+        Self::read_on(stored, || DEFAULT_PROVIDER)
+    }
+
+    /// The same, with the tool there is where none is stored.
+    fn read_on<'a>(
+        stored: impl Fn(&str) -> Option<&'a str>,
+        tool: impl FnOnce() -> &'static str,
+    ) -> Self {
         let base = Self::default();
         let flag = |key: &str| stored(key).map(|word| word.trim() == "true");
         let hour = |key: &str, or: u8| {
@@ -188,17 +202,19 @@ impl Settings {
                 .filter(|hour| *hour < 24)
                 .unwrap_or(or)
         };
-        let word = |key: &str, or: String| {
+        let word = |key: &str| {
             stored(key)
                 .map(str::trim)
                 .filter(|word| !word.is_empty())
-                .map_or(or, str::to_owned)
+                .map(str::to_owned)
         };
+        let provider = word(KEY_PROVIDER).unwrap_or_else(|| tool().to_owned());
         Self {
             second_thought: flag(KEY_SECOND_THOUGHT).unwrap_or(base.second_thought),
             lingering: flag(KEY_LINGERING).unwrap_or(base.lingering),
-            provider: word(KEY_PROVIDER, base.provider),
-            model: word(KEY_MODEL, base.model),
+            model: word(KEY_MODEL).unwrap_or_else(|| default_model(&provider).to_owned()),
+            effort: word(KEY_EFFORT).unwrap_or_default(),
+            provider,
             quiet_start: hour(KEY_QUIET_START, base.quiet_start),
             quiet_end: hour(KEY_QUIET_END, base.quiet_end),
             daily_budget: stored(KEY_BUDGET)
@@ -209,7 +225,51 @@ impl Settings {
     }
 
     pub(crate) fn of(directory: &Directory) -> Self {
-        Self::read(|key| directory.setting(key))
+        Self::read_on(|key| directory.setting(key), default_provider)
+    }
+
+    /// What the owner set the Deep janitors to, empty where they set nothing.
+    pub(crate) fn stored_runtime(directory: &Directory) -> JanitorDefaults {
+        let word = |key: &str| directory.setting(key).unwrap_or_default().trim().to_owned();
+        JanitorDefaults {
+            backend: word(KEY_PROVIDER),
+            model: word(KEY_MODEL),
+            effort: word(KEY_EFFORT),
+        }
+    }
+
+    /// The Deep janitors' settings as they are stored.
+    pub(crate) fn runtime_writes(set: &JanitorDefaults) -> Vec<(String, String)> {
+        [
+            (KEY_PROVIDER, &set.backend),
+            (KEY_MODEL, &set.model),
+            (KEY_EFFORT, &set.effort),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value.clone()))
+        .collect()
+    }
+
+    /// The model as a tool is asked for it: `None` leaves it to the tool.
+    pub(crate) fn model_asked(&self) -> Option<String> {
+        Some(self.model.clone()).filter(|model| !model.is_empty())
+    }
+
+    /// The effort as a tool is asked for it: `None` leaves it to the tool.
+    pub(crate) fn effort_asked(&self) -> Option<String> {
+        Some(self.effort.clone()).filter(|effort| !effort.is_empty())
+    }
+
+    /// What of these settings has to be stored where `before` was read: what nobody set stays
+    /// unset, and follows the Host's own choice when that changes.
+    fn changed_since(&self, before: &Self) -> Vec<(String, String)> {
+        let was = before.stored();
+        // A model is chosen for its tool, and stays with it.
+        let another_model = self.model != before.model;
+        self.stored()
+            .into_iter()
+            .filter(|write| !was.contains(write) || (another_model && write.0 == KEY_PROVIDER))
+            .collect()
     }
 
     /// The settings as they are stored.
@@ -219,6 +279,7 @@ impl Settings {
             (KEY_LINGERING, self.lingering.to_string()),
             (KEY_PROVIDER, self.provider.clone()),
             (KEY_MODEL, self.model.clone()),
+            (KEY_EFFORT, self.effort.clone()),
             (KEY_QUIET_START, self.quiet_start.to_string()),
             (KEY_QUIET_END, self.quiet_end.to_string()),
             (KEY_BUDGET, self.daily_budget.to_string()),
@@ -250,6 +311,13 @@ impl Settings {
                     let provider = value.as_str().map(python::strip).unwrap_or_default();
                     if !PROVIDERS.contains(&provider) {
                         return Err(format!("provider must be one of: {}", PROVIDERS.join(", ")));
+                    }
+                    if self.provider != provider {
+                        // A model and an effort are the tool's own words.
+                        self.effort.clear();
+                        if !asked.contains_key("model") {
+                            self.model = default_model(provider).to_owned();
+                        }
                     }
                     self.provider = provider.to_owned();
                 }
@@ -315,6 +383,28 @@ impl Settings {
             "taps_today": taps_today,
         })
     }
+}
+
+/// The model a tool is asked for where the owner chose none: the Host's choice on its own tool,
+/// and on another the one that tool starts with.
+fn default_model(provider: &str) -> &'static str {
+    if provider == DEFAULT_PROVIDER {
+        DEFAULT_MODEL
+    } else {
+        ""
+    }
+}
+
+/// The tool of the Deep janitors where the owner chose none: the Host's choice, or on a computer
+/// that has not got it the first there is of the others.
+fn default_provider() -> &'static str {
+    let there = |tool: &&str| {
+        clarp_backend::program(tool).is_some_and(|program| crate::logins::installed(&program))
+    };
+    PROVIDERS
+        .into_iter()
+        .find(there)
+        .unwrap_or(DEFAULT_PROVIDER)
 }
 
 /// Whether `hour` lies in the quiet hours from `start` up to `end`, across midnight where `start`

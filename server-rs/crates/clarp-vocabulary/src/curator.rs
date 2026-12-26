@@ -19,9 +19,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::names::{Role, Said, recurring};
 
-/// The model that curates. It was chosen by measurement: on 40 recorded messages its lists let
-/// 73 of 80 transcripts be understood, against 66 with [`crate::names`] and 55 with no list.
-pub const MODEL: &str = "claude-sonnet-5-6";
 /// How many messages an agent is sent before its list is made again.
 pub const TURNS: usize = 4;
 /// How long a list that could not be made is left alone.

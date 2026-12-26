@@ -14,14 +14,25 @@ voice recipients. An existing agent can be converted explicitly, preserving its
 identity, model and conversation. New and converted Janitors are always paused.
 Use `pod-admin sessions` to resolve the exact session and stable agent ID first.
 
-## Host Janitor Defaults (contract 284, `janitor_defaults`)
+## Host Janitor Defaults (contract 311, `janitor_default_tiers`)
 
-All Host-managed janitors (`intentions`, `decision_catcher`, `storyteller`,
-`goal-keeper`, and catalog janitors) run as real Pod agents and inherit the
-Host-level Janitor Defaults unless an explicit per-janitor override is set.
-Read or update the defaults via:
-- `GET /janitors/defaults` → `{"backend": "...", "model": "...", "effort": "..."}`
-- `PATCH /janitors/defaults` with any subset of `backend`, `model`, `effort` (string or `null` to clear).
+A janitor runs on the default of its tier unless it was given a model of its own.
+
+- **Fast** (asked often, somebody waits): Attention Arbiter, Decision Catcher,
+  Intentions, Storyteller, call routing.
+- **Deep** (asked rarely, judgment matters most): Second Thought, Lingering, Goal
+  Keeper, the speech vocabulary curator. It is the same value as `provider` and
+  `model` of `/proactive-settings`.
+
+Read or change them on the local Host:
+- `GET /janitors/defaults` → `{"fast": {"backend", "model", "effort"}, "deep": {...}, "deep_backends": [...]}`,
+  and the Fast fields flat.
+- `PATCH /janitors/defaults` with `fast` and/or `deep`, each with any of `backend`,
+  `model`, `effort` (string, or `null` to unset). Deep takes only a tool in
+  `deep_backends`. Another `backend` without a `model` leaves the model to that tool.
+
+Apps: Desktop **Settings → Connected Host → Janitors**, iOS **Settings → Janitors**.
+A Host from contract 285 to 310 has only the flat fields, one default for all.
 
 The router that turns speech into work in Oracle and live calls follows these defaults
 when `backend` is `codex`. It is asked over the OpenAI API, so with any other backend it

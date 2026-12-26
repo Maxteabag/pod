@@ -1,10 +1,11 @@
 //! Real Pod-agent runner for the Intentions Janitor (`clarp-intentions-janitor`).
 //!
 //! Delegates to the Host's shared [`crate::janitors::agent_runner`] so the Intentions
-//! Janitor inherits Host-level Janitor Defaults (`GET/PATCH /janitors/defaults`) unless
+//! Janitor follows the Fast tier of the Janitor Defaults (`/janitors/defaults`) unless
 //! an explicit per-janitor model override is set.
 
 use crate::edge::App;
+use crate::features::janitor_defaults::Tier;
 use crate::janitors::agent_runner::{self, JanitorIdentity};
 
 pub(super) use agent_runner::RunReceipt;
@@ -15,6 +16,7 @@ pub(super) const IDENTITY: JanitorIdentity = JanitorIdentity {
     session: "clarp-intentions-janitor",
     persona: "Intentions Janitor",
     trigger_prefix: "intentions",
+    tier: Tier::Fast,
     session_tokens: agent_runner::KEEPS_WHAT_IT_FOUND,
 };
 

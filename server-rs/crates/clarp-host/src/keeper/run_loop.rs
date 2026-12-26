@@ -4,6 +4,7 @@ use super::asked::{REFS_OF_MESSAGES, TRIGGERS_SHOWN, asked, jobs_not_shown, step
 use super::world::{Gathered, gather, light};
 use super::*;
 use crate::features::goals::module_janitor;
+use crate::features::janitor_defaults::{self, Tier};
 use clarp_protocol::module_policy::ModulePolicy;
 
 // ---- one goal ----------------------------------------------------------------------------------
@@ -209,16 +210,21 @@ async fn keep(
         session: "clarp-goal-keeper",
         persona: "Goal keeper",
         trigger_prefix: "goal-keeper",
+        tier: Tier::Deep,
         session_tokens: crate::janitors::agent_runner::KEEPS_WHAT_IT_FOUND,
     };
-    let defaults = crate::features::package_control::read_janitor_defaults(app);
-    let override_backend = if run.model.is_empty() && !defaults.backend.is_empty() {
+    // Its agent always has a tool: that one is its own only where somebody chose it.
+    let follows = janitor_defaults::own_choice_of(app, ROLE)
+        .backend
+        .is_empty();
+    let override_backend = if run.model.is_empty() && follows {
         ""
     } else {
         &run.tool
     };
-    let resolved = crate::features::package_control::resolve_janitor_runtime(
+    let resolved = janitor_defaults::resolve(
         app,
+        identity.tier,
         override_backend,
         &run.model,
         &run.effort,

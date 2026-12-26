@@ -234,10 +234,13 @@ fn save_store(data_dir: &Path, store: &PulseLabStore) -> Result<(), ApiError> {
 
 fn resolve_defaults(data_dir: &Path) -> (String, String) {
     if let Some(runtime) = resolve_frontier_runtime(data_dir, None, None) {
-        let model = runtime.model.unwrap_or_default();
+        let model = runtime
+            .model
+            .filter(|model| !is_non_frontier_model(model))
+            .unwrap_or_default();
         return (runtime.backend, model);
     }
-    let defaults = crate::features::package_control::read_janitor_defaults_from(data_dir);
+    let defaults = crate::features::janitor_defaults::read_fast(data_dir);
     let backend = if defaults.backend.trim().is_empty() {
         "agy".to_string()
     } else {

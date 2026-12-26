@@ -3530,6 +3530,11 @@ lets it go, or leaves it for another day. One held finding is said at a time, ea
 Turning the track off drops what is held. With `daily_budget` 0 nothing is checked. Lingering does
 not sweep in quiet hours or once the day's taps are spent, and holds nothing.
 
+`provider` and `model` are the Deep tier of the
+[Janitor Defaults](#host-janitor-defaults-get-janitorsdefaults-and-patch-janitorsdefaults), which the
+Goal Keeper and the speech vocabulary curator run on too (Rust Host contract 311). `model` is empty where
+the tool's own is used.
+
 `GET /proactive-settings` answers:
 
 ```json
@@ -4207,23 +4212,39 @@ itself is listed and controlled like any other (`/janitors`), template
 
 ### Host Janitor Defaults: `GET /janitors/defaults` and `PATCH /janitors/defaults`
 
-Added in contract 285 (`janitor_defaults`). Persists Host-level default runtime
-settings in `modules.db` (`janitor_defaults`) inherited by all Host-managed and
-built-in janitors (`intentions`, `decision_catcher`, `storyteller`, `goal-keeper`,
-and catalog janitors) unless an explicit per-janitor override is set.
+Added in contract 285 (`janitor_defaults`); two tiers since contract 311
+(`janitor_default_tiers`). What a janitor runs on unless it was given a model of its own.
+
+| Tier | For | Who follows it |
+|---|---|---|
+| `fast` | asked often, somebody waits for the answer | Attention Arbiter, Decision Catcher, Intentions, Storyteller, call routing (the message delegator), interruptions of speech |
+| `deep` | asked rarely, judgment matters more than speed | Second Thought, Lingering, Goal Keeper, the speech vocabulary curator |
 
 - `GET /janitors/defaults` → `200 OK`:
   ```json
-  {"backend": "agy-acp", "model": "gemini-helium-medium", "effort": ""}
+  {"backend": "agy-acp", "model": "gemini-helium-medium", "effort": "",
+   "fast": {"backend": "agy-acp", "model": "gemini-helium-medium", "effort": ""},
+   "deep": {"backend": "claude", "model": "claude-opus-5-6", "effort": ""},
+   "deep_backends": ["claude", "codex", "agy-acp"]}
   ```
-  Unset fields are empty strings (`""`), meaning inherit the Host/backend default
-  (or omit separate effort when the backend folds thinking level into the model ID,
-  such as `agy-acp` with `gemini-helium-medium`).
-- `PATCH /janitors/defaults` accepts a JSON object with any subset of `backend`,
-  `model`, and `effort` (`effort` is optional and may be `""` or `null` to clear).
-  Validates non-empty `backend` against known backends (canonicalizing aliases)
-  and returns `200 OK` with the updated defaults object, or `400 Bad Request` on
-  invalid input.
+  The flat fields are the Fast tier's, for apps that know one default. In `fast` an empty
+  field is not set and is left to the Host or the tool. `deep` is what those janitors run on
+  now, also where nobody set it: Claude Opus 5.6, or, on a computer without Claude Code,
+  the first of `deep_backends` that is installed. An empty `model` or `effort` there is
+  the tool's own. `deep_backends` are the tools that can act with everything a check may use.
+- `PATCH /janitors/defaults` takes any of `fast`, `deep` (each an object with any of
+  `backend`, `model`, `effort`, or `null` to unset it) and the flat fields (the Fast tier).
+  A field that is `null` or `""` is unset. Naming another `backend` without a `model` or an
+  `effort` unsets those: they were the old tool's. It answers `200 OK` as the `GET` does, or
+  `400 Bad Request` and changes neither tier where any of it is not valid.
+- The Deep tier is one value with `provider` and `model` of
+  [`/proactive-settings`](#proactive-thinking-proactive-settings-and-agent-proactive-feature-proactive_thinking-rust-host-contract-304):
+  what was set there before contract 311 is the Deep tier, a change in either place shows in both,
+  and either sends `proactive-settings-updated`.
+- A janitor's own model wins over its tier. `GET /janitors/<session>` of the Goal Keeper and
+  the message delegator shows `model` and `effort` empty while they follow their tier; setting
+  `model` to `""` makes one follow it again. A Host that had one default had copied it to these
+  two; such a copy counts as following.
 
 The router of Oracle and live calls is asked over the OpenAI API. It runs these
 defaults when `backend` is `codex`, and otherwise the owner's `[agents] codex_model`.

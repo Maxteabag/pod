@@ -15,6 +15,7 @@ use super::routes::{
 use super::{Around, OWN_TOOL, keep};
 use crate::agent::Unavailable;
 use crate::edge::App;
+use crate::features::janitor_defaults::{self, Tier};
 use crate::fleet::{JanitorSeed, NotMade};
 
 impl JanitorsPort for App {
@@ -397,10 +398,7 @@ impl JanitorsPort for App {
     }
 
     fn get_defaults(&self) -> BoxFuture<'_, Result<Value, Unavailable>> {
-        Box::pin(async move {
-            let defaults = crate::features::package_control::read_janitor_defaults(self);
-            Ok(json!(defaults))
-        })
+        Box::pin(async move { Ok(janitor_defaults::told(self)) })
     }
 
     fn set_defaults(
@@ -408,10 +406,13 @@ impl JanitorsPort for App {
         body: Asked,
     ) -> BoxFuture<'_, Result<Result<Value, Refused>, Unavailable>> {
         Box::pin(async move {
-            match crate::features::package_control::write_janitor_defaults(self, &body) {
-                Ok(defaults) => {
+            match janitor_defaults::write(self, &body).await {
+                Ok(deep_changed) => {
                     changed(self);
-                    Ok(Ok(json!(defaults)))
+                    if deep_changed {
+                        crate::proactive::runtime_changed(self);
+                    }
+                    Ok(Ok(janitor_defaults::told(self)))
                 }
                 Err((status, msg)) => Ok(Err(Refused::new(
                     status.as_u16(),
@@ -449,7 +450,7 @@ pub async fn install(app: &App, roles: &[String]) -> Result<(), Unavailable> {
         let Some(agent_id) = rules::own_id(role) else {
             continue;
         };
-        let defaults = crate::features::package_control::read_janitor_defaults(app);
+        let defaults = janitor_defaults::read(app, Tier::of_role(role));
         let recommended = if !defaults.backend.is_empty() {
             defaults.backend.as_str()
         } else {
@@ -473,14 +474,23 @@ pub async fn install(app: &App, roles: &[String]) -> Result<(), Unavailable> {
         let directory = app.fleet.directory();
         let name_taken = directory.anyone(&format!("clarp-{role}")).is_some();
         let session = clarp_janitors::builtin_session_name(role, agent_id, name_taken);
+        // One that reads its default at every run is given no copy of it to keep.
+        let copied = !janitor_defaults::follows_at_run(role);
+        let copy = |of_tier: &str| {
+            if copied {
+                of_tier.to_owned()
+            } else {
+                String::new()
+            }
+        };
         let seed = JanitorSeed {
             agent_id: Some(agent_id.to_string()),
             session,
             persona: job["name"].as_str().unwrap_or(role).to_string(),
             backend: backend.to_string(),
             cwd: String::new(),
-            model: word("recommended_model", &defaults.model),
-            effort: word("recommended_effort", &defaults.effort),
+            model: word("recommended_model", &copy(&defaults.model)),
+            effort: word("recommended_effort", &copy(&defaults.effort)),
         };
         let Ok(made) = app.fleet.make_janitor(seed).await? else {
             continue;
