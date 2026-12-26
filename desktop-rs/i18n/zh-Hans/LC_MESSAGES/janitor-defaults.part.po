@@ -38,3 +38,10 @@ msgstr "深度模型"
 msgid "Deep effort"
 msgstr "深度推理强度"
 
+#. Settings > Janitors, under Fast effort
+msgid "How hard the fast janitors' model thinks."
+msgstr "快速管家的模型思考的深入程度。"
+
+#. Settings > Janitors, under Deep effort
+msgid "How hard the deep janitors' model thinks."
+msgstr "深度管家的模型思考的深入程度。"

@@ -34,3 +34,10 @@ msgstr "Grundig modell"
 msgid "Deep effort"
 msgstr "Grundig innsats"
 
+#. Settings > Janitors, under Fast effort
+msgid "How hard the fast janitors' model thinks."
+msgstr "Hvor grundig modellen til de raske vaktmesterne tenker."
+
+#. Settings > Janitors, under Deep effort
+msgid "How hard the deep janitors' model thinks."
+msgstr "Hvor grundig modellen til de grundige vaktmesterne tenker."

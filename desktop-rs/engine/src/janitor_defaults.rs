@@ -28,18 +28,18 @@ pub(crate) struct JanitorDefaults {
 impl Engine {
     /// The connected Host has the two tiers.
     pub fn janitor_tiers_offered(&self) -> bool {
-        self.janitor_defaults.feature
+        self.proactive.janitors.feature
     }
 
     /// What they are set to, None until the Host said.
     pub fn janitor_defaults(&self) -> Option<&Defaults> {
-        self.janitor_defaults.now.as_ref()
+        self.proactive.janitors.now.as_ref()
     }
 
     /// Writes one field of a tier; it shows at once, and a refusal puts the
     /// old values back and says so.
     pub fn set_janitor_default(&mut self, tier: Tier, field: Field, value: &str) {
-        let held = &mut self.janitor_defaults;
+        let held = &mut self.proactive.janitors;
         if !held.feature || held.before_write.is_some() {
             return;
         }
@@ -58,28 +58,28 @@ impl Engine {
 
     pub(crate) fn janitor_defaults_server_info(&mut self, info: &Object) {
         let feature = tiers::offered_by(info);
-        if feature != self.janitor_defaults.feature {
-            self.janitor_defaults = JanitorDefaults { feature, ..JanitorDefaults::default() };
+        if feature != self.proactive.janitors.feature {
+            self.proactive.janitors = JanitorDefaults { feature, ..JanitorDefaults::default() };
             self.changes.push(Change::Preferences);
         }
         self.read_janitor_defaults();
     }
 
     fn read_janitor_defaults(&mut self) {
-        self.janitor_defaults.pending_read = None;
-        if self.janitor_defaults.feature && self.janitor_defaults.before_write.is_none() {
+        self.proactive.janitors.pending_read = None;
+        if self.proactive.janitors.feature && self.proactive.janitors.before_write.is_none() {
             let tag = format!("{READ_PREFIX}{}", uuid::Uuid::new_v4());
             self.api.get(&tag, tiers::PATH, &[]);
-            self.janitor_defaults.pending_read = Some(tag);
+            self.proactive.janitors.pending_read = Some(tag);
         }
     }
 
     /// Endpoint replacement discards pending replies: an unanswered write
     /// must not block the new connection's read.
     pub(crate) fn reset_janitor_defaults_requests(&mut self) {
-        self.janitor_defaults.pending_read = None;
-        if let Some(before) = self.janitor_defaults.before_write.take() {
-            self.janitor_defaults.now = Some(before);
+        self.proactive.janitors.pending_read = None;
+        if let Some(before) = self.proactive.janitors.before_write.take() {
+            self.proactive.janitors.now = Some(before);
             self.changes.push(Change::Preferences);
         }
     }
@@ -94,19 +94,19 @@ impl Engine {
 
     pub(crate) fn janitor_defaults_json(&mut self, tag: &str, object: &Object) -> bool {
         if tag == WRITE_TAG {
-            self.janitor_defaults.before_write = None;
+            self.proactive.janitors.before_write = None;
         } else if tag.starts_with(READ_PREFIX) {
-            if self.janitor_defaults.pending_read.as_deref() != Some(tag) {
+            if self.proactive.janitors.pending_read.as_deref() != Some(tag) {
                 return true;
             }
-            self.janitor_defaults.pending_read = None;
+            self.proactive.janitors.pending_read = None;
         } else {
             return false;
         }
         if let Some(now) = Defaults::read(object)
-            && self.janitor_defaults.now.as_ref() != Some(&now)
+            && self.proactive.janitors.now.as_ref() != Some(&now)
         {
-            self.janitor_defaults.now = Some(now);
+            self.proactive.janitors.now = Some(now);
             self.changes.push(Change::Preferences);
         }
         true
@@ -114,8 +114,8 @@ impl Engine {
 
     pub(crate) fn janitor_defaults_failure(&mut self, tag: &str, detail: &str) -> bool {
         if tag.starts_with(READ_PREFIX) {
-            if self.janitor_defaults.pending_read.as_deref() == Some(tag) {
-                self.janitor_defaults.pending_read = None;
+            if self.proactive.janitors.pending_read.as_deref() == Some(tag) {
+                self.proactive.janitors.pending_read = None;
             }
             // Unread, the rows are not shown.
             return true;
@@ -123,8 +123,8 @@ impl Engine {
         if tag != WRITE_TAG {
             return false;
         }
-        if let Some(before) = self.janitor_defaults.before_write.take() {
-            self.janitor_defaults.now = Some(before);
+        if let Some(before) = self.proactive.janitors.before_write.take() {
+            self.proactive.janitors.now = Some(before);
             self.changes.push(Change::Preferences);
         }
         // i18n: error banner: a setting was not saved on the computer; {0} is the settings section's name, {1} the computer's reason
@@ -165,7 +165,7 @@ mod tests {
 
     fn offered(engine: &mut Engine) -> String {
         engine.janitor_defaults_server_info(&obj(json!({"capabilities": {"features": [tiers::FEATURE]}})));
-        engine.janitor_defaults.pending_read.clone().unwrap()
+        engine.proactive.janitors.pending_read.clone().unwrap()
     }
 
     fn deep(engine: &Engine) -> String {
@@ -177,9 +177,9 @@ mod tests {
         let mut engine = engine();
         engine.janitor_defaults_server_info(&obj(json!({"capabilities": {"features": ["janitor_defaults"]}})));
         assert!(!engine.janitor_tiers_offered());
-        assert!(engine.janitor_defaults.pending_read.is_none());
+        assert!(engine.proactive.janitors.pending_read.is_none());
         engine.set_janitor_default(Tier::Deep, Field::Model, "claude-fable-5-2");
-        assert!(engine.janitor_defaults.before_write.is_none());
+        assert!(engine.proactive.janitors.before_write.is_none());
     }
 
     #[test]
@@ -201,12 +201,12 @@ mod tests {
         let first = offered(&mut engine);
         let event = obj(json!({"type": "agent-roster", "kind": tiers::ROSTER_KIND}));
         engine.janitor_defaults_event("agent-roster", &event);
-        let second = engine.janitor_defaults.pending_read.clone().unwrap();
+        let second = engine.proactive.janitors.pending_read.clone().unwrap();
         assert_ne!(first, second);
         engine.janitor_defaults_json(&second, &answer("new"));
         engine.janitor_defaults_json(&first, &answer("old"));
         assert_eq!(deep(&engine), "new");
         engine.janitor_defaults_event(clarp_core::proactive::EVENT, &Object::new());
-        assert!(engine.janitor_defaults.pending_read.is_some(), "the Deep tier is proactive thinking's model");
+        assert!(engine.proactive.janitors.pending_read.is_some(), "the Deep tier is proactive thinking's model");
     }
 }

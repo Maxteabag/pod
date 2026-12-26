@@ -26,6 +26,8 @@ pub(crate) struct Proactive {
     settings: Option<Settings>,
     /// The values before this desktop's write, put back if the Host refuses it.
     before_write: Option<Settings>,
+    /// The Janitor Defaults, whose Deep tier is what proactive thinking runs on.
+    pub(crate) janitors: crate::janitor_defaults::JanitorDefaults,
 }
 
 impl Engine {

@@ -106,7 +106,8 @@ pub(super) fn register() -> Vec<Setting> {
                 // i18n: Settings > Janitors, row label (noun): how hard the fast janitors' model thinks
                 en::tr!("Fast effort"),
                 "host",
-                "",
+                // i18n: Settings > Janitors, the line under Fast effort
+                en::tr!("How hard the fast janitors' model thinks."),
                 &["janitor defaults", "fast tier", "reasoning", "thinking"],
             ),
             Tier::Fast,
@@ -144,7 +145,8 @@ pub(super) fn register() -> Vec<Setting> {
                 // i18n: Settings > Janitors, row label (noun): how hard the deep janitors' model thinks
                 en::tr!("Deep effort"),
                 "host",
-                "",
+                // i18n: Settings > Janitors, the line under Deep effort
+                en::tr!("How hard the deep janitors' model thinks."),
                 &["janitor defaults", "deep tier", "reasoning", "thinking"],
             ),
             Tier::Deep,
