@@ -122,6 +122,7 @@ impl Worker {
             .token(&self.setup.record.agent_id, order.turn.0);
         let tx = self.tx.clone();
         let (launcher, profile) = (self.setup.launcher.clone(), self.setup.profile.clone());
+        let starting = self.launches.begin(order.turn, &order.socket);
         self.setup.runtime.spawn_blocking(move || {
             let (turn, attempt, socket) = (order.turn, order.attempt, order.socket.clone());
             let session = words.session.clone();
@@ -151,7 +152,7 @@ impl Worker {
             };
             if renew && !begin() {
                 // No place, or the start failed: the turn runs on its own server.
-                let _ = tx.send(Ask::OpenCodeOwnServer(order));
+                let _ = tx.send(Ask::OpenCodeOwnServer(order, starting));
                 return;
             }
             let permitted = || {
@@ -163,8 +164,14 @@ impl Worker {
                         attempt,
                         Told::Failed("the actor no longer admits this attempt".into()),
                     );
+                    return false;
                 }
-                admitted
+                // Stopped while the lane started: nothing of the turn is given to it.
+                let goes_on = starting.may_start();
+                if !goes_on {
+                    tell(&tx, turn, attempt, Told::Gone);
+                }
+                goes_on
             };
             if !permitted() {
                 return;
@@ -190,11 +197,12 @@ impl Worker {
             }
             // The lane makes the turn's spool before anything reaches OpenCode.
             if reached() {
+                starting.on_a_lane(&socket);
                 super::launcher::follow(&socket, &|out| tell(&tx, turn, attempt, out));
             } else if result.is_err() {
                 // Refused before it began (the session was still held, the lane left): the
                 // same attempt runs on its own server, at once.
-                let _ = tx.send(Ask::OpenCodeOwnServer(order));
+                let _ = tx.send(Ask::OpenCodeOwnServer(order, starting));
             } else {
                 tell(&tx, turn, attempt, Told::Gone);
             }
@@ -203,15 +211,13 @@ impl Worker {
     }
 
     /// The worker's answer to a lane that refused an attempt before it began.
-    /// It passed the terminal and the pool's gates once already: it waits only for a terminal
-    /// opened meanwhile, as a Codex attempt that found no lane place does.
-    pub(super) fn opencode_own_server(&mut self, order: Box<ShimOrder>) {
+    pub(super) fn opencode_own_server(
+        &mut self,
+        order: Box<ShimOrder>,
+        starting: &super::launcher::Starting,
+    ) {
         self.opencode.own_server = Some((order.turn.0, order.attempt));
-        if self.terminals > 0 {
-            self.behind_terminal = Some(order);
-        } else {
-            self.carry_out_now(clarp_actor::Action::Launch(order));
-        }
+        self.launch_given_back(order, starting);
     }
 
     /// For a turn that runs on its own server: what it must do first, and what the lane does

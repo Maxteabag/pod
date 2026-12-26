@@ -48,6 +48,24 @@ impl Worker {
         Ok(())
     }
 
+    /// An attempt that a lane did not take, with nothing of it reaching the tool, is launched
+    /// in a process of its own. It passed the terminal and the pool's gates once already: it
+    /// waits only for a terminal opened meanwhile. One whose turn was stopped while the lane
+    /// was asked starts nothing: the turn is gone at once.
+    pub(super) fn launch_given_back(
+        &mut self,
+        order: Box<ShimOrder>,
+        starting: &launcher::Starting,
+    ) {
+        if starting.stopped_before_a_lane_took_it() {
+            tell(&self.tx, order.turn, order.attempt, Told::Gone);
+        } else if self.terminals > 0 {
+            self.behind_terminal = Some(order);
+        } else {
+            self.carry_out_now(Action::Launch(order));
+        }
+    }
+
     /// Starts the next attempt of a turn whose wait is over.
     pub(super) fn retry_turn(&mut self) -> Result<(), ActorError> {
         let now = self.now_ms();

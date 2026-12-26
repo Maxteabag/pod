@@ -606,3 +606,20 @@ fn a_stop_is_carried_out_by_the_launch_of_its_own_turn_only() {
     drop(gone);
     assert!(!launches.stop(TurnId(9), socket, 1_000));
 }
+
+#[test]
+fn a_stop_of_an_attempt_a_lane_gives_back_is_known_when_it_would_be_launched_again() {
+    let mut launches = Launches::default();
+    let socket = Path::new("/run/a1-7.sock");
+    // The launch's thread is gone, and what it gave back waits for the agent's thread with it.
+    let given_back = launches.begin(TurnId(7), socket);
+    assert!(launches.stop(TurnId(7), socket, 1_000));
+    assert!(given_back.stopped_before_a_lane_took_it());
+    drop(given_back);
+    // One nobody stopped is launched again, and that launch is the one a Stop reaches.
+    let given_back = launches.begin(TurnId(8), socket);
+    assert!(!given_back.stopped_before_a_lane_took_it());
+    let again = launches.begin(TurnId(8), socket);
+    assert!(launches.stop(TurnId(8), socket, 1_000));
+    assert!(!again.may_start());
+}

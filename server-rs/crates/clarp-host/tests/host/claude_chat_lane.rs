@@ -542,3 +542,51 @@ fn a_turn_that_meets_a_lane_on_its_way_out_waits_for_it_and_starts_the_lane() {
     assert_eq!(switched.cold(), cold, "no turn started without a lane");
     drop(retire);
 }
+
+/// A Stop that came while the turn waited for its lane was lost: nothing listened on the turn's
+/// socket yet, and the turn was given to the lane once that was ready and ran on to its end.
+#[test]
+fn a_stop_that_comes_while_the_lane_starts_ends_the_turn_and_claude_code_is_told_nothing() {
+    let switched = Switched::new("claude-lane-stop-early");
+    let (place, host) = (&switched.place, &switched.host);
+    let id = host.get("/agents/snapshot")["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|agent| agent["session"] == "seat")
+        .unwrap()["agent_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let socket = place.root.join("run").join(format!("{id}-cll.sock"));
+    // The lane leaves and its Claude Code takes its time to end, so the next turn waits for it
+    // before its own lane starts.
+    std::fs::write(place.root.join("slow-exit"), "").unwrap();
+    let mut retire = std::os::unix::net::UnixStream::connect(&socket).unwrap();
+    writeln!(retire, "{}", json!({"op": "retire"})).unwrap();
+    wait_for("the lane to stop answering", || !socket.exists());
+    host.send("seat", "hold-two", "two");
+    wait_for("the turn to run", || host.state("seat") == "thinking");
+    assert_eq!(
+        noted(place, "launches").lines().count(),
+        1,
+        "the lane had started before the Stop: this test did not test what it is for"
+    );
+    let stopped = host.post("/stop", json!({"session": "seat"}));
+    assert_eq!(stopped["terminated"], 1, "{stopped}");
+    wait_within(
+        "the turn to end after a Stop that came while its lane started",
+        Duration::from_secs(20),
+        || host.state("seat") == "interrupted",
+    );
+    assert_eq!(
+        noted(place, "turns"),
+        "ask-one\n",
+        "nothing of the turn ran"
+    );
+
+    // The next message is answered as ever.
+    asked(host, "seat", "ask-three");
+    assert_eq!(noted(place, "turns"), "ask-one\nask-three\n");
+    drop(retire);
+}

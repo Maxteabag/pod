@@ -291,7 +291,9 @@ for line in sys.stdin:
     result = {}
     after = None
     if method == "initialize":
-        pass
+        # A Codex that takes its time to start: its lane is not ready before.
+        if (root / "slow-start").exists():
+            time.sleep(3)
     elif method == "thread/start":
         assert "threadId" not in params, params
         thread = "thread-" + str(os.getpid())
@@ -506,6 +508,39 @@ fn a_stop_interrupts_the_lane_turn_at_once_and_the_next_message_runs_on_the_same
     assert_eq!(noted(&place, "launches"), "app-server\n");
     assert_eq!(noted(&place, "turns"), "ask-first\nhold-stop\nask-after\n");
     assert_eq!(noted(&place, "answered"), "ask-first\nask-after\n");
+}
+
+/// A Stop that came while the turn's lane was still starting was lost: nothing listened on the
+/// turn's socket yet, and the turn ran on to its end once the lane was ready.
+#[test]
+fn a_stop_that_comes_while_the_lane_starts_ends_the_turn_and_codex_is_asked_nothing() {
+    let (place, world) = lane_place("codex-lane-stop-early", "codex_lane_idle_minutes = 5\n");
+    let _lanes = Lanes(place.root.clone());
+    let host = start_lane_host(&place, &world);
+    lane_agent(&host, &place, "early");
+    std::fs::write(place.root.join("slow-start"), "").unwrap();
+    host.send("early", "hold-early", "hold");
+    wait_for("the lane's Codex to be started", || {
+        noted(&place, "launches") == "app-server\n"
+    });
+    assert_eq!(
+        noted(&place, "threads"),
+        "",
+        "the lane was ready before the Stop: this test did not test what it is for"
+    );
+    let stopped = host.post("/stop", json!({"session": "early"}));
+    assert_eq!(stopped["terminated"], 1, "{stopped}");
+    wait_within(
+        "the turn to end after a Stop that came while its lane started",
+        Duration::from_secs(20),
+        || host.state("early") == "interrupted",
+    );
+    assert_eq!(noted(&place, "turns"), "", "nothing of the turn ran");
+
+    // The lane it started is there for the next message.
+    asked(&host, "early", "ask-after");
+    assert_eq!(noted(&place, "launches"), "app-server\n");
+    assert_eq!(noted(&place, "turns"), "ask-after\n");
 }
 
 #[test]

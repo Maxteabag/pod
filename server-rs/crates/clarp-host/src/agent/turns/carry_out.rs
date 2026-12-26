@@ -80,6 +80,8 @@ impl Worker {
             // Who holds a Muse agent's session next is decided on this thread: while its lane
             // takes the session, a launch waits for the take, and a Stop ends it where it waits.
             Action::Stop { turn, .. } if self.muse_stopped_waiting(turn) => return,
+            // So is one that waits for an idle Codex lane to leave.
+            Action::Stop { turn, .. } if self.native_stopped_waiting(turn) => return,
             Action::Launch(order) => match self.muse_holds(order) {
                 Some(order) => Action::Launch(order),
                 None => return,

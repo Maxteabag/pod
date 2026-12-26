@@ -23,7 +23,7 @@ use super::{Action, Ask as WorkerAsk, Told, Worker, launch_permitted, launcher, 
 /// What a Claude lane's launch asks of the agent's thread.
 pub(super) enum Ask {
     /// The lane did not take the attempt: it runs in a process of its own.
-    Missed(Box<ShimOrder>),
+    Missed(Box<ShimOrder>, launcher::Starting),
     /// Whether a lane may be started now: the agent runs no turn, has no terminal open on its
     /// tool and is not moving, and the owner's switch is still on.
     Permit(mpsc::SyncSender<bool>),
@@ -182,11 +182,13 @@ impl Worker {
         let (versions, runtime) = (self.setup.versions.clone(), self.setup.runtime.clone());
         let tx = self.tx.clone();
         let (turn, attempt) = (order.turn, order.attempt);
+        let starting = self.launches.begin(turn, &order.socket);
         let spawned = std::thread::Builder::new()
             .name(format!("turn-{}", turn.0))
             .spawn(move || {
                 let missed = |order| {
-                    let _ = tx.send(WorkerAsk::ClaudeLane(Ask::Missed(order)));
+                    let missed = Ask::Missed(order, starting.clone());
+                    let _ = tx.send(WorkerAsk::ClaudeLane(missed));
                 };
                 runtime.block_on(launcher::gate_steering(&mut lane_order, &versions));
                 let Some(fit) = claude::fits(&lane_order, &mcp) else {
@@ -229,6 +231,11 @@ impl Worker {
                     if !launch_permitted(&tx, turn, attempt) {
                         return None;
                     }
+                    // Stopped while the lane started: nothing of the turn is given to it.
+                    if !starting.may_start() {
+                        tell(&tx, turn, attempt, Told::Gone);
+                        return None;
+                    }
                     Some(lane.submit(&lane_order, token.clone()))
                 };
                 let Some(mut submitted) = offer(state) else {
@@ -262,7 +269,10 @@ impl Worker {
                     // login. It runs in a process of its own, and the lane is started again
                     // after it.
                     Err(_) if !reached() => missed(order),
-                    _ => launcher::follow(&order.socket, &|told| tell(&tx, turn, attempt, told)),
+                    _ => {
+                        starting.on_a_lane(&order.socket);
+                        launcher::follow(&order.socket, &|told| tell(&tx, turn, attempt, told));
+                    }
                 }
             });
         if let Err(error) = spawned {
@@ -277,13 +287,9 @@ impl Worker {
 
     pub(super) fn claude_lane_ask(&mut self, ask: Ask) {
         match ask {
-            Ask::Missed(order) => {
+            Ask::Missed(order, starting) => {
                 self.claude_bypass = Some((order.turn, order.attempt));
-                if self.terminals > 0 {
-                    self.behind_terminal = Some(order);
-                } else {
-                    self.carry_out_now(Action::Launch(order));
-                }
+                self.launch_given_back(order, &starting);
             }
             Ask::Permit(answer) => {
                 let free = self.terminals == 0
