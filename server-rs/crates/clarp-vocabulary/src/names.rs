@@ -268,14 +268,14 @@ mod tests {
     fn the_last_messages_lead_then_the_folder_the_agents_and_the_older_history() {
         let mut lines = vec![(Role::User, "we spoke of Tromsø once")];
         lines.extend([(Role::Assistant, "nothing here"); RECENT - 1]);
-        lines.push((Role::User, "ask about Elitebook"));
+        lines.push((Role::User, "ask about Nordlys"));
         let listed = listen_for(
             &chat(&lines),
             &words(&["pod", "work", "third"]),
-            &words(&["Hobbles", "elitebook"]),
+            &words(&["Hobbles", "nordlys"]),
             100,
         );
-        assert_eq!(listed, ["Elitebook", "pod", "work", "Hobbles", "Tromsø"]);
+        assert_eq!(listed, ["Nordlys", "pod", "work", "Hobbles", "Tromsø"]);
     }
 
     #[test]
