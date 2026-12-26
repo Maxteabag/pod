@@ -77,7 +77,14 @@ fn fresh_install_defaults_all_four_tiers_to_disabled() {
         .chain([&snap.usage_warning])
     {
         let lower = text.to_lowercase();
-        for jargon in ["map-reduce", "pod_ui", "primitive", "frontier", "raw-compute", "lossless"] {
+        for jargon in [
+            "map-reduce",
+            "pod_ui",
+            "primitive",
+            "frontier",
+            "raw-compute",
+            "lossless",
+        ] {
             assert!(!lower.contains(jargon), "{jargon} in {text}");
         }
     }
