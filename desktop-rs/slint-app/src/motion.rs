@@ -13,7 +13,9 @@
 //! between them. Neither hand moves while the window is hidden, motion is
 //! reduced, or a chat is actively scrolling (`held`): every scroll frame
 //! repaints the chat, and a spinner moving in the same frame merged with it
-//! into a box over most of the window.
+//! into a box over most of the window. A typed key repaints the composer, so
+//! it moves the next tick away from its own frame (`note_typed`); the hands
+//! keep their rate and move between the keys.
 
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
@@ -187,6 +189,12 @@ thread_local! {
     static ALT_HAND: Cell<bool> = const { Cell::new(false) };
     static UNCONFIRMED_TICKS: Cell<u8> = const { Cell::new(0) };
     static WAKE_QUEUED: Cell<bool> = const { Cell::new(false) };
+    /// When the clock last ticked (or started), for `note_typed`.
+    static LAST_TICK: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// When a key was last typed in a composer.
+    static LAST_KEY: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// A key moved the next tick; the one after keeps the cadence again.
+    static MOVED: Cell<bool> = const { Cell::new(false) };
     /// Since when the clock has been held.
     static HELD: Cell<Option<Instant>> = const { Cell::new(None) };
 }
@@ -242,6 +250,62 @@ pub fn note_scroll() {
     }
     if CADENCE.with(Cell::get) != Cadence::Held && DEMAND.with(Cell::get).any() {
         sync_now();
+    }
+}
+
+/// A little more than a frame at 60 Hz: a key and a tick nearer than this can
+/// be drawn together.
+const FRAME: Duration = Duration::from_millis(17);
+
+/// From a typed key to the next tick when that tick is due too soon after it.
+const KEY_GAP: Duration = Duration::from_millis(25);
+
+/// Keys at most this far apart are steady typing or a held key: the next one
+/// is expected as long after this one as this one was after the last.
+const STEADY_KEYS: Duration = Duration::from_millis(60);
+
+/// How long from a typed key to the clock's next tick; `None` leaves the tick
+/// when it is due. `since_last` is the time since the last tick, `since_key`
+/// since the key before. Between steady keys the tick falls halfway from one
+/// to the next. Otherwise it keeps `KEY_GAP` from this key, and one that came
+/// just before the key (and shared its frame) is followed by a later one, or
+/// the two would meet again at the next key. A tick already a whole interval
+/// late is not moved again: no typing stops the clock.
+fn moved_tick(since_last: Duration, interval: Duration, since_key: Option<Duration>) -> Option<Duration> {
+    if since_last >= interval * 2 {
+        return None;
+    }
+    let due = interval.saturating_sub(since_last);
+    if let Some(every) = since_key.filter(|every| *every > FRAME && *every <= STEADY_KEYS) {
+        let whole = (due.as_micros() / every.as_micros()) as u32;
+        return Some(every * whole + every / 2);
+    }
+    if due < KEY_GAP {
+        Some(KEY_GAP)
+    } else if since_last < FRAME {
+        Some(due + KEY_GAP)
+    } else {
+        None
+    }
+}
+
+/// A key was typed in a composer: its frame repaints the composer, and the
+/// software renderer would merge that with a moving explorer row into most of
+/// the window. The clock's next tick waits for a later frame.
+pub fn note_typed() {
+    let since_key = LAST_KEY.with(|k| k.replace(Some(Instant::now()))).map(|key| key.elapsed());
+    let cadence = CADENCE.with(Cell::get);
+    if !matches!(cadence, Cadence::Both | Cadence::SpinOnly | Cadence::GlowOnly) {
+        return;
+    }
+    let (Some(interval), Some(last)) = (cadence.interval(), LAST_TICK.with(Cell::get)) else { return };
+    if let Some(wait) = moved_tick(last.elapsed(), interval, since_key) {
+        MOVED.with(|m| m.set(true));
+        TIMER.with(|slot| {
+            if let Some(timer) = slot.borrow().as_ref() {
+                timer.set_interval(wait);
+            }
+        });
     }
 }
 
@@ -351,6 +415,8 @@ fn set_cadence(target: Cadence) {
         return;
     }
     CADENCE.with(|c| c.set(target));
+    MOVED.with(|m| m.set(false));
+    LAST_TICK.with(|t| t.set(Some(Instant::now())));
     TIMER.with(|slot| match target.interval() {
         None => {
             slot.borrow_mut().take();
@@ -367,6 +433,16 @@ fn set_cadence(target: Cadence) {
 }
 
 fn tick() {
+    LAST_TICK.with(|t| t.set(Some(Instant::now())));
+    if MOVED.with(|m| m.replace(false))
+        && let Some(interval) = CADENCE.with(Cell::get).interval()
+    {
+        TIMER.with(|slot| {
+            if let Some(timer) = slot.borrow().as_ref() {
+                timer.set_interval(interval);
+            }
+        });
+    }
     let demand = DEMAND.with(Cell::get);
     if !demand.any() {
         set_cadence(Cadence::Stopped);
@@ -446,7 +522,70 @@ fn tick() {
 
 #[cfg(test)]
 mod tests {
-    use super::{Cadence, Demand, Hand, OCCLUDE_AFTER, TICK, hand, target_cadence};
+    use super::{
+        Cadence, Demand, GLOW_ONLY_TICK, Hand, KEY_GAP, OCCLUDE_AFTER, SPIN_ONLY_TICK, TICK, hand, moved_tick,
+        target_cadence,
+    };
+    use std::time::Duration;
+
+    /// Eleven seconds of a key every `every` ms from `first`, over a clock of
+    /// `interval` and frames at 60 Hz: the ticks a second after the first
+    /// second, and the share of them drawn in a key's frame.
+    fn typing_over_the_clock(every: u64, first: u64, interval: Duration) -> (f64, f64) {
+        const END: u64 = 11_000_000;
+        let interval_us = interval.as_micros() as u64;
+        let (mut last, mut due, mut key, mut before) = (0, interval_us, first * 1_000 + 300, None);
+        let (mut ticks, mut keys) = (Vec::new(), std::collections::HashSet::new());
+        let frame = |at: u64| at * 60 / 1_000_000;
+        while due.min(key) < END {
+            if due <= key {
+                ticks.push(due);
+                last = due;
+                due += interval_us;
+            } else {
+                keys.insert(frame(key));
+                let since_key = before.map(|before| Duration::from_micros(key - before));
+                if let Some(wait) = moved_tick(Duration::from_micros(key - last), interval, since_key) {
+                    due = key + wait.as_micros() as u64;
+                }
+                before = Some(key);
+                key += every * 1_000;
+            }
+        }
+        ticks.retain(|at| *at > 1_000_000);
+        let shared = ticks.iter().filter(|at| keys.contains(&frame(**at))).count();
+        (ticks.len() as f64 / 10.0, shared as f64 / ticks.len() as f64)
+    }
+
+    #[test]
+    fn steady_typing_and_the_clock_keep_apart_and_the_clock_keeps_moving() {
+        for interval in [TICK, SPIN_ONLY_TICK, GLOW_ONLY_TICK] {
+            for first in 0..80 {
+                for every in [33, 40, 50] {
+                    let (rate, shared) = typing_over_the_clock(every, first, interval);
+                    let case = format!("a key every {every} ms from {first} ms, a tick every {interval:?}");
+                    assert!(shared <= 0.05, "{case}: {:.0}% of the ticks in a key's frame", shared * 100.0);
+                    assert!(rate >= 9.5, "{case}: {rate} ticks a second");
+                }
+                // Keys closer than a frame cannot be kept apart; they slow the
+                // clock and never stop it.
+                let (rate, _) = typing_over_the_clock(10, first, interval);
+                assert!(rate >= 5.0, "a key every 10 ms, a tick every {interval:?}: {rate} ticks a second");
+            }
+        }
+    }
+
+    #[test]
+    fn a_tick_just_before_a_key_is_followed_by_one_clear_of_the_next() {
+        let ms = Duration::from_millis;
+        // A few ms before the key, on the same beat: the next would be too.
+        assert_eq!(moved_tick(ms(5), TICK, None), Some(ms(45) + KEY_GAP));
+        assert_eq!(moved_tick(ms(5), TICK, Some(ms(50))), Some(ms(25)));
+        // Due right after the key; clear of it; a whole interval late.
+        assert_eq!(moved_tick(ms(45), TICK, None), Some(KEY_GAP));
+        assert_eq!(moved_tick(ms(20), TICK, Some(ms(300))), None);
+        assert_eq!(moved_tick(ms(100), TICK, Some(ms(33))), None);
+    }
 
     #[test]
     fn software_hand_splits_spin_and_glow_without_overlap() {
