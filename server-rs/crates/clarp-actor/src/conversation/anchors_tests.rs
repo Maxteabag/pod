@@ -408,6 +408,34 @@ fn a_read_during_a_long_running_turn_walks_only_what_is_new() {
     assert_eq!(fresh.entries, kept.entries);
 }
 
+/// A front desk's reply is of no turn (turn 0). Its anchors were looked for back to a message
+/// that turn never had: the whole log was read for them.
+#[test]
+fn a_front_desks_reply_reads_nothing_of_the_log_for_anchors() {
+    let mut recorder = open();
+    for at in 0..300 {
+        say(&mut recorder, TurnId(0), &format!("r-{at}"), &[], &[]);
+    }
+    say(&mut recorder, TurnId(0), "r-desk", &[], &[]);
+    say(&mut recorder, TurnId(0), "r-desk-again", &[], &[]);
+    let cache = AnchorCache::default();
+    let span = Span {
+        anchor_cache: Some(&cache),
+        ..span(&recorder)
+    };
+    let page = tail(recorder.log(), &[], span, 2, Which::chat(true)).unwrap();
+    let shown: Vec<_> = page
+        .entries
+        .iter()
+        .map(|row| (row.entry.id(), row.session_rows, row.commentary))
+        .collect();
+    assert_eq!(
+        shown,
+        [("r-desk", None, false), ("r-desk-again", None, false)]
+    );
+    assert_eq!(cache.walked(), 0, "nothing was read for them");
+}
+
 #[test]
 fn many_ended_turns_stay_cached_without_rewalking() {
     let mut recorder = open();
