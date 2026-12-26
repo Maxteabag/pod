@@ -160,9 +160,8 @@ async fn experience_watch_signals_follow_device_identity_and_the_refused_agent()
         .await
         .unwrap();
     let request = SendRequest {
-        session: "speaker".into(),
-        text: "Mover, check the build".into(),
-        hands_free: Some(true),
+        session: "mover".into(),
+        text: "Check the build".into(),
         ..SendRequest::default()
     };
     let answer = send(
