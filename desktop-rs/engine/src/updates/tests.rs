@@ -66,7 +66,6 @@ fn artifact_reconnect_releases_pending_writes_and_only_refreshes_the_list() {
     assert_eq!(engine.updates.artifact_status_order.len(), 2);
     // Whether the Host took them is not known: they can be sent again.
     assert!(!engine.update_action_pending("decision", "vote") && !engine.update_action_pending("job", "build"));
-    assert_eq!(engine.artifact_status_tone("poll"), StatusTone::Danger);
     assert!(engine.updates.job_outcomes["build"].contains("interrupted"));
     engine.discard_artifact("report:7", 3);
     assert!(engine.updates.discards["report:7"].tag.is_none());
@@ -74,6 +73,8 @@ fn artifact_reconnect_releases_pending_writes_and_only_refreshes_the_list() {
     assert!(engine.updates.feed(Feed::Artifacts).pending);
     assert!(!engine.update_action_pending("artifact-discard", "report:7"));
     assert_eq!(engine.artifact_status("other"), "keep this error");
+    assert_eq!(engine.artifact_status_tone("poll"), StatusTone::Danger);
+    assert!(engine.artifact_status("poll").contains("interrupted"));
     // Only another explicit confirmation can issue the write. Neither
     // success nor failure queued on the old connection can settle it.
     engine.discard_artifact("report:7", 4);
