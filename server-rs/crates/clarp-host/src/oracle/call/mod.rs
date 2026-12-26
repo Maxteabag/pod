@@ -603,12 +603,21 @@ impl Wire for Said {
 enum Came {
     /// The user may have been quiet for long enough.
     Quiet,
-    /// What the router answered; nothing where it did not.
-    Answer(Option<Value>),
+    /// The agents of the router's roster and the delegations of the call, once the user was
+    /// quiet.
+    Looked {
+        roster: Value,
+        contact_there: bool,
+        rows: Vec<Delegation>,
+    },
+    /// What the router answered, with the delegations of the call; nothing where it did not.
+    Answer(Option<(Value, Vec<Delegation>)>),
     /// Where the file of where a request came from was written; nothing where it was not.
     Written(Option<String>),
     /// What came of a tool.
     Done(tools::Done),
+    /// The receipt of an action that was written down, with the delegations of the call.
+    Recorded(Value, Vec<Delegation>),
     /// The agent behind the voice has the user's words, or why it does not.
     Asked(Result<(), String>),
 }

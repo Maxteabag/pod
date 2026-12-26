@@ -115,7 +115,7 @@ impl Session {
                             .join(" ");
                         (!text.is_empty()).then(|| {
                             json!({
-                                "role":role,"text":text.chars().take(400).collect::<String>()
+                                "role":role,"text":crate::shown(&text, 400)
                             })
                         })
                     })

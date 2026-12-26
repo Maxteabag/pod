@@ -96,7 +96,7 @@ async fn dispatch_reads(app: &App, worker: &crate::fleet::AgentRecord, voice: &s
         {"type":"function_call","name":"read_agent_transcript","arguments":r#"{"agent":"Worker"}"#},
         {"type":"function_call","name":"read_agent_messages","arguments":r#"{"agent":"Worker"}"#}
     ]});
-    session.came(Came::Answer(Some(plan))).await;
+    session.came(Came::Answer(Some((plan, Vec::new())))).await;
     if session.check_input {
         session.dispatch().await;
     }
@@ -108,6 +108,8 @@ async fn dispatch_reads(app: &App, worker: &crate::fleet::AgentRecord, voice: &s
             .unwrap()
             .unwrap();
         session.came(done).await;
+        let recorded = comes.recv().await.unwrap();
+        session.came(recorded).await;
         let Some(Pending::Receipt(receipt, _)) = &session.pending else {
             panic!("expected a completed chat read");
         };

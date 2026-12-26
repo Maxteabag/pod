@@ -269,6 +269,15 @@ impl Book {
         places.iter().map(|at| self.rows[*at].clone()).collect()
     }
 
+    /// These rows of [`Self::written`] could not be written: they are to be written still.
+    pub fn unwritten(&mut self, rows: &[Delegation]) {
+        let places = rows.iter().filter_map(|row| {
+            let id = &row.delegation_id;
+            self.rows.iter().position(|own| own.delegation_id == *id)
+        });
+        self.changed.extend(places);
+    }
+
     pub fn get(&self, delegation_id: &str) -> Option<&Delegation> {
         let id = python::strip(delegation_id);
         self.rows.iter().find(|row| row.delegation_id == id)

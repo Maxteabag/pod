@@ -9,6 +9,8 @@ use std::collections::HashSet;
 use serde_json::{Value, json};
 
 const DELEGATE: &str = "delegate_to_agent";
+const UNHEARD: &str = "[Host context] The user's last words could not be transcribed, and nothing \
+    was sent to anyone. Ask the user briefly to say them again.";
 
 /// Output emitted by [`ElevenSession`] for the Host transport to apply.
 #[derive(Debug, Clone, PartialEq)]
@@ -211,6 +213,25 @@ impl ElevenSession {
                 || !matches!(self.response, Response::Idle))
     }
 
+    /// The provider was sent the setup and has not taken it yet.
+    pub fn handshaking(&self) -> bool {
+        self.phase == Phase::Updating
+    }
+
+    /// The provider heard somebody begin to speak and has not taken their words yet.
+    pub fn listening(&self) -> bool {
+        self.phase == Phase::Ready && self.listening
+    }
+
+    /// Nobody has spoken for long, and the provider never took what it heard as words: it was
+    /// a noise. What waits to be read out goes on. Words it still takes are heard as any are.
+    pub fn abandon_input(&mut self) -> Vec<ElevenEffect> {
+        let mut effects = Vec::new();
+        self.listening = false;
+        self.reply(&mut effects);
+        effects
+    }
+
     /// Do not advance an automatic readout while an earlier turn still owns the voice.
     pub fn ready_for_readouts(&self) -> bool {
         self.phase == Phase::Ready
@@ -333,6 +354,11 @@ impl ElevenSession {
                         // exact words. A provider tool call is neither required nor trusted.
                         effects.push(Self::transcript(event, "input", text, elapsed_ms));
                         effects.push(delegation(&format!("eleven-{id}"), text));
+                    }
+                    // Words that were lost are asked for again, never passed over in silence.
+                    if event["type"] == "conversation.item.input_audio_transcription.failed" {
+                        effects.push(ElevenEffect::Send(message(UNHEARD)));
+                        self.wanted = true;
                     }
                 }
             }

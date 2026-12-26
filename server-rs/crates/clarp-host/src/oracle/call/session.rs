@@ -43,6 +43,18 @@ struct Launched {
     pending: Option<threads::PendingOperation>,
 }
 
+/// The receipt of an action, between its writing and its step of the routing.
+#[derive(Default, PartialEq, Eq)]
+enum Recorded {
+    /// None is on its way.
+    #[default]
+    No,
+    /// It was written down: what the talk says of it is kept before anything else is done.
+    ToKeep,
+    /// Its step waits for the delegations, and nothing is told of them before it.
+    Waits,
+}
+
 /// A checkpoint of the talk that is on its way to the store.
 struct Saving {
     /// The words that left the thread's window with it, for the case that it fails.
@@ -64,6 +76,7 @@ struct Session<'a> {
     /// Voices that bind tool authority to an input transcript, including managed Gemini.
     check_input: bool,
     doing: Option<Launched>,
+    recorded: Recorded,
     came: mpsc::UnboundedSender<Came>,
     /// What was to be kept of the talk could not be, once in this call: said once.
     unkept: bool,
@@ -98,30 +111,27 @@ impl Session<'_> {
         }
     }
 
-    /// The delegations of this call, as the book has them now.
-    async fn rows(&self) -> Vec<Delegation> {
-        if self.machine.owned().is_empty() {
-            return Vec::new();
+    /// The delegations of this call, as the book has them when it is asked. The book, or an
+    /// agent that something was handed to, can be slow to answer: a step of a routing asks
+    /// from a task of its own and has them by the way to its call, never in the call's task.
+    fn rows(&self) -> impl Future<Output = Vec<Delegation>> + Send + 'static {
+        let (app, owned) = (self.app.clone(), self.machine.owned().clone());
+        async move {
+            if owned.is_empty() {
+                return Vec::new();
+            }
+            let rows = delegations::rows_of(&app, &owned).await;
+            rows.unwrap_or_default()
         }
-        let rows = delegations::rows_of(self.app, self.machine.owned()).await;
-        rows.unwrap_or_default()
     }
 
-    /// The same for a tick, which never stands still for them. `None`: the book, or an agent
-    /// that something was handed to, is slow to answer, and a later tick has them.
+    /// The same for a tick. `None`: they are slow to come, and a later tick has them.
     async fn rows_in_time(&mut self) -> Option<Vec<Delegation>> {
         if self.machine.owned().is_empty() {
             return Some(Vec::new());
         }
-        let (app, owned) = (self.app, self.machine.owned());
-        let asks = || {
-            let (app, owned) = (app.clone(), owned.clone());
-            async move {
-                let rows = delegations::rows_of(&app, &owned).await;
-                rows.unwrap_or_default()
-            }
-        };
-        self.looking.answer(asks).await
+        let rows = self.rows();
+        self.looking.answer(|| rows).await
     }
 
     /// What the conversation said to keep of the talk is kept. `false`: the thread is no
@@ -239,14 +249,14 @@ impl Session<'_> {
         matches!(taken.await, Ok(Ok(true)))
     }
 
-    /// One step of the routing that is under way, and what it needs next is set going.
+    /// One step of the routing that is under way that looks at none of the delegations, and
+    /// what it needs next is set going.
     async fn routed(&mut self, fed: Fed<'_>) {
         if self.check_input && matches!(fed, Fed::Failed) {
             self.pending = Some(Pending::Failed);
             return;
         }
-        let rows = self.rows().await;
-        self.apply(fed, &rows).await;
+        self.apply(fed, &[]).await;
     }
 
     fn gather(&mut self, route: &mut Route, fed: Fed<'_>, rows: &[Delegation], now: Now) -> Step {
@@ -358,8 +368,13 @@ impl Session<'_> {
                 let Some(key) = self.call.key.clone() else {
                     return;
                 };
+                let rows = self.rows();
                 tokio::spawn(async move {
                     let answer = router::asked(&app, &key, routing::request(&question)).await;
+                    let answer = match answer {
+                        Some(answer) => Some((answer, rows.await)),
+                        None => None,
+                    };
                     let _ = came.send(Came::Answer(answer));
                 });
             }
@@ -472,6 +487,14 @@ impl Session<'_> {
         let _ = self.keep_with(pending).await;
     }
 
+    /// What was just made ready goes on at once where the voice binds its actions to no words
+    /// of the user's; elsewhere the driver reads what has come in first.
+    async fn unless_input_is_checked(&mut self) {
+        if !self.check_input {
+            self.dispatch().await;
+        }
+    }
+
     /// Something that was done apart came back.
     async fn came(&mut self, came: Came) {
         match came {
@@ -495,31 +518,39 @@ impl Session<'_> {
                     });
                     return;
                 }
-                let contact = self.call.asked.contact.as_str();
-                // Selected direct contacts are checked in apply.
-                let contact_there = contact == rules::INTERNAL_PRIMARY_SESSION
-                    && super::super::ensure_internal_primary(self.app)
-                        .await
-                        .is_ok();
-                let roster = tools::router_roster(self.app, contact).await;
-                if self.check_input {
-                    self.pending = Some(Pending::Quiet {
+                // Each agent says what it last talked of, and the book what became of the
+                // work: asked beside the talk. Whether the user is still quiet when they
+                // have answered is looked at in the step itself.
+                let (app, came) = (self.app.clone(), self.came.clone());
+                let (contact, rows) = (self.call.asked.contact.clone(), self.rows());
+                tokio::spawn(async move {
+                    // Selected direct contacts are checked in apply.
+                    let contact_there = contact == rules::INTERNAL_PRIMARY_SESSION
+                        && super::super::ensure_internal_primary(&app).await.is_ok();
+                    let (roster, rows) = tokio::join!(tools::router_roster(&app, &contact), rows);
+                    let _ = came.send(Came::Looked {
                         roster,
                         contact_there,
-                        rows: self.rows().await,
+                        rows,
                     });
-                    return;
-                }
-                let quiet = Fed::Quiet {
-                    roster: &roster,
+                });
+            }
+            Came::Looked {
+                roster,
+                contact_there,
+                rows,
+            } => {
+                self.pending = Some(Pending::Quiet {
+                    roster,
                     contact_there,
-                };
-                self.routed(quiet).await;
+                    rows,
+                });
+                self.unless_input_is_checked().await;
             }
-            Came::Answer(Some(answer)) if self.check_input => {
-                self.pending = Some(Pending::Answer(answer, self.rows().await));
+            Came::Answer(Some((answer, rows))) => {
+                self.pending = Some(Pending::Answer(answer, rows));
+                self.unless_input_is_checked().await;
             }
-            Came::Answer(Some(answer)) => self.routed(Fed::Answer(&answer)).await,
             Came::Written(Some(path)) => self.routed(Fed::Written(&path)).await,
             Came::Answer(None) | Came::Written(None) => self.routed(Fed::Failed).await,
             Came::Asked(taken) => self.mind_asked(taken),
@@ -527,10 +558,18 @@ impl Session<'_> {
                 if let Some(action) = self.doing.take()
                     && let Some(receipt) = self.record_tool(action.place, done).await
                 {
-                    self.pending = Some(Pending::Receipt(receipt, self.rows().await));
+                    self.recorded = Recorded::ToKeep;
+                    let (rows, came) = (self.rows(), self.came.clone());
+                    tokio::spawn(async move {
+                        let _ = came.send(Came::Recorded(receipt, rows.await));
+                    });
                 } else {
                     self.routed(Fed::Failed).await;
                 }
+            }
+            Came::Recorded(receipt, rows) => {
+                self.recorded = Recorded::No;
+                self.pending = Some(Pending::Receipt(receipt, rows));
             }
         }
     }

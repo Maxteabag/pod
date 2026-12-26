@@ -18,6 +18,7 @@ use clarp_kernel::oracle::threads::{
 };
 use serde_json::{Value, json};
 
+use super::owed::Owing;
 use crate::agent::Unavailable;
 use crate::edge::{ApiError, App, Principal};
 
@@ -59,24 +60,16 @@ async fn opened<'a>(
 }
 
 /// The memory for one question. What the question changed in it is written when it is
-/// answered, whatever it was answered.
+/// answered, whatever it was answered, after what an earlier one could not write.
 pub(super) async fn with_memory<T>(
     app: &App,
     ask: impl FnOnce(&mut Memory) -> T,
 ) -> Result<T, Unavailable> {
     let mut held = app.oracle.threads.lock().await;
     let memory = opened(app, &mut held).await?;
-    let answered = ask(memory);
-    for kept in memory.written() {
-        let row = match &kept.row {
-            Some(row) => {
-                let written = serde_json::to_vec(row);
-                Some(written.map_err(|error| Unavailable::new(error.to_string()))?)
-            }
-            None => None,
-        };
-        app.fleet.keep(kept.kind, kept.id, row).await?;
-    }
+    let owing = Owing::of(memory);
+    let answered = ask(&mut *owing.book);
+    owing.written(app).await?;
     Ok(answered)
 }
 

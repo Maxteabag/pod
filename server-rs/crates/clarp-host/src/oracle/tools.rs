@@ -180,7 +180,7 @@ pub(super) async fn router_roster(app: &App, contact: &str) -> Value {
                     text: &row.text,
                 })
                 .collect();
-            clarp_oracle::format_router_recent_messages(&talk, python::strip, python::first)
+            clarp_oracle::format_router_recent_messages(&talk, python::strip)
         } else {
             Vec::new()
         };
@@ -191,7 +191,7 @@ pub(super) async fn router_roster(app: &App, contact: &str) -> Value {
             "cwd": record.cwd,
             "focused": focused,
             "last_activity_age": last_activity_age,
-            "personality": python::first(&record.personality, ROUTER_SNIPPET_SIGNS),
+            "personality": clarp_oracle::shown(&record.personality, ROUTER_SNIPPET_SIGNS),
             "recent_messages": recent_messages,
         }));
     }

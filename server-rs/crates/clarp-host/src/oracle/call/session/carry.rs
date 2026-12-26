@@ -95,6 +95,7 @@ async fn carry(
         route: None,
         pending: None,
         doing: None,
+        recorded: Recorded::default(),
         came,
         unkept: false,
         saving: None,

@@ -321,6 +321,36 @@ fn elevenlabs_keeps_its_own_listening_and_transcript_rules() {
             && request["delegation"]["id"] == "eleven-a"));
 }
 
+#[test]
+fn an_onset_elevenlabs_never_takes_as_words_lets_the_readouts_go_on() {
+    let mut s = Session::eleven("model", "voice", true);
+    s.send(&json!({"type":"session.start","session":{}}));
+    assert_eq!(s.deadline(), Some(s.opened + PROVIDER_WAIT), "the setup");
+    s.receive(&json!({"type":"session.updated","session":{"model":"model"}}));
+    let began = Instant::now();
+    s.receive_at(&onset("a"), began);
+    let answer = json!({"type":"session.commentary.append","content":"It is done."});
+    assert_eq!(
+        s.send(&answer).len(),
+        1,
+        "the voice is not asked to speak yet"
+    );
+    assert!(
+        s.passes(began + ONSET_WAIT - Duration::from_millis(1))
+            .is_empty()
+    );
+    assert!(!s.ready_for_readouts());
+    assert!(
+        matches!(&s.passes(began + ONSET_WAIT)[..], [Effect::Send(e)]
+        if e["type"] == "response.create")
+    );
+    // Words that come after all are still the user's.
+    s.receive(&commit("a"));
+    assert!(matches!(&s.receive(&heard("a", "Keep."))[..],
+        [Effect::Event(_), Effect::Event(request)]
+        if request["delegation"]["id"] == "eleven-a"));
+}
+
 // Move the existing waits back without sleeping or moving the socket clock.
 fn age(session: &mut Session, ms: u64) -> Instant {
     let since = session.opened - Duration::from_millis(ms);
