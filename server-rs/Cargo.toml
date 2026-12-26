@@ -27,7 +27,6 @@ members = [
     "crates/clarp-janitors",
     "crates/clarp-oracle",
     "crates/clarp-calls",
-    "crates/clarp-meetings",
     "crates/clarp-artifacts",
     "crates/clarp-voice",
     "crates/clarp-widgets",
@@ -77,7 +76,6 @@ clarp-stories = { path = "crates/clarp-stories" }
 clarp-janitors = { path = "crates/clarp-janitors" }
 clarp-oracle = { path = "crates/clarp-oracle" }
 clarp-calls = { path = "crates/clarp-calls" }
-clarp-meetings = { path = "crates/clarp-meetings" }
 clarp-artifacts = { path = "crates/clarp-artifacts" }
 clarp-voice = { path = "crates/clarp-voice" }
 clarp-widgets = { path = "crates/clarp-widgets" }

@@ -11,14 +11,13 @@ use crate::events::{
     clamp_keeper_event_cursor, is_bookkeeping_job_for, listener_heartbeat_due,
 };
 use crate::keeper::{
-    RECEIPTS_MAX_AGE_MS, RECEIPTS_MAX_TOTAL, RECEIPTS_PER_GOAL_CAP, project_plan_summary,
-    project_receipt_summary, prune_receipts, receipt_order_key,
+    RECEIPTS_MAX_AGE_MS, RECEIPTS_MAX_TOTAL, RECEIPTS_PER_GOAL_CAP, project_receipt_summary,
+    prune_receipts, receipt_order_key,
 };
 use crate::validation::{
-    BudgetStatus, GoalBudget, NativeGoalError, PlanRequestError, can_transition_plan_status,
-    clamp_ledger_limit, extract_plan_field, is_terminal_plan_status, is_valid_criterion_status,
-    is_valid_plan_status, is_valid_step_status, parse_document_revision, parse_plan_action_request,
-    validate_checkpoint_payload, validate_native_goal_action, validate_session_query,
+    NativeGoalError, PlanRequestError, clamp_ledger_limit, extract_plan_field,
+    parse_document_revision, parse_plan_action_request, validate_native_goal_action,
+    validate_session_query,
 };
 
 fn args(items: &[&str]) -> Vec<String> {
@@ -77,60 +76,7 @@ fn events_and_bookkeeping_identifiers() {
 }
 
 #[test]
-fn status_transitions_and_budget_evaluation() {
-    assert!(is_valid_plan_status("active"));
-    assert!(!is_valid_plan_status("unknown"));
-    assert!(is_terminal_plan_status("completed"));
-    assert!(is_terminal_plan_status("cancelled"));
-    assert!(is_terminal_plan_status("superseded"));
-    assert!(!is_terminal_plan_status("paused"));
-
-    assert!(is_valid_step_status("in_progress"));
-    assert!(!is_valid_step_status("running"));
-    assert!(is_valid_criterion_status("waived"));
-    assert!(!is_valid_criterion_status("done"));
-
-    assert!(can_transition_plan_status("active", "paused"));
-    assert!(can_transition_plan_status("paused", "active"));
-    assert!(can_transition_plan_status("blocked", "cancelled"));
-    assert!(!can_transition_plan_status("completed", "active"));
-    assert!(!can_transition_plan_status("cancelled", "paused"));
-
-    let bad_budget = GoalBudget {
-        max_wakes: Some(0),
-        ..Default::default()
-    };
-    assert!(bad_budget.validate().is_err());
-
-    let budget = GoalBudget {
-        max_wakes: Some(5),
-        max_duration_ms: Some(10_000),
-        max_steps: Some(3),
-    };
-    assert!(budget.validate().is_ok());
-    assert_eq!(budget.evaluate(2, 5_000, 3), BudgetStatus::WithinBudget);
-    assert_eq!(
-        budget.evaluate(5, 5_000, 3),
-        BudgetStatus::Exceeded("wake budget exhausted")
-    );
-    assert_eq!(
-        budget.evaluate(2, 10_000, 3),
-        BudgetStatus::Exceeded("duration budget exhausted")
-    );
-    assert_eq!(
-        budget.evaluate(2, 5_000, 4),
-        BudgetStatus::Exceeded("step budget exceeded")
-    );
-}
-
-#[test]
-fn route_request_and_checkpoint_validation() {
-    assert_eq!(
-        validate_checkpoint_payload(&json!({"progress": "  Shipped v1  "})),
-        Ok("Shipped v1".into())
-    );
-    assert!(validate_checkpoint_payload(&json!({"progress": "   "})).is_err());
-
+fn route_request_validation() {
     assert_eq!(validate_session_query(Some(" hazel ")), Ok("hazel"));
     assert_eq!(validate_session_query(Some("  ")), Err("session required"));
     assert_eq!(validate_session_query(None), Err("session required"));
@@ -189,7 +135,7 @@ fn route_request_and_checkpoint_validation() {
 }
 
 #[test]
-fn keeper_receipt_pruning_and_plan_summary_projection() {
+fn keeper_receipt_pruning_and_projection() {
     let now_ms = 10 * RECEIPTS_MAX_AGE_MS;
     let mut receipts = BTreeMap::new();
     let mut rows = Vec::new();
@@ -243,33 +189,4 @@ fn keeper_receipt_pruning_and_plan_summary_projection() {
     let projected = project_receipt_summary(&full_receipt);
     assert_eq!(projected["run_id"], "run-1");
     assert!(projected.get("internal_only").is_none());
-
-    let plan = json!({
-        "plan_id": "a:ship:1",
-        "status": "active",
-        "items": [
-            {"id": "1", "status": "completed"},
-            {"id": "2", "status": "completed"},
-            {"id": "3", "status": "in_progress"},
-            {"id": "4", "status": "skipped"},
-            {"id": "5", "status": "pending"}
-        ],
-        "goal": {
-            "criteria": [
-                {"id": "c1", "status": "met"},
-                {"id": "c2", "status": "waived"},
-                {"id": "c3", "status": "pending"}
-            ]
-        }
-    });
-    let summary = project_plan_summary(&plan);
-    assert_eq!(summary.total_steps, 5);
-    assert_eq!(summary.completed_steps, 2);
-    assert_eq!(summary.in_progress_steps, 1);
-    assert_eq!(summary.skipped_steps, 1);
-    assert_eq!(summary.pending_steps, 1);
-    assert_eq!(summary.completion_percent(), 50);
-    assert_eq!(summary.criteria_total, 3);
-    assert_eq!(summary.criteria_met, 2);
-    assert!(!summary.is_terminal);
 }

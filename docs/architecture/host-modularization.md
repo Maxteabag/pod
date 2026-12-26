@@ -46,7 +46,6 @@ flowchart TD
         janitors["clarp-janitors"]
         oracle["clarp-oracle"]
         calls["clarp-calls"]
-        meetings["clarp-meetings"]
         artifacts["clarp-artifacts"]
         voice["clarp-voice"]
         goals_domain["clarp-goals-domain"]
@@ -121,7 +120,6 @@ flowchart TD
     host --> janitors
     host --> oracle
     host --> calls
-    host --> meetings
     host --> artifacts
     host --> voice
     host --> goals_domain
@@ -164,16 +162,15 @@ flowchart TD
 | 2 | `clarp-actor` | `crates/clarp-actor` | `clarp-backend`, `clarp-kernel`, `clarp-ports`, `clarp-spool` | Single-agent actor loop (without OS threads): admission, spool pumping, paging, conversation splitting, restart rejoin |
 | 3 | `clarp-intentions` | `crates/clarp-intentions` | *(none)* | Standalone intentions domain: text classification, status/progress rules, records, payloads, and store operations |
 | 3 | `clarp-dashboards` | `crates/clarp-dashboards` | *(none)* | Standalone dashboards domain: models, schema validation, and storage rules |
-| 3 | `clarp-stories` | `crates/clarp-stories` | *(none)* | Standalone stories domain: CLI parsing, media/90s video-cap & split plans, slide/group builders, grouping/filtering/recap policies |
+| 3 | `clarp-stories` | `crates/clarp-stories` | *(none)* | Standalone stories domain: CLI parsing, media/90s video-cap & split plans, slide/group builders |
 | 3 | `clarp-janitors` | `crates/clarp-janitors` | *(none)* | Standalone janitors domain: config/scope/revision rules, per-table book diffing, runner sleep-budget scheduling, run-state transitions, CLI payload builders |
 | 3 | `clarp-oracle` | `crates/clarp-oracle` | *(none)* | Standalone oracle domain: primary/status config contracts, voice-provider picker projection & language normalization, context/roster privacy policies, session query contract, ElevenLabs Realtime state machine |
-| 3 | `clarp-calls` | `crates/clarp-calls` | *(none)* | Standalone calls domain: call & ring authorization/request validation, ring availability/recents state machines, zero-alloc base64 PCM audio framing, live-tool delegation receipt policies, `clarp-admin call` CLI parsing |
-| 3 | `clarp-meetings` | `crates/clarp-meetings` | *(none)* | Standalone meetings domain: group-call roster contact resolution, deterministic turn/floor control state machine, bounded meeting history & staleness expiry, meeting request validation & event prefixes |
+| 3 | `clarp-calls` | `crates/clarp-calls` | *(none)* | Standalone calls domain: call & ring authorization/request validation, how long a ring is waited for, zero-alloc base64 PCM audio framing, live-tool delegation receipt policies, `clarp-admin call` CLI parsing |
 | 3 | `clarp-artifacts` | `crates/clarp-artifacts` | *(none)* | Standalone artifacts domain: artifact/html-form/report/decision/render-spec models & field typing, HTTPS origin allowlist normalization, immutable report revision checks, list truncation/plan slimming serializers, `clarp-agent-artifacts` CLI parsing |
 | 3 | `clarp-voice` | `crates/clarp-voice` | *(none)* | Standalone voice domain: built-in provider registry & key-name mapping, host catalogue/engine availability projection, voice profile & settings validation, preview/narration prompt & cache-key policies, herald prefixes & clip retention eviction rules |
-| 3 | `clarp-goals-domain` | `crates/clarp-goals-domain` | *(none)* | Standalone goals domain: `clarp-goal` CLI parsing, plan/step/criterion/budget/checkpoint validation & state transitions, `/task-plan/*` & `/agent-goal*` request validation, keeper receipt retention & plan summary projections, Goals hub event constants |
+| 3 | `clarp-goals-domain` | `crates/clarp-goals-domain` | *(none)* | Standalone goals domain: `clarp-goal` CLI parsing, `/task-plan/*` & `/agent-goal*` request validation, keeper receipt retention & projection, Goals hub event constants |
 | 3 | `clarp-org` | `crates/clarp-org` | *(none)* | Standalone organization policy & governance domain: signed bundle models, canonical JSON & Ed25519 signature verification, skill SHA-256 verification, `EffectivePolicy` tool/domain/STT enforcement, strict MCP config materialization, 3-layer Room prompt shield, egress DLP scrubber, human attribution |
-| 3 | `clarp-vocabulary` | `crates/clarp-vocabulary` | *(none)* | Standalone vocabulary & transcription-judgment domain: provider resolution & circuit breaker, LLM chat request/response framing, `/judgments/settings` validation/status projection, diagnostic audio-clip framing & retention eviction, run audit indexing & git workspace parsers, the names of a chat (`names`) and the model-curated list with its cache (`curator`) |
+| 3 | `clarp-vocabulary` | `crates/clarp-vocabulary` | *(none)* | Standalone vocabulary & transcription-judgment domain: provider resolution & circuit breaker, `/judgments/settings` validation/status projection, diagnostic audio-clip framing & retention eviction, run audit indexing & git workspace parsers, the names of a chat (`names`) and the model-curated list with its cache (`curator`) |
 | 3 | `clarp-skills` | `crates/clarp-skills` | *(none)* | Standalone managed skills domain: manifest validation, `requires`/`requires_bin` binary-dependency gating, symlink state & stale-release link classification, reconciliation action planning, and status/toggle contracts (zero `clarp-host`/`axum`/`tokio`) |
 | 3 | `clarp-quota` | `crates/clarp-quota` | *(none)* | Standalone quota domain: window normalization, seat/pool failover verdicts, reset-time/cooldown backoff (`ReadBackoff`), held limit release policies (`HeldLimits`), verification caching, rollout parsers, and pure wire types (zero `clarp-host`/`axum`/`tokio`) |
 | 3 | `clarp-privacy` | `crates/clarp-privacy` | *(none)* | Standalone bound-privacy domain: reader access rules (`may_read`, `read_with`), fail-closed route classification table (`CLASSES`), JSON/SSE redaction engine (`Withheld`), owner-approval binding/reader cards, and pure wire types (zero `clarp-host`/`axum`/`tokio`) |
@@ -262,7 +259,7 @@ Architectural boundaries in `server-rs/` are enforced by automated tests and wor
 | --- | --- | --- |
 | `the_boot_and_the_router_never_check_a_module` | `crates/clarp-host/src/features/tests.rs` | Delegates to `clarp_feature_sdk::FeatureBoundaryAudit::audit_no_module_checks` over `src/main.rs`, `src/edge.rs`, and all files under `src/edge/**`; fails if any file calls `is_enabled(Module::...)` or `modules.is_enabled(...)`. Forces all optional gating through `HostFeatureRegistry`. |
 | `no_workspace_source_file_exceeds_750_lines` | `crates/clarp-host/src/features/tests.rs` | Delegates to `clarp_feature_sdk::FeatureBoundaryAudit::audit_source_line_ceiling(crates_dir, 43, 750)` across **all 43 workspace crates** under `server-rs/crates/` (`*/src/**` including nested crates such as `clarp-kernel/provider-hook`, excluding `tests.rs`, `*_tests.rs`, and `tests/` subdirectories) and fails if any file exceeds **750 lines**. |
-| `standalone_feature_crates_never_depend_on_host_or_axum` | `crates/clarp-host/src/features/tests.rs` | Parses `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, and target dependency tables in `clarp-feature-sdk` and all 23 standalone feature/domain crates (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-calls`, `clarp-meetings`, `clarp-artifacts`, `clarp-voice`, `clarp-goals-domain`, `clarp-org`, `clarp-vocabulary`, `clarp-dashboards`, `clarp-intentions`, `clarp-schedules`, `clarp-skills`, `clarp-quota`, `clarp-privacy`, `clarp-push`, `clarp-hygiene`, `clarp-search`, `clarp-experience`, `clarp-transit`, `clarp-heard`, `clarp-connector`) and forbids `clarp-host` or `axum` dependencies (plus forbids `tokio` in all 24 pure synchronous crates) via `FeatureBoundaryAudit::audit_crate_dependencies`. |
+| `standalone_feature_crates_never_depend_on_host_or_axum` | `crates/clarp-host/src/features/tests.rs` | Parses `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, and target dependency tables in `clarp-feature-sdk` and all 22 standalone feature/domain crates (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-calls`, `clarp-artifacts`, `clarp-voice`, `clarp-goals-domain`, `clarp-org`, `clarp-vocabulary`, `clarp-dashboards`, `clarp-intentions`, `clarp-schedules`, `clarp-skills`, `clarp-quota`, `clarp-privacy`, `clarp-push`, `clarp-hygiene`, `clarp-search`, `clarp-experience`, `clarp-transit`, `clarp-heard`, `clarp-connector`) and forbids `clarp-host` or `axum` dependencies (plus forbids `tokio` in all 23 pure synchronous crates) via `FeatureBoundaryAudit::audit_crate_dependencies`. |
 | `feature_catalog_full_parity_and_isolation` | `crates/clarp-host/src/features/tests.rs` | Verifies 1:1 parity between `clarp_protocol::modules::Module::OPTIONAL` and `CATALOG`/`CATALOG_DESCRIPTORS`, zero duplicate feature IDs or event prefixes/overlaps, and zero route-table panics when composing and mounting `all_enabled`, `minimal`, and every single-feature-enabled preset in isolation. |
 | `every_catalog_entry_builds_the_feature_it_describes` | `crates/clarp-host/src/features/tests.rs` | Runs `clarp_feature_sdk::FeatureBoundaryAudit::audit_catalog(&CATALOG_DESCRIPTORS)` (1:1 `Module::OPTIONAL` coverage, disjoint event prefix policies, unique capability/command/tool ownership) and verifies every built feature matches its static `FeatureDescriptor` and shared part keys. |
 | `child_commands` | `crates/clarp-host/tests/child_commands.rs` | Parses every production Rust source file in the workspace with `syn` (tracking `use ... as` and `type` aliases plus macro token trees) and forbids direct `Command::new` construction outside the explicit exempt files (`clarp-child`, `clarp-sealed`, `clarp-host/src/child.rs`, `clarp-shim`). All spawned processes inherit the sanitized Host child environment. |
@@ -336,7 +333,7 @@ Wave 11 decomposed the last 3 non-test source files exceeding 1,500 LOC anywhere
 
 ## 7. Fast Isolated Feature Test Workflow (43-Crate Workspace)
 
-Because `clarp-feature-sdk` and all 23 standalone domain crates (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-calls`, `clarp-meetings`, `clarp-artifacts`, `clarp-voice`, `clarp-goals-domain`, `clarp-org`, `clarp-vocabulary`, `clarp-dashboards`, `clarp-intentions`, `clarp-schedules`, `clarp-skills`, `clarp-quota`, `clarp-privacy`, `clarp-push`, `clarp-hygiene`, `clarp-search`, `clarp-experience`, `clarp-transit`, `clarp-heard`, `clarp-connector`) carry zero `clarp-host` or `axum` dependencies, SDK and domain edits can be tested in seconds without recompiling `clarp-host`:
+Because `clarp-feature-sdk` and all 22 standalone domain crates (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-calls`, `clarp-artifacts`, `clarp-voice`, `clarp-goals-domain`, `clarp-org`, `clarp-vocabulary`, `clarp-dashboards`, `clarp-intentions`, `clarp-schedules`, `clarp-skills`, `clarp-quota`, `clarp-privacy`, `clarp-push`, `clarp-hygiene`, `clarp-search`, `clarp-experience`, `clarp-transit`, `clarp-heard`, `clarp-connector`) carry zero `clarp-host` or `axum` dependencies, SDK and domain edits can be tested in seconds without recompiling `clarp-host`:
 
 ```bash
 # Test the feature SDK or one standalone feature domain crate
@@ -345,7 +342,6 @@ server-rs/tools/test-feature stories
 server-rs/tools/test-feature janitors
 server-rs/tools/test-feature oracle
 server-rs/tools/test-feature calls
-server-rs/tools/test-feature meetings
 server-rs/tools/test-feature artifacts
 server-rs/tools/test-feature voice
 server-rs/tools/test-feature goals
@@ -363,7 +359,7 @@ server-rs/tools/test-feature transit
 server-rs/tools/test-feature heard
 server-rs/tools/test-feature connector
 
-# Test the feature SDK + all 23 standalone feature domain crates in one pass (25 crates)
+# Test the feature SDK + all 22 standalone feature domain crates in one pass (23 crates)
 server-rs/tools/test-feature --all
 
 # List supported standalone feature crates
@@ -374,15 +370,14 @@ server-rs/tools/test-feature --list
 
 ### Host Wave 1 Domain Extractions (21 → 24 Crates)
 
-- **`clarp-stories`** (zero `clarp-host`/`axum`/`tokio`): extracted CLI parsing, media/90s video-cap and split-segment planning, slide/group artifact payload builders, delete validation, and story grouping/filtering/recap policies out of `clarp-host/src/features/stories/tool.rs`.
+- **`clarp-stories`** (zero `clarp-host`/`axum`/`tokio`): extracted CLI parsing, media/90s video-cap and split-segment planning, slide/group artifact payload builders, and delete validation out of `clarp-host/src/features/stories/tool.rs`.
 - **`clarp-janitors`** (zero `clarp-host`/`axum`/`tokio`): extracted per-table book diffing, scope/revision/config normalization, built-in janitor seeding rules, policy/frozen-model helpers, runner sleep-budget scheduling, turn-end run-state classification, and `clarp-admin janitor` CLI payload builders out of `clarp-host/src/janitors/` and `clarp-host/src/admin_tool/janitor.rs`.
 - **`clarp-oracle`** (zero `clarp-host`/`axum`/`tokio`): extracted primary/status configuration contracts, voice-provider picker projection & transcription language normalization, ElevenLabs Realtime client-secret/URL builders and full deterministic session state machine, roster ranking/cloud-speech privacy redaction, call query contract validation, and handoff principal resolution out of `clarp-host/src/oracle.rs` and `clarp-host/src/oracle/`.
 - **SOLID Isolation Guard:** added `standalone_feature_crates_never_depend_on_host_or_axum` in `crates/clarp-host/src/features/mod.rs` and tightened the workspace crate count check to `>= 24`.
 
 ### Host Wave 2 Domain Extractions & Hot-Path Performance (24 → 27 Crates)
 
-- **`clarp-calls`** (zero `clarp-host`/`axum`/`tokio`): extracted call & ring principal authorization, start/change/live-call request validation, ring state machine/availability/recents/wait-tracker policies, zero-allocation base64 PCM audio validation & wire framing, live-tool delegation receipt & reconciliation policies, and `clarp-admin call` CLI argument validation out of `clarp-host/src/calls/` and `clarp-host/src/admin_tool/comms.rs`.
-- **`clarp-meetings`** (zero `clarp-host`/`axum`/`tokio`): extracted group-call roster contact resolution, deterministic turn/floor control state machine (`Meeting`), bounded meeting history & staleness sweep (`PrincipalHistory`, `MeetingBook`), request validation, and event prefix classification wired into `clarp-host/src/features/meetings/mod.rs`.
+- **`clarp-calls`** (zero `clarp-host`/`axum`/`tokio`): extracted call & ring principal authorization, start/change/live-call request validation, the wait tracker of `call ring --wait`, zero-allocation base64 PCM audio validation & wire framing, live-tool delegation receipt & reconciliation policies, and `clarp-admin call` CLI argument validation out of `clarp-host/src/calls/` and `clarp-host/src/admin_tool/comms.rs`.
 - **`clarp-artifacts`** (zero `clarp-host`/`axum`/`tokio`): extracted artifact/html-form/report/decision/render-spec domain constants & field classifiers, exact HTTPS `connect_origins` allowlist normalization/validation, immutable report revision checks, list truncation/plan slimming/streaming serializers (`SlimPayload`, `PayloadWithContent`, `ContentOmitted`), and `clarp-agent-artifacts` CLI parsing out of `clarp-host/src/library/`, `clarp-host/src/render_spec.rs`, and `clarp-host/src/artifact_tool.rs`.
 - **SOLID Isolation Guard & Runner:** expanded `standalone_feature_crates_never_depend_on_host_or_axum` to enforce all **9** standalone feature crates (8 zero-Tokio pure sync crates), tightened the workspace crate floor to `>= 27`, and added `calls`, `meetings`, and `artifacts` to `server-rs/tools/test-feature`.
 - **Hot-Path SSE & Cache Performance (Zero Behavior Change):**
@@ -394,7 +389,7 @@ server-rs/tools/test-feature --list
 ### Host Wave 3 Domain Extractions, 1,250-LOC Ceiling & Dep-Graph Hygiene (27 → 29 Crates)
 
 - **`clarp-voice`** (zero `clarp-host`/`axum`/`tokio`): extracted built-in provider registry & key-name mapping, host catalogue/engine availability projection, Cartesia voice row/name projection, voice profile & settings validation (`POST /tts/providers`, `POST /agent-voice`), preview/narration prompt & cache-key/ETag/fallback policies, herald prefixes, voice hub event constants, and `<data>/audio` clip retention eviction rules out of `clarp-host/src/voice/{mod,catalog,profile,preview,herald,speak}.rs`, `voices.rs`, and `features/voice/mod.rs`.
-- **`clarp-goals-domain`** (zero `clarp-host`/`axum`/`tokio`): extracted `clarp-goal` CLI argument parsing (`Ask`, `About`, `Written`, `owner_of`), plan/step/criterion status transitions, goal execution budgets, checkpoint & `/task-plan/*` + `/agent-goal*` validation, Goal keeper receipt ordering/age/global-cap pruning & summary projection, bookkeeping listener job/wake IDs, and Goals hub event constants out of `clarp-host/src/{goaltool,plans,keeper,goal_listener,native_goal_routes}.rs`, `agent/asks/goals.rs`, and `features/goals/mod.rs`.
+- **`clarp-goals-domain`** (zero `clarp-host`/`axum`/`tokio`): extracted `clarp-goal` CLI argument parsing (`Ask`, `About`, `Written`, `owner_of`), `/task-plan/*` + `/agent-goal*` validation, Goal keeper receipt ordering/age/global-cap pruning & projection, bookkeeping listener job/wake IDs, and Goals hub event constants out of `clarp-host/src/{goaltool,plans,keeper,goal_listener,native_goal_routes}.rs`, `agent/asks/goals.rs`, and `features/goals/mod.rs`.
 - **Workspace-Wide 1,250-LOC Ceiling (`no_workspace_source_file_exceeds_1250_lines`):** decomposed all 24 workspace non-test `.rs` files above 1,250 LOC (plus `features/mod.rs` → `features/{mod,tests}.rs`) across `clarp-host`, `clarp-kernel`, `clarp-actor`, `clarp-backend`, and `clarp-shim` into cohesive SRP submodules with zero public or crate API breakage:
   - `clarp-host`: `heard/{mod,routes}.rs`, `keeper/{mod,world,run_loop,tests}.rs`, `connector/{mod,tests}.rs`, `pusher/{mod,android_lanes,read_tests}.rs`, `kept/{mod,tests}.rs`, `config/{mod,tests}.rs`, `agent/lifecycle/{mod,dormant}.rs`, `unkept.rs` + `unkept_{tests,port_tests}.rs`, `session_history/{mod,tests}.rs`, `availability/{mod,tests}.rs`, `org/{mod,tests}.rs`, `features/{mod,tests}.rs`.
   - `clarp-kernel`: `live_call/{mod,snapshot,tests}.rs`, `quota_near/{mod,tests}.rs`, `tools/cells/{mod,collab}.rs`, `rings/live/{mod,session}.rs`, `oracle/conversation/{mod,relay}.rs`, `desk/{mod,state}.rs`, `explain.rs` + `explain/{named,tests}.rs`, `explain/shapes/{mod,templates,tests}.rs`, `jobs/{mod,tests}.rs`, `calls/{mod,book}.rs`.
@@ -423,7 +418,7 @@ server-rs/tools/test-feature --list
 ### Host Wave 5: `clarp-org`, `clarp-vocabulary`, SOLID Zero-Disk HTTP Router Ports & Wire/Cache Hot Paths (30 → 32 Crates)
 
 - **`clarp-org` (31st crate; zero `clarp-host`/`axum`/`tokio`/`ureq`):** extracted organization bundle models (`OrgConfig`, `OrgError`, `OrgRule`, `OrgSkill`, `OrgMcpServer`, `PolicyBundle`, `BundleFetchOutcome`), canonical JSON & Ed25519 signature verification, flexible RFC-4648 base64 codec, SHA-256 skill verification, `EffectivePolicy` tool/domain/STT enforcement, strict MCP config materialization, 3-layer Room prompt shield, outbound egress DLP scrubber, and human attribution formatting out of `clarp-host/src/org/mod.rs` (leaving only the thin `ureq`-backed `OrgBundleClient` poller in `clarp-host`).
-- **`clarp-vocabulary` (32nd crate; depends ONLY on `serde`, `serde_json` + `regex`, zero `clarp-host`/`axum`/`tokio`):** extracted decision-model provider resolution & circuit breaker (`Judge`, `Provider`, `Resolved`), OpenAI/Anthropic/Gemini chat JSON request/response framing, `/judgments/settings` validation & status projection, diagnostic audio-clip binary framing & `(max_count, max_age)` retention eviction, run audit indexing (`Run`, `SessionIndex`, `remember_id`), pack totals, stream audit builder, and git workspace metadata parsers out of `clarp-host/src/vocabulary/{judge,audio,store,compile,workspace}.rs`.
+- **`clarp-vocabulary` (32nd crate; depends ONLY on `serde`, `serde_json` + `regex`, zero `clarp-host`/`axum`/`tokio`):** extracted decision-model provider resolution & circuit breaker (`Judge`, `Provider`, `Resolved`), `/judgments/settings` validation & status projection, diagnostic audio-clip binary framing & `(max_count, max_age)` retention eviction, run audit indexing (`Run`, `SessionIndex`, `remember_id`), pack totals, stream audit builder, and git workspace metadata parsers out of `clarp-host/src/vocabulary/{judge,audio,store,compile,workspace}.rs`.
 - **SOLID Isolation Guard & Runner (14 Isolated Crates):** bumped `no_workspace_source_file_exceeds_1000_lines` floor to `>= 32` crates, expanded `standalone_feature_crates_never_depend_on_host_or_axum` to enforce all **14** standalone crates (13 zero-Tokio pure sync crates), and registered `org` and `vocabulary` in `server-rs/tools/test-feature`.
 - **SOLID Dependency Inversion for Zero-Disk Feature HTTP Router Tests (`tower::ServiceExt::oneshot`):**
   - Inverted 4 optional feature routers behind narrow async port traits with thin `impl ...Port for App` production adapters and generic `routes_for<P: ...Port>() -> Router<P>` builders:

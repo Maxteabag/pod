@@ -1,11 +1,8 @@
-//! Goal keeper receipt retention, ordering, client receipt projection, and plan summary projection.
+//! Goal keeper receipt retention, ordering, and client receipt projection.
 
 use std::collections::{BTreeMap, HashSet};
 
-use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-
-use crate::validation::is_terminal_plan_status;
 
 /// How many keeper receipts are retained per goal.
 pub const RECEIPTS_PER_GOAL_CAP: usize = 200;
@@ -113,88 +110,4 @@ pub fn project_receipt_summary(receipt: &Value) -> Value {
         out.insert(key.to_string(), receipt[key].clone());
     }
     Value::Object(out)
-}
-
-/// Compact summary projection of a task plan / durable goal JSON payload.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PlanSummary {
-    pub plan_id: String,
-    pub status: String,
-    pub is_terminal: bool,
-    pub total_steps: usize,
-    pub completed_steps: usize,
-    pub in_progress_steps: usize,
-    pub blocked_steps: usize,
-    pub pending_steps: usize,
-    pub skipped_steps: usize,
-    pub criteria_total: usize,
-    pub criteria_met: usize,
-}
-
-impl PlanSummary {
-    /// Whole-percent completion across non-skipped steps (100 when all non-skipped steps are done,
-    /// 0 when there are no non-skipped steps).
-    pub fn completion_percent(&self) -> u8 {
-        let effective = self.total_steps.saturating_sub(self.skipped_steps);
-        if effective == 0 {
-            return 0;
-        }
-        ((self.completed_steps.saturating_mul(100)) / effective).min(100) as u8
-    }
-}
-
-/// Computes a [`PlanSummary`] from a serialized plan JSON object.
-pub fn project_plan_summary(plan: &Value) -> PlanSummary {
-    let plan_id = plan["plan_id"].as_str().unwrap_or_default().to_string();
-    let status = plan["status"].as_str().unwrap_or_default().to_string();
-    let is_terminal = is_terminal_plan_status(&status);
-
-    let mut total_steps = 0;
-    let mut completed_steps = 0;
-    let mut in_progress_steps = 0;
-    let mut blocked_steps = 0;
-    let mut pending_steps = 0;
-    let mut skipped_steps = 0;
-
-    if let Some(items) = plan.get("items").and_then(Value::as_array) {
-        total_steps = items.len();
-        for item in items {
-            match item["status"].as_str().unwrap_or("pending") {
-                "completed" => completed_steps += 1,
-                "in_progress" => in_progress_steps += 1,
-                "blocked" => blocked_steps += 1,
-                "skipped" => skipped_steps += 1,
-                _ => pending_steps += 1,
-            }
-        }
-    }
-
-    let mut criteria_total = 0;
-    let mut criteria_met = 0;
-    if let Some(criteria) = plan
-        .get("goal")
-        .and_then(|g| g.get("criteria"))
-        .and_then(Value::as_array)
-    {
-        criteria_total = criteria.len();
-        for c in criteria {
-            if matches!(c["status"].as_str(), Some("met" | "waived")) {
-                criteria_met += 1;
-            }
-        }
-    }
-
-    PlanSummary {
-        plan_id,
-        status,
-        is_terminal,
-        total_steps,
-        completed_steps,
-        in_progress_steps,
-        blocked_steps,
-        pending_steps,
-        skipped_steps,
-        criteria_total,
-        criteria_met,
-    }
 }

@@ -1,5 +1,5 @@
 //! Deterministic text utilities for tracked intentions: ID validation, status normalization,
-//! progress calculation, attachment path stripping, and title/slug helpers.
+//! progress calculation, and slug helpers.
 
 pub fn valid_id(raw: &str) -> bool {
     let bytes = raw.as_bytes();
@@ -75,101 +75,6 @@ pub fn compute_progress(
         Some(1.0)
     } else {
         None
-    }
-}
-
-pub const MEDIA_ATTACHMENT_EXTENSIONS: &[&str] = &[
-    ".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".heif", ".bmp", ".tiff", ".tif", ".svg",
-    ".mp4", ".mov", ".webm", ".mkv", ".m4a", ".mp3", ".wav", ".ogg", ".opus", ".aac", ".pdf",
-];
-
-pub fn is_local_attachment_path(token: &str) -> bool {
-    let stripped = token.trim_matches(|c: char| {
-        matches!(
-            c,
-            '(' | ')' | '[' | ']' | '<' | '>' | '"' | '\'' | '`' | ',' | ';'
-        )
-    });
-    let path = stripped.strip_prefix("file://").unwrap_or(stripped);
-    if path.len() <= 2 || (!path.starts_with('/') && !path.starts_with("~/")) {
-        return false;
-    }
-    let lower = path.to_ascii_lowercase();
-    if let Some((_, tail)) = lower.split_once("/uploads/")
-        && !tail.is_empty()
-    {
-        return true;
-    }
-    if lower.starts_with("/tmp/")
-        || lower.starts_with("/var/tmp/")
-        || lower.starts_with("/private/tmp/")
-        || lower.starts_with("/var/folders/")
-    {
-        return true;
-    }
-    if (lower.starts_with("/home/") || lower.starts_with("/users/") || lower.starts_with("~/"))
-        && MEDIA_ATTACHMENT_EXTENSIONS
-            .iter()
-            .any(|ext| lower.ends_with(ext))
-    {
-        return true;
-    }
-    false
-}
-
-/// Removes inline local upload / temp / media attachment paths appended by clients
-/// (for example `/home/.../.local/share/clarp-host/data/uploads/.../u-...jpg`)
-/// while preserving ordinary source-code paths and user prose.
-pub fn strip_attachment_paths(text: &str) -> String {
-    text.lines()
-        .filter_map(|line| {
-            let kept: Vec<&str> = line
-                .split_whitespace()
-                .filter(|token| !is_local_attachment_path(token))
-                .collect();
-            if kept.is_empty() {
-                None
-            } else {
-                Some(kept.join(" "))
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-pub fn derive_title_from_prompt(text: &str) -> String {
-    let stripped = strip_attachment_paths(text);
-    let effective = if stripped.trim().is_empty() {
-        text.trim()
-    } else {
-        stripped.trim()
-    };
-    let first_line = effective
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .unwrap_or(effective);
-    let cleaned = first_line
-        .trim_start_matches(['#', '-', '*', '>', ' '])
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    let source = if cleaned.is_empty() {
-        effective
-    } else {
-        cleaned.as_str()
-    };
-    const MAX_CHARS: usize = 84;
-    if source.chars().count() <= MAX_CHARS {
-        return source.to_string();
-    }
-    let prefix: String = source.chars().take(MAX_CHARS).collect();
-    if let Some(cut) = prefix.rfind(char::is_whitespace)
-        && cut >= 24
-    {
-        format!("{}…", prefix[..cut].trim_end())
-    } else {
-        format!("{}…", prefix.trim_end())
     }
 }
 
