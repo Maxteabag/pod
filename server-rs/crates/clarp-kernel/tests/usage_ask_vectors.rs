@@ -123,3 +123,19 @@ fn asks_when_the_reference_does_and_shows_every_model_group_bucket() {
     }
     println!("{count} projection and refresh steps");
 }
+
+/// A Claude account whose usage could once be read and now cannot is asked for it again after
+/// the same wait as one that never could, and not at every look of every app.
+#[test]
+fn a_usage_read_in_vain_is_not_tried_again_at_once_where_an_older_one_succeeded() {
+    let mut standing = clarp_kernel::standing::Standing::default();
+    let windows = json!({"five_hour":{"used_percentage":22}});
+    assert!(standing.seen(&windows, Some("one"), "anthropic-oauth-usage", 1_000));
+    let failed_at = 1_000_000;
+    let due = |at| standing.refresh_due(Some("one"), Some(failed_at), at);
+    assert!(!due(failed_at + 10_000));
+    assert!(due(failed_at + 300_001));
+    // A failure from before the last word delays nothing.
+    let stale = standing.refresh_due(Some("one"), Some(500), 1_000 + 300_001);
+    assert!(stale);
+}
