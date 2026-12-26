@@ -184,13 +184,9 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// The settings as `stored` has them; what is not stored or is no value is the default.
-    pub(crate) fn read<'a>(stored: impl Fn(&str) -> Option<&'a str>) -> Self {
-        Self::read_on(stored, || DEFAULT_PROVIDER)
-    }
-
-    /// The same, with the tool there is where none is stored.
-    fn read_on<'a>(
+    /// The settings as `stored` has them; what is not stored or is no value is the default, and
+    /// `tool` names the one there is where none is stored.
+    fn read<'a>(
         stored: impl Fn(&str) -> Option<&'a str>,
         tool: impl FnOnce() -> &'static str,
     ) -> Self {
@@ -225,7 +221,7 @@ impl Settings {
     }
 
     pub(crate) fn of(directory: &Directory) -> Self {
-        Self::read_on(|key| directory.setting(key), default_provider)
+        Self::read(|key| directory.setting(key), default_provider)
     }
 
     /// What the owner set the Deep janitors to, empty where they set nothing.

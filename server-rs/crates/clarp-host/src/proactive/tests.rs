@@ -13,7 +13,7 @@ use super::*;
 
 #[test]
 fn both_tracks_are_off_and_on_a_frontier_model_until_the_owner_says_otherwise() {
-    let settings = Settings::read(|_| None);
+    let settings = Settings::read(|_| None, || DEFAULT_PROVIDER);
     assert_eq!(settings, Settings::default());
     assert!(!settings.second_thought);
     assert!(!settings.lingering);
@@ -21,6 +21,12 @@ fn both_tracks_are_off_and_on_a_frontier_model_until_the_owner_says_otherwise() 
     assert_eq!(settings.model, "claude-opus-5-6");
     assert_eq!((settings.quiet_start, settings.quiet_end), (22, 8));
     assert_eq!(settings.daily_budget, 4);
+    // On a computer without that tool the one there is runs them, on its own model.
+    let other = Settings::read(|_| None, || "codex");
+    assert_eq!(
+        (other.provider.as_str(), other.model.as_str()),
+        ("codex", "")
+    );
     let told = settings.told(0);
     assert_eq!(told["second_thought_enabled"], false);
     assert_eq!(told["lingering_enabled"], false);
@@ -37,12 +43,15 @@ fn a_change_takes_what_it_names_keeps_the_rest_and_refuses_what_is_no_value() {
     assert!(!settings.lingering);
     assert_eq!(settings.quiet_end, 7);
     let stored = settings.stored();
-    let again = Settings::read(|key| {
-        stored
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v.as_str())
-    });
+    let again = Settings::read(
+        |key| {
+            stored
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.as_str())
+        },
+        || DEFAULT_PROVIDER,
+    );
     assert_eq!(again, settings);
     for bad in [
         json!({"second_thought_enabled": "yes"}),
@@ -76,7 +85,10 @@ fn a_change_takes_what_it_names_keeps_the_rest_and_refuses_what_is_no_value() {
         [("proactive.lingering_enabled".to_owned(), "true".to_owned())]
     );
     // What is stored badly reads as the default.
-    let read = Settings::read(|key| (key == "proactive.quiet_hours_start").then_some("99"));
+    let read = Settings::read(
+        |key| (key == "proactive.quiet_hours_start").then_some("99"),
+        || DEFAULT_PROVIDER,
+    );
     assert_eq!(read.quiet_start, 22);
 }
 
@@ -643,7 +655,7 @@ fn audited(turn: u64, outcome: &str, note: &str) -> audit::Entry {
 
 #[test]
 fn the_audit_trail_is_off_until_the_owner_turns_it_on_and_writes_nothing_while_it_is_off() {
-    let mut settings = Settings::read(|_| None);
+    let mut settings = Settings::read(|_| None, || DEFAULT_PROVIDER);
     assert!(!settings.audit_log);
     assert_eq!(settings.told(0)["audit_log"], false);
     let dir = scratch("audit-off");
@@ -655,10 +667,13 @@ fn the_audit_trail_is_off_until_the_owner_turns_it_on_and_writes_nothing_while_i
     assert!(settings.audit_log);
     assert!(!settings.second_thought && !settings.lingering);
     let stored = settings.stored();
-    let again = Settings::read(|key| {
-        let kept = stored.iter().find(|(stored, _)| stored == key);
-        kept.map(|(_, value)| value.as_str())
-    });
+    let again = Settings::read(
+        |key| {
+            let kept = stored.iter().find(|(stored, _)| stored == key);
+            kept.map(|(_, value)| value.as_str())
+        },
+        || DEFAULT_PROVIDER,
+    );
     assert_eq!(again, settings);
     std::fs::remove_dir_all(dir).unwrap();
 }
