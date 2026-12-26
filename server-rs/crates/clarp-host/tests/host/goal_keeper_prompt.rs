@@ -71,14 +71,21 @@ fn the_keeper_reads_what_was_said_without_its_secrets_or_a_bound_agents_words() 
     );
     assert_eq!(code, 0, "{err}");
 
-    let chat = || {
-        let log = format!("/log?session={owner}&coordination=show&limit=100");
-        host.get(&log).to_string()
-    };
+    // Until the words are in the owner's chat and the turn that read them is over.
     let arrived = |words: &str| {
-        wait_for(words, || {
-            chat().contains(words) && host.state(&owner) == "done"
-        });
+        let log = format!("/log?session={owner}&coordination=show&limit=100");
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let read = host.get(&log);
+            let rows = read["turns"].as_array().unwrap();
+            let at = rows.iter().position(|row| row.to_string().contains(words));
+            if at.is_some_and(|at| rows[at..].iter().any(|row| row["turn"].is_object())) {
+                return;
+            }
+            let state = host.state(&owner);
+            assert!(Instant::now() < deadline, "{words}: {state}: {read}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
     };
     host.send(
         &owner,
