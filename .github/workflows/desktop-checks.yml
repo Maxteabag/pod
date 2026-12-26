@@ -247,9 +247,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop-rs
-          shared-key: desktop-debug
-          # A red run saves its dependencies too, or every run until the next green one is cold.
-          cache-on-failure: true
+          shared-key: desktop-linux-release
+          # `binary` saves it: the two compile the same dependencies.
+          save-if: false
+      # The optimised build, as people run it: some checks watch animations
+      # frame by frame, and an unoptimised frame takes 85 ms on this runner.
       - name: Build the app
         id: app
         working-directory: desktop-rs
@@ -258,17 +260,17 @@ jobs:
           mkdir -p /tmp/checks
           git rev-parse HEAD 'HEAD^{tree}' > /tmp/checks/clean-source.txt
           git diff --exit-code -- .
-          cargo build --locked -p clarp-slint --features e2e
+          cargo build --release --locked -p clarp-slint --features e2e
           git diff --exit-code -- .
-          sha256sum target/debug/clarp-slint | tee /tmp/checks/clean-checks-binary.sha256
+          sha256sum target/release/clarp-slint | tee /tmp/checks/clean-checks-binary.sha256
       - name: Component lab link probe and symmetry gate
         working-directory: desktop-rs
         run: |
           set -euo pipefail
           mkdir -p /tmp/checks/component-lab
-          cargo build --locked -p clarp-component-lab
-          ./target/debug/clarp-component-lab --probe-links | tee /tmp/checks/component-lab/probe-links.log
-          ./target/debug/clarp-component-lab --out /tmp/checks/component-lab | tee /tmp/checks/component-lab/symmetry.log
+          cargo build --release --locked -p clarp-component-lab
+          ./target/release/clarp-component-lab --probe-links | tee /tmp/checks/component-lab/probe-links.log
+          ./target/release/clarp-component-lab --out /tmp/checks/component-lab | tee /tmp/checks/component-lab/symmetry.log
           python3 - <<'PY'
           import json, re
           from pathlib import Path
@@ -309,6 +311,7 @@ jobs:
         working-directory: desktop-rs
         env:
           CHECKS: ${{ github.event.inputs.checks }}
+          CLARP_CHECK_PROFILE: release
         run: |
           set -u
           list="${CHECKS:-$DEFAULT_CHECKS}"
