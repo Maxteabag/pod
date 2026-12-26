@@ -203,6 +203,22 @@ impl GeminiTranscribe {
         serde_json::from_str(&said).map_err(|error| failed(&error))
     }
 
+    /// Why the answer is not all of what was said, where Gemini says so: it refused the clip,
+    /// or stopped before the end of it. A reason that is not given is none.
+    fn stopped_early(response: &Value) -> Option<String> {
+        let given = |why: &Value| {
+            let why = why.as_str().unwrap_or_default();
+            (!why.is_empty() && !why.ends_with("_UNSPECIFIED")).then(|| why.to_string())
+        };
+        if let Some(why) = given(&response["promptFeedback"]["blockReason"]) {
+            return Some(format!("Gemini Transcribe refused the clip: {why}"));
+        }
+        let why = given(&response["candidates"][0]["finishReason"]).filter(|why| why != "STOP")?;
+        Some(format!(
+            "Gemini Transcribe stopped before the end of the clip: {why}"
+        ))
+    }
+
     fn extract_text(response: &Value) -> String {
         let Some(parts) = response
             .get("candidates")
@@ -255,6 +271,10 @@ impl Listener for GeminiTranscribe {
             }
         }
         let response = answer.map_err(Deaf::Failed)?;
+        // A part of the words is not given as all of them: the next engine hears the clip.
+        if let Some(why) = Self::stopped_early(&response) {
+            return Err(Deaf::Failed(why));
+        }
         let text = Self::extract_text(&response);
         Ok(Heard::text(text, seconds))
     }

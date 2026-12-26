@@ -20,6 +20,7 @@ pub struct Ink {
 }
 
 const VERSION: &str = "2026-08-14";
+const CLOSED_EARLY: &str = "Cartesia closed the speech socket before it was done";
 
 impl Listener for Ink {
     fn hear_observed(
@@ -173,17 +174,15 @@ impl Ink {
         let mut text = String::new();
         loop {
             let frame = ws.read().map_err(failed)?;
+            // `done` answers our `close`, after the last words. A socket that closes before it
+            // may have left some out: the next engine hears the clip.
             if frame.is_close() {
-                break;
+                return Err(Deaf::Failed(CLOSED_EARLY.into()));
             }
             if !(frame.is_text() || frame.is_binary()) {
                 continue;
             }
-            let data = frame.into_data();
-            if data.is_empty() {
-                break;
-            }
-            let Ok(event) = serde_json::from_slice::<Value>(&data) else {
+            let Ok(event) = serde_json::from_slice::<Value>(&frame.into_data()) else {
                 continue;
             };
             match event["type"].as_str() {
