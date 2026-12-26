@@ -129,6 +129,9 @@ pub struct Conversation {
     /// Absolute fragment position, so evicting history never retargets
     /// a cancellation to a newer fragment at the same array index.
     evicted_fragments: usize,
+    /// Fragments that left the retained talk and are not written down yet, each with its place
+    /// in the whole talk of the thread.
+    past: Vec<(usize, Fragment)>,
     /// A direct request cannot be recovered from the remaining suffix.
     pub(super) evicted_user_revision: i64,
     pub(super) direct_reply: Option<DirectReply>,
@@ -235,6 +238,7 @@ impl Conversation {
             wanted: Vec::new(),
             seen_at: BTreeMap::new(),
             evicted_fragments: 0,
+            past: Vec::new(),
             evicted_user_revision: 0,
             direct_reply: None,
             direct_onset: None,
@@ -276,6 +280,11 @@ impl Conversation {
         call.fragments = kept
             .filter_map(|row| serde_json::from_value(row.clone()).ok())
             .collect();
+        // Places go on from the calls before, so that no later call writes over their words.
+        call.evicted_fragments = saved["evicted_fragments"]
+            .as_u64()
+            .and_then(|evicted| usize::try_from(evicted).ok())
+            .unwrap_or(0);
         call.revision = saved["revision"].as_i64().unwrap_or(0);
         call.resume_revision = call.revision;
         let routed = saved["routed_revision"].as_i64();
@@ -501,6 +510,9 @@ impl Conversation {
             "call_active_ms": wall_ms,
             "call_work": work,
         });
+        if self.evicted_fragments > 0 {
+            kept["evicted_fragments"] = json!(self.evicted_fragments);
+        }
         if !silenced.is_empty() {
             kept["silenced_results"] = json!(silenced);
         }
@@ -511,6 +523,17 @@ impl Conversation {
             kept["webrtc_context"] = json!(self.contexts);
         }
         Some(kept)
+    }
+
+    /// The fragments that left the retained talk since this was last asked: to be written.
+    pub fn past(&mut self) -> Vec<(usize, Fragment)> {
+        std::mem::take(&mut self.past)
+    }
+
+    /// Fragments the store did not take: they are asked for again with the next checkpoint.
+    pub fn past_unwritten(&mut self, mut rows: Vec<(usize, Fragment)>) {
+        rows.append(&mut self.past);
+        self.past = rows;
     }
 
     /// The actions that were begun since this was last asked: to be written.

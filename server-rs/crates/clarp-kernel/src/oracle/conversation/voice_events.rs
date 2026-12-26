@@ -219,9 +219,12 @@ impl Conversation {
             });
         }
         let over = self.fragments.len().saturating_sub(FRAGMENTS_KEPT);
+        let place = self.evicted_fragments;
         self.evicted_fragments += over;
-        for row in self.fragments.drain(..over).skip(self.history_len) {
-            if direct
+        for (at, row) in self.fragments.drain(..over).enumerate() {
+            self.past.push((place + at, row.clone()));
+            if at >= self.history_len
+                && direct
                 && row.of_user()
                 && row.says_something()
                 && let Some(revision) = row.revision

@@ -515,6 +515,7 @@ pub fn routes() -> Router<App> {
             "/oracle/muse-key",
             put(save_muse_key).layer(DefaultBodyLimit::max(4096)),
         )
+        .route("/oracle/transcript", get(memory::transcript))
         .merge(delegations::routes())
         .merge(handoffs::routes())
         .merge(call::routes())

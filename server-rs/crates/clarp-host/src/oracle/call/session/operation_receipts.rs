@@ -10,6 +10,7 @@ use clarp_protocol::requests::CreateAgentRequest;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::{WebSocketStream, accept_async};
 
+mod history_tests;
 mod transcript_tests;
 
 pub(super) async fn voice(app: &mut App) -> (Upstream, WebSocketStream<TcpStream>) {

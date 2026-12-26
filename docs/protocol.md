@@ -2400,6 +2400,24 @@ Acknowledge playback with `POST /clips/ack` `{"clip_id": …, "status":
 `GET /clips/recoverable?session=` returns recent clips a client that was
 suspended may still want to play.
 
+#### Oracle transcripts
+
+Host contract 308 advertises `oracle_transcript_history` when the Oracle is enabled.
+The Host keeps the whole talk of an Oracle thread, across calls and restarts, in its
+fleet database. `GET /oracle/transcript` needs full-device or owner authentication and
+answers only for the caller's own threads:
+
+- Without `thread_id`: `{"threads":[{thread_id, contact, created_at, updated_at,
+  message_count}]}`, the last written first, at most `limit`.
+- With `thread_id`: `{thread, messages, typed, next_before}`. `messages` is oldest first,
+  each `{index, role, text, at}` with `role` `user` or `assistant` and `at` in epoch
+  milliseconds or `null`. Without `before` it is the newest part. Pass `next_before` as
+  `before` for the part before it; `null` means there is none. `typed` has the text
+  added to WebRTC calls with `oracle_v2.context.add` that was not removed again.
+
+`limit` is 1 to 500 and 100 where it is not said. An unknown thread, or another caller's,
+is HTTP 404. Work the Oracle handed to agents is in `GET /oracle/delegations?all=1`.
+
 #### Oracle OpenAI GPT-Live audio
 
 Host contract 264 advertises `oracle_openai_live_model` when the Oracle is enabled.

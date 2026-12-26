@@ -44,7 +44,7 @@ pub(crate) use types::body_text;
 pub use types::{ApiError, Asker, Door};
 
 /// The contract this Host speaks. Apps discover available features in `FEATURES`.
-pub const HOST_CONTRACT: u64 = 307;
+pub const HOST_CONTRACT: u64 = 308;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// Advertise optional capabilities only when this Host can serve them.
@@ -55,6 +55,7 @@ pub const FEATURES: &[(&str, u64)] = &[
     // `WS /transcribe/live` hears with Scribe v3 Live or Gemini Live, the other when one cannot
     // open: `live_streaming_engine` in `POST /transcription-settings`, `live_streaming_engines`.
     ("live_transcription_scribe_v3", 305),
+    ("oracle_transcript_history", 308), // `GET /oracle/transcript`: whole Oracle threads.
     // `GET`/`PUT /proactive-settings`, `POST /agent-proactive`, the agent row's
     // `second_thought`/`lingering`/`proactive_eligible`, and `proactive` on a delivered tap.
     ("proactive_thinking", 304),
@@ -132,8 +133,7 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("render_spec_answered_button", 138),
     ("flat_artifact_responses", 1),
     ("artifacts", 1),
-    // What an agent publishes: `POST /media`, an agent's gallery, a file fetched whole and
-    // in parts.
+    // What an agent publishes: `POST /media`, an agent's gallery, a file fetched whole or in parts.
     ("media", 1),
     ("media_manage", 113),
     // A report: a page of HTML an agent hands its user, served behind its policy; what it

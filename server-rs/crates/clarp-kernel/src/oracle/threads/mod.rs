@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::INTERNAL_PRIMARY_SESSION;
-use super::conversation::{Claim, digest};
+use super::conversation::{Claim, Fragment, digest};
 use super::delegations::{Delegation, Status};
 use super::relay;
 use crate::python;
@@ -228,6 +228,9 @@ pub const THREADS: &str = "oracle-thread";
 pub const BEGUN: &str = "oracle-begun";
 pub const LINKED: &str = "oracle-work";
 pub const TOLD: &str = "oracle-told";
+/// The words of a thread that its retained talk no longer has: a row for each fragment. They
+/// are never read into the memory, and no voice is handed them.
+pub const PAST: &str = "oracle-past";
 
 /// A row of the memory as it is to be kept: of its kind, under its name. Without what it
 /// holds, it is to be taken away.
@@ -245,6 +248,8 @@ pub struct Memory {
     begun: Vec<Begun>,
     linked: Vec<Linked>,
     told: Vec<Told>,
+    /// Fragments to be written once, that the memory itself does not hold.
+    past: Vec<Kept>,
     /// The rows that changed since they were last asked for: their kinds and names.
     changed: BTreeSet<(&'static str, String)>,
 }
@@ -407,7 +412,12 @@ impl Memory {
             };
             Kept { kind, id, row }
         });
-        written.collect()
+        // The past goes first: a thread never says a fragment left it before that is written.
+        let written: Vec<Kept> = written.collect();
+        std::mem::take(&mut self.past)
+            .into_iter()
+            .chain(written)
+            .collect()
     }
 
     pub fn threads(&self) -> &[Thread] {
@@ -717,6 +727,8 @@ use history::told_as;
 pub use history::{Excerpt, age_phrase, history, iso_time, result_payload, zone_named};
 
 mod operations;
+mod past;
+pub use past::{Page, Past, page, past_name};
 
 #[cfg(test)]
 mod tests;

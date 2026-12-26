@@ -235,7 +235,7 @@ Before the registry is built, early boot code can query `features::wants_shared(
 | `intentions` | `features::intentions` | — | Yes | `start_workers`, `listens` + `on_event` | `clarp-admin intention` | *(none)* |
 | `janitors` | `features::janitors` | — | Yes | `at_start` (install built-ins), `start_workers` | — | `janitor_scheduled_tasks`, `janitor_adaptive_intervals` |
 | `meetings` | `features::meetings` | `SPEECH` | *(core)* | — | — | *(none)* |
-| `oracle` | `features::oracle` | — | Yes | `start_workers` | — | `oracle`, `oracle_contact`, `oracle_direct_contact`, `oracle_context_memory`, `oracle_earcons`, `oracle_handoff`, `oracle_gemini_voice`, `oracle_internal_primary`, `oracle_eleven_realtime`, `oracle_eleven_norwegian_transcription` |
+| `oracle` | `features::oracle` | — | Yes | `start_workers` | — | `oracle`, `oracle_contact`, `oracle_direct_contact`, `oracle_context_memory`, `oracle_earcons`, `oracle_handoff`, `oracle_gemini_voice`, `oracle_internal_primary`, `oracle_eleven_realtime`, `oracle_eleven_norwegian_transcription`, `oracle_transcript_history` |
 | `podcasts` | `features::events_only` | — | — | — | — | *(none)* |
 | `stories` | `features::stories` | — | *(core)* | — | Agent tool: `clarp-story` | *(none)* |
 | `voice` | `features::voice` | `GENERATION`, `SPEECH` | *(core)* | — | — | *(none)* |

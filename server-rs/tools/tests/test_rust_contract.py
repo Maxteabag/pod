@@ -112,6 +112,7 @@ def test_optional_features_keep_their_introduction_contract():
         305: {"live_transcription_scribe_v3"},
         306: {"agent_messages_read_together"},
         307: {"artifact_libraries_etag"},
+        308: {"oracle_transcript_history"},
         299: {"agent_conversations_etag"},
         297: {"client_control_android"},
     }
