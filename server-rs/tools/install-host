@@ -488,6 +488,9 @@ pre_upgrade_backup() {
 
     (umask 077; mkdir -p "$backups_dir")
     chmod 700 "$backups_dir" 2>/dev/null || true
+    # What an install that was cut short left half copied is no snapshot, and as large as one. One
+    # younger than a day may be another install's, at work now.
+    find "$backups_dir" -maxdepth 1 -type d -name '.pre-upgrade-*.tmp' -mmin +1440 -exec rm -rf {} + 2>/dev/null || true
 
     snap_name="$(python3 -c '
 import datetime, os, sys
@@ -735,7 +738,8 @@ esac
 kept="$config/install.conf"
 extra_relays=()
 if [ -f "$kept" ]; then
-    while IFS= read -r line; do
+    # The last line counts too where an editor left it without its line end.
+    while IFS= read -r line || [ -n "$line" ]; do
         case "${line%%=*}" in
             relay-also) extra_relays+=("${line#*=}") ;;
             listen|name|claude|codex|agy|opencode|push-relay|accounts|whisper|speech-keys|push-keys|transcription-engine|relay|relay-config|seats-tool|contact-pictures) chosen_set "${line%%=*}" "${line#*=}" ;;
@@ -895,7 +899,12 @@ opencode="${opencode:-$(PATH="$tools_path" command -v opencode || true)}"
 # its agents are told at their first message what to install instead.
 opencode_pin=1.18.33
 if [ -n "$opencode" ]; then
-    opencode_said="$( (command -v timeout >/dev/null 2>&1 && timeout 20 "$opencode" --version || "$opencode" --version) 2>/dev/null | head -1 || true)"
+    # One that does not answer is stopped once, not asked again without a limit.
+    if command -v timeout >/dev/null 2>&1; then
+        opencode_said="$(timeout 20 "$opencode" --version 2>/dev/null | head -1 || true)"
+    else
+        opencode_said="$("$opencode" --version 2>/dev/null | head -1 || true)"
+    fi
     case "$opencode_said" in
         [2-9].*|v[2-9].*|*\ [2-9].*)
             echo "warning: $opencode is OpenCode $opencode_said, and Pod runs OpenCode 1.x." >&2
@@ -1198,13 +1207,21 @@ fi
 # What the Host keeps is its user's alone: conversations, the phones' tokens. The unit below
 # says so for everything the Host writes from now on; this says it for what is there already.
 chmod -R go-rwx "$share/data" "$share/cache" "$share/logs"
+# Written whole beside it first: an install cut short, or a full disk, leaves the choices as they were.
 (
     umask 077
     {
         chosen_dump
         for file in ${extra_relays[@]+"${extra_relays[@]}"}; do printf 'relay-also=%s\n' "$file"; done
-    } > "$kept"
+    } > "$config/.install.conf.new"
 )
+if [ -L "$kept" ]; then
+    # A link somebody made stays one: what it names is written.
+    cat "$config/.install.conf.new" > "$kept"
+    rm -f "$config/.install.conf.new"
+else
+    mv -f "$config/.install.conf.new" "$kept"
+fi
 version="$(cut -c1-12 "$from/COMMIT" 2>/dev/null || echo unknown)"
 previous="$(cat "$share/data/DEPLOYED_VERSION" 2>/dev/null || true)"
 # The release installed until now is judged before it is replaced (only where systemd may be asked),
