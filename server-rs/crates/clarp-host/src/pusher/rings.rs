@@ -12,12 +12,21 @@ use super::{Dispatch, Rang, Rung, Works, alerted, calls_on};
 /// A ring as it is now, and who waits to hear what became of its pushes.
 pub(super) type Job = (Box<Rung>, Option<oneshot::Sender<Rang>>);
 
+/// Whether a ring that began to ring rings no longer: it was answered, declined or cancelled
+/// while its push waited, or its time ran out. A phone that is rung then rings for nobody. What
+/// became of a ring is told whenever it comes.
+pub(super) fn over(works: &Works, rung: &Rung) -> bool {
+    rung.kind == "ring"
+        && (works.clock.now_ms() >= rung.ring.expires_at
+            || works.calls.ring_is_over(&rung.ring.ring_id))
+}
+
 /// Carries out the rings in the order they came: what becomes of a ring follows its call.
 pub(super) fn run(works: &Arc<Works>, jobs: mpsc::Receiver<Job>, timers: &mpsc::Sender<Dispatch>) {
     let mut rings = RingAlerts::default();
     for (rung, told) in jobs {
         let pushed = !works.lockdown.is_active(works.clock.now_ms()) && {
-            let on = calls_on(works, &rung.ring.agent_id);
+            let on = calls_on(works, &rung.ring.agent_id) && !over(works, &rung);
             rings.pushed(rung.kind, &rung.ring.ring_id, on)
         };
         if !pushed {
@@ -38,7 +47,7 @@ pub(super) fn run(works: &Arc<Works>, jobs: mpsc::Receiver<Job>, timers: &mpsc::
         // held as a live voice call, in any state of it: a phone that cannot hold one must never
         // be shown one.
         let mode = rung.ring.conversation_mode.as_str();
-        if clarp_kernel::rings::alert_follows(mode, reached) {
+        if clarp_kernel::rings::alert_follows(mode, reached) && !over(works, &rung) {
             alerted(
                 works,
                 timers,

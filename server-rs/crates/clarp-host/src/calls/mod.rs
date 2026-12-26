@@ -129,6 +129,9 @@ pub struct Desk {
     /// Monotonic generation bumped whenever `books.rings` mutates, enabling lock-free steady-state
     /// live-voice audio frames when `books.rings` is unchanged since last verified.
     rings_generation: AtomicU64,
+    /// The rings of the trail that ring no longer, by their ids: what is asked on a thread of the
+    /// pusher's, which cannot wait for the books.
+    over: std::sync::Mutex<HashSet<String>>,
     /// Set once `recover_openings` confirms no pending unretired openings exist; cleared whenever
     /// an opening is written to `opening_history` or enters `admitted`/`intended`.
     openings_recovered: AtomicBool,
@@ -150,6 +153,24 @@ impl Desk {
             .ok()
             .and_then(|books| books.as_ref().map(|b| !b.sessions.is_empty()))
             .unwrap_or(false)
+    }
+
+    /// Whether a ring was answered, declined, cancelled or missed by now. One the desk does not
+    /// have says nothing.
+    pub(crate) fn ring_is_over(&self, ring_id: &str) -> bool {
+        self.over
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains(ring_id)
+    }
+
+    fn note_what_rings(&self, rings: &Rings) {
+        let over = rings.rings().iter().filter(|ring| ring.state != "ringing");
+        *self
+            .over
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            over.map(|ring| ring.ring_id.clone()).collect();
     }
 }
 

@@ -123,12 +123,16 @@ impl Desk {
             // The opening of an agent that is gone is nobody's to finish: it is passed over, and
             // no reason to refuse every other ring.
             let session = op["session"].as_str().unwrap_or("");
-            if app.member(session).is_none() {
+            let Some(member) = app.member(session) else {
                 all_settled = false;
                 continue;
-            }
+            };
             if let Err(why) = self.materialize(app, &op).await {
-                if matches!(why.1, Some(clarp_kernel::agent::Refusal::Moved(_))) {
+                // Nor is that of an agent that cannot be opened now: it is asked again later.
+                let id = op["intent"]["admission_id"].as_str().unwrap_or("");
+                if matches!(why.1, Some(clarp_kernel::agent::Refusal::Moved(_)))
+                    || member.agent.opening_row(id).await.is_err()
+                {
                     all_settled = false;
                 } else {
                     return Err(why);
@@ -238,7 +242,8 @@ impl Desk {
                 .collect::<Vec<_>>()
         };
         for (op, reason) in retired {
-            let row = self.queue_row(app, &op).await?;
+            // An agent that cannot be opened now keeps nobody's opening from being retired.
+            let row = self.queue_row(app, &op).await.unwrap_or(Value::Null);
             let id = op["ring_id"].as_str().unwrap_or("");
             let withdraw = self
                 .with_opening(app, id, |rings, _, with, (out, _)| {

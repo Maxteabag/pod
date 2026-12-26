@@ -337,10 +337,19 @@ impl Desk {
             let id = ring.ring_id.clone();
             let session = ring.session.clone();
             let trace = ring.opening["intent"]["trace_id"].clone();
-            let evidence = self
-                .queue_row(app, &ring.opening)
-                .await
-                .map_err(RecordFailure::Read)?;
+            // An agent that cannot be opened now keeps no call from ending: its opening is
+            // retired as one it never took, and a retired opening starts no turn later.
+            let evidence = match self.queue_row(app, &ring.opening).await {
+                Ok(row) => row,
+                Err(why) => {
+                    eprintln!(
+                        "clarp-host: a call of {session} ended, and its opening could not be \
+                         looked up: {}",
+                        why.0
+                    );
+                    Value::Null
+                }
+            };
             let reason = format!("call_{}", event["reason"].as_str().unwrap_or("ended"));
             let first = generation::read(&app.config.data_dir);
             let generation = if first == generation::read(&app.config.data_dir) {
@@ -519,6 +528,7 @@ impl Desk {
         }
         if out.changed.rings {
             self.bump_rings_generation();
+            self.note_what_rings(&rings);
         }
         if opening_changed {
             self.openings_recovered.store(false, Ordering::Release);
@@ -534,12 +544,17 @@ impl Desk {
             }
         }
         for (session, turn, reason) in withdrawals {
-            if let Some(member) = directory.by_session(&session) {
-                let _ = member
+            // The end is written down already and is told all the same.
+            if let Some(member) = directory.by_session(&session)
+                && let Err(why) = member
                     .agent
                     .withdraw(clarp_kernel::turn::TurnId(turn), reason)
                     .await
-                    .map_err(RecordFailure::Write)?;
+            {
+                eprintln!(
+                    "clarp-host: a call of {session} ended, and its opening was not taken back: {}",
+                    why.0
+                );
             }
         }
         for event in of_calls.events {

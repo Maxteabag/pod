@@ -3,6 +3,29 @@
 use super::desk::look_at_rings;
 use super::*;
 
+/// A push that waited asks right before it goes out whether its ring still rings.
+#[test]
+fn a_ring_that_was_answered_or_cancelled_is_known_to_be_over() {
+    let ring = |id: &str, state: &str| -> rings::Ring {
+        serde_json::from_value(serde_json::json!({
+            "ring_id": id, "session": "alma", "persona": "Alma", "agent_id": "a1",
+            "reason": "Water", "opening_line": "Hello?", "state": state,
+            "created_at": 1, "expires_at": 2,
+        }))
+        .unwrap()
+    };
+    let desk = Desk::default();
+    let trail = vec![
+        ring("answered", "answered"),
+        ring("cancelled", "cancelled"),
+        ring("ringing", "ringing"),
+    ];
+    desk.note_what_rings(&Rings::kept(trail, Vec::new(), &Value::Null, Vec::new()));
+    let over = |id: &str| desk.ring_is_over(id);
+    assert!(over("answered") && over("cancelled"));
+    assert!(!over("ringing") && !over("another"));
+}
+
 #[tokio::test]
 async fn ring_timers_report_a_refusal_and_retry_until_the_store_answers() {
     for (name, initial) in [
