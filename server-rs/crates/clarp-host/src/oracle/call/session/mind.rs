@@ -41,7 +41,7 @@ pub(super) struct Mind {
 impl Mind {
     pub(super) fn of(app: &App, call: &Call) -> Option<Self> {
         let member = behind(app, call)?;
-        let phone = call.owner != clarp_calls::ADMINISTRATOR;
+        let phone = call.owner != clarp_kernel::calls::ADMINISTRATOR;
         Some(Self {
             member,
             device_id: phone.then(|| call.owner.clone()),
