@@ -164,6 +164,7 @@ pub const ABSENT: &[(&str, &str)] = &[
     ("CLARP_JUDGE_ENDPOINT", "endpoint"),
     ("CLARP_LIVE_ENDPOINT", "endpoint"),
     ("CLARP_NOVA_ENDPOINT", "endpoint"),
+    ("CLARP_OPENROUTER_STT_ENDPOINT", "endpoint"),
     ("CLARP_PICTURE_ENDPOINT", "endpoint"),
     ("CLARP_RELAY_DIAL", "endpoint"),
     ("CLARP_ROUTER_ENDPOINT", "endpoint"),
