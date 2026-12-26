@@ -310,7 +310,20 @@ pub(in crate::edge) async fn send_as_with(
     }
     // A person's words in a call are speech, answered aloud unless the app says otherwise:
     // its greeting, and what it sends with the call's id.
+    let mut fluid = crate::voice::fluid::of(&request, member.agent.view().speech.lines())?;
+    if let Some(fluid) = &mut fluid {
+        let session = &member.record.session;
+        fluid.waited = app.mouth.waits.told(session, &fluid.heard, now_ms);
+    }
+    // Whatever the setting says: in a fluid call the agent never works on in the background once
+    // the user has spoken again. Its turn is stopped and it goes on from the new words.
+    let while_busy = if fluid.is_some() {
+        crate::agent::Busy::Asked(clarp_kernel::while_busy::WhileBusy::TakeOver)
+    } else {
+        while_busy
+    };
     let in_a_call = binding.is_some()
+        || fluid.is_some()
         || request
             .call_id
             .as_deref()
@@ -360,7 +373,8 @@ pub(in crate::edge) async fn send_as_with(
     // call. And never where nothing on this Host could speak the agent: such a turn is not
     // framed as spoken, and its reply is not reported as not spoken (issue 802); the agent's
     // profile says once that speech is not set up.
-    let wants_speak = request.synthesize_audio.unwrap_or(spoken_unasked);
+    // A fluid call is speech alone: it never falls back to text.
+    let wants_speak = request.synthesize_audio.unwrap_or(spoken_unasked) || fluid.is_some();
     if wants_speak && made.restricted_speech && app.mouth.uses_managed(&member.record).await {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -401,6 +415,7 @@ pub(in crate::edge) async fn send_as_with(
         speak,
         text_chat,
         unheard,
+        fluid,
         // An agent the user spoke to in a call, not long ago, is told who else is in the
         // call and what was said since it last spoke.
         call: Some(call_header).filter(|header| !header.is_empty()),
@@ -575,6 +590,10 @@ pub(in crate::edge) async fn send_as_with(
         wait_for_turn: false,
         helper_receipt: None,
     };
+    let said = message
+        .fluid
+        .clone()
+        .map(|fluid| (fluid, message.text.clone()));
     let sent = match app
         .fleet
         .send_with_handoff(&member, message, admission, proof, marks, while_busy)
@@ -595,6 +614,12 @@ pub(in crate::edge) async fn send_as_with(
             return Err(why.into());
         }
     };
+    if let Some((fluid, text)) = said.filter(|_| !sent.duplicate) {
+        let of = (member.record.session.as_str(), trace_id.as_str());
+        let utterance = request.transcription_id.as_deref();
+        let busy = sent.while_busy.map(|done| done.done.name());
+        crate::voice::fluid::filed(app, of, utterance, &text, &fluid, busy);
+    }
     if let Some(turn) = sent.turn
         && crate::casual_director::is_casual(app, &member)
     {

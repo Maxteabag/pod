@@ -157,6 +157,20 @@ impl Actor {
         self.recorder.agent().live_cuttable()
     }
 
+    /// Said in a fluid call, `words` stop the live turn: they tell that they did, and bring the
+    /// user's words that turn was for where nothing was done for them yet.
+    pub fn stops_for(&self, words: &mut Message) -> Result<(), ActorError> {
+        let agent = self.recorder.agent();
+        let (Some(fluid), Some(live)) = (words.fluid.as_mut(), agent.live()) else {
+            return Ok(());
+        };
+        fluid.stopped = true;
+        if live.origin().is_user_send() && !agent.live_worked() {
+            fluid.takes_along(&message_at(self.recorder.log(), live.message_seq())?);
+        }
+        Ok(())
+    }
+
     /// Who started the live turn, where one runs: what an owner's message that cannot take its
     /// place waits for (issue 918).
     pub fn live_origin(&self) -> Option<&Origin> {
@@ -278,7 +292,9 @@ impl Actor {
         // What the front desk said since this turn began is told before the user's words.
         let prompt = match &steered {
             Some(message) => {
-                self.with_the_thread(text.to_owned(), &[message], Told::MidTurn, now_ms)?
+                let prompt =
+                    self.with_the_thread(text.to_owned(), &[message], Told::MidTurn, now_ms)?;
+                clarp_kernel::fluid::told(prompt, &[message])
             }
             None => text.to_owned(),
         };

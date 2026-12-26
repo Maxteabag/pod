@@ -131,6 +131,8 @@ mod events_rows;
 mod events_rows_options;
 #[path = "host/files.rs"]
 mod files;
+#[path = "host/fluid_call.rs"]
+mod fluid_call;
 #[path = "host/folder_missing.rs"]
 mod folder_missing;
 #[path = "host/goal_ledger.rs"]

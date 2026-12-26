@@ -9,7 +9,7 @@ use super::*;
 /// the Host says after the user's words, as one JSON pair a line in `handed`. A message that
 /// begins with `hold` starts a tool and waits for the next message, which steers the turn: it
 /// is echoed and answered. Any other message is answered with its own words.
-const CLAUDE: &str = r#"#!/usr/bin/env python3
+pub(super) const CLAUDE: &str = r#"#!/usr/bin/env python3
 import json, pathlib, sys
 
 if "--version" in sys.argv:

@@ -508,6 +508,7 @@ impl Desk {
             client: None,
             speak: true,
             unheard: false,
+            fluid: None,
             trace_id: Some(trace.into()),
             origin: Origin::Trigger {
                 name: "automation".into(),

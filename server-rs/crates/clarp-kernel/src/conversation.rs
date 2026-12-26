@@ -62,6 +62,10 @@ pub struct Message {
     /// aloud: the agent's tool is told so with this message.
     #[serde(default, skip_serializing_if = "is_false")]
     pub unheard: bool,
+    /// It was said in a fluid call: what the user had heard of the agent's speech, told to
+    /// the agent's tool with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fluid: Option<crate::fluid::Fluid>,
     /// The header of the call the agent is spoken to in, as it stood when the message came:
     /// told to the agent's tool with this message, and no part of what the user said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -105,13 +109,13 @@ pub const SENT_AT: &str = "sent_at_ms";
 
 impl Message {
     pub fn in_call(&self) -> bool {
-        self.call.is_some() || self.voice_call.is_some()
+        self.call.is_some() || self.voice_call.is_some() || self.fluid.is_some()
     }
 
     /// A legacy call header still keeps its own turn. A verified call can
     /// gather newer utterances of that same call.
     pub fn can_be_read_together(&self) -> bool {
-        self.voice_call.is_some() || !self.in_call()
+        self.voice_call.is_some() || self.call.is_none() || self.fluid.is_some()
     }
 
     /// Where a message is filed for the id its app gave it, and whether that id came with

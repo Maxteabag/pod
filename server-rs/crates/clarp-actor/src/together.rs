@@ -20,7 +20,7 @@ use clarp_kernel::agent::Command;
 use clarp_kernel::conversation::Message;
 use clarp_kernel::steering::Join;
 use clarp_kernel::told;
-use clarp_kernel::turn::{Origin, TurnId};
+use clarp_kernel::turn::{Admission, Origin, TurnId};
 
 use super::{Actor, ActorError, Outputs, steering};
 
@@ -30,7 +30,7 @@ const TOGETHER_ATTEMPT: u32 = 2_001;
 
 /// The reply to several utterances follows the one the caller most recently sent.
 pub(super) fn reply_trace(carrier: &Message, latest: Option<&Message>) -> Option<String> {
-    if carrier.voice_call.is_some()
+    if (carrier.voice_call.is_some() || carrier.fluid.is_some())
         && let Some(trace) = latest.and_then(|one| one.trace_id.as_ref())
     {
         return Some(trace.clone());
@@ -62,6 +62,7 @@ pub(super) fn plain_from_agent<'a>(message: &'a Message, mark: Option<&str>) -> 
         intention,
         lockdown_gate,
         afresh_above,
+        fluid,
     } = message;
     let Origin::Agent { agent_id } = origin else {
         return None;
@@ -78,7 +79,8 @@ pub(super) fn plain_from_agent<'a>(message: &'a Message, mark: Option<&str>) -> 
         && !unminted
         && intention.is_none()
         && lockdown_gate.is_none()
-        && afresh_above.is_none();
+        && afresh_above.is_none()
+        && fluid.is_none();
     // A tool reads a prompt that begins so as a command of its own (`/compact`), which it is
     // only as the whole prompt.
     let command = text.trim_start().starts_with('/');
@@ -171,8 +173,13 @@ impl Actor {
                 break;
             };
             // What cannot share the prompt keeps its own turn. Stop at that boundary to
-            // preserve the order of the words.
-            let goes = if from_agent {
+            // preserve the order of the words. A message that is to take a turn's place keeps
+            // its own too, but in a fluid call: the words of two that came while one turn was
+            // on its way out are answered as one, or the newest would wait for the other's turn.
+            let fluid = carrier.fluid.is_some() && message.fluid.is_some();
+            let goes = if queued.admission == Admission::Direct && !fluid {
+                false
+            } else if from_agent {
                 plain_from_agent(&message, mark.as_deref()).is_some_and(|by| {
                     let shares = senders.iter().all(|other| {
                         other == by || same_readers.as_ref().is_some_and(|same| same(other, by))

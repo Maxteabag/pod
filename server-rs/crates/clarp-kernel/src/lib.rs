@@ -40,6 +40,7 @@ pub mod doors;
 pub mod experience;
 pub mod failures;
 pub mod fcm;
+pub mod fluid;
 pub mod fork;
 pub mod front_desk;
 pub mod gallery;

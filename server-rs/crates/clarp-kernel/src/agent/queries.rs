@@ -36,7 +36,11 @@ impl Agent {
     /// reserved for a process that runs. Whether one is the words of another agent the
     /// kernel does not know; the actor asks the log.
     pub fn goes_together(&self, queued: &Queued) -> bool {
-        queued.admission == Admission::Queue
+        queued.admission == Admission::Queue && self.reads_with_the_users(queued)
+    }
+
+    fn reads_with_the_users(&self, queued: &Queued) -> bool {
+        matches!(queued.admission, Admission::Queue | Admission::Direct)
             && queued.origin.is_user_send()
             && queued.attempt <= 1
             && !self.holds(queued.id)
@@ -75,7 +79,7 @@ impl Agent {
                 let goes = if self.live_shares {
                     self.goes_with_agents(queued)
                 } else {
-                    self.goes_together(queued)
+                    self.reads_with_the_users(queued)
                 };
                 let next = queued.id > newest && goes;
                 newest = queued.id;
@@ -426,6 +430,11 @@ impl Agent {
                 || matches!(live.origin(), Origin::Trigger { name }
                     if name == COMPACTION || name == crate::turn::TRANSIT_SUMMARY)
         })
+    }
+
+    /// Whether the live turn's tool has done anything for it yet: words of an answer, or a tool.
+    pub fn live_worked(&self) -> bool {
+        self.live_worked
     }
 
     /// The Stop request's journaled time, while the turn's process is still being retired.

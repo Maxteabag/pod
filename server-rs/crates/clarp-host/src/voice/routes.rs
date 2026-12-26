@@ -208,6 +208,12 @@ pub(super) async fn ack_for_app(
         }
         None => false,
     };
+    if status == "play-start"
+        && let Some((session, trace)) = &identity
+    {
+        let now_ms = app.clock.now_ms();
+        app.mouth.waits.heard(session, trace.as_deref(), now_ms);
+    }
     if let Some(event) = played_event {
         let trace = said
             .get("trace_id")

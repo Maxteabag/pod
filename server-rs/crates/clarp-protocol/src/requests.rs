@@ -50,6 +50,14 @@ pub struct SendRequest {
     /// names. An agent among them is told so with this message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unheard_audio_sessions: Option<Value>,
+    /// How the call this was said in is held (feature `fluid_call_mode`): `ping_pong`, as when
+    /// it is left out, or `fluid`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_mode: Option<String>,
+    /// In a fluid call: how far each of the agent's clips played since the last message, a
+    /// list of `{clip_id, played_ms, duration_ms, completed, interrupted_at_ms}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heard_playback: Option<Value>,
     /// The call this message is a part of: it goes to the agent of the call that can take
     /// speech, whoever it names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
