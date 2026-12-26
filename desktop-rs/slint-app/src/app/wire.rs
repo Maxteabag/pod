@@ -247,6 +247,7 @@ fn wire_workspace_and_composer(window: &AppWindow) {
     mention_view::wire(window);
     window.bind_draft_edited(|pane, text| {
         scroll_journal::input(&pane);
+        motion::note_typed();
         if let Some(app) = crate::app() {
             app.draft_edited(&pane, &text);
         }
