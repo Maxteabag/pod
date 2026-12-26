@@ -1,5 +1,5 @@
 //! A deterministic question for a durable goal. Only the user's choice changes the goal.
-use super::{clip, rules};
+use super::{cut, rules};
 use crate::agent::{plan_shown, with_goals};
 use crate::edge::App;
 use crate::features::goals::module_janitor;
