@@ -1,7 +1,12 @@
 //! Selection, loading and use of the one additional local speech worker.
 
 use super::*;
+use clarp_speech::listen::Deaf;
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
+
+/// How long a clip waits for the model it is to be heard with to be loaded. The load goes on
+/// for as long as a load may take (a large model is first unpacked), and a later clip has it.
+const LOAD_WAITS: Duration = Duration::from_secs(150);
 
 type Cached = Option<(String, Arc<Whisper>)>;
 pub(super) type Selection = OwnedMutexGuard<Cached>;
@@ -39,7 +44,9 @@ impl Variants {
                 .await
                 .map_err(|why| engine_failure(Failure::Busy, why))?
         } else {
-            pending.await
+            tokio::time::timeout(LOAD_WAITS, pending)
+                .await
+                .map_err(|_| deaf(Deaf::Loading, id))?
         };
         let path = inventory
             .path(id)
@@ -52,7 +59,7 @@ impl Variants {
         }
         let default = default.clone();
         let selected = id.to_owned();
-        tokio::task::spawn_blocking(move || {
+        let load = tokio::task::spawn_blocking(move || {
             drop(slot.take());
             let model = selected.split_once(':').map_or("", |(_, model)| model);
             let language = languages::own_language(model).map(str::to_owned);
@@ -62,8 +69,10 @@ impl Variants {
             let worker = Arc::new(worker);
             *slot = Some((selected, worker.clone()));
             Ok((worker, slot))
-        })
-        .await
-        .map_err(|why| engine_failure(Failure::Failed, why))?
+        });
+        tokio::time::timeout(LOAD_WAITS, load)
+            .await
+            .map_err(|_| deaf(Deaf::Loading, id))?
+            .map_err(|why| engine_failure(Failure::Failed, why))?
     }
 }

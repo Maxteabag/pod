@@ -419,7 +419,6 @@ impl Whisper {
         worker.language = language;
         worker.scratch = worker.scratch.join("variant");
         worker.env.push(("HF_HUB_OFFLINE".into(), "1".into()));
-        worker.load_within = Duration::from_secs(150);
         let child = load(&worker).map_err(|error| {
             if error.kind() == std::io::ErrorKind::TimedOut {
                 Deaf::Loading
