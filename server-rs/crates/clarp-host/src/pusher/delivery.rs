@@ -288,8 +288,8 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
             } else {
                 format!("{}: {}", asked.title, asked.question)
             };
-            let age =
-                (asked.order.seq > 0).then(|| now.saturating_sub(asked.order.at_ms).max(0) / 1_000);
+            let age = (asked.order.seq > 0)
+                .then_some(now.saturating_sub(asked.order.at_ms).max(0) / 1_000);
             Some((
                 Event::NeedsYou,
                 if !asked.agent_id.is_empty() {

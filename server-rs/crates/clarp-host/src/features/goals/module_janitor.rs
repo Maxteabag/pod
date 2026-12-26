@@ -204,7 +204,7 @@ pub(in crate::features) async fn manifest(app: &App) -> Result<Value, ApiError> 
             "estimated_tokens_per_call": estimated,
             "estimated_tokens_per_active_agent_day": estimated * SPEC.estimated_calls_per_active_agent_day,
             "observed_runs": runs_count, "observed_skipped_zero_token": skipped,
-            "observed_avg_tokens": (used_count != 0).then(|| used_total as f64 / used_count as f64),
+            "observed_avg_tokens": (used_count != 0).then_some(used_total as f64 / used_count as f64),
             "observed_tokens_24h": used_today,
         },
         "run_log": logs,
