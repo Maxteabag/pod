@@ -516,7 +516,7 @@ mod runner;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use port::to_tool;
+pub(crate) use port::put_on;
 pub use port::{install, jobs};
 pub use routes::routes;
 #[cfg(test)]

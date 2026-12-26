@@ -92,6 +92,34 @@ pub struct Change {
     pub progress: Progress,
 }
 
+impl Change {
+    /// To another tool with nothing said so far carried along: for an agent whose every message
+    /// says all there is to know, as a janitor's triggers do.
+    pub(crate) fn afresh(from: &str, backend: &str, model: &str, effort: &str) -> Self {
+        let shown = |id: &str| {
+            clarp_backend::catalogue::declared(id)["shown"]["label"]
+                .as_str()
+                .unwrap_or(id)
+                .to_owned()
+        };
+        let model_shown = crate::fleet::non_empty(model).unwrap_or_else(|| "default".into());
+        Self {
+            from: from.to_owned(),
+            backend: backend.to_owned(),
+            model: model.to_owned(),
+            effort: effort.to_owned(),
+            preserve_selection: false,
+            tool_version: None,
+            shown_as: (shown(backend), model_shown),
+            shown_from: shown(from),
+            budget: 0,
+            summary: None,
+            same_store: clarp_backend::same_store(from, backend),
+            progress: Progress(Arc::new(|_| {})),
+        }
+    }
+}
+
 // ---- what the Host knows of changes ---------------------------------------------------------
 
 static BOOK: LazyLock<Mutex<TransitBook>> = LazyLock::new(|| Mutex::new(TransitBook::new()));

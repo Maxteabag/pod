@@ -5,7 +5,29 @@ use super::world::{Gathered, gather, light};
 use super::*;
 use crate::features::goals::module_janitor;
 use crate::features::janitor_defaults::{self, Tier};
+use crate::janitors::agent_runner;
 use clarp_protocol::module_policy::ModulePolicy;
+
+/// The keeper's agent, and the Janitor Defaults it follows.
+const IDENTITY: agent_runner::JanitorIdentity = agent_runner::JanitorIdentity {
+    agent_id: "e24442f7-0e1e-57fb-9fce-ff579e87a2cf",
+    session: "clarp-goal-keeper",
+    persona: "Goal keeper",
+    trigger_prefix: "goal-keeper",
+    tier: Tier::Deep,
+    session_tokens: agent_runner::KEEPS_WHAT_IT_FOUND,
+};
+
+/// The tool the keeper runs on whatever its tier says, or nothing where it follows it. Its agent
+/// always has a tool, `tool`: that one is its own only where somebody chose it, or its model.
+fn tool_of_its_own<'a>(app: &App, model: &str, tool: &'a str) -> &'a str {
+    let chosen = janitor_defaults::own_choice_of(app, ROLE).backend;
+    if model.is_empty() && chosen.is_empty() {
+        ""
+    } else {
+        tool
+    }
+}
 
 // ---- one goal ----------------------------------------------------------------------------------
 
@@ -205,33 +227,17 @@ async fn keep(
     if !current(app, run).await {
         return Ended::Cancelled;
     }
-    let identity = crate::janitors::agent_runner::JanitorIdentity {
-        agent_id: "e24442f7-0e1e-57fb-9fce-ff579e87a2cf",
-        session: "clarp-goal-keeper",
-        persona: "Goal keeper",
-        trigger_prefix: "goal-keeper",
-        tier: Tier::Deep,
-        session_tokens: crate::janitors::agent_runner::KEEPS_WHAT_IT_FOUND,
-    };
-    // Its agent always has a tool: that one is its own only where somebody chose it.
-    let follows = janitor_defaults::own_choice_of(app, ROLE)
-        .backend
-        .is_empty();
-    let override_backend = if run.model.is_empty() && follows {
-        ""
-    } else {
-        &run.tool
-    };
+    let override_backend = tool_of_its_own(app, &run.model, &run.tool);
     let resolved = janitor_defaults::resolve(
         app,
-        identity.tier,
+        IDENTITY.tier,
         override_backend,
         &run.model,
         &run.effort,
     );
-    let receipt_run = crate::janitors::agent_runner::run_trigger(
+    let receipt_run = agent_runner::run_trigger(
         app,
-        identity,
+        IDENTITY,
         "goal",
         prompt,
         override_backend,
@@ -492,6 +498,15 @@ async fn keep_goals(
         .collect();
     let context = json!({ "input_hash": digest, "target_count": ready.len() });
     if !module_janitor::runtime_policy(app).is_some_and(|live| live == *policy) {
+        return (false, has_open);
+    }
+    // Its agent is on what it is to run on before the run begins: a run ends when its janitor is
+    // given another tool.
+    let shown = |key: &str| config[key].as_str().unwrap_or_default();
+    let tool = tool_of_its_own(app, &effective.model, shown("backend"));
+    let (model, effort) = (&effective.model, shown("effort"));
+    if let Err(why) = agent_runner::ensure_agent(app, IDENTITY, tool, model, effort).await {
+        eprintln!("clarp-host: the goal keeper has no agent: {why}");
         return (false, has_open);
     }
     let begun = app.janitors.with(app, |book, world, now_ms| {

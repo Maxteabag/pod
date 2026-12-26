@@ -347,11 +347,17 @@ pub(crate) async fn remember(app: &App, record: &AgentRecord, tier: Tier) {
     let follows = own_choice(&directory, record, || read_fast(&app.config.data_dir))
         .is_some_and(|own| own.backend.is_empty() && own.model.is_empty());
     let next = resolve(app, tier, "", "", "");
-    let before = put_there(&directory, record).into_iter().next();
-    if !follows || before.as_ref() == Some(&next) {
+    let put = put_there(&directory, record);
+    if !follows || put.first() == Some(&next) {
         return;
     }
-    let before = before.unwrap_or_else(|| on_record(record));
+    // What was put last may not have reached an agent that was at work: what it has now stays known.
+    let there =
+        |put: &JanitorDefaults| (&put.backend, &put.model) == (&record.backend, &record.model);
+    let before = put
+        .into_iter()
+        .find(there)
+        .unwrap_or_else(|| on_record(record));
     let kept = json!([next, before]).to_string();
     if let Err(why) = app
         .fleet
