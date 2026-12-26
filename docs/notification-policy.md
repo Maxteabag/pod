@@ -14,7 +14,9 @@ an active snooze suppress both new unread marks and alerts. Earlier marks
 remain until read. A muted chat and an agent currently in the helper role
 hide their earlier marks without acknowledging them. When a regular chat
 is unmuted, only the still-unread count returns. A reply or an explicit
-note that ends a snooze is itself silent. A decision, job update or failure
+note that ends a snooze is itself silent. A proactive tap (Second Thought,
+Lingering) is told as a note, silently in a snoozed chat, and never ends
+the snooze. A decision, job update or failure
 cannot end a snooze. On older Hosts mute suppresses paging while leaving
 unread enabled.
 
