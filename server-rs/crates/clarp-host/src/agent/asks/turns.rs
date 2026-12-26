@@ -42,6 +42,9 @@ impl Worker {
                     self.plan_while_busy(asked, message, *admission, marks.coordination.is_some())?;
                 if matches!(plan, Plan::Direct(_)) {
                     *admission = Admission::Direct;
+                    if let Some(actor) = self.actor.as_ref() {
+                        actor.stops_for(message)?;
+                    }
                 }
                 *while_busy = Busy::Planned(plan);
             }
@@ -255,6 +258,11 @@ impl Worker {
                 {
                     if let Some(c) = &self.setup.hub.capture {
                         c.turn(now, "accepted", &self.setup.record.agent_id, turn.0);
+                    }
+                    // The user spoke over it: what the agent had yet to say is not spoken. The
+                    // message tells its tool what of it was not played.
+                    if message.fluid.is_some() {
+                        out.changed.speech |= actor.drop_lines(now)? > 0;
                     }
                     // A Conversation fork gets the user's send before steering or waiting
                     // behind the main turn.

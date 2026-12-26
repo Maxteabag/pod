@@ -3097,6 +3097,60 @@ Response JSON:
 }
 ```
 
+### Fluid calls: `call_mode` and `heard_playback` (feature `fluid_call_mode`, Rust Host contract 310)
+
+In a call the user can talk in one of two ways. In ping-pong, the default, one speaks and then
+the other. In a fluid call the user talks over the agent as people do: the client stops the
+agent's speech at once, measures how far it got, and sends that with the user's words. Nobody
+classifies the interruption: a client in a fluid call does not ask
+`POST /voice/barge-in-arbiter`. The agent's own model sees what was heard and what was said, and
+decides what to take up again.
+
+`POST /send` takes two more optional fields:
+
+```json
+{
+  "session": "theo", "text": "Yes, but use the staging server.",
+  "call_mode": "fluid",
+  "heard_playback": [
+    {"clip_id": "811", "played_ms": 1400, "duration_ms": 1400, "completed": true},
+    {"clip_id": "812", "played_ms": 3100, "duration_ms": 6200, "completed": false,
+     "interrupted_at_ms": 1790000000000},
+    {"clip_id": "813", "played_ms": 0, "completed": false}
+  ]
+}
+```
+
+- `call_mode` is `"ping_pong"` or `"fluid"`; absent or empty is `"ping_pong"`, and any other
+  value is `400`. `heard_playback` is read only in a fluid call.
+- `heard_playback` lists the clips that left the player or its queue since the user's last
+  delivered message, the oldest first; the newest 32 are read. `played_ms` and `duration_ms` are
+  in the clip's own time, whatever the playback speed. `duration_ms` is left out where the
+  player never learned it, and `interrupted_at_ms` (epoch milliseconds) where the user's speech
+  did not stop the clip.
+- The Host knows every clip's words and joins them by `clip_id`, so none are sent. A clip that is
+  not the agent's, or an entry that cannot be read, is left out and never fails the send. Later
+  lines of the same turn that had not played are told as not played.
+- **A fluid send stops what the agent is doing.** While a turn runs, the send takes it over as
+  `while_busy: "take_over"` does ([What Send does while the agent works](#5-stop-post-stop)),
+  whatever the owner's setting or the request's own `while_busy` says: the tool is interrupted at
+  once and the new words run next, in the same conversation. The answer carries `while_busy:
+  "take_over"`, or `"after_turn"` with its `fallback` where the turn cannot be cut. What the
+  agent had yet to say is not spoken. The tool is told that its work was stopped there, and, when
+  it had done nothing yet for the user's earlier words, those words and their clips again, since
+  it may never have read them. Two sends that come while one turn is on its way out are answered
+  as one. A turn that was not a person's leaves the agent its note to take it up again.
+- The tool is also told how long the user waited: from the last fluid message reaching the Host to
+  the first `play-start` of its answer (`POST /clips/ack`), and how much of the agent was heard
+  after that; or, where nothing of an answer began to play, how long that has been so. The Host
+  keeps these times in memory alone, so the first message after a restart tells none.
+- The tool is given the list with the user's words, as provider-only context that is never part
+  of the conversation. Where a clip was cut, the words heard are estimated from the share of it that played, to
+  a whole word; without a length no split is claimed.
+- A fluid send is answered aloud, whatever `synthesize_audio` says.
+
+What the tool was told is kept in the [voice timeline](voice-tracing.md#fluid-calls).
+
 ### An agent's voice and hearing: `voice_profile` (feature `voice_profile`, Host contract 109)
 
 Each agent row in `GET /agents/snapshot` that is not archived carries `voice_profile` (an

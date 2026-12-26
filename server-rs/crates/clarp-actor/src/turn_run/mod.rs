@@ -256,7 +256,11 @@ impl Actor {
         };
         // Each of the user's sends carries the app's audio setting when it was sent: the
         // newest of those read together says whether the turn is spoken.
-        let speak = together.last().map_or(message.speak, |one| one.speak);
+        // A fluid call is never answered in silence, whatever was typed after it.
+        let speak = together.last().map_or(message.speak, |one| one.speak)
+            || std::iter::once(&message)
+                .chain(&together)
+                .any(|one| one.fluid.is_some() && one.speak);
         let unheard = message.unheard || together.iter().any(|one| one.unheard);
         let reply_trace = together::reply_trace(&message, together.last());
         let resumed_by_transit = self.recorder.agent().resumed_by_transit(turn, attempt);
@@ -402,7 +406,8 @@ impl Actor {
                 .chain(&together)
                 .chain(&carried_join_messages)
                 .collect();
-            self.with_the_thread(prompt, &asked, Told::AtTheStart, now_ms)?
+            let prompt = self.with_the_thread(prompt, &asked, Told::AtTheStart, now_ms)?;
+            clarp_kernel::fluid::told(prompt, &asked)
         } else {
             prompt
         };

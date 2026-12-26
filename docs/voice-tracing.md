@@ -18,6 +18,21 @@ thing: rich, noisy, gone after a day.
 | Server `/send` | `send` when the request carries `transcription_id` |
 | Server `/clips/ack` | `play_start`, `play_end`, `play_fail` |
 
+## Fluid calls
+
+A `/send` with `call_mode: "fluid"` (feature `fluid_call_mode`, Host contract 310) files what the
+agent's tool was told, so that a real call can be read back and judged:
+
+| Event | Row |
+|---|---|
+| `fluid_clip` | One for each clip, in order. `text`: its words. `duration_ms`: how much of it played. `detail`: `place`, `clip_id`, `played_ms`, `duration_ms` (the clip's length, or null), `completed`, `interrupted_at_ms` (epoch milliseconds, or null) and `heard_chars`, how many of its characters the tool was told were heard (null where no split was made) |
+| `fluid_turn` | One, after them. `text`: what the user said. `detail.clips`: how many clips were told. `detail.while_busy`: what the words did to a turn that ran (`take_over`: it was stopped for them; `after_turn`: it could not be), or null where none did. `detail.waited`: what it was told of the user's wait, `{"heard": {"waited_ms", "listened_ms"}}` or `{"nothing": {"for_ms"}}`, or null where that is not known |
+
+They carry the send's `trace_id` and, when it has a transcription id, its `utterance_id`. The
+answer that followed is the turn with that trace, except where the message was read into a turn
+already running: that turn keeps the trace it began with. Read them with
+`GET /voice-events?session=&event=fluid_turn` and then `?trace_id=`.
+
 ## Identity
 
 - **`utterance_id`** ties the client's rows to the server's. Send it as

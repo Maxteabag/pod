@@ -447,7 +447,7 @@ impl Actor {
 
     /// Whether a fork can answer this message: words, and not said in a call.
     pub fn fork_answers(message: &Message) -> bool {
-        message.call.is_none() && !message.text.trim().is_empty()
+        message.call.is_none() && message.fluid.is_none() && !message.text.trim().is_empty()
     }
 
     /// Whether a message of the user's that waits is taken by the agent's fork, which answers
