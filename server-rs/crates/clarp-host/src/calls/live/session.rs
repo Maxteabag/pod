@@ -142,9 +142,36 @@ fn seconds(since: Instant) -> f64 {
     since.elapsed().as_secs_f64()
 }
 
+/// Tells the phone something. `false`: it took nothing for that long, and is gone. A phone
+/// that left the network says nothing of it, its socket fills up, and what is told it then
+/// waits for ever, with the call and the phone's one place for a call.
+async fn phone_takes(line: &Line, said: Told, within: Duration) -> bool {
+    tokio::time::timeout(within, line.tell(said)).await.is_ok()
+}
+
+/// Tells the voice something: `None` when it could not be. One that takes nothing for that
+/// long is let go of, and `deaf` says so: its socket says no more of its end.
+async fn voice_takes(
+    voice: &mut Option<Voice>,
+    said: String,
+    within: Duration,
+    deaf: &mut bool,
+) -> Option<()> {
+    let sent = voice.as_mut()?.send(Message::Text(said.into()));
+    match tokio::time::timeout(within, sent).await {
+        Ok(sent) => sent.ok(),
+        Err(_) => {
+            *voice = None;
+            *deaf = true;
+            None
+        }
+    }
+}
+
 /// Carries one call on its socket: the join, then the session until it is over.
 async fn carried(app: &App, mut line: Line, principal: &str) {
     let desk = app.calls.clone();
+    let idle = Duration::from_millis(app.config.phone_idle_ms);
     // The join: the first thing said, within its time, and a text.
     let join_within = Duration::from_secs_f64(rules::JOIN_WITHIN_S);
     let first = tokio::time::timeout(join_within, line.heard()).await;
@@ -170,17 +197,21 @@ async fn carried(app: &App, mut line: Line, principal: &str) {
     let joined = match joined {
         Ok(joined) => joined,
         Err((code, event)) => {
-            line.tell(written(&join_refused(&event, code))).await;
-            line.tell(Told::Close(ENDED_WELL, String::new())).await;
+            let told = phone_takes(&line, written(&join_refused(&event, code)), idle).await;
+            if told {
+                phone_takes(&line, Told::Close(ENDED_WELL, String::new()), idle).await;
+            }
             return;
         }
     };
-    session(app, &mut line, joined).await;
-    line.tell(Told::Close(ENDED_WELL, String::new())).await;
+    if session(app, &mut line, joined).await {
+        phone_takes(&line, Told::Close(ENDED_WELL, String::new()), idle).await;
+    }
 }
 
-/// One session, owned by this one task from the join to its end.
-async fn session(app: &App, line: &mut Line, joined: Joined) {
+/// One session, owned by this one task from the join to its end. `false`: the phone no longer
+/// takes what it is told.
+async fn session(app: &App, line: &mut Line, joined: Joined) -> bool {
     let desk = app.calls.clone();
     let began = Instant::now();
     let call_id = joined.call_id.clone();
@@ -263,32 +294,26 @@ async fn session(app: &App, line: &mut Line, joined: Joined) {
     let mut unread: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut last_output = f64::NEG_INFINITY;
     let mut audible_scratch: Vec<u8> = Vec::new();
+    // Which side took nothing of what it was told for as long as a silent phone is waited for.
+    let (mut phone_deaf, mut voice_deaf) = (false, false);
     loop {
         // What the step before this told is said now, in its order, the books let go of.
         for said in std::mem::take(&mut told.said) {
             match said {
                 Said::Phone(said) => {
-                    line.tell(written(&said)).await;
+                    phone_deaf = phone_deaf || !phone_takes(line, written(&said), idle).await;
                 }
                 Said::PhoneRaw(raw) => {
-                    line.tell(Told::Text(raw)).await;
+                    phone_deaf = phone_deaf || !phone_takes(line, Told::Text(raw), idle).await;
                 }
                 Said::Voice(said) => {
-                    let sent = match voice.as_mut() {
-                        Some(voice) => voice
-                            .send(Message::Text(python::dumps_ascii(&said).into()))
-                            .await
-                            .is_ok(),
-                        None => false,
-                    };
-                    told.voice_gone |= !sent;
+                    let said = python::dumps_ascii(&said);
+                    let sent = voice_takes(&mut voice, said, idle, &mut voice_deaf).await;
+                    told.voice_gone |= sent.is_none();
                 }
                 Said::VoiceRaw(raw) => {
-                    let sent = match voice.as_mut() {
-                        Some(voice) => voice.send(Message::Text(raw.into())).await.is_ok(),
-                        None => false,
-                    };
-                    told.voice_gone |= !sent;
+                    let sent = voice_takes(&mut voice, raw, idle, &mut voice_deaf).await;
+                    told.voice_gone |= sent.is_none();
                 }
                 Said::VoiceOver => {
                     if let Some(mut voice) = voice.take() {
@@ -306,6 +331,20 @@ async fn session(app: &App, line: &mut Line, joined: Joined) {
         }
         if machine.is_over() {
             break;
+        }
+        if phone_deaf || voice_deaf {
+            let gone = desk.step(app, call, |book| {
+                if phone_deaf {
+                    machine.phone_gone(book, &mut told);
+                } else {
+                    machine.voice_gone(book, &mut told);
+                }
+            });
+            let ended = gone.await;
+            if ended.is_err() && !machine.is_over() {
+                break;
+            }
+            continue;
         }
         let now = seconds(began);
         if let (Some(owned), Some(key)) = (&worker, &key)
@@ -336,16 +375,12 @@ async fn session(app: &App, line: &mut Line, joined: Joined) {
             if let Some(append) = owned.answers.due(now, last_user, last_output) {
                 let sent = if machine.accepts_tool_note()
                     && owned.current().await
-                    && let Some(voice) = voice.as_mut()
+                    && voice.is_some()
                 {
                     let msg = json!({"type":format!("session.{}.append",append.channel),"content":append.text,"delegation_id":Value::Null});
-                    voice
-                        .send(Message::Text(
-                            clarp_kernel::python::dumps_ascii(&msg).into(),
-                        ))
+                    voice_takes(&mut voice, python::dumps_ascii(&msg), idle, &mut voice_deaf)
                         .await
-                        .ok()
-                        .map(|_| true)
+                        .map(|()| true)
                 } else {
                     Some(false)
                 };
@@ -370,8 +405,8 @@ async fn session(app: &App, line: &mut Line, joined: Joined) {
             // A request ended the call on its ring: that is why the session is over.
             Some(reason) = stopped.recv() => machine.stopped(&mut told, &reason),
             Some((msg,done))=replays.recv()=> {
-                let sent=if machine.accepts_tool_note() && active.load(std::sync::atomic::Ordering::Acquire) && let Some(voice)=voice.as_mut() {
-                    voice.send(Message::Text(python::dumps_ascii(&msg).into())).await.ok().map(|_|true)
+                let sent=if machine.accepts_tool_note() && active.load(std::sync::atomic::Ordering::Acquire) && voice.is_some() {
+                    voice_takes(&mut voice,python::dumps_ascii(&msg),idle,&mut voice_deaf).await.map(|()|true)
                 }else{Some(false)};
                 let _=done.send(sent);
             }
@@ -620,4 +655,5 @@ async fn session(app: &App, line: &mut Line, joined: Joined) {
     }
     desk.ended(&call_id).await;
     let _ = is_over.send(true);
+    !phone_deaf
 }
