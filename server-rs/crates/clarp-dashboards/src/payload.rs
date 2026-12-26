@@ -4,6 +4,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+use crate::check;
 use crate::discover::{resolved_icon, resolved_kind, resolved_title};
 use crate::error::Error;
 use crate::model::{ActionRequest, Dashboard, UpsertRequest};
@@ -128,13 +129,7 @@ pub fn validation(req: &UpsertRequest) -> Result<Value, Error> {
     if req.kept_kind() != "native" {
         return Err(Error::bad("validate_only checks native dashboards only"));
     }
-    let definition = match &req.spec {
-        Some(spec) => json!({ "spec": spec }),
-        None => json!({}),
-    };
-    let errors = pod_ui_v1::compile_check(&definition)
-        .err()
-        .unwrap_or_default();
+    let errors = check::mistakes(req.spec.as_ref());
     Ok(json!({ "valid": errors.is_empty(), "errors": errors }))
 }
 
@@ -146,6 +141,15 @@ pub fn acknowledged(req: &ActionRequest) -> Value {
         "refresh": true,
         "message": "Action acknowledged (no action_command configured on dashboard).",
     })
+}
+
+/// The page an `action_command` answered with, when the apps can draw it: with its aliases put
+/// right where the template rules take it too, else as it is, as a dashboard's own `spec` is sent.
+fn opened_page(raw: &Value) -> Option<Value> {
+    match pod_ui_v1::compile_check(&json!({ "spec": raw })) {
+        Ok(definition) => Some(definition.spec),
+        Err(_) => check::layout(raw).is_empty().then(|| raw.clone()),
+    }
 }
 
 /// `POST /dashboards/{id}/action`, after its `action_command` ran.
@@ -165,9 +169,9 @@ pub fn action(req: &ActionRequest, ran: Ran) -> Value {
         && trimmed_out.starts_with('{')
         && let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(&trimmed_out)
         && let Some(raw_spec) = obj.get("spec").filter(|v| v.is_object())
-        && let Ok(def) = pod_ui_v1::compile_check(&json!({ "spec": raw_spec }))
+        && let Some(page) = opened_page(raw_spec)
     {
-        drill_spec = Some(def.spec);
+        drill_spec = Some(page);
         custom_message = Some(
             obj.get("message")
                 .and_then(Value::as_str)

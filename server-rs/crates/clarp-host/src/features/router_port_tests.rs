@@ -193,6 +193,14 @@ async fn dashboards_router_zero_disk_mock_port_contract() {
     for (body, valid) in [
         (r#"{"spec":{"blocks":[{"type":"card","body":"Hi"}]}}"#, true),
         (r#"{"spec":{"blocks":[{"type":"nope"}]}}"#, false),
+        (
+            r#"{"spec":{"blocks":[{"type":"card","body":"{{ github.actor }}"}]}}"#,
+            true,
+        ),
+        (
+            r#"{"spec":{"blocks":[{"type":"card","body":"Hi"}],"menu":[{"label":"Clear"}]}}"#,
+            false,
+        ),
     ] {
         let uri = "/dashboards/draft?validate_only=1";
         let (status, said) = send_json(&router, Method::PUT, uri, Some(body)).await;
