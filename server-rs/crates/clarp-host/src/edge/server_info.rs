@@ -108,29 +108,3 @@ pub(crate) fn identity(app: &App) -> ServerInfo {
         }),
     }
 }
-
-/// The features this Host has now: all of [`FEATURES`], without what it cannot do as it is
-/// set up.
-fn features(app: &App) -> impl Iterator<Item = &'static (&'static str, u64)> {
-    let seats = app.seats.told() && !crate::seats::turned_off(app);
-    let actions = app.config.accounts == clarp_kernel::recovery::Accounts::Select && seats;
-    let chip = app.chip.pushes();
-    let fcm = app.android.configured();
-    let skills = crate::managed_skills::keeps(&app.config);
-    let search = app.config.modules.search_enabled();
-    FEATURES.iter().filter(move |(feature, _)| {
-        (*feature != CHIP || chip)
-            && (!matches!(*feature, SEATS | "hotseat_desk_read_status") || seats)
-            && (*feature != "hotseat_desk_actions" || actions)
-            && (*feature != "backend_auth" || crate::logins::sign_in::keeps(app))
-            && (!matches!(*feature, "push_fcm" | "live_activity_fcm") || fcm)
-            && (*feature != "managed_skills" || skills)
-            && (*feature != "oauth_connectors" || crate::oauth_connectors::offered(app))
-            && (*feature != "org_front_desk" || app.org.front_desk_available())
-            && (*feature != "org_skill_content" || !app.org.still_verified(None))
-            && (!matches!(*feature, "message_search" | "search_positions") || search)
-            && (*feature != "e2e_tunnel_v1" || app.e2e_identity.is_some())
-            && (*feature != "managed_pod_v1" || app.managed.is_managed())
-            && app.features.advertises(feature)
-    })
-}

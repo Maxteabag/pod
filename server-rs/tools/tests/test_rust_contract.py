@@ -1,6 +1,7 @@
 """The Rust Host's client contract against its record (docs/compatibility.md).
 
-server-rs/crates/clarp-host/src/edge.rs holds HOST_CONTRACT and FEATURES; the compatibility table records
+server-rs/crates/clarp-host/src/edge/capabilities.rs holds HOST_CONTRACT and FEATURES, whose rows stand in
+capabilities/served.rs and capabilities/told.rs; the compatibility table records
 every Rust contract number in a row of its own, newest first. These checks keep the two in step, as
 tests/unit/test_client_contract.py did for the Python Host's constants.
 """
@@ -8,20 +9,26 @@ import pathlib
 import re
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
-EDGE = (ROOT / "server-rs/crates/clarp-host/src/edge.rs").read_text()
+CAPABILITIES = ROOT / "server-rs/crates/clarp-host/src/edge"
 TABLE = (ROOT / "docs/compatibility.md").read_text()
 # The first Rust contract number with a row of its own (the rows before it are the Python Host's).
 FIRST_RUST_ROW = 145
 
 
 def host_contract():
-    return int(re.search(r"pub const HOST_CONTRACT: u64 = (\d+);", EDGE)[1])
+    return int(re.search(r"pub const HOST_CONTRACT: u64 = (\d+);", (CAPABILITIES / "capabilities.rs").read_text())[1])
 
 
 def features():
-    body = re.search(r"FEATURES: &\[\(&str, u64\)\] = &\[(.*?)\n\];", EDGE, re.S)
-    assert body, "FEATURES not found in edge.rs"
-    return [(name, int(n)) for name, n in re.findall(r'\(\s*"([a-z0-9_]+)",\s*(\d+)\s*\)', body[1])]
+    found = []
+    for half in ("served", "told"):
+        text = (CAPABILITIES / f"capabilities/{half}.rs").read_text()
+        body = re.search(r"&\[Feature\] = &\[(.*?)\n\];", text, re.S)
+        assert body, f"the features of {half}.rs not found"
+        rows = [(name, int(n)) for name, n in re.findall(r'\(\s*"([a-z0-9_]+)",\s*(\d+)\s*\)', body[1])]
+        assert rows, f"no feature read in {half}.rs"
+        found += rows
+    return found
 
 
 def rust_rows():

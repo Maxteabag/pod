@@ -1,0 +1,313 @@
+//! The first half of [`super::FEATURES`]: what a client can ask this Host to serve or do.
+//!
+//! A new feature goes at the top.
+
+use super::Feature;
+
+pub(super) const SERVED: &[Feature] = &[
+    ("dashboard_validate_only", 312), // `PUT /dashboards/{id}?validate_only=1`
+    ("oracle_agent_mind", 311),       // `delegation_strategy: "agent_mind"` on an Oracle v2 call
+    ("fluid_call_mode", 310),         // `call_mode` and `heard_playback` on `POST /send`
+    // `WS /transcribe/live` with Scribe v3 Live or Gemini Live (`live_streaming_engine`).
+    ("live_transcription_scribe_v3", 305),
+    ("oracle_transcript_history", 308), // `GET /oracle/transcript`: whole Oracle threads.
+    ("proactive_audit_log", 309),       // `audit_log`, and `GET`/`DELETE /proactive-audit`.
+    // `/proactive-settings`, `/agent-proactive`, the agent row's choices, a tap's `proactive`.
+    ("proactive_thinking", 304),
+    // A turn whose agent's CLI is not installed, or is a version the Host cannot run, fails at
+    // once as `tool_missing` with the install and sign-in commands; the CLI is found live, so
+    // one installed after the Host started runs without a restart.
+    ("tool_missing", 303),
+    ("transcription_scribe_v3", 302), // `elevenlabs:scribe_v3` among the hosted engines.
+    // OpenRouter's engines (`openrouter:microsoft/mai-transcribe-2.5` and two more) behind
+    // one OpenRouter key; each accepts an agent's set of languages.
+    ("transcription_openrouter", 302),
+    // A routed send's `orchestrator.decision` carries `dispatches` and `unplaced`.
+    ("multi_intent_routing", 301),
+    // `playback_progress` on audio rows, and `GET`/`PUT /artifacts/{id}/playback-progress`.
+    ("audio_playback_progress", 300),
+    // `PUT /artifacts/{id}/playback-history`, and `GET /artifacts/playback-history`.
+    ("audio_playback_history", 300),
+    ("agent_conversations_etag", 299),
+    ("artifact_libraries_etag", 307),
+    ("server_release_date", 298),
+    ("client_control_android", 297),
+    ("steer_answered", 296),
+    ("casual_view", 295),
+    ("auto_model_discovery", 294),
+    ("toolchain_update", 294),
+    ("lockdown_device_scope", 293),
+    ("lockdown_mode_v2", 292),
+    ("pulse_lab", 291),
+    ("pod_ui_multimodal", 290),
+    ("pod_ui_v2", 289),
+    ("voice_barge_in_arbiter", 288),
+    ("managed_pod_v1", 287),
+    ("local_computer_bridge", 287),
+    ("lockdown_mode", 286),
+    ("janitor_defaults", 285),
+    ("janitor_default_tiers", 313), // `fast` and `deep` in `/janitors/defaults`.
+    ("intentions_qa", 270),
+    ("intentions_hygiene", 279),
+    ("intentions_question_activity", 273),
+    ("intentions_transparency", 271),
+    ("decision_catcher_janitor", 272),
+    ("client_control", 274),
+    ("file_explorer_edit", 282),
+    ("uploads_library", 281),
+    ("recordings_chunked", 283),
+    ("recordings_audio_only", 280),
+    ("recordings", 277),
+    ("chunked_uploads", 276),
+    ("chunked_upload_resume", 278),
+    ("client_control_v2", 275),
+    ("audio_chapters", 269),
+    ("artifact_libraries", 268),
+    ("delegator_history", 267),
+    ("e2e_tunnel_v1", 256),
+    // What agents make and ask: the library, the inbox, requests and every way they end.
+    // `GET /attention/inbox`: what agents made, a page at a time.
+    ("attention_index", 2),
+    // A failed turn says itself as every app draws it: `error` on the `/log` row that tells
+    // it, on the live turn and on `agent-activity`, with a stable code, one sentence in
+    // Norwegian and English, the actions that fit and the tool's raw words
+    // (`docs/turn-errors.md`).
+    ("turn_error_explained", 220),
+    // `POST /turn-retry`: the message of a failed turn sent again, now, at a time, or after
+    // the conversation was made shorter.
+    ("turn_retry", 220),
+    ("artifact_summary_v1", 73),
+    // `GET /agents/snapshot` and `GET /artifacts` carry a weak `ETag` per caller, and
+    // `If-None-Match` with it is answered 304 (issue 805).
+    ("list_etags", 181),
+    // Render specs: a small form drawn by the app from a closed catalog, answered once; a
+    // spec only for an exact client name at its minimum. Contract 111 adds per-client
+    // negotiation and administrator export while retaining the original feature number.
+    ("render_spec", 102),
+    ("render_spec_v2", 133),
+    ("render_spec_answered_button", 138),
+    ("flat_artifact_responses", 1),
+    ("artifacts", 1),
+    // What an agent publishes: `POST /media`, an agent's gallery, a file fetched whole or in parts.
+    ("media", 1),
+    ("media_manage", 113),
+    // A report: a page of HTML an agent hands its user, served behind its policy; what it
+    // was, version by version; and the origins its page may reach.
+    ("html_reports", 19),
+    ("html_report_revisions", 49),
+    ("html_form_network", 59),
+    ("html_form_events", 51),
+    ("html_form_reply_audio", 50),
+    ("form_answer_rows_hidden", 131),
+    // Background jobs, and a cancel that names the run it means.
+    ("background_jobs", 1),
+    ("provider_background_tasks", 24),
+    ("diagnostics", 1),
+    ("client_events_kept", 146),
+    ("stalled_turn", 149),
+    ("agent_state", 156),
+    // Pairing codes and devices with tokens of their own.
+    ("pairing", 1),
+    // Calls: the Host's record of who is in a phone's call, on hold and on the floor
+    // (`/calls`, the `group-call` event, `call_id` of a send; `docs/group-calls.md`).
+    ("group_calls", 60),
+    // Rings: an agent calls its owner, and answering starts a call in which the agent's
+    // opening line is heard first (`/calls/ring`, the `agent-ring` event and push;
+    // `docs/agent-rings.md`). The ring whose line is said, and not the one that listens
+    // first.
+    ("agent_rings", 64),
+    ("ring_answer_grace", 150),
+    // A ring held as a live voice call: placed with what its producer says of an event,
+    // answered with a grant, and held on a socket of its own between the phone and a voice
+    // (`conversation_mode: agent_live_v1`, `GET /calls/ring/live`, its close and its switch).
+    ("agent_ring_live", 71),
+    // A phone switches rings off for itself (`/calls/ring/device`).
+    ("agent_ring_device_optout", 72),
+    ("agent_ring_listen_first", 74),
+    ("call_transcription_policy", 74),
+    // The user calls an agent that takes calls live (`POST /calls/live`; `call_mode` of an
+    // agent in the list).
+    ("agent_call_live", 76),
+    ("agent_live_call_mode", 151),
+    // The Oracle: the voice a user speaks with hands-free. Its calls of the second kind
+    // (`GET /oracle/v2`, with what `GET /oracle/status` says of them) and the work it hands
+    // to agents (`/oracle/delegations`); who its contact is (`/oracle/contact`); a call in
+    // which everything goes to the contact; a call that goes on in the thread of its owner
+    // and contact, or begins anew; and the cues of sound a call plays. Its calls of the
+    // first kind are not built, and the status says so. A call is put through to an agent
+    // and back (`oracle_handoff`; `docs/oracle-handoff.md`). Its second voice is Gemini Live.
+    ("oracle", 1),
+    ("oracle_contact", 7),
+    ("oracle_direct_contact", 8),
+    ("oracle_context_memory", 9),
+    ("oracle_earcons", 15),
+    ("oracle_handoff", 22),
+    ("oracle_gemini_voice", 36),
+    ("oracle_internal_primary", 231),
+    // The chip a phone shows of the fleet on its lock screen is kept current by pushes
+    // (`POST /devices/live-activity`; `docs/live-items.md` §8). Listed only by a Host that
+    // can reach an activity: one with a relay and an account of its own there.
+    (super::CHIP, 45),
+    // `POST /turn-queue/resume`.
+    ("turn_queue_resume", 7),
+    // The heartbeat: the owner's settings, an agent's switch and cadence, and the turn an
+    // idle agent that asked for it is given (`/heartbeat/settings`, `/agent-heartbeat`).
+    ("heartbeat", 1),
+    // A running turn as items that appear, grow and settle: `live` events on `/events?live=`
+    // and `GET /live` (`docs/live-items.md`).
+    ("live_items", 42),
+    // A settled turn can be folded from the conversation alone: every row a turn writes
+    // carries the turn's trace, what the agent said its phase, the turn's last row how the
+    // turn ended, and a tool an interrupted turn cut off reads `interrupted`.
+    ("log_turn_summary", 47),
+    // Plans with goals: `/task-plan`, `/task-plans`, `/task-plan/action`.
+    ("durable_task_goals", 21),
+    // Native Codex goals, with a persistent app-server lane only while the goal needs it.
+    ("agent_goals", 5),
+    // Goals kept current by the Goal keeper: `plan.goal.updater` beside the owner's own
+    // checkpoint, `plan.updater`, a criterion set aside, a paused goal's step that keeps
+    // its place.
+    ("goal_ledger", 52),
+    ("goal_updater", 96),
+    // A receipt for everything the keeper did with a goal: `plan.updater.last_receipt`,
+    // `receipts` on the keeper's runs, `clarp-goal receipts`.
+    ("goal_keeper_receipts", 97),
+    // A goal older than the keeper's first look back is read from its start once, and a
+    // goal that has stalled says so, by a rule.
+    ("goal_keeper_stalled", 98),
+    ("background_job_cancel_generation", 23),
+    // A send that says it came from the desk is not pushed to the phone.
+    ("desktop_send_quiet_push", 27),
+    ("push_fcm", 88),
+    ("agent_live_fcm", 94),
+    ("live_activity_fcm", 95),
+    ("decision_lifecycle", 28),
+    // A session the owner names (`[agents] decision_on_behalf_sessions`) answers a request in his
+    // place, in its own turn: the Host knows the turn by the token it gave it (`turn_identity.rs`).
+    ("decision_on_behalf", 79),
+    // A quiet agent (a janitor) never reaches its owner by itself: its row says so, its turns tell
+    // nobody, and it is in none of the lists the roster's members make.
+    ("quiet_agents", 56),
+    // An agent nobody named takes a free contact of its tool's pool or one minted for it
+    // (`POST /agents` with `auto_contact` or `mint_contact`), and a running agent is given one
+    // (`POST /agent-assign`). A minted contact has no picture here yet: a Python Host with
+    // pictures off or no key mints the same contact without one and lists this all the same.
+    ("auto_contact_minting", 85),
+    // A Stop says who stopped the agent and why, an agent's own turn known by its token; and a
+    // turn nothing runs is repaired, which here gives nothing back: nothing can be busy with
+    // no process behind it (`controls.rs`).
+    ("turn_slot_repair", 61),
+    ("text_input_requests", 29),
+    ("artifact_pins", 38),
+    // `POST /devices` takes a phone's own grant, and the Host pushes by it.
+    ("push_grants", 39),
+    // Agents that make agents: who made an agent, how a helper's work stands
+    // (`/agent-helper-state`), and what an agent's row says of the ones it made.
+    ("helper_agents", 13),
+    ("helper_state_backend", 152),
+    ("claude_subagent_cells", 14),
+    // An agent forks itself into helpers that start from its conversation and each get a
+    // task (`POST /agents/<session>/fork`). Each child starts from the conversation as
+    // words (`fork: seed`): a tool's own copy of a conversation is not made here yet.
+    ("agent_fork", 41),
+    ("agent_creation_details", 1),
+    // `GET /agents/snapshot?include_archived=0` and `GET /agents/archived`.
+    ("snapshot_without_archived", 82),
+    // `DELETE /devices` and `GET /devices/push-tokens`.
+    ("push_unregister", 93),
+    ("launch_directories", 1),
+    // An agent's row says that its tool's account is used up (`backend_quota`), and the apps
+    // are told to read the rows again when that changes (`agent-roster`, `backend-quota`):
+    // for Codex by what Codex writes of its account and by a turn that failed for a usage
+    // limit, for Claude by what Claude Code says as it runs. No provider is asked.
+    ("backend_quota", 3),
+    // A tool signed in and out from an app (`/backend-auth/login`, `/login-code`, `/logout`).
+    // Listed only by the Host that keeps the machine's tools (`--accounts select`): every
+    // other refuses the change.
+    ("backend_auth", 1),
+    // The desk of the machine's account seats (`GET /hotseat/desk`): every saved account of
+    // the agents' tools with its windows, its state and its clocks, read with the owner's
+    // own tool when an app asks for a reading. Listed only by a Host that was told the tool.
+    (super::SEATS, 84),
+    ("hotseat_desk_actions", 86),
+    ("hotseat_desk_read_status", 148),
+    // How the account seats stand as they were last read (`GET /hotseat/status`,
+    // `clarp.hotseat-status/1`): served from what was kept, nothing read for it. Listed by
+    // every Host, as there: the strict answer of a Host without the owner's tool says so.
+    ("accounts_hotseat", 78),
+    ("account_harness_metadata", 147),
+    // Signing OpenCode and DeepSeek in to their providers of models from an app
+    // (`/harness-providers`); with it an app lists every harness's login
+    // (`/backend-auth?harnesses=all`). A change is made only by a Host that keeps this
+    // machine's tools (`--accounts select`); any other refuses it in words.
+    ("harness_model_providers", 75),
+    ("transcription", 1),
+    // What an agent says aloud (`/tts/providers`, `/voices`, `/voice-catalog`,
+    // `/voice-preview`, the clips): five built-in engines, among them Google's Chirp 3 HD
+    // voices and its refusal of an old adapter that took its id. Custom speech adapters are
+    // not run here (docs/differences.md).
+    ("tts", 1),
+    ("controller_narration", 8),
+    ("controller_actions", 63),
+    ("remote_action", 1),
+    ("tts_provider_google", 69),
+    ("tts_google_id_guard", 70),
+    // The clips of a reply, to play it again (`GET /clips/message`).
+    ("message_audio_replay", 1),
+    // How speech in is set from an app (`/transcription-providers`): the Host's language,
+    // an agent's own language or set of up to three, an agent's own engines in the order
+    // they are tried, Google's Chirp 3 among them; and the chat a recording is for, the one
+    // its client names (`X-Transcription-Session`), else the one it last opened. Another
+    // engine for long recordings is not built here (docs/differences.md).
+    ("transcription_language", 31),
+    ("transcription_agent_language", 32),
+    ("transcription_agent_language_set", 53),
+    ("transcription_session_header", 33),
+    ("transcription_agent_engine", 34),
+    ("transcription_agent_engine_fallback", 37),
+    ("transcription_google_chirp", 35),
+    // What a Host's janitors run: a scheduled task (`scheduled-prompt`), and the adaptive
+    // interval every run of an interval ends with (worked, idle, failed; `cadence`).
+    ("janitor_scheduled_tasks", 58),
+    ("janitor_adaptive_intervals", 57),
+    // A turn that fails is told: `interrupted` with its reason, its message and the
+    // provider's own words, a row under its message, and `account_plan`.
+    ("turn_failure_reason", 54),
+    // Where the owner is (`/location`, an agent asks for it) and an event an agent asks to
+    // be put in the owner's calendar (`/calendar/request`).
+    ("location", 1),
+    ("calendar", 1),
+    // An agent whose user is with another raises its hand (`/herald/settings`).
+    ("herald", 1),
+    // How the agents speak: the owner's personalities and the humanness of a spoken reply.
+    ("personalities", 1),
+    // The skills kept installed for the tools (`/managed-skills`): listed only by a Host that
+    // keeps them, one started with `--accounts select` and a tree of skills.
+    ("managed_skills", 1),
+    ("agent_portraits", 1),
+    ("voice_humanness", 46),
+    // The router of spoken messages (`/orchestrator/*`).
+    ("orchestrator", 1),
+    // Helpers and background processes counted apart, and one job's detail
+    // (`GET /background-jobs/<id>`).
+    ("background_process_detail", 16),
+    // OpenCode's and DeepSeek's efforts, model by model.
+    ("opencode_model_efforts", 25),
+    // `GET /status` `runtime`: true of this Host, where nothing is drained: a turn lives in
+    // its shim across a restart of the Host (docs/differences.md).
+    ("runtime_drain_status", 62),
+    // A quiet stream of events is sent a heartbeat as an event of its own, which EventSource
+    // shows (`event: heartbeat`).
+    ("sse_heartbeat", 44),
+    // A work label that outlived the work behind it is retired: a job nobody can be asked
+    // after goes stale and then is lost, a helper that sits idle has reported, and an idle
+    // agent's own label older than two hours is taken back. The label checker among the
+    // janitors is made here and does not run (docs/differences.md).
+    ("stale_work_labels", 17),
+    // The Host's own terminal (`GET /server-terminal`, a socket): a login shell in the
+    // home of whoever the Host runs as, for the administrator and a device of full scope.
+    ("server_home_terminal", 48),
+    // What a user send's delivery is, on `GET /log` and its feed (`delivery_*`), and the
+    // `delivery-updated` hint: in the in-process mode, the Host owning its turns itself.
+    ("send_delivery_state", 81),
+];

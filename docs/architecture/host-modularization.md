@@ -264,7 +264,7 @@ Architectural boundaries in `server-rs/` are enforced by automated tests and wor
 | `every_catalog_entry_builds_the_feature_it_describes` | `crates/clarp-host/src/features/tests.rs` | Runs `clarp_feature_sdk::FeatureBoundaryAudit::audit_catalog(&CATALOG_DESCRIPTORS)` (1:1 `Module::OPTIONAL` coverage, disjoint event prefix policies, unique capability/command/tool ownership) and verifies every built feature matches its static `FeatureDescriptor` and shared part keys. |
 | `child_commands` | `crates/clarp-host/tests/child_commands.rs` | Parses every production Rust source file in the workspace with `syn` (tracking `use ... as` and `type` aliases plus macro token trees) and forbids direct `Command::new` construction outside the explicit exempt files (`clarp-child`, `clarp-sealed`, `clarp-host/src/child.rs`, `clarp-shim`). All spawned processes inherit the sanitized Host child environment. |
 | `unkept` | `crates/clarp-host/src/unkept.rs` | `no_write_of_the_host_has_its_failure_thrown_away` scans Host sources so no persistence write silently drops a `Result` (`let _ = ...`); paired `at_the_port` tests verify storage failures surface to callers or are coalesced cleanly to stderr without leaking values. |
-| `test_rust_contract.py` | `server-rs/tools/tests/test_rust_contract.py` | Keeps `HOST_CONTRACT` and `FEATURES` in `crates/clarp-host/src/edge.rs` in lockstep with `docs/compatibility.md`: newest Rust row equals `HOST_CONTRACT`, rows are strictly descending and unique, no feature exceeds `HOST_CONTRACT`, and every Rust feature from contract 145 onward is named in its row. |
+| `test_rust_contract.py` | `server-rs/tools/tests/test_rust_contract.py` | Keeps `HOST_CONTRACT` and `FEATURES` in `crates/clarp-host/src/edge/capabilities.rs` in lockstep with `docs/compatibility.md`: newest Rust row equals `HOST_CONTRACT`, rows are strictly descending and unique, no feature exceeds `HOST_CONTRACT`, and every Rust feature from contract 145 onward is named in its row. |
 | Workspace lints | `server-rs/Cargo.toml` | `[workspace.lints.rust] unsafe_code = "forbid"` and `[workspace.lints.clippy] unwrap_used = "deny"`, `expect_used = "deny"` across all production code. |
 
 ---
@@ -312,7 +312,7 @@ Wave 10 tightened the automated core-crate ceiling from **1,800 → 1,500 LOC** 
 - `clarp-host/src/hub.rs` (1,612 LOC) → `hub/{mod,reserved,tests}.rs` (plus removal of dead `activity_seq` / `last_activity_ms` atomics and `#[allow(dead_code)]` getters)
 - `clarp-host/src/experience_watch/checks.rs` (1,554 LOC) → `experience_watch/checks/{mod,tests}.rs`
 - `clarp-host/src/agent_transit.rs` (1,554 LOC) → `agent_transit/{mod,carry,runner,tests}.rs`
-- `clarp-host/src/edge.rs` (1,514 LOC) → `edge.rs` (preserving `HOST_CONTRACT` and `FEATURES`) + `edge/{types,guards}.rs`
+- `clarp-host/src/edge.rs` (1,514 LOC) → `edge.rs` + `edge/{types,guards}.rs`, and later `edge/capabilities.rs` (`HOST_CONTRACT`, `FEATURES`) with its rows in `edge/capabilities/{served,told}.rs`
 - `clarp-kernel/src/rings.rs` (1,676 LOC) → `rings/{mod,state,tests}.rs` (existing `binding.rs`, `live.rs`, `opening.rs` preserved)
 - `clarp-kernel/src/artifacts.rs` (1,595 LOC) → `artifacts/{mod,validate,book,tests}.rs` (existing submodules preserved)
 - `clarp-kernel/src/python/folds.rs` (1,537 LOC) → `python/folds/{mod,lower,upper}.rs` (with `server-rs/tools/casefold-table.py` updated to emit the split layout)

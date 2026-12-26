@@ -14,7 +14,7 @@ conformance run compares them (`NOT_YET` in `conformance/conform.py`).
 None now: the last one, `send_delivery_state`, is built and listed (contract 81).
 
 The Rust Host lists a feature when everything the feature names is built and held to the Python
-Host (`FEATURES` in `crates/clarp-host/src/edge.rs`, each with the contract number that
+Host (`FEATURES` in `crates/clarp-host/src/edge/capabilities.rs`, each with the contract number that
 introduced it, as the Python Host's `FEATURE_CONTRACTS` has it). On 19 Nov 2026 these are:
 `pairing`, `turn_queue_resume`, `log_turn_summary`, `live_items`, `background_jobs`, `provider_background_tasks`,
 `background_job_cancel_generation`, `durable_task_goals`, `goal_updater`, `goal_keeper_receipts`,
