@@ -286,6 +286,7 @@ impl Previews {
             return Vec::new();
         }
         let mut out = Vec::with_capacity(due.len());
+        let mut above = None;
         for key in due {
             let Some((chat, _)) = self.pending.remove(&key) else {
                 continue;
@@ -298,7 +299,8 @@ impl Previews {
                 self.sent.remove(&key);
                 continue;
             };
-            let fields = crate::edge::preview_fields(directory, member);
+            let above = above.get_or_insert_with(|| crate::fleet::AboveWork::of(directory));
+            let fields = crate::edge::preview_fields(directory, member, above.clone());
             let chat = Chat {
                 session: member.record.session.clone(),
                 agent_id: member.record.agent_id.clone(),

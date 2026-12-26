@@ -191,26 +191,47 @@ pub(super) fn own_line(
     )
 }
 
+/// The row a chat's preview is made of: its newest, or where the chat hides coordination the
+/// newest it shows.
+fn previewed<'a>(
+    directory: &Directory,
+    member: &Member,
+    view: &'a crate::agent::View,
+) -> Option<&'a clarp_actor::conversation::Versioned> {
+    let (global, choice) =
+        crate::hidden_coordination::visibility(directory, &member.record.agent_id);
+    let hides = view.can_leave_note
+        && choice.unwrap_or(global) == clarp_kernel::hidden_coordination::Visibility::Hide;
+    if hides {
+        view.visible_previews.0.as_ref()
+    } else {
+        view.newest.as_ref()
+    }
+}
+
+/// `last_message` and `last_message_preview` of a chat's preview ([`preview_fields`]).
+pub(crate) fn preview_message(directory: &Directory, member: &Member) -> (Value, Value) {
+    let view = member.agent.view();
+    let (message, parts) = wire::preview_and_parts(previewed(directory, member, &view));
+    (message.into(), parts)
+}
+
 /// A chat's preview: the 10 snapshot-row fields a chat list shows (`conversation_id`,
 /// `head_revision`, `last_message_id`, `last_message`, `last_message_preview`, `busy`,
 /// `latest_state`, `latest_state_ts`, `status_text`, `last_activity`), computed directly without
 /// constructing all ~60 fields of a full snapshot `Value` DOM.
-pub(crate) fn preview_fields(directory: &Directory, member: &Member) -> Value {
+/// `above` is the walk of who works below whom, made once for the previews made together.
+pub(crate) fn preview_fields(
+    directory: &Directory,
+    member: &Member,
+    above: crate::fleet::AboveWork,
+) -> Value {
     let view = member.agent.view();
-    let (global, choice) =
-        crate::hidden_coordination::visibility(directory, &member.record.agent_id);
-    let visibility = choice.unwrap_or(global);
-    let hides =
-        view.can_leave_note && visibility == clarp_kernel::hidden_coordination::Visibility::Hide;
-    let newest = if hides {
-        view.visible_previews.0.as_ref()
-    } else {
-        view.newest.as_ref()
-    };
+    let newest = previewed(directory, member, &view);
     let (last_message, last_message_preview) = wire::preview_and_parts(newest);
     let (mut latest_state, status_text) = wire::own_state(&view.status);
     let mut status_text = status_text.cloned();
-    let families = Families::of_parent(directory, &member.record.agent_id);
+    let families = Families::of_parent_with(directory, &member.record.agent_id, above);
     let (_, _, processes, working) = busy_counts(&families, member, &view);
     if !processes.is_empty() || !working.is_empty() {
         let at_work = ["thinking", "tool", "compacting", "background"];

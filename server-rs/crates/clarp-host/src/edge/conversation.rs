@@ -400,9 +400,9 @@ pub(super) async fn log_answer(app: &App, query: LogQuery) -> Result<Value, ApiE
     // The chat list's line of this chat as the Host has it now, made as the snapshot's row
     // makes it (feature `chat_preview_parts`): an app that read the chat shows it on the chat's
     // row and makes no line of its own.
-    let mut line = preview_fields(&directory, &member);
-    answer["last_message"] = line["last_message"].take();
-    answer["last_message_preview"] = line["last_message_preview"].take();
+    let (message, parts) = preview_message(&directory, &member);
+    answer["last_message"] = message;
+    answer["last_message_preview"] = parts;
     // Roll up descendant helper turn tokens and cost onto the parent turn's row (issue 903).
     let helper_costs = crate::usage::helper_turn_costs(app, &member.record.agent_id).await;
     if !helper_costs.is_empty()
