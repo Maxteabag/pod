@@ -4026,16 +4026,19 @@ impl clarp_ports::log::AgentLog for Counted {
     }
 }
 
-/// An agent of ten thousand turns: what a page of the feed, a bootstrap of it and a page's
-/// rows are given of their sends' delivery is read from what the actor holds, and nothing of the
-/// log; and what it holds after a restart is the send that can still change, not the history.
+/// An agent of more turns than any window it is read in: what a page of the feed, a bootstrap of
+/// it and a page's rows are given of their sends' delivery is read from what the actor holds, and
+/// nothing of the log; and what it holds after a restart is the send that can still change, not
+/// the history.
 #[test]
-fn the_delivery_of_ten_thousand_turns_is_read_without_reading_the_log() {
+fn the_delivery_of_a_long_history_is_read_without_reading_the_log() {
     use clarp_kernel::agent::Command;
     use clarp_kernel::delivery::{Query, Scope};
     use clarp_kernel::journal::{Incoming, Recorder};
     use clarp_kernel::turn::RunOutcome;
 
+    /// Over the actor's replay window of 2,000 and the 2,048 places it keeps.
+    const TURNS: u64 = 2_500;
     let mut world = World::new("deliveries");
     let log = world
         .engine
@@ -4065,7 +4068,7 @@ fn the_delivery_of_ten_thousand_turns_is_read_without_reading_the_log() {
             .handle(Command::TurnEnded { turn, outcome }, now)
             .unwrap();
     };
-    for n in 1..=10_000 {
+    for n in 1..=TURNS {
         let now = world.tick();
         let turn = recorder
             .accept_message(message(n), now)
@@ -4077,14 +4080,14 @@ fn the_delivery_of_ten_thousand_turns_is_read_without_reading_the_log() {
     // One more runs, the next waits behind it, and the user stops the agent: the one that
     // waits is held.
     let running = recorder
-        .accept_message(message(10_001), world.tick())
+        .accept_message(message(TURNS + 1), world.tick())
         .unwrap();
     let turn = running.turn.unwrap();
     recorder
         .handle(Command::TurnStarted { turn }, world.tick())
         .unwrap();
     recorder
-        .accept_message(message(10_002), world.tick())
+        .accept_message(message(TURNS + 2), world.tick())
         .unwrap();
     let stop = Command::Stop {
         by: clarp_kernel::control::Control::by("user"),
@@ -4144,7 +4147,7 @@ fn the_delivery_of_ten_thousand_turns_is_read_without_reading_the_log() {
     assert_eq!(actor.held_deliveries(), 1);
     // A page's rows: an old send shows nothing; the held one is shown as it was before:
     // stopped.
-    let mut rows = vec![row(5), row(10_002)];
+    let mut rows = vec![row(5), row(TURNS + 2)];
     let top = actor.delivery(&mut rows, &Query::default(), &scope);
     assert!(rows[0].get("delivery").is_none(), "{rows:?}");
     let shown = &rows[1]["delivery"];
@@ -4162,7 +4165,7 @@ fn the_delivery_of_ten_thousand_turns_is_read_without_reading_the_log() {
     let first = actor.delivery(&mut Vec::new(), &bootstrap, &scope);
     let updates = first["delivery_updates"].as_array().unwrap();
     assert_eq!(updates.len(), 1, "{first:?}");
-    assert_eq!(updates[0]["message_id"], "u-m10002");
+    assert_eq!(updates[0]["message_id"], format!("u-m{}", TURNS + 2));
     let page = Query {
         since: Some(0),
         generation: Some(1),
@@ -4175,7 +4178,10 @@ fn the_delivery_of_ten_thousand_turns_is_read_without_reading_the_log() {
     // The resume runs the held one: its launch is told, as before the restart.
     actor.resume("user", world.tick()).unwrap();
     read.store(0, Ordering::SeqCst);
-    assert_eq!(actor.take_deliveries(world.tick()).unwrap(), ["u-m10002"]);
+    assert_eq!(
+        actor.take_deliveries(world.tick()).unwrap(),
+        [format!("u-m{}", TURNS + 2)]
+    );
     // A send the actor knows is not read again when it changes.
     assert_eq!(
         read.load(Ordering::SeqCst),
@@ -4185,10 +4191,10 @@ fn the_delivery_of_ten_thousand_turns_is_read_without_reading_the_log() {
     // One more behind it: admitted and pending, its names read once (one call, one item), and
     // nothing to tell yet.
     let behind = Message {
-        id: "u-m10003".into(),
-        text: "message 10003".into(),
+        id: format!("u-m{}", TURNS + 3),
+        text: format!("message {}", TURNS + 3),
         origin: Origin::User,
-        trace_id: Some("t10003".into()),
+        trace_id: Some(format!("t{}", TURNS + 3)),
         ..Message::default()
     };
     actor.send(&behind, Admission::Queue, world.tick()).unwrap();
@@ -5211,12 +5217,29 @@ mod follow_by_revision {
 
     #[test]
     fn a_follower_by_revision_holds_what_a_reload_reads_on_walks_of_every_move() {
+        let walks: Vec<(u64, bool)> = [1, 2, 3, 5, 8, 13, 21, 34, 55, 89]
+            .into_iter()
+            .flat_map(|seed| [(seed, false), (seed, true)])
+            .collect();
+        // Every walk has a world of its own, so four are taken at a time.
         let mut found = Findings::default();
-        for seed in [1, 2, 3, 5, 8, 13, 21, 34, 55, 89] {
-            for claude in [false, true] {
-                found.add(walk(seed, claude));
+        std::thread::scope(|scope| {
+            let shares: Vec<_> = walks
+                .chunks(5)
+                .map(|share| {
+                    scope.spawn(move || {
+                        let mut found = Findings::default();
+                        for &(seed, claude) in share {
+                            found.add(walk(seed, claude));
+                        }
+                        found
+                    })
+                })
+                .collect();
+            for share in shares {
+                found.add(share.join().unwrap());
             }
-        }
+        });
         found.none();
     }
 }
