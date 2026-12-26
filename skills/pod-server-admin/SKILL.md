@@ -487,7 +487,12 @@ clearly better option. A new message does not end it: when the chat went on mean
 judges whether its finding still matters, and rewords it or stays silent;
 **Lingering** is one shared background mind that reads the new exchanges of the chats where it is on,
 keeps one notebook (`lingering-notebook.md` in the Host's data folder, previous version in
-`lingering-notebook.md.bak`) and rarely taps the user in the chat it is about.
+`lingering-notebook.md.bak`) and rarely taps the user in the chat it is about: about their work, or
+about something real in the world that meets their interests, place and the date.
+A tap is not part of the agent's own conversation. When the user asks about a message you do not
+know ("how did you find this?"), look for a row with `proactive` in your chat's `GET /log`, and read
+the notebook: Lingering notes there which memories and which search led to it. Read it only for that;
+it is private to the user, and Lingering writes it.
 Both run with full agent access (files, shell, the user's settings, skills and MCP servers, no
 permission prompts), ephemeral and isolated from every agent's live session, for at most 15 minutes,
 as deep as the model finds worth it; for longer work they may start a detached helper with

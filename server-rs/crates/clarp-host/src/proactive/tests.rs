@@ -287,6 +287,61 @@ fn lingering_reads_what_is_new_since_its_cursor_and_a_new_chat_back_one_day() {
     assert_eq!(lingering::fresh(all, None, 0).len(), 2);
 }
 
+#[test]
+fn lingering_is_told_the_date_with_its_day_and_time_zone_and_knows_a_new_day() {
+    let oslo = jiff::tz::TimeZone::get("Europe/Oslo").unwrap();
+    let at = |text: &str| {
+        let at: jiff::Timestamp = text.parse().unwrap();
+        (at.as_millisecond(), at.to_zoned(oslo.clone()))
+    };
+    let (_, summer) = at("2026-07-03T06:05:00Z");
+    assert_eq!(
+        lingering::moment(&summer),
+        "Friday 3 July 2026, 08:05 (Europe/Oslo, UTC+02:00)"
+    );
+    // The day is the local one: 23:30 UTC is already the next day there.
+    let (late, _) = at("2026-12-26T22:30:00Z");
+    let (_, after_midnight) = at("2026-12-26T23:30:00Z");
+    assert!(!lingering::same_day(late, &after_midnight));
+    let (_, evening) = at("2026-12-26T22:45:00Z");
+    assert!(lingering::same_day(late, &evening));
+}
+
+#[test]
+fn lingering_reads_the_taps_that_were_delivered_and_whose_they_were() {
+    let notice = |id: &str, text: &str| {
+        Entry::Notice(Notice {
+            id: id.into(),
+            turn: None,
+            code: Notice::SYSTEM.into(),
+            text: text.into(),
+            trace_id: None,
+            kind: None,
+        })
+    };
+    let rows = numbered(vec![
+        row(
+            notice("proactive-lingering-a-1", "A swing dance on Sunday."),
+            0,
+            None,
+        ),
+        row(notice("call:1", "The call ended."), 0, None),
+        row(
+            notice("proactive-second_thought-a-2", "The port is taken."),
+            0,
+            None,
+        ),
+    ]);
+    let taps: Vec<String> = exchanges::taps(&rows).map(|(_, text)| text).collect();
+    assert_eq!(
+        taps,
+        [
+            "You told the user: A swing dance on Sunday.",
+            "A check of the agent's answer told the user: The port is taken."
+        ]
+    );
+}
+
 /// A finding is weighed against all that came since, and against nothing where nothing did.
 #[test]
 fn what_came_after_a_checked_turn_is_the_exchanges_and_taps_since() {

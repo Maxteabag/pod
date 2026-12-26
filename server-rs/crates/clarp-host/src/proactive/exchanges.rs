@@ -281,18 +281,37 @@ pub(crate) fn since(
     }
     let after = all[from..].iter();
     lines.extend(after.map(|exchange| (exchange.ts_ms, shortened(exchange, &when))));
-    lines.extend(rows.iter().filter_map(|row| match &row.entry {
-        Entry::Notice(notice)
-            if row.ts_ms >= ended_ms && super::delivered_kind(&notice.id).is_some() =>
-        {
-            let said = format!("[{}] You told the user: {}", when(row.ts_ms), notice.text);
-            Some((row.ts_ms, said))
-        }
-        _ => None,
+    let told = rows.iter().filter(|row| row.ts_ms >= ended_ms);
+    lines.extend(told.filter_map(|row| {
+        let (_, text) = tap(row)?;
+        let said = format!("[{}] You told the user: {text}", when(row.ts_ms));
+        Some((row.ts_ms, said))
     }));
     lines.sort_by_key(|(at, _)| *at);
     let lines: Vec<String> = lines.into_iter().map(|(_, line)| line).collect();
     (!lines.is_empty()).then(|| lines.join("\n\n"))
+}
+
+/// The track that delivered this row as a tap, and its words.
+fn tap(row: &Versioned) -> Option<(&'static str, &str)> {
+    match &row.entry {
+        Entry::Notice(notice) => Some((super::delivered_kind(&notice.id)?, &notice.text)),
+        _ => None,
+    }
+}
+
+/// The taps delivered among `rows`, as Lingering reads them: its own, and a Second Thought's. A
+/// tap it wanted and that is not among them was not delivered.
+pub(crate) fn taps(rows: &[Versioned]) -> impl Iterator<Item = (&Versioned, String)> {
+    rows.iter().filter_map(|row| {
+        let (track, text) = tap(row)?;
+        let who = if track == super::Track::Lingering.word() {
+            "You"
+        } else {
+            "A check of the agent's answer"
+        };
+        Some((row, format!("{who} told the user: {text}")))
+    })
 }
 
 /// One exchange as Lingering reads it among others: the user's words, and an excerpt of the

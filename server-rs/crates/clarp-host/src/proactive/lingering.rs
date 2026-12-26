@@ -2,14 +2,15 @@
 //! quiet hours, it reads the exchanges that are new since it last read them in the chats where it
 //! is on, looks further with all an agent's turn may use ([`super::REACH`]) where it finds that
 //! worth it, keeps one plain notebook, and rarely taps the user on the shoulder in the chat its
-//! thought is about. It has no conversation and holds no agent's. With nothing new to read it asks
-//! no model.
+//! thought is about. It has no conversation and holds no agent's: the notebook is all it remembers.
+//! A new day is news too, since what it remembers may meet the date: with no new messages it asks
+//! its model once a day at most, and never while there is no notebook either.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use clarp_actor::conversation::Which;
+use clarp_actor::conversation::{Versioned, Which};
 use serde_json::Value;
 
 use super::audit::{self, Entry, Verdict};
@@ -19,23 +20,37 @@ use crate::edge::App;
 use crate::fleet::Member;
 use crate::once;
 
-/// The prompt of the eval of 25 Dec 2026 (4 taps in 14 real days, all 4 useful), with the user
-/// unnamed, the notebook given and answered in place of a file, the window it reads named, and
-/// since 26 Dec 2026 with full access.
-const PROMPT: &str = "You're a sharp teammate who quietly follows the user's chats with their AI \
-agents, the way a good colleague keeps thinking about things after the conversation ends. It is now \
-{now} (local time).
+/// What it asks its model. `evals/lingering` runs this text on days that hold something worth a tap
+/// and on days that do not.
+const PROMPT: &str = "You're a sharp, warm friend and teammate who quietly follows the user's chats \
+with their AI agents, and keeps thinking about things after the conversation ends. It is now {now} by \
+their computer's clock; they may be somewhere else.
 
-You keep a private notebook, shown below. Write whatever you want to remember there, in whatever form \
-suits you, and give it back whole as `notebook` (or empty to keep it as it is). Below are the new \
-messages since you last looked, across {read} of their chats (the user's messages verbatim, agent \
-replies as short excerpts).{left_out} The `clarp-memory` and `pod-sessions` skills find the whole \
-of a conversation.
+You keep a private notebook, shown below. It is all you remember from one time to the next, and it is \
+meant to last for years: who the user is (the interests, places, tastes, people, projects and \
+circumstances that keep coming back in their life), what is still open, and what you told them and \
+what came of it. Keep what lasts as you add what is new, in whatever form suits you. Give it back \
+whole as `notebook` (or empty to keep it as it is).
+
+Below are the new messages since you last looked, across {read} of their chats (the user's messages \
+verbatim, agent replies as short excerpts), with the taps that reached them there (one you sent last \
+time and do not see here did not arrive).{left_out} The `clarp-memory` and `pod-sessions` skills find \
+the whole of a conversation.
 
 {reach}
 
-Silence is the default; the user already gets plenty of messages. Tap them on the shoulder only if \
-something is genuinely worth it now. A tap goes into the chat it names, any of these:
+What is worth telling them can come from their work, like a mistake or a loose end nobody noticed. It \
+can as well come from their life: something they love, where they are and what day it is may meet in \
+something real, such as an event this weekend, a release, an opportunity, or a link between two things \
+they said months apart. You are free to go and look for that, on the web and in their past \
+conversations.
+
+Silence is the default; the user already gets plenty of messages, and on most days there is nothing. \
+Tap them on the shoulder only if something is genuinely worth it now. A good tap reads like a note \
+from a friend who knows them: warm, a few sentences that fit on a phone, with what made you think of \
+it, a direct link where you found one, and plain words about what you could not confirm. They will ask \
+if they want more. Note in the notebook what led you to it (which memories, which search), so that the \
+answer is there when they ask how you found it. A tap goes into the chat it names, any of these:
 
 <chats>
 {chats}
@@ -79,11 +94,15 @@ pub(super) fn start(app: &App) {
     });
 }
 
-/// One chat's new exchanges.
+/// What is new in one chat.
 struct Chat {
     member: Arc<Member>,
     head: u64,
     new: Vec<exchanges::Exchange>,
+    /// What the user was told there meanwhile, by this mind or by a Second Thought.
+    taps: Vec<(i64, String)>,
+    /// More is new than the rows that were read.
+    more: bool,
 }
 
 /// Thinks once if it is time and there is something new; `None` where it did not even look.
@@ -120,28 +139,46 @@ async fn sweep(app: &App) -> Option<String> {
         return None;
     }
     let chats = new_exchanges(&candidates, &cursors, now_ms).await;
-    if chats.iter().all(|chat| chat.new.is_empty()) {
+    let dir = app.config.data_dir.clone();
+    let notebook = ledger::notebook(&dir);
+    let nothing_new = chats.iter().all(|chat| chat.new.is_empty());
+    if nothing_new && (notebook.trim().is_empty() || same_day(last_sweep, &local)) {
         return None;
     }
     let mut lines: Vec<(i64, String)> = chats
         .iter()
         .flat_map(|chat| {
-            chat.new.iter().map(|exchange| {
+            let session = &chat.member.record.session;
+            let said = chat.new.iter().map(|exchange| {
                 (
                     exchange.ts_ms,
-                    exchanges::excerpt(&chat.member.record.session, exchange, super::written),
+                    exchanges::excerpt(session, exchange, super::written),
                 )
-            })
+            });
+            let told = chat.taps.iter().map(|(at, text)| {
+                let when = super::written(*at);
+                (*at, format!("[{when}] #{session}\n{text}"))
+            });
+            said.chain(told).collect::<Vec<_>>()
         })
         .collect();
     lines.sort_by_key(|(at, _)| *at);
     let skip = lines.len().saturating_sub(MOST_EXCHANGES);
     let new: Vec<String> = lines.into_iter().skip(skip).map(|(_, line)| line).collect();
-    let left_out = if skip == 0 {
+    let mut left_out = if skip == 0 {
         String::new()
     } else {
         format!(" The {skip} oldest of them did not fit and are left out.")
     };
+    let more: Vec<String> = chats
+        .iter()
+        .filter(|chat| chat.more)
+        .map(|chat| format!("#{}", chat.member.record.session))
+        .collect();
+    if !more.is_empty() {
+        let more = more.join(", ");
+        left_out.push_str(&format!(" Of {more} only the newest part was read."));
+    }
     let read = chats.iter().filter(|chat| !chat.new.is_empty()).count();
     let named: Vec<String> = candidates
         .iter()
@@ -150,16 +187,19 @@ async fn sweep(app: &App) -> Option<String> {
             format!("#{}: {}, in {}", record.session, record.persona, record.cwd)
         })
         .collect();
-    let dir = app.config.data_dir.clone();
-    let notebook = ledger::notebook(&dir);
+    let news = if new.is_empty() {
+        "(no new messages)".to_owned()
+    } else {
+        new.join("\n\n")
+    };
     let prompt = PROMPT
-        .replace("{now}", &local.strftime("%A %Y-%m-%d %H:%M").to_string())
+        .replace("{now}", &moment(&local))
         .replace("{read}", &read.to_string())
         .replace("{left_out}", &left_out)
         .replace("{reach}", super::REACH)
         .replace("{chats}", &named.join("\n"))
         .replace("{notebook}", notebook.trim())
-        .replace("{new}", &new.join("\n\n"));
+        .replace("{new}", &news);
     let question = clarp_backend::Question {
         prompt,
         model: Some(settings.model.clone()),
@@ -242,7 +282,18 @@ async fn sweep(app: &App) -> Option<String> {
     ))
 }
 
-/// The exchanges each candidate has had since Lingering last read it.
+/// The date, day, time and time zone, as the prompt says them.
+pub(crate) fn moment(at: &jiff::Zoned) -> String {
+    at.strftime("%A %-d %B %Y, %H:%M (%Q, UTC%:z)").to_string()
+}
+
+/// Whether the time `ms` falls on the local day of `now`.
+pub(crate) fn same_day(ms: i64, now: &jiff::Zoned) -> bool {
+    jiff::Timestamp::from_millisecond(ms)
+        .is_ok_and(|at| at.to_zoned(now.time_zone().clone()).date() == now.date())
+}
+
+/// What each candidate's chat has had since Lingering last read it.
 async fn new_exchanges(
     candidates: &[Arc<Member>],
     cursors: &BTreeMap<String, u64>,
@@ -262,14 +313,29 @@ async fn new_exchanges(
         else {
             continue;
         };
-        let new = fresh(exchanges::pair(&page.entries), cursor, now_ms);
+        let is_new = |row: &Versioned| unread(row.revision, row.ts_ms, cursor, now_ms);
+        let taps = exchanges::taps(&page.entries)
+            .filter(|(row, _)| is_new(row))
+            .map(|(row, text)| (row.ts_ms, text))
+            .collect();
         chats.push(Chat {
             member: member.clone(),
             head: page.head_revision.max(head),
-            new,
+            new: fresh(exchanges::pair(&page.entries), cursor, now_ms),
+            taps,
+            more: page.has_more && page.entries.first().is_some_and(is_new),
         });
     }
     chats
+}
+
+/// Whether a row is new to a reader that read up to `cursor`; in a chat never read, whether it is
+/// of the last day.
+fn unread(revision: u64, ts_ms: i64, cursor: Option<u64>, now_ms: i64) -> bool {
+    match cursor {
+        Some(cursor) => revision > cursor,
+        None => ts_ms >= now_ms - FIRST_LOOK_MS,
+    }
 }
 
 /// The exchanges a reader that read up to `cursor` has not read whole and that have an answer;
@@ -281,10 +347,7 @@ pub(crate) fn fresh(
 ) -> Vec<exchanges::Exchange> {
     all.into_iter()
         .filter(|exchange| !exchange.reply().is_empty())
-        .filter(|exchange| match cursor {
-            Some(cursor) => exchange.revision > cursor,
-            None => exchange.ts_ms >= now_ms - FIRST_LOOK_MS,
-        })
+        .filter(|exchange| unread(exchange.revision, exchange.ts_ms, cursor, now_ms))
         .collect()
 }
 
