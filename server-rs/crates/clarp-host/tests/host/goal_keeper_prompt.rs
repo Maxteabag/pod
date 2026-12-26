@@ -124,6 +124,10 @@ fn the_keeper_reads_what_was_said_without_its_secrets_or_a_bound_agents_words() 
     );
     assert_eq!(code, 0, "{err}");
 
+    // The keeper follows the Deep tier; here that is the tool that can keep the books.
+    let deep = json!({ "deep": { "backend": "agy-acp" } });
+    let (status, set) = host.ask("PATCH", "/janitors/defaults", Some(&deep));
+    assert_eq!(status, 200, "{set}");
     enable_test_keeper(&host, &agent_id(&host, &owner));
     let questions = || std::fs::read_to_string(&asked).unwrap_or_default();
     wait_for("the model to be asked", || questions().ends_with('\n'));

@@ -497,7 +497,8 @@ async fn say_held(
             &limits(app, settings),
         ),
         schema: RELEASED_SCHEMA.to_owned(),
-        model: Some(settings.model.clone()),
+        model: settings.model_asked(),
+        effort: settings.effort_asked(),
         ..clarp_backend::Reading::default()
     };
     let answer = once::read_on(app, &settings.provider, &reading, JUDGED_WITHIN).await;
