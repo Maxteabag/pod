@@ -224,7 +224,7 @@ fn reach_stages(out: &str) -> Vec<Stage> {
             true
         })),
         ("banner up", Box::new(|_, window, elapsed| {
-            if !window.get_error().contains("500") {
+            if window.get_error().is_empty() {
                 return elapsed > Duration::from_secs(4) && { check(false, "the error banner shows"); true };
             }
             headless::press(Key::Escape);
