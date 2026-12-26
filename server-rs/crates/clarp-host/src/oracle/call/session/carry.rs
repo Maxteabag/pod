@@ -157,6 +157,7 @@ async fn carry(
     let ending = match result {
         Ok(end) => end,
         Err(Disconnected::Replaced) => Ending::Replaced,
+        Err(Disconnected::PhoneBefore) => Ending::Left,
         Err(Disconnected::Phone) => Ending::VoiceGone,
         Err(Disconnected::Provider) => {
             if voice.uses_legacy_gemini_health() && voice.machine().is_some_and(|s| !s.began) {

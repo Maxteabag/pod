@@ -276,7 +276,7 @@ with its port (19 Nov 2026).
 | What an agent finished on the Host it came from, shown to a call's voice here | (there) shown by that Host's own list | not shown: what was told of the ends of turns stays on the Host that told it | An agent brings its conversation, not what was said of it |
 | How often a routing looks whether the user has stopped talking | every 50 ms, for a second without words | once, at the moment that second is over; again where the user spoke meanwhile | The same moment, without the looking |
 | An event of the voice that cannot be read (no JSON, or no record) | ends the call: the phone is told `Oracle v2 disconnected` | passed over, and the call goes on | One event a provider wrote wrongly is not the end of a talk |
-| What the voice says after its phone hung up, until it says that the call is over | still taken for the talk, for up to two seconds | not taken: the voice is told that the call is over and given two seconds to say that it took it | The call is over when its phone is gone |
+| What the voice says after its phone hung up, until it says that the call is over | still taken for the talk, for up to two seconds | not taken: the voice is told that the call is over and given two seconds to say that it took it, unless the phone left while a write was half done: then its connection is dropped, for what more is written could complete that write | The call is over when its phone is gone |
 | The end of a call whose voice is already gone | waited two seconds for a word that cannot come | ended at once | Nothing is waited for |
 | A thing that waits for the user, in a call whose thread another call has taken | not told: it is written down as told first, and that is refused | told once more by the call that lost its thread, which ends with its next writing | The conversation tells and the Host writes; a call that lost its thread is over within a moment |
 | The log of everything a voice heard and said (`oracle_observations`) | kept | not kept | Nothing reads it |
@@ -579,6 +579,10 @@ the daily schedule.
   not there, or an OpenCode of the 2.x line, fails at once as `tool_missing`
   (`failures::OWN_KINDS`), never tried again, with the install and sign-in commands
   (`clarp_kernel::tool_setup`). A CLI installed meanwhile is found at the next turn.
+
+- **A tool that was never signed in is told so.** The Python Host said of every failed sign-in
+  that it had expired. Where the tool's own words are that nobody is signed in
+  (`failures::never_signed_in`), the Rust Host says that it is not signed in yet.
 
 - **A turn whose agent's folder is gone says so (issue 758, Rust contract 173).** The Python
   Host started the tool in the agent's folder and, when that folder had been removed, failed
