@@ -13,8 +13,9 @@ use clarp_kernel::conversation::{Entry, ToolCall, ToolStatus};
 use clarp_speech::markup::clean_for_display;
 use serde_json::Value;
 
-/// The most tool calls kept of one exchange.
-const TOOLS_KEPT: usize = 40;
+/// The most tool calls kept of one exchange: the newest. A long turn ends with its tests, its
+/// commit and its push, and the reader is told how many calls came before those it is shown.
+pub(crate) const TOOLS_KEPT: usize = 100;
 /// How much of a tool's input and of what it gave back is kept, in characters.
 const TOOL_INPUT_CHARS: usize = 200;
 const TOOL_OUTPUT_CHARS: usize = 300;
@@ -33,6 +34,8 @@ pub(crate) struct Exchange {
     replies: Vec<(u64, String, bool)>,
     /// The tools the agent used, one line each.
     pub tools: Vec<String>,
+    /// How many calls before those in `tools` were left out.
+    pub tools_before: usize,
     /// The newest revision of any of its rows: a reader that read up to a revision below it has
     /// not read all of it.
     pub revision: u64,
@@ -148,10 +151,7 @@ pub(crate) fn pair(rows: &[Versioned]) -> Vec<Exchange> {
 }
 
 fn used(exchange: &mut Exchange, tool: &ToolCall) {
-    if tool.status == ToolStatus::Running
-        || !exchange.has_turn(tool.turn)
-        || exchange.tools.len() >= TOOLS_KEPT
-    {
+    if tool.status == ToolStatus::Running || !exchange.has_turn(tool.turn) {
         return;
     }
     let status = match tool.status {
@@ -173,6 +173,10 @@ fn used(exchange: &mut Exchange, tool: &ToolCall) {
     {
         line.push_str(" -> ");
         line.push_str(&cut(&output, TOOL_OUTPUT_CHARS));
+    }
+    if exchange.tools.len() >= TOOLS_KEPT {
+        exchange.tools.remove(0);
+        exchange.tools_before += 1;
     }
     exchange.tools.push(line);
 }
@@ -231,7 +235,12 @@ pub(crate) fn transcript(
     let this = &exchanges[at];
     lines.push(format!("[{}] User: {}", when(this.ts_ms), this.user));
     if !this.tools.is_empty() {
-        let tools: Vec<String> = this.tools.iter().map(|line| format!("- {line}")).collect();
+        let left_out = (this.tools_before > 0).then(|| {
+            let before = this.tools_before;
+            format!("- (the {before} calls before these are not shown)")
+        });
+        let shown = this.tools.iter().map(|line| format!("- {line}"));
+        let tools: Vec<String> = left_out.into_iter().chain(shown).collect();
         lines.push(format!(
             "(Agent tool calls during this turn, abbreviated:)\n{}",
             tools.join("\n")

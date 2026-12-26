@@ -422,6 +422,26 @@ fn a_message_steered_into_a_running_turn_joins_its_exchange_and_the_tools_come_a
     assert!(shown.contains("Agent (the quick reply): Two files"));
 }
 
+/// The check was shown the first calls of a long turn and not told of the rest: its tests and
+/// its push read as work the agent had skipped.
+#[test]
+fn a_second_thought_sees_how_a_long_turn_ended_and_what_it_is_not_shown() {
+    let more = 5;
+    let calls = exchanges::TOOLS_KEPT + more;
+    let mut rows = vec![said("m1", "Fix it and push.", 1)];
+    rows.extend((1..=calls).map(|at| {
+        let call = tool(&format!("t-{at}"), 1, &format!("step {at} of it"), "done");
+        row(Entry::Tool(call), 0, Some(1))
+    }));
+    rows.push(answered("r1", "Pushed.", 1, Origin::User));
+    let all = exchanges::pair(&numbered(rows));
+    let shown = exchanges::transcript(&all, 0, |_| "t".into());
+    assert!(shown.contains(&format!("step {calls} of it")));
+    assert!(shown.contains(&format!("(the {more} calls before these are not shown)")));
+    assert!(!shown.contains(&format!("step {more} of it")));
+    assert!(shown.contains(&format!("step {} of it", more + 1)));
+}
+
 #[test]
 fn a_second_thought_sees_ten_exchanges_before_its_own_shortened() {
     let mut all: Vec<Exchange> = Vec::new();
