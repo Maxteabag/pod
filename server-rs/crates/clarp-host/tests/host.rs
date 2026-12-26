@@ -28109,6 +28109,77 @@ fn the_goal_keeper_asks_the_tool_it_is_set_to() {
     assert_eq!(std::fs::read_to_string(&asked).unwrap(), written);
 }
 
+/// A keeper that follows the Deep tier goes with it to another tool, also where it holds a
+/// conversation with the tool it had: that is no run of its that ends, and no reason to stay.
+#[test]
+fn the_goal_keeper_goes_with_its_tier_to_another_tool() {
+    let place = Place::new("goal-keeper-tier");
+    let (agy, asked) = keeping_model(&place, "agy");
+    let (codex, _) = keeping_model(&place, "codex");
+    let world = [
+        ("HOME", place.root.to_str().unwrap()),
+        ("CLARP_AGY_PROGRAM", agy.to_str().unwrap()),
+        ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
+    ];
+    let host = place.start_in("", &["--goals-kept-every-ms", "100"], &world);
+    let deep = |tool: &str| {
+        let body = json!({ "deep": { "backend": tool } });
+        let (status, set) = host.ask("PATCH", "/janitors/defaults", Some(&body));
+        assert_eq!((status, &set["deep"]["backend"]), (200, &json!(tool)));
+    };
+    let session = host.new_agent("Planner");
+    let dir = place.root.clone();
+    let items =
+        json!([{ "id": "probe", "title": "Probe it" }, { "id": "ship", "title": "Ship it" }])
+            .to_string();
+    let commitment =
+        json!({ "outcome": "It is shipped", "criteria": ["It runs"], "limits": "None" })
+            .to_string();
+    let make = ["create", &session, "ship", "Ship it", &items, &commitment];
+    let made = goal(&host, &dir, &make);
+    let plan_id = made["plan_id"].as_str().unwrap().to_string();
+    let receipts = || {
+        let kept = goal(&host, &dir, &["receipts", &plan_id]);
+        kept.as_array().unwrap().len()
+    };
+    let last_asked = || -> Value {
+        let written = std::fs::read_to_string(&asked).unwrap();
+        serde_json::from_str(written.lines().last().unwrap()).unwrap()
+    };
+
+    deep("agy-acp");
+    enable_test_keeper(&host, &row_id(&host, &session));
+    host.send(&session, "The probe is done: it behaves.", "u-1");
+    wait_for("the keeper's first run", || receipts() >= 1);
+    let first = last_asked();
+    assert!(
+        !first["read"].as_str().unwrap().contains("moved from"),
+        "{first}"
+    );
+
+    deep("codex");
+    host.send(&session, "Now it is packed.", "u-2");
+    wait_for("the keeper's run on the other tool", || receipts() >= 2);
+    let second = last_asked();
+    let read = second["read"].as_str().unwrap();
+    assert!(read.contains("This conversation moved from"), "{second}");
+    assert_eq!(read.matches("Trigger: goal_keeper").count(), 1, "{second}");
+    let keeper = host.get("/janitors/clarp-goal-keeper")["janitor"].clone();
+    assert_eq!(
+        (
+            &keeper["backend"],
+            &keeper["model"],
+            &keeper["execution"]["provider"]
+        ),
+        (&json!("codex"), &json!(""), &json!("codex")),
+        "it is on the tier's tool, and has made no choice of its own"
+    );
+    let runs = host.get("/janitors/clarp-goal-keeper/runs");
+    for run in runs["runs"].as_array().unwrap() {
+        assert_eq!(run["status"], "completed", "{run}");
+    }
+}
+
 #[test]
 fn the_goal_keeper_keeps_a_goal_current_beside_its_owner() {
     let place = Place::new("goal-keeper");

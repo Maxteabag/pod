@@ -14,15 +14,9 @@ fn fields(value: Value) -> Map<String, Value> {
 
 /// The Goal Keeper's agent, on what `on` says.
 async fn keeper_on(app: &App, on: &JanitorDefaults) {
-    let id = own_id(keeper::ROLE).unwrap().to_owned();
-    crate::janitors::to_tool(app, &id, &on.backend)
-        .await
-        .unwrap();
-    let tune = crate::fleet::Amend::Tune {
-        model: Some(on.model.clone()),
-        effort: Some(on.effort.clone()),
-    };
-    app.fleet.amend_any(id, tune).await.unwrap().unwrap();
+    let directory = app.fleet.directory();
+    let member = directory.janitor(own_id(keeper::ROLE).unwrap()).unwrap();
+    crate::janitors::put_on(app, member, on).await.unwrap();
 }
 
 fn keeper_record(app: &App) -> AgentRecord {
@@ -194,6 +188,17 @@ async fn what_the_host_put_on_the_goal_keeper_is_not_its_own_choice() {
             JanitorDefaults::default(),
             "a Host that stopped before the agent was changed still knows its own"
         );
+        // Nor is it one where the tier changes again before an agent at work could follow.
+        let again = json!({"deep": {"backend": "codex", "model": "gpt-6.3-astra"}});
+        write(&app, &fields(again)).await.unwrap();
+        remember(&app, &keeper_record(&app), Tier::Deep).await;
+        assert_eq!(
+            own_choice_of(&app, keeper::ROLE),
+            JanitorDefaults::default()
+        );
+        let deep = json!({"deep": {"backend": "claude", "model": model}});
+        write(&app, &fields(deep)).await.unwrap();
+        remember(&app, &keeper_record(&app), Tier::Deep).await;
         keeper_on(&app, &read(&app, Tier::Deep)).await;
         assert_eq!(
             own_choice_of(&app, keeper::ROLE),

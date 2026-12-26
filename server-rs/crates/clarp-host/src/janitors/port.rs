@@ -14,9 +14,10 @@ use super::routes::{
 };
 use super::{Around, OWN_TOOL, keep};
 use crate::agent::Unavailable;
+use crate::agent_transit::Change;
 use crate::edge::App;
-use crate::features::janitor_defaults::{self, Tier};
-use crate::fleet::{Amend, JanitorSeed, NotMade};
+use crate::features::janitor_defaults::{self, JanitorDefaults, Tier};
+use crate::fleet::{Amend, JanitorSeed, Member, NotMade};
 
 impl JanitorsPort for App {
     fn now_ms(&self) -> i64 {
@@ -431,13 +432,40 @@ fn run_by(role: &str, job: &Value, backend: &str) -> Result<Map<String, Value>, 
         .or_else(|_| rules::execution(role, Some(&plain), backend))
 }
 
-/// Gives a janitor the tool its tier names now. Its settings say which provider runs it, and
-/// change with it: a later change of its model alone is refused where the two differ.
-pub(crate) async fn to_tool(app: &App, agent_id: &str, backend: &str) -> Result<(), Unavailable> {
-    let tool = Amend::Tool(backend.to_owned());
-    let amended = app.fleet.amend_any(agent_id.to_owned(), tool).await?;
+/// Puts a janitor on the tool, the model and the effort it is to run on now. One that holds a
+/// conversation with its old tool begins a new one: every trigger says all there is to know. One at
+/// work, or with messages waiting, stays as it is, on the model of the tool it has, until it is
+/// asked again. Its settings say which provider runs it and change with its tool: a later change
+/// of its model alone is refused where the two differ, and it is given no run.
+pub(crate) async fn put_on(
+    app: &App,
+    member: &Member,
+    next: &JanitorDefaults,
+) -> Result<(), Unavailable> {
+    let agent_id = &member.record.agent_id;
+    let another = member.record.backend != next.backend;
+    let on = member.agent.view().backend;
+    if another && on != next.backend && !tool_can_change(app, agent_id) {
+        let change = Change::afresh(on, &next.backend, &next.model, &next.effort);
+        if let Err(refused) = member.agent.change_tool(change).await? {
+            eprintln!(
+                "clarp-host: janitor {} stays on {on} for now: {refused:?}",
+                member.record.session
+            );
+            return Ok(());
+        }
+    }
+    let amend = Amend::ToolChanged {
+        backend: next.backend.clone(),
+        model: next.model.clone(),
+        effort: next.effort.clone(),
+    };
+    let amended = app.fleet.amend_any(agent_id.clone(), amend).await?;
     if amended.is_err() {
         super::not_amended(app, amended);
+        return Ok(());
+    }
+    if !another {
         return Ok(());
     }
     let mut held = app.janitors.held(app).await?;
@@ -447,7 +475,7 @@ pub(crate) async fn to_tool(app: &App, agent_id: &str, backend: &str) -> Result<
     let before = book.clone();
     if let Some(kept) = book.configs.get_mut(agent_id)
         && let Ok(job) = rules::template(&kept.template_id)
-        && let Ok(execution) = run_by(&kept.template_id, job, backend)
+        && let Ok(execution) = run_by(&kept.template_id, job, &next.backend)
     {
         kept.execution = execution;
     }

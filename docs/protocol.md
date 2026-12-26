@@ -4245,6 +4245,9 @@ Added in contract 285 (`janitor_defaults`); two tiers since contract 311
   the message delegator shows `model` and `effort` empty while they follow their tier; setting
   `model` to `""` makes one follow it again. A Host that had one default had copied it to these
   two; such a copy counts as following.
+- A janitor goes to its tier's tool, model and effort at its next run. A conversation it held
+  with another tool is not carried along: every run is told all it needs. One that is at work
+  stays as it is until it is asked again.
 
 The router of Oracle and live calls is asked over the OpenAI API. It runs the
 Fast tier when its `backend` is `codex`, and otherwise the owner's `[agents] codex_model`.

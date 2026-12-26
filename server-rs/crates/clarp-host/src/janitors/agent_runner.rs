@@ -12,7 +12,7 @@ use clarp_kernel::turn::{Admission, Origin, Outcome};
 
 use crate::edge::App;
 use crate::features::janitor_defaults::{self, Tier};
-use crate::fleet::{Amend, JanitorSeed, Member};
+use crate::fleet::{JanitorSeed, Member};
 
 /// Maximum time to wait for a single janitor trigger turn before recording a timeout.
 const TURN_TIMEOUT: Duration = Duration::from_secs(15 * 60);
@@ -69,43 +69,19 @@ pub(crate) async fn ensure_agent(
         override_effort,
     );
     if let Some(member) = find_agent(app, identity) {
-        let needs_backend = member.record.backend != resolved.backend;
-        let needs_tune =
-            member.record.model != resolved.model || member.record.effort != resolved.effort;
-        if needs_backend || needs_tune {
-            janitor_defaults::remember(app, &member.record, identity.tier).await;
+        let record = &member.record;
+        let there = (&record.backend, &record.model, &record.effort);
+        if there == (&resolved.backend, &resolved.model, &resolved.effort) {
+            return Ok(member);
         }
-        if needs_backend
-            && super::routes::tool_can_change(app, &member.record.agent_id)
-            && let Err(why) = super::to_tool(app, &member.record.agent_id, &resolved.backend).await
-        {
+        janitor_defaults::remember(app, record, identity.tier).await;
+        if let Err(why) = super::put_on(app, &member, &resolved).await {
             eprintln!(
-                "clarp-host: janitor {} was not given its tool: {}",
-                identity.session, why.0
+                "clarp-host: janitor {} was not put on {}: {}",
+                identity.session, resolved.backend, why.0
             );
         }
-        if needs_tune || needs_backend {
-            if let Err(err) = app
-                .fleet
-                .amend_any(
-                    member.record.agent_id.clone(),
-                    Amend::Tune {
-                        model: Some(resolved.model.clone()),
-                        effort: Some(resolved.effort.clone()),
-                    },
-                )
-                .await
-            {
-                eprintln!(
-                    "clarp-host: janitor {} tune amend failed: {err:?}",
-                    identity.session
-                );
-            }
-            if let Some(updated) = find_agent(app, identity) {
-                return Ok(updated);
-            }
-        }
-        return Ok(member);
+        return Ok(find_agent(app, identity).unwrap_or(member));
     }
 
     let seed = JanitorSeed {
