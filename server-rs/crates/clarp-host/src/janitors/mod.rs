@@ -128,6 +128,16 @@ async fn keep(
     .await
 }
 
+/// Keeps a change of the book, or takes it back: what could not be written down is not gone by
+/// either, or this Host would act on a change that the next start knows nothing of.
+async fn keep_or_undo(app: &App, before: &Book, book: &mut Book) -> Result<(), Unavailable> {
+    let kept = keep(app, Some(before), book, Default::default()).await;
+    if kept.is_err() {
+        book.clone_from(before);
+    }
+    kept
+}
+
 /// Waits for a write, and only once it answered well does what shows it.
 async fn kept_then_shown<E>(
     written: impl std::future::Future<Output = Result<(), E>>,
@@ -403,7 +413,7 @@ impl Desk {
             }
         };
         if *book != before {
-            keep(app, Some(&before), book, Default::default()).await?;
+            keep_or_undo(app, &before, book).await?;
         }
         for effect in effects {
             let (agent_id, amend) = match effect {
@@ -469,7 +479,7 @@ impl Desk {
         let now_ms = app.clock.now_ms();
         let begun = book.begin_creation(request_id, payload, &mut Around::new(app), now_ms);
         if *book != before {
-            keep(app, Some(&before), book, Default::default()).await?;
+            keep_or_undo(app, &before, book).await?;
         }
         Ok(begun)
     }
@@ -503,7 +513,7 @@ impl Desk {
         let done = change(book, &Around::new(app), app.clock.now_ms());
         let changed = *book != before;
         if changed {
-            keep(app, Some(&before), book, Default::default()).await?;
+            keep_or_undo(app, &before, book).await?;
         }
         Ok((done, changed))
     }

@@ -12,7 +12,7 @@ use super::routes::{
     JanitorsPort, as_sent, bad, changed, fields, no_route, refusal, revision, tool_can_change,
     unavailable,
 };
-use super::{Around, OWN_TOOL, keep};
+use super::{Around, OWN_TOOL, keep_or_undo};
 use crate::agent::Unavailable;
 use crate::agent_transit::Change;
 use crate::edge::App;
@@ -480,7 +480,7 @@ pub(crate) async fn put_on(
         kept.execution = execution;
     }
     if *book != before {
-        keep(app, Some(&before), book, Default::default()).await?;
+        keep_or_undo(app, &before, book).await?;
     }
     Ok(())
 }
@@ -550,7 +550,15 @@ pub async fn install(app: &App, roles: &[String]) -> Result<(), Unavailable> {
             model: word("recommended_model", &copy(&defaults.model)),
             effort: word("recommended_effort", &copy(&defaults.effort)),
         };
-        let made = match app.fleet.make_janitor(seed).await? {
+        let made = match app.fleet.make_janitor(seed).await {
+            Ok(made) => made,
+            // Those before it are not in the book that is kept: the next start installs them.
+            Err(why) => {
+                *book = before;
+                return Err(why);
+            }
+        };
+        let made = match made {
             Ok(made) => made,
             Err(why) => {
                 eprintln!("clarp-host: the janitor {role} was not installed: {why:?}");
@@ -578,7 +586,7 @@ pub async fn install(app: &App, roles: &[String]) -> Result<(), Unavailable> {
         book.install(role, &made.agent_id, config, taken);
     }
     if *book != before {
-        keep(app, Some(&before), book, Default::default()).await?;
+        keep_or_undo(app, &before, book).await?;
     }
     Ok(())
 }
