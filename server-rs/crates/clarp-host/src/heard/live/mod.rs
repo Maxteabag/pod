@@ -41,6 +41,9 @@ const START_TIMEOUT: Duration = Duration::from_secs(15);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 const POST_EOF_WAIT: Duration = Duration::from_millis(4_500);
 const UPSTREAM_CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
+/// How long an engine has to take one piece of what the client said. One that takes nothing is
+/// gone, though its socket does not say so: a send to it waits for ever once the socket is full.
+const UPSTREAM_TAKES_WITHIN: Duration = Duration::from_secs(10);
 
 type UpstreamSocket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
@@ -337,6 +340,8 @@ struct Eof {
     at: Option<Instant>,
     deadline: Option<Instant>,
     wait: Duration,
+    /// How long the engine has to take one piece of the audio, or the word that it ended.
+    takes: Duration,
 }
 
 /// Hands one thing the client said on to the engine. `Err`: the stream to the engine is over,
@@ -357,18 +362,25 @@ where
     }
     match said {
         Said::Audio(pcm) if pcm.is_empty() => Ok(()),
-        Said::Audio(pcm) => up.send(engine.audio(&pcm)).await.map_err(|_| {
-            Some((
-                "upstream_closed",
-                format!("Failed to forward audio to {}", E::NAME),
-            ))
-        }),
+        Said::Audio(pcm) => {
+            let sent = tokio::time::timeout(eof.takes, up.send(engine.audio(&pcm))).await;
+            if matches!(sent, Ok(Ok(()))) {
+                return Ok(());
+            }
+            let why = format!("Failed to forward audio to {}", E::NAME);
+            Err(Some(("upstream_closed", why)))
+        }
         Said::End => {
             let now = Instant::now();
             eof.sent = true;
             eof.at = Some(now);
             eof.deadline = Some(now + eof.wait);
-            up.send(engine.end()).await.map_err(|_| None)
+            let sent = tokio::time::timeout(eof.takes, up.send(engine.end())).await;
+            if matches!(sent, Ok(Ok(()))) {
+                Ok(())
+            } else {
+                Err(None)
+            }
         }
     }
 }
@@ -541,6 +553,7 @@ async fn stream<E: Engine>(
         at: None,
         deadline: None,
         wait: hooks.post_eof_wait,
+        takes: UPSTREAM_TAKES_WITHIN,
     };
     let mut cancelled = false;
     let mut upstream_failed: Option<(&'static str, String)> = None;
