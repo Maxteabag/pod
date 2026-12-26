@@ -114,6 +114,9 @@ impl<'a> Reader<'a> {
         if !self.anchors.contains_key(&turn) {
             let anchors = match self.end(turn)? {
                 Some((end, _)) if end.status == "replaced" => TurnAnchors::default(),
+                // No turn: a front desk's reply, which is conversation by itself. There is no
+                // message it began with, and a walk back to one would read the whole log.
+                _ if turn == 0 => TurnAnchors::default(),
                 end => {
                     let end = end.map(|(_, seq)| *seq);
                     match self.anchor_cache {

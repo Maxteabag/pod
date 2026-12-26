@@ -30,7 +30,13 @@ impl Actor {
                 out.changed.queue |= held.changed.queue;
                 return Ok(());
             }
-            if starting && self.moved().is_none() && !self.recorder.agent().import_held() {
+            // One the user stopped before a shim took it is not started: it ends as stopped, below.
+            let stopped = self.recorder.agent().stopping().is_some();
+            if starting
+                && !stopped
+                && self.moved().is_none()
+                && !self.recorder.agent().import_held()
+            {
                 // The attempt was decided and no shim ever took it. Nothing ran: start it now.
                 return self.start(turn, message_seq, attempt, out, now_ms);
             }

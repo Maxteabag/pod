@@ -2746,6 +2746,36 @@ fn a_restart_rejoins_a_running_turn_and_starts_one_that_no_shim_took() {
     assert!(actor.status().live.unwrap().stopping);
 }
 
+/// A turn stopped before any shim took it, with the server gone before its launch could say so,
+/// was started after the restart: its tool ran a prompt the user had stopped.
+#[test]
+fn a_restart_does_not_start_a_turn_that_was_stopped_before_a_shim_took_it() {
+    let mut world = World::new("rejoin-stopped");
+    let mut actor = world.open();
+    let now = world.tick();
+    let (_, lost) = actor
+        .send(&message("u-1", "go"), Admission::Queue, now)
+        .unwrap();
+    assert!(matches!(&lost.actions[..], [Action::Launch(_)]));
+    let now = world.tick();
+    let (_, unheard) = actor.stop("alice", now).unwrap();
+    assert!(matches!(&unheard.actions[..], [Action::Stop { .. }]));
+    drop(actor);
+
+    let mut actor = world.open();
+    assert!(world.took.is_empty(), "a stopped turn is not started");
+    assert!(actor.status().live.is_none(), "it is over");
+
+    // The agent goes on with the next message.
+    let now = world.tick();
+    actor.resume("alice", now).unwrap();
+    let now = world.tick();
+    let (_, next) = actor
+        .send(&message("u-2", "go on"), Admission::Queue, now)
+        .unwrap();
+    assert!(matches!(&next.actions[..], [Action::Launch(_)]));
+}
+
 #[test]
 fn an_agent_that_arrives_from_another_host_brings_its_conversation_and_goes_on_in_it() {
     let mut world = World::new("import");

@@ -127,6 +127,11 @@ impl Worker {
         {
             self.exec_turn = Some(order.turn);
         }
+        // The attempt this launches, for the turn to be told if nothing can be started for it.
+        let launched = match &action {
+            Action::Launch(order) => Some((order.turn, order.attempt)),
+            _ => None,
+        };
         let spawned = match action {
             Action::Launch(mut order) => {
                 if self.setup.record.backend == "codex"
@@ -586,6 +591,10 @@ impl Worker {
         };
         if let Err(error) = spawned {
             eprintln!("clarp-host: a turn's thread could not be started: {error}");
+            if let Some((turn, attempt)) = launched {
+                let why = format!("could not start the turn's thread: {error}");
+                tell(&self.tx, turn, attempt, Told::Failed(why));
+            }
         }
     }
 }
