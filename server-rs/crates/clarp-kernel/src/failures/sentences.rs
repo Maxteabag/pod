@@ -71,7 +71,7 @@ pub fn reset_time_in(resets: Resets, zone: &jiff::tz::TimeZone) -> Option<String
 }
 
 /// The sentence of a kind of failure whose words explain nothing by themselves.
-fn sentence(kind: &str, model: &str) -> String {
+pub(super) fn sentence(kind: &str, model: &str) -> String {
     match kind {
         CONNECTION => "Connection lost — retries exhausted".to_string(),
         TRANSIENT => "API unavailable (overloaded / rate limited)".to_string(),
