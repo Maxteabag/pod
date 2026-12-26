@@ -11,8 +11,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use clarp_actor::conversation::Versioned;
-use clarp_actor::{Action, Actor, JoinedRead, Outputs, Profile, ShimOrder, Steering};
+use clarp_actor::conversation::{Versioned, Which};
+use clarp_actor::{Action, Actor, JoinedRead, Marks, Outputs, Profile, ShimOrder, Steering};
 use clarp_backend::Backend;
 use clarp_backend::agy_acp::AgyAcp;
 use clarp_codec::standard_set;
@@ -526,6 +526,98 @@ fn a_message_read_before_the_first_answer_joins_the_running_turn() {
     assert_eq!(ends(&actor), [("t-1".to_string(), "completed".to_string())]);
     let status = actor.status();
     assert!(status.live.is_none() && status.waiting.is_empty());
+}
+
+/// What the Host wrote to the running turn's input last, as its tool reads it.
+fn last_words(world: &World) -> &str {
+    let line = world.steered.last().unwrap();
+    line["message"]["content"][0]["text"].as_str().unwrap()
+}
+
+/// A turn for another agent whose tool was told, at its start, that the user sees nothing of it.
+/// The user writes into it, and the rest of the turn is shown to them: the tool is told so with
+/// their message, so that it answers them there and writes no note for itself. It answers in a
+/// note all the same, which hides the rest again, and their next message shows it once more: it
+/// is told again.
+#[test]
+fn a_message_of_the_users_tells_a_hidden_turn_that_it_is_shown_from_there() {
+    let mut world = World::new("shown-from-here");
+    world.profile.told = Some(clarp_kernel::told::Told {
+        persona: "Nova".into(),
+        coordination_hidden: true,
+        ..Default::default()
+    });
+    let mut actor = world.open();
+    let boss = Message {
+        id: "u-1".into(),
+        text: "check the build".into(),
+        origin: Origin::Agent {
+            agent_id: "a-boss".into(),
+        },
+        trace_id: Some("trace-1".into()),
+        ..Message::default()
+    };
+    let marks = Marks {
+        coordination: Some("a-boss".into()),
+        ..Marks::default()
+    };
+    let now = world.tick();
+    let (_, out) = actor
+        .send_marked(&boss, Admission::Queue, None, &marks, now)
+        .unwrap()
+        .unwrap();
+    world.carry_out(&mut actor, out);
+    let order = std::fs::read_to_string(&world.orders[&1].stdin_file).unwrap();
+    assert!(order.contains("nothing you write in it"), "{order}");
+    let primary = world.primary(1);
+    world.says(1, &bound());
+    world.says(1, &tool("pending"));
+    world.hint(&mut actor);
+
+    let note = clarp_kernel::hidden_coordination::joined("nova");
+    let told = |words: &str| clarp_kernel::chat_view::prompt_with_reminder(words, &note);
+    world.send_while_running(&mut actor, "2", "is it done?");
+    assert_eq!(last_words(&world), told("is it done?"));
+    let second = takeover::prompt_uuid("trace-2").unwrap();
+    world.says(1, &echo(&second));
+    world.hint(&mut actor);
+
+    let now = world.tick();
+    let (_, out) = actor
+        .leave_note(1, "note-a1-done", "It is done.", now)
+        .unwrap();
+    world.carry_out(&mut actor, out);
+    world.says(1, &tool("completed"));
+    world.says(1, &chunk("Told the user with a note."));
+    world.hint(&mut actor);
+
+    world.send_while_running(&mut actor, "3", "and the tests?");
+    assert_eq!(last_words(&world), told("and the tests?"));
+    let third = takeover::prompt_uuid("trace-3").unwrap();
+    world.says(1, &echo(&third));
+    world.says(1, &chunk("They pass."));
+    world.says(1, &prompted());
+    world.says(1, &result(&[&primary, &second, &third]));
+    world.exits(1, Some(0), None);
+    world.hint(&mut actor);
+
+    // The chat holds the user's own words, the note and the answer written for the user: not
+    // the agent's message, nor what was written between the note and the user's next message.
+    let page = actor.tail_of(100, Which::WithoutCoordination).unwrap();
+    let shown: Vec<&str> = page
+        .entries
+        .iter()
+        .filter_map(|row| match &row.entry {
+            Entry::Message(message) => Some(message.text.as_str()),
+            Entry::Reply(reply) => Some(reply.text.as_str()),
+            Entry::Note(note) => Some(note.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        ["is it done?", "It is done.", "and the tests?", "They pass."]
+    );
 }
 
 /// Issue 839: the user's messages that waited while nothing offered them to the running turn

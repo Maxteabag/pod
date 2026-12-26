@@ -214,6 +214,21 @@ impl Actor {
             && self.recorder.agent().live_takes_words()
     }
 
+    /// Whether `into` began as a turn for another agent that its chat hides, which its tool was
+    /// told at its start, and reading `joining` into it shows it to the user: the rule by which
+    /// the read splits the turn ([`State::observe`]). Asked for each message, since a note may
+    /// have given the turn back to the agents in between (rule FU).
+    fn shows_a_hidden_turn(&self, into: TurnId, joining: TurnId) -> Result<bool, ActorError> {
+        let told = self.profile.told.as_ref();
+        if !self.profile.hides_coordination || !told.is_some_and(|told| told.coordination_hidden) {
+            return Ok(false);
+        }
+        let log = self.recorder.log();
+        Ok(conversation::mark_of(log, joining.0)?.is_none()
+            && (conversation::mark_of(log, into.0)?.is_some()
+                || conversation::split_by_the_user(log, into.0)?))
+    }
+
     /// Reserve the already accepted row before handing its bytes to the tool's stdin. A restart
     /// replays echoes but never attempts an uncertain write a second time.
     pub fn steer_active(
@@ -266,6 +281,13 @@ impl Actor {
                 self.with_the_thread(text.to_owned(), &[message], Told::MidTurn, now_ms)?
             }
             None => text.to_owned(),
+        };
+        // A turn told that the user sees nothing of it is told that they do from here on.
+        let prompt = if self.shows_a_hidden_turn(live.turn, turn)? {
+            let note = clarp_kernel::hidden_coordination::joined(&self.profile.session);
+            clarp_kernel::chat_view::prompt_with_reminder(&prompt, &note)
+        } else {
+            prompt
         };
         let asks = steered.as_ref().is_some_and(|message| message.speak);
         let tell = (asks && !live.told_speech)

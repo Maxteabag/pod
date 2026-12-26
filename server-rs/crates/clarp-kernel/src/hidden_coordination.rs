@@ -130,6 +130,20 @@ pub fn reminder(session: &str, senders: &[&str]) -> String {
     )
 }
 
+/// What a message of the user's read into such a turn is told with: the turn began with
+/// [`reminder`], which no longer holds from that message on. A note that answers the user gives
+/// the rest of the turn back to the agents (rule FU), so the agent is told that too.
+pub fn joined(session: &str) -> String {
+    format!(
+        "The user wrote the message below into this turn, so the coordination note this turn \
+         began with no longer holds: what you write from here on, your final reply included, is \
+         shown to the user in this chat. Answer them in your reply, as in any turn of theirs, \
+         not with `pod-admin tell-user --from {session}`, and write nothing there that is meant \
+         for another agent or for yourself. If you do run `tell-user`, what you write after it \
+         is hidden again until the user's next message."
+    )
+}
+
 /// The words shown while an agent works on a coordination turn its chat hides.
 pub fn working_headline(name: Option<&str>) -> String {
     let partner = name
