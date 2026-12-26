@@ -318,31 +318,6 @@ impl Ears {
         )
     }
 
-    /// Combines active Host agent names, user glossary, and any extra vocabulary terms into a
-    /// deduplicated list capped at 1,000 terms for Gemini Transcribe `customVocabulary`.
-    pub(crate) fn gemini_custom_vocabulary(
-        directory: &Directory,
-        extra_payload: &str,
-    ) -> Vec<String> {
-        let mut combined = String::new();
-        for name in guidance::active_names(directory) {
-            combined.push_str(&name);
-            combined.push('\n');
-        }
-        if let Some(glossary) = directory.setting(clarp_kernel::vocabulary::guidance::GLOSSARY_KEY)
-        {
-            let clean = clarp_kernel::vocabulary::guidance::clean(glossary);
-            if !clean.is_empty() {
-                combined.push_str(&clean);
-                combined.push('\n');
-            }
-        }
-        if !extra_payload.is_empty() {
-            combined.push_str(extra_payload);
-        }
-        clarp_speech::gemini_transcribe::parse_custom_vocabulary(&combined)
-    }
-
     /// Whether a provider's engines can be used on this Host: it is built here and has
     /// what it needs: its key, or for Google the owner's project and account.
     fn has(&self, provider: &str) -> bool {

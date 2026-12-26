@@ -52,7 +52,8 @@ impl Run {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionIndex {
     pub newest: Vec<i64>,
-    /// Speech remains useful even after a full page of silent turns.
+    /// The last runs something was heard in. Read by nothing here: a Host that is rolled back
+    /// does not take an index without it.
     pub spoken: Vec<i64>,
 }
 

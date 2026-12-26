@@ -1,9 +1,9 @@
 //! The names a conversation holds, found without a model.
 //!
-//! What an agent's engine is told to listen for until a curated list is there
-//! ([`crate::curator`]), and always for an agent whose words may not go to one. It only copies
-//! what is already written in the chat: names inside sentences, identifiers and quoted words.
-//! Ordinary words fall out because the same chat also writes them in small letters.
+//! A count the curator is shown of a history too long to show it whole ([`crate::curator`]);
+//! no engine is given it. It only copies what is already written in the chat: names inside
+//! sentences, identifiers and quoted words. Ordinary words fall out because the same chat also
+//! writes them in small letters.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -29,10 +29,6 @@ pub struct Said {
     pub revision: u64,
 }
 
-/// The most terms any engine is given.
-pub const MOST_TERMS: usize = 100;
-/// The messages that count as what is spoken of now.
-const RECENT: usize = 8;
 /// The most that is read of one message.
 const MESSAGE_CHARS: usize = 4_000;
 
@@ -170,38 +166,8 @@ fn heaviest_first(weights: HashMap<String, usize>) -> Vec<String> {
 }
 
 /// The names of a whole history, the most used first.
-pub fn recurring(said: &[Said]) -> Vec<String> {
+pub fn recurring<'a>(said: impl IntoIterator<Item = &'a Said>) -> Vec<String> {
     heaviest_first(weighed(said))
-}
-
-/// What to listen for in the next message to an agent, the most likely first and at most
-/// `most`: the names of its last messages, its folder (`place`), the agents that were active
-/// (`peers`), then the names of its older history.
-pub fn listen_for(said: &[Said], place: &[String], peers: &[String], most: usize) -> Vec<String> {
-    let most = most.min(MOST_TERMS);
-    let all = weighed(said);
-    // A name of the last messages counts for more when the history knows it too.
-    let recent: HashMap<_, _> = weighed(&said[said.len().saturating_sub(RECENT)..])
-        .into_iter()
-        .map(|(name, weight)| {
-            let known = all.get(&name).copied().unwrap_or(0).min(20);
-            (name, weight * 4 + known)
-        })
-        .collect();
-    let older = all
-        .into_iter()
-        .filter(|(name, _)| !recent.contains_key(name))
-        .collect();
-    let mut seen = HashSet::new();
-    heaviest_first(recent)
-        .into_iter()
-        .take(most * 45 / 100)
-        .chain(place.iter().take(2).cloned())
-        .chain(peers.iter().take(most / 5).cloned())
-        .chain(heaviest_first(older))
-        .filter(|term| seen.insert(term.to_lowercase()))
-        .take(most)
-        .collect()
 }
 
 #[cfg(test)]
@@ -217,10 +183,6 @@ mod tests {
                 revision,
             })
             .collect()
-    }
-
-    fn words(list: &[&str]) -> Vec<String> {
-        list.iter().map(|word| (*word).to_string()).collect()
     }
 
     #[test]
@@ -262,33 +224,5 @@ mod tests {
             "it is in a/Cartesia and x@Example and also Deepgram",
         )]);
         assert_eq!(recurring(&said), ["Deepgram"]);
-    }
-
-    #[test]
-    fn the_last_messages_lead_then_the_folder_the_agents_and_the_older_history() {
-        let mut lines = vec![(Role::User, "we spoke of Tromsø once")];
-        lines.extend([(Role::Assistant, "nothing here"); RECENT - 1]);
-        lines.push((Role::User, "ask about Nordlys"));
-        let listed = listen_for(
-            &chat(&lines),
-            &words(&["pod", "work", "third"]),
-            &words(&["Hobbles", "nordlys"]),
-            100,
-        );
-        assert_eq!(listed, ["Nordlys", "pod", "work", "Hobbles", "Tromsø"]);
-    }
-
-    #[test]
-    fn agents_are_never_crowded_out_and_the_engines_count_is_kept() {
-        let text: String = (0..200).map(|n| format!("and Name{n}Corp ")).collect();
-        let said = chat(&[(Role::User, &text)]);
-        let peers: Vec<String> = (0..60).map(|n| format!("Agent {n}")).collect();
-        for most in [50, 100] {
-            let listed = listen_for(&said, &[], &peers, most);
-            let agents = listed.iter().filter(|name| name.starts_with("Agent"));
-            assert_eq!(agents.count(), most / 5);
-            assert!(listed.len() <= most);
-        }
-        assert!(listen_for(&said, &[], &peers, 1_000).len() <= MOST_TERMS);
     }
 }

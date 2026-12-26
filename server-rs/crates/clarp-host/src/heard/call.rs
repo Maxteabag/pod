@@ -78,7 +78,6 @@ pub(super) async fn hear(
     app: &App,
     session: &str,
     requested: &str,
-    hands_free: bool,
     trace: &str,
     clip: (&axum::body::Bytes, &str),
 ) -> Result<(Heard, Value, i64), Told> {
@@ -112,7 +111,7 @@ pub(super) async fn hear(
     let mut report = rules::Attempts::new(&resolved);
     let mut contacted = engine_order::Contacts::default();
     let (audit, run_id) = if let Some(selected) = steps.iter().find(|step| step.skip.is_none()) {
-        crate::vocabulary::compile(app, session, &selected.engine, hands_free, Some(trace))
+        crate::vocabulary::compile(app, session, &selected.engine, Some(trace))
             .await
             .unwrap_or_default()
     } else {
@@ -144,19 +143,12 @@ pub(super) async fn hear(
             .and_then(|v| v.as_deref())
             .unwrap_or(language);
         let later = &steps[i + 1..];
-        let gemini_vocab;
-        let effective_listen_for = if clarp_heard::is_gemini_transcribe_model(model) {
-            gemini_vocab = Ears::gemini_custom_vocabulary(&directory, listen_for).join(", ");
-            gemini_vocab.as_str()
-        } else {
-            listen_for
-        };
         let result = app
             .ears
             .try_hearing(
                 model,
                 lang,
-                effective_listen_for,
+                listen_for,
                 clip,
                 &mut observed,
                 rules::has_runnable_step(later, &contacted),

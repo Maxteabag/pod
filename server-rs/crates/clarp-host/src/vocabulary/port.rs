@@ -17,12 +17,7 @@ pub trait VocabularyPort: Clone + Send + Sync + 'static {
         write: bool,
     ) -> BoxFuture<'_, Result<Value, ApiError>>;
 
-    fn preview(
-        &self,
-        session: String,
-        model: String,
-        delegated: bool,
-    ) -> BoxFuture<'_, Result<Value, ApiError>>;
+    fn preview(&self, session: String, model: String) -> BoxFuture<'_, Result<Value, ApiError>>;
 
     fn judgment_settings(&self) -> BoxFuture<'_, Value>;
 
@@ -69,14 +64,9 @@ impl VocabularyPort for App {
         })
     }
 
-    fn preview(
-        &self,
-        session: String,
-        model: String,
-        delegated: bool,
-    ) -> BoxFuture<'_, Result<Value, ApiError>> {
+    fn preview(&self, session: String, model: String) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async move {
-            compile(self, &session, &model, delegated, None)
+            compile(self, &session, &model, None)
                 .await
                 .map(|(audit, _)| audit)
                 .map_err(|(status, why)| ApiError::new(status, why))

@@ -3188,6 +3188,16 @@ client shows it and derives nothing from `voice_id`.
   engine that heard it, and `interim`, `segment` and `final` keep their shape. Scribe takes
   PCM16 at 8, 16, 22.05, 24, 44.1 or 48 kHz (`sample_rate` of `start`); another rate goes
   to Gemini, or is refused with `unsupported_sample_rate` when Scribe is the only engine.
+- What an engine is told to listen for (`POST /transcribe`, `WS /transcribe/live`,
+  `/stt/stream`): one list a model curated in the background for the chat, sent as the model
+  wrote it, cut only to what the engine accepts. The model is shown the chat, the folder, the
+  names of the agents the user talks to and the words the user wrote down
+  (`/transcription-guidance`, `/vocab/*`), and decides which of them belong. A chat that has no
+  list yet, and a stream that names no chat, gets the list curated for the whole Host; words
+  the user assigned to the agent come before that one. A Host where no model has made a list
+  uses the words the user wrote down. The names of agents are never added by the Host. The chat
+  of an agent bound to a provider of its own, or kept off cloud speech, is shown to no model
+  for this.
 - **`origin`, `engine_origin`, `language_origin` and `silent_reason` are open sets.** The
   documented values are `own` and `default` (a later Host adds `parent`), and for
   `silent_reason`: `no_voice` (no voice for the provider), `voice_unavailable` (the agent has a

@@ -35694,7 +35694,8 @@ fn vocabulary_packs_are_managed_compiled_recorded_and_heard() {
     );
     assert_eq!(meter["session"], session);
     assert_eq!(meter["profile_id"], pf);
-    assert!(meter["payload"].as_str().unwrap().contains("Nadia"));
+    // No model made a list here: the words the user wrote down are used, and no agent's name.
+    assert!(!meter["payload"].as_str().unwrap().contains("Nadia"));
     assert!(meter["payload"].as_str().unwrap().contains("Plover"));
     assert_eq!(host.get("/vocab/runs")["runs"], json!([]));
     assert_eq!(host.get("/vocab/budgets")["budgets"], fixture["declared"]);
@@ -42799,8 +42800,8 @@ fn transcription_guidance_reaches_the_phone_and_the_speech_engine() {
             .unwrap()
             .contains(last)
     );
-    for (hands_free, wanted, absent) in [("0", "Kestrelite", "Retired"), ("1", "Orchid", "Retired")]
-    {
+    // No model made a list on this Host: the glossary is used, and no agent's name is.
+    for hands_free in ["0", "1"] {
         let reply = fetch(
             &host,
             &full,
@@ -42812,18 +42813,11 @@ fn transcription_guidance_reaches_the_phone_and_the_speech_engine() {
         assert_eq!(reply.status, 200, "{}", reply.text());
         let request = requests.lock().unwrap().last().unwrap().clone();
         let term = |s: &str| format!("name=\"keyterms\"\r\n\r\n{s}\r\n");
-        assert!(request.contains(&term(wanted)));
-        assert!(!request.contains(&term(absent)));
-        assert_eq!(request.contains(&term("Mosswort")), hands_free == "0");
-        assert_eq!(request.contains(&term("Sequoia")), hands_free == "1");
-        if hands_free == "1" {
-            let positions: Vec<_> = ranked["active_agent_names"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|name| request.find(&term(name.as_str().unwrap())).unwrap())
-                .collect();
-            assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
+        for wanted in ["Kestrelite", "Mosswort"] {
+            assert!(request.contains(&term(wanted)), "{wanted}");
+        }
+        for name in ranked["active_agent_names"].as_array().unwrap() {
+            assert!(!request.contains(&term(name.as_str().unwrap())), "{name}");
         }
     }
 }

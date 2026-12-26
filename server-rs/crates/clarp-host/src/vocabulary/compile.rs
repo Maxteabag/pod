@@ -1,5 +1,9 @@
 //! Resolve the focused agent's inputs, compile once for the selected engine,
 //! and record the exact audit. Preview takes the same path without the insert.
+//!
+//! The words are one source's alone, never several put together: the list a model curated for
+//! the chat; else what the user assigned to this agent; else the list a model curated for the
+//! whole Host; else, where no model has made a list, what the user wrote down for every agent.
 use super::store::{Desk, Result, Run};
 use crate::edge::App;
 use clarp_kernel::{
@@ -7,24 +11,32 @@ use clarp_kernel::{
     vocabulary::{
         self, Pack,
         book::Book,
-        sources::{Sources, chat_pack, term},
+        sources::{Sources, curated_pack, term},
     },
 };
+use clarp_vocabulary::curator::Curated;
 use serde_json::{Value, json};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 struct Context {
-    chat: super::curator::Chat,
-    workspace: std::sync::Arc<super::workspace::Cache>,
+    /// The curated list, and whose it is as a run of the vocabulary names it.
+    curated: Option<(&'static str, Arc<Curated>)>,
+    workspace: Arc<super::workspace::Cache>,
     book: Book,
-    recent: Vec<String>,
     session: String,
     agent: String,
     cwd: PathBuf,
     provider: String,
     model: String,
-    names: Vec<String>,
     glossary: String,
+}
+
+/// Whether the user assigned this agent words of its own.
+fn assigned_words(book: &Book, agent: &str) -> bool {
+    book.assigned(agent).is_some_and(|(_, workspace, packs)| {
+        workspace || packs.iter().any(|p| p.enabled && !p.terms.is_empty())
+    })
 }
 
 fn glossary(raw: &str) -> Vec<Pack> {
@@ -50,34 +62,13 @@ fn glossary(raw: &str) -> Vec<Pack> {
 
 impl Context {
     fn compile(self) -> Value {
-        let assigned = self.book.assigned(&self.agent);
-        let profile = assigned.as_ref().map(|(id, yes, _)| (id.to_string(), *yes));
-        let mut packs = glossary(&self.glossary);
-        if let Some((_, _, more)) = assigned {
-            packs.extend(more);
-        }
         let budget = vocabulary::budget_for(&self.provider, &self.model);
-        let (chat, terms) = self.chat.terms(budget.capacity);
-        // The words of the last recordings stand in for a chat nothing is known of. They
-        // hold what was misheard as well, so they are left out where the chat is there.
-        let recent = if terms.is_empty() {
-            self.recent
-        } else {
-            packs.push(chat_pack(chat, &terms, &budget));
-            Vec::new()
+        let packs = match &self.curated {
+            Some((whose, list)) => vec![curated_pack(whose, &list.terms)],
+            None => self.written(),
         };
-        let mut sources = Sources {
-            recent_transcripts: recent,
-            corrections: self.book.corrections(),
-            ..Sources::default()
-        };
-        sources.agent_names = self.names;
-        if profile.as_ref().is_some_and(|(_, yes)| *yes) {
-            self.workspace.fill(&mut sources, &self.cwd);
-        }
-        packs.extend(sources.packs());
         let mut audit = vocabulary::compile(&packs, &budget);
-        let pf = profile.map(|(id, _)| id);
+        let pf = self.book.assigned(&self.agent).map(|(id, _, _)| id);
         // The preview counts every pack in first-appearance order, included terms before drops.
         audit["packs"] = json!(clarp_vocabulary::runs::summarize_pack_totals(&audit));
         audit["agent_id"] = json!(self.agent);
@@ -87,23 +78,33 @@ impl Context {
         audit["profile_id"] = json!(pf);
         audit
     }
+
+    /// The words the user wrote down.
+    fn written(&self) -> Vec<Pack> {
+        let mut packs = glossary(&self.glossary);
+        let mut sources = Sources {
+            corrections: self.book.corrections(),
+            ..Sources::default()
+        };
+        if let Some((_, workspace, assigned)) = self.book.assigned(&self.agent) {
+            packs.extend(assigned);
+            if workspace {
+                self.workspace.fill(&mut sources, &self.cwd);
+            }
+        }
+        packs.extend(sources.packs());
+        packs
+    }
 }
 
 pub async fn compile(
     app: &App,
     session: &str,
     selected: &str,
-    delegated: bool,
     trace: Option<&str>,
 ) -> Result<(Value, i64)> {
     let dir = app.fleet.directory();
     let record = dir.by_session(session).map(|m| &m.record);
-    use clarp_kernel::vocabulary::guidance;
-    let names = if delegated && guidance::names_enabled(dir.setting(guidance::NAMES_KEY)) {
-        crate::heard::live::names(&dir, selected.trim())
-    } else {
-        Vec::new()
-    };
     let selected = selected.trim();
     // Live transcription already picked its engine. Only a default preview has no plan.
     let configured;
@@ -115,29 +116,37 @@ pub async fn compile(
     };
     let (provider, model) =
         clarp_vocabulary::runs::select_provider_model(selected, app.config.whisper_model.as_str());
-    let (book, recent) = app.ears.vocab.inputs(&app.fleet, session).await?;
-    let chat = match dir.by_session(session) {
-        Some(member) if vocabulary::budget_for(provider, model).capacity > 0 => {
-            super::curator::chat(app, &dir, member, trace.is_some()).await
+    let book = app.ears.vocab.book(&app.fleet).await?;
+    let agent = record.map_or_else(String::new, |r| r.agent_id.clone());
+    let spoken = trace.is_some();
+    let curated = if vocabulary::budget_for(provider, model).capacity > 0 {
+        let own = match dir.by_session(session) {
+            Some(member) => super::curator::of_chat(app, member, spoken).await,
+            None => None,
+        };
+        match own {
+            Some(list) => Some(("curated", list)),
+            None if assigned_words(&book, &agent) => None,
+            None => super::curator::of_host(app, spoken)
+                .await
+                .map(|list| ("curated-host", list)),
         }
-        _ => super::curator::Chat::default(),
+    } else {
+        None
     };
     let ctx = Context {
-        chat,
+        curated,
         workspace: app.ears.workspace.clone(),
         book,
-        recent,
-        agent: record.map_or_else(String::new, |r| r.agent_id.clone()),
+        agent,
         session: session.into(),
         cwd: record.map_or_else(PathBuf::new, |r| PathBuf::from(&r.cwd)),
-        names,
         provider: provider.into(),
         model: model.into(),
-        glossary: if delegated {
-            String::new()
-        } else {
-            dir.setting(guidance::GLOSSARY_KEY).unwrap_or("").into()
-        },
+        glossary: dir
+            .setting(vocabulary::guidance::GLOSSARY_KEY)
+            .unwrap_or("")
+            .into(),
     };
     let audit = tokio::task::spawn_blocking(move || ctx.compile())
         .await

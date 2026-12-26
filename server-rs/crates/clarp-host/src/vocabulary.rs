@@ -29,9 +29,8 @@ async fn view<P: VocabularyPort>(
 ) -> Result<Json<Value>, ApiError> {
     if uri.path() == "/vocab/preview" {
         let word = |k: &str| query.get(k).map_or("", String::as_str);
-        let delegated = clarp_kernel::heard::truthy(Some(word("delegated")));
         return port
-            .preview(word("session").into(), word("model").into(), delegated)
+            .preview(word("session").into(), word("model").into())
             .await
             .map(Json);
     }
