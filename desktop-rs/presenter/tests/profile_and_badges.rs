@@ -223,7 +223,7 @@ fn profile_proactive_rows_follow_check_in_only_for_an_eligible_agent() {
     assert!(!helper.proactive_shown, "an ineligible agent shows no rows");
     let own = project(Some(AgentProactive { second_thought: Choice::Off, lingering: Choice::On, eligible: true }));
     assert!(own.proactive_shown);
-    assert_eq!((own.second_thought_index, own.lingering_index), (2, 1), "0 Follow global setting, 1 On, 2 Off");
+    assert_eq!((own.second_thought_index, own.lingering_index), (2, 1), "0 Follow Settings, 1 On, 2 Off");
     let hints = profile_hints(
         &ProfileHintInput { cursor: "lingering".into(), ..ProfileHintInput::default() },
         |key| key.to_owned(),

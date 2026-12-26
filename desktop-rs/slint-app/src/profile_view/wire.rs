@@ -198,7 +198,7 @@ pub fn wire(window: &AppWindow) {
             }
         });
     });
-    // Second Thought and Lingering: 0 Follow global setting, 1 On, 2 Off.
+    // Second Thought and Lingering: 0 Follow Settings, 1 On, 2 Off.
     let proactive = |kind: clarp_core::proactive::Kind| {
         move |index: i32| {
             with_session(|app, _, session| {

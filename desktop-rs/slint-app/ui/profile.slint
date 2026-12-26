@@ -437,13 +437,6 @@ export component AgentProfile inherits Modal {
                                 }
                             }
                         }
-                        if root.info.proactive-shown: Text {
-                            // i18n: Agent profile, the line under the Second Thought and Lingering drop-downs
-                            text: @tr("Follows the global setting unless you choose On or Off for this agent.");
-                            color: Palette.muted;
-                            font-size: ChromeText.note;
-                            wrap: word-wrap;
-                        }
                         // i18n: agent profile, switch label (noun): phone/desktop notifications from this agent
                         if !root.info.notify-shown: SettingRow {
                             Spot { spot: "push-alerts"; horizontal-stretch: 1; ToggleRow { horizontal-stretch: 1; label: @tr("Push alerts"); checked: root.info.push-alerts; toggled(on) => { ProfileBridge.set-push-alerts(on); } } }

@@ -40,7 +40,7 @@ export struct ProfileInfo {
     agent-messages-shown: bool,
     agent-messages-index: int,
     // Second Thought and Lingering for an eligible agent on a Host with
-    // `proactive_thinking`: 0 Follow global setting, 1 On, 2 Off.
+    // `proactive_thinking`: 0 Follow Settings, 1 On, 2 Off.
     proactive-shown: bool,
     second-thought-index: int,
     lingering-index: int,
@@ -156,8 +156,8 @@ export global ProfileBridge {
     callback set-second-thought(int);
     callback set-lingering(int);
     in property <[string]> proactive-choices: [
-        // i18n: Agent profile, Second Thought and Lingering drop-downs, option: this agent does what the global setting says
-        @tr("Follow global setting"),
+        // i18n: agent profile, Second Thought and Lingering drop-downs, option: use the choice made in Settings
+        @tr("Follow Settings"),
         // i18n: Settings and Ctrl+K, the value of a switch that is on (adjective, not a verb; the same word as the quick switcher's "On" pill)
         @tr("On"),
         // i18n: Settings and Ctrl+K, the value of a switch that is off (adjective, not a verb)
