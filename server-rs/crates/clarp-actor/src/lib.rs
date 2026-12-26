@@ -116,7 +116,8 @@ mod types;
 
 pub use commands::casual::{AsSeen, Progress, TakesOver, TookBack};
 pub use open::{
-    BooksSnapshot, DormantLogMeta, dormant_after, dormant_before, dormant_delivery, dormant_tail,
+    BooksSnapshot, CommittedReads, DormantLogMeta, dormant_after, dormant_before, dormant_delivery,
+    dormant_tail,
 };
 pub(crate) use queries::explain_into;
 pub use types::{

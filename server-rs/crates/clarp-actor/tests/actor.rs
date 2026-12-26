@@ -8666,14 +8666,19 @@ fn dormant_read_only_log_matches_live_actor_tail_after_before_and_delivery() {
         .engine
         .read_committed(&world.profile.dir, standard_set("zstd").unwrap())
         .unwrap();
-    let got_tail = clarp_actor::dormant_tail(&*committed, &meta, head, 100, which).unwrap();
-    assert_eq!(got_tail, expected_tail);
-    let got_after =
-        clarp_actor::dormant_after(&*committed, &meta, head, first_rev, 100, which).unwrap();
-    assert_eq!(got_after, expected_after);
-    let got_before =
-        clarp_actor::dormant_before(&*committed, &meta, head, &last_id, 100, which).unwrap();
-    assert_eq!(got_before, expected_before);
+    // Read with nothing kept, and again with what the first reads kept: the same answers.
+    let kept = clarp_actor::CommittedReads::default();
+    for _ in 0..2 {
+        let log = &*committed;
+        let got_tail = clarp_actor::dormant_tail(log, &kept, &meta, head, 100, which).unwrap();
+        assert_eq!(got_tail, expected_tail);
+        let got_after =
+            clarp_actor::dormant_after(log, &kept, &meta, head, first_rev, 100, which).unwrap();
+        assert_eq!(got_after, expected_after);
+        let got_before =
+            clarp_actor::dormant_before(log, &kept, &meta, head, &last_id, 100, which).unwrap();
+        assert_eq!(got_before, expected_before);
+    }
 
     let mut dormant_turns = vec![json!({"id": "u-1", "role": "user", "trace_id": "t-1"})];
     let got_delivery = clarp_actor::dormant_delivery(
