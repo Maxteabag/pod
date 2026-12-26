@@ -42,7 +42,8 @@ thread_local! {
     /// The settings file's problems, and the last export/import result.
     pub(super) static NOTICES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// An action the confirmation is for, and whether it was confirmed.
-    pub(super) static CONFIRMING: RefCell<String> = const { RefCell::new(String::new()) };
+    /// The command that waits for a yes, and the chat it was asked for.
+    pub(super) static CONFIRMING: RefCell<(String, String)> = const { RefCell::new((String::new(), String::new())) };
     pub(super) static CONFIRMING_CB: RefCell<Option<ConfirmCallback>> = const { RefCell::new(None) };
     pub(super) static CONFIRMED: Cell<bool> = const { Cell::new(false) };
     /// The settings file could not be read the last time it changed.
@@ -670,7 +671,7 @@ pub fn cancel_editor(app: &Rc<App>, window: &AppWindow) {
             Err(error) => edit_failed(app, window, error),
         }
     }
-    CONFIRMING.with(|c| c.borrow_mut().clear());
+    CONFIRMING.take();
     CONFIRMING_CB.with(|c| c.borrow_mut().take());
     crate::commands::close_overlay(app, window);
     refresh_views(app, window);

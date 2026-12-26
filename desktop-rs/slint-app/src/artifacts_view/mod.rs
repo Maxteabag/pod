@@ -40,7 +40,7 @@ pub use browser::{
 };
 pub(crate) use browser::{cancel_hidden_open, open_report_in_browser, open_row, unavailable};
 pub use downloads::settle_downloads;
-pub(crate) use downloads::{open_artifact_externally, save_artifact_file, settle_files};
+pub(crate) use downloads::{open_artifact_externally, save_artifact_file, save_new_file, settle_files};
 pub use navigation::{
     COORDINATION_PREFIX, activate, card_rect, has_cards, image_key,
     image_view_moved, leave, nudge, on_screen, receipt_linked, seeking,
@@ -474,6 +474,10 @@ fn open_split_card(app: &App, window: &AppWindow, id: &str, browser_only: bool) 
     true
 }
 
+/// The longest answer in the user's own words. A longer one is not sent: it
+/// would reach the agent without its end.
+const ANSWER_MAX: usize = 4000;
+
 pub fn send(app: &App, id: &str) {
     let Some(card) = card_item(app, id).filter(|c| c.pending) else {
         return;
@@ -484,8 +488,16 @@ pub fn send(app: &App, id: &str) {
             .artifact_drafts
             .borrow()
             .get(id)
-            .map(|d| d.trim().chars().take(4000).collect())
+            .map(|d| d.trim().to_owned())
             .unwrap_or_default();
+        if written.chars().count() > ANSWER_MAX {
+            app.engine
+                .borrow_mut()
+                // i18n: form card status: the answers are larger than the computer accepts
+                .set_artifact_problem(id, &tr!("The answers are too long to send. Shorten the text."));
+            app.refresh(&[Change::Updates]);
+            return;
+        }
         if written.is_empty() {
             // i18n: decision card status: Send was pressed with the own-answer field empty
             app.engine

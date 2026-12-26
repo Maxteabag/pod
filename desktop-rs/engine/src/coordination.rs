@@ -179,6 +179,8 @@ impl Engine {
     pub(crate) fn coordination_failure(&mut self, tag: &str, detail: &str) -> bool {
         if tag == "coordination-settings" {
             eprintln!("Engine: coordination setting failed: {detail}");
+            // i18n: error banner: the chat's messages-between-agents choice was not saved; {} is the computer's reason
+            self.set_error(&clarp_core::tr!("Could not change messages between agents: {}", detail));
             self.api.get("coordination-settings-read", "/coordination-settings", &[]);
             return true;
         }

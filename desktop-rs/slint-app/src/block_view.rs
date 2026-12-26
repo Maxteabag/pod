@@ -100,7 +100,10 @@ pub fn bind(window: &AppWindow) {
             };
             if !target_pane.is_empty() {
                 let prompt = format_plan_action_prompt(false, &edited_steps);
-                app.set_draft_at(&target_pane, &prompt, prompt.len());
+                // Below what is already written: it is not sent yet.
+                let written = app.with_pane(&target_pane, |p| p.draft.clone()).unwrap_or_default();
+                let next = clarp_presenter::mentions::add_below(&written, &prompt);
+                app.set_draft_at(&target_pane, &next, next.len());
                 app.focus_composer();
             }
         }

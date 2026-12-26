@@ -12,7 +12,7 @@ use super::{
     sync_config_to_bridge,
 };
 use super::rooms::stop_room_stream;
-use super::console;
+use super::{console, workspace};
 
 // ---- Async actions
 
@@ -92,7 +92,7 @@ pub(super) fn save_auth_session(window: &AppWindow, session: org_client::OrgAuth
             st.config.save(app.engine.borrow_mut().settings_mut());
             persist_org_secrets(&app, &st.config);
         }
-        sync_config_to_bridge(window, &st.config);
+        sync_config_to_bridge(window, &mut st);
     });
     apply_profile_to_bridge(window, &session.user);
     set_status(window, notice);
@@ -135,7 +135,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                                 st.config.save(app.engine.borrow_mut().settings_mut());
                                 persist_org_secrets(&app, &st.config);
                             }
-                            sync_config_to_bridge(&window, &st.config);
+                            sync_config_to_bridge(&window, &mut st);
                         });
                         // i18n: Organization, sign-in renewal succeeded
                         set_status(&window, clarp_core::tr!("Access renewed."));
@@ -173,12 +173,12 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                         STATE.with(|s| {
                             let mut st = s.borrow_mut();
                             let prev_base = st.config.effective_base_url();
-                            st.audit.clear();
+                            st.owner = Default::default();
                             if let Some(app) = crate::app() {
                                 st.config.clear_auth(app.engine.borrow_mut().settings_mut());
                                 remove_org_secrets(&app, &prev_base);
                             }
-                            sync_config_to_bridge(&window, &st.config);
+                            sync_config_to_bridge(&window, &mut st);
                         });
                         set_status(&window, {
                             // i18n: Organization, after revoking this computer
@@ -197,17 +197,12 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         STATE.with(|s| {
             let mut st = s.borrow_mut();
             let prev_base = st.config.effective_base_url();
+            st.owner = Default::default();
             if let Some(app) = crate::app() {
                 st.config.clear_auth(app.engine.borrow_mut().settings_mut());
                 remove_org_secrets(&app, &prev_base);
             }
-            st.audit.clear();
-            st.rooms.clear();
-            st.room_messages.clear();
-            st.agents.clear();
-            st.artifacts.clear();
-            st.selected_artifact = None;
-            sync_config_to_bridge(&window, &st.config);
+            sync_config_to_bridge(&window, &mut st);
         });
         set_status(&window, {
             // i18n: Organization, after signing out
@@ -335,10 +330,12 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         }
         set_busy(&window, true);
+        let workspace = workspace::mark();
         runtime.spawn(async move {
             let res = client.device_approve(&code).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if workspace != workspace::mark() { return; }
                 match res {
                     Ok(apr) => {
                         let b = window.global::<OrgBridge>();
@@ -374,10 +371,12 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             host
         };
         set_busy(&window, true);
+        let workspace = workspace::mark();
         runtime.spawn(async move {
             let res = client.device_start(&name, None, "personal").await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if workspace != workspace::mark() { return; }
                 match res {
                     Ok(started) => {
                         let b = window.global::<OrgBridge>();
@@ -423,10 +422,12 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         }
         set_busy(&window, true);
+        let workspace = workspace::mark();
         runtime.spawn(async move {
             let res = client.create_runner(&name, &groups).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if workspace != workspace::mark() { return; }
                 match res {
                     Ok(r) => {
                         window.global::<OrgBridge>().set_created_runner_info(
@@ -457,13 +458,16 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         };
         set_busy(&window, true);
+        let workspace = workspace::mark();
         runtime.spawn(async move {
             let res = client.get_oidc_config().await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if workspace != workspace::mark() { return; }
                 match res {
                     Ok(cfg) => {
                         let b = window.global::<OrgBridge>();
+                        b.set_oidc_loaded(true);
                         b.set_oidc_enabled(cfg.enabled);
                         b.set_oidc_issuer_url(cfg.issuer_url.into());
                         b.set_oidc_client_id(cfg.client_id.into());
@@ -489,6 +493,10 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         };
         let b = window.global::<OrgBridge>();
+        // Blank fields that were never read would switch the sign-in off.
+        if !b.get_oidc_loaded() {
+            return;
+        }
         let cfg = OrgOidcConfig {
             enabled: b.get_oidc_enabled(),
             issuer_url: b.get_oidc_issuer_url().to_string(),
@@ -501,10 +509,12 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             group_role_map: parse_role_map(&b.get_oidc_role_map()),
         };
         set_busy(&window, true);
+        let workspace = workspace::mark();
         runtime.spawn(async move {
             let res = client.set_oidc_config(&cfg).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if workspace != workspace::mark() { return; }
                 match res {
                     Ok(()) => set_status(&window, {
                         // i18n: Organization, single sign-on settings were saved
@@ -613,6 +623,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         }
         set_busy(&window, true);
+        let workspace = workspace::mark();
         runtime.spawn(async move {
             let disp = if name.trim().is_empty() {
                 email.clone()
@@ -630,6 +641,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                 .await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if workspace != workspace::mark() { return; }
                 match res {
                     Ok(u) => {
                         let b = window.global::<OrgBridge>();
@@ -662,10 +674,12 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         }
         set_busy(&window, true);
         let uid = user_id.to_string();
+        let workspace = workspace::mark();
         runtime.spawn(async move {
             let res = client.scim_deactivate_user(&scim_tok, &uid, active).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if workspace != workspace::mark() { return; }
                 match res {
                     Ok(u) => {
                         let msg = if u.active {

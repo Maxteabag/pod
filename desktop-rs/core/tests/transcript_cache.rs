@@ -108,3 +108,42 @@ fn forgetting_a_host_removes_its_chats_and_agent_list_and_keeps_other_hosts() {
     assert_eq!(cache.all("https://b.example").unwrap().len(), 1, "another Host's chat stays");
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn a_cached_chat_still_says_why_a_turn_or_a_send_failed() {
+    let directory = std::env::temp_dir().join(format!("clarp-cache-reasons-{}", std::process::id()));
+    let cache = TranscriptCache::new(&directory);
+    let mut original = Conversation::default();
+    original.open_session("rachel");
+    original.apply_log(
+        &log(json!({"conversation_id": "c", "latest_revision": 2, "turns": [
+            {"id": "a", "role": "assistant", "text": "Done", "revision": 1, "phase": "final", "turn": {"id": "t1"},
+             "read_into": {"trace_id": "t0", "at": "start"}},
+            {"id": "f", "role": "assistant", "origin": "system", "text": "Failed", "revision": 2, "error": {
+                "code": "usage_limit", "key": "error.usage_limit", "text": {"en": "Out of usage.", "nb": "Tomt."},
+                "severity": "warning", "detail": "429", "resets_at_ms": 5, "params": {"backend": "claude"},
+                "actions": [{"id": "retry_at", "label": {"en": "Try later"}, "at_ms": 5}]}}]})),
+        LoadKind::Tail,
+    );
+    original.add_optimistic("x", "Send me");
+    original.mark_delivery_failed_because("x", "Too long for this agent");
+    let rows = original.rows().to_vec();
+    assert!(rows[1].turn_error.is_some());
+
+    // Both ways a chat is written: the snapshot and the background writer.
+    cache.save("host", "snapshot", &original.cache_snapshot()).unwrap();
+    cache.writer("host").save_cache_data("rows", &original.cache_data()).unwrap();
+    for session in ["snapshot", "rows"] {
+        let mut restored = Conversation::default();
+        restored.open_session(session);
+        assert!(restored.restore_cache_snapshot(&cache.load("host", session)));
+        for (kept, row) in restored.rows().iter().zip(&rows) {
+            assert_eq!(kept.turn_error, row.turn_error, "{session}");
+            assert_eq!((&kept.phase, &kept.turn), (&row.phase, &row.turn), "{session}");
+            assert_eq!((&kept.read_into, &kept.read_into_at), (&row.read_into, &row.read_into_at), "{session}");
+            assert_eq!(kept.delivery_error, row.delivery_error, "{session}");
+        }
+        assert_eq!(restored.rows()[2].delivery_error, "Too long for this agent");
+    }
+    std::fs::remove_dir_all(directory).ok();
+}

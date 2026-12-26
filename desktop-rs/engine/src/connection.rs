@@ -30,6 +30,12 @@ impl Engine {
         (!self.peer && self.server_info_loaded && self.connected).then(|| self.api.media_generation())
     }
 
+    /// What a call belongs to. It has a connection of its own, so the event
+    /// stream may drop and return under it; another Host or sign-in ends it.
+    pub fn call_generation(&self) -> u64 {
+        self.api.media_generation()
+    }
+
     pub fn control_revision(&self) -> Option<(u64, u64)> {
         (!self.peer && self.server_info_loaded && self.control_offered && self.connected && !self.notification_features_stale())
             .then(|| (self.api.media_generation(), self.control_revision))

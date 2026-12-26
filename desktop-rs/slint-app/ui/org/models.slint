@@ -178,6 +178,8 @@ export global OrgBridge {
     in property <string> created-runner-info;
 
     // Tier 2: OIDC/PKCE config
+    // The fields hold the stored settings. Nothing can be saved before that.
+    in-out property <bool> oidc-loaded;
     in-out property <bool> oidc-enabled;
     in-out property <string> oidc-issuer-url;
     in-out property <string> oidc-client-id;

@@ -27,6 +27,8 @@ pub enum Notice {
     /// The shared journal (another window, or MPRIS) changed mute.
     Muted(bool),
     Error(String),
+    /// A dictation was dropped with the chat or computer it was for.
+    Undelivered,
     /// Recheck the destination before uploading or delivering a dictation.
     Dictation(String),
     /// Recording, transcribing or playback changed: redraw and publish.
@@ -115,10 +117,11 @@ pub fn with<R>(act: impl FnOnce(&mut Audio) -> R) -> Option<R> {
     if let Some((scope, mut notices)) = notices {
         slint::Timer::single_shot(Duration::ZERO, move || {
             // A transcription can become a send on this second UI turn.
-            // Only global preferences and redraws survive an endpoint change.
+            // Only global preferences, redraws and what became of a dictation
+            // survive an endpoint change.
             let current = AUDIO.with(|slot| slot.borrow().as_ref().is_some_and(|audio| scope == audio.api.reply_scope()));
             if !current {
-                notices.retain(|notice| matches!(notice, Notice::Muted(_) | Notice::Changed));
+                notices.retain(|notice| matches!(notice, Notice::Muted(_) | Notice::Changed | Notice::Undelivered));
             }
             if !notices.is_empty() {
                 crate::audio_notices(notices);
@@ -392,11 +395,12 @@ impl Audio {
     /// A different Host or account drops pending dictations.
     pub fn set_endpoint(&mut self, base: Option<Url>, token: &str) {
         if self.base != base || self.token != token {
+            let recording = self.recording;
             self.cancel_recording();
             self.live.cancel_all();
             self.live_path = None;
-            if self.dictations.clear() {
-                self.notices.push(Notice::Changed);
+            if self.dictations.clear() || recording {
+                self.notices.extend([Notice::Undelivered, Notice::Changed]);
             }
             let effects = self.player.reset();
             self.apply(effects);
@@ -664,9 +668,10 @@ impl Audio {
                         trace: result.trace_id,
                         transcription: result.transcription_id,
                         hands_free: false,
+                        cut_short: false,
                     }), &mut self.notices);
                 } else {
-                    self.dictations.cancel(tag);
+                    self.nothing_heard(tag);
                 }
                 self.notices.push(Notice::Changed);
             }
@@ -686,6 +691,12 @@ impl Audio {
         self.apply_live_outcome(tag, outcome);
     }
 
+    fn nothing_heard(&mut self, tag: &str) {
+        self.dictations.cancel(tag);
+        // i18n: Meetings and dictation, a recording without any speech in it
+        self.notices.push(Notice::Error(clarp_core::tr!("No speech was heard.")));
+    }
+
     fn transcribed(&mut self, tag: &str, result: Result<&Object, String>) {
         let Some((target, id)) = self.dictations.posted(tag) else { return };
         match result {
@@ -696,7 +707,7 @@ impl Audio {
             Ok(object) => {
                 let text = json::string(object, "text").trim().to_owned();
                 if text.is_empty() {
-                    self.dictations.cancel(tag);
+                    self.nothing_heard(tag);
                 } else {
                     let returned = json::string(object, "transcription_id");
                     self.dictations.stage(tag, &target, Stage::Ready(Transcript {
@@ -704,6 +715,7 @@ impl Audio {
                         trace: json::string(object, "trace_id"),
                         transcription: if returned.is_empty() { id } else { returned },
                         hands_free: object.get("hands_free").and_then(Value::as_bool).unwrap_or(false),
+                        cut_short: false,
                     }), &mut self.notices);
                 }
             }

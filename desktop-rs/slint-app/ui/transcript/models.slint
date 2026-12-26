@@ -274,6 +274,8 @@ export global BlockBridge {
     callback open(MessageBlock);
     callback open-message(string, string);
     callback save-message-artifact(string, string);
+    // The message the Host has just saved as an artifact, while it is said.
+    in property <string> saved-answer;
     // Bumped when extracted citations change for any pane.
     in property <int> sources-rev;
     pure callback message-sources-count(string, string, int) -> int;

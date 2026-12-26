@@ -211,24 +211,24 @@ pub(super) fn run_refresh_gov_mcp(window: &AppWindow) {
                     return;
                 }
             }
-            if let Ok(approvals) = approvals_res {
-                let bridge = window.global::<OrgBridge>();
-                let rows: Vec<OrgApprovalItem> = clarp_presenter::org::project_approvals(approvals)
-                    .into_iter()
-                    .map(|a| OrgApprovalItem {
-                        approval_id: a.approval_id.into(),
-                        server_id: a.server_id.into(),
-                        tool_name: a.tool_name.into(),
-                        arguments_json: a.arguments_json.into(),
-                        requested_by: a.requested_by.into(),
-                        status: a.status.into(),
-                        created_label: a.created_label.into(),
-                    })
-                    .collect();
-                model_sync::sync_model_rc(&bridge.get_approvals(), rows, |m| {
-                    bridge.set_approvals(m)
-                });
-            }
+            let approvals = match approvals_res {
+                Ok(approvals) => approvals,
+                Err(err) => return set_error(&window, err),
+            };
+            let bridge = window.global::<OrgBridge>();
+            let rows: Vec<OrgApprovalItem> = clarp_presenter::org::project_approvals(approvals)
+                .into_iter()
+                .map(|a| OrgApprovalItem {
+                    approval_id: a.approval_id.into(),
+                    server_id: a.server_id.into(),
+                    tool_name: a.tool_name.into(),
+                    arguments_json: a.arguments_json.into(),
+                    requested_by: a.requested_by.into(),
+                    status: a.status.into(),
+                    created_label: a.created_label.into(),
+                })
+                .collect();
+            model_sync::sync_model_rc(&bridge.get_approvals(), rows, |m| bridge.set_approvals(m));
             set_busy(&window, false);
         });
     });
@@ -281,6 +281,7 @@ pub(super) fn run_load_routing(window: &AppWindow) {
                     EDITORS.with(|s| s.borrow_mut().routing_profiles = profiles);
                     sync_routing_profiles_model(&window);
                     routing_saved(&gov);
+                    gov.set_routing_loaded(true);
                     set_busy(&window, false);
                 }
                 Err(err) => set_error(&window, err),
@@ -711,6 +712,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         if !allowed(&window, "routing") || window.global::<OrgBridge>().get_busy()
             || window.global::<crate::OrgCompliance>().get_editor_saving()
             || window.global::<crate::OrgCompliance>().get_protected_tab() == "routing"
+            || !window.global::<OrgGovBridge>().get_routing_loaded()
         {
             return;
         }
@@ -744,7 +746,11 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
                 if generation != super::console::epoch() { return; }
                 let Some(window) = crate::window() else { return };
                 window.global::<crate::OrgCompliance>().set_editor_saving(false);
-                if ticket.finish().is_none() { return; }
+                if ticket.finish().is_none() {
+                    // Another page is open; that nothing was saved is still news.
+                    if let Err(err) = res { set_error(&window, err); }
+                    return;
+                }
                 let g = window.global::<OrgGovBridge>();
                 if g.get_routing_scope() != scope.as_str()
                     || (scope == "group" && g.get_routing_group_slug() != group_slug.as_str()) {

@@ -164,7 +164,7 @@ fn canvas_diff_keeps_context_and_pairs_repeated_lines_in_walk_order() {
 }
 
 #[test]
-fn table_card_counts_all_rows_and_detail_keeps_its_existing_limit() {
+fn table_card_counts_all_rows_and_detail_says_how_many_it_leaves_out() {
     use clarp_presenter::artifacts::{project_artifact_card, table};
     let rows: Vec<_> = (1..=501).map(|i| json!([format!("item | {i}"), i])).collect();
     let data = json!({"type":"data","columns":["name","value"],"rows":rows});
@@ -175,8 +175,12 @@ fn table_card_counts_all_rows_and_detail_keeps_its_existing_limit() {
     let detail = project_artifact_detail(&data, "id", Hydration::Ready, None, |_| false).unwrap();
     assert!(detail["summary"].as_str().unwrap().contains(&card.rows_count));
     let body = detail["body"].as_str().unwrap();
-    assert!(body.ends_with(r"| item \| 500 | 500 |"));
-    assert_eq!(body.lines().count(), 502);
+    // The rows left out are counted, not dropped without a word.
+    assert!(body.ends_with("| item \\| 500 | 500 |\n\n+1 more"), "{}", &body[body.len() - 60..]);
+    assert_eq!(body.lines().count(), 504);
+    let whole = json!({"type":"data","columns":["name"],"rows":vec![json!(["row"]); 500]});
+    let whole = project_artifact_detail(&whole, "id", Hydration::Ready, None, |_| false).unwrap();
+    assert!(whole["body"].as_str().unwrap().ends_with("| row |"));
 }
 
 #[test]
@@ -469,4 +473,17 @@ fn unbalanced_destination_recovers_at_the_next_opener() {
         expected
     );
     assert_eq!(citations[1].title, "ok");
+}
+
+#[test]
+fn a_citation_shows_the_cited_lines_or_says_it_shows_the_file() {
+    use clarp_presenter::artifact_panel::cited_lines;
+    let path = std::path::Path::new("/work/main.rs");
+    let text = "one\ntwo\nthree";
+    let shown = |range| cited_lines(path, text, range);
+    assert_eq!(shown(Some((2, 3))), ("   2 | two\n   3 | three".into(), "/work/main.rs, L2-L3".into()));
+    assert_eq!(shown(Some((2, 2))).1, "/work/main.rs, L2");
+    // Lines the file does not have are not claimed for the whole text.
+    assert_eq!(shown(Some((9, 12))), (text.into(), "/work/main.rs".into()));
+    assert_eq!(shown(None), (text.into(), "/work/main.rs".into()));
 }

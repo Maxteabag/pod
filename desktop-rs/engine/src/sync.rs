@@ -197,7 +197,8 @@ impl Engine {
         self.enable_cache_saves();
         self.await_avatar_identity();
         self.changes.push(Change::Endpoint);
-        self.set_error("");
+        let unanswered = std::mem::take(&mut self.outage.unanswered);
+        self.set_error(&unanswered);
         self.set_connecting(true);
         // Still out of reach after the grace: say so again, not "connecting".
         if !self.outage.outage.shown() {

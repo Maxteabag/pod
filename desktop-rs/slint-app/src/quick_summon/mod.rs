@@ -20,7 +20,6 @@ use std::time::Duration;
 use clarp_core::tr;
 use clarp_engine::Change;
 use clarp_presenter::quick_summon::{self as presenter, TargetEntry};
-use serde_json::Value;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::{
@@ -51,20 +50,58 @@ const TOAST_DURATION: Duration = Duration::from_millis(2600);
 
 // ---- Runtime state & Slint bridge ------------------------------------------
 
-enum PendingDispatch {
-    WaitingNewAgent {
-        text: String,
-        screenshot_path: Option<PathBuf>,
-        open_in_main: bool,
-        restore_window: Option<ActiveWindow>,
-    },
-    WaitingUpload {
-        session: String,
-        target_name: String,
-        text: String,
-        open_in_main: bool,
-        restore_window: Option<ActiveWindow>,
-    },
+/// What was written in Quick Summon, until it is on its way.
+#[derive(Clone, Debug, PartialEq)]
+struct Unsent {
+    /// As typed: what comes back when it could not be sent.
+    prompt: String,
+    /// As sent, with the window it was asked about.
+    text: String,
+    screenshot: Option<(PathBuf, String)>,
+}
+
+/// Where the reader goes once it is sent.
+#[derive(Clone)]
+struct After {
+    open_in_main: bool,
+    restore_window: Option<ActiveWindow>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Wait {
+    NewAgent,
+    Upload { session: String, attachment: String },
+}
+
+struct Pending {
+    wait: Wait,
+    unsent: Unsent,
+    after: After,
+}
+
+#[derive(Debug, PartialEq)]
+enum Next {
+    Wait,
+    Created(String),
+    SendUpload,
+    GiveBack,
+}
+
+/// What has become of a prompt that waits. `launching`: a new agent may still
+/// come. `upload`: how far its screenshot is, none once somebody removed it.
+fn next(wait: &Wait, changes: &[Change], launching: bool, upload: Option<&str>) -> Next {
+    match wait {
+        // Any agent's settings change while this waits; only a new chat is ours.
+        Wait::NewAgent => changes
+            .iter()
+            .find_map(|c| if let Change::ChatCreated(session) = c { Some(Next::Created(session.clone())) } else { None })
+            .unwrap_or(if launching { Next::Wait } else { Next::GiveBack }),
+        Wait::Upload { .. } => match upload {
+            Some("ready") => Next::SendUpload,
+            Some("uploading") => Next::Wait,
+            _ => Next::GiveBack,
+        },
+    }
 }
 
 #[derive(Default)]
@@ -78,7 +115,9 @@ struct State {
     screenshot_label: String,
     capturing_screenshot: bool,
     capture_generation: u64,
-    pending: Option<PendingDispatch>,
+    pending: Vec<Pending>,
+    /// One that could not be sent, back in the prompt when it next opens.
+    unsent: Option<Unsent>,
     focus_seq: i32,
 }
 
@@ -178,23 +217,26 @@ pub fn open(
         let recent = engine.recent_sessions();
         presenter::build_targets(&*engine, &recent)
     };
-    STATE.with(|cell| {
+    let prompt = STATE.with(|cell| {
         let mut state = cell.borrow_mut();
         state.targets = targets;
         state.target_index = 0;
         state.user_picked_target = false;
         state.active_window = active_window;
         state.invoked_externally = invoked_externally;
-        state.screenshot_path = None;
-        state.screenshot_label.clear();
+        let (prompt, screenshot) = state.unsent.take().map(|u| (u.prompt, u.screenshot)).unwrap_or_default();
+        let (path, label) = screenshot.unzip();
+        state.screenshot_path = path;
+        state.screenshot_label = label.unwrap_or_default();
         state.capturing_screenshot = false;
         state.capture_generation = state.capture_generation.wrapping_add(1);
+        prompt
     });
 
     let bridge = window.global::<QuickSummonBridge>();
     bridge.set_prompt_required(false);
     bridge.set_launch_error("".into());
-    bridge.set_prompt("".into());
+    bridge.set_prompt(prompt.into());
     bridge.set_picker_open(false);
     bridge.set_include_window_context(true);
     bridge.set_status_note("".into());
@@ -336,11 +378,9 @@ fn complete_dispatch_ui(
     app: &Rc<App>,
     window: &AppWindow,
     session: &str,
-    target_name: &str,
-    open_in_main: bool,
-    restore_window: Option<ActiveWindow>,
+    after: After,
 ) {
-    if open_in_main {
+    if after.open_in_main {
         if window.get_surface() != "chats" {
             window.set_surface("chats".into());
         }
@@ -349,8 +389,8 @@ fn complete_dispatch_ui(
         app.focus_composer();
     } else {
         // i18n: Quick chat confirmation toast after sending a prompt in the background; {} is the agent's name
-        show_toast(window, tr!("Sent to {}", target_name));
-        if let Some(prev) = restore_window {
+        show_toast(window, tr!("Sent to {}", app.engine.borrow().chat_name(session)));
+        if let Some(prev) = after.restore_window {
             restore_previous_window(&prev);
         }
     }
@@ -370,17 +410,17 @@ fn submit(app: &Rc<App>, window: &AppWindow, force_open_in_main: bool) {
     let include_ctx = bridge.get_include_window_context();
     let open_in_main = force_open_in_main || bridge.get_open_in_main();
 
-    let (target, active_window, screenshot_path, invoked_externally) = STATE.with(|cell| {
+    let (target, active_window, screenshot, invoked_externally) = STATE.with(|cell| {
         let state = cell.borrow();
         (
             state.targets.get(state.target_index).cloned(),
             state.active_window.clone(),
-            state.screenshot_path.clone(),
+            state.screenshot_path.clone().map(|path| (path, state.screenshot_label.clone())),
             state.invoked_externally,
         )
     });
 
-    if raw_prompt.trim().is_empty() && screenshot_path.is_none() {
+    if raw_prompt.trim().is_empty() && screenshot.is_none() {
         bridge.set_status_note("".into());
         // A capture already in progress will either attach the image or report its own error.
         bridge.set_prompt_required(!bridge.get_capturing_screenshot());
@@ -393,6 +433,8 @@ fn submit(app: &Rc<App>, window: &AppWindow, force_open_in_main: bool) {
     } else {
         None
     };
+    let unsent = Unsent { prompt: raw_prompt.clone(), text: final_text, screenshot };
+    let after = After { open_in_main, restore_window };
 
     // Determine target session: explicit @agent mention in prompt overrides default pill.
     let target_session = target
@@ -448,14 +490,7 @@ fn submit(app: &Rc<App>, window: &AppWindow, force_open_in_main: bool) {
     bridge.set_status_note("".into());
 
     if effective_session == NEW_CHAT_SESSION {
-        STATE.with(|cell| {
-            cell.borrow_mut().pending = Some(PendingDispatch::WaitingNewAgent {
-                text: final_text,
-                screenshot_path,
-                open_in_main,
-                restore_window,
-            });
-        });
+        STATE.with(|cell| cell.borrow_mut().pending.push(Pending { wait: Wait::NewAgent, unsent, after }));
         if is_open(app) {
             commands::close_overlay(app, window);
         }
@@ -465,64 +500,58 @@ fn submit(app: &Rc<App>, window: &AppWindow, force_open_in_main: bool) {
         return;
     }
 
-    let target_name = app.engine.borrow().chat_name(&effective_session);
     if is_open(app) {
         commands::close_overlay(app, window);
     }
-    dispatch_to_existing_session(
-        app,
-        window,
-        &effective_session,
-        &target_name,
-        &final_text,
-        screenshot_path,
-        open_in_main,
-        restore_window,
-    );
+    dispatch_to_existing_session(app, window, &effective_session, unsent, after);
 }
 
-#[allow(clippy::too_many_arguments)]
-fn dispatch_to_existing_session(
-    app: &Rc<App>,
-    window: &AppWindow,
-    session: &str,
-    target_name: &str,
-    text: &str,
-    screenshot_path: Option<PathBuf>,
-    open_in_main: bool,
-    restore_window: Option<ActiveWindow>,
-) {
-    if let Some(path) = screenshot_path {
-        let ready_now = {
-            let mut engine = app.engine.borrow_mut();
-            engine.attach_file(session, &path);
-            engine.can_send(session)
-        };
-        if ready_now {
-            app.engine
-                .borrow_mut()
-                .send_composer_to(session, session, text, false);
-            pump_now(app);
-            complete_dispatch_ui(app, window, session, target_name, open_in_main, restore_window);
-        } else {
-            STATE.with(|cell| {
-                cell.borrow_mut().pending = Some(PendingDispatch::WaitingUpload {
-                    session: session.to_owned(),
-                    target_name: target_name.to_owned(),
-                    text: text.to_owned(),
-                    open_in_main,
-                    restore_window,
-                });
-            });
-            // i18n: Quick chat toast while a window screenshot is uploading to a remote computer
-            show_toast(window, tr!("Uploading screenshot…"));
-            pump_now(app);
-        }
-    } else {
-        app.engine.borrow_mut().send_to(session, text, false);
+fn dispatch_to_existing_session(app: &Rc<App>, window: &AppWindow, session: &str, unsent: Unsent, after: After) {
+    let Some((path, _)) = &unsent.screenshot else {
+        app.engine.borrow_mut().send_to(session, &unsent.text, false);
         pump_now(app);
-        complete_dispatch_ui(app, window, session, target_name, open_in_main, restore_window);
+        complete_dispatch_ui(app, window, session, after);
+        return;
+    };
+    // The screenshot goes through the chat's composer, which may hold a draft
+    // and files of its own: those stay.
+    let attached = app.engine.borrow_mut().attach_file(session, path);
+    let Some(attachment) = attached else {
+        give_back(app, window, unsent);
+        return;
+    };
+    if app.engine.borrow_mut().send_with_attachment(session, &attachment, &unsent.text) {
+        pump_now(app);
+        complete_dispatch_ui(app, window, session, after);
+        return;
     }
+    let wait = Wait::Upload { session: session.to_owned(), attachment };
+    STATE.with(|cell| cell.borrow_mut().pending.push(Pending { wait, unsent, after }));
+    // i18n: Quick chat toast while a window screenshot is uploading to a remote computer
+    show_toast(window, tr!("Uploading screenshot…"));
+    pump_now(app);
+}
+
+/// Keeps a prompt that could not be sent for the next time Quick Summon opens.
+fn give_back(app: &Rc<App>, window: &AppWindow, unsent: Unsent) {
+    STATE.with(|cell| {
+        let mut state = cell.borrow_mut();
+        state.unsent = Some(match state.unsent.take() {
+            Some(first) => Unsent {
+                prompt: clarp_presenter::mentions::add_below(&first.prompt, &unsent.prompt),
+                screenshot: unsent.screenshot.or(first.screenshot),
+                ..unsent
+            },
+            None => unsent,
+        });
+    });
+    if app.engine.borrow().error().is_empty() {
+        // i18n: the selected chat has no verified connection for dictation
+        app.engine.borrow_mut().report_error(&tr!("Could not send. Check the connection and try again."));
+    }
+    let reason = app.engine.borrow().error().to_owned();
+    show_toast(window, reason);
+    pump_now(app);
 }
 
 /// Follows engine changes for live target refresh, new-chat creation, and screenshot uploads.
@@ -557,101 +586,40 @@ pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
         sync_bridge(app, window);
     }
 
-    // 2. Drive any pending background dispatch (new quick chat or remote screenshot upload).
-    let pending = STATE.with(|cell| cell.borrow_mut().pending.take());
-    let Some(pending) = pending else { return };
-
-    match pending {
-        PendingDispatch::WaitingNewAgent {
-            text,
-            screenshot_path,
-            open_in_main,
-            restore_window,
-        } => {
-            let created_session = changes.iter().find_map(|c| match c {
-                Change::AgentMutated(session) => Some(session.clone()),
-                _ => None,
-            });
-            if let Some(session) = created_session {
-                let target_name = app.engine.borrow().chat_name(&session);
-                dispatch_to_existing_session(
-                    app,
-                    window,
-                    &session,
-                    &target_name,
-                    &text,
-                    screenshot_path,
-                    open_in_main,
-                    restore_window,
-                );
-            } else if changes.iter().any(|c| matches!(c, Change::Error | Change::LaunchPoolEmpty))
-                && !app.engine.borrow().error().is_empty()
-            {
-                // Drop pending dispatch on creation failure; Engine already shows the error banner.
-            } else {
-                STATE.with(|cell| {
-                    cell.borrow_mut().pending = Some(PendingDispatch::WaitingNewAgent {
-                        text,
-                        screenshot_path,
-                        open_in_main,
-                        restore_window,
-                    });
-                });
-            }
-        }
-        PendingDispatch::WaitingUpload {
-            session,
-            target_name,
-            text,
-            open_in_main,
-            restore_window,
-        } => {
-            let composer_changed = changes
-                .iter()
-                .any(|c| matches!(c, Change::Composer(s) if s == &session));
-            if !composer_changed {
-                STATE.with(|cell| {
-                    cell.borrow_mut().pending = Some(PendingDispatch::WaitingUpload {
-                        session,
-                        target_name,
-                        text,
-                        open_in_main,
-                        restore_window,
-                    });
-                });
-                return;
-            }
-            let (ready, failed) = {
-                let engine = app.engine.borrow();
-                let attachments = engine.attachments(&session);
-                let failed = attachments
-                    .iter()
-                    .any(|a| a.get("status").and_then(Value::as_str) == Some("failed"));
-                (engine.can_send(&session), failed)
+    // 2. Drive what waits for a new quick chat or a screenshot upload. Taken
+    // out first: sending refreshes again, and must not find it twice.
+    for pending in STATE.with(|cell| std::mem::take(&mut cell.borrow_mut().pending)) {
+        let (launching, upload) = {
+            let engine = app.engine.borrow();
+            let upload = match &pending.wait {
+                Wait::Upload { session, attachment } => engine
+                    .attachments(session)
+                    .into_iter()
+                    .find(|a| a["id"] == attachment.as_str())
+                    .and_then(|a| a["status"].as_str().map(str::to_owned)),
+                Wait::NewAgent => None,
             };
-            if ready {
-                app.engine
-                    .borrow_mut()
-                    .send_composer_to(&session, &session, &text, false);
-                pump_now(app);
-                complete_dispatch_ui(
-                    app,
-                    window,
-                    &session,
-                    &target_name,
-                    open_in_main,
-                    restore_window,
-                );
-            } else if !failed {
-                STATE.with(|cell| {
-                    cell.borrow_mut().pending = Some(PendingDispatch::WaitingUpload {
-                        session,
-                        target_name,
-                        text,
-                        open_in_main,
-                        restore_window,
-                    });
-                });
+            (engine.launching(), upload)
+        };
+        let step = next(&pending.wait, changes, launching, upload.as_deref());
+        let Pending { wait, unsent, after } = pending;
+        match (step, wait) {
+            (Next::Wait, wait) => STATE.with(|cell| cell.borrow_mut().pending.push(Pending { wait, unsent, after })),
+            (Next::Created(session), _) => dispatch_to_existing_session(app, window, &session, unsent, after),
+            (Next::SendUpload, Wait::Upload { session, attachment }) => {
+                if app.engine.borrow_mut().send_with_attachment(&session, &attachment, &unsent.text) {
+                    pump_now(app);
+                    complete_dispatch_ui(app, window, &session, after);
+                } else {
+                    give_back(app, window, unsent);
+                }
+            }
+            (_, wait) => {
+                if let Wait::Upload { session, attachment } = wait {
+                    // It comes back with the prompt.
+                    app.engine.borrow_mut().remove_attachment(&session, &attachment);
+                }
+                give_back(app, window, unsent);
             }
         }
     }

@@ -217,6 +217,8 @@ pub trait PublicationsDataPort {
     fn library_artifact_status(&self, session: &str, id: &str) -> &str;
     fn library_discard_pending(&self, session: &str, id: &str) -> bool;
     fn publication_image(&self, session: &str, asset_id: &str) -> Option<&str>;
+    /// The picture could not be read: none is on its way.
+    fn publication_image_failed(&self, session: &str, asset_id: &str) -> bool;
 }
 
 /// Read-only port for projecting the Dashboards surface.

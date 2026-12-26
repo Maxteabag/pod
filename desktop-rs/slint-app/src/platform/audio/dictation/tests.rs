@@ -58,6 +58,7 @@ fn ready(d: &mut Dictations, session: &str, tag: &str) {
         trace: "trace".into(),
         transcription: "id".into(),
         hands_free: false,
+        cut_short: false,
     }), &mut notices);
     assert_eq!(notices, [Notice::Dictation(tag.into())]);
 }
@@ -83,12 +84,15 @@ fn same_address_replacement_before_reply_or_after_queue_retires_the_recording() 
         d.take("one", |_| Some(primary("A")), |_, _| posts += 1);
         assert_eq!(posts, 1);
         if before_reply {
-            d.observe(|_| Some(primary("B")), &[Change::ServerInfo], &mut vec![]);
+            let mut notices = vec![];
+            d.observe(|_| Some(primary("B")), &[Change::ServerInfo], &mut notices);
+            assert_eq!(notices, [Notice::Undelivered, Notice::Changed]);
             assert!(d.posted("one").is_none());
         } else {
             ready(&mut d, "x", "one");
             // The engine changed without a corresponding audio endpoint change.
             assert_eq!(notice(&mut d, "one", primary("B")), None);
+            assert!(std::mem::take(&mut d.undelivered), "a dropped dictation is reported");
         }
         assert_eq!(notice(&mut d, "one", primary("A")), None);
         assert_eq!(d.requests.in_flight(), 0);
@@ -177,7 +181,7 @@ fn replacement_while_waiting_drops_only_the_affected_upload() {
     let mut notices = Vec::new();
     d.observe(|s| Some(if s == CHAT { peer(&a, "new") } else { primary("A") }),
         &[Change::ServerInfo, Change::Roster], &mut notices);
-    assert_eq!(notices, [Notice::Dictation("two".into()), Notice::Changed]);
+    assert_eq!(notices, [Notice::Dictation("two".into()), Notice::Undelivered, Notice::Changed]);
     assert_eq!(notice(&mut d, "one", peer(&a, "key")), None);
     assert_eq!(d.requests.for_session(CHAT), 0);
     let mut uploads = 0;
@@ -248,6 +252,20 @@ fn a_verified_recording_can_wait_but_cannot_continue_on_a_new_route() {
     assert!(!d.capturing());
     d.observe(|_| Some(primary("A")), &[Change::ServerInfo], &mut notices);
     assert!(!d.capturing());
+}
+
+#[test]
+fn a_dictation_the_microphone_cut_short_says_so_when_it_is_delivered() {
+    for cut in [true, false] {
+        let mut d = Dictations::default();
+        capture(&mut d, "x", "one", primary("A"));
+        if cut {
+            d.cut_short("one");
+        }
+        ready(&mut d, "x", "one");
+        let (_, transcript) = d.take("one", |_| Some(primary("A")), |_, _| unreachable!()).unwrap();
+        assert_eq!(transcript.cut_short, cut);
+    }
 }
 
 #[test]
@@ -337,13 +355,14 @@ fn an_early_final_releases_only_its_own_lease_before_a_roster_refresh() {
         assert!(RecordingLease::new(Some(path.clone())).acquire("other"));
         audio.recheck_dictations(&engine, &[Change::Roster]);
         audio.stop_recording();
-        assert!(!audio.notices.iter().any(|notice| matches!(notice, Notice::Error(_))));
+        let errors = audio.notices.iter().filter(|notice| matches!(notice, Notice::Error(_))).count();
+        assert_eq!(errors, usize::from(tag == "empty"), "only silence is mentioned");
         if tag == "words" {
             assert_eq!(audio.notices, [Notice::Dictation(tag.into()), Notice::Changed]);
             let (target, result) = audio.dictations.take(tag, |_| Some(route()), |_, _| unreachable!()).unwrap();
             assert_eq!((target.as_str(), result.text.as_str(), result.transcription.as_str()), ("x", "hello", "original"));
         } else {
-            assert_eq!(audio.notices, [Notice::Changed]);
+            assert!(matches!(audio.notices[..], [Notice::Error(_), Notice::Changed]));
         }
         assert!(audio.dictations.pending.is_empty());
         assert_eq!(audio.transcriptions_in_flight(), 0);

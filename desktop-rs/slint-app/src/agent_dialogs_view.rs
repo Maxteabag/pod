@@ -332,6 +332,8 @@ pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
             Change::AssignmentRequested { session, automatic } if name.is_empty() && !app.switcher.borrow().open => {
                 open_assign(app, window, session, *automatic);
             }
+            // The answer went with the connection.
+            Change::Endpoint => state(|s| s.submitting = false),
             Change::Error if !app.engine.borrow().error().is_empty() => state(|s| s.submitting = false),
             _ => {}
         }

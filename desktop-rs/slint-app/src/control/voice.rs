@@ -20,6 +20,9 @@ thread_local! {static LIVE: RefCell<Vec<Call>>=const{RefCell::new(Vec::new())};}
 thread_local! {static CONNECTING:Cell<bool>=const{Cell::new(false)};}
 struct Connecting;
 
+/// How long a hang-up waits for the call to say goodbye.
+const HANG_UP: Duration = Duration::from_secs(4);
+
 // i18n: Calls page, error: the connection of a call broke
 fn lost() -> String {
     clarp_core::tr!("The call was disconnected.")
@@ -66,14 +69,16 @@ impl Drop for Connecting {
     }
 }
 
-pub fn retire(generation: Option<u64>) {
+/// Ends the calls of a Host or sign-in that was left, and says so; also of
+/// one whose own connection ended.
+pub fn retire(generation: u64) {
     LIVE.with_borrow_mut(|calls| {
         calls.retain(|c| {
-            if Some(c.generation) != generation {
+            let left = c.generation != generation;
+            if left {
                 c.controls.hold(true);
-                return false;
             }
-            if c.task.is_finished() {
+            if left || c.task.is_finished() {
                 if let Some(w) = crate::window() {
                     w.global::<crate::StageBridge>()
                         .set_problem(lost().into());
@@ -136,7 +141,15 @@ pub(super) async fn execute(
             tasks.push(c.task);
         }
         for task in tasks {
-            task.await.map_err(|_| lost())??
+            // Without a network the goodbye may never leave. The task holds
+            // the microphone, so it ends here at the latest.
+            let abort = task.abort_handle();
+            let runtime = app.engine.borrow().runtime();
+            let ended = runtime.spawn(async move { tokio::time::timeout(HANG_UP, task).await }).await.map_err(|_| lost())?;
+            match ended {
+                Ok(done) => done.map_err(|_| lost())??,
+                Err(_) => abort.abort(),
+            }
         }
         return Ok(());
     }

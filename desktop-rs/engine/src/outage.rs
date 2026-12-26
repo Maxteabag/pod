@@ -61,6 +61,9 @@ pub(crate) struct CatchUp {
 #[derive(Default)]
 pub(crate) struct OutageState {
     pub(crate) outage: clarp_core::outage::Outage,
+    /// What a replaced connection left without an answer, said once the new
+    /// one is under way.
+    pub(crate) unanswered: String,
     /// Bumped when an outage ends or the Host changes: a timer of the one
     /// before does nothing.
     pub(crate) epoch: u64,

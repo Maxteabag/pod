@@ -19,6 +19,8 @@ impl Engine {
         self.settle_transits();
         self.settle_profile();
         self.settle_searches();
+        self.settle_dashboards();
+        self.settle_intentions();
     }
 
     /// Another Host: what is kept under a chat's bare name would show in the
@@ -35,6 +37,8 @@ impl Engine {
         self.forget_profile();
         self.forget_searches();
         self.forget_stories();
+        self.forget_dashboards();
+        self.forget_intentions();
     }
 }
 

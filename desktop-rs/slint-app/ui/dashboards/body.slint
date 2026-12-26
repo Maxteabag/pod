@@ -49,8 +49,8 @@ component NativeBlock inherits VerticalLayout {
     if root.block.kind == "kv": KvBlock { block: root.block; }
     if root.block.kind == "input": InputBlock { block: root.block; artifact: root.artifact; }
     if root.block.kind == "image": ImageBlock { block: root.block; lane-width: root.lane-width; artifact: root.artifact; }
-    if root.block.kind == "audio": AudioBlock { block: root.block; }
-    if root.block.kind == "video": VideoBlock { block: root.block; lane-width: root.lane-width; }
+    if root.block.kind == "audio": AudioBlock { block: root.block; artifact: root.artifact; }
+    if root.block.kind == "video": VideoBlock { block: root.block; lane-width: root.lane-width; artifact: root.artifact; }
     if root.block.kind == "metrics": MetricGrid { tiles: root.block.metrics; lane-width: root.lane-width; }
     // Progress bars card
     if root.block.kind == "progress": Rectangle {

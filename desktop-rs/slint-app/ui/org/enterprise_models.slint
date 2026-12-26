@@ -104,6 +104,8 @@ export global OrgGovBridge {
     in-out property <bool> mcp-remove-headers;
 
     // Model Routing Tab
+    // The form holds the chosen scope's rules. Nothing can be saved before that.
+    in-out property <bool> routing-loaded;
     in-out property <string> routing-scope: "org";
     in-out property <string> routing-group-slug;
     in-out property <bool> routing-managed-mode;

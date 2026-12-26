@@ -91,6 +91,8 @@ pub(crate) struct Launch {
     available_mcp_servers: Vec<Value>,
     starting_contact: String,
     starting_backend: String,
+    /// `create_agent` was sent and not answered yet.
+    creating: bool,
     last_working_directory: String,
     last_backend: String,
     /// The launch dialog's folder; empty means home. Not saved: creating
@@ -520,6 +522,16 @@ impl Engine {
         self.launch.starting_contact.clone()
     }
 
+    /// A new agent may still come of the last start. False once the Host
+    /// refused it, the connection it was asked on is gone, or the agent the
+    /// Host confirmed did not show up in time.
+    pub fn launching(&self) -> bool {
+        if self.launch.pending_created_session.is_empty() {
+            return self.launch.creating || !self.launch.starting_contact.is_empty();
+        }
+        self.launch.created_snapshot_attempts <= CREATED_SNAPSHOT_ATTEMPTS
+    }
+
     /// A snapshot applied to the roster: contacts and MCP servers follow
     /// it, and an awaited creation is looked for. True while that creation
     /// is still missing, so the snapshot selects nothing yet.
@@ -676,10 +688,12 @@ impl Engine {
             "fork" if !past_session_id.is_empty() => body["fork_session_id"] = json!(past_session_id),
             _ => {}
         }
+        self.launch.creating = true;
         self.api.post_json(&format!("agent-create:{replace_session}"), "/agents", body, None);
     }
 
     pub(super) fn created_agent(&mut self, tag: &str, object: &Object) {
+        self.launch.creating = false;
         if tag == "contact-create" {
             let backend = self.launch.starting_backend.clone();
             if !backend.is_empty() && self.launch.last_backend != backend {
@@ -737,9 +751,12 @@ impl Engine {
     /// A start the old connection never answered is not under way any more:
     /// another may be made. One the Host confirmed is still awaited.
     pub(crate) fn settle_launch(&mut self) {
-        if !self.launch.starting_contact.is_empty() && self.launch.pending_created_session.is_empty() {
+        if self.launch.pending_created_session.is_empty() && self.launching() {
+            self.launch.creating = false;
             self.launch.starting_contact.clear();
             self.launch.starting_backend.clear();
+            // i18n: Quick chat setup, fallback error when session creation fails
+            self.outage.unanswered = tr!("Couldn’t start the chat. Try again.");
             self.changes.push(Change::Launch);
         }
     }

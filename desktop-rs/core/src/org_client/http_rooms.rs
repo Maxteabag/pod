@@ -158,13 +158,13 @@ impl OrgApiBuilder {
         }
     }
 
-    pub fn room_events(&self, room_id: &str, last_event_id: Option<i64>) -> OrgApiRequest {
+    pub fn room_events(&self, room_id: &str, last_seq: i64) -> OrgApiRequest {
         let mut headers = self.bearer_headers(None);
         headers.push(("Accept".to_owned(), "text/event-stream".to_owned()));
         headers.push(("Cache-Control".to_owned(), "no-cache".to_owned()));
-        if let Some(seq) = last_event_id.filter(|s| *s > 0) {
-            headers.push(("Last-Event-ID".to_owned(), seq.to_string()));
-        }
+        // Also for a room without messages: without a place to go on from the
+        // stream starts at the newest, past one posted while it connected.
+        headers.push(("Last-Event-ID".to_owned(), last_seq.max(0).to_string()));
         OrgApiRequest {
             method: "GET",
             url: self.endpoint(&format!("/v1/rooms/{}/events", encode_segment(room_id))),

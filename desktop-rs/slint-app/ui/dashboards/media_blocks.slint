@@ -74,6 +74,7 @@ export component ImageBlock inherits Rectangle {
 
 export component AudioBlock inherits Rectangle {
     in property <DashBlockView> block;
+    in property <bool> artifact;
     property <bool> is-active: NativeBridge.active-media-key == root.block.key && PlaybackBridge.kind == "audio";
     property <bool> is-playing: root.is-active && (PlaybackBridge.playing || PlaybackBridge.preparing);
 
@@ -92,6 +93,7 @@ export component AudioBlock inherits Rectangle {
             primary: !root.is-playing;
             clicked => {
                 NativeBridge.toggle-media(
+                    root.artifact,
                     "audio",
                     root.block.key,
                     root.block.media-src,
@@ -137,6 +139,7 @@ export component AudioBlock inherits Rectangle {
 export component VideoBlock inherits Rectangle {
     in property <DashBlockView> block;
     in property <length> lane-width;
+    in property <bool> artifact;
     property <bool> is-active: NativeBridge.active-media-key == root.block.key && PlaybackBridge.kind == "video";
     property <length> preview-h:
         root.block.media-aspect > 0 && root.lane-width > Grid.u32
@@ -178,6 +181,7 @@ export component VideoBlock inherits Rectangle {
                         primary: true;
                         clicked => {
                             NativeBridge.toggle-media(
+                                root.artifact,
                                 "video",
                                 root.block.key,
                                 root.block.media-src,

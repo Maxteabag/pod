@@ -56,6 +56,41 @@ impl Dashboards {
 }
 
 impl Engine {
+    /// The connection is replaced: what was asked on it is never answered.
+    pub(crate) fn settle_dashboards(&mut self) {
+        let boards = &mut self.dashboards;
+        let mut waited = boards.list_loading || boards.detail_loading || boards.action_running;
+        // A list that never came is asked for once connected, like a stale one.
+        boards.loaded |= boards.list_loading;
+        boards.list_loading = false;
+        boards.detail_loading = false;
+        boards.list_generation += 1;
+        boards.detail_generation += 1;
+        boards.drill_generation += 1;
+        for frame in boards.drill_stacks.values_mut().flatten().filter(|frame| frame.loading) {
+            frame.loading = false;
+            // i18n: Dashboards, a button that opens details brought back nothing to show
+            frame.error = clarp_core::tr!("This could not be opened. Try again.");
+            waited = true;
+        }
+        if std::mem::take(&mut boards.action_running) {
+            // i18n: an action whose answer was lost with the connection
+            self.outage.unanswered = clarp_core::tr!("Connection interrupted. Check the result before retrying.");
+        }
+        if waited {
+            self.changes.push(Change::Dashboards);
+        }
+    }
+
+    /// Another Host: its dashboards are read once it is connected, where the
+    /// last one's were in use.
+    pub(crate) fn forget_dashboards(&mut self) {
+        let used = self.dashboards.loaded;
+        self.dashboards.reset_for_host("");
+        self.dashboards.loaded = used;
+        self.changes.push(Change::Dashboards);
+    }
+
     // ---- queries ---------------------------------------------------------
 
     pub fn dashboards(&self) -> &[DashboardSummary] {
@@ -412,14 +447,13 @@ impl Engine {
         if let Some(id) = tag.strip_prefix("dashboards-action:") {
             let res = dashboards::parse_action_result(object);
             self.dashboards.action_running = false;
-            if !res.message.is_empty() {
-                self.dashboards.toast = res.message;
-            } else if res.ok {
+            match (res.ok, res.message.is_empty()) {
+                (true, false) => self.dashboards.toast = res.message,
                 // i18n: Dashboards, short confirmation after a button on a dashboard did its work
-                self.dashboards.toast = clarp_core::tr!("Done.");
-            } else {
+                (true, true) => self.dashboards.toast = clarp_core::tr!("Done."),
+                (false, false) => self.dashboards.error = res.message,
                 // i18n: Dashboards, a button on a dashboard did not work and gave no reason
-                self.dashboards.error = clarp_core::tr!("This could not be done. Try again.");
+                (false, true) => self.dashboards.error = clarp_core::tr!("This could not be done. Try again."),
             }
             self.changes.push(Change::Dashboards);
             if res.refresh && self.dashboards.selected_id == id {
@@ -494,11 +528,8 @@ impl Engine {
         }
         match signal {
             SseSignal::Connected(true) => {
-                if self.dashboards.endpoint_host != self.base_url {
-                    let host = self.base_url.clone();
-                    self.dashboards.reset_for_host(&host);
-                    self.changes.push(Change::Dashboards);
-                } else if self.dashboards.loaded && !self.dashboards.list_loading {
+                // Another Host's go when its list is asked for.
+                if self.dashboards.loaded && !self.dashboards.list_loading {
                     self.load_dashboards();
                 }
             }
@@ -595,6 +626,43 @@ mod tests {
             action_reply.as_object().unwrap()
         ));
         assert_eq!(engine.dashboards_toast(), "Checked OK");
+    }
+
+    #[test]
+    fn a_replaced_connection_leaves_nothing_under_way() {
+        let mut engine = test_engine();
+        engine.load_dashboards();
+        engine.dashboards.selected_id = "pulse".into();
+        engine.select_dashboard("pulse");
+        engine.push_dashboard_drill_action("S09", "inspect", json!({}));
+        engine.run_dashboard_action("pulse", "check", json!({}));
+        engine.settle_dashboards();
+        assert!(!engine.dashboards_loading() && !engine.dashboard_action_running());
+        assert!(!engine.dashboard_drill_stack()[0].loading && !engine.dashboard_drill_stack()[0].error.is_empty());
+        assert!(engine.outage.unanswered.contains("interrupted"));
+        engine.dashboards_sse(&SseSignal::Connected(true));
+        assert!(engine.dashboards.list_loading, "the list is asked for again");
+
+        engine.settle_dashboards();
+        engine.dashboards.active = Some(DashboardDetail::default());
+        engine.forget_dashboards();
+        assert!(engine.active_dashboard().is_none() && engine.selected_dashboard_id().is_empty());
+        engine.dashboards_sse(&SseSignal::Connected(true));
+        assert!(engine.dashboards.list_loading, "and another Host's too");
+    }
+
+    #[test]
+    fn an_action_the_host_refused_is_not_a_success() {
+        let mut engine = test_engine();
+        for (reply, toast, error) in [
+            (json!({"ok": false, "stderr": "boom"}), "", "boom"),
+            (json!({"ok": true, "message": "Checked"}), "Checked", ""),
+        ] {
+            engine.dashboards.error.clear();
+            engine.dashboards.toast.clear();
+            assert!(engine.dashboards_json("dashboards-action:pulse", reply.as_object().unwrap()));
+            assert_eq!((engine.dashboards_toast(), engine.dashboards_error()), (toast, error));
+        }
     }
 
     #[test]

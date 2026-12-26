@@ -19,6 +19,8 @@ pub(crate) struct LoadedSkillsState {
     pub(crate) pending: i32,
     pub(crate) error: String,
     pub(crate) session: String,
+    /// When the lists were last asked for.
+    asked: Option<std::time::Instant>,
     pub(crate) supported: Option<bool>,
 }
 
@@ -104,6 +106,25 @@ impl Engine {
         self.loaded_skills.skills.clone()
     }
 
+    /// The skills `session`'s agent has, for the list after "/". `None`
+    /// when its Host cannot say (an older Host, or a read that failed). The
+    /// Host is asked for a chat it was not asked about yet, and again when
+    /// the list opens (`opening`) on an answer older than half a minute;
+    /// `Change::LoadedSkills` says that the answer is here.
+    pub fn agent_skills(&mut self, session: &str, opening: bool) -> Option<Vec<LoadedSkill>> {
+        on_peer!(self.peer_mut(session), |engine, local| {
+            return engine.agent_skills(local, opening);
+        });
+        if !self.loaded_skills_offered() || self.loaded_skills.supported == Some(false) {
+            return None;
+        }
+        let old = self.loaded_skills.asked.is_none_or(|at| at.elapsed() > std::time::Duration::from_secs(30));
+        if self.loaded_skills.session != session || (opening && old) {
+            self.load_skills_and_mcp(session);
+        }
+        self.loaded_skills.error.is_empty().then(|| self.loaded_skills.skills.clone())
+    }
+
     pub fn loaded_mcp_for_session(&self, session: &str) -> Vec<LoadedMcpServer> {
         if !session.is_empty() {
             on_peer!(self.peer_ref(session), |engine, _local| {
@@ -159,6 +180,7 @@ impl Engine {
         self.loaded_skills.pending = 0;
         self.loaded_skills.error.clear();
         self.loaded_skills.session.clear();
+        self.loaded_skills.asked = None;
         self.loaded_skills.supported = None;
     }
 
@@ -201,7 +223,13 @@ impl Engine {
         let generation = self.loaded_skills.generation;
         self.loaded_skills.pending = 2;
         self.loaded_skills.error.clear();
+        if self.loaded_skills.session != session {
+            // The other chat's skills are not this one's, not even meanwhile.
+            self.loaded_skills.skills.clear();
+            self.loaded_skills.mcp_servers.clear();
+        }
         self.loaded_skills.session = session.to_owned();
+        self.loaded_skills.asked = Some(std::time::Instant::now());
         self.changes.push(Change::LoadedSkills);
 
         let session_clean = session.trim();
@@ -255,6 +283,38 @@ impl Engine {
             self.changes.push(Change::LoadedSkills);
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod skill_list_tests {
+    use crate::connection::forget_order::idle_engine;
+    use serde_json::json;
+
+    #[test]
+    fn the_slash_list_is_the_open_chats_own() {
+        let mut engine = idle_engine("https://host.test");
+        assert_eq!(engine.agent_skills("rachel", true), None, "the Host has not said it can tell");
+        let info = json!({"contract": {"host": 300}, "capabilities": {"features": ["loaded_skills"]}});
+        engine.loaded_skills_server_info(info.as_object().unwrap());
+
+        let answer = |engine: &mut crate::Engine, name: &str| {
+            let tag = format!("loaded-skills:{}", engine.loaded_skills.generation);
+            engine.loaded_skills_json(&tag, json!({"skills": [{"id": name, "name": name}]}).as_object().unwrap());
+        };
+        assert_eq!(engine.agent_skills("rachel", true), Some(Vec::new()), "asked, not answered yet");
+        answer(&mut engine, "deploy");
+        let asked = engine.loaded_skills.generation;
+        assert_eq!(engine.agent_skills("rachel", true).unwrap()[0].name, "deploy");
+        assert_eq!(engine.loaded_skills.generation, asked, "a fresh answer is not asked for again");
+        assert_eq!(engine.agent_skills("bella", false), Some(Vec::new()), "never another chat's skills");
+        assert!(engine.loaded_skills.generation > asked);
+
+        let tag = format!("loaded-skills:{}", engine.loaded_skills.generation);
+        engine.loaded_skills_failure(&tag, "no answer", 500);
+        assert_eq!(engine.agent_skills("bella", false), None);
+        engine.loaded_skills_failure(&tag, "", 404);
+        assert_eq!(engine.agent_skills("bella", true), None, "an older Host");
     }
 }
 

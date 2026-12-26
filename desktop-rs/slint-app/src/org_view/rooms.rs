@@ -1,25 +1,30 @@
 //! Organization rooms list, message timeline, SSE streaming, stop/resume, and peer cards.
 
 use crate::control::bindings::*;
-use clarp_core::org_client::{OrgCreateRoom, OrgRoomStreamEvent, OrgSendRoomMessage};
+use clarp_core::org_client::{
+    OrgCreateRoom, OrgRoomMessage, OrgRoomStreamEvent, OrgSendRoomMessage,
+};
 use clarp_core::tr;
-use clarp_net::org::OrgRoomStreamSignal;
+use clarp_net::org::{OrgHttpClient, OrgRoomStreamSignal};
 use slint::{ComponentHandle, SharedString};
 
 use crate::{AppWindow, OrgBridge, OrgRoomItem, OrgRoomMessageItem, model_sync};
 
 use super::{
-    STATE, ask_sign_in, current_client, day_and_time, set_busy, set_error, set_status, short_hash,
+    OrgState, STATE, ask_sign_in, current_client, day_and_time, set_busy, set_error, set_status,
+    short_hash, workspace,
 };
 
+/// The most the server gives in one answer.
+const PAGE: i64 = 500;
+
 pub(super) fn stop_room_stream() {
-    STATE.with(|s| {
-        if let Some(handle) = s.borrow_mut().room_stream.take() {
-            handle.abort();
-        }
-    });
+    let was_reading = STATE.with_borrow_mut(OrgState::leave_room);
     if let Some(window) = crate::window() {
         window.global::<OrgBridge>().set_room_stream_live(false);
+        if was_reading {
+            set_busy(&window, false);
+        }
     }
 }
 
@@ -105,25 +110,35 @@ pub(super) fn run_refresh_rooms(window: &AppWindow) {
     }
     super::groups::load(window);
     set_busy(window, true);
+    let workspace = workspace::mark();
     runtime.spawn(async move {
         let res = client.list_rooms().await;
         let _ = slint::invoke_from_event_loop(move || {
             let Some(window) = crate::window() else { return };
+            if workspace != workspace::mark() { return; }
             match res {
                 Ok(rooms) => {
-                    let auto_select = STATE.with(|s| {
-                        let mut st = s.borrow_mut();
+                    let (open, gone) = STATE.with_borrow_mut(|st| {
                         st.rooms = rooms;
-                        if st.selected_room_id.is_empty() {
-                            st.rooms.first().map(|r| r.room_id.clone())
-                        } else {
-                            None
-                        }
+                        let gone = !st.selected_room_id.is_empty()
+                            && !st.rooms.iter().any(|r| r.room_id == st.selected_room_id);
+                        (workspace::room_to_open(&st.rooms, &st.selected_room_id, st.in_room()), gone)
                     });
+                    if gone {
+                        stop_room_stream();
+                        STATE.with_borrow_mut(|st| {
+                            st.selected_room_id.clear();
+                            st.room_messages.clear();
+                        });
+                        sync_room_messages_model(&window);
+                    }
                     sync_rooms_model(&window);
                     set_busy(&window, false);
-                    if let Some(first_id) = auto_select {
-                        run_select_room(&window, first_id);
+                    // The page may have been left while the list was read.
+                    let shown = window.get_surface() == "organization"
+                        && window.global::<OrgBridge>().get_active_tab() == "rooms";
+                    if let Some(room_id) = open.filter(|_| shown) {
+                        run_select_room(&window, room_id);
                     }
                 }
                 Err(err) => set_error(&window, err),
@@ -132,12 +147,35 @@ pub(super) fn run_refresh_rooms(window: &AppWindow) {
     });
 }
 
+/// Every message after `after`, read before any is drawn: the stream would
+/// bring a long room one message, and one redraw of all of them, at a time.
+async fn read_history(
+    client: &OrgHttpClient,
+    room_id: &str,
+    mut after: i64,
+) -> Result<Vec<OrgRoomMessage>, String> {
+    let mut all = Vec::new();
+    loop {
+        let page = client.room_history(room_id, after, PAGE).await?;
+        let full = page.len() as i64 >= PAGE;
+        let last = page.last().map_or(after, |m| m.seq);
+        all.extend(page);
+        if !full || last <= after {
+            return Ok(all);
+        }
+        after = last;
+    }
+}
+
+/// Opens a room, or goes on with the one that is open from its last message.
 fn run_select_room(window: &AppWindow, room_id: String) {
     stop_room_stream();
-    STATE.with(|s| {
-        let mut st = s.borrow_mut();
-        st.selected_room_id = room_id.clone();
-        st.room_messages.clear();
+    let after = STATE.with_borrow_mut(|st| {
+        if st.selected_room_id != room_id {
+            st.selected_room_id.clone_from(&room_id);
+            st.room_messages.clear();
+        }
+        st.room_messages.last().map_or(0, |m| m.seq)
     });
     sync_rooms_model(window);
     sync_room_messages_model(window);
@@ -149,89 +187,79 @@ fn run_select_room(window: &AppWindow, room_id: String) {
         return;
     }
     set_busy(window, true);
+    let visit = STATE.with_borrow_mut(|st| {
+        st.room_reading = true;
+        st.visit
+    });
     let stream_rt = runtime.clone();
-    let stream_client = client.clone();
-    let rid_for_history = room_id.clone();
     runtime.spawn(async move {
-        let hist = client.room_history(&rid_for_history, 0, 100).await;
+        let history = read_history(&client, &room_id, after).await;
         let _ = slint::invoke_from_event_loop(move || {
             let Some(window) = crate::window() else { return };
-            let still_selected = STATE.with(|s| s.borrow().selected_room_id == rid_for_history);
-            if !still_selected {
+            if STATE.with_borrow(|st| st.visit != visit) {
                 return;
             }
-            match hist {
-                Ok(msgs) => {
-                    let last_seq = msgs.last().map_or(0, |m| m.seq);
-                    STATE.with(|s| s.borrow_mut().room_messages = msgs);
-                    sync_room_messages_model(&window);
-                    set_busy(&window, false);
-
-                    let rid_stream = rid_for_history.clone();
-                    let handle = stream_client.spawn_room_events_stream(
-                        &stream_rt,
-                        rid_stream.clone(),
-                        last_seq,
-                        move |signal| {
-                            let target_room = rid_stream.clone();
-                            let _ = slint::invoke_from_event_loop(move || {
-                                let Some(window) = crate::window() else { return };
-                                if window.get_surface() != "organization" {
-                                    stop_room_stream();
-                                    return;
-                                }
-                                let active = STATE.with(|s| s.borrow().selected_room_id == target_room);
-                                if !active {
-                                    return;
-                                }
-                                match signal {
-                                    OrgRoomStreamSignal::Connected(live) => {
-                                        window.global::<OrgBridge>().set_room_stream_live(live);
-                                    }
-                                    OrgRoomStreamSignal::Event(OrgRoomStreamEvent::Message(msg)) => {
-                                        let appended = STATE.with(|s| {
-                                            let mut st = s.borrow_mut();
-                                            if st.room_messages.iter().any(|m| m.seq == msg.seq) {
-                                                false
-                                            } else {
-                                                st.room_messages.push(msg);
-                                                true
-                                            }
-                                        });
-                                        if appended {
-                                            sync_room_messages_model(&window);
-                                        }
-                                    }
-                                    OrgRoomStreamSignal::Event(OrgRoomStreamEvent::RoomStopped {
-                                        room_id,
-                                        ..
-                                    }) => {
-                                        STATE.with(|s| {
-                                            let mut st = s.borrow_mut();
-                                            for r in &mut st.rooms {
-                                                if r.room_id == room_id {
-                                                    r.stopped = true;
-                                                }
-                                            }
-                                        });
-                                        sync_rooms_model(&window);
-                                        // i18n: Organization rooms, emergency stop reported by a room event
-                                        set_status(&window, tr!("Emergency stop activated. Posting is paused."));
-                                    }
-                                    OrgRoomStreamSignal::Error(err) => {
-                                        window.global::<OrgBridge>().set_room_stream_live(false);
-                                        set_error(&window, err);
-                                    }
-                                }
-                            });
-                        },
-                    );
-                    STATE.with(|s| s.borrow_mut().room_stream = Some(handle));
+            let last_seq = STATE.with_borrow_mut(|st| {
+                st.room_reading = false;
+                for message in history.as_deref().unwrap_or_default() {
+                    workspace::add_message(&mut st.room_messages, message.clone());
                 }
-                Err(err) => set_error(&window, err),
+                st.room_messages.last().map_or(0, |m| m.seq)
+            });
+            if let Err(err) = history {
+                return set_error(&window, err);
             }
+            sync_room_messages_model(&window);
+            set_busy(&window, false);
+            let stream = client.spawn_room_events_stream(&stream_rt, room_id, last_seq, move |signal| {
+                let _ = slint::invoke_from_event_loop(move || room_signal(visit, signal));
+            });
+            STATE.with_borrow_mut(|st| st.room_stream = Some(stream));
         });
     });
+}
+
+fn room_signal(visit: u64, signal: OrgRoomStreamSignal) {
+    let Some(window) = crate::window() else { return };
+    if STATE.with_borrow(|st| st.visit != visit) {
+        return;
+    }
+    if window.get_surface() != "organization" {
+        stop_room_stream();
+        return;
+    }
+    match signal {
+        OrgRoomStreamSignal::Connected(live) => {
+            let bridge = window.global::<OrgBridge>();
+            bridge.set_room_stream_live(live);
+            if live {
+                let said = STATE.with_borrow_mut(|st| std::mem::take(&mut st.stream_error));
+                if !said.is_empty() && bridge.get_error_message() == said.as_str() {
+                    bridge.set_error_message(SharedString::new());
+                }
+            }
+        }
+        OrgRoomStreamSignal::Event(OrgRoomStreamEvent::Message(message)) => {
+            if STATE.with_borrow_mut(|st| workspace::add_message(&mut st.room_messages, message)) {
+                sync_room_messages_model(&window);
+            }
+        }
+        OrgRoomStreamSignal::Event(OrgRoomStreamEvent::RoomStopped { room_id, .. }) => {
+            STATE.with_borrow_mut(|st| {
+                for room in st.rooms.iter_mut().filter(|room| room.room_id == room_id) {
+                    room.stopped = true;
+                }
+            });
+            sync_rooms_model(&window);
+            // i18n: Organization rooms, emergency stop reported by a room event
+            set_status(&window, tr!("Emergency stop activated. Posting is paused."));
+        }
+        OrgRoomStreamSignal::Error(err) => {
+            window.global::<OrgBridge>().set_room_stream_live(false);
+            STATE.with_borrow_mut(|st| st.stream_error.clone_from(&err));
+            set_error(&window, err);
+        }
+    }
 }
 
 
@@ -273,10 +301,12 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             max_hops,
         };
         set_busy(&window, true);
+        let workspace = workspace::mark();
         runtime.spawn(async move {
             let res = client.create_room(&req).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if workspace != workspace::mark() { return; }
                 match res {
                     Ok(room) => {
                         let room_id = room.room_id.clone();
@@ -322,19 +352,18 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             artifacts: Vec::new(),
         };
         b.set_room_composer_text(SharedString::new());
+        let workspace = workspace::mark();
         runtime.spawn(async move {
             let res = client.send_room_message(&room_id, &msg).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if workspace != workspace::mark() { return; }
                 match res {
                     Ok(sent) => {
                         let appended = STATE.with(|s| {
                             let mut st = s.borrow_mut();
-                            if st.selected_room_id == sent.room_id
-                                && !st.room_messages.iter().any(|m| m.seq == sent.seq)
-                            {
-                                st.room_messages.push(sent);
-                                true
+                            if st.selected_room_id == sent.room_id {
+                                workspace::add_message(&mut st.room_messages, sent)
                             } else {
                                 false
                             }
@@ -343,7 +372,14 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                             sync_room_messages_model(&window);
                         }
                     }
-                    Err(err) => set_error(&window, err),
+                    Err(err) => {
+                        let b = window.global::<OrgBridge>();
+                        let same = STATE.with_borrow(|st| st.selected_room_id == room_id);
+                        if let Some(text) = workspace::put_back(&b.get_room_composer_text(), same, &msg.body) {
+                            b.set_room_composer_text(text.into());
+                        }
+                        set_error(&window, err);
+                    }
                 }
             });
         });
@@ -367,6 +403,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         }
         set_busy(&window, true);
+        let workspace = workspace::mark();
         runtime.spawn(async move {
             let res = if stopped {
                 client.resume_room(&room_id).await
@@ -375,6 +412,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             };
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if workspace != workspace::mark() { return; }
                 match res {
                     Ok(()) => {
                         let next_stopped = !stopped;
@@ -409,10 +447,12 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         };
         set_busy(&window, true);
+        let workspace = workspace::mark();
         runtime.spawn(async move {
             let res = client.peer_card("self").await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if workspace != workspace::mark() { return; }
                 match res {
                     Ok(card) => {
                         // i18n: Organization rooms, peer name, protocol version, capabilities and short key identifier

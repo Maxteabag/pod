@@ -344,7 +344,10 @@ impl Engine {
             }
         } else if tag == "recordings:edit" {
             match result {
-                Ok(_) => self.recordings.refresh = true,
+                Ok(_) => {
+                    self.recordings.notice.clear();
+                    self.recordings.refresh = true;
+                }
                 Err(e) => {
                     self.recordings.notice = if clarp_core::ui_text::is_sentence(e) {
                         e.into()

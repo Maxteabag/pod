@@ -256,4 +256,27 @@ fn draft_append_helpers_insert_clean_spacing() {
     assert_eq!(append_slash_trigger(""), "/");
     assert_eq!(append_slash_trigger("run "), "run /");
     assert_eq!(append_slash_trigger("run"), "run /");
+    assert_eq!(add_below(" \n", "text"), "text");
+    assert_eq!(add_below("keep this \n", "text"), "keep this\n\ntext");
+}
+
+#[test]
+fn the_slash_list_offers_what_the_agent_can_run() {
+    let skill = |name: &str, source: &str| LoadedSkill {
+        id: name.to_lowercase().replace(' ', "-"),
+        name: name.into(),
+        source: source.into(),
+        scope_label: "Personal".into(),
+        enabled: true,
+        ..LoadedSkill::default()
+    };
+    let list = agent_skills(&[
+        skill("deploy", "personal"),
+        skill("Meeting notes", "org"),
+        LoadedSkill { enabled: false, ..skill("off", "personal") },
+        LoadedSkill { policy: "denied".into(), ..skill("denied", "org") },
+    ]);
+    let shown: Vec<_> = list.iter().map(|s| (s.name.as_str(), s.badge.as_str(), s.source_rank)).collect();
+    assert_eq!(shown, [("deploy", "Personal", 2), ("meeting-notes", "Org", 0)]);
+    assert!(agent_skills(&[]).is_empty(), "nothing is made up for an agent without skills");
 }

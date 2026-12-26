@@ -50,6 +50,10 @@ struct PopoverState {
     effort_ids: Vec<String>,
 }
 
+/// A "/" list that waits for the Host's answer: the pane, its text and the
+/// cursor it was opened with.
+type Waiting = (String, String, i32);
+
 struct SkillCache {
     workspace: String,
     fetched: Instant,
@@ -59,11 +63,37 @@ struct SkillCache {
 thread_local! {
     static POPOVER: RefCell<PopoverState> = RefCell::new(PopoverState::default());
     static SKILLS: RefCell<Option<SkillCache>> = const { RefCell::new(None) };
+    static WAITING: RefCell<Option<Waiting>> = const { RefCell::new(None) };
 }
 
 /// The agents a draft may name: the roster's, by name.
 pub fn candidates(engine: &Engine) -> Vec<Candidate> {
     presenter::candidates(engine)
+}
+
+/// What `session`'s agent can be told to run: its Host's own list, or the
+/// folders of this computer when the Host cannot say and shares its files.
+/// An agent elsewhere is never offered this computer's skills.
+fn skills_for(app: &App, session: &str, opening: bool) -> Vec<SkillItem> {
+    let mut engine = app.engine.borrow_mut();
+    if let Some(loaded) = engine.agent_skills(session, opening) {
+        return presenter::agent_skills(&loaded);
+    }
+    if clarp_core::all_hosts::is_peer_session(session) || !engine.shared_filesystem() {
+        return Vec::new();
+    }
+    let workspace = engine.roster().find(session).map(|a| a.working_directory.clone()).unwrap_or_default();
+    drop(engine);
+    cached_skills(&workspace)
+}
+
+/// The Host listed a chat's skills: the "/" list that was opened before
+/// that opens now, if its text is still the same.
+pub fn skills_arrived(app: &App) {
+    let Some((pane, text, cursor)) = WAITING.take() else { return };
+    if app.with_pane(&pane, |p| p.draft == text).unwrap_or(false) {
+        scan(app, &pane, &text, cursor);
+    }
 }
 
 fn cached_skills(workspace: &str) -> Vec<SkillItem> {
@@ -151,21 +181,12 @@ pub fn scan(app: &App, pane: &str, text: &str, cursor: i32) {
         }
     }
 
-    let (all_agents, workspace) = {
-        let engine = app.engine.borrow();
-        let session = app.session_of(pane);
-        let cwd = engine
-            .roster()
-            .find(&session)
-            .map(|a| a.working_directory.clone())
-            .unwrap_or_default();
-        (candidates(&engine), cwd)
+    let all_agents = candidates(&app.engine.borrow());
+    let all_skills = match &skill_active {
+        Some(active) => skills_for(app, &app.session_of(pane), active.query.is_empty()),
+        None => Vec::new(),
     };
-    let all_skills = if skill_active.is_some() {
-        cached_skills(&workspace)
-    } else {
-        Vec::new()
-    };
+    WAITING.set((skill_active.is_some() && all_skills.is_empty()).then(|| (pane.to_owned(), text.to_owned(), cursor)));
 
     app.change_pane(pane, |pane| {
         let shown = |open: &Option<Open>| {
@@ -447,7 +468,7 @@ pub fn attach_folder(app: &Rc<App>, window: &AppWindow, pane_id: &str) {
         return;
     }
     let pane = pane_id.to_owned();
-    let _ = app;
+    let asked = (app.session_of(pane_id), app.engine.borrow().base_url().to_owned());
     let spawned = std::thread::Builder::new()
         .name("attach-folder-dialog".into())
         .spawn(move || {
@@ -459,6 +480,11 @@ pub fn attach_folder(app: &Rc<App>, window: &AppWindow, pane_id: &str) {
             let path_text = folder.to_string_lossy().into_owned();
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(app) = crate::app() {
+                    // Another chat, or this chat's name on another Host, is
+                    // not what the folder was chosen for.
+                    if (app.session_of(&pane), app.engine.borrow().base_url().to_owned()) != asked {
+                        return;
+                    }
                     let existing = app
                         .with_pane(&pane, |p| p.draft.clone())
                         .unwrap_or_default();

@@ -355,7 +355,8 @@ impl Conversation {
                 && (self.conversation_id.is_empty() || next_id != self.conversation_id));
         if replaces {
             let rows = turns.iter().map(|object| Message::from_json(object)).collect();
-            self.replace_rows(rows);
+            let same_chat = !next_id.is_empty() && next_id == self.conversation_id && !self.needs_fresh_log();
+            self.replace_rows(rows, same_chat);
         } else if kind == LoadKind::Older {
             self.prepend_rows(&turns);
         } else {
@@ -733,4 +734,5 @@ mod rows;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use helpers::outcome_to_json;
 pub use helpers::{message_to_json, presented_display_cells};

@@ -249,6 +249,9 @@ impl App {
         }
         whole.lap("list");
         self.refresh_panes(&window, changes);
+        if changes.contains(&Change::LoadedSkills) {
+            crate::mention_view::skills_arrived(self);
+        }
         host_down_view::apply(self, &window, changes);
         queue_strip::follow(self);
         whole.lap("panes");
@@ -493,6 +496,7 @@ impl App {
         }
         if plan.artifacts_panel {
             artifacts_view::wake_tracking();
+            artifact_panel::show_saved_answers(self, &window);
             artifact_panel::sync_chat_artifacts_if_open(self, &window);
         }
         motion::sync(self, &window);

@@ -484,7 +484,7 @@ component SignOnForm inherits VerticalLayout {
         // i18n: Organization single sign-on, button to fetch the saved sign-in configuration
         TextButton { text: @tr("Load settings"); enabled: OrgBridge.signed-in; clicked => { OrgBridge.load-oidc(); } }
         // i18n: Organization single sign-on, button applying edits to OpenID Connect settings
-        TextButton { text: @tr("Save sign-in settings"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.save-oidc(); } }
+        TextButton { text: @tr("Save sign-in settings"); primary: true; enabled: OrgBridge.signed-in && OrgBridge.oidc-loaded; clicked => { OrgBridge.save-oidc(); } }
     }
 }
 

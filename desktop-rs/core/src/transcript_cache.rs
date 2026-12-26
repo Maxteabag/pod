@@ -492,6 +492,12 @@ fn write_message_json(bytes: &mut Vec<u8>, m: &Message) -> Result<(), String> {
     str_field(bytes, br#","view":"#, &m.view)?;
     bytes.extend_from_slice(br#","session_rows":"#);
     serde_json::to_writer(&mut *bytes, &m.session_rows).map_err(|e| e.to_string())?;
+    for (key, value) in crate::conversation::outcome_to_json(m) {
+        bytes.push(b',');
+        serde_json::to_writer(&mut *bytes, &key).map_err(|e| e.to_string())?;
+        bytes.push(b':');
+        serde_json::to_writer(&mut *bytes, &value).map_err(|e| e.to_string())?;
+    }
     bytes.push(b'}');
     Ok(())
 }

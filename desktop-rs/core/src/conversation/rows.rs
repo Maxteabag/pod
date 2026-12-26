@@ -10,7 +10,8 @@ use super::helpers::{changed_roles, written_after};
 use super::{Conversation, Signal};
 
 impl Conversation {
-    pub(super) fn replace_rows(&mut self, mut rows: Vec<Message>) {
+    /// `same_chat`: the rows are this conversation read again, not another one.
+    pub(super) fn replace_rows(&mut self, mut rows: Vec<Message>, same_chat: bool) {
         // This client's unconfirmed sends survive an authoritative
         // replacement, in the order they were sent. A new row with the same
         // id as an unconfirmed or failed send takes its place but keeps its
@@ -31,11 +32,15 @@ impl Conversation {
                 message.delivery_error = local.delivery_error;
             }
         }
-        // A failed send the new rows do not carry goes with the replaced
-        // chat, as before; an unconfirmed one stays at the end, and so does a
-        // delivered one the Host has not sent back yet (a message steered into
-        // a running turn comes back when the turn reads it).
-        optimistic.retain(|local| local.pending || (local.sent_here && !local.delivery_failed));
+        // A failed send the new rows do not carry goes with a replaced chat.
+        // When the same chat is read again it stays: the Host never had it,
+        // so this row is the only copy of its words and of its Resend. An
+        // unconfirmed one stays at the end, and so does a delivered one the
+        // Host has not sent back yet (a message steered into a running turn
+        // comes back when the turn reads it).
+        optimistic.retain(|local| {
+            local.pending || if local.delivery_failed { same_chat && local.revision == 0 } else { local.sent_here }
+        });
         if let Some(retired) = &self.retired_echoes {
             // Keep outstanding sends visible. While one still belongs to
             // the old log, its outcome cannot authorize a cache write.
@@ -44,7 +49,11 @@ impl Conversation {
                 self.retired_echoes = None;
             }
         }
-        rows.extend(optimistic);
+        for local in optimistic {
+            // A failed send keeps its place in time; one on its way is last.
+            let at = rows.iter().position(|row| local.delivery_failed && written_after(row, &local));
+            rows.insert(at.unwrap_or(rows.len()), local);
+        }
         self.reset(rows);
         self.emit(Signal::CountChanged);
         self.drop_superseded_live_turns();

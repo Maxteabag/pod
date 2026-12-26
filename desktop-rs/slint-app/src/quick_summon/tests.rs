@@ -5,6 +5,25 @@ fn args(parts: &[&str]) -> Vec<String> {
 }
 
 #[test]
+fn a_prompt_goes_to_the_chat_made_for_it_or_comes_back() {
+    let step = |wait: &Wait, changes: &[Change], launching| next(wait, changes, launching, None);
+    let other = [Change::AgentMutated("other".into()), Change::Error, Change::Launch];
+    assert_eq!(step(&Wait::NewAgent, &other, true), Next::Wait);
+    let made = [Change::ChatCreated("mine".into()), Change::AgentMutated("mine".into())];
+    assert_eq!(step(&Wait::NewAgent, &made, false), Next::Created("mine".into()));
+    // Refused, or the computer was changed meanwhile.
+    assert_eq!(step(&Wait::NewAgent, &[Change::Launch], false), Next::GiveBack);
+
+    let upload = Wait::Upload { session: "x".into(), attachment: "a".into() };
+    for (status, expected) in [
+        (Some("uploading"), Next::Wait), (Some("ready"), Next::SendUpload),
+        (Some("failed"), Next::GiveBack), (None, Next::GiveBack),
+    ] {
+        assert_eq!(next(&upload, &[], false, status), expected);
+    }
+}
+
+#[test]
 fn parses_hyprland_activewindow_json_geometry_and_context_header() {
     let raw = r#"{
         "address": "0x55a1b2c3d4e0",

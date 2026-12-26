@@ -51,27 +51,33 @@ impl LiveAudioPipe {
         };
         match &mut *state {
             PipeState::Buffering(buf) => {
+                // A stream without its beginning gives half a dictation. The
+                // whole recording is uploaded instead.
                 if buf.len() >= MAX_PIPE_CHUNKS {
-                    buf.remove(0);
+                    *state = PipeState::Closed;
+                } else {
+                    buf.push(chunk);
                 }
-                buf.push(chunk);
             }
             PipeState::Streaming(handle) => handle.send_audio(chunk),
             PipeState::Closed => {}
         }
     }
 
-    fn activate(&self, handle: LiveTranscribeHandle) {
+    /// Passes on everything heard so far and whatever follows; false when
+    /// that is no longer all of it.
+    fn activate(&self, handle: LiveTranscribeHandle) -> bool {
         let Ok(mut state) = self.inner.lock() else {
-            return;
+            return false;
         };
-        if let PipeState::Buffering(buf) =
-            std::mem::replace(&mut *state, PipeState::Streaming(handle.clone()))
-        {
-            for chunk in buf {
-                handle.send_audio(chunk);
-            }
+        let PipeState::Buffering(buf) = &mut *state else {
+            return false;
+        };
+        for chunk in std::mem::take(buf) {
+            handle.send_audio(chunk);
         }
+        *state = PipeState::Streaming(handle);
+        true
     }
 
     fn close(&self) {
@@ -255,8 +261,11 @@ impl LiveDictation {
             LiveEvent::Frame(frame) => active.state.on_server_frame(frame),
             LiveEvent::Disconnected(reason) => active.state.on_disconnect(&reason),
         };
-        if was_connecting && active.state.phase() == clarp_core::transcription::LivePhase::Streaming {
-            active.pipe.activate(active.handle.clone());
+        if was_connecting
+            && active.state.phase() == clarp_core::transcription::LivePhase::Streaming
+            && !active.pipe.activate(active.handle.clone())
+        {
+            let _ = active.state.on_disconnect("live transcription started too late");
         }
         if active.state.phase() == clarp_core::transcription::LivePhase::Fallback {
             active.pipe.close();
@@ -386,6 +395,23 @@ impl LiveDictation {
         for (_, mut ending) in self.ending.drain() {
             let _ = ending.state.on_cancel();
             ending.handle.cancel();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stream_that_missed_the_beginning_is_not_used() {
+        for (chunks, whole) in [(MAX_PIPE_CHUNKS, true), (MAX_PIPE_CHUNKS + 1, false)] {
+            let pipe = LiveAudioPipe::new();
+            for _ in 0..chunks {
+                pipe.push_chunk(vec![0; 2]);
+            }
+            let state = pipe.inner.lock().unwrap();
+            assert_eq!(matches!(&*state, PipeState::Buffering(all) if all.len() == chunks), whole);
         }
     }
 }

@@ -13,7 +13,8 @@ pub trait WorkspaceStore: Send + Sync {
 
 
 /// A JSON file store: `{"collectionV1": "..."}` guarded by an exclusive lock
-/// file and replaced atomically. Each window's recovery copy is its own file
+/// and replaced atomically. The lock is the open file's, not the file's
+/// existence: the system releases it when its holder ends, however it ends. Each window's recovery copy is its own file
 /// under `<path>.recovery/`, so it is kept even when the lock is taken.
 pub struct FileWorkspaceStore {
     path: std::path::PathBuf,
@@ -26,7 +27,7 @@ impl FileWorkspaceStore {
 
     fn lock_path(&self) -> std::path::PathBuf {
         let mut name = self.path.clone().into_os_string();
-        name.push(".workspace-save.lock");
+        name.push(".workspace-save.held");
         name.into()
     }
 
@@ -81,16 +82,6 @@ impl FileWorkspaceStore {
     }
 }
 
-struct LockGuard(std::path::PathBuf);
-
-impl Drop for LockGuard {
-    fn drop(&mut self) {
-        if let Err(error) = std::fs::remove_file(&self.0) {
-            eprintln!("workspace store: could not release lock {}: {error}", self.0.display());
-        }
-    }
-}
-
 impl WorkspaceStore for FileWorkspaceStore {
     fn read_collection(&self) -> String {
         text(self.load().get("collectionV1"))
@@ -104,11 +95,12 @@ impl WorkspaceStore for FileWorkspaceStore {
                 result.settings_error = true;
                 return result;
             }
-        let lock = std::fs::OpenOptions::new().write(true).create_new(true).open(self.lock_path());
-        let _guard = lock.is_ok().then(|| LockGuard(self.lock_path()));
+        // Held until this returns; the file itself stays.
+        let lock = std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(self.lock_path());
+        let held = lock.as_ref().is_ok_and(|file| file.try_lock().is_ok());
         let mut document = self.load();
         let latest = text(document.get("collectionV1"));
-        if lock.is_err() || (!request.force && latest != request.expected_collection) {
+        if !held || (!request.force && latest != request.expected_collection) {
             // Preserve the unsaved window independently; never overwrite a
             // newer writer.
             result.conflict = true;

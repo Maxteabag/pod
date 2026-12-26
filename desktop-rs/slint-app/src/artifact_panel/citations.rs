@@ -85,33 +85,24 @@ pub fn open_message_sources(app: &App, window: &AppWindow, pane_id: &str, messag
 /// Opens a cited source target: local `file://` targets open directly in Living
 /// Canvas with line numbers; web URLs open in the system browser.
 pub fn open_source_target(app: &App, window: &AppWindow, kind: &str, target: &str) {
-    if (kind == "file" || target.starts_with("file://"))
-        && let Some((path, range)) = parse_file_url(target)
+    let cited = if kind == "file" || target.starts_with("file://") { parse_file_url(target) } else { None };
+    if let Some((path, _)) = &cited {
+        // The path is one on the agent's computer: a file here of the same
+        // name is another file.
+        let session = app.active_session();
+        let engine = app.engine.borrow();
+        if clarp_core::all_hosts::is_peer_session(&session) || !engine.shared_filesystem() {
+            drop(engine);
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            // i18n: dashboards menu, a pinned dashboard that is not on the connected computer; {} is its name
+            show_save_toast(window, &clarp_core::tr!("{} (not on this computer)", name));
+            return;
+        }
+    }
+    if let Some((path, range)) = cited
         && let Some(capped) = read_cited_file(&path)
     {
-        let (shown_text, subtitle) = if let Some((start, end)) = range {
-            let all_lines: Vec<&str> = capped.lines().collect();
-            let lo = start.saturating_sub(1).min(all_lines.len());
-            let hi = end.min(all_lines.len()).max(lo);
-            let snippet = if lo < hi {
-                all_lines[lo..hi]
-                    .iter()
-                    .enumerate()
-                    .map(|(i, l)| format!("{:>4} | {l}", lo + i + 1))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            } else {
-                capped.clone()
-            };
-            let sub = if start == end {
-                format!("{}, L{start}", path.display())
-            } else {
-                format!("{}, L{start}-L{end}", path.display())
-            };
-            (snippet, sub)
-        } else {
-            (capped, path.display().to_string())
-        };
+        let (shown_text, subtitle) = clarp_presenter::artifact_panel::cited_lines(&path, &capped, range);
         let lang = path
             .extension()
             .and_then(|e| e.to_str())

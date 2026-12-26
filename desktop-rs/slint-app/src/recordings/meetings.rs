@@ -111,12 +111,7 @@ fn apply_action(app: &Rc<App>, w: &AppWindow, action: &str, id: &str) -> Result<
                 .ok_or_else(|| tr!("Connect to a computer first"))?;
             let net = Channel::new(base, &token)?;
             let rt = app.engine.borrow().runtime();
-            let generation = app
-                .engine
-                .borrow()
-                .voice_generation()
-                // i18n: Meetings, error when a transcript is asked for with no computer connected
-                .ok_or_else(|| tr!("Connect to a computer first"))?;
+            let host = app.engine.borrow().server_id().to_owned();
             b.set_preview_id(id.into());
             // i18n: Meetings, in place of the transcript while it is being made
             b.set_preview(tr!("Transcribing…").into());
@@ -129,7 +124,9 @@ fn apply_action(app: &Rc<App>, w: &AppWindow, action: &str, id: &str) -> Result<
                     .await;
                 let Some(w) = crate::window() else { return };
                 let b = w.global::<MeetingBridge>();
-                if app.engine.borrow().voice_generation() != Some(generation) {
+                // A reconnect to the same Host does not make the answer
+                // another's. After a switch, `scope` has cleared the page.
+                if app.engine.borrow().server_id() != host {
                     return;
                 }
                 b.set_working(false);

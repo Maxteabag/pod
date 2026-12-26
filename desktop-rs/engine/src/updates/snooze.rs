@@ -174,13 +174,11 @@ impl Engine {
         revision: i64,
         seconds: Option<u32>,
     ) {
-        if !self
-            .updates
-            .pending_actions
-            .insert(format!("decision:{id}"))
-        {
+        let key = format!("decision:{id}");
+        if self.updates.pending_actions.contains_key(&key) {
             return;
         }
+        self.updates.pending_actions.insert(key, artifact_id.to_owned());
         let mut body = json!({"expected_revision": revision});
         let until =
             seconds.map(|secs| chrono::Utc::now().timestamp_millis() + i64::from(secs) * 1_000);

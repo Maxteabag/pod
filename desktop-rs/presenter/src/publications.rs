@@ -27,6 +27,8 @@ pub struct PublicationRowMetaVm {
     pub status: String,
     pub image_source: String,
     pub is_image: bool,
+    /// An image whose picture is still on its way.
+    pub image_awaited: bool,
     pub deletable: bool,
     pub confirm_delete: bool,
 }
@@ -208,6 +210,7 @@ pub fn project_publications(
             let deletable = !item.artifact_id.is_empty()
                 && !port.library_discard_pending(session, &item.artifact_id);
             let confirm_delete = deletable && armed_delete == Some((item.artifact_id.as_str(), session));
+            let image_awaited = item.kind == Kind::Image && image_source.is_empty() && image_coming(port, session, item);
             PublicationRowMetaVm {
                 key: item.key.clone(),
                 kind: item.kind.name().to_owned(),
@@ -217,6 +220,7 @@ pub fn project_publications(
                 status,
                 image_source,
                 is_image: item.kind == Kind::Image,
+                image_awaited,
                 deletable,
                 confirm_delete,
             }
@@ -304,6 +308,12 @@ pub fn resolve_selected_index(shown: &[Publication], selected_key: &str, fallbac
         .map_or_else(|| fallback.clamp(0, (shown.len() as i32 - 1).max(0)), |i| i as i32)
 }
 
+/// Whether an image without a picture yet can still get one: the Host has a
+/// file for it, and has not failed to give it.
+pub fn image_coming(port: &dyn PublicationsDataPort, session: &str, item: &Publication) -> bool {
+    !item.asset_id.is_empty() && !item.media_url.is_empty() && !port.publication_image_failed(session, &item.asset_id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -331,6 +341,26 @@ mod tests {
         fn publication_image(&self, _session: &str, asset_id: &str) -> Option<&str> {
             (asset_id == "img-1").then_some("file:///tmp/shot.png")
         }
+        fn publication_image_failed(&self, _session: &str, asset_id: &str) -> bool {
+            asset_id == "gone"
+        }
+    }
+
+    #[test]
+    fn only_a_picture_on_its_way_shows_as_loading() {
+        let image = |asset: &str, url: &str| Publication {
+            kind: Kind::Image,
+            asset_id: asset.into(),
+            media_url: url.into(),
+            ..Publication::default()
+        };
+        let port = FakePublicationsPort {
+            name: "Nova".into(),
+            state: State::default(),
+            items: vec![image("coming", "/media/1"), image("gone", "/media/2"), image("", ""), image("img-1", "/media/3")],
+        };
+        let awaited: Vec<bool> = project_publications(&port, "s1", None).rows.iter().map(|r| r.image_awaited).collect();
+        assert_eq!(awaited, [true, false, false, false]);
     }
 
     #[test]

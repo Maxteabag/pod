@@ -483,6 +483,38 @@ impl App {
         self.replace_draft(&session, text, Some(id));
     }
 
+    /// Another Host has its own drafts for a chat of the same name: every
+    /// composer shows the engine's again, and never sends the other Host's.
+    pub(super) fn reload_drafts(&self) {
+        let new_chat = crate::launch_view::is_instant_open().then(|| self.active_id());
+        let mut panes = self.pane_state.borrow_mut();
+        for index in 0..panes.len() {
+            let pane = &mut panes[index];
+            if pane.session.is_empty() || new_chat.as_ref() == Some(&pane.id) {
+                continue;
+            }
+            let draft = self.engine.borrow().draft(&pane.session);
+            if pane.draft == draft {
+                continue;
+            }
+            pane.draft = draft;
+            pane.draft_set += 1;
+            pane.draft_cursor = 0;
+            pane.mention = None;
+            pane.mention_dismissed = None;
+            let view = self.pane_view(pane);
+            pane.view = view.clone();
+            self.publish_pane(index, view);
+        }
+    }
+
+    /// Adds `text` below what is already written to `session`.
+    pub fn add_to_draft(&self, session: &str, text: &str) {
+        let next = clarp_presenter::mentions::add_below(&self.engine.borrow().draft(session), text);
+        self.engine.borrow_mut().set_draft(session, &next);
+        self.replace_draft(session, &next, None);
+    }
+
     /// Puts `text` in every composer on `session` (but `except`). Typing
     /// (`except`, the pane typed in) changes only the other composers'
     /// text, through DraftMirror; otherwise their rows are replaced.

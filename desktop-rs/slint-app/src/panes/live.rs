@@ -273,6 +273,9 @@ impl App {
                 window.set_save_warning(warning.into());
             }
         }
+        if changes.contains(&Change::Endpoint) {
+            self.reload_drafts();
+        }
         // Only cross-pane data mutations rebuild every pane's header/composer;
         // pure pane focus or selection switches only rebuild panes whose
         // session actually changed (`fresh`) or had deferred chrome updates.

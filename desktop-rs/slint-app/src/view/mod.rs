@@ -345,8 +345,13 @@ pub(crate) fn choose_attachment(session: String) {
     if session.is_empty() {
         return;
     }
+    let Some(host) = app().map(|app| app.engine.borrow().base_url().to_owned()) else { return };
     let attach = move |paths: Vec<std::path::PathBuf>| {
         let Some(app) = app() else { return };
+        // The same chat name on another Host is another chat.
+        if app.engine.borrow().base_url() != host {
+            return;
+        }
         for path in paths {
             app.engine.borrow_mut().attach_file(&session, &path);
         }

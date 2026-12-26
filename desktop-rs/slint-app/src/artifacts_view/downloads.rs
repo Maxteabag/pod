@@ -160,14 +160,45 @@ pub(crate) fn settle_files(app: &App) {
 }
 
 fn stage_download(name: &str, bytes: &[u8]) -> Result<(tempfile::TempPath, PathBuf), String> {
+    stage_in(clarp_core::dirs::downloads(), name, bytes)
+}
+
+fn stage_in(directory: PathBuf, name: &str, bytes: &[u8]) -> Result<(tempfile::TempPath, PathBuf), String> {
     use std::io::Write;
 
-    let directory = clarp_core::dirs::downloads();
     std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     let path = directory.join(clarp_core::links::safe_cache_filename(name, "artifact"));
     let mut file = tempfile::NamedTempFile::new_in(directory).map_err(|error| error.to_string())?;
     file.write_all(bytes).map_err(|error| error.to_string())?;
     Ok((file.into_temp_path(), path))
+}
+
+/// Puts a staged file in its place, never over a file that is there: that
+/// may be an older save the user has edited since. Answers with its path.
+fn publish(staged: tempfile::TempPath, path: PathBuf, ticket: Uuid) -> Result<PathBuf, String> {
+    match staged.persist_noclobber(&path) {
+        Ok(()) => Ok(path),
+        Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let stem = path.file_stem().and_then(|name| name.to_str()).unwrap_or("artifact");
+            let mut name = format!("{stem}-{}", ticket.simple());
+            if let Some(extension) = path.extension().and_then(|ext| ext.to_str()) {
+                name.push('.');
+                name.push_str(extension);
+            }
+            let path = path.with_file_name(name);
+            error.path.persist_noclobber(&path).map_err(|error| error.to_string())?;
+            Ok(path)
+        }
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// Saves `bytes` in Downloads as `name`, or beside a file of that name.
+/// Answers with the name it got.
+pub fn save_new_file(name: &str, bytes: &[u8]) -> Result<String, String> {
+    let (staged, path) = stage_download(name, bytes)?;
+    let path = publish(staged, path, Uuid::new_v4())?;
+    Ok(path.file_name().unwrap_or_default().to_string_lossy().into_owned())
 }
 
 fn finish_save(id: &str, ticket: Uuid, result: Result<(tempfile::TempPath, PathBuf), String>) {
@@ -180,23 +211,7 @@ fn finish_save(id: &str, ticket: Uuid, result: Result<(tempfile::TempPath, PathB
     if !file.source.current(&app.engine.borrow(), id) {
         return;
     }
-    let result = result.and_then(|(staged, path)| {
-        match staged.persist_noclobber(&path) {
-            Ok(()) => Ok(path),
-            Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
-                let stem = path.file_stem().and_then(|name| name.to_str()).unwrap_or("artifact");
-                let mut name = format!("{stem}-{}", ticket.simple());
-                if let Some(extension) = path.extension().and_then(|ext| ext.to_str()) {
-                    name.push('.');
-                    name.push_str(extension);
-                }
-                let path = path.with_file_name(name);
-                error.path.persist_noclobber(&path).map_err(|error| error.to_string())?;
-                Ok(path)
-            }
-            Err(error) => Err(error.to_string()),
-        }
-    });
+    let result = result.and_then(|(staged, path)| publish(staged, path, ticket));
     let message = match result {
         Ok(path) => tr!("Saved {}", path.file_name().unwrap_or_default().to_string_lossy()),
         Err(error) => tr!("Couldn't download it: {}", error),
@@ -346,6 +361,24 @@ pub(super) fn download(app: &App, row: &Value, purpose: &str) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_save_never_replaces_a_file_that_is_there() {
+        let dir = std::env::temp_dir().join(format!("clarp-save-{}", uuid::Uuid::new_v4()));
+        let save = |bytes: &[u8]| {
+            let (staged, path) = super::stage_in(dir.clone(), "Plan.md", bytes).unwrap();
+            super::publish(staged, path, uuid::Uuid::new_v4()).unwrap()
+        };
+        let first = save(b"first");
+        assert_eq!(first, dir.join("Plan.md"));
+        std::fs::write(&first, "edited since").unwrap();
+        let second = save(b"second");
+        assert_ne!(first, second);
+        assert_eq!(std::fs::read(&first).unwrap(), b"edited since");
+        assert_eq!(std::fs::read(&second).unwrap(), b"second");
+        assert!(second.extension().is_some_and(|e| e == "md"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn a_new_file_request_only_changes_the_fragment() {
         let url = "/media/assets/a?crop=1%2F2#old";

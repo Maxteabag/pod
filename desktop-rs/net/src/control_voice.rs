@@ -324,7 +324,9 @@ impl Voice {
                     let Some(chunk)=chunk else{break};
                     if self.1.held() || self.1.muted(){continue}
                     self.1.sample(&chunk,false);
-                    send(&mut self.0,json!({"type":"session.input_audio.append","audio":STANDARD.encode(chunk)})).await?;
+                    let audio=json!({"type":"session.input_audio.append","audio":STANDARD.encode(chunk)});
+                    // A dead network fills the socket: hanging up must not wait for it.
+                    tokio::select!{_=&mut stop=>break, sent=send(&mut self.0,audio)=>sent?}
                 }
                 event=receive(&mut self.0)=>{
                     let event=event?;
@@ -348,9 +350,14 @@ impl Voice {
                 }
             }
         }
-        send(&mut self.0, json!({"type":"session.close"})).await?;
-        let _ = self.0.close(None).await;
-        Ok(())
+        // The microphone goes first; the goodbye may take a while or fail.
+        drop(input);
+        let goodbye = async {
+            send(&mut self.0, json!({"type":"session.close"})).await?;
+            let _ = self.0.close(None).await;
+            Ok(())
+        };
+        tokio::time::timeout(Duration::from_secs(3), goodbye).await.unwrap_or(Ok(()))
     }
 }
 

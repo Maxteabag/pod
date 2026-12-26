@@ -52,12 +52,7 @@ export component TranscriptRow inherits TranscriptLane {
         running: root.copied;
         triggered => { root.copied = false; }
     }
-    property <bool> saved-artifact;
-    Timer {
-        interval: 2s;
-        running: root.saved-artifact;
-        triggered => { root.saved-artifact = false; }
-    }
+    property <bool> saved-artifact: BlockBridge.saved-answer != "" && BlockBridge.saved-answer == root.message.id;
     // Where its bubble is drawn, in the window (queried only while flying).
     out property <length> bubble-x: root.flying ? bubble.absolute-position.x : 0px;
     out property <length> bubble-y: root.flying ? bubble.absolute-position.y : 0px;
@@ -790,7 +785,6 @@ export component TranscriptRow inherits TranscriptLane {
             }
             save => {
                 BlockBridge.save-message-artifact(root.pane-id, root.message.id);
-                root.saved-artifact = true;
             }
         }
     }

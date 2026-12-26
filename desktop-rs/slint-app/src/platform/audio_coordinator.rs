@@ -332,7 +332,7 @@ impl Coordinator {
             Some(Ok(text)) => Some(text),
             None => None,
         };
-        let (journal, queued) = Journal::take_over(saved.as_deref(), muted)?;
+        let (journal, queued) = Journal::take_over(saved.as_deref(), muted);
         let announce = {
             let mut state = lock(&self.shared);
             if state.generation != generation {
