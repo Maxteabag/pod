@@ -225,6 +225,9 @@ pub(super) fn clip(text: &str, count: usize) -> &str {
         .map_or(text, |(end, _)| &text[..end])
 }
 
+/// Who the idle check signs its flags as.
+const IDLE_ACTOR: &str = "intention-idle";
+
 pub(super) async fn idle_loop(app: App, hygiene: Arc<hygiene::Worker>) {
     let mut last_check = Instant::now();
     loop {
@@ -271,6 +274,18 @@ pub(super) async fn idle_loop(app: App, hygiene: Arc<hygiene::Worker>) {
     }
 }
 
+/// Whether the last time the idle check flagged this intention was answered, and nothing was
+/// written on it since. Flagged again it would only be answered the same way again, each time
+/// by a whole janitor turn; the periodic sweep still looks at it.
+fn flag_answered(r: &TrackedIntentionRecord) -> bool {
+    let after_flag = r
+        .status_history
+        .iter()
+        .rposition(|entry| entry.actor == IDLE_ACTOR)
+        .map(|at| &r.status_history[at + 1..]);
+    matches!(after_flag, Some([answer]) if r.updated_at <= answer.at_ms)
+}
+
 fn flag_idle(app: &App, threshold: u64) -> Result<Vec<String>, clarp_intentions::Error> {
     let now = app.clock.now_ms();
     let cutoff = now.saturating_sub(i64::try_from(threshold * 1000).unwrap_or(i64::MAX));
@@ -281,6 +296,7 @@ fn flag_idle(app: &App, threshold: u64) -> Result<Vec<String>, clarp_intentions:
     let mut ids = Vec::new();
     for r in &records {
         if r.updated_at > cutoff
+            || flag_answered(r)
             || matches!(
                 normalize_status(&r.status),
                 "done"
@@ -321,7 +337,7 @@ fn flag_idle(app: &App, threshold: u64) -> Result<Vec<String>, clarp_intentions:
             id,
             UpsertIntentionRequest {
                 status: Some("possibly_dropped".into()),
-                actor: Some("intention-idle".into()),
+                actor: Some(IDLE_ACTOR.into()),
                 ..Default::default()
             },
             now,
@@ -366,6 +382,37 @@ mod tests {
             assert!(before.contains("oak"));
             assert!(!before.contains('{') && !after.contains('{'), "{prompt}");
         }
+    }
+
+    #[test]
+    fn an_answered_idle_flag_is_not_raised_again_until_the_intention_is_written_on() {
+        let mut records = vec![TrackedIntentionRecord {
+            id: "int-1".into(),
+            status: "active".into(),
+            ..Default::default()
+        }];
+        let mut write = |status: Option<&str>, actor: &str, now: i64| {
+            apply_upsert_record(
+                &mut records,
+                "int-1",
+                UpsertIntentionRequest {
+                    status: status.map(Into::into),
+                    actor: Some(actor.into()),
+                    checkpoint: status.is_none().then(|| "Tests written".into()),
+                    ..Default::default()
+                },
+                now,
+            )
+            .unwrap();
+            flag_answered(&records[0])
+        };
+        assert!(!write(None, "agent:oak", 1), "never flagged");
+        assert!(!write(Some("possibly_dropped"), IDLE_ACTOR, 2), "no answer");
+        assert!(write(Some("active"), "agent:janitor", 3));
+        assert!(!write(None, "agent:oak", 4), "written on since");
+        assert!(!write(Some("possibly_dropped"), IDLE_ACTOR, 5), "flagged");
+        assert!(write(Some("active"), "user", 6));
+        assert!(!write(Some("planned"), "agent:oak", 7), "moved on since");
     }
 
     #[test]
