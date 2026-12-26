@@ -28,10 +28,19 @@ pub const OVERLAY: &str = "stories";
 
 const TICK_MS: u64 = 50;
 const MEDIA_CACHE_CAP: usize = 32;
+/// An animation of 60 frames can be hundreds of megabytes, so the number of
+/// pictures alone does not bound what is held.
+const MEDIA_CACHE_BYTES: usize = 256 * 1024 * 1024;
 const MAX_DECODE_DIMENSION: u32 = 1600;
 
 struct CachedMedia {
     frames: Vec<(slint::Image, Duration)>,
+}
+
+impl CachedMedia {
+    fn bytes(&self) -> usize {
+        self.frames.iter().map(|(image, _)| image.size().width as usize * image.size().height as usize * 4).sum()
+    }
 }
 
 struct PendingFetch {
@@ -63,6 +72,12 @@ impl ViewerState {
     fn awaits(&mut self, key: &str, generation: u64) -> bool {
         self.fetching.retain(|_, fetch| fetch.generation == generation);
         self.fetching.contains_key(key)
+    }
+
+    /// Keeps `media`, and lets go of the longest unshown beyond the budget.
+    fn keep(&mut self, key: String, media: Result<CachedMedia, String>) {
+        self.cache.insert(key.clone(), media);
+        self.cache.evict_to_budget(MEDIA_CACHE_BYTES, &key, |media| media.as_ref().map_or(0, CachedMedia::bytes), |_| true);
     }
 }
 
@@ -636,7 +651,7 @@ fn settle_fetches(app: &App, window: &AppWindow) {
                                 }),
                                 Err(err) => Err(err),
                             };
-                            st.cache.insert(cache_key, entry);
+                            st.keep(cache_key, entry);
                         });
                         if let (Some(app), Some(window)) = (crate::app(), crate::window())
                             && *app.overlay.borrow() == OVERLAY
@@ -745,5 +760,19 @@ mod tests {
         assert!(state.awaits("image:rachel:a", 1));
         assert!(!state.awaits("image:rachel:a", 2), "that answer never comes");
         assert!(state.fetching.is_empty());
+    }
+
+    #[test]
+    fn long_animations_do_not_pile_up_in_memory() {
+        let frame = slint::Image::from_rgba8(slint::SharedPixelBuffer::new(1024, 1024));
+        // 40 frames of 4 MB: one fits the budget, two do not.
+        let animation = || Ok(CachedMedia { frames: vec![(frame.clone(), Duration::ZERO); 40] });
+        let mut state = ViewerState::default();
+        state.keep("first".into(), animation());
+        state.keep("second".into(), animation());
+        assert!(state.cache.get("first").is_none() && state.cache.get("second").is_some());
+        // Ordinary pictures stay beside it.
+        state.keep("still".into(), Ok(CachedMedia { frames: vec![(frame.clone(), Duration::ZERO)] }));
+        assert_eq!(state.cache.len(), 2);
     }
 }

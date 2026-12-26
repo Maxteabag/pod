@@ -167,21 +167,23 @@ pub(super) fn capture_window_screenshot_blocking(
 
 #[cfg(target_os = "linux")]
 fn capture_screenshot_command(path: &std::path::Path, active_window: Option<&ActiveWindow>) -> bool {
-    if let Some(geom) = active_window.and_then(ActiveWindow::grim_geometry) {
-        let ok = std::process::Command::new("grim")
-            .arg("-g")
-            .arg(&geom)
-            .arg(path)
-            .status()
-            .is_ok_and(|s| s.success());
-        if ok {
-            return true;
-        }
-    }
+    let Some(area) = grim_area(active_window) else { return false };
     std::process::Command::new("grim")
+        .args(area)
         .arg(path)
         .status()
         .is_ok_and(|s| s.success())
+}
+
+/// What to capture: the window that was named, or the screen when none was.
+/// `None` when that window has no place: never the whole screen in its stead,
+/// which may show what the user did not mean to share.
+#[cfg(target_os = "linux")]
+pub(super) fn grim_area(active_window: Option<&ActiveWindow>) -> Option<Vec<String>> {
+    match active_window {
+        Some(window) => Some(vec!["-g".into(), window.grim_geometry()?]),
+        None => Some(Vec::new()),
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -212,6 +214,10 @@ fn capture_screenshot_command(path: &std::path::Path, active_window: Option<&Act
         if ok {
             return true;
         }
+    }
+    if active_window.is_some() {
+        // Never the whole screen in the place of the window that was named.
+        return false;
     }
     std::process::Command::new("screencapture")
         .arg("-x")

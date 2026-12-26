@@ -169,3 +169,13 @@ fn single_instance_command_round_trips_over_args_and_wire_framing() {
     let bare_wire = encode_single_instance_wire(&bare);
     assert_eq!(decode_single_instance_wire(&bare_wire), Ok(Some(bare)));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_window_that_cannot_be_captured_is_not_replaced_by_the_whole_screen() {
+    use super::context::grim_area;
+    let window = parse_hyprland_activewindow(r#"{"class":"Code","title":"main.rs","at":[1,2],"size":[100,200]}"#).unwrap();
+    assert_eq!(grim_area(Some(&window)), Some(vec!["-g".to_owned(), "1,2 100x200".to_owned()]));
+    assert_eq!(grim_area(Some(&ActiveWindow { geometry: None, ..window })), None);
+    assert_eq!(grim_area(None), Some(Vec::new()), "no window was named");
+}
