@@ -34,6 +34,12 @@ concurrency:
 env:
   RELEASE: desktop-builds
   KEEP: "10"
+  # sccache keeps the compiled output of our own crates between runs, found by a hash of everything
+  # that went into it. The dependency cache drops our crates, and the generated Slint module
+  # (clarp-ui) alone is three quarters of a build, though few changes touch the .slint files.
+  # Each build uses it only if it starts: without it the build is the same, and slower.
+  SCCACHE_GHA_ENABLED: "true"
+  SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
 
 jobs:
   linux:
@@ -60,6 +66,11 @@ jobs:
         with:
           workspaces: desktop-rs
           cache-on-failure: true
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        continue-on-error: true
+        with:
+          version: v0.23.0
+          disable_annotations: true
       - name: Stamp desktop release history
         run: python3 desktop-rs/tools/generate_changelog.py
       - name: Build
@@ -67,7 +78,9 @@ jobs:
         env:
           POD_DESKTOP_SHA: ${{ steps.source.outputs.sha }}
           RUSTFLAGS: -C link-arg=-fuse-ld=mold
-        run: cargo build --release --locked -p clarp-slint
+        run: |
+          if sccache --start-server; then export RUSTC_WORKSPACE_WRAPPER=sccache; fi
+          cargo build --release --locked -p clarp-slint
       - name: Package
         run: |
           name="clarp-slint-${{ steps.source.outputs.sha }}-x86_64-linux"
@@ -118,13 +131,20 @@ jobs:
           workspaces: desktop-rs
           shared-key: desktop-macos-release
           cache-on-failure: true
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        continue-on-error: true
+        with:
+          version: v0.23.0
+          disable_annotations: true
       - name: Stamp desktop release history
         run: python3 desktop-rs/tools/generate_changelog.py
       - name: Build
         working-directory: desktop-rs
         env:
           POD_DESKTOP_SHA: ${{ steps.source.outputs.sha }}
-        run: cargo build --release --locked --target aarch64-apple-darwin -p clarp-slint
+        run: |
+          if sccache --start-server; then export RUSTC_WORKSPACE_WRAPPER=sccache; fi
+          cargo build --release --locked --target aarch64-apple-darwin -p clarp-slint
       - name: Prepare macOS signing and notarization credentials
         env:
           CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
@@ -273,6 +293,11 @@ jobs:
           shared-key: desktop-windows-msvc
           cache-on-failure: true
       # Tests and lint are manual. Main's automatic workflow only releases.
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        continue-on-error: true
+        with:
+          version: v0.23.0
+          disable_annotations: true
       - name: Stamp desktop release history
         run: python tools/generate_changelog.py
       - name: Lint all Windows targets
@@ -317,7 +342,12 @@ jobs:
       - name: Build release with WebView2
         env:
           POD_DESKTOP_SHA: ${{ steps.source.outputs.sha }}
-        run: cargo build --locked --release --target $env:TARGET -p clarp-slint
+        run: |
+          if (Get-Command sccache -ErrorAction SilentlyContinue) {
+            sccache --start-server
+            if ($LASTEXITCODE -eq 0) { $env:RUSTC_WORKSPACE_WRAPPER = 'sccache' }
+          }
+          cargo build --locked --release --target $env:TARGET -p clarp-slint
       - name: Package portable Windows desktop
         run: |
           $zip = "pod-desktop-${{ steps.source.outputs.sha }}-x86_64-windows.zip"
