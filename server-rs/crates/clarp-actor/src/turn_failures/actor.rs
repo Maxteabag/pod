@@ -226,9 +226,7 @@ impl Actor {
                 out.changed.status = true;
                 out.changed.conversation = true;
                 self.carry_out(effects, &mut out, now_ms)?;
-                if let Some(pool) = &self.pool {
-                    pool.stopped(now_ms);
-                }
+                self.tell_pool_it_stopped(turn, now_ms);
                 return Ok(out);
             }
         }

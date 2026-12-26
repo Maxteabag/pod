@@ -305,6 +305,9 @@ impl Actor {
         match (runs, live) {
             (Some(turn), Some(live)) if live.turn == turn => {
                 live.for_account = true;
+                self.pool_asked = true;
+                // Without it only a Host that starts anew before the attempt ends is not told.
+                let _ = std::fs::write(self.profile.account_path_of(turn, live.attempt), b"");
                 out.actions.push(Action::Stop {
                     turn,
                     socket: self.profile.socket_path_of(turn, live.attempt),
@@ -318,6 +321,21 @@ impl Actor {
             }
         }
         Ok(out)
+    }
+
+    /// Nothing runs any more of a turn that was stopped for its account. A pool that did not
+    /// ask for the stop, since it was the pool of the Host before this one, takes the turn up
+    /// as one that ran out.
+    pub(crate) fn tell_pool_it_stopped(&mut self, turn: TurnId, now_ms: i64) {
+        let asked = std::mem::take(&mut self.pool_asked);
+        let Some(pool) = &self.pool else {
+            return;
+        };
+        if asked {
+            pool.stopped(now_ms);
+        } else {
+            pool.failed(turn, false, None, now_ms);
+        }
     }
 
     /// The turn that waits for an account ends on the failure it waits on, with what the

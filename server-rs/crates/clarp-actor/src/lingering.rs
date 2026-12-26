@@ -335,6 +335,7 @@ impl Actor {
     pub(super) fn forget_attempts(&self, turn: TurnId, attempts: u32) {
         for attempt in 1..=attempts {
             let _ = std::fs::remove_file(self.profile.stdin_path_of(turn, attempt));
+            let _ = std::fs::remove_file(self.profile.account_path_of(turn, attempt));
             if !self.profile.keep_spools {
                 let _ = std::fs::remove_file(self.profile.spool_path_of(turn, attempt));
             }

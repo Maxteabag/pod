@@ -75,10 +75,8 @@ impl Actor {
         } else {
             self.carry_out(res.committed.effects, out, now_ms)?;
         }
-        if std::mem::take(&mut self.stopped_for_pool)
-            && let Some(pool) = &self.pool
-        {
-            pool.stopped(now_ms);
+        if let Some(turn) = self.stopped_for_pool.take() {
+            self.tell_pool_it_stopped(turn, now_ms);
         }
         if let Some(until) = res.stopped_at {
             let again = res
