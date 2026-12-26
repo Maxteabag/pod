@@ -13,7 +13,7 @@
 
 use std::sync::Arc;
 
-use clarp_speech::markup::{speak_blocks, spoken_chunks_for_tts};
+use clarp_speech::markup::{speak_blocks, spoken_chunks_for_tts, written_for_the_ear};
 use serde::{Deserialize, Serialize};
 
 /// The most signs of one line: what an engine takes of a text at once.
@@ -137,9 +137,37 @@ pub fn lines_of(
     trace_id: Option<&str>,
     now_ms: i64,
 ) -> Vec<Line> {
+    lines_of_blocks(reply, turn, speak_blocks(text, false), trace_id, now_ms)
+}
+
+/// The lines of a reply that marks nothing for the ear and whose listener has nothing else to
+/// go by: its written words, as they can be read aloud.
+pub fn lines_of_written(
+    reply: &str,
+    turn: u64,
+    text: &str,
+    trace_id: Option<&str>,
+    now_ms: i64,
+) -> Vec<Line> {
+    lines_of_blocks(
+        reply,
+        turn,
+        vec![written_for_the_ear(text)],
+        trace_id,
+        now_ms,
+    )
+}
+
+fn lines_of_blocks(
+    reply: &str,
+    turn: u64,
+    blocks: Vec<String>,
+    trace_id: Option<&str>,
+    now_ms: i64,
+) -> Vec<Line> {
     let name = reply.strip_prefix("r-").unwrap_or(reply);
     let mut lines = Vec::new();
-    for block in speak_blocks(text, false) {
+    for block in blocks {
         for (place, piece) in spoken_chunks_for_tts(block.trim(), MOST_SIGNS)
             .into_iter()
             .enumerate()

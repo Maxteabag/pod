@@ -44,6 +44,8 @@ pub(super) struct State {
     pub(super) joined_asked: bool,
     /// A message read into the turn asked for speech: its tool was told how to speak then.
     pub(super) joined_told: bool,
+    /// A message said in a call was read into the turn: someone listens for its answer.
+    pub(super) joined_call: bool,
     pub(super) mixed: bool,
     /// The tool takes steered words on a lane: what it can take is told by its lane's lines,
     /// not a process's.
@@ -278,6 +280,7 @@ impl State {
                 let message = message_at(log, follow.message_seq)?;
                 let origin = message.origin.clone();
                 if self.parent.is_none() {
+                    self.joined_call |= message.in_call();
                     self.joined_told |= message.speak;
                     if message.origin.is_user_send() {
                         self.joined_speech = Some(message.speak);
@@ -334,6 +337,7 @@ impl State {
                         }
                         return Ok(None);
                     }
+                    self.joined_call |= message.in_call();
                     // A later message of the user's shows the turn to the user again, after
                     // a note gave it back to the agents (rule FU).
                     let revealed = self.mixed

@@ -176,6 +176,16 @@ Nadia: The migration is the only risk.
   AGY, Grok and OpenCode receive it in the app-turn instruction block that the
   transcript parsers strip back off (`lib.voice_preamble`). The header is read
   only; building it never changes the call.
+- On the Rust Host a turn that is answered aloud gets that block right before the
+  user's words on AGY ACP too, never only in Antigravity's instructions.
+
+## A turn that marks nothing for the ear
+
+An agent can answer a call with no `<speak>` block. When such a turn completes on
+the Rust Host, and its last reply marked nothing, the written words of that reply
+are said, without their layout, code blocks and tables. This holds for every
+backend, for messages the app wanted answered aloud. Outside a call nothing
+changes: the words are on the screen.
 
 ## Transcription in a call (feature `call_transcription_policy`; contract number booked at landing)
 

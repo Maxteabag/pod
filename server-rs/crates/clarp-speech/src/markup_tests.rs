@@ -171,3 +171,16 @@ fn only_what_is_inside_speak_is_spoken_block_by_block() {
         vec!["x"]
     );
 }
+
+#[test]
+fn a_written_answer_is_read_without_its_layout_and_without_what_is_for_the_screen() {
+    let written = "## Status\n\nToday's run is a **one-time catch-up** of `recall`:\n\n\
+                   - [x] see [the log](https://x.test/a_b)\n> 1. keep snake_case\n\n---\n\
+                   | a | b |\n|---|---|\n```sh\nrm -rf target\n```\n![chart](c.png)\nDone.";
+    assert_eq!(
+        written_for_the_ear(written),
+        "Status\nToday's run is a one-time catch-up of recall:\nsee the log\n\
+         1. keep snake_case\nDone."
+    );
+    assert_eq!(written_for_the_ear("```\nonly code\n```"), "");
+}

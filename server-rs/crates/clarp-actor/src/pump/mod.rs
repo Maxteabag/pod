@@ -526,9 +526,13 @@ impl Actor {
                                     Self::cut_short_seqs(batch.agent(), turn),
                                 ));
                             }
+                            let completed = outcome == RunOutcome::Completed;
                             let ended = batch
                                 .command(Command::TurnEnded { turn, outcome }, t)
                                 .is_ok();
+                            if ended && completed {
+                                finish::say_unspoken(live, &mut batch, &mut aloud, t)?;
+                            }
                             if let (true, Some((notice, closing_row))) = (ended, told) {
                                 if closing_row {
                                     live.last_row = notice.id().to_string();
@@ -681,8 +685,15 @@ impl Actor {
                         &mut revealed_at,
                     )?;
                 }
-                if settle::try_end_turn_early(self.turn_notes, live, turn, stop_end, &mut batch, t)?
-                {
+                if settle::try_end_turn_early(
+                    self.turn_notes,
+                    live,
+                    turn,
+                    stop_end,
+                    &mut batch,
+                    &mut aloud,
+                    t,
+                )? {
                     ended_until = Some(read.ends.get(place).copied().unwrap_or(read.next_offset));
                     break;
                 }
