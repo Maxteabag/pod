@@ -107,7 +107,7 @@ fi
 
 pair expired "$url" 999999
 expect "an expired code fails" status expired 1
-expect "with the Host's reason" said expired err "pairing code expired"
+expect "and says what to do" said expired err "This pairing code has expired or was used already. Get a new code and try again."
 expect "and saves nothing" unsaved expired
 
 pair tokenless "$url" 000000
