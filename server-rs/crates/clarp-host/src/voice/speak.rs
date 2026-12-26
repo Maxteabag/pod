@@ -572,6 +572,7 @@ impl Mouth {
                 clip,
                 name: name.clone(),
                 trace_id: line.trace_id.clone(),
+                words: text.clone(),
             };
             let signs = i64::try_from(text.chars().count()).unwrap_or(i64::MAX);
             let mut heralding = self.herald.lock().await;

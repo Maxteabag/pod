@@ -20797,8 +20797,43 @@ fn an_agent_whose_user_is_with_another_raises_its_hand_and_is_heard_when_its_tur
         "--transcription-engine",
         "elevenlabs:scribe_v2",
     ];
+    // What the user's words mean to who waits is read by a model: here a tool that gives the
+    // answer the test has laid out for it, and writes down what it was shown.
+    let (codex, answer) = (place.root.join("codex"), place.root.join("answer"));
+    let shown = place.root.join("shown");
+    let reader = format!(
+        r#"#!/usr/bin/env python3
+import json, sys
+question = sys.stdin.read()
+packet, _ = json.JSONDecoder().raw_decode(question.split("INPUT:\n", 1)[1])
+with open({shown}, "a") as out:
+    out.write(json.dumps(packet) + "\n")
+answer = open({answer}).read()
+if answer == "fail":
+    sys.stderr.write("the model is not logged in\n")
+    sys.exit(3)
+said = {{"type": "agent_message", "text": answer}}
+print(json.dumps({{"type": "item.completed", "item": said}}))
+"#,
+        shown = serde_json::to_string(shown.to_str().unwrap()).unwrap(),
+        answer = serde_json::to_string(answer.to_str().unwrap()).unwrap(),
+    );
+    program(&codex, &reader);
+    let reads = |play: &[&str], dismiss: &[&str], deliver: bool| {
+        let read =
+            json!({ "play": play, "dismiss": dismiss, "deliver": deliver, "reason": "As told." });
+        std::fs::write(&answer, read.to_string()).unwrap();
+    };
+    let shown = || -> Vec<Value> {
+        let text = std::fs::read_to_string(&shown).unwrap_or_default();
+        let lines = text.lines();
+        lines
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    };
     // No engine outside is reached, whatever keys the machine that runs this test has.
     let world = [
+        ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
         ("CLARP_CARTESIA_ENDPOINT", voice.address.as_str()),
         ("CLARP_SCRIBE_ENDPOINT", ear.as_str()),
         ("CARTESIA_API_KEY", ""),
@@ -20912,8 +20947,6 @@ fn an_agent_whose_user_is_with_another_raises_its_hand_and_is_heard_when_its_tur
     assert_eq!(peer["exit"], 0, "{peer}");
     assert!(offered(&mike).is_empty(), "a peer released Mike's speech");
 
-    // The user says yes and his name: a word to the herald, and no message. What Mike
-    // held is played, in the order he said it, whichever agent is open.
     let hear = || -> Value {
         let answer = fetch(
             &host,
@@ -20926,6 +20959,35 @@ fn an_agent_whose_user_is_with_another_raises_its_hand_and_is_heard_when_its_tur
         assert_eq!(answer.status, 200);
         serde_json::from_slice(&answer.body).unwrap()
     };
+    // Where the model does not answer, the user's words are a message, and Mike's hand is
+    // still up. The model was shown who waits with what, and which chat is open.
+    std::fs::write(&answer, "fail").unwrap();
+    assert_eq!(hear()["herald_consumed"], false);
+    let packet = shown().remove(0);
+    assert_eq!(packet["utterance"], "Yes, Mike!");
+    assert_eq!(packet["open_agent"]["session"], json!(rachel));
+    let waits = &packet["waiting"][0];
+    assert_eq!(
+        (&waits["session"], &waits["name"]),
+        (&json!("mike"), &json!("Mike"))
+    );
+    assert!(
+        waits["wants_to_say"]
+            .as_str()
+            .unwrap()
+            .contains("A long report of the day"),
+        "{waits}"
+    );
+
+    // Not now: that was for Mike and is no message. He holds on to what he has to say.
+    reads(&[], &["mike"], false);
+    assert_eq!(hear()["herald_consumed"], true);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(audio().len(), 1, "who was put off is not played");
+
+    // The user lets him speak: a word to the herald, and no message. What Mike held is
+    // played, in the order he said it, whichever agent is open.
+    reads(&["mike"], &[], false);
     let yes = hear();
     assert_eq!(
         (&yes["text"], &yes["herald_consumed"]),
@@ -20949,8 +21011,10 @@ fn an_agent_whose_user_is_with_another_raises_its_hand_and_is_heard_when_its_tur
     wait_for("the announced clips to be offered", || {
         offered(&mike) == released
     });
-    // Nobody's hand is up: the same words are a message like any other.
+    // Nobody's hand is up: the same words are a message like any other, and no model is asked.
+    let asked = shown().len();
     assert_eq!(hear()["herald_consumed"], false);
+    assert_eq!(shown().len(), asked);
 
     // A few words are said at once.
     says(&mike, "Done.");
@@ -21023,6 +21087,17 @@ fn an_agent_whose_user_is_with_another_raises_its_hand_and_is_heard_when_its_tur
         (&opened["herald"], opened["clip_id"].is_u64()),
         (&json!(true), true)
     );
+
+    // Words that let him speak and are a message too are both: he is heard, and the app
+    // still has them to send.
+    host.post("/focus", json!({ "session": rachel }));
+    says(&mike, "Two words.");
+    wait_for("the third herald", || audio().len() == 8);
+    reads(&["mike"], &[], true);
+    assert_eq!(hear()["herald_consumed"], false);
+    wait_for("what he held", || audio().len() == 9);
+    assert!(audio()[8]["clip_id"].is_u64());
+    host.post("/focus", json!({ "session": mike }));
 
     // The settings are the Host's to keep, and Mike, now the open one, is heard at once.
     host.kill();

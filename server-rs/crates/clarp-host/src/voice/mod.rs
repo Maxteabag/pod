@@ -31,6 +31,7 @@ mod names;
 mod catalog;
 pub(crate) mod central;
 mod herald;
+pub(crate) mod herald_answer;
 pub(crate) mod organization;
 mod port;
 mod preview;
@@ -346,6 +347,8 @@ struct HeldClip {
     clip: u64,
     name: String,
     trace_id: Option<String>,
+    /// What it says.
+    words: String,
 }
 
 /// What the herald's own clips are called, before what any clip is called (the Python

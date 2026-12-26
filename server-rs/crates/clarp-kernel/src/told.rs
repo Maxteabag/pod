@@ -27,6 +27,9 @@ use std::sync::LazyLock;
 use clarp_speech::listen::strip;
 use serde_json::{Map, Value, json};
 
+mod restored;
+pub use restored::*;
+
 fn texts() -> &'static Value {
     static TEXTS: LazyLock<Value> = LazyLock::new(|| {
         serde_json::from_str(include_str!("told-texts.json")).unwrap_or(Value::Null)
@@ -271,9 +274,6 @@ pub fn unheaded(prompt: &str) -> &str {
         None => prompt,
     }
 }
-
-mod restored;
-pub use restored::*;
 
 /// What a Host knows of an agent that its tool is told.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

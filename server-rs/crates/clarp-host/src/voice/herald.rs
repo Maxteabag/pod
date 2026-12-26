@@ -260,18 +260,15 @@ impl Mouth {
         self.tell(&self.fleet.directory(), plays, None, None);
     }
 
-    /// The user said something. A yes with the name of an agent whose hand is up lets what
-    /// it holds be played; a no leaves it held. Answers whether it was one of the two: what
-    /// was said is then a word to the herald, and no message for an agent.
-    pub(crate) async fn heard(&self, text: &str) -> bool {
+    /// Who waits with a hand up, and with what.
+    pub(super) async fn hands_up(&self) -> Vec<herald::Reply<HeldClip>> {
+        self.herald.lock().await.waiting()
+    }
+
+    /// The user answered those whose hands are up: what `play` hold is played.
+    pub(super) async fn answered(&self, play: &[String], dismiss: &[String]) {
         let mut heralding = self.herald.lock().await;
-        let directory = self.fleet.directory();
-        let name_of = |session: &str| -> String {
-            let member = directory.by_session(session);
-            member.map_or_else(String::new, |member| member.record.persona.clone())
-        };
-        let (granted, declined, plays) = heralding.said(text, &name_of);
-        self.tell(&directory, plays, None, None);
-        !(granted.is_empty() && declined.is_empty())
+        let plays = heralding.answered(play, dismiss, self.now_ms());
+        self.tell(&self.fleet.directory(), plays, None, None);
     }
 }
