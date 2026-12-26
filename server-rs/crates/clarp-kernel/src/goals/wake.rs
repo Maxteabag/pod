@@ -250,13 +250,18 @@ impl GoalBook {
         })
     }
 
-    /// The earliest moment a watched goal is due, for whoever sets the alarm.
-    pub fn next_due(&self) -> Option<i64> {
+    /// When each watched goal is due, for whoever sets the alarm. One whose owner may not be
+    /// woken for it stays due at a time that has passed: it says nothing about the others.
+    pub fn dues(&self) -> impl Iterator<Item = i64> {
         self.watched()
             .filter_map(|plan| plan.goal.as_ref())
             .filter(|goal| !AT_REST.contains(&goal.state()))
             .filter_map(|goal| goal.continuation.get("due_at").and_then(Value::as_i64))
-            .min()
+    }
+
+    /// The earliest moment a watched goal is due.
+    pub fn next_due(&self) -> Option<i64> {
+        self.dues().min()
     }
 
     /// The message a goal's owner is woken with.

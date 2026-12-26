@@ -187,6 +187,11 @@ pub(super) fn wake_message_id(request_id: &str) -> String {
 /// A turn that ended, as the goals are told of it. A turn that was taken back before it
 /// started is nothing the agent did.
 pub(super) fn seen_end(last: &Settled) -> Option<TurnSeen> {
+    // Why it failed decides whether the try counts against a goal, and what a person has to do.
+    let code = match &last.outcome {
+        Outcome::Failed { kind, .. } => kind.clone(),
+        _ => String::new(),
+    };
     let (outcome, message) = match &last.outcome {
         Outcome::Completed => ("completed", String::new()),
         Outcome::Failed { reason, .. } => ("failed", reason.clone()),
@@ -198,7 +203,7 @@ pub(super) fn seen_end(last: &Settled) -> Option<TurnSeen> {
         outcome: outcome.to_string(),
         started: last.started_at_ms.is_some(),
         ended_at_ms: last.ended_at_ms,
-        code: String::new(),
+        code,
         message,
     })
 }
@@ -324,5 +329,40 @@ pub(super) fn unavailable(error: &ActorError) -> Unavailable {
             why @ (Refusal::Moved(_) | Refusal::AlreadyMoved(_)),
         )) => Unavailable::move_refusal(why.clone()),
         _ => Unavailable::new(error.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A goal tells a failure that is not its own (no account with usage) from one that is by the
+    /// failure's kind, and what a person has to do for it as well.
+    #[test]
+    fn a_failed_turn_is_told_to_the_goals_with_its_kind() {
+        let settled = |outcome| Settled {
+            id: clarp_kernel::turn::TurnId(3),
+            message_seq: 1,
+            origin: Origin::User,
+            outcome,
+            accepted_at_ms: 1,
+            started_at_ms: Some(2),
+            ended_at_ms: 3,
+            tool_count: 0,
+            attempts: 1,
+            account_waits: 0,
+            never_ran: false,
+        };
+        let failed = seen_end(&settled(Outcome::Failed {
+            reason: "the limit".into(),
+            kind: clarp_kernel::failures::USAGE_LIMIT.into(),
+        }));
+        let failed = failed.unwrap_or_default();
+        assert_eq!(
+            (failed.outcome.as_str(), failed.code.as_str()),
+            ("failed", "usage_limit")
+        );
+        let completed = seen_end(&settled(Outcome::Completed)).unwrap_or_default();
+        assert_eq!(completed.code, "");
     }
 }

@@ -41,6 +41,9 @@ impl GoalBook {
                 _ => format!("task-{}", (world.token_hex)(6)),
             };
             let item_id = item_key(&plan_id, &given, world.token_hex);
+            if made.iter().any(|item| item.item_id == item_id) {
+                return refuse("duplicate step id");
+            }
             made.push(new_item(
                 &plan_id,
                 item_id.clone(),
@@ -67,6 +70,9 @@ impl GoalBook {
                     _ => format!("subtask-{}", (world.token_hex)(6)),
                 };
                 let child_id = item_key(&plan_id, &given, world.token_hex);
+                if made.iter().any(|item| item.item_id == child_id) {
+                    return refuse("duplicate step id");
+                }
                 let parent = Some(item_id.clone());
                 made.push(new_item(
                     &plan_id,
@@ -445,5 +451,70 @@ impl GoalBook {
             });
         }
         Ok(made)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// The book keeps one step for each id: another step under the id of one that is there took
+    /// its place, and what it had come to was gone.
+    #[test]
+    fn a_step_is_never_written_over_by_another_of_its_id() {
+        const VERA: Owner<'static> = Owner {
+            agent_id: "a1",
+            session: "vera",
+        };
+        let mut made = 0;
+        let mut token = |bytes: usize| {
+            made += 1;
+            format!("{made:0width$x}", width = bytes * 2)
+        };
+        let mut world = World {
+            now_ms: 1_000,
+            native_session: "",
+            queue_revision: 0,
+            token_hex: &mut token,
+            has_job: &|_, _| false,
+        };
+        let mut book = GoalBook::new();
+        let twice = json!([
+            { "id": "1", "title": "Root", "subtasks": [{ "id": "1", "title": "Part" }] }
+        ]);
+        let refused = book.create(VERA, "ship", "Ship", &twice, None, &mut world);
+        assert_eq!(refused.unwrap_err().0, "duplicate step id");
+
+        let goal = json!({ "outcome": "It is done", "criteria": ["It runs"], "limits": "None" });
+        let steps = json!([{ "id": "one", "title": "The first step" }]);
+        let change = book
+            .create(VERA, "ship", "Ship", &steps, Some(&goal), &mut world)
+            .unwrap();
+        let plan_id = change.plan.plan_id.clone();
+        book.apply(&book.record(&change, 1_000));
+        let again = json!({ "id": "one", "title": "Another", "reason": "More to do" });
+        let refused = book.act(&plan_id, 0, "add_step", &again, &mut world);
+        assert_eq!(refused.unwrap_err().0, "duplicate step id");
+
+        // One that was taken out of the plan may come back.
+        let without = json!({
+            "steps": [{ "id": "two", "title": "Instead" }], "reason": "Another way",
+        });
+        let change = book
+            .act(&plan_id, 0, "replan", &without, &mut world)
+            .unwrap();
+        book.apply(&book.record(&change, 2_000));
+        let change = book
+            .act(&plan_id, 1, "add_step", &again, &mut world)
+            .unwrap();
+        book.apply(&book.record(&change, 3_000));
+        let items = &book.plan(&plan_id).unwrap().items;
+        let of_the_id: Vec<_> = items
+            .iter()
+            .filter(|item| item.item_id.ends_with(":one"))
+            .map(|item| (item.status.as_str(), item.title.as_str()))
+            .collect();
+        assert_eq!(of_the_id, [("pending", "Another")]);
     }
 }

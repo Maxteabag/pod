@@ -569,8 +569,15 @@ impl GoalBook {
                 }
                 let empty = Map::new();
                 let raw = data.as_object().unwrap_or(&empty);
-                plan.items
-                    .push(new_item(plan_id, key, None, position, raw, "pending", now)?);
+                let made = new_item(plan_id, key, None, position, raw, "pending", now)?;
+                // A step that was taken out may come back; one that is in the plan is not
+                // written over.
+                let known = plan.items.iter_mut().find(|i| i.item_id == made.item_id);
+                match known {
+                    None => plan.items.push(made),
+                    Some(out) if out.status == "removed" => *out = made,
+                    Some(_) => return refuse("duplicate step id"),
+                }
             }
             _ => {
                 return Err(Refused(format!(

@@ -153,6 +153,7 @@ impl Worker {
         if self.transcript_due.is_some()
             || self.stall.due.is_some()
             || self.native.folder_look.is_some()
+            || self.native.reconcile_at.is_some()
             || self.provider_requested
             || self.provider_retry_at.is_some()
         {
@@ -162,9 +163,7 @@ impl Worker {
             return true;
         };
         let has_jobs = actor.jobs().active().next().is_some();
-        let has_goals = self
-            .goals_due_at()
-            .is_some_and(|due| due > self.goals_looked_at);
+        let has_goals = self.goals_due_at().is_some();
         let has_requests = actor.artifacts().next_decision_deadline().is_some()
             || (actor.moved().is_none() && actor.artifacts().next_hold().is_some());
         let has_provider_final = self.setup.record.backend == "claude"
@@ -256,13 +255,10 @@ impl Worker {
                 .is_some_and(|actor| actor.jobs().active().next().is_some());
             let jobs_due = has_jobs.then(|| self.jobs_checked + self.setup.jobs_checked_every);
             // And an agent with a goal that is due later wakes for that.
-            let goals_due = self
-                .goals_due_at()
-                .filter(|due| *due > self.goals_looked_at)
-                .map(|due| {
-                    let wait = u64::try_from(due - self.now_ms()).unwrap_or(0);
-                    Instant::now() + Duration::from_millis(wait)
-                });
+            let goals_due = self.goals_due_at().map(|due| {
+                let wait = u64::try_from(due - self.now_ms()).unwrap_or(0);
+                Instant::now() + Duration::from_millis(wait)
+            });
             // And an agent with a request that runs out wakes to close it, and one with a held
             // answer to tell it (not once it moved away: nothing is told there any more).
             let requests_due = self
@@ -287,6 +283,8 @@ impl Worker {
                 });
             // And an agent whose goal waits for its folder to be back looks at it again.
             let folder_due = self.native.folder_look;
+            // And an agent whose goal's lane could not be asked how it stands asks again.
+            let reconcile_due = self.native.reconcile_at;
             // And an agent whose turn waits for its next attempt wakes to start it.
             let retry_due = self.actor.as_ref().and_then(Actor::retry_at).map(|due| {
                 let wait = u64::try_from(due - self.now_ms()).unwrap_or(0);
@@ -326,7 +324,8 @@ impl Worker {
                 || linger_due.is_some()
                 || shown_due.is_some()
                 || stall_due.is_some()
-                || folder_due.is_some();
+                || folder_due.is_some()
+                || reconcile_due.is_some();
             let retire_due = self
                 .can_retire_idle(has_active_timers)
                 .then_some(self.idle_retire_at)
@@ -342,6 +341,7 @@ impl Worker {
                 shown_due,
                 stall_due,
                 folder_due,
+                reconcile_due,
                 retire_due,
             ]
             .into_iter()
@@ -408,6 +408,9 @@ impl Worker {
                     if looked.is_ok() && folder_due.is_some_and(|due| due <= now) {
                         self.native.folder_look = None;
                         looked = self.advance_native_goal();
+                    }
+                    if looked.is_ok() && reconcile_due.is_some_and(|due| due <= now) {
+                        self.reconcile_native();
                     }
                     if let Err(error) = looked {
                         eprintln!(

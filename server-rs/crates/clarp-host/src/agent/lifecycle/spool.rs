@@ -521,10 +521,16 @@ impl Worker {
         self.tell_glanced();
         self.watch_native();
         self.reconcile_native();
-        self.advance_native_goal()
-            .map_err(|error| error.to_string())?;
         // An answer that was given and not yet told when the Host went away is told now.
-        self.settle_requests().map_err(|error| error.to_string())?;
+        let settled = self
+            .advance_native_goal()
+            .and_then(|()| self.settle_requests());
+        if let Err(error) = settled {
+            // Not open: it is shown broken and refuses what it is asked, and is opened again. Kept
+            // open it would stay shown so, though it works, until something else of it changed.
+            self.actor = None;
+            return Err(error.to_string());
+        }
         self.sync_committed_log();
         Ok(())
     }
