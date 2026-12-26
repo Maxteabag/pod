@@ -141,8 +141,15 @@ pub(crate) fn accept(listener: &UnixListener, control: &Arc<Control>) {
         };
         connections.push(me.clone());
         drop(connections);
-        let control = control.clone();
-        std::thread::spawn(move || serve(connection, &me, &control));
+        let (serving, its) = (control.clone(), me.clone());
+        let served = std::thread::Builder::new()
+            .name("control".into())
+            .spawn(move || serve(connection, &its, &serving));
+        if served.is_err() {
+            // No room for a thread now: the caller finds its connection closed and asks again,
+            // and the ones after it are still taken.
+            lock(&control.connections).retain(|other| !Arc::ptr_eq(other, &me));
+        }
     }
 }
 
