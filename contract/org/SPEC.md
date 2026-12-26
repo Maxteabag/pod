@@ -110,7 +110,7 @@ redaction rules. These endpoints require a signed-in internal user's device.
 ## 4. Org MCP Registry & Self-Hosted `pod-mcp-gateway`
 
 1. **MCP Registry:**
-   - `POST /v1/mcp/servers` (org_owner/org_admin/group_admin for group scope): `{"id":"hubspot","name":"HubSpot CRM","transport":"streamable_http|stdio","url":"...","command":"...","args":[...],"scope":"org|group:sales","policy":"required|approved|denied","requires_approval_tools":["send_email","delete_deal"],"upstream_headers":{"Authorization":"Bearer secret"}}` -> `201` (NOTE: `upstream_headers` secrets are NEVER returned in `GET /v1/mcp/servers` or `GET /v1/bundle`!).
+   - `POST /v1/mcp/servers` (org_owner/org_admin/group_admin for group scope): `{"id":"hubspot","name":"HubSpot CRM","transport":"streamable_http|stdio","url":"...","command":"...","args":[...],"scope":"org|group:sales","policy":"required|approved|denied","requires_approval_tools":["send_email","delete_deal"],"upstream_headers":{"Authorization":"Bearer secret"}}` -> `201` (NOTE: `upstream_headers` secrets are NEVER returned in `GET /v1/mcp/servers` or `GET /v1/bundle`! Updating an existing server's `url` when stored `upstream_headers` exist requires resending `upstream_headers`, or returns `400 upstream_headers_required`, preventing secret redirection).
    - `GET /v1/mcp/servers` -> lists caller-visible catalog with secrets stripped.
 2. **Self-Hosted `pod-mcp-gateway` (`POST /v1/mcp/gateway/:server_id`):**
    - JSON-RPC 2.0 Streamable-HTTP MCP proxy (`tools/list`, `tools/call`).
