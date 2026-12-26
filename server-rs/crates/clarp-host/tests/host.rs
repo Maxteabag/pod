@@ -20842,6 +20842,12 @@ print(json.dumps({{"type": "item.completed", "item": said}}))
         ("ELEVEN_API_KEY", ""),
     ];
     let host = place.start_in("", &args, &world);
+    let (status, set) = host.ask(
+        "PATCH",
+        "/janitors/defaults",
+        Some(&json!({ "fast": { "backend": "codex" } })),
+    );
+    assert_eq!(status, 200, "{set}");
     let (rachel, mike) = (host.new_agent("Rachel"), host.new_agent("Mike"));
     let heard = host.listen();
     let audio = || -> Vec<Value> {
