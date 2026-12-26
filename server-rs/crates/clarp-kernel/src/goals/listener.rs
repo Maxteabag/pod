@@ -46,6 +46,12 @@ pub struct Wake {
     pub retry: bool,
 }
 
+/// How long to wait after this many failures in a row, in milliseconds: from four seconds up to
+/// five minutes. It is tried for as long as the listener is on.
+pub fn retry_after(failures: u32) -> i64 {
+    (2000_i64 << failures.min(8)).min(300_000)
+}
+
 impl Pending {
     pub fn decide(
         &mut self,
@@ -137,7 +143,7 @@ impl Pending {
 
     pub fn failed(&mut self, state: &mut State, why: &str, now: i64) {
         self.failures = self.failures.saturating_add(1);
-        self.retry_at = now.saturating_add((2000_i64 << self.failures.min(8)).min(300_000));
+        self.retry_at = now.saturating_add(retry_after(self.failures));
         state.last_error = crate::python::first(&format!("wake failed: {why}"), 500).into();
     }
 }
