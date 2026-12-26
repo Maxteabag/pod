@@ -186,6 +186,17 @@ async fn a_client_at_the_door_that_says_more_than_its_route_takes_is_let_go() {
 }
 
 #[tokio::test]
+async fn a_client_at_the_door_that_reads_nothing_is_let_go() {
+    let (address, served) = a_door().await;
+    let mut client = a_client(address).await;
+    // It stays connected and takes nothing of what it is told.
+    client.send(Said::Text("flood".into())).await.unwrap();
+    assert_eq!(served.load(Ordering::SeqCst), 1);
+    testing::nobody_is_served(&served).await;
+    drop(client);
+}
+
+#[tokio::test]
 async fn what_asks_for_no_socket_is_told_so_in_the_routes_words() {
     let (address, served) = a_door().await;
     let key = "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n";

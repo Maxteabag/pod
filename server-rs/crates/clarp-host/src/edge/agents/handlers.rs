@@ -214,20 +214,13 @@ pub(in crate::edge) async fn one_agent(
         if limited {
             row.cwd.clear();
         }
-        let ttl_ms = row
-            .availability
-            .as_ref()
-            .and_then(|availability| {
-                row_next_transition_ms(
-                    availability,
-                    row.busy.unwrap_or(false),
-                    member.agent.last_alive_ms(),
-                    now_ms,
-                )
-            })
-            .map_or(SNAPSHOT_TTL_QUIET_MS, |at| {
-                at.saturating_sub(now_ms).clamp(1, SNAPSHOT_TTL_QUIET_MS)
-            });
+        let ttl_ms = row_ttl_ms(
+            Some(member),
+            row.snoozed_until,
+            row.availability.as_ref(),
+            row.busy.unwrap_or(false),
+            now_ms,
+        );
         if let Ok(mut serialized) = serde_json::to_vec(&row) {
             if serialized.capacity() > serialized.len() + serialized.len() / 8 {
                 serialized.shrink_to_fit();

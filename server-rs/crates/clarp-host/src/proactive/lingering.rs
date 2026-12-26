@@ -226,27 +226,25 @@ async fn sweep(app: &App) -> Option<String> {
         let entry = Entry::of(app, &settings, Track::Lingering, about, began, verdict);
         audit::record(app, &entry);
     };
-    // What was read counts as read once the model answered; without an answer it is read again.
-    // The next attempt waits its time either way.
+    // What was read counts as read once the model gave an answer that can be read; without one it
+    // is read again. The next attempt waits its time either way.
+    let answered = answer.as_ref().ok().and_then(|answer| Answer::read(answer));
     let heads: BTreeMap<String, u64> = chats
         .iter()
         .map(|chat| (chat.member.record.agent_id.clone(), chat.head))
         .collect();
     ledger::with(app, |ledger| {
         ledger.last_sweep_ms = now_ms;
-        if answer.is_ok() {
+        if answered.is_some() {
             ledger.cursors.extend(heads);
         }
         ((), true)
     });
-    let answer = match answer {
-        Ok(answer) => answer,
-        Err(why) => {
-            audited(None, &"error: no answer".into());
-            return Some(format!("no answer: {}", why.words()));
-        }
-    };
-    let Some(answered) = Answer::read(&answer) else {
+    if let Err(why) = &answer {
+        audited(None, &"error: no answer".into());
+        return Some(format!("no answer: {}", why.words()));
+    }
+    let Some(answered) = answered else {
         audited(None, &"error: unreadable answer".into());
         return Some("an answer that was no JSON object".to_owned());
     };
