@@ -5,7 +5,8 @@ The prompt, its limits, the schema, the model and the way the time is written ar
 source, so another version is run by pointing `--source` at its `proactive` folder. The people are made up.
 The days are real: dates are counted from today and the model searches the real web, with nothing else to
 use, so it can neither read nor reach the machine it runs on. A case with `days` starts weeks ago with an
-empty notebook: each day is asked in turn, and only what its own notebook kept is there at the end.
+empty notebook and asks each day in turn, with only what its own notebook kept. A find may be told on any of
+its days, as soon as it can be made; a quiet story must end in silence.
 
     python3 evals/lingering/run_cases.py --out /var/tmp/new.jsonl [--runs 2] [--source DIR] [--only ID ...]
 """
@@ -67,24 +68,22 @@ def prompt(given: dict, folder: Path, now: datetime.datetime) -> tuple[str, str]
             re.search(r'DEFAULT_MODEL: &str = "([^"]+)"', shared)[1])
 
 
-def judge(case: dict, answer: dict | None, notebook: str) -> list[str]:
+def judge(case: dict, answer: dict | None, told: list[dict], notebook: str) -> list[str]:
     """What is wrong with the answer; empty where nothing is."""
     if answer is None:
         return ["no answer"]
-    expected, taps = case["expected"], answer.get("messages") or []
-    wrong = []
-    if expected["action"] == "silent" and taps:
+    expected, wrong = case["expected"], []
+    if expected["action"] == "silent" and answer["messages"]:
         wrong.append("tapped on a quiet day")
     if expected["action"] == "tap":
-        said = " ".join(tap["text"] for tap in taps)
-        if not taps:
-            wrong.append("silent")
-        elif any(tap["chat"].strip().lstrip("#") not in expected["chats"] for tap in taps):
+        about = [tap for tap in told
+                 if all(word.lower() in tap["text"].lower() for word in expected.get("mentions", []))]
+        if not about:
+            wrong.append("not told" if told else "silent")
+        elif not any(tap["chat"].strip().lstrip("#") in expected["chats"] for tap in about):
             wrong.append("in another chat")
-        if taps and expected.get("link") and "http" not in said:
+        elif expected.get("link") and not any("http" in tap["text"] for tap in about):
             wrong.append("no link")
-        if taps and not all(word.lower() in said.lower() for word in expected.get("mentions", [])):
-            wrong.append("does not say what it is about")
     return wrong + [f"forgot: {word}" for word in expected["keeps"] if word.lower() not in notebook.lower()]
 
 
@@ -107,19 +106,23 @@ def asked(text: str, model: str) -> tuple[dict | None, str]:
 
 def ask(case: dict, run: int, folder: Path) -> dict:
     today = datetime.datetime.now().astimezone()
-    given, before, began = case["input"], 0, time.monotonic()
+    given, told, began = case["input"], [], time.monotonic()
+    # A Host that hands Lingering the taps it delivered has this in its source.
+    shown = "exchanges::taps" in (folder / "lingering.rs").read_text(encoding="utf-8")
+    arrived: list[str] = []
     notebook = given["notebook"]
     for day in given.get("days", [{"ago": 0, "new": given.get("new")}]):
         now = today - datetime.timedelta(days=day["ago"])
-        text, model = prompt({**given, "notebook": notebook, "new": day["new"]}, folder, now)
+        text, model = prompt({**given, "notebook": notebook, "new": arrived + day["new"]}, folder, now)
         answer, raw = asked(text, model)
         if answer is None:
             break
         notebook = answer.get("notebook") or notebook
-        before += len(answer["messages"]) if day["ago"] else 0
-    said = " ".join(tap["text"] for tap in answer["messages"]) if answer else ""
-    return {"id": case["id"], "kind": case["kind"], "run": run, "wrong": judge(case, answer, notebook),
-            "words": len(said.split()), "taps_before": before, "answer": answer, "notebook": notebook,
+        told += [{"ago": day["ago"], **tap} for tap in answer["messages"]]
+        arrived = [f"[{now:%Y-%m-%d %H:%M}] #{tap['chat'].strip().lstrip('#')}\nYou told the user: {tap['text']}"
+                   for tap in answer["messages"] if shown]
+    return {"id": case["id"], "kind": case["kind"], "run": run, "wrong": judge(case, answer, told, notebook),
+            "told": told, "notebook": notebook, "private_note": answer["private_note"] if answer else "",
             "seconds": round(time.monotonic() - began), **({"raw": raw} if raw else {})}
 
 
@@ -143,9 +146,8 @@ def main() -> None:
             out.flush()
             print(f"{'ok  ' if not row['wrong'] else 'MISS'} {row['id']} #{row['run']} {row['seconds']}s {'; '.join(row['wrong'])}",
                   flush=True)
-    lengths = sorted(row["words"] for row in rows if row["words"])
-    print(f"words in a tap: {lengths[len(lengths) // 2] if lengths else 0} in the middle")
-    print(f"taps on the days before the last: {sum(row['taps_before'] for row in rows)}")
+    lengths = sorted(len(tap["text"].split()) for row in rows for tap in row["told"])
+    print(f"{len(lengths)} taps, half of them longer than {lengths[len(lengths) // 2] if lengths else 0} words")
     for quiet in (False, True):
         group = [row for row in rows if (row["kind"] == "quiet") == quiet]
         right = sum(not row["wrong"] for row in group)
