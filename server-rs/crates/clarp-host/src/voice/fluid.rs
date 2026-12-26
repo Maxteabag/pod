@@ -103,6 +103,9 @@ impl Waits {
         let passed = |from: i64, to: i64| u64::try_from(to.saturating_sub(from)).unwrap_or(0);
         let listened_ms: u64 = heard.iter().map(|clip| clip.played_ms).sum();
         match wait.heard_ms {
+            // An answer began to play and the phone tells of none of it: it was heard in a call
+            // that has since ended, and how much of it is not known.
+            Some(_) if heard.is_empty() => None,
             Some(at) => Some(Waited::Heard {
                 waited_ms: passed(wait.asked_ms, at),
                 listened_ms,
@@ -260,6 +263,8 @@ mod tests {
             waits.told("theo", &[part.clone(), part.clone()], 9_900),
             Some(told)
         );
+        // Heard in the call before this one: a new call reports nothing of it.
+        assert_eq!(waits.told("theo", &[], 9_900), None);
         // After an answer that was heard, a wait begins anew.
         waits.asked("theo", "three", 10_000);
         assert_eq!(waits.told("theo", &[], 10_800), nothing(800));

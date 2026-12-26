@@ -3146,7 +3146,8 @@ decides what to take up again.
   as one. A turn that was not a person's leaves the agent its note to take it up again.
 - The tool is also told how long the user waited: from the last fluid message reaching the Host to
   the first `play-start` of its answer (`POST /clips/ack`), and how much of the agent was heard
-  after that; or, where nothing of an answer began to play, how long that has been so. The Host
+  after that; or, where nothing of an answer began to play, how long that has been so. An answer
+  heard in a call that has since ended is reported by nobody, so nothing is told of it. The Host
   keeps these times in memory alone, so the first message after a restart tells none.
 - The tool is given the list with the user's words, as provider-only context that is never part
   of the conversation. Where a clip was cut, the words heard are estimated from the share of it that played, to
