@@ -3,14 +3,16 @@
 //! `fixtures/calls-vectors.json` is written by `server-rs/tools/calls-vectors.py`: what the
 //! Python Host's call module answered, announced and noted, step by step, in scripts of
 //! requests from two phones and the administrator, and whom it takes a typed or spoken name
-//! to mean. The same must come of the same here.
+//! to mean. The same must come of the same here, but that an agent of a call is given the
+//! others' words whole (26 Dec 2026); the vectors were given the same words.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::BTreeMap;
 
 use clarp_kernel::calls::{
-    Asker, At, Call, Calls, Contact, Effects, KEPT_ENDED, MOST, STALE_MS, Said, named,
+    Asker, At, Call, Calls, Contact, Effects, KEPT_ENDED, MOST, QUOTED_BYTES_MOST, STALE_MS, Said,
+    named,
 };
 use serde_json::{Value, json};
 
@@ -354,4 +356,73 @@ fn a_phones_calls_are_kept_and_read_back_as_they_were() {
         (&same["changed"], &same["summary"]),
         (&json!(false), &json!("The call is already up."))
     );
+}
+
+/// Theo and Mike in a call, and what Mike is told when `talk` was said in it.
+fn told_to_mike(talk: &[(&str, bool, &str)], older_unread: bool) -> String {
+    let vectors = vectors();
+    let moments = vectors["headers"].as_array().unwrap();
+    let much = moments
+        .iter()
+        .find(|moment| moment["name"] == "much was said")
+        .unwrap();
+    let kept: Vec<Call> = serde_json::from_value(much["calls"].clone()).unwrap();
+    let said: Vec<Said> = talk
+        .iter()
+        .map(|&(agent_id, by_user, text)| Said {
+            agent_id,
+            by_user,
+            text,
+        })
+        .collect();
+    let call = kept
+        .iter()
+        .find(|call| !call.header("mike-86db", &[]).is_empty())
+        .unwrap();
+    call.header_with_opening("mike-86db", (&said, older_unread), None)
+}
+
+#[test]
+fn an_agent_of_a_call_is_given_the_others_words_whole() {
+    // The point of a long remark is at its end.
+    let long = format!("{}But never touch the backups.", "On and on. ".repeat(200));
+    let told = told_to_mike(&[("a-theo", false, &long)], false);
+    assert!(told.ends_with(&format!("\nTheo: {long}")), "{told}");
+    // Many short remarks are all there, the first of them too.
+    let remarks: Vec<String> = (0..60).map(|at| format!("Remark {at}.")).collect();
+    let talk: Vec<(&str, bool, &str)> = remarks
+        .iter()
+        .map(|text| ("a-theo", false, text.as_str()))
+        .collect();
+    let told = told_to_mike(&talk, false);
+    assert_eq!(told.matches("Theo: Remark ").count(), 60);
+    assert!(!told.contains("left out"));
+}
+
+#[test]
+fn an_agent_of_a_call_is_told_what_of_it_is_missing() {
+    // More than fits: the newest is there whole, and the first line counts the rest.
+    let page = "x".repeat(QUOTED_BYTES_MOST / 3);
+    let talk: Vec<(&str, bool, &str)> = (0..5).map(|_| ("a-theo", false, page.as_str())).collect();
+    let told = told_to_mike(&talk, false);
+    assert_eq!(told.matches("Theo: xxx").count(), 2);
+    assert!(
+        told.contains(
+            "\nSince you last spoke:\n[3 older lines are left out here. `pod-admin search"
+        ),
+        "{told}"
+    );
+    // One remark that alone is more than fits says how much of it is not there.
+    let vast = "\u{e9}".repeat(QUOTED_BYTES_MOST);
+    let told = told_to_mike(&[("a-theo", false, &vast)], false);
+    assert!(told.ends_with(" more characters are left out]"));
+    assert!(told.len() < QUOTED_BYTES_MOST + 1_000);
+    // The chats were not read back to the call's beginning, and Mike has not spoken since.
+    let told = told_to_mike(&[("a-theo", false, "Hi.")], true);
+    assert!(
+        told.contains("[Older lines may be left out here."),
+        "{told}"
+    );
+    let told = told_to_mike(&[("a-mike", false, "Yes."), ("a-theo", false, "Hi.")], true);
+    assert!(!told.contains("left out"), "{told}");
 }

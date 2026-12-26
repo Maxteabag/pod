@@ -365,11 +365,10 @@ impl Call {
     }
 }
 
-/// How many things that were said a call's header quotes, how long it may be with them,
-/// and how long one of them may be.
-pub const QUOTES_MOST: usize = 12;
-pub const QUOTED_SIGNS_MOST: usize = 1_500;
-pub const QUOTE_SIGNS_MOST: usize = 280;
+/// How much of what was said a call's header quotes, in bytes. A tool can take what it is told
+/// on its command line, where the machine takes no word longer than 128 KiB and the message and
+/// a carried conversation come on top; no call is near this. What does not fit is told of.
+pub const QUOTED_BYTES_MOST: usize = 24_000;
 /// How long after the user spoke to an agent in a call that agent's turns are the call's.
 pub const ROUTE_FRESH_MS: i64 = 10 * 60 * 1000;
 
@@ -383,10 +382,12 @@ pub struct Said<'a> {
 }
 
 impl Call {
-    /// What was said in the call since this session's agent last spoke, the oldest first,
-    /// as short lines that say who said it: the newest twelve, and no more than fits. What
-    /// the agent is answering now is its prompt, and is not quoted.
-    fn quotes(&self, session: &str, said: &[Said]) -> Vec<String> {
+    /// What was said in the call since this session's agent last spoke, the oldest first, in
+    /// lines that say who said it, each whole. Where that is more than fits, the newest is
+    /// quoted and the first line says what is missing, and so it does where `older_unread`: the
+    /// conversations were not read back to where the call began. What the agent is answering
+    /// now is its prompt, and is not quoted.
+    fn quotes(&self, session: &str, said: &[Said], older_unread: bool) -> Vec<String> {
         let Some(me) = self.place(session).map(|place| &self.participants[place]) else {
             return Vec::new();
         };
@@ -415,24 +416,36 @@ impl Call {
         }
         let (mut quotes, mut used) = (Vec::new(), 0);
         for one in since.iter().rev() {
-            let text = if one.text.chars().count() <= QUOTE_SIGNS_MOST {
-                one.text.to_string()
-            } else {
-                let cut: String = one.text.chars().take(QUOTE_SIGNS_MOST - 1).collect();
-                format!("{}…", cut.trim_end_matches(python::blank))
-            };
             let persona = persona_of(one.agent_id).unwrap_or("");
-            let line = if one.by_user {
-                format!("User -> {persona}: {text}")
+            let mut line = if one.by_user {
+                format!("User -> {persona}: {}", one.text)
             } else {
-                format!("{persona}: {text}")
+                format!("{persona}: {}", one.text)
             };
-            let signs = line.chars().count();
-            if quotes.len() >= QUOTES_MOST || used + signs > QUOTED_SIGNS_MOST {
-                break;
+            if used + line.len() > QUOTED_BYTES_MOST {
+                if !quotes.is_empty() {
+                    break;
+                }
+                // The newest line alone is more than fits: its beginning, and how much is not here.
+                let kept = line.floor_char_boundary(QUOTED_BYTES_MOST);
+                let missing = line[kept..].chars().count();
+                line.truncate(kept);
+                line.push_str(&format!(" [{missing} more characters are left out]"));
             }
-            used += signs;
+            used += line.len();
             quotes.push(line);
+        }
+        let left_out = since.len() - quotes.len();
+        if left_out > 0 || (older_unread && after_own == 0) {
+            let what = match left_out {
+                0 => "Older lines may be".to_string(),
+                1 => "1 older line is".to_string(),
+                more => format!("{more} older lines are"),
+            };
+            quotes.push(format!(
+                "[{what} left out here. `pod-admin search \"<words>\" --session <session>` finds \
+                 them in the chat of who said them.]"
+            ));
         }
         quotes.reverse();
         quotes
@@ -443,13 +456,13 @@ impl Call {
     /// what was said since it last spoke. It goes with what the tool is told, never into the
     /// user's words.
     pub fn header(&self, session: &str, said: &[Said]) -> String {
-        self.header_with_opening(session, said, None)
+        self.header_with_opening(session, (said, false), None)
     }
 
     pub fn header_with_opening(
         &self,
         session: &str,
-        said: &[Said],
+        (said, older_unread): (&[Said], bool),
         opening: Option<&str>,
     ) -> String {
         let Some(me) = self.place(session).map(|place| &self.participants[place]) else {
@@ -503,7 +516,7 @@ impl Call {
             ));
             }
         }
-        let quotes = self.quotes(session, said);
+        let quotes = self.quotes(session, said, older_unread);
         if !quotes.is_empty() {
             lines.push("Since you last spoke:".to_string());
             lines.extend(quotes);
