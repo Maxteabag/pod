@@ -1,7 +1,7 @@
-#. Dashboards, title of the question before a menu entry that destroys something runs; the value is the entry's own name
+#. Dashboards, title of the question before a button or menu entry that destroys something runs; the value is its own name
 msgid "{}?"
 msgstr "{}?"
 
-#. Dashboards, the question itself, before a menu entry that destroys something runs
+#. Dashboards, the question itself, before a button or menu entry that destroys something runs
 msgid "This runs on your computer and may not be undoable."
 msgstr "Dette kjører på datamaskinen din og kan kanskje ikke angres."

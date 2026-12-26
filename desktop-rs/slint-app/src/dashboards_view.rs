@@ -23,7 +23,7 @@ use crate::{App, AppWindow, DashboardListItem, DashboardsBridge, RowAction, mode
 
 thread_local! {
     /// Interactive actions indexed by `action_index` from the active native dashboard.
-    static ACTIONS: RefCell<Vec<NativeDashboardAction>> = const { RefCell::new(Vec::new()) };
+    static ACTIONS: RefCell<Vec<NativeActionItem>> = const { RefCell::new(Vec::new()) };
     /// The open page's own "…" menu entries; a row's id is its position here.
     static MENU: RefCell<Vec<NativeActionItem>> = const { RefCell::new(Vec::new()) };
     /// Inline delete confirmation state for the currently selected dashboard.
@@ -100,8 +100,8 @@ fn dispatch_native_action(app: &Rc<App>, window: &AppWindow, action: &NativeDash
 /// The "…" menu's row that deletes the dashboard itself.
 const DELETE: &str = "delete";
 
-/// Runs one of the dashboard's own menu entries. One that destroys something asks first.
-fn run_menu_item(app: &Rc<App>, window: &AppWindow, item: NativeActionItem) {
+/// Runs a button or a menu entry of the open page. One that destroys something asks first.
+fn run_item(app: &Rc<App>, window: &AppWindow, item: NativeActionItem) {
     if !item.is_destructive() {
         return dispatch_native_action(app, window, &item.action);
     }
@@ -110,15 +110,25 @@ fn run_menu_item(app: &Rc<App>, window: &AppWindow, item: NativeActionItem) {
         (engine.selected_dashboard_id().to_owned(), engine.form_event_origin())
     }
     let asked = owner(app);
-    // i18n: Dashboards, title of the question before a menu entry that destroys something runs; the value is the entry's own name
-    let title = clarp_core::tr!("{}?", item.label);
-    // i18n: Dashboards, the question itself, before a menu entry that destroys something runs
-    let message = clarp_core::tr!("This runs on your computer and may not be undoable.");
-    crate::look::confirm_callback(app, window, title, message, item.label, true, move |app, window| {
+    confirm_destructive(app, window, item.label, move |app, window| {
         if owner(app) == asked {
             dispatch_native_action(app, window, &item.action);
         }
     });
+}
+
+/// The question before a page's button or menu entry that destroys something runs.
+pub(super) fn confirm_destructive(
+    app: &Rc<App>,
+    window: &AppWindow,
+    label: String,
+    on_confirm: impl FnOnce(&Rc<App>, &AppWindow) + 'static,
+) {
+    // i18n: Dashboards, title of the question before a button or menu entry that destroys something runs; the value is its own name
+    let title = clarp_core::tr!("{}?", label);
+    // i18n: Dashboards, the question itself, before a button or menu entry that destroys something runs
+    let message = clarp_core::tr!("This runs on your computer and may not be undoable.");
+    crate::look::confirm_callback(app, window, title, message, label, true, on_confirm);
 }
 
 fn sync_auto_refresh(window: &AppWindow, selected_id: &str, interval_sec: u64) {
@@ -187,13 +197,13 @@ pub fn wire(window: &AppWindow) {
         }
     });
     bridge.bind_run_action(|index| {
-        let action = ACTIONS.with(|a| {
+        let item = ACTIONS.with(|a| {
             usize::try_from(index)
                 .ok()
                 .and_then(|i| a.borrow().get(i).cloned())
         });
-        if let (Some(action), Some(app), Some(window)) = (action, crate::app(), crate::window()) {
-            dispatch_native_action(&app, &window, &action);
+        if let (Some(item), Some(app), Some(window)) = (item, crate::app(), crate::window()) {
+            run_item(&app, &window, item);
         }
     });
     bridge.bind_open_html_browser(|| {
@@ -228,7 +238,7 @@ pub fn wire(window: &AppWindow) {
             CONFIRM_DELETE.with(|c| c.set(true));
             show(&app, &window);
         } else if let Some(item) = id.parse::<usize>().ok().and_then(|i| MENU.with(|m| m.borrow().get(i).cloned())) {
-            run_menu_item(&app, &window, item);
+            run_item(&app, &window, item);
         }
     });
     bridge.bind_cancel_delete(|| {

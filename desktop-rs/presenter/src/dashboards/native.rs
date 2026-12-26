@@ -1,7 +1,7 @@
 //! Projection of the visible tree only. IDs survive insertion, sorting and
 //! data refresh. Positional keys are a fallback for legacy, unkeyed specs.
 use super::*;
-use clarp_core::dashboards::{NativeDashboardHeader, NativeGroup};
+use clarp_core::dashboards::{NativeDashboardAction, NativeDashboardHeader, NativeGroup};
 use std::collections::HashMap;
 
 /// A safe default for Save as Type. The display name keeps its original script.
@@ -104,10 +104,15 @@ fn natural_order(mut a: &str, mut b: &str) -> std::cmp::Ordering {
     a.len().cmp(&b.len())
 }
 
+/// What a list row or an image runs. It has no button of its own to name or style.
+fn unlabelled(action: &NativeDashboardAction) -> NativeActionItem {
+    NativeActionItem { action: action.clone(), ..NativeActionItem::default() }
+}
+
 pub fn project_with_state(
     spec: &NativeDashboardSpec,
     state: &NativeState,
-) -> (Vec<DashBlockVm>, Vec<NativeDashboardAction>) {
+) -> (Vec<DashBlockVm>, Vec<NativeActionItem>) {
     let mut out = vec![];
     let mut actions = vec![];
     let mut filter = String::new();
@@ -130,7 +135,7 @@ pub fn project_with_state(
 
 struct Projection<'a> {
     state: &'a NativeState,
-    actions: &'a mut Vec<NativeDashboardAction>,
+    actions: &'a mut Vec<NativeActionItem>,
     in_column: bool,
 }
 
@@ -166,7 +171,7 @@ impl Projection<'_> {
                         .flatten()
                     {
                         let idx = self.actions.len() as i32;
-                        self.actions.push(act.action.clone());
+                        self.actions.push(act.clone());
                         b.actions.push(DashActionButtonVm {
                             label: act.label.clone(),
                             style: act.style.clone(),
@@ -442,9 +447,8 @@ impl Projection<'_> {
                     b.media_aspect = aspect_ratio.unwrap_or(0.0);
                     b.media_height = height.unwrap_or(0.0);
                     if let Some(act) = action {
-                        let idx = self.actions.len() as i32;
-                        self.actions.push(act.clone());
-                        b.action_index = idx;
+                        b.action_index = self.actions.len() as i32;
+                        self.actions.push(unlabelled(act));
                     }
                     out.push(b);
                 }
@@ -532,7 +536,7 @@ impl Projection<'_> {
 fn leaf(
     block: &NativeDashboardBlock,
     out: &mut Vec<DashBlockVm>,
-    actions: &mut Vec<NativeDashboardAction>,
+    actions: &mut Vec<NativeActionItem>,
     filter: &str,
 ) {
     match block {
@@ -645,7 +649,7 @@ fn leaf(
                 .map(|item| {
                     let action_index = if let Some(act) = &item.action {
                         let idx = actions.len() as i32;
-                        actions.push(act.clone());
+                        actions.push(unlabelled(act));
                         idx
                     } else {
                         -1
@@ -681,7 +685,7 @@ fn leaf(
                 .iter()
                 .map(|a| {
                     let idx = actions.len() as i32;
-                    actions.push(a.action.clone());
+                    actions.push(a.clone());
                     DashActionButtonVm {
                         label: a.label.clone(),
                         style: a.style.clone(),

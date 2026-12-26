@@ -5,11 +5,11 @@ use crate::{
     DashChoice, DashColumn, DashListRow, DashMetricTile, DashPillItem, DashProgressRow,
     DashTableRow, DashboardsBridge, NativeBridge, model_sync, pump_now,
 };
-use clarp_core::{dashboards::NativeDashboardAction, tr};
+use clarp_core::{dashboards::{NativeActionItem, NativeDashboardAction}, tr};
 use clarp_engine::{Engine, NativeCommand};
 use clarp_presenter::dashboards::{self, DashBlockVm, NativeState};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
-use std::{cell::RefCell, collections::HashMap, fmt::Write, time::Duration};
+use std::{cell::RefCell, collections::HashMap, fmt::Write, rc::Rc, time::Duration};
 
 #[path = "native_ui_media.rs"]
 mod media;
@@ -53,7 +53,7 @@ struct PendingSend {
 thread_local! {
     static PENDING:RefCell<Option<PendingSend>>=const{RefCell::new(None)};
     static STATES: RefCell<HashMap<Key, NativeState>> = RefCell::default();
-    static ACTIONS: RefCell<Option<(Key, u64, Vec<NativeDashboardAction>)>> = const { RefCell::new(None) };
+    static ACTIONS: RefCell<Option<(Key, u64, Vec<NativeActionItem>)>> = const { RefCell::new(None) };
     static TIMER: RefCell<Option<(Key, u64, slint::Timer)>> = const { RefCell::new(None) };
 }
 
@@ -280,23 +280,41 @@ fn command(cmd: NativeCommand) {
     }
 }
 
+/// Whether the canvas still shows `revision` of the page `target` and can run something.
+fn canvas_is(engine: &Engine, target: &Key, revision: u64) -> bool {
+    key(engine, true).as_ref() == Some(target)
+        && engine.native_canvas().is_some_and(|c| {
+            !c.busy() && c.artifact.as_ref().is_some_and(|a| a.revision == revision)
+        })
+}
+
+/// A button that destroys something asks first. A message to an agent already
+/// asks, with its recipient and its words.
 fn run_action(index: i32) {
     let (Some(app), Some(window)) = (crate::app(), crate::window()) else {
         return;
     };
-    let action = ACTIONS.with_borrow(|actions| {
+    let found = ACTIONS.with_borrow(|actions| {
         let (target, revision, actions) = actions.as_ref()?;
-        let engine = app.engine.borrow();
-        let canvas = engine.native_canvas()?;
-        if canvas.busy()
-            || key(&engine, true).as_ref() != Some(target)
-            || canvas.artifact.as_ref()?.revision != *revision
-        {
+        if !canvas_is(&app.engine.borrow(), target, *revision) {
             return None;
         }
-        actions.get(usize::try_from(index).ok()?).cloned()
+        let item = actions.get(usize::try_from(index).ok()?)?.clone();
+        Some((target.clone(), *revision, item))
     });
-    let Some(action) = action else { return };
+    let Some((target, revision, item)) = found else { return };
+    if !item.is_destructive() || item.action.kind == "send_agent" {
+        return perform(&app, &window, item.action);
+    }
+    crate::dashboards_view::confirm_destructive(&app, &window, item.label, move |app, window| {
+        let same = canvas_is(&app.engine.borrow(), &target, revision);
+        if same {
+            perform(app, window, item.action);
+        }
+    });
+}
+
+fn perform(app: &Rc<App>, window: &AppWindow, action: NativeDashboardAction) {
     match action.kind.as_str() {
         "refresh" => command(NativeCommand::Refresh),
         "open_chat" | "send_agent" => {
@@ -304,7 +322,7 @@ fn run_action(index: i32) {
                 return;
             };
             if action.kind == "open_chat" {
-                crate::updates_view::open_chat(&app, &window, &session);
+                crate::updates_view::open_chat(app, window, &session);
             } else if !action.text.is_empty() {
                 let engine = app.engine.borrow();
                 let Some(canvas) = engine.native_canvas() else {
@@ -690,7 +708,7 @@ pub fn show(app: &App, window: &AppWindow) {
     timer(k, a.refresh_interval_sec);
 }
 
-fn disable_unavailable(block: &mut DashBlockVm, actions: &[NativeDashboardAction]) {
+fn disable_unavailable(block: &mut DashBlockVm, actions: &[NativeActionItem]) {
     for child in block.lanes.iter_mut().flatten() {
         disable_unavailable(child, actions);
     }
@@ -701,9 +719,9 @@ fn disable_unavailable(block: &mut DashBlockVm, actions: &[NativeDashboardAction
         .chain(block.rows.iter_mut().map(|r| &mut r.action_index))
         .chain(std::iter::once(&mut block.action_index))
     {
-        if let Some(action) = actions.get(*i as usize)
+        if let Some(item) = actions.get(*i as usize)
             && !matches!(
-                action.kind.as_str(),
+                item.action.kind.as_str(),
                 "refresh" | "send_agent" | "open_chat" | "open_url"
             )
         {

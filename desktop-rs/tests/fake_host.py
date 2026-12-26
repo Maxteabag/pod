@@ -2282,6 +2282,9 @@ class Handler(BaseHTTPRequestHandler):
                                     {"title": "Long-running multi-line task title that wraps cleanly across narrow and wide viewports without colliding vertically", "subtitle": "Detailed multi-line subtitle explaining the exact status of the migration worker and why the next row below must have clear breathing room and a crisp hairline divider.", "badge": "In Progress", "tone": "accent", "action": {"type": "action", "id": "open"}},
                                     {"title": "Nightly Snapshot", "subtitle": "Completed with zero errors and uploaded to cold storage", "action": {"type": "refresh"}},
                                 ]},
+                                {"type": "actions", "items": [
+                                    {"label": "Reset queue", "style": "destructive", "action": {"type": "action", "id": "reset"}},
+                                ]},
                             ],
                         },
                     ],
@@ -3832,7 +3835,8 @@ class Handler(BaseHTTPRequestHandler):
                     "header": {"title": "History"}, "blocks": [{"type": "card", "title": "Yesterday"}],
                     "menu": [{"label": "Wake author", "action": {"type": "action", "id": "wake"}}],
                 }})
-            return self.reply(200, {"ok": True, "message": "History cleared", "refresh": False})
+            message = "Queue reset" if body.get("action") == "reset" else "History cleared"
+            return self.reply(200, {"ok": True, "message": message, "refresh": False})
         if url.path == "/dashboards/health/action":
             return self.reply(200, {"ok": True, "message": "Dashboard probe sent", "refresh": False})
         if url.path == "/artifacts/native-health/refresh":

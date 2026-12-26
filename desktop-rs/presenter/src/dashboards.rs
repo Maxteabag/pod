@@ -2,8 +2,7 @@
 //! and loopback JS bridge injection.
 
 use clarp_core::dashboards::{
-    self, DashboardKind, NativeActionItem, NativeDashboardAction, NativeDashboardBlock,
-    NativeDashboardSpec,
+    self, DashboardKind, NativeActionItem, NativeDashboardBlock, NativeDashboardSpec,
 };
 
 use crate::ports::DashboardsDataPort;
@@ -203,7 +202,7 @@ pub fn format_number(val: f64) -> String {
 /// and an indexed action table.
 pub fn project_native_blocks(
     spec: &NativeDashboardSpec,
-) -> (Vec<DashBlockVm>, Vec<NativeDashboardAction>) {
+) -> (Vec<DashBlockVm>, Vec<NativeActionItem>) {
     project_with_state(spec, &NativeState::default())
 }
 
@@ -239,7 +238,7 @@ pub struct DashboardSurfaceVm {
     pub html_preview: String,
     pub html_length_label: String,
     pub blocks: Vec<DashBlockVm>,
-    pub actions: Vec<NativeDashboardAction>,
+    pub actions: Vec<NativeActionItem>,
     /// The open page's own menu entries, those that destroy something last.
     pub menu: Vec<NativeActionItem>,
     pub auto_refresh_id: String,

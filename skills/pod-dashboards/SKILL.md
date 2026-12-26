@@ -167,7 +167,7 @@ The answer is `200` with `{"valid": true, "errors": []}`, or `"valid": false` an
 | `chart` (`bars`, `sparkline`) | `title?`, `subtitle?`, `unit?`, `style?` (`"bars"`\|`"horizontal_bars"`\|`"sparkline"`\|`"line"`), `items` | `{ "label", "value": number, "tone?" }` |
 | `list` (`rows`) | `items` | `{ "title", "subtitle?", "value?", "badge?", "tone?", "icon?", "action?" }` |
 | `pills` (`tags`, `status`) | `items` | `{ "label", "icon?", "tone?" }` (horizontal scrollable capsule strip) |
-| `actions` (`buttons`) | `items` | `{ "label", "icon?", "style?": "primary"\|"secondary"\|"destructive", "action": {...} }` |
+| `actions` (`buttons`) | `items` | `{ "label", "icon?", "style?": "primary"\|"secondary"\|"destructive", "action": {...} }` — on iOS and Pod Desktop a `"destructive"` button asks before it runs |
 | `table` | `headers`: `[string]`, `rows`: `[[string]]`, `sortable?`, `filterable?`, `dense?` | Interactive sortable/filterable native table card |
 | `card` (default fallback) | `title?`, `body?` (or `text?`), `icon?`, `tone?` | Informational card |
 | `divider` | _(none)_ | Horizontal rule |

@@ -14,6 +14,19 @@ fn menu(w: &AppWindow) -> Vec<String> {
     w.global::<DashboardsBridge>().get_menu().iter().map(|row| row.label.to_string()).collect()
 }
 
+/// Presses a control by its accessible id, also when it is scrolled away.
+fn press_control(w: &AppWindow, id: &'static str) -> bool {
+    let found = ElementQuery::from_root(w)
+        .match_predicate(move |e| e.accessible_id().is_some_and(|v| v == id))
+        .find_first();
+    found.inspect(ElementHandle::invoke_accessible_default_action).is_some()
+}
+
+/// How often the Host was told to reset the queue.
+fn resets() -> usize {
+    posts(ACTION).iter().filter(|sent| sent["body"]["action"] == "reset").count()
+}
+
 fn chevrons(w: &AppWindow) -> Vec<ElementHandle> {
     ElementQuery::from_root(w)
         .match_predicate(|e| {
@@ -189,6 +202,62 @@ pub fn run(out: String) {
                 let shown = menu(w);
                 check(shown == ["Wake author", "Delete dashboard"], &format!("history menu {shown:?}"));
                 b.invoke_drill_back();
+                true
+            }),
+        ),
+        (
+            "press the page's own button that destroys something",
+            Box::new(|_, w, _| {
+                if w.global::<DashboardsBridge>().get_drill_depth() != 0 {
+                    return false;
+                }
+                press_control(w, "native-control:Reset queue")
+            }),
+        ),
+        (
+            "the button asks before it runs, and a no runs nothing",
+            Box::new({
+                let out = out.clone();
+                move |_, w, elapsed| {
+                    if elapsed < Duration::from_millis(300) {
+                        return false;
+                    }
+                    check(w.get_overlay() == crate::look::CONFIRM, "the button opens the question");
+                    check(w.global::<PrefEditor>().get_confirm_title() == "Reset queue?", "the question names the button");
+                    check(resets() == 0, "nothing runs before the answer");
+                    shot(&out, "dynamic-pulse-button-confirm");
+                    super::headless::press(slint::platform::Key::Escape);
+                    true
+                }
+            }),
+        ),
+        (
+            "press the button again",
+            Box::new(|_, w, elapsed| {
+                if !w.get_overlay().is_empty() || elapsed < Duration::from_millis(300) {
+                    return false;
+                }
+                check(resets() == 0, "Escape runs nothing");
+                press_control(w, "native-control:Reset queue")
+            }),
+        ),
+        (
+            "say yes",
+            Box::new(|_, w, elapsed| {
+                if w.get_overlay() != crate::look::CONFIRM || elapsed < Duration::from_millis(300) {
+                    return false;
+                }
+                w.global::<PrefEditor>().invoke_confirmed();
+                true
+            }),
+        ),
+        (
+            "the button runs once after a yes",
+            Box::new(|_, w, _| {
+                if w.global::<DashboardsBridge>().get_toast() != "Queue reset" {
+                    return false;
+                }
+                check(resets() == 1, &format!("the button ran {} times", resets()));
                 true
             }),
         ),
