@@ -402,8 +402,12 @@ if [ "$name" = host-software-update ]; then
     settings="$scratch/settings.json"
     printf '%s\n' '{"appearance/navRail":true}' > "$settings"
 fi
-# customize edits its settings file by hand, as a person would.
-[ "$name" = customize ] && settings="$scratch/settings.json"
+# customize edits its settings file by hand, as a person would, in the theme
+# whose sizes and colours it names.
+if [ "$name" = customize ]; then
+    settings="$scratch/settings.json"
+    printf '%s\n' '{"appearance/readingTheme":"studio-dark"}' > "$settings"
+fi
 # chat-zoom zooms, then starts again (restart) to find the zoom kept.
 [ "$name" = chat-zoom ] && { passes=(once restart); settings="$scratch/settings.json"; }
 # form-events runs it twice too: what the first run queued is delivered by

@@ -36,6 +36,19 @@ fn settings_path() -> std::path::PathBuf {
     app_now().engine.borrow().settings().path().map(std::path::Path::to_path_buf).unwrap_or_default()
 }
 
+/// Whether every setting is back at its default, the theme's among them: the
+/// window then has the default theme's text size and corner radius.
+fn defaults_shown(window: &crate::AppWindow) -> bool {
+    use clarp_core::{prefs, reading_theme};
+    let theme = app_now().engine.borrow().reading_theme();
+    let default = |name: &str| {
+        prefs::find(name).and_then(|spec| prefs::default_value(spec, &theme).as_f64()).unwrap_or_default() as f32
+    };
+    theme == reading_theme::default_theme_id()
+        && window.global::<crate::Look>().get_radius() == default("radius")
+        && body(window) == default("fontsize")
+}
+
 fn stored(key: &str) -> Option<Value> {
     app_now().engine.borrow().settings().get(key).cloned()
 }
@@ -268,10 +281,12 @@ pub fn customize_check(out: String) {
             true
         })),
         ("reset all", Box::new(|_, window, _| {
-            if window.global::<crate::Look>().get_radius() != 10.0 {
+            if !defaults_shown(window) {
                 return false;
             }
-            check(hex(window.global::<crate::Palette>().get_accent()) == "#ffd996", "Reset every setting puts the theme's colours back");
+            let theme = clarp_core::reading_theme::theme(clarp_core::reading_theme::default_theme_id());
+            let accent = hex(window.global::<crate::Palette>().get_accent());
+            check(theme.get("accent").and_then(Value::as_str) == Some(accent.as_str()), &format!("Reset every setting puts the default theme and its colours back: {accent}"));
             run(window, "pref-import");
             true
         })),
@@ -349,7 +364,7 @@ pub fn customize_check(out: String) {
             true
         })),
         ("defaults", Box::new(move |_, window, elapsed| {
-            if body(window) != 15.0 || window.global::<crate::Look>().get_radius() != 10.0 || elapsed < Duration::from_millis(1500) {
+            if !defaults_shown(window) || elapsed < Duration::from_millis(1500) {
                 return false;
             }
             row_overlap_checks::assert_tiled("every setting back at its default");

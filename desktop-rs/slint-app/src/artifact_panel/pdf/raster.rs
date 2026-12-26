@@ -664,7 +664,11 @@ mod tests {
         let [r, g, b, a] = bytes[top..top + 4] else {
             unreachable!()
         };
-        assert!(r > 220 && g < 30 && b < 30 && a == 255);
+        assert!(
+            r > 220 && g < 30 && b < 30 && a == 255,
+            "the red half is {:?}",
+            (r, g, b, a)
+        );
         assert_eq!(&bytes[bottom..bottom + 4], &[255, 255, 255, 255]);
     }
 

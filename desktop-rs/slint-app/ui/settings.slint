@@ -296,8 +296,10 @@ export component Settings inherits GlassPage {
                 scope-menu := ScopeMenu {
                     x: close-button.x - self.width - Space.normal;
                     y: (Look.header-height - self.height) / 2;
-                    // The scope menu gives way before the search field drops under 240 px.
-                    width: Math.min(Grid.u100, Math.max(0px, close-button.x - 2 * Space.normal - parent.tight-x - Grid.u120));
+                    // Beside the search field the menu gives way before the field drops under 240 px.
+                    // In a narrow panel the field has its own line, so only the title is beside the menu.
+                    width: Math.min(Grid.u100, Math.max(0px, close-button.x - 2 * Space.normal - parent.tight-x
+                        - (root.wide ? Grid.u120 : 0px)));
                     scope: root.scope;
                     host-state: root.host-state;
                     computer-name: ConnectionBridge.computer-name;

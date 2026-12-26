@@ -63,8 +63,12 @@ async fn token_round_trips_through_the_keychain() {
     credentials::store(&server, "cld_test_native_desktop_credential").await.expect("replace");
     assert_eq!(credentials::lookup(&server).await, "cld_test_native_desktop_credential");
     assert_eq!(credentials::lookup("https://other.invalid").await, "", "scoped to the server");
-    assert!(credentials::store(&server, "cld_with space").await.is_err(), "a token the tool cannot take is refused");
-    assert_eq!(credentials::lookup(&server).await, "cld_test_native_desktop_credential", "and the stored one is kept");
+    let spaced = "{\"access_token\": \"cld with space\"}";
+    credentials::store(&server, spaced).await.expect("a credential the tool cannot take as typed is encoded");
+    assert_eq!(credentials::lookup(&server).await, spaced);
+    let too_long = "x".repeat(8192);
+    assert!(credentials::store(&server, &too_long).await.is_err(), "a credential longer than the tool reads is refused");
+    assert_eq!(credentials::lookup(&server).await, spaced, "and the stored one is kept");
     credentials::remove(&server).await.expect("remove");
     assert_eq!(credentials::lookup(&server).await, "");
     credentials::remove(&server).await.expect("removing nothing succeeds");

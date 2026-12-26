@@ -65,7 +65,8 @@ unsafe extern "C" {
         preserve_aspect_ratio: bool,
     ) -> Transform;
     fn CGRectIntersection(first: Rect, second: Rect) -> Rect;
-    fn CGColorSpaceCreateDeviceRGB() -> Handle;
+    static kCGColorSpaceSRGB: Handle;
+    fn CGColorSpaceCreateWithName(name: Handle) -> Handle;
     fn CGColorSpaceRelease(space: Handle);
     fn CGBitmapContextCreate(
         data: *mut c_void,
@@ -182,8 +183,9 @@ fn render_page(document: &Owned, number: i32) -> Result<RenderedPdfPage, String>
     // SAFETY: the bitmap uses width * height * 4 writable bytes. The
     // context and color space are released before the Slint buffer moves.
     unsafe {
+        // Slint reads the buffer as sRGB. Device RGB would follow the display.
         let space = Owned::new(
-            CGColorSpaceCreateDeviceRGB(),
+            CGColorSpaceCreateWithName(kCGColorSpaceSRGB),
             CGColorSpaceRelease,
             "Could not create PDF color space",
         )?;
