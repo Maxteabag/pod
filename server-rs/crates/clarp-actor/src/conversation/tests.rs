@@ -191,6 +191,91 @@ fn a_reply_of_a_split_turn_is_shown_or_hidden_the_same_before_and_after_its_end(
     assert_eq!(seen(Noted::BeforeSteer, true), both(true));
 }
 
+/// Text the agent was writing for the other agent, after its note, when the user's next message
+/// was read stays that agent's, though it is stored after the message. What it begins to write
+/// after the message is the user's, and what the user was shown before stays shown.
+#[test]
+#[allow(clippy::unwrap_used)]
+fn text_begun_after_the_note_stays_hidden_when_the_users_next_message_is_read() {
+    use clarp_kernel::agent::Command;
+    use clarp_kernel::conversation::Message;
+    use clarp_kernel::journal::Incoming;
+    use clarp_kernel::steering::Join;
+    use clarp_kernel::turn::Admission;
+
+    for noted in [Noted::AfterReplies, Noted::BeforeSteer] {
+        let mut recorder = split_turn(noted, false);
+        let open = [Draft {
+            id: "in-flight".into(),
+            turn: 1,
+            text: "told them with a note".into(),
+            revision: 0,
+            ts_ms: 160,
+            origin: Origin::Agent {
+                agent_id: "peer".into(),
+            },
+        }];
+        let message = Message {
+            id: "u-next".into(),
+            text: "u-next".into(),
+            origin: Origin::User,
+            ..Message::default()
+        };
+        let next = recorder
+            .accept_message(
+                Incoming {
+                    key: Some(message.id.clone()),
+                    body: serde_json::to_vec(&message).unwrap(),
+                    origin: Origin::User,
+                    admission: Admission::Queue,
+                    coordination: None,
+                    user_word: false,
+                },
+                165,
+            )
+            .unwrap()
+            .turn
+            .unwrap();
+        let join = Join {
+            into: TurnId(1),
+            uuid: "next".into(),
+            recovery: None,
+            together: false,
+        };
+        let mut batch = recorder.batch();
+        batch
+            .command(Command::Join { turn: next, join }, 166)
+            .unwrap();
+        batch
+            .command(Command::JoinRead { turn: next }, 170)
+            .unwrap();
+        let rows = OpenRows {
+            drafts: &open,
+            calls: &[],
+        };
+        keep_open(&mut batch, TurnId(1), rows, 170).unwrap();
+        batch.commit().unwrap();
+        let mut batch = recorder.batch();
+        for id in ["in-flight", "answer"] {
+            let reply = Entry::Reply(Reply {
+                id: id.into(),
+                turn: 1,
+                text: id.into(),
+                ..Reply::default()
+            });
+            batch.item(reply.to_item(180).unwrap());
+        }
+        batch.commit().unwrap();
+        let shown = |id: &str| {
+            let row = one(recorder.log(), id).unwrap().unwrap();
+            row.coordination.is_none()
+        };
+        assert!(shown("post-steer") && shown("final-reply") && shown("answer"));
+        // With no note since the user's message, the text was the user's all along.
+        assert_eq!(shown("in-flight"), noted == Noted::BeforeSteer);
+    }
+}
+
 #[test]
 #[allow(clippy::unwrap_used)]
 fn a_final_reply_after_steer_is_shown_when_no_user_note_followed_the_steer() {

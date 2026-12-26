@@ -130,7 +130,10 @@ fn the_owners_message_steers_into_another_agents_turn_and_its_answer_is_his() {
         place.root.join("steered").exists()
     });
     let steered = std::fs::read_to_string(place.root.join("steered")).unwrap();
-    assert!(steered.contains("owner says hi"), "{steered}");
+    // The peer's turn began with word that the owner sees nothing of it: that no longer holds.
+    let note = clarp_kernel::hidden_coordination::joined(target);
+    assert!(steered.contains(&note), "{steered}");
+    assert!(steered.ends_with("owner says hi"), "{steered}");
     let answered = |row: &Value| text_of(row) == "answered: owner says hi";
     wait_for("the answer in the owner's chat", || {
         log_of(&host, target, "&coordination=hide")

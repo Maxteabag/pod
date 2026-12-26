@@ -340,9 +340,12 @@ impl State {
                     self.joined_call |= message.in_call();
                     // A later message of the user's shows the turn to the user again, after
                     // a note gave it back to the agents (rule FU).
-                    let revealed = self.mixed
-                        || (conversation::mark_of(batch.log(), turn.0)?.is_none()
-                            && conversation::split(batch, into, open, now_ms)?);
+                    let users = conversation::mark_of(batch.log(), turn.0)?.is_none();
+                    if self.mixed && users {
+                        conversation::keep_open(batch, into, open, now_ms)?;
+                    }
+                    let revealed =
+                        self.mixed || (users && conversation::split(batch, into, open, now_ms)?);
                     self.mixed |= revealed;
                     return Ok(Some(Sharing {
                         speak,

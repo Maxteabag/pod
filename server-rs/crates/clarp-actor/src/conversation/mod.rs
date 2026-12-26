@@ -36,7 +36,9 @@ pub(crate) use paging::{Span, after, delegation_baseline, older, revision_at, ta
 pub(crate) use reader::{one, visible_previews};
 pub(crate) use split::joined_read;
 pub use split::mark_of;
-pub(super) use split::{OpenRows, loosen_from, mixed, original_mark, split, split_by_the_user};
+pub(super) use split::{
+    OpenRows, keep_open, loosen_from, mixed, original_mark, split, split_by_the_user,
+};
 
 /// The room between the revisions of two neighbouring log items, for what changes without
 /// being stored.

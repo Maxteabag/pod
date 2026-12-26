@@ -11,7 +11,7 @@ use super::imported_anchors::ImportedAnchors;
 use super::paging::Span;
 use super::resend;
 use super::split::{
-    TurnAudience, mixed_record, original_mark, recorded_end, restamp_key, split_marks,
+    Split, TurnAudience, mixed_record, original_mark, recorded_end, restamp_key, split_marks,
 };
 use super::{
     CHUNK, Draft, Place, REVISION_STEP, ReadInto, Versioned, Which, conversation_in, corrupt,
@@ -71,8 +71,8 @@ impl<'a> Reader<'a> {
                         let split = marker
                             .as_ref()
                             .map(|item| {
-                                serde_json::from_slice(&item.body)
-                                    .map(|split| (item.seq, split))
+                                serde_json::from_slice::<Split>(&item.body)
+                                    .map(|split| (split.place(item.seq), split))
                                     .map_err(|error| corrupt(item, error))
                             })
                             .transpose()?;

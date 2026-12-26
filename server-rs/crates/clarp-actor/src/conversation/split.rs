@@ -64,6 +64,16 @@ pub(crate) fn mixed(log: &dyn AgentLog, turn: u64) -> Result<bool, ActorError> {
 #[derive(Serialize, Deserialize)]
 pub(super) struct Split {
     earlier: BTreeSet<String>,
+    /// Where the split is, once its record was written again ([`keep_open`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    from: Option<Seq>,
+}
+
+impl Split {
+    /// Where the turn was split: at its record, or where the first one was.
+    pub(super) fn place(&self, record: Seq) -> Seq {
+        self.from.unwrap_or(record)
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -91,13 +101,48 @@ pub(crate) fn split(
             .map(|draft| draft.id.clone())
             .chain(open.calls.iter().map(|call| call.id.clone()))
             .collect(),
+        from: None,
     };
+    batch.item(split_item(&split, turn, at)?);
+    Ok(true)
+}
+
+fn split_item(split: &Split, turn: TurnId, at: i64) -> Result<NewItem, ActorError> {
     let mut item = mixed_turn(turn.0, at);
-    item.body = serde_json::to_vec(&split).map_err(|error| {
+    item.body = serde_json::to_vec(split).map_err(|error| {
         ActorError::Corrupt(format!("could not write audience boundary: {error}"))
     })?;
-    batch.item(item);
-    Ok(true)
+    Ok(item)
+}
+
+/// A later message of the user's is read into a turn that was split before. Text the agent is
+/// writing at that moment, after a note gave the turn back to the agents (rule FU), was begun
+/// for them: it stays theirs, though its row is written after the message.
+pub(crate) fn keep_open(
+    batch: &mut Batch<'_>,
+    turn: TurnId,
+    open: OpenRows<'_>,
+    at: i64,
+) -> Result<(), ActorError> {
+    if open.drafts.is_empty() {
+        return Ok(());
+    }
+    let Some(record) = mixed_record(batch.log(), turn.0)?.filter(|item| !item.body.is_empty())
+    else {
+        return Ok(());
+    };
+    let mut split: Split =
+        serde_json::from_slice(&record.body).map_err(|error| corrupt(&record, error))?;
+    let from = split.place(record.seq);
+    if !after_a_note(&split_marks(batch.log(), turn.0, from)?, Seq::MAX) {
+        return Ok(());
+    }
+    split.from = Some(from);
+    split
+        .earlier
+        .extend(open.drafts.iter().map(|draft| draft.id.clone()));
+    batch.item(split_item(&split, turn, at)?);
+    Ok(())
 }
 
 /// The writes that reveal an existing turn when a trusted relay uses its trace.
