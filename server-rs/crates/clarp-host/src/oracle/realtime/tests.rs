@@ -503,3 +503,22 @@ fn eleven_missing_cancellation_terminal_cannot_block_future_turns_forever() {
     assert_eq!(s.deadline(), None);
     assert!(s.ready_for_readouts());
 }
+
+#[test]
+fn the_time_the_host_was_away_is_not_the_providers() {
+    let mut s = Session::eleven("eleven_realtime_v1_max", "brian", true);
+    s.send(&json!({"type":"session.start","session":{}}));
+    s.receive(&json!({"type":"session.updated","session":{"model":"eleven_realtime_v1_max"}}));
+    assert!(s.ready_for_readouts());
+    let at = s.opened + Duration::from_secs(5);
+    s.receive_at(
+        &json!({"type":"input_audio_buffer.committed","item_id":"words"}),
+        at,
+    );
+    assert_eq!(s.deadline(), Some(at + PROVIDER_WAIT));
+    // The Host stood still for longer than the provider is given to answer.
+    let away = Duration::from_millis(30_766);
+    s.excuse(away);
+    assert!(!s.expired_at(at + away));
+    assert_eq!(s.deadline(), Some(at + away + PROVIDER_WAIT));
+}

@@ -97,6 +97,7 @@ async fn carry(
         doing: None,
         came,
         unkept: false,
+        saving: None,
         retired: RetiredInput::default(),
     };
     // From here on the call can be put through to an agent, where its phone asked for that:

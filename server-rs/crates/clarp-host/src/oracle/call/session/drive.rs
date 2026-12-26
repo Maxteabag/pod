@@ -24,6 +24,15 @@ fn transfer_deadline(voice: &Upstream, batch: Option<&PendingInput>) -> Option<I
         .min()
 }
 
+/// Work of the Host that nothing is read beside (its store, its fleet). The provider is
+/// not judged by the time it took: what it said meanwhile is still to be read.
+async fn on_our_time<T>(voice: &mut Upstream, work: impl Future<Output = T>) -> T {
+    let began = Instant::now();
+    let done = work.await;
+    voice.excuse(began.elapsed());
+    done
+}
+
 /// Process the two sockets on a single task. A pending routing decision
 /// consumes a fixed prefix of both inputs before it may start an effect.
 pub(super) async fn drive(
@@ -60,7 +69,9 @@ pub(super) async fn drive(
         }
         // A verified tool receipt must survive even if takeover wins a
         // pending provider replacement or a write is cancelled.
-        if matches!(session.pending, Some(Pending::Receipt(..))) && !session.keeps().await {
+        if matches!(session.pending, Some(Pending::Receipt(..)))
+            && !on_our_time(voice, session.keeps()).await
+        {
             break Ending::Left;
         }
         let mut outputs = std::mem::take(&mut session.said.0).into_iter();
@@ -251,7 +262,14 @@ pub(super) async fn drive(
             // The voice said that the call is over.
             break Ending::VoiceGone;
         }
-        if !session.keeps().await {
+        // A managed call keeps what it disclosed before it goes on; any other call must not
+        // stand still, and leave its voice unread, for as long as a disk does.
+        let kept = if voice.managed() {
+            on_our_time(voice, session.keeps()).await
+        } else {
+            session.keeps_apart().await
+        };
+        if !kept {
             break Ending::Left;
         }
         // Retiring a managed request withdraws its authority, but the
@@ -286,7 +304,7 @@ pub(super) async fn drive(
                 session.machine.withdraw_gemini_request(&ident, now);
             }
             session.route = Some(session.machine.route(&ident));
-            session.routed(Fed::Begin).await;
+            on_our_time(voice, session.routed(Fed::Begin)).await;
             continue;
         }
         if !needs_speech_tail(&session.machine)
@@ -334,7 +352,7 @@ pub(super) async fn drive(
             }
             () = at(deadline) => return Err(Disconnected::Provider),
             Some(came) = comes.recv(), if batch.is_none() => {
-                session.came(came).await;
+                on_our_time(voice, session.came(came)).await;
                 (read_voice, read_phone) = (false, false);
             }
             // What became of a handoff of this call, as its desk says to tell it.
@@ -440,7 +458,7 @@ pub(super) async fn drive(
                 // automatic readout exists until provider setup succeeds.
                 if session.pending.is_none() && deferred.is_none() {
                     if voice.ready_for_readouts() {
-                        session.ticked().await;
+                        on_our_time(voice, session.ticked()).await;
                     } else if session.machine.item_bound_realtime() && session.machine.speaking() {
                         // An unfinished response blocks new narration, but
                         // the player still needs its short audio drain.
@@ -495,7 +513,7 @@ pub(super) async fn drive(
                                 guard.resolved();
                             }
                         }
-                        session.dispatch().await;
+                        on_our_time(voice, session.dispatch()).await;
                     }
                 }
             }
