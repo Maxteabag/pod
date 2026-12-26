@@ -139,7 +139,8 @@ fn focus_window() {
         return;
     }
     let pid = std::process::id();
-    let _ = std::process::Command::new("sh")
+    let mut focus = std::process::Command::new("sh");
+    focus
         .arg("-c")
         .arg(format!(
             // ui-text: allow (a shell script run in the background, never drawn)
@@ -150,8 +151,12 @@ fn focus_window() {
              elif [ -n \"$addr\" ]; then \
                  hyprctl dispatch focuswindow \"address:$addr\" >/dev/null 2>&1; \
              fi"
-        ))
-        .spawn();
+        ));
+    // Waited for elsewhere: one nobody waits for stays in the process table
+    // until the app ends.
+    std::thread::spawn(move || {
+        let _ = focus.status();
+    });
 }
 
 /// Starts `request` in the window: the New Session hub, or at once when it
