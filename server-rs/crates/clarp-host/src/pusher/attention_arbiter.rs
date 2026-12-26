@@ -24,12 +24,14 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::time::Duration;
 
-use clarp_backend::Reading;
+use clarp_backend::{Reading, agy_acp};
 use clarp_kernel::notify_events::Event;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::Works;
+use crate::features::package_control::{JanitorDefaults, read_janitor_defaults_from};
+use crate::router::is_non_frontier_model;
 
 /// Host fleet-setting key that toggles the attention arbiter (`"on"` by default).
 pub const SETTING_KEY: &str = "notify.attention_arbiter";
@@ -214,25 +216,13 @@ fn timeout() -> Duration {
         .unwrap_or(DEFAULT_TIMEOUT)
 }
 
-/// Returns `true` if a model name belongs to a downgraded non-frontier tier
-/// (flash, flash-lite, mini, nano, haiku) that the arbiter must never use.
-pub fn is_non_frontier_model(model: &str) -> bool {
-    let lower = model.trim().to_ascii_lowercase();
-    if lower.is_empty() {
-        return false;
-    }
-    lower
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .any(|token| matches!(token, "flash" | "mini" | "haiku" | "nano" | "lite"))
-}
-
 fn supported_read_backend(name: &str) -> Option<String> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
         return None;
     }
     let canonical = clarp_backend::canonical_id(trimmed);
-    if !matches!(canonical, "codex" | "claude" | "agy") {
+    if !matches!(canonical, "codex" | "claude" | agy_acp::ID) {
         return None;
     }
     clarp_backend::by_id(canonical).map(|_| canonical.to_string())
@@ -254,37 +244,53 @@ pub fn resolve_frontier_runtime(
     agent_backend: Option<&str>,
     agent_model: Option<&str>,
 ) -> Option<FrontierRuntime> {
-    let defaults = crate::features::package_control::read_janitor_defaults_from(data_dir);
-    let backend = supported_read_backend(&defaults.backend)
-        .or_else(|| agent_backend.and_then(supported_read_backend))
-        .or_else(|| {
-            [
-                ("CLARP_CODEX_PROGRAM", "codex"),
-                ("CLARP_CLAUDE_PROGRAM", "claude"),
-                ("CLARP_AGY_PROGRAM", "agy"),
-            ]
-            .into_iter()
-            .find_map(|(env, id)| std::env::var_os(env).and_then(|_| supported_read_backend(id)))
-        })
-        .or_else(|| {
-            ["codex", "claude", "agy"]
-                .into_iter()
-                .find_map(supported_read_backend)
-        })?;
+    let defaults = read_janitor_defaults_from(data_dir);
+    choose_runtime(&defaults, agent_backend, agent_model)
+}
 
-    let frontier_model = |candidate: Option<&str>| -> Option<String> {
-        let trimmed = candidate?.trim();
-        if trimmed.is_empty() || is_non_frontier_model(trimmed) {
-            return None;
-        }
-        Some(trimmed.to_string())
+fn choose_runtime(
+    defaults: &JanitorDefaults,
+    agent_backend: Option<&str>,
+    agent_model: Option<&str>,
+) -> Option<FrontierRuntime> {
+    let named = |text: &str| {
+        let text = text.trim();
+        (!text.is_empty()).then(|| text.to_string())
     };
-    let model = frontier_model(Some(&defaults.model)).or_else(|| frontier_model(agent_model));
-    let effort = (!defaults.effort.trim().is_empty()).then(|| defaults.effort.trim().to_string());
+    let frontier = |model: &str| named(model).filter(|model| !is_non_frontier_model(model));
+
+    // A model goes only to the tool it was chosen for: another tool refuses its name, and every
+    // push would then be decided by the fallback.
+    if let Some(backend) = supported_read_backend(&defaults.backend) {
+        return Some(FrontierRuntime {
+            backend,
+            model: frontier(&defaults.model),
+            effort: named(&defaults.effort),
+        });
+    }
+    if let Some(backend) = agent_backend.and_then(supported_read_backend) {
+        return Some(FrontierRuntime {
+            backend,
+            model: agent_model.and_then(frontier),
+            effort: None,
+        });
+    }
+    let backend = [
+        ("CLARP_CODEX_PROGRAM", "codex"),
+        ("CLARP_CLAUDE_PROGRAM", "claude"),
+        ("CLARP_AGY_PROGRAM", agy_acp::ID),
+    ]
+    .into_iter()
+    .find_map(|(env, id)| std::env::var_os(env).and_then(|_| supported_read_backend(id)))
+    .or_else(|| {
+        ["codex", "claude", agy_acp::ID]
+            .into_iter()
+            .find_map(supported_read_backend)
+    })?;
     Some(FrontierRuntime {
         backend,
-        model,
-        effort,
+        model: None,
+        effort: None,
     })
 }
 
@@ -619,16 +625,26 @@ mod tests {
     }
 
     #[test]
-    fn frontier_guard_rejects_flash_mini_haiku_nano_and_lite_models() {
-        assert!(is_non_frontier_model("gemini-3.8-flash"));
-        assert!(is_non_frontier_model("gemini-2.5-flash-lite"));
-        assert!(is_non_frontier_model("gpt-4o-mini"));
-        assert!(is_non_frontier_model("claude-3-5-haiku"));
-        assert!(is_non_frontier_model("gpt-5-nano"));
-        assert!(!is_non_frontier_model("gemini-4-neon"));
-        assert!(!is_non_frontier_model("claude-opus-4-6"));
-        assert!(!is_non_frontier_model("gpt-5.4"));
-        assert!(!is_non_frontier_model(""));
+    fn a_model_goes_only_to_the_tool_it_was_chosen_for() {
+        let asked = |backend: &str, model: &str| {
+            let defaults = JanitorDefaults {
+                backend: backend.into(),
+                model: model.into(),
+                effort: String::new(),
+            };
+            let runtime =
+                choose_runtime(&defaults, Some("claude"), Some("claude-opus-5-6")).unwrap();
+            (runtime.backend, runtime.model)
+        };
+        assert_eq!(
+            asked("agy-acp", "gemini-helium-medium"),
+            ("agy-acp".into(), Some("gemini-helium-medium".into()))
+        );
+        // A default that cannot be asked read-only keeps its model to itself.
+        assert_eq!(
+            asked("grok", "grok-5"),
+            ("claude".into(), Some("claude-opus-5-6".into()))
+        );
     }
 
     #[test]

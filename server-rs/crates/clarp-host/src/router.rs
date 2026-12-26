@@ -33,6 +33,7 @@ use crate::coordination::Made;
 use crate::edge::{self, ApiError, App};
 use crate::features::package_control::{JanitorDefaults, resolve_janitor_runtime};
 use crate::fleet::{AgentRecord, Member as Fellow};
+use crate::once::supports_read_only;
 use crate::{logins, once, wire};
 
 /// Kept-store declaration walked at Host start (`kept_registry.rs`).
@@ -224,21 +225,6 @@ pub(crate) fn is_non_frontier_model(model: &str) -> bool {
     lower
         .split(|c: char| !c.is_ascii_alphanumeric())
         .any(|token| matches!(token, "flash" | "mini" | "haiku" | "nano" | "lite"))
-}
-
-fn supports_read_only(backend: &str) -> bool {
-    let trimmed = backend.trim();
-    if trimmed.is_empty() {
-        return false;
-    }
-    let canonical = clarp_backend::canonical_id(trimmed);
-    if matches!(canonical, "grok" | "muse" | "scripted") {
-        return false;
-    }
-    clarp_backend::by_id(canonical).is_some_and(|tool| {
-        tool.reads(&Reading::default()).is_some()
-            || tool.once(&clarp_backend::Question::default()).is_some()
-    })
 }
 
 /// Resolves the frontier runtime from the delegator's janitor settings, falling back to

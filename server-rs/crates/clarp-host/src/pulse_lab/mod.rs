@@ -18,7 +18,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::edge::{ApiError, App};
-use crate::pusher::attention_arbiter::{is_non_frontier_model, resolve_frontier_runtime};
+use crate::pusher::attention_arbiter::resolve_frontier_runtime;
+use crate::router::is_non_frontier_model;
 
 pub const USAGE_WARNING: &str = "Reads your whole Pod history with large models. \
 Can use up a subscription quickly. Everything here is off until you turn it on.";

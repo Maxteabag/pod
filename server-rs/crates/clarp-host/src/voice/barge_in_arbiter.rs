@@ -12,7 +12,7 @@ use axum::extract::{Extension, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::{Json, Router};
-use clarp_backend::{Question, Reading};
+use clarp_backend::Reading;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -21,7 +21,7 @@ use crate::features::package_control::{
     JanitorDefaults, read_janitor_defaults, resolve_janitor_runtime,
 };
 use crate::fleet::AgentRecord;
-use crate::once::Unanswered;
+use crate::once::{Unanswered, supports_read_only};
 
 /// Maximum time the arbiter waits for a single read-only model verdict.
 const ARBITER_TIMEOUT: Duration = Duration::from_secs(20);
@@ -193,22 +193,6 @@ fn unanswered_error(err: Unanswered) -> ApiError {
         }
     };
     ApiError::new(status, err.words())
-}
-
-/// Returns whether a backend can execute stripped read-only `once::read_on` calls.
-pub(crate) fn supports_read_only(backend: &str) -> bool {
-    let trimmed = backend.trim();
-    if trimmed.is_empty() {
-        return false;
-    }
-    let canonical = clarp_backend::canonical_id(trimmed);
-    if matches!(canonical, "grok" | "muse" | "scripted") {
-        return false;
-    }
-    let Some(tool) = clarp_backend::by_id(canonical) else {
-        return false;
-    };
-    tool.reads(&Reading::default()).is_some() || tool.once(&Question::default()).is_some()
 }
 
 /// Inherit the session's configured frontier model and backend when read-only capable,

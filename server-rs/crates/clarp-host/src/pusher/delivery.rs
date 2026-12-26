@@ -375,6 +375,12 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
             );
             return counted;
         }
+        if verdict.source == attention_arbiter::VerdictSource::FailSafe {
+            eprintln!(
+                "clarp-host: push {name}: sent without the attention arbiter ({})",
+                verdict.reasoning
+            );
+        }
         arbiter_approved = true;
         arbiter_urgent = verdict.decision.is_urgent();
     }
