@@ -484,6 +484,9 @@ impl Lane {
                 }
                 Ok(Input::Provider(frame)) => self.frame(frame?)?,
                 Ok(Input::ProviderGone) => {
+                    // Said once: kept for the loop, which leaves on it. Taken here alone, the
+                    // lane stayed with no Muse and was given the turns after.
+                    self.deferred.push_back(Input::ProviderGone);
                     return Err(io::Error::other("Muse serve disconnected"));
                 }
                 Ok(event) if self.deferred.len() < BUFFER_MOST => self.deferred.push_back(event),

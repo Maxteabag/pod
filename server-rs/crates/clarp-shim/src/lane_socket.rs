@@ -20,6 +20,8 @@ use clarp_shim::lane::Claim;
 
 const FRAME_MOST: u64 = 8 * 1024 * 1024;
 const TIME: Duration = Duration::from_secs(3);
+/// How long the listener rests after a connection it could not take.
+const ACCEPT_AGAIN: Duration = Duration::from_millis(50);
 
 /// Stop the accept thread with a private connection before removing the path.
 /// Its connections are owned by the supervisor and can outlive this listener.
@@ -106,11 +108,7 @@ impl Socket {
         std::thread::Builder::new()
             .name("lane-listener".into())
             .spawn(move || {
-                for stream in listener.incoming() {
-                    if closing.load(Ordering::Acquire) {
-                        break;
-                    }
-                    let Ok(stream) = stream else { break };
+                hear(listener.incoming(), &closing, |stream| {
                     let receive = receive.clone();
                     let _ = std::thread::Builder::new()
                         .name("lane-request".into())
@@ -119,7 +117,7 @@ impl Socket {
                             let _ = stream.set_write_timeout(Some(TIME));
                             receive(stream);
                         });
-                }
+                });
             })?;
         Ok(socket)
     }
@@ -141,6 +139,25 @@ impl Drop for Socket {
         if self.same_file() {
             let _ = UnixStream::connect(&self.path);
             let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// Hands on each connection until `closing`. One that could not be taken (the machine had no
+/// file left to open) is not the last: a lane that stopped listening for it would be ended by
+/// the Host as one that hangs on its way out, with the turn it runs.
+fn hear(
+    incoming: impl Iterator<Item = io::Result<UnixStream>>,
+    closing: &AtomicBool,
+    take: impl Fn(UnixStream),
+) {
+    for stream in incoming {
+        if closing.load(Ordering::Acquire) {
+            break;
+        }
+        match stream {
+            Ok(stream) => take(stream),
+            Err(_) => std::thread::sleep(ACCEPT_AGAIN),
         }
     }
 }
@@ -170,6 +187,19 @@ pub(super) fn write(stream: &mut UnixStream, value: &impl Serialize) -> io::Resu
 mod tests {
     use super::*;
     use std::sync::mpsc;
+
+    #[test]
+    fn a_connection_that_could_not_be_taken_does_not_end_the_listener() {
+        let (one, _other) = UnixStream::pair().unwrap();
+        let taken = std::cell::Cell::new(0);
+        let full = || io::Error::from_raw_os_error(nix::libc::ENFILE);
+        hear(
+            [Err(full()), Ok(one)].into_iter(),
+            &AtomicBool::new(false),
+            |_| taken.set(taken.get() + 1),
+        );
+        assert_eq!(taken.get(), 1);
+    }
 
     #[test]
     fn dropping_an_old_socket_never_removes_a_replacement_at_the_same_path() {
