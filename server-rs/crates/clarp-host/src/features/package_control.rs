@@ -1,6 +1,5 @@
 //! Owner-facing module catalogue and persisted janitor settings.
 
-use std::path::Path;
 use std::sync::OnceLock;
 
 use axum::extract::{Path as RoutePath, State};
