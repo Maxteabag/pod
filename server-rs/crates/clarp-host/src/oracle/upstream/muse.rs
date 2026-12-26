@@ -156,7 +156,7 @@ impl Upstream {
         };
         let history: Vec<_> = fragments.iter().rev().take(24).rev()
             .filter(|fragment| matches!(fragment.role.as_str(), "user" | "assistant") && !fragment.text.trim().is_empty())
-            .map(|fragment| json!({"role":fragment.role,"text":fragment.text.chars().take(400).collect::<String>()}))
+            .map(|fragment| json!({"role":fragment.role,"text":clarp_oracle::shown(&fragment.text, 400)}))
             .collect();
         if !history.is_empty() {
             session["preseeded_history"] = json!(history);

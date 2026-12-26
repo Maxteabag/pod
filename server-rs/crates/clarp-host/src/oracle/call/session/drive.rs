@@ -69,7 +69,11 @@ pub(super) async fn drive(
         }
         // A verified tool receipt must survive even if takeover wins a
         // pending provider replacement or a write is cancelled.
-        if matches!(session.pending, Some(Pending::Receipt(..)))
+        let recorded = session.recorded == Recorded::ToKeep;
+        if recorded {
+            session.recorded = Recorded::Waits;
+        }
+        if (recorded || matches!(session.pending, Some(Pending::Receipt(..))))
             && !on_our_time(voice, session.keeps()).await
         {
             break Ending::Left;
@@ -458,7 +462,8 @@ pub(super) async fn drive(
                 connected_by(line, &mut stopped, deadline, voice.flush_paused_input()).await?;
                 // A tick can consume a result or attention cursor. No
                 // automatic readout exists until provider setup succeeds.
-                if session.pending.is_none() && deferred.is_none() {
+                let nothing_waits = session.pending.is_none() && session.recorded == Recorded::No;
+                if nothing_waits && deferred.is_none() {
                     if voice.ready_for_readouts() {
                         on_our_time(voice, session.ticked()).await;
                     } else if session.machine.item_bound_realtime() && session.machine.speaking() {

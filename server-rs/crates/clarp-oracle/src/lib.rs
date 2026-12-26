@@ -24,7 +24,7 @@ pub use context::{
     KEPT_OFF_THE_CLOUD, ROUTER_RECENT_MESSAGES, ROUTER_ROSTER_MOST, ROUTER_SNIPPET_SIGNS,
     ROUTER_TAIL_ROWS, SAID_NOTHING, TalkMessage, VOICE_ROSTER_MOST, build_router_roster_payload,
     compare_roster_rank, extract_delegation_failure_reason, format_router_recent_messages,
-    is_top_level_user_agent, parse_delegation_list_query, redact_cloud_speech,
+    is_top_level_user_agent, parse_delegation_list_query, redact_cloud_speech, shown,
     shown_contact_session, shown_handed_session,
 };
 pub use elevenlabs::{ElevenEffect, ElevenHook, ElevenSession, eleven_tools_schema};

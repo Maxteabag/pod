@@ -98,6 +98,7 @@ async fn open<'a>(app: &'a App, call: &'a Call) -> (Session<'a>, mpsc::Unbounded
         pending: None,
         check_input: false,
         doing: None,
+        recorded: Recorded::default(),
         came,
         unkept: false,
         saving: None,
@@ -436,6 +437,8 @@ async fn takeover(tool: &str, window: AtTakeover) {
         answers(&app, &worker, &older, before, operation).await;
         if window == AtTakeover::Recorded {
             first.came(done).await;
+            let recorded = comes.recv().await.unwrap();
+            first.came(recorded).await;
         } else {
             assert!(first.came.send(done).is_ok());
         }

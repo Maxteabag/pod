@@ -12,6 +12,9 @@ use serde_json::Value;
 use tokio::time::Instant;
 
 const PROVIDER_WAIT: Duration = Duration::from_secs(20);
+/// How long nothing audible may come from the phone before an onset that the provider never
+/// took as words is let go: a noise, or a microphone that was turned off in the middle.
+const ONSET_WAIT: Duration = Duration::from_secs(10);
 
 // Allocate the selected protocol state once at setup. A smaller provider
 // need not reserve space for the other provider's response history.
@@ -34,6 +37,8 @@ pub(super) struct Session {
     last_output_progress: Option<Instant>,
     // Last published input sequence and whether its item is still bound.
     input: (usize, bool),
+    // When somebody was last heard on the phone, or the provider heard an onset.
+    heard: Instant,
 }
 
 pub(super) fn convert_effects(effects: Vec<ElevenEffect>) -> Vec<Effect> {
@@ -59,6 +64,7 @@ impl Session {
             waits: HashMap::new(),
             last_output_progress: None,
             input: (0, false),
+            heard: Instant::now(),
         }
     }
 
@@ -73,6 +79,7 @@ impl Session {
             waits: HashMap::new(),
             last_output_progress: None,
             input: (0, false),
+            heard: Instant::now(),
         }
     }
 
@@ -110,8 +117,11 @@ impl Session {
     /// Bound the driver's next wait or transfer by the oldest obligation.
     /// New traffic cannot renew the budget for an earlier transition.
     pub(super) fn deadline(&self) -> Option<Instant> {
-        let since = if matches!(&self.provider, Provider::OpenAI(session) if session.handshaking())
-        {
+        let handshaking = match &self.provider {
+            Provider::OpenAI(session) => session.handshaking(),
+            Provider::ElevenLabs(session) => session.handshaking(),
+        };
+        let since = if handshaking {
             Some(self.opened)
         } else {
             self.awaiting_since()
@@ -180,10 +190,33 @@ impl Session {
     }
 
     pub(super) fn send(&mut self, event: &Value) -> Vec<Effect> {
-        self.update(Instant::now(), |provider| match provider {
+        let now = Instant::now();
+        if matches!(&self.provider, Provider::ElevenLabs(session) if session.listening())
+            && event["type"] == "session.input_audio.append"
+            && let Some(audio) = event["audio"].as_str()
+            && clarp_kernel::python::b64decode(audio).is_some_and(|pcm| audible(&pcm))
+        {
+            self.heard = now;
+        }
+        self.update(now, |provider| match provider {
             Provider::ElevenLabs(session) => session.send(event),
             Provider::OpenAI(session) => session.send(event),
         })
+    }
+
+    /// Time passed: an onset that came to nothing holds back what is to be read out no longer.
+    pub(super) fn passes(&mut self, now: Instant) -> Vec<Effect> {
+        if now.saturating_duration_since(self.heard) < ONSET_WAIT {
+            return Vec::new();
+        }
+        match &mut self.provider {
+            Provider::ElevenLabs(session) if session.listening() => {
+                let effects = session.abandon_input();
+                self.observe_wait(now, &effects);
+                convert_effects(effects)
+            }
+            _ => Vec::new(),
+        }
     }
 
     pub(super) fn hook(&mut self, hook: Hook) -> Vec<Effect> {
@@ -205,6 +238,9 @@ impl Session {
     fn receive_at(&mut self, event: &Value, now: Instant) -> Vec<Effect> {
         let elapsed_ms = i64::try_from(now.saturating_duration_since(self.opened).as_millis())
             .unwrap_or(i64::MAX);
+        if event["type"] == "input_audio_buffer.speech_started" {
+            self.heard = now;
+        }
         self.update(now, |provider| match provider {
             Provider::ElevenLabs(session) => session.receive(event, elapsed_ms),
             Provider::OpenAI(session) => session.receive(event, elapsed_ms),

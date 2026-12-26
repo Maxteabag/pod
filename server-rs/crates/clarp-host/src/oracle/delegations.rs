@@ -25,6 +25,7 @@ use clarp_kernel::python;
 use clarp_protocol::requests::SendRequest;
 use serde_json::Value;
 
+use super::owed::Owing;
 use crate::agent::Unavailable;
 use crate::edge::{self, ApiError, App, OracleDestination as Destination};
 
@@ -38,7 +39,7 @@ pub(crate) const KINDS: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 .when_read()];
 
 /// The kind of thing a delegation is, among what is left with the fleet.
-const KEPT: &str = "oracle-delegation";
+pub(super) const KEPT: &str = "oracle-delegation";
 /// Why a delegation failed whose turn ended with nothing said.
 const SAID_NOTHING: &str = clarp_oracle::SAID_NOTHING;
 
@@ -57,15 +58,6 @@ async fn opened<'a>(app: &App, held: &'a mut Option<Book>) -> Result<&'a mut Boo
         *held = Some(Book::kept(rows.collect()));
     }
     Ok(held.get_or_insert_with(Book::default))
-}
-
-/// What changed in the book is written, before anybody is told of it.
-async fn written(app: &App, book: &mut Book) -> Result<(), Unavailable> {
-    for row in book.written() {
-        let kept = serde_json::to_vec(&row).map_err(|error| Unavailable::new(error.to_string()))?;
-        app.fleet.keep(KEPT, row.delegation_id, Some(kept)).await?;
-    }
-    Ok(())
 }
 
 /// How long an agent has to say what became of a turn of its own.
@@ -170,9 +162,11 @@ async fn with_book<T>(
 ) -> Result<T, ApiError> {
     let mut held = app.oracle.delegations.lock().await;
     let book = opened(app, &mut held).await?;
-    looked_again(app, book).await;
-    let answered = request(book).await;
-    written(app, book).await?;
+    let owing = Owing::of(book);
+    looked_again(app, &mut *owing.book).await;
+    let answered = request(&mut *owing.book).await;
+    // What changed is written before anybody is told of it.
+    owing.written(app).await?;
     answered
 }
 

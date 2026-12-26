@@ -406,14 +406,17 @@ impl Upstream {
     /// Tap-to-talk and interruptions can end the input without trailing
     /// silence. A personal Gemini session uses automatic activity detection.
     /// Close that input stream once on a pause. A later PCM packet reopens it.
+    /// An onset another voice never took as words is let go after a long quiet.
     pub async fn flush_paused_input(&mut self) -> Result<(), ()> {
-        let Protocol::Gemini(second) = &mut self.protocol else {
-            return Ok(());
+        let effects = match &mut self.protocol {
+            Protocol::Gemini(second) => Vec::from_iter(second.pause_at(second.opened.elapsed())),
+            Protocol::Realtime(session) => session.passes(tokio::time::Instant::now()),
+            _ => return Ok(()),
         };
-        let Some(end) = second.pause_at(second.opened.elapsed()) else {
+        if effects.is_empty() {
             return Ok(());
-        };
-        self.apply(vec![end]).await
+        }
+        self.apply(effects).await
     }
 
     pub async fn resume(&mut self, reason: &str, fragments: &[Fragment]) -> Result<bool, ()> {

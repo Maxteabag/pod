@@ -64,12 +64,19 @@ pub struct TalkMessage<'a> {
     pub text: &'a str,
 }
 
+/// The first `most` characters of a text for a model to read, which is told where it is cut.
+pub fn shown(text: &str, most: usize) -> String {
+    match text.char_indices().nth(most) {
+        Some((end, _)) => format!("{}… [cut]", &text[..end]),
+        None => text.to_owned(),
+    }
+}
+
 /// Filters and truncates up to [`ROUTER_RECENT_MESSAGES`] newest non-empty `user`/`assistant`
 /// messages for inclusion in the router roster.
 pub fn format_router_recent_messages<'a>(
     rows: &[TalkMessage<'a>],
     strip: impl Fn(&'a str) -> &'a str,
-    first_chars: impl Fn(&'a str, usize) -> &'a str,
 ) -> Vec<Value> {
     let talk: Vec<Value> = rows
         .iter()
@@ -80,7 +87,7 @@ pub fn format_router_recent_messages<'a>(
             let clean = strip(row.text);
             json!({
                 "role": row.role,
-                "text": first_chars(clean, ROUTER_SNIPPET_SIGNS),
+                "text": shown(clean, ROUTER_SNIPPET_SIGNS),
             })
         })
         .collect();

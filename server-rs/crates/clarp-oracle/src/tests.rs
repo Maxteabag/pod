@@ -206,7 +206,7 @@ fn context_policies_enforce_top_level_ranking_privacy_and_contact_masking() {
             text: "third",
         },
     ];
-    let snippets = format_router_recent_messages(&talk, str::trim, |s, _| s);
+    let snippets = format_router_recent_messages(&talk, str::trim);
     assert_eq!(snippets.len(), 3);
     assert_eq!(snippets[0]["text"], "first");
     assert_eq!(snippets[1]["text"], "second");
@@ -288,4 +288,41 @@ fn elevenlabs_session_handles_handshake_and_model_mismatch() {
     );
     assert_eq!(bad.len(), 2);
     assert!(matches!(&bad[1], ElevenEffect::Event(v) if v["reason"] == "model_mismatch"));
+}
+
+#[test]
+fn words_elevenlabs_could_not_write_down_are_asked_for_again() {
+    let mut session = ElevenSession::new("model".into(), "voice".into(), true);
+    session.send(&json!({"type": "session.start", "session": {}}));
+    session.receive(
+        &json!({"type": "session.updated", "session": {"model": "model"}}),
+        1,
+    );
+    session.receive(&json!({"type": "input_audio_buffer.speech_started"}), 2);
+    session.receive(
+        &json!({"type": "input_audio_buffer.committed", "item_id": "a"}),
+        3,
+    );
+    let failed = json!({
+        "type": "conversation.item.input_audio_transcription.failed", "item_id": "a"
+    });
+    let told = session.receive(&failed, 4);
+    assert!(
+        matches!(&told[..], [ElevenEffect::Send(v)] if v["type"] == "conversation.item.create"),
+        "{told:?}"
+    );
+    // The provider's own answer to the unheard words is let go before the voice asks.
+    session.receive(
+        &json!({"type": "response.created", "response": {"id": "own"}}),
+        5,
+    );
+    let asks = session.receive(
+        &json!({"type": "response.done", "response": {"id": "own"}}),
+        6,
+    );
+    assert!(
+        matches!(&asks[..], [ElevenEffect::Send(v)] if v["type"] == "response.create"),
+        "{asks:?}"
+    );
+    assert!(session.receive(&failed, 7).is_empty(), "once");
 }

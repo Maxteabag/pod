@@ -497,6 +497,7 @@ async fn clean_close_during_admission_blocks_ordinary_and_eleven_tool_launch() {
                 pending: None,
                 check_input: false,
                 doing: None,
+                recorded: Recorded::default(),
                 came,
                 unkept: false,
                 saving: None,

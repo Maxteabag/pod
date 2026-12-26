@@ -47,6 +47,17 @@ impl Memory {
         Ok(())
     }
 
+    /// These rows of [`Memory::written`] could not be written: they are to be written still.
+    pub fn unwritten(&mut self, rows: Vec<Kept>) {
+        let (mut past, rows): (Vec<Kept>, Vec<Kept>) =
+            rows.into_iter().partition(|row| row.kind == PAST);
+        // What left a thread since goes after them.
+        past.append(&mut self.past);
+        self.past = past;
+        self.changed
+            .extend(rows.into_iter().map(|row| (row.kind, row.id)));
+    }
+
     /// The threads of an owner, the last written first.
     pub fn owned_by(&self, owner: &str) -> Vec<&Thread> {
         let mut threads: Vec<&Thread> = self
