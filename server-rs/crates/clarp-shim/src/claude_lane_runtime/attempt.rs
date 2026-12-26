@@ -24,8 +24,7 @@ impl Lane {
         }
         let uuid =
             uuid_of(text).ok_or_else(|| io::Error::other("the turn's message names no uuid"))?;
-        if !self.login.acquire()? || !self.credentials.acquire()? {
-            self.login.release();
+        if !self.login.acquire_with(&mut self.credentials)? {
             self.stale_login = true;
             return Err(io::Error::other(
                 "the Claude login changed before this attempt",

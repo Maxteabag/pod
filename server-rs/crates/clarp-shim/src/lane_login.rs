@@ -74,6 +74,20 @@ impl Login {
         Ok(true)
     }
 
+    /// Acquires this login and the one kept beside it. Only while both are the ones the lane
+    /// started with does it hold this one's lock: it is let go when the other changed or could
+    /// not be read, so that an idle lane never keeps a new login out.
+    pub(super) fn acquire_with(&mut self, beside: &mut Self) -> io::Result<bool> {
+        if !self.acquire()? {
+            return Ok(false);
+        }
+        let same = beside.acquire();
+        if !matches!(same, Ok(true)) {
+            self.release();
+        }
+        same
+    }
+
     pub(super) fn release(&mut self) {
         self.held = None;
     }
@@ -157,6 +171,42 @@ mod tests {
         opaque_login.release();
         write_access("opaque-two");
         assert!(!opaque_login.acquire().unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_login_beside_it_that_cannot_be_read_leaves_the_lock_free() {
+        let dir = std::env::temp_dir().join(format!("lane-login-beside-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (file, beside, lock) = (
+            dir.join("auth.json"),
+            dir.join("credentials.json"),
+            dir.join("login.lock"),
+        );
+        let login = |id: &str| json!({"tokens": {"account_id": id}}).to_string();
+        std::fs::write(&file, login("a")).unwrap();
+        std::fs::write(&beside, login("b")).unwrap();
+        let read = |mut options| Login::read(&mut options, account).unwrap();
+        let mut first = read(json!({"_clarpLoginFile": file, "_clarpLoginLock": lock}));
+        let mut second = read(json!({"_clarpLoginFile": beside}));
+        // Whether a new login could be written now.
+        let free = || {
+            let lock = std::fs::File::options().write(true).open(&lock).unwrap();
+            lock.try_lock().is_ok()
+        };
+
+        // Half written: neither the same login nor another one.
+        std::fs::write(&beside, "{").unwrap();
+        assert!(first.acquire_with(&mut second).is_err());
+        assert!(free());
+        std::fs::write(&beside, login("b")).unwrap();
+        assert!(first.acquire_with(&mut second).unwrap());
+        assert!(!free());
+        first.release();
+        std::fs::write(&beside, login("c")).unwrap();
+        second.release();
+        assert!(!first.acquire_with(&mut second).unwrap());
+        assert!(free());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
