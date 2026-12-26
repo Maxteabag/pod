@@ -2,6 +2,7 @@
 
 use serde_json::{Value, json};
 
+use crate::json::Object;
 use crate::protocol::{Message, describe_subagent_cell};
 use super::Role;
 
