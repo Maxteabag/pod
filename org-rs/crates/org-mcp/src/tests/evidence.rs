@@ -7,7 +7,7 @@ async fn serve(app: Router) -> String {
     base
 }
 
-async fn lab(url: &str) -> (AppState, Router, String) {
+pub(super) async fn lab(url: &str) -> (AppState, Router, String) {
     let state = AppState::new_in_memory("Acme Corp")
         .unwrap()
         .with_test_loopback_outbound();

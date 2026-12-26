@@ -342,11 +342,15 @@ impl Gateway<'_> {
 
     pub(super) fn request(&self, tool: &str, params: &Value) -> Result<String, ApiError> {
         let id = format!("apr_{}", uuid::Uuid::new_v4().simple());
-        let (arguments, _) = canonical_arguments_digest(&normalized_approval_arguments(params));
+        let (arguments, _) = canonical_arguments_digest(&approval_arguments(params));
         let server = &self.server.id;
         self.db.write(|conn| {
             let principal = self.reader(conn)?;
             let now = now_ms();
+            conn.execute(
+                "DELETE FROM mcp_approvals WHERE created_at < ?1",
+                [now - APPROVAL_KEPT_MS],
+            )?;
             conn.execute(
                 "INSERT INTO mcp_approvals (
                     id, server_id, tool_name, arguments_json, requested_by_user_id,
@@ -392,7 +396,7 @@ impl Gateway<'_> {
         let approval = Approval {
             id,
             tool: tool.to_owned(),
-            arguments: canonical_arguments_digest(&normalized_approval_arguments(params)),
+            arguments: canonical_arguments_digest(&approval_arguments(params)),
         };
         // Reject invalid retries before DNS. Keep a valid card revocable until
         // dispatch so retiring either party during lookup can still expire it.

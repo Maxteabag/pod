@@ -5,6 +5,10 @@ use org_core::AppState;
 use org_server::try_build_app;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::signal::unix::{signal, SignalKind};
+use tokio::sync::Notify;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -12,6 +16,36 @@ fn print_usage() {
     eprintln!(
         "Usage:\n  pod-org-host --version\n  pod-org-host skill-draft --help\n  pod-org-host front-desk --help\n  pod-org-host serve --data <DIR> --listen <HOST:PORT> [--org-name <NAME>] [--bootstrap-token <TOKEN>]"
     );
+}
+
+/// What a stop leaves the requests under way. A room's event stream stays open for as long as
+/// somebody reads it, so waiting for every connection to end would be waiting for ever; whoever
+/// asked for the stop kills after ten seconds or more.
+const DRAIN: Duration = Duration::from_secs(5);
+
+/// Ctrl-C in a terminal, SIGTERM from a service manager or a container runtime. As the first
+/// process of a container this one does not get the usual action of a signal it does not handle.
+async fn stop_requested() {
+    let interrupted = async {
+        if tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    };
+    let terminated = async {
+        match signal(SignalKind::terminate()) {
+            Ok(mut asked) => {
+                asked.recv().await;
+            }
+            Err(err) => {
+                eprintln!("cannot listen for SIGTERM: {err}");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+    tokio::select! {
+        () = interrupted => {}
+        () = terminated => {}
+    }
 }
 
 #[tokio::main]
@@ -126,14 +160,22 @@ async fn main() -> ExitCode {
             eprintln!("could not set TCP_NODELAY: {error}");
         }
     });
-    let server = axum::serve(listener, app).with_graceful_shutdown(async {
-        let _ = tokio::signal::ctrl_c().await;
+    let stopping = Arc::new(Notify::new());
+    let asked = Arc::clone(&stopping);
+    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
+        stop_requested().await;
+        asked.notify_one();
     });
+    let drained = async {
+        stopping.notified().await;
+        tokio::time::sleep(DRAIN).await;
+    };
 
     let connectors = state.connectors.clone();
     let result = tokio::select! {
         () = connectors.retry_revocations() => return ExitCode::FAILURE,
         result = server => result,
+        () = drained => Ok(()),
         () = org_server::activity::run(state) => return ExitCode::FAILURE,
     };
     if let Err(err) = result {

@@ -245,6 +245,65 @@ pub trait Access: Sync {
         false
     }
 }
+/// Tokens a provider has issued and no login holds yet. Nothing else knows of them, so they are
+/// queued to be revoked unless `secret` is taken first.
+struct Issued {
+    broker: Broker,
+    user: String,
+    id: String,
+    resource: String,
+    secret: Option<Vec<u8>>,
+}
+impl Drop for Issued {
+    fn drop(&mut self) {
+        let Some(secret) = self.secret.take() else {
+            return;
+        };
+        if self.broker.discard(&self.user, &self.id, &secret).is_err() {
+            eprintln!("connector tokens nobody holds could not be queued for revocation");
+        }
+    }
+}
+
+/// The exchange of one authorization code, with all it needs to end without its caller.
+struct Redemption {
+    broker: Broker,
+    user: String,
+    id: String,
+    claim: String,
+    policy: Policy,
+}
+impl Redemption {
+    async fn run(self, pending: Pending, data: Value) -> Result<Issued> {
+        let Self {
+            broker,
+            user,
+            id,
+            claim,
+            policy,
+        } = self;
+        let exchange = pending.exchange(broker.net, &policy, &data).await;
+        if exchange.is_err() {
+            broker.write(|db| {
+                db.execute(
+                    "DELETE FROM connector_pending WHERE who=? AND id=? AND state=?",
+                    (&user, &id, &claim),
+                )?;
+                audit(db, &user, &id, "authorization_failed")
+            })?;
+        }
+        let grant = exchange?;
+        let secret = broker.key.seal(&user, &id, "grant", &grant)?;
+        Ok(Issued {
+            broker,
+            user,
+            id,
+            resource: grant.resource,
+            secret: Some(secret),
+        })
+    }
+}
+
 type Locks = HashMap<(String, String), Weak<AsyncMutex<()>>>;
 #[derive(Clone)]
 pub struct Broker {
@@ -399,21 +458,21 @@ impl Broker {
                 actor.policy(db, id, &load(db, id)?.0.url)?,
             ))
         })?;
-        let exchange = pending.exchange(self.net, &policy, data).await;
-        if exchange.is_err() {
-            self.write(|db| {
-                db.execute(
-                    "DELETE FROM connector_pending WHERE who=? AND id=? AND state=?",
-                    (&user, id, &claim),
-                )?;
-                audit(db, &user, id, "authorization_failed")
-            })?;
-        }
-        let grant = exchange?;
-        let blob = self.key.seal(&user, id, "grant", &grant)?;
+        // The code is good for one exchange. A caller that hangs up during it leaves tokens
+        // behind that nobody holds, and that are revoked when `issued` is let go of.
+        let redemption = Redemption {
+            broker: self.clone(),
+            user: user.clone(),
+            id: id.to_owned(),
+            claim: claim.clone(),
+            policy: policy.clone(),
+        };
+        let mut issued = tokio::spawn(redemption.run(pending, data.clone()))
+            .await
+            .map_err(|_| Error::Store)??;
         let result = self.authorized(actor, |db, p| {
             if user != p.user
-                || policy != actor.policy(db, id, &grant.resource)?
+                || policy != actor.policy(db, id, &issued.resource)?
                 || db.execute(
                     "DELETE FROM connector_pending WHERE who=? AND id=? AND state=?",
                     (&user, id, claim),
@@ -427,13 +486,14 @@ impl Broker {
             )?;
             db.execute(
                 "INSERT INTO connector_grants(who,id,secret,login) VALUES(?,?,?,?)",
-                (&user, id, &blob, random()?),
+                (&user, id, &issued.secret, random()?),
             )?;
             audit(db, &user, id, "connected")
         });
-        if result.is_err() {
-            self.discard(&user, id, &blob)?;
+        if result.is_ok() {
+            issued.secret = None;
         }
+        drop(issued);
         self.flush_for(&user).await;
         result?;
         Ok(json!({"connected":true}))

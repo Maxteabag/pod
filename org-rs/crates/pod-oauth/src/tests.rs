@@ -793,3 +793,156 @@ async fn a_member_host_is_told_that_its_login_ended() -> Result<()> {
     handle.abort();
     Ok(())
 }
+
+/// A provider whose token endpoint says when it was asked and answers when it is let.
+#[derive(Clone, Default)]
+struct SlowProvider {
+    asked: Arc<tokio::sync::Notify>,
+    answer: Arc<tokio::sync::Notify>,
+    revoked: Arc<Mutex<Vec<String>>>,
+}
+
+impl SlowProvider {
+    async fn serve(&self) -> (String, tokio::task::JoinHandle<()>) {
+        use axum::routing::post;
+
+        let (slow, revoked) = (self.clone(), Arc::clone(&self.revoked));
+        let router = axum::Router::new()
+            .route(
+                "/token",
+                post(move || async move {
+                    slow.asked.notify_one();
+                    slow.answer.notified().await;
+                    Json(json!({
+                        "token_type": "Bearer", "access_token": "access-2",
+                        "refresh_token": "refresh-2", "expires_in": 3600
+                    }))
+                }),
+            )
+            .route(
+                "/revoke",
+                post(move |form: String| async move {
+                    revoked.lock().unwrap().push(form);
+                }),
+            );
+        spawn_mock_server(router).await
+    }
+}
+
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The caller of `action` hangs up while the provider is about to answer.
+async fn hang_up(broker: &Broker, provider: &SlowProvider, action: &'static str, body: Value) {
+    let ours = broker.clone();
+    let caller = tokio::spawn(async move {
+        let body = serde_json::to_vec(&body).unwrap();
+        ours.dispatch(&Actor("alice", true), "POST", action, &body)
+            .await
+    });
+    tokio::time::timeout(PATIENCE, provider.asked.notified())
+        .await
+        .expect("the provider is asked");
+    caller.abort();
+    assert!(caller.await.unwrap_err().is_cancelled());
+    provider.answer.notify_one();
+}
+
+#[tokio::test]
+async fn a_caller_that_hangs_up_during_a_refresh_keeps_the_login() -> Result<()> {
+    let provider = SlowProvider::default();
+    let (base, handle) = provider.serve().await;
+    let db = Arc::new(Mutex::new(Connection::open_in_memory()?));
+    let broker = Broker::new(db, None, true)?;
+    broker.catalog(
+        &Actor("alice", true),
+        "PUT",
+        "docs",
+        "",
+        json!({"id": "docs", "url": format!("{base}/mcp")}),
+    )?;
+    let grant: oauth::Grant = serde_json::from_value(json!({
+        "access": "access-1", "refresh": "refresh-1", "expires": now() - 60, "scopes": ["read"],
+        "client": "pub", "token": format!("{base}/token"), "revoke": null,
+        "resource": format!("{base}/mcp"), "issuer": base
+    }))?;
+    let sealed = broker.key.seal("alice", "docs", "grant", &grant)?;
+    broker.write(|db| {
+        db.execute(
+            "INSERT INTO connector_grants(who,id,secret,login) VALUES('alice','docs',?,'login1')",
+            [&sealed],
+        )?;
+        Ok(())
+    })?;
+
+    hang_up(&broker, &provider, "docs/tools", json!({})).await;
+
+    // The refresh keeps the login's turn until it has saved what it was given.
+    let turn = broker.lock("alice", "docs")?;
+    let _turn = tokio::time::timeout(PATIENCE, turn.lock())
+        .await
+        .expect("the refresh ends");
+    let (saved, login, _) = broker.write(|db| broker.grant(db, "alice", "docs"))?;
+    let saved = serde_json::to_value(&saved)?;
+    assert_eq!(saved["access"], "access-2");
+    assert_eq!(saved["refresh"], "refresh-2");
+    assert_eq!(login, "login1");
+    let refreshed: i64 = broker.write(|db| {
+        Ok(db.query_row(
+            "SELECT count(*) FROM connector_audit WHERE who='alice' AND event='refreshed'",
+            [],
+            |r| r.get(0),
+        )?)
+    })?;
+    assert_eq!(refreshed, 1);
+    handle.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn tokens_issued_to_a_caller_that_hung_up_are_revoked() -> Result<()> {
+    let provider = SlowProvider::default();
+    let (base, handle) = provider.serve().await;
+    let db = Arc::new(Mutex::new(Connection::open_in_memory()?));
+    let broker = Broker::new(db, None, true)?;
+    broker.catalog(
+        &Actor("alice", true),
+        "PUT",
+        "docs",
+        "",
+        json!({"id": "docs", "url": format!("{base}/mcp")}),
+    )?;
+    let pending: Pending = serde_json::from_value(json!({
+        "verifier": "v", "redirect": "pod://connector-callback", "issuer": base,
+        "require_iss": false, "client": "pub", "token": format!("{base}/token"),
+        "revoke": format!("{base}/revoke"), "resource": format!("{base}/mcp"),
+        "scopes": ["read"], "expires": now() + 600
+    }))?;
+    let sealed = broker.key.seal("alice", "docs", "pending", &pending)?;
+    broker.write(|db| {
+        db.execute(
+            "INSERT INTO connector_pending VALUES('alice','docs',?,?,?)",
+            (digest(b"s"), &sealed, now() + 600),
+        )?;
+        Ok(())
+    })?;
+
+    let callback = json!({"state": "s", "code": "c"});
+    hang_up(&broker, &provider, "docs/callback", callback).await;
+
+    let count = |table: &str| {
+        let sql = format!("SELECT count(*) FROM {table}");
+        broker.write(|db| Ok(db.query_row(&sql, [], |r| r.get::<_, i64>(0))?))
+    };
+    let deadline = std::time::Instant::now() + PATIENCE;
+    while count("connector_revocations")? == 0 {
+        assert!(std::time::Instant::now() < deadline, "nothing to revoke");
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(count("connector_grants")?, 0);
+    broker.flush_for("alice").await;
+    assert_eq!(count("connector_revocations")?, 0);
+    let revoked = provider.revoked.lock().unwrap().join("\n");
+    assert!(revoked.contains("access-2") && revoked.contains("refresh-2"));
+    handle.abort();
+    Ok(())
+}

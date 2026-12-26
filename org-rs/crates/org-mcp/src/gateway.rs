@@ -34,6 +34,19 @@ fn extract_approval_id(headers: &HeaderMap, params: &Value) -> Option<String> {
         .map(ToString::to_string)
 }
 
+/// The approval a call is made with. The arguments may carry its id, which then is no argument of
+/// the tool and is taken out of them. Anything else of that name is the tool's own: it reaches the
+/// tool, so it stays where the approver sees it.
+fn take_approval_id(headers: &HeaderMap, params: &mut Value) -> Option<String> {
+    let id = extract_approval_id(headers, params)?;
+    if let Some(arguments) = params.get_mut("arguments").and_then(Value::as_object_mut) {
+        if arguments.get("approval_id").and_then(Value::as_str) == Some(id.as_str()) {
+            arguments.remove("approval_id");
+        }
+    }
+    Some(id)
+}
+
 fn extract_agent_id(headers: &HeaderMap, params: &Value) -> Option<String> {
     if let Some(val) = headers
         .get("x-pod-agent-id")
@@ -58,7 +71,7 @@ pub(super) async fn gateway_proxy(
     session: Session,
     Path(server_id): Path<String>,
     headers: HeaderMap,
-    Json(req): Json<JsonRpcRequest>,
+    Json(mut req): Json<JsonRpcRequest>,
 ) -> Result<Response, ApiError> {
     let started = Instant::now();
     let principal = state
@@ -219,7 +232,7 @@ pub(super) async fn gateway_proxy(
             .any(|t| t == tname);
 
         if needs_approval {
-            if let Some(id) = extract_approval_id(&headers, &req.params) {
+            if let Some(id) = take_approval_id(&headers, &mut req.params) {
                 approval = Some(gateway.preview(id, tname, &req.params)?);
             } else {
                 let apr_id = gateway.request(tname, &req.params)?;

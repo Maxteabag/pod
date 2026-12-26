@@ -7,6 +7,8 @@ async fn main() -> ExitCode {
     let mut org_url = std::env::var("POD_ORG_URL").unwrap_or_default();
     let mut token = std::env::var("POD_ORG_TOKEN").unwrap_or_default();
 
+    let mut allow_insecure_http = false;
+
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -24,10 +26,14 @@ async fn main() -> ExitCode {
                     token = val;
                 }
             }
+            "--allow-insecure-http" => allow_insecure_http = true,
             "--help" | "-h" => {
                 eprintln!(
-                    "usage: pod-bridge-mcp [--org-url URL] [--token TOKEN] [--version]\n\
-                     Environment: POD_ORG_URL, POD_ORG_TOKEN"
+                    "usage: pod-bridge-mcp [--org-url URL] [--token TOKEN] \
+                     [--allow-insecure-http] [--version]\n\
+                     Environment: POD_ORG_URL, POD_ORG_TOKEN\n\
+                     URL is https://, or http:// on this machine. --allow-insecure-http sends the\n\
+                     token unencrypted to another machine: only for a network you trust."
                 );
                 return ExitCode::SUCCESS;
             }
@@ -43,7 +49,12 @@ async fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    let client = match BridgeClient::new(org_url, token) {
+    let client = if allow_insecure_http {
+        BridgeClient::over_cleartext(org_url, token)
+    } else {
+        BridgeClient::new(org_url, token)
+    };
+    let client = match client {
         Ok(c) => c,
         Err(e) => {
             eprintln!("pod-bridge-mcp: {e}");
