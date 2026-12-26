@@ -460,7 +460,7 @@ pub fn section_in_scope_category(scope: SettingScope, section: &str, category: &
         (SettingScope::Host, "processes") => matches!(section, "HOST" | "MANAGED ORGANIZATION" | "SKILLS & TOOLS" | "KEPT PROCESSES"),
         (SettingScope::Host, "chats") => matches!(section, "CHATS" | "PROACTIVE THINKING" | "NOTIFICATIONS"),
         (SettingScope::Host, "speech") => matches!(section, "VOICE & AUDIO"),
-        (SettingScope::Host, "status") => matches!(section, "MANAGED ORGANIZATION" | "SKILLS & TOOLS" | "HOST STATUS"),
+        (SettingScope::Host, "status") => matches!(section, "MANAGED ORGANIZATION" | "HOST STATUS"),
         _ => true,
     }
 }

@@ -381,6 +381,9 @@ fn settings_client_vs_host_scope_classification_and_categories() {
     assert!(section_in_scope_category(SettingScope::Host, "VOICE & AUDIO", "speech"));
     assert!(section_in_scope_category(SettingScope::Host, "HOST STATUS", "status"));
     assert!(!section_in_scope_category(SettingScope::Host, "HOST", "status"));
+    // Skills have one page.
+    assert!(section_in_scope_category(SettingScope::Host, "SKILLS & TOOLS", "processes"));
+    assert!(!section_in_scope_category(SettingScope::Host, "SKILLS & TOOLS", "status"));
 
     // Split disclosures live on their respective sections with non-empty localized copy.
     assert_eq!(disclosure_section(DISCLOSURE_CLIENT_ADVANCED), "ALL SETTINGS");

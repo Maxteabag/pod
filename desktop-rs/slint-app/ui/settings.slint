@@ -13,6 +13,7 @@ import { Palette, Look, ChromeText, Focus } from "theme.slint";
 import { Field } from "fields.slint";
 import { SelectBox } from "agent_controls.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
+import { Switch } from "kit/switch.slint";
 
 import { SoftwareUpdateCard, SoftwareUpdateCardData } from "settings/update.slint";
 import { ActivityEditor } from "settings/activity.slint";
@@ -410,10 +411,11 @@ export component Settings inherits GlassPage {
                     measure := Text { x: 0px; y: 0px; min-width: 0px; visible: false;
                         text: setting.has-value ? row.detail : ""; font-size: ChromeText.hint; }
                     property <bool> described: row.kind != "changelog"
-                        && (row.warning != "" || row.sample.tagline != "" || (row.essential && row.description != ""));
+                        && (row.warning != "" || (row.essential && row.description != ""));
                     property <length> base-height: (row.kind == "section" ? Grid.u21 : self.described ? Grid.u29 : Grid.u20) + 2 * Look.density-pad;
                     property <length> main-height: self.is-update ? update-card.preferred-height + Space.small
-                        : self.has-value ? Math.max(self.base-height, caption.preferred-height + 2 * Space.normal) : self.base-height;
+                        // A long name or its line wraps in a narrow window; the row grows with it.
+                        : Math.max(self.base-height, caption.preferred-height + 2 * (self.has-value ? Space.normal : Space.small));
                     property <length> header-height: self.main-height;
                     property <bool> reading-notes: row.kind == "changelog" && row.on;
                     height: self.header-height + (self.reading-notes ? notes.preferred-height + Space.medium : 0);
@@ -479,7 +481,7 @@ export component Settings inherits GlassPage {
                         background: Palette.rule;
                     }
                     touch := TooltipArea {
-                        tip: setting.described || row.kind == "changelog" ? "" : row.description;
+                        tip: setting.described || row.kind == "changelog" ? "" : row.sample.tagline != "" ? row.sample.tagline : row.description;
                         // Above the value on the right, clear of the names.
                         tip-align: "end";
                         enabled: !parent.is-update && root.actionable(index);
@@ -534,7 +536,8 @@ export component Settings inherits GlassPage {
                         padding-left: Space.medium;
                         padding-right: Space.medium + root.list-gutter;
                         spacing: Space.gutter;
-                        if row.sample.present: ThemeSwatch {
+                        // The window already wears the theme: the name comes before its swatch.
+                        if row.sample.present && setting.width >= Grid.u220: ThemeSwatch {
                             y: (parent.height - self.height) / 2;
                             sample: row.sample;
                         }
@@ -544,7 +547,7 @@ export component Settings inherits GlassPage {
                             spacing: Space.pin;
                             heading := HorizontalLayout {
                                 spacing: Space.normal;
-                                Text { font-size: ChromeText.key; font-weight: 500; text: row.label; color: Palette.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; accessible-label: row.label; accessible-id: "setting-label:" + row.id; }
+                                Text { font-size: ChromeText.key; font-weight: 500; text: row.label; color: Palette.text; vertical-alignment: center; wrap: word-wrap; min-width: 0px; horizontal-stretch: 1; accessible-label: row.label; accessible-id: "setting-label:" + row.id; }
                             }
                             if setting.described: HorizontalLayout {
                                 spacing: Space.small;
@@ -557,11 +560,12 @@ export component Settings inherits GlassPage {
                                     accessible-role: none;
                                 }
                                 Text {
-                                    text: row.warning != "" ? row.warning : row.sample.tagline != "" ? row.sample.tagline : row.description;
+                                    text: row.warning != "" ? row.warning : row.description;
                                     color: row.warning != "" ? Palette.warning : Palette.muted;
                                     font-size: ChromeText.detail;
+                                    min-width: 0px;
                                     horizontal-stretch: 1;
-                                    overflow: elide;
+                                    wrap: word-wrap;
                                 }
                             }
                             if setting.below: Text {
@@ -717,28 +721,11 @@ export component Settings inherits GlassPage {
                                 accessible-role: none;
                             }
                         }
-                        if row.kind == "toggle": Rectangle {
-                            width: Grid.u18;
-                            height: Grid.u10;
+                        if row.kind == "toggle": Switch {
                             y: (parent.height - self.height) / 2;
-                            border-radius: Design.card;
-                            background: row.on ? Palette.accent : Palette.control;
-                            border-width: Grid.pixel;
-                            border-color: row.on ? Palette.accent : Palette.border;
-                            animate background { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                            animate border-color { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                            accessible-role: switch;
-                            accessible-checked: row.on;
-                            accessible-label: row.label;
-                            Rectangle {
-                                width: Grid.u7;
-                                height: Grid.u7;
-                                y: (parent.height - self.height) / 2;
-                                border-radius: Design.control;
-                                x: row.on ? parent.width - self.width - Grid.optical3 : Grid.optical3;
-                                background: row.on ? Palette.accent-text : Palette.muted;
-                                animate x { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                            }
+                            label: row.label;
+                            checked: row.on;
+                            toggled => { root.moved(index); keys.focus(); root.activated(row.id); }
                         }
                     }
                 }
