@@ -3611,7 +3611,9 @@ writer claims each asset and change before broadcasting, in event-time and asset
 The claim is advisory and takes nothing away from the committed images or portraits if it
 fails. Late updates and replays of a delivered job add no duplicate created hint.
 
-**Cartesia output language (R168, 21 Nov 2026).** Each Cartesia clip uses the first
+**Cartesia output language (R168, 21 Nov 2026).** Since 26 Dec 2026 a clip uses the language
+its agent marked it with (`<speak lang="en">`), which the line keeps in the log. A clip with no
+such mark uses the first
 transcription language matched by name, persona or session, else the Host's selected
 language. The model catalogue constrains that code and maps Norwegian variants to `no`.
 A request whose model requires English records the unsupported primary code once, at the

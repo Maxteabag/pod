@@ -196,6 +196,8 @@ impl Mouth {
             OutsideClip::RingOpening | OutsideClip::Announcement => {}
         }
         let prefix = purpose.file_prefix();
+        // The herald's words are the Host's own, in English (`herald::words`).
+        let lang = matches!(purpose, OutsideClip::Herald).then_some("en");
         let Chosen::By(by) = chosen(&view, &owners, agent) else {
             return None;
         };
@@ -203,7 +205,7 @@ impl Mouth {
             .iter()
             .filter_map(|(provider, voice)| {
                 Some((
-                    self.engine_for_agent(&owners, provider, &directory, record, prefix)?,
+                    self.engine_for_agent(&owners, provider, &directory, record, prefix, lang)?,
                     voice.clone(),
                 ))
             })

@@ -51,6 +51,36 @@ fn what_a_reply_marks_for_the_ear_becomes_its_lines() {
 }
 
 #[test]
+fn a_line_keeps_the_language_its_part_was_written_in() {
+    let long = "En setning av en viss lengde. ".repeat(120);
+    let reply = format!(
+        "<speak lang=\"en\">The build is green.</speak>\nDetails.\n\
+         <speak lang=\"nb\">{long}</speak>\n<speak>Skal jeg lande den?</speak>"
+    );
+    let lines = lines_of("r-two", 1, &reply, None, 0);
+    let last = lines.len() - 1;
+    assert!(last > 2, "the long part is several lines");
+    assert_eq!(lines[0].text, "The build is green.");
+    assert_eq!(lines[0].lang.as_deref(), Some("en"));
+    for piece in &lines[1..last] {
+        assert_eq!(piece.lang.as_deref(), Some("nb"), "{}", piece.id);
+    }
+    assert_eq!(lines[last].text, "Skal jeg lande den?");
+    assert_eq!(
+        lines[last].lang, None,
+        "a part that does not say is not guessed at"
+    );
+
+    // The log keeps it, and a line written before there was one reads as saying none.
+    let kept = serde_json::to_value(&lines[0]).unwrap();
+    assert_eq!(kept["lang"], "en");
+    assert_eq!(serde_json::from_value::<Line>(kept).unwrap(), lines[0]);
+    let kept = serde_json::to_value(&lines[last]).unwrap();
+    assert!(kept.get("lang").is_none());
+    assert_eq!(serde_json::from_value::<Line>(kept).unwrap(), lines[last]);
+}
+
+#[test]
 fn a_line_goes_one_way() {
     let line = lines_of("r-abc", 7, REPLY, None, 1_000).remove(0);
     // It waits; an engine takes it; it has a clip; the clip is whole.

@@ -47,7 +47,8 @@ const NOTHING_TO_DO: [&str; 3] = [
 pub fn notification_preview(reply: &str) -> Option<(String, &'static str)> {
     // Clean the extracted text inside speak markers so only spoken emotion tags are
     // removed, as in the Python Host's notification preview (R10).
-    let spoken = markup::speak_blocks(&markup::strip_team_blocks(reply), true).join(" ");
+    let blocks = markup::speak_blocks(&markup::strip_team_blocks(reply)).into_iter();
+    let spoken = blocks.map(|b| b.text).collect::<Vec<_>>().join(" ");
     let spoken = markup::clean_for_display(&format!("<speak>{spoken}</speak>"), true);
     if !spoken.is_empty() {
         return Some((cut(spoken, NOTIFICATION_PREVIEW_MAX, false), "speak"));

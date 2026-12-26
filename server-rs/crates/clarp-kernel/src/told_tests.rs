@@ -352,6 +352,12 @@ fn primed_turn_omits_static_boilerplate_and_suppresses_empty_head() {
     assert!(voice_beside.starts_with("This turn arrived via the user's phone over voice."));
     assert!(voice_beside.contains("<speak>"));
     let voice_head = voice.at_head("mike-1234");
+    // Whichever way it is told, it is asked to say what language each part is in, and the
+    // example it is given does.
+    for told in [&voice_beside, &voice_head] {
+        assert!(told.contains("Say which language each block is written in"));
+        assert!(told.contains("<speak lang=\"en\">On it"));
+    }
     assert!(!voice_head.contains("You are running inside Pod."));
     assert!(!voice_head.contains("This turn belongs to"));
     assert!(voice_head.starts_with("This reply is read aloud over text-to-speech:"));
