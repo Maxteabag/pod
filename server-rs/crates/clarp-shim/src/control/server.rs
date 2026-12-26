@@ -128,6 +128,9 @@ pub(crate) fn accept(listener: &UnixListener, control: &Arc<Control>) {
         }
         let mut connections = lock(&control.connections);
         let Ok((connection, _)) = listener.accept() else {
+            // Not to be had now (no file is free, say): it still waits, and is asked for soon.
+            drop(connections);
+            std::thread::sleep(Duration::from_millis(10));
             continue;
         };
         let me = match connection.as_fd().try_clone_to_owned() {
