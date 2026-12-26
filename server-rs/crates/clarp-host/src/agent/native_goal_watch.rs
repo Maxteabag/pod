@@ -37,6 +37,7 @@ impl Worker {
     /// Resolve unknown activation by a provider read. A recorded Stop can
     /// repeat its pause after observing that the provider still reports active.
     pub(in crate::agent) fn reconcile_native(&mut self) {
+        self.native.reconcile_at = None;
         let Some(record) = self.native.record.as_ref() else {
             return;
         };
@@ -89,10 +90,27 @@ impl Worker {
         result: Result<Snapshot, String>,
     ) -> Result<(), ActorError> {
         self.native.reconciling = false;
-        if let Ok(state) = result {
-            self.observe_native(state)?;
+        match result {
+            Ok(state) => {
+                self.native.reconcile_waited = Duration::ZERO;
+                self.observe_native(state)
+            }
+            // The goal is shown active and nothing runs it, or its Stop has not reached Codex:
+            // it is asked again until it can be (a folder that comes back, a lane that starts).
+            Err(error) => {
+                let wait =
+                    (self.native.reconcile_waited * 2).clamp(RECONCILE_AGAIN, RECONCILE_AGAIN_MOST);
+                self.native.reconcile_waited = wait;
+                self.native.reconcile_at = Some(Instant::now() + wait);
+                eprintln!(
+                    "clarp-host: agent {}: its goal's lane could not be asked how it stands and \
+                     is asked again in {} s: {error}",
+                    self.setup.record.session,
+                    wait.as_secs()
+                );
+                Ok(())
+            }
         }
-        Ok(())
     }
 
     pub(in crate::agent) fn retire_native(&mut self) {

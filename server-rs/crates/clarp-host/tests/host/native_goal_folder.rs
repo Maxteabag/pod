@@ -6,9 +6,11 @@ use super::*;
 
 /// A stand-in Codex. Exec answers at once. On the app-server, a goal set active starts a
 /// turn, numbered in `native-turns`; the turn completes when the file `finish-turn` is there,
-/// which it takes away, and the goal stays active, so the Host goes on with it.
+/// which it takes away, and the goal stays active, so the Host goes on with it. The goal is the
+/// thread's: another app-server that resumes the thread has it, and goes on with it.
 const CODEX: &str = r#"#!/usr/bin/env python3
 import json
+import os
 from pathlib import Path
 import sys
 import threading
@@ -26,6 +28,10 @@ if sys.argv[1] == "exec":
 assert sys.argv[1:] == ["app-server", "--stdio"], sys.argv
 lock = threading.Lock()
 state = {"goal": None, "turn": None, "sequence": 0}
+kept = root / "kept-goal"
+if kept.exists():
+    state["goal"], state["sequence"] = json.loads(kept.read_text())
+(root / "app-server-pid").write_text(str(os.getpid()))
 
 def emit(value):
     with lock:
@@ -79,12 +85,14 @@ for line in sys.stdin:
     else:
         assert method == "initialize", method
     emit({"id": request_id, "result": result})
-    if method == "thread/goal/set" and goal["status"] == "active" and state["turn"] is None:
+    goes_on = method in ("thread/goal/set", "thread/resume") and goal is not None
+    if goes_on and goal["status"] == "active" and state["turn"] is None:
         state["sequence"] += 1
         turn = "goal-turn-" + str(state["sequence"])
         state["turn"] = turn
         cancel = threading.Event()
         (root / "native-turns").write_text(str(state["sequence"]))
+        kept.write_text(json.dumps([goal, state["sequence"]]))
         notify("turn/started", turn={"id": turn})
         threading.Thread(target=finish, args=(turn, cancel), daemon=True).start()
 "#;
@@ -143,6 +151,51 @@ fn a_goal_whose_folder_is_gone_waits_without_a_turn_and_goes_on_once_it_is_back(
     );
 
     // The folder is back: the goal goes on by itself.
+    std::fs::create_dir_all(&folder).unwrap();
+    wait_for("the goal's next turn", || turns_of_the_goal() == "2");
+}
+
+/// The goal's Codex goes while its folder is gone, so its lane cannot be started again either: the
+/// goal was shown active from then on and nothing ran it, also not once the folder was back.
+#[test]
+fn a_goal_whose_lane_went_while_its_folder_was_gone_goes_on_once_it_is_back() {
+    let place = Place::new("native-goal-lane-gone");
+    let codex = place.root.join("codex");
+    program(&codex, CODEX);
+    let world = [("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())];
+    let host = place.start_in("", &[], &world);
+    let folder = place.root.join("helper-worktree");
+    std::fs::create_dir_all(&folder).unwrap();
+    let made = host.post(
+        "/agents",
+        json!({"name": "Ada", "session": "ada", "backend": "codex", "cwd": folder}),
+    );
+    assert_eq!(made["session"], "ada", "{made}");
+    host.send("ada", "open a Codex thread", "open");
+    wait_for("the opener to finish", || host.state("ada") == "done");
+    let turns_of_the_goal =
+        || std::fs::read_to_string(place.root.join("native-turns")).unwrap_or_default();
+    let started = host.post(
+        "/agent-goal",
+        json!({"session": "ada", "objective": "Go on"}),
+    );
+    assert_eq!(started["goal"]["status"], "active", "{started}");
+    wait_for("the goal's first turn", || {
+        turns_of_the_goal() == "1" && host.state("ada") == "thinking"
+    });
+    std::fs::remove_dir_all(&folder).unwrap();
+    std::fs::write(place.root.join("finish-turn"), "").unwrap();
+    wait_for("the first turn to complete", || host.state("ada") == "done");
+
+    let codex_ran_as = std::fs::read_to_string(place.root.join("app-server-pid")).unwrap();
+    let killed = std::process::Command::new("kill")
+        .args(["-KILL", codex_ran_as.trim()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    // Long enough for the lane to go and for the first try to start it again to fail.
+    std::thread::sleep(Duration::from_secs(4));
+    assert_eq!(turns_of_the_goal(), "1", "no turn while the folder is gone");
     std::fs::create_dir_all(&folder).unwrap();
     wait_for("the goal's next turn", || turns_of_the_goal() == "2");
 }

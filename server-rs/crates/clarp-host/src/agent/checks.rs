@@ -5,13 +5,20 @@ use clarp_kernel::goals::quiet_until;
 use super::*;
 
 impl Worker {
-    /// When the agent's goals are to be looked at next: when the first is due, and not while
-    /// a Stop keeps them quiet.
+    /// When the agent's goals are to be looked at next: when the first comes due that was not
+    /// due at the last look, and not while a Stop keeps them quiet. A goal that was due then and
+    /// woke nobody (its owner works, or has another conversation now) waits for something to
+    /// change, and does not keep the others from their time.
     pub(super) fn goals_due_at(&self) -> Option<i64> {
         let actor = self.actor.as_ref().filter(|a| a.moved().is_none())?;
-        let due = actor.goals().next_due()?;
         let status = actor.status();
-        Some(quiet_until(status.paused, status.last.as_ref()).map_or(due, |quiet| due.max(quiet)))
+        let quiet = quiet_until(status.paused, status.last.as_ref());
+        actor
+            .goals()
+            .dues()
+            .map(|due| quiet.map_or(due, |quiet| due.max(quiet)))
+            .filter(|due| *due > self.goals_looked_at)
+            .min()
     }
 
     /// Looks at the agent's goals: notes what happened around them, and wakes the agent for
@@ -57,12 +64,21 @@ impl Worker {
                 let wake = |request: &str| {
                     let end = actor.end_of(&wake_message_id(request)).ok().flatten()?;
                     // Why a turn failed is known of the last one that ended.
+                    // Of one before it, the row that told the failure says it.
                     let known = status.last.as_ref().filter(|last| last.id.0 == end.turn);
-                    Some(known.and_then(seen_end).unwrap_or(TurnSeen {
-                        outcome: end.status,
-                        started: end.started_at_ms.is_some(),
-                        ended_at_ms: end.ended_at_ms,
-                        ..TurnSeen::default()
+                    Some(known.and_then(seen_end).unwrap_or_else(|| {
+                        let told = actor.row(&format!("marker-{}", wake_message_id(request)));
+                        let (code, message) = match told.ok().flatten().map(|row| row.entry) {
+                            Some(Entry::Notice(told)) => (told.kind.unwrap_or_default(), told.text),
+                            _ => Default::default(),
+                        };
+                        TurnSeen {
+                            outcome: end.status,
+                            started: end.started_at_ms.is_some(),
+                            ended_at_ms: end.ended_at_ms,
+                            code,
+                            message,
+                        }
                     }))
                 };
                 actor.goals().look(
@@ -145,8 +161,10 @@ impl Worker {
             let (_, out) = actor.job(command, now, || self.setup.revisions.next(now))?;
             all.changed.jobs |= out.changed.jobs;
         }
+        let ended = all.changed.jobs;
         self.after(all);
-        Ok(())
+        // A goal may wait for a job that ended here.
+        if ended { self.check_goals() } else { Ok(()) }
     }
 
     /// The newest row of the conversation that a list of chats shows, as the actor has it

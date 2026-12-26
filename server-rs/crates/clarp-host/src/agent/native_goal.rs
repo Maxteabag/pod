@@ -19,6 +19,10 @@ pub(super) type GoalAnswer = Answer<Result<Option<Goal>, String>>;
 
 /// How often a goal that waits for its agent's folder to be back looks at it again.
 const FOLDER_LOOK: Duration = Duration::from_secs(5);
+/// How long a lane that could not be asked how its goal stands is left before it is asked again:
+/// the first time, and at most.
+const RECONCILE_AGAIN: Duration = Duration::from_secs(5);
+const RECONCILE_AGAIN_MOST: Duration = Duration::from_secs(5 * 60);
 
 pub(super) struct Activation {
     action: GoalAction,
@@ -42,6 +46,10 @@ pub(super) struct Native {
     after_retire: Option<Box<ShimOrder>>,
     /// When a goal that would go on, and whose agent's folder is gone, looks at it again.
     pub(super) folder_look: Option<Instant>,
+    /// When the lane is asked again how the goal stands, after it could not be, and how long
+    /// was waited for that.
+    pub(super) reconcile_at: Option<Instant>,
+    reconcile_waited: Duration,
 }
 
 impl Native {
@@ -64,6 +72,7 @@ impl Native {
             || self.mutation
             || self.after_retire.is_some()
             || self.folder_look.is_some()
+            || self.reconcile_at.is_some()
     }
 }
 

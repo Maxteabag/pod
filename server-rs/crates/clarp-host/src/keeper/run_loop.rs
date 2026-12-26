@@ -46,8 +46,11 @@ enum Ended {
     /// Written: how many steps changed.
     Updated(usize),
     Skipped(&'static str),
-    /// The janitor was paused or set anew while the run was out.
-    Cancelled,
+    /// The run is not its janitor's any more: the janitor was paused or set anew while it was
+    /// out, or it was out for too long. `answered`: its model had answered by then.
+    Cancelled {
+        answered: bool,
+    },
     /// The owner changed the plan since it was read.
     Conflict,
     /// By a short code, never by what a model or a tool said.
@@ -216,7 +219,7 @@ async fn keep(
         }
         // Nothing new to read: the rule says the goal has stalled. No model, no step.
         if !current(app, run).await {
-            return Ended::Cancelled;
+            return Ended::Cancelled { answered: false };
         }
         receipt["model"] = json!("rule");
         let by_rule = written(Vec::new(), line, STALLED_NEXT, "rule");
@@ -225,7 +228,7 @@ async fn keep(
     }
     let prompt = asked(&read, &sheet, &said, &owner.record, plan_id);
     if !current(app, run).await {
-        return Ended::Cancelled;
+        return Ended::Cancelled { answered: false };
     }
     let override_backend = tool_of_its_own(app, &run.model, &run.tool);
     let resolved = janitor_defaults::resolve(
@@ -269,7 +272,7 @@ async fn keep(
         format!("{line} {progress}")
     };
     if !current(app, run).await {
-        return Ended::Cancelled;
+        return Ended::Cancelled { answered: true };
     }
     let held: Vec<String> = steps
         .iter()
@@ -298,9 +301,16 @@ async fn update(app: &App, run: &Run, plan_id: &str, at: (i64, bool)) -> Done {
             receipt["reason"] = json!(why);
             ("skipped", Cow::Borrowed(""), 0)
         }
-        Ended::Cancelled => {
+        Ended::Cancelled { answered } => {
             receipt["outcome"] = json!("cancelled");
-            receipt["reason"] = json!("configuration changed");
+            receipt["reason"] = json!("the run was no longer current: changed, paused or too late");
+            if answered {
+                eprintln!(
+                    "clarp-host: the goal keeper's answer on goal {plan_id} came too late and is \
+                     dropped: run {} is no longer current",
+                    run.run_id
+                );
+            }
             ("cancelled", Cow::Borrowed(""), 0)
         }
         Ended::Conflict => {

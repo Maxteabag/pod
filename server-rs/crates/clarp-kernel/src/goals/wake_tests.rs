@@ -218,6 +218,29 @@ fn a_goal_whose_owner_has_another_conversation_now_is_not_woken() {
     );
 }
 
+/// A goal nobody may be woken for stays due at a time that has passed. It hid the time of every
+/// other goal of its agent, and none of them woke anybody.
+#[test]
+fn a_goal_whose_time_has_passed_does_not_hide_when_another_is_due() {
+    let mut d = Driven::new();
+    d.native = "s2";
+    let goal = json!({
+        "outcome": "It is told", "criteria": ["It was"], "limits": "None", "enroll": true,
+    });
+    let later = T0 + 600_000;
+    let items = json!([{ "id": "one", "title": "The first step" }]);
+    let change = d
+        .with_world(later, |book, world| {
+            book.create(VERA, "tell", "Tell it", &items, Some(&goal), world)
+        })
+        .unwrap();
+    d.keep(&change, later);
+    assert_eq!(d.look(later), None, "its owner has another conversation");
+    let mut dues: Vec<i64> = d.book.dues().collect();
+    dues.sort_unstable();
+    assert_eq!(dues, [T0 + 120_000, later + 120_000]);
+}
+
 #[test]
 fn a_wake_that_no_checkpoint_follows_is_tried_again_later_each_time_and_then_given_up() {
     let mut d = Driven::new();
