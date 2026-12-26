@@ -61,7 +61,7 @@ npm --prefix relay test
 
 ## Making Changes
 
-- **Client contract & compatibility:** The Host and native clients release independently. Keep the wire contract additive, ignore unknown response fields, and gate new capabilities behind `FEATURES` in `server-rs/crates/clarp-host/src/edge.rs`. When adding or changing a client-visible endpoint or capability, update `docs/protocol.md`, bump `HOST_CONTRACT`, and add a row to `docs/compatibility.md`.
+- **Client contract & compatibility:** The Host and native clients release independently. Keep the wire contract additive, ignore unknown response fields, and gate new capabilities behind `FEATURES` in `server-rs/crates/clarp-host/src/edge/capabilities.rs`. When adding or changing a client-visible endpoint or capability, update `docs/protocol.md`, bump `HOST_CONTRACT`, and add a row to `docs/compatibility.md`.
 - **No personal or machine-specific references:** Never commit personal hostnames, tailnet domains, local home paths, or credentials in code, tests, fixtures, or docs.
 - **Security:** See [SECURITY.md](SECURITY.md) for reporting vulnerabilities privately.
 

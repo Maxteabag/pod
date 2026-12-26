@@ -126,8 +126,8 @@ as a new ADR and update the index; do not silently rewrite the rationale to matc
 
 ## Client contract
 
-`server-rs/crates/clarp-host/src/edge.rs` carries `HOST_CONTRACT` and
-`MIN_IOS_CONTRACT`, the integers the iOS app uses to decide whether it can
+`server-rs/crates/clarp-host/src/edge/capabilities.rs` carries `HOST_CONTRACT` and
+`MIN_IOS_CONTRACT` (with the `FEATURES` table split under `edge/capabilities/`), the integers the iOS app uses to decide whether it can
 talk to this Host. When you add or change anything a client may depend on
 (an endpoint, a response field, an SSE event, a feature in `FEATURES`), bump
 `HOST_CONTRACT`, add a new feature to `FEATURES`, and add
