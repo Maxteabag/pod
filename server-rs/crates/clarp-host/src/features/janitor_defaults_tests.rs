@@ -239,3 +239,22 @@ fn every_installed_janitor_has_the_tier_it_is_told_to_have() {
         assert!(own_id(role).is_some(), "{role} is installed by the Host");
     }
 }
+
+#[test]
+fn a_host_with_one_tool_puts_its_janitors_on_that_tool() {
+    let only = |has: &'static str| move |tool: &str| tool == has;
+    assert_eq!(first_there(only("opencode")), Some("opencode"));
+    assert_eq!(first_there(only("codex")), Some("codex"));
+    assert_eq!(first_there(|_: &str| true), Some("claude"));
+    assert_eq!(first_there(|_: &str| false), None);
+
+    let hosts_choice = set("claude", "claude-opus-5-6", "");
+    // The tool is not here and another is: its model goes with it.
+    let moved = or_what_is_here(hosts_choice.clone(), "opencode", only("opencode"));
+    assert_eq!(moved, JanitorDefaults::default());
+    // It is here, or nothing is: the choice stands.
+    for there in [true, false] {
+        let kept = or_what_is_here(hosts_choice.clone(), "claude", |_: &str| there);
+        assert_eq!(kept, hosts_choice);
+    }
+}

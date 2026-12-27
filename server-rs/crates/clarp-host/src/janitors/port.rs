@@ -247,6 +247,9 @@ impl JanitorsPort for App {
                         let told = Refused::new(503, "janitor_runtime_unavailable", why);
                         return refusal(&told);
                     }
+                    if on && let Err(why) = settle(self, &key).await {
+                        return unavailable(&why);
+                    }
                     self.janitors
                         .change(self, &key, |book, world, now_ms| {
                             book.set_enabled(&key, &seen, on, world, now_ms)?;
@@ -483,6 +486,20 @@ pub(crate) async fn put_on(
         keep_or_undo(app, &before, book).await?;
     }
     Ok(())
+}
+
+/// Moves a janitor that follows its tier off a tool this computer has not got, as it is turned
+/// on: the Host installs its janitors before the user has installed any agent CLI.
+async fn settle(app: &App, key: &str) -> Result<(), Unavailable> {
+    let directory = app.fleet.directory();
+    let Some(member) = directory.janitor(key).cloned() else {
+        return Ok(());
+    };
+    let Some((tier, next)) = janitor_defaults::instead(app, &member.record) else {
+        return Ok(());
+    };
+    janitor_defaults::remember(app, &member.record, tier).await;
+    put_on(app, &member, &next).await
 }
 
 /// The janitors a Host installs for itself, each once: an agent of its own for each job,

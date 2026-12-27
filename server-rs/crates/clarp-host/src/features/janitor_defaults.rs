@@ -214,7 +214,32 @@ pub(crate) fn resolve(
     model: &str,
     effort: &str,
 ) -> JanitorDefaults {
-    layered(&read(app, tier), backend, model, effort)
+    let set = read(app, tier);
+    let left_to_the_host = tier == Tier::Deep
+        && proactive::Settings::stored_runtime(&app.fleet.directory())
+            .backend
+            .is_empty();
+    let set = if left_to_the_host {
+        or_what_is_here(set, &own_tool(), there)
+    } else {
+        set
+    };
+    layered(&set, backend, model, effort)
+}
+
+/// The Host's own choice for the Deep tier is one of the few tools proactive thinking can run on.
+/// A janitor of the tier runs as any agent does: on a computer without that tool it goes to the
+/// tool that is there, instead of failing at every run.
+fn or_what_is_here(
+    set: JanitorDefaults,
+    own: &str,
+    there: impl Fn(&str) -> bool,
+) -> JanitorDefaults {
+    if !there(&set.backend) && there(own) {
+        JanitorDefaults::default()
+    } else {
+        set
+    }
 }
 
 fn layered(tier: &JanitorDefaults, backend: &str, model: &str, effort: &str) -> JanitorDefaults {
@@ -248,11 +273,54 @@ fn own_tool() -> String {
     .into_iter()
     .find_map(|(program, tool)| std::env::var_os(program).map(|_| tool));
     named
-        .into_iter()
-        .chain(["claude", clarp_janitors::OWN_TOOL])
-        .find(|tool| clarp_backend::by_id(tool).is_some())
+        .filter(|tool| there(tool))
+        .or_else(|| first_there(there))
         .unwrap_or("claude")
         .to_owned()
+}
+
+/// The tools a janitor or an agent can be put on where nobody chose one, in the order they are
+/// looked for.
+const LOOKED_FOR: [&str; 5] = ["claude", "codex", "agy-acp", "opencode", "grok"];
+
+fn first_there(there: impl Fn(&str) -> bool) -> Option<&'static str> {
+    LOOKED_FOR.into_iter().find(|tool| there(tool))
+}
+
+/// Whether this computer has the CLI of a tool, now: one installed after the Host counts.
+pub(crate) fn there(tool: &str) -> bool {
+    clarp_backend::program(tool).is_some_and(|program| crate::logins::installed(&program))
+}
+
+/// The tool a new agent is given where its maker names none and Claude Code, which it would get,
+/// is not on this computer. `None` where Claude Code is there, or no tool is.
+pub(crate) fn instead_of_claude() -> Option<&'static str> {
+    if there("claude") {
+        None
+    } else {
+        first_there(there)
+    }
+}
+
+/// Where a janitor that follows its tier goes when the tool its agent has is not on this
+/// computer: the Host installs its janitors before the user has installed any CLI. `None` where
+/// its tool is there, somebody chose it, or there is no other.
+pub(crate) fn instead(app: &App, record: &AgentRecord) -> Option<(Tier, JanitorDefaults)> {
+    if there(&record.backend) {
+        return None;
+    }
+    let role = BY_AGENT
+        .into_iter()
+        .find(|role| own_id(role) == Some(record.agent_id.as_str()))?;
+    let own = own_choice(&app.fleet.directory(), record, || {
+        read_fast(&app.config.data_dir)
+    })?;
+    if !own.backend.is_empty() || !own.model.is_empty() {
+        return None;
+    }
+    let tier = Tier::of_role(role);
+    let next = resolve(app, tier, "", "", "");
+    there(&next.backend).then_some((tier, next))
 }
 
 // ---- the janitors whose own choice is their agent's -----------------------------------------------

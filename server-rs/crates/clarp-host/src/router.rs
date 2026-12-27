@@ -485,7 +485,11 @@ pub(crate) async fn route(
         && janitor_defaults::own_choice_of(app, rules::JOB)
             .backend
             .is_empty()
-        && supports_read_only(&janitor_defaults::read(app, Tier::Fast).backend)
+        && (supports_read_only(&janitor_defaults::read(app, Tier::Fast).backend)
+            // The tool it was installed with is not on this computer, and one it can ask is.
+            || (!janitor_defaults::there(&settings.provider)
+                && janitor_defaults::there(&defaults.backend)
+                && supports_read_only(&defaults.backend)))
     {
         settings.provider.clear();
     }
