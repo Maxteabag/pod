@@ -80,8 +80,10 @@ impl Chat {
     fn carry_out(&mut self, out: Outputs) {
         for action in out.actions {
             if let Action::Launch(order) = action {
-                self.prompts
-                    .push(std::fs::read_to_string(&order.stdin_file).unwrap());
+                let sent = std::fs::read_to_string(&order.stdin_file).unwrap();
+                let sent: Value = serde_json::from_str(&sent).unwrap();
+                let prompt = &sent["message"]["content"][0]["text"];
+                self.prompts.push(prompt.as_str().unwrap().to_owned());
                 self.launched.push(order.args.clone());
                 self.shim = Some(SpoolWriter::create(&order.spool).unwrap());
                 self.writes(Line::Shim(ShimEvent::Spawned { pid: 4_242 }));

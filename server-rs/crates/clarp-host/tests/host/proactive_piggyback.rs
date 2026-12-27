@@ -5,7 +5,8 @@ use super::*;
 
 const FOUND: &str = "On second thought: ask for the statement first.";
 const ANEW: &str = "Circling back to earlier: ask first.";
-const BLOCK: &str = "<clarp-afterthoughts>";
+/// What a told block ends with: the prompt a woken turn has names its beginning too.
+const BLOCK: &str = "</clarp-afterthoughts>";
 /// Longer than the Host waits between two looks at what is held.
 const A_LOOK: Duration = Duration::from_secs(17);
 
@@ -114,7 +115,7 @@ fn a_finding_of_an_earlier_turn_waits_for_the_answer_that_is_on_its_way() {
     // Nothing was started for it; the user's next turn is told, after a restart too, and the one
     // after that is not.
     set(&host, &json!({"second_thought_enabled": false}));
-    assert_eq!(prompts(&place).len(), 2);
+    assert_eq!(prompts(&place).len(), 2, "{:#?}", prompts(&place));
     host.kill();
     let host = place.start_in("", &[], &world);
     host.send(&session, "Go on.", "race-3");
