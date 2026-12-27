@@ -32,9 +32,11 @@ use clarp_core::diagnostics::{MemoryWatch, StallDetector, StallEvent};
 const ROTATE_BYTES: u64 = 4 * 1024 * 1024;
 /// How long after the GUI thread last worked the heartbeat keeps its full rate.
 const ACTIVE_FOR_MS: i64 = 1000;
-/// And after it only drew. Shorter than a heartbeat, longer than the time
-/// between an animation's frames: resting between those would cost more wakes.
+/// And after it only drew, when frames come `SPARSE_MS` apart, as a caret
+/// blinks. A rest ended early costs more wakes than it saves, so none begins
+/// between frames that come faster than that.
 const DREW_FOR_MS: i64 = 70;
+const SPARSE_MS: i64 = 250;
 const QUIET_REST: Duration = Duration::from_millis(500);
 const HIDDEN_REST: Duration = Duration::from_secs(2);
 const MEMORY_EVERY: Duration = Duration::from_millis(500);
@@ -69,6 +71,8 @@ pub struct Shared {
     last_beat_ms: AtomicI64,
     last_awake_ms: AtomicI64,
     last_active_ms: AtomicI64,
+    /// Between the last two times it woke to work (within 50 ms is one).
+    awake_gap_ms: AtomicI64,
     running: AtomicBool,
     /// The window shows nothing.
     hidden: AtomicBool,
@@ -79,10 +83,11 @@ pub struct Shared {
 }
 
 /// How long the watchdog may rest after the GUI thread answered.
-fn rest(now_ms: i64, last_awake_ms: i64, last_active_ms: i64, hidden: bool) -> Option<Duration> {
+fn rest(since_awake_ms: i64, awake_gap_ms: i64, since_active_ms: i64, hidden: bool) -> Option<Duration> {
+    let drew_for = if awake_gap_ms >= SPARSE_MS { DREW_FOR_MS } else { SPARSE_MS };
     if hidden {
         Some(HIDDEN_REST)
-    } else if now_ms - last_awake_ms >= DREW_FOR_MS && now_ms - last_active_ms >= ACTIVE_FOR_MS {
+    } else if since_awake_ms >= drew_for && since_active_ms >= ACTIVE_FOR_MS {
         Some(QUIET_REST)
     } else {
         None
@@ -102,7 +107,11 @@ impl Shared {
     /// The GUI event loop woke to work (`QAbstractEventDispatcher::awake`),
     /// on the GUI thread: a block is measured from here.
     pub fn awake(&self) {
-        self.last_awake_ms.store(self.now_ms(), Ordering::SeqCst);
+        let now = self.now_ms();
+        let gap = now - self.last_awake_ms.swap(now, Ordering::SeqCst);
+        if gap >= 50 {
+            self.awake_gap_ms.store(gap, Ordering::SeqCst);
+        }
         // Work in a hidden window is looked at when the rest is over.
         if !self.hidden.load(Ordering::SeqCst) {
             self.end_rest();
@@ -125,9 +134,10 @@ impl Shared {
     fn may_rest(&self) -> Option<Duration> {
         let last_awake = self.last_awake_ms.load(Ordering::SeqCst);
         let answered = self.last_beat_ms.load(Ordering::SeqCst) >= last_awake;
+        let (now, gap) = (self.now_ms(), self.awake_gap_ms.load(Ordering::SeqCst));
         let last_active = self.last_active_ms.load(Ordering::SeqCst);
         let hidden = self.hidden.load(Ordering::SeqCst);
-        rest(self.now_ms(), last_awake, last_active, hidden).filter(|_| answered || hidden)
+        rest(now - last_awake, gap, now - last_active, hidden).filter(|_| answered || hidden)
     }
 
     fn end_rest(&self) {
@@ -182,6 +192,7 @@ impl StallMonitor {
             last_beat_ms: AtomicI64::new(0),
             last_awake_ms: AtomicI64::new(0),
             last_active_ms: AtomicI64::new(0),
+            awake_gap_ms: AtomicI64::new(0),
             running: AtomicBool::new(threshold_ms > 0),
             hidden: AtomicBool::new(false),
             resting: AtomicBool::new(false),
@@ -387,20 +398,22 @@ fn append(log: &Path, text: &str) {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::{ACTIVE_FOR_MS, DREW_FOR_MS, HIDDEN_REST, Names, QUIET_REST, Shared, StallMonitor, module_offset, rest, symbolize};
+    use super::{ACTIVE_FOR_MS, DREW_FOR_MS, HIDDEN_REST, Names, QUIET_REST, SPARSE_MS, Shared, StallMonitor, module_offset, rest, symbolize};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, mpsc::channel};
     use std::time::Duration;
 
     #[test]
     fn the_watchdog_rests_only_while_nothing_works_or_shows() {
-        let (idle, active) = (5000 - ACTIVE_FOR_MS, 5000 - ACTIVE_FOR_MS + 1);
-        assert_eq!(rest(5000, active, active, false), None);
-        assert_eq!(rest(5000, idle, idle, false), Some(QUIET_REST));
-        assert_eq!(rest(5000, 5000, 5000, true), Some(HIDDEN_REST));
-        // A blinking caret draws now and then, an animation every frame.
-        assert_eq!(rest(5000, 5000 - DREW_FOR_MS, idle, false), Some(QUIET_REST));
-        assert_eq!(rest(5000, 5000 - 16, idle, false), None);
+        let idle = ACTIVE_FOR_MS;
+        assert_eq!(rest(idle - 1, 16, idle - 1, false), None);
+        assert_eq!(rest(idle, 16, idle, false), Some(QUIET_REST));
+        assert_eq!(rest(0, 16, 0, true), Some(HIDDEN_REST));
+        // A caret blinks twice a second; a clock or an animation is faster.
+        assert_eq!(rest(DREW_FOR_MS, 500, idle, false), Some(QUIET_REST));
+        assert_eq!(rest(DREW_FOR_MS, 100, idle, false), None);
+        assert_eq!(rest(SPARSE_MS, 100, idle, false), Some(QUIET_REST));
+        assert_eq!(rest(16, 500, idle, false), None);
     }
 
     /// A stand-in for the event loop: answers beats until told to block.

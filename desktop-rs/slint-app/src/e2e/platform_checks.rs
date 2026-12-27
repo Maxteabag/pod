@@ -475,7 +475,8 @@ pub(super) fn diagnostics_check(_out: String) {
         ("caught", Box::new(|app, _window, elapsed| {
             let log = std::env::var_os("CLARP_STALL_LOG").and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
             if !log.contains("-- stall ended") {
-                return elapsed < Duration::from_secs(5) || {
+                // The watchdog writes it a moment after the block.
+                return elapsed >= Duration::from_secs(5) && {
                     check(false, &format!("no stall logged: {log:?}"));
                     true
                 };
