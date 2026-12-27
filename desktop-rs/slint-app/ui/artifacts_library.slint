@@ -152,6 +152,8 @@ component ArtifactLibraryCard inherits Rectangle {
     in property <ArtifactLibraryItem> item;
     in property <bool> selected;
     in property <bool> narrow;
+    // The row's width as the page gives it.
+    in property <length> room;
     callback open(string);
     callback chat(string);
     callback delete(string);
@@ -164,7 +166,7 @@ component ArtifactLibraryCard inherits Rectangle {
     property <string> under: !root.narrow ? (root.item.custom-library ? root.item.library-name : "")
         : root.item.agent-name != "" ? @tr("{0}, {1}", root.item.kind, root.item.agent-name) : root.item.kind;
     property <bool> in-columns: !root.narrow && !root.asking;
-    property <length> title-width: Math.max(0px, Math.min(LibraryColumns.title-limit, root.width - LibraryColumns.others));
+    property <length> title-width: Math.max(0px, Math.min(LibraryColumns.title-limit, root.room - LibraryColumns.others));
     property <bool> asking: root.item.can-delete && (root.item.confirm-delete || root.item.deleting);
 
     height: Math.max(LibraryColumns.row, line.preferred-height);
@@ -616,6 +618,8 @@ export component ArtifactsLibrary inherits GlassPage {
                 for i in Math.min(ArtifactsLibraryBridge.items.length, Math.max(more.shown, root.selected-index + 1)): ArtifactLibraryCard {
                     item: ArtifactsLibraryBridge.items[i];
                     narrow: root.narrow;
+                    // Beside the page's scrollbar.
+                    room: root.content-width - 2 * Space.section - Grid.u7;
                     selected: i == root.selected-index;
                     open(id) => {
                         root.selected-index = i;
