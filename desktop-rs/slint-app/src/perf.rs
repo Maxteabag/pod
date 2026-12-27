@@ -99,6 +99,21 @@ pub fn rebuilt(started: Instant, what: impl FnOnce() -> String) {
     record(started, "rebuild", what, |s| &mut s.rebuilds);
 }
 
+thread_local! {
+    static PRESENTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A pane's transcript was built from its chat's rows.
+pub fn transcript_presented() {
+    PRESENTED.with(|p| p.set(p.get().wrapping_add(1)));
+}
+
+/// Transcripts built so far.
+#[cfg(feature = "e2e")]
+pub fn presented() -> usize {
+    PRESENTED.with(std::cell::Cell::get)
+}
+
 pub fn woke(started: Instant, what: impl FnOnce() -> String) {
     record(started, "wake", what, |s| &mut s.wakes);
 }

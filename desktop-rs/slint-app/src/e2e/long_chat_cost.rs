@@ -1,9 +1,10 @@
 //! `--check long-chat-cost`: what one update costs the UI thread while a
 //! long chat is loaded (CLARP_LONG_CHAT_ROWS, 2000 by default) beside a
 //! fleet of 60 agents, and what a reply costs while it streams into it: a
-//! code block, a table, a list and prose, each already long. Times are the
-//! UI thread's CPU, so a loaded machine does not change them much. It
-//! prints `perf long-chat` lines and asserts only that the work was done.
+//! code block, a table, a list and prose, each already long. Last, what
+//! opening a chat beside it costs (chat_open_cost.rs). Times are the UI
+//! thread's CPU, so a loaded machine does not change them much. It prints
+//! `perf long-chat` lines and asserts only that the work was done.
 
 use std::cell::RefCell;
 use std::fmt::Write;
@@ -228,5 +229,6 @@ pub fn long_chat_cost_check(_out: String) {
         reconnect(),
     ];
     stages.extend(["code", "table", "list", "prose"].map(stream));
+    stages.extend(super::chat_open_cost::stages(SESSION));
     run_with_timeout(stages, Duration::from_secs(90));
 }

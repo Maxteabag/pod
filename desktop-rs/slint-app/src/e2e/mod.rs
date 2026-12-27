@@ -140,6 +140,7 @@ mod nested_helper_checks;
 mod narrow_checks;
 // ---- the Host's kept processes in the settings (lane_settings)
 mod lanes_checks;
+mod chat_open_cost;
 mod long_chat_cost;
 // ---- native forms (render_spec) in the chat
 mod render_spec_checks;

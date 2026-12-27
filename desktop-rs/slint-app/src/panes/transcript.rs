@@ -431,6 +431,7 @@ impl App {
 
     pub(super) fn messages(&self, pane: &mut PaneState) {
         pane.dirty_messages = false;
+        crate::perf::transcript_presented();
         crate::artifacts_view::settle_downloads(self, &pane.session);
         // Live items (§7): the open turn's rows, over the /log rows. A live
         // /log row an item shows is not shown twice, nor a durable row (or

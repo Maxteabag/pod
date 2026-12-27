@@ -8,9 +8,11 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use serde_json::json;
 use slint::ComponentHandle;
 
-use super::{Stage, check, finish, quiet, run_with_timeout};
+use super::{Stage, check, control, finish, quiet, run_with_timeout};
+use crate::perf;
 
 /// The first late frame may block for its whole timeout, a second.
 const FIRST_LATE: Duration = Duration::from_millis(2500);
@@ -56,6 +58,39 @@ fn answers(flag: String, name: &'static str, settle: Duration) -> Stage {
     }))
 }
 
+/// An agent works, so its row shimmers, in a window that shows nothing: what
+/// the app draws and spends by itself.
+fn at_rest(flag: String) -> Stage {
+    let mut asked = false;
+    let mut from: Option<(Duration, usize)> = None;
+    ("an agent works in the hidden window", Box::new(move |app, _, elapsed| {
+        if !std::mem::replace(&mut asked, true) {
+            let set = control("/__control/agent", &json!({"session": "mike", "set": {"busy": true, "latest_state": "tool", "status_text": "Running the tests"}}));
+            check(set.is_ok(), &format!("an agent starts to work: {set:?}"));
+            quiet(true);
+            return false;
+        }
+        if !app.has_busy_chat.get() || elapsed < Duration::from_secs(2) {
+            return false;
+        }
+        let Some((cpu, presented)) = from else {
+            perf::probe_redraws(true);
+            from = Some((perf::thread_cpu(), noted(&flag, "presented")));
+            return false;
+        };
+        if elapsed < Duration::from_secs(2) + MEASURE {
+            return false;
+        }
+        let redraws = perf::probe_redraws(false).len();
+        let cpu = perf::ms(perf::thread_cpu().saturating_sub(cpu));
+        println!("perf display-off hidden with a working agent: {redraws} redraws in {:.1} s, UI thread {cpu:.0} ms", MEASURE.as_secs_f64());
+        check(redraws <= 5, &format!("a hidden window redraws nothing for an animation: {redraws} redraws"));
+        check(noted(&flag, "presented") == presented, "and presents nothing");
+        quiet(false);
+        true
+    }))
+}
+
 pub fn display_off_check(_out: String) {
     let Ok(flag) = std::env::var("CLARP_TEST_WITHHOLD") else {
         check(false, "display-off needs the layer that withholds frames");
@@ -76,6 +111,7 @@ pub fn display_off_check(_out: String) {
             }
         })),
         answers(flag.clone(), "the UI answers with the display off", FIRST_LATE),
+        at_rest(flag.clone()),
         ("the window is resized", Box::new({
             let resized = resized.clone();
             move |_, window, _| {
@@ -107,9 +143,13 @@ pub fn display_off_check(_out: String) {
                 true
             }
         })),
+        // The agent still works: its row moves again with no one asking.
         ("and goes on drawing", Box::new({
             let mut from = None;
-            move |_, _, _| noted(&flag, "presented") >= *from.get_or_insert_with(|| noted(&flag, "presented")) + 3
+            move |_, _, _| {
+                quiet(true);
+                noted(&flag, "presented") >= *from.get_or_insert_with(|| noted(&flag, "presented")) + 10
+            }
         })),
     ];
     run_with_timeout(stages, Duration::from_secs(40));

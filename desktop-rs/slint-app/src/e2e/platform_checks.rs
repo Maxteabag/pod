@@ -481,10 +481,49 @@ pub(super) fn diagnostics_check(_out: String) {
             }
             check(log.contains("== stall at") && log.contains("diagnostics_check"), "a blocked UI thread is logged with the stack that blocked it");
             crate::platform::diagnostics::log_memory();
+            quiet(true);
             true
         })),
+        watchdog_wakes("a quiet window", 30.0),
+        ("the window is hidden", Box::new(|_, window, _| {
+            window.global::<crate::ChatLook>().set_window_shown(false);
+            true
+        })),
+        watchdog_wakes("a hidden window", 30.0),
     ];
     run_stages(stages);
+}
+
+/// How often the watchdog's thread woke so far (Linux; elsewhere 0).
+fn watchdog_switches() -> u64 {
+    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else { return 0 };
+    tasks
+        .flatten()
+        .filter(|task| std::fs::read_to_string(task.path().join("comm")).is_ok_and(|name| name.trim() == "stall-watchdog"))
+        .filter_map(|task| std::fs::read_to_string(task.path().join("status")).ok())
+        .filter_map(|status| status.lines().find_map(|line| line.strip_prefix("voluntary_ctxt_switches:")?.trim().parse::<u64>().ok()))
+        .sum()
+}
+
+/// The watchdog's wakeups while nothing asks for a frame. Each of its rounds
+/// wakes the UI thread once more.
+fn watchdog_wakes(what: &'static str, at_most: f64) -> Stage {
+    const OVER: Duration = Duration::from_secs(6);
+    const SETTLE: Duration = Duration::from_secs(2);
+    let mut from = None;
+    (what, Box::new(move |_, _, elapsed| {
+        if elapsed < SETTLE {
+            return false;
+        }
+        let before = *from.get_or_insert_with(watchdog_switches);
+        if elapsed < SETTLE + OVER {
+            return false;
+        }
+        let woke = (watchdog_switches() - before) as f64 / OVER.as_secs_f64();
+        println!("perf diagnostics {what}: the watchdog woke {woke:.1} times a second");
+        check(woke <= at_most, &format!("{what}: the watchdog wakes at most {at_most} times a second: {woke:.1}"));
+        true
+    }))
 }
 
 /// `--check preview` (with `CLARP_TEST_PREVIEW_FIXTURE=1`): a newer preview
