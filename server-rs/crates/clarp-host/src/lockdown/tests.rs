@@ -173,6 +173,40 @@ fn schedule_auto_triggers_including_overnight_and_editing_never_unlocks() {
 }
 
 #[test]
+fn the_ticker_sleeps_until_something_can_happen() {
+    let desk = Desk::open(temp_db("sleep")).unwrap();
+    // Ten seconds into a minute.
+    let now = 1_700_000_050_000_i64;
+    assert_eq!(now.rem_euclid(60_000), 10_000);
+    // No lock and no schedule: nothing to wake for, where it looked every five seconds.
+    assert!(desk.tick(now).is_none());
+    assert_eq!(desk.next_sleep(now), None);
+
+    // A schedule: the next whole minute, where one may begin.
+    let days = [1, 2, 3, 4, 5, 6, 7];
+    let made = desk
+        .create_schedule(now, "Night".into(), true, &days, "02:00", "03:00", "UTC")
+        .unwrap();
+    assert_eq!(desk.next_sleep(now), Some(Duration::from_secs(50)));
+    assert_eq!(desk.next_sleep(now + 49_999), Some(Duration::from_millis(1)));
+    let off = Some(false);
+    desk.update_schedule(now, &made.id, None, off, None, None, None, None)
+        .unwrap();
+    assert_eq!(desk.next_sleep(now), None);
+
+    // A lock: its end, and a minute at most while that is far off.
+    let until = now + 3_600_000;
+    desk.start(now, until, None, None, None, None, None, None)
+        .unwrap();
+    assert_eq!(desk.next_sleep(now), Some(Duration::from_secs(60)));
+    assert_eq!(desk.next_sleep(until - 7_000), Some(Duration::from_secs(7)));
+    // Over and not cleared yet: tried again, and not without a pause.
+    assert_eq!(desk.next_sleep(until), Some(Duration::from_secs(5)));
+    assert!(desk.tick(until).is_some());
+    assert_eq!(desk.next_sleep(until), None);
+}
+
+#[test]
 fn presets_frozen_whitelist_security_gate_and_cross_agent_bypass() {
     let path = temp_db("presets-v2");
     let now = 1_700_000_000_000_i64;

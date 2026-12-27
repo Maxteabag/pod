@@ -92,6 +92,23 @@ pub(crate) fn all(dir: &Path) -> Vec<Held> {
     found
 }
 
+/// Wakes who waits for a finding to be kept, where none is.
+static KEPT: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// Returns once a finding waits in `dir`: at once where one does.
+pub(crate) async fn any(dir: &Path) {
+    loop {
+        let kept = KEPT.notified();
+        tokio::pin!(kept);
+        // Listened for before the look, so that one kept in between is heard.
+        kept.as_mut().enable();
+        if !all(dir).is_empty() {
+            return;
+        }
+        kept.await;
+    }
+}
+
 /// Keeps a finding, in place of what was kept of the same turn.
 pub(crate) fn keep(dir: &Path, finding: Held) {
     change(dir, |held| {
@@ -100,9 +117,42 @@ pub(crate) fn keep(dir: &Path, finding: Held) {
             None => held.push(finding),
         }
     });
+    KEPT.notify_waiters();
 }
 
 /// Lets a finding go: it was said, or is not to be said any more.
 pub(crate) fn let_go(dir: &Path, finding: &Held) {
     change(dir, |held| held.retain(|known| !known.same(finding)));
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn who_waits_for_a_finding_sleeps_until_one_is_kept() {
+        let dir = std::env::temp_dir().join(format!("clarp-held-any-{}", crate::ids::hex(6)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let there = |within| tokio::time::timeout(Duration::from_millis(within), any(&dir));
+        assert!(there(50).await.is_err());
+        let finding = Held {
+            agent_id: "a".into(),
+            turn: 1,
+            ..Held::default()
+        };
+        let keeps = async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            keep(&dir, finding.clone());
+        };
+        let (found, ()) = tokio::join!(there(5_000), keeps);
+        found.unwrap();
+        // One that waits already is not waited for.
+        there(5_000).await.unwrap();
+        let_go(&dir, &finding);
+        assert!(there(50).await.is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

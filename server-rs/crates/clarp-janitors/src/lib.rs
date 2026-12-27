@@ -9,6 +9,7 @@ pub mod config;
 pub mod policy;
 pub mod run_state;
 pub mod schedule;
+pub mod visits;
 
 #[cfg(test)]
 mod tests;

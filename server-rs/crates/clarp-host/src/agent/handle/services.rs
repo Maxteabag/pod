@@ -225,6 +225,11 @@ impl AgentHandle {
         self.view.borrow().clone()
     }
 
+    /// The view as it moves, for who waits for something the agent does.
+    pub(crate) fn views(&self) -> watch::Receiver<Arc<View>> {
+        self.view.clone()
+    }
+
     /// Reads the cached `View` and current dormancy state without ever waking a dormant worker.
     pub fn peek_dormant_or_running<T>(&self, read: impl FnOnce(&View, bool) -> T) -> T {
         let view = self.view.borrow().clone();

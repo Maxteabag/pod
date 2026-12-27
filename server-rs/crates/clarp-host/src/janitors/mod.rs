@@ -533,4 +533,5 @@ pub use routes::routes;
 pub(crate) use routes::{JanitorsPort, routes_for};
 pub(crate) use routes::{asked, changed, tool_can_change};
 pub use runner::run;
+pub(crate) use runner::runner_looks_again;
 use runner::{not_amended, take_back};

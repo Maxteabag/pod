@@ -66,6 +66,7 @@ fn schedules_crud_due_and_run_lifecycle() {
     assert_eq!(created.next_run_at, Some(3_600_000));
     assert!(!book.has_due(3_599_999));
     assert!(book.has_due(3_600_000));
+    assert_eq!(book.next_due(), Some(3_600_000));
 
     let fired = book.run(3_600_000);
     assert_eq!(
@@ -90,6 +91,7 @@ fn schedules_crud_due_and_run_lifecycle() {
         .unwrap();
     assert!(!off.enabled);
     assert_eq!(off.next_run_at, None);
+    assert_eq!(book.next_due(), None);
     assert!(book.delete(&created.schedule_id));
     assert!(!book.delete(&created.schedule_id));
 }

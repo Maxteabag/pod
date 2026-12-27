@@ -78,7 +78,7 @@ const SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required"
 
 const RELEASED_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["speak","later","message","private_note"],"properties":{"speak":{"type":"boolean"},"later":{"type":"boolean","description":"not today, but ask again tomorrow; only when speak is false"},"message":{"type":"string","description":"exact message to the user; empty when silent"},"private_note":{"type":"string","description":"one line for the log: why speak, wait or stay silent"}}}"#;
 
-/// How often it looks whether something held may be said by now. A look reads memory only.
+/// How often it looks whether something held may be said by now, while something is held.
 const RELEASE_EVERY: Duration = Duration::from_secs(15);
 /// How long a finding waits after its model gave no answer, or its chat could not be written to.
 const AGAIN_AFTER_MS: i64 = 10 * 60 * 1000;
@@ -95,11 +95,10 @@ const FRESH_MS: i64 = 2 * 60 * 1000;
 pub(super) fn start(app: &App) {
     let releasing = app.clone();
     tokio::spawn(async move {
-        let mut tick = tokio::time::interval(RELEASE_EVERY);
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
-            tick.tick().await;
+            held::any(&releasing.config.data_dir).await;
             release(&releasing).await;
+            tokio::time::sleep(RELEASE_EVERY).await;
         }
     });
     let app = app.clone();

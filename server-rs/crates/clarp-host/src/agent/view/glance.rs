@@ -178,7 +178,10 @@ impl Worker {
         let prior_broken = self.view.borrow().broken.is_some();
         if let Some(view) = self.view_as(None) {
             self.publish_committed_log();
-            self.view.send_replace(view);
+            let prior = self.view.send_replace(view.clone());
+            if crate::janitors::runner_looks_again(&prior, &view) {
+                self.setup.hub.runner_moved();
+            }
             // An agent that was being opened can answer now (`availability`).
             if prior_broken {
                 self.setup

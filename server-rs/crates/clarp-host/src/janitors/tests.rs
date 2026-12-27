@@ -38,6 +38,34 @@ async fn a_refused_janitor_book_still_gives_each_keeper_its_pass() {
     assert_eq!(kinds, ["audio-facts", "janitors"]);
 }
 
+#[tokio::test]
+async fn an_agent_wakes_the_runner_by_what_the_runner_looks_at_and_by_nothing_else() {
+    let place = crate::unkept::at_the_port::place("janitor-runner-moves");
+    let app = place.app().await;
+    let made = app
+        .fleet
+        .create(clarp_protocol::requests::CreateAgentRequest {
+            name: "Worker".into(),
+            backend: Some("scripted".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    let view = app.member(&made.session).unwrap().agent.view();
+    let looks = |change: &dyn Fn(&mut crate::agent::View)| {
+        let mut next = (*view).clone();
+        change(&mut next);
+        super::runner_looks_again(&view, &next)
+    };
+    assert!(!looks(&|_| ()));
+    assert!(!looks(&|next| next.last_activity_ms += 1));
+    assert!(looks(&|next| next.speech = std::sync::Arc::default()));
+    assert!(looks(&|next| next
+        .provider_bindings
+        .push(("native".into(), None, None))));
+}
+
 #[test]
 fn a_revision_is_read_as_the_python_host_reads_it() {
     let read = |said: Value| revision(Some(&said));

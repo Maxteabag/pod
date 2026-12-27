@@ -37,8 +37,39 @@ pub struct Desk {
     schedules: tokio::sync::Mutex<Option<Schedules>>,
     /// The schedules kept that are not schedules of this Host's, put back with every save.
     carried: std::sync::Mutex<crate::kept::Carried>,
-    /// Wakes the runner when a schedule is created, updated, toggled, or removed.
+    /// Wakes the runner when a schedule is created, updated, toggled, or removed, and when a
+    /// message is planned to be sent again.
     wake: tokio::sync::Notify,
+    /// When the next message is to be sent again (`crate::turn_retry`).
+    pub(crate) retries: crate::turn_retry::Next,
+}
+
+/// The longest the runner sleeps while nothing is due sooner: a timer stands still while the
+/// machine is suspended, so what is due may be past when it wakes.
+const LONGEST_SLEEP: Duration = Duration::from_secs(60);
+/// Below this the cadence was chosen to be looked at that often, whatever is due (tests).
+const FAST_CADENCE: Duration = Duration::from_secs(5);
+
+/// How long the runner sleeps: to the first of `due`, and `every` at most while something has to
+/// be looked at to be known (`looking`).
+fn next_sleep(now_ms: i64, due: [Option<i64>; 2], looking: bool, every: Duration) -> Duration {
+    if every < FAST_CADENCE {
+        return every;
+    }
+    let most = if looking {
+        every
+    } else {
+        every.max(LONGEST_SLEEP)
+    };
+    let Some(first) = due.into_iter().flatten().min() else {
+        return most;
+    };
+    let left = u64::try_from(first.saturating_sub(now_ms)).unwrap_or(0);
+    // What is due and could not be sent on is tried again, and not at once.
+    if left == 0 {
+        return every;
+    }
+    Duration::from_millis(left).min(most)
 }
 
 fn fits_book(stored: &[u8]) -> bool {
@@ -84,6 +115,17 @@ impl Desk {
             self.wake.notify_one();
         }
         Ok(answer)
+    }
+
+    /// Wakes the runner: something is due at another time than it knew.
+    pub(crate) fn wake(&self) {
+        self.wake.notify_one();
+    }
+
+    /// When the next schedule is due; `Err` where the schedules were not read yet.
+    async fn next_due(&self) -> Result<Option<i64>, ()> {
+        let held = self.schedules.lock().await;
+        held.as_ref().map(Schedules::next_due).ok_or(())
     }
 
     /// Takes any due schedules without cloning or saving when nothing is due.
@@ -189,8 +231,9 @@ impl Desk {
     }
 }
 
-/// Starts the runner: it looks for what is due every so often, and wakes immediately when
-/// schedules are created, updated, or toggled.
+/// Starts the runner: it sleeps until the next schedule or planned message is due, and wakes
+/// immediately when one is created, updated, or toggled. While a goal waits for another agent's
+/// answer it looks every so often whether that answer can still come.
 pub fn run(app: &App) {
     let app = app.clone();
     let every = Duration::from_millis(request::clamp_poll_interval_ms(
@@ -198,18 +241,19 @@ pub fn run(app: &App) {
     ));
     tokio::spawn(async move {
         let desk = app.schedules.clone();
+        let mut wait = every;
         loop {
-            let timer_fired = tokio::select! {
-                () = tokio::time::sleep(every) => true,
-                () = desk.wake.notified() => false,
-            };
-            if timer_fired {
-                crate::request_tool::settle_failed_waits(&app).await;
-                desk.run(&app).await;
-                crate::turn_retry::run_due(&app).await;
-            } else {
-                desk.run(&app).await;
+            tokio::select! {
+                () = tokio::time::sleep(wait) => {}
+                () = desk.wake.notified() => {}
             }
+            let waits = crate::request_tool::settle_failed_waits(&app).await;
+            desk.run(&app).await;
+            crate::turn_retry::run_due(&app).await;
+            let (schedule, retry) = (desk.next_due().await, desk.retries.at());
+            let looking = waits || schedule.is_err() || retry.is_err();
+            let due = [schedule.unwrap_or(None), retry.unwrap_or(None)];
+            wait = next_sleep(app.clock.now_ms(), due, looking, every);
         }
     });
 }
@@ -438,6 +482,28 @@ pub fn routes() -> Router<App> {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod due_work_tests {
     use super::*;
+
+    #[test]
+    fn the_runner_sleeps_until_something_is_due() {
+        let every = Duration::from_secs(15);
+        let now = 1_800_000_000_000;
+        let sleep = |due, looking| next_sleep(now, due, looking, every);
+        // Nothing due, or not soon: a minute, where it read the store four times in one.
+        assert_eq!(sleep([None, None], false), LONGEST_SLEEP);
+        assert_eq!(sleep([Some(now + 3_600_000), None], false), LONGEST_SLEEP);
+        // Due sooner than it would have looked, or later: at its time.
+        let soon = [Some(now + 40_000), Some(now + 4_000)];
+        assert_eq!(sleep(soon, false), Duration::from_secs(4));
+        assert_eq!(sleep([soon[0], None], false), Duration::from_secs(40));
+        // A goal waits for an answer, or the books were not read: as often as it is told to.
+        assert_eq!(sleep([None, None], true), every);
+        assert_eq!(sleep([soon[0], None], true), every);
+        // Due and still there: not at once again.
+        assert_eq!(sleep([Some(now), None], false), every);
+        let (fast, slow) = (Duration::from_millis(200), Duration::from_secs(120));
+        assert_eq!(next_sleep(now, soon, false, fast), fast);
+        assert_eq!(next_sleep(now, [None, None], false, slow), slow);
+    }
 
     #[tokio::test]
     async fn the_cached_book_matches_what_the_store_accepted() {

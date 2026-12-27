@@ -546,6 +546,15 @@ impl Store {
         Ok(false)
     }
 
+    /// Whether any schedule is on.
+    pub(crate) fn has_enabled_schedule(&self) -> Result<bool, StoreError> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM lockdown_schedules WHERE enabled = 1)",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Evaluates all enabled schedules at `now_ms`.
     ///
     /// Returns `Ok(Some(LockRow))` if a schedule activated or extended Lockdown, or `Ok(None)`

@@ -51,6 +51,48 @@ struct Planned {
     at_ms: i64,
 }
 
+/// When the next planned try is due, as the runner knows it without reading the store.
+#[derive(Debug, Default)]
+pub(crate) struct Next(std::sync::Mutex<Known>);
+
+#[derive(Debug, Default, Clone, Copy)]
+struct Known {
+    /// Counts the tries planned: a read of the store that one was planned beside is not the
+    /// whole of it.
+    planned: u64,
+    /// `None` until the store was read; then the earliest try, if there is any.
+    at: Option<Option<i64>>,
+}
+
+impl Next {
+    fn known(&self) -> std::sync::MutexGuard<'_, Known> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// When the next try is due, if there is any; `Err` while that has to be read.
+    pub(crate) fn at(&self) -> Result<Option<i64>, ()> {
+        self.known().at.ok_or(())
+    }
+
+    /// A try was kept, due at `at_ms`.
+    fn plan(&self, at_ms: i64) {
+        let mut known = self.known();
+        known.planned += 1;
+        if let Some(at) = &mut known.at {
+            *at = Some(at.map_or(at_ms, |at| at.min(at_ms)));
+        }
+    }
+
+    /// What a read of the store that began when `planned` were planned found (`None`: it is to
+    /// be read again).
+    fn read(&self, planned: u64, at: Option<Option<i64>>) {
+        let mut known = self.known();
+        known.at = at.filter(|_| known.planned == planned);
+    }
+}
+
 /// How far ahead a try may be planned: a usage window resets within a week.
 const FURTHEST_MS: i64 = 8 * 24 * 60 * 60 * 1000;
 
@@ -168,6 +210,8 @@ async fn retry(
         if let Err(why) = app.fleet.keep(KIND, key, Some(stored)).await {
             return ApiError::new(StatusCode::SERVICE_UNAVAILABLE, why.0).into_response();
         }
+        app.schedules.retries.plan(at_ms);
+        app.schedules.wake();
         return Json(json!({"ok": true, "status": "scheduled", "at_ms": at_ms})).into_response();
     }
     // Sent now: a try planned for later is no longer wanted.
@@ -253,9 +297,21 @@ async fn settled_otherwise(
     matches!(member.agent.row(again).await, Ok(Some(_))).then_some("it was sent again already")
 }
 
-/// The schedules' runner's turn: every try whose time has come is sent, and forgotten.
+/// The schedules' runner's turn: every try whose time has come is sent, and forgotten. The store
+/// is read only when one is due, and until it was read once.
 pub async fn run_due(app: &App) {
+    let next = &app.schedules.retries;
+    let known = *next.known();
+    if known
+        .at
+        .is_some_and(|at| at.is_none_or(|at| at > app.clock.now_ms()))
+    {
+        return;
+    }
+    // Known again once the whole of it was read and what was due was let go.
+    let mut left = Some(None::<i64>);
     let Ok(kept) = app.fleet.kept_all(KIND).await else {
+        next.read(known.planned, None);
         return;
     };
     let now = app.clock.now_ms();
@@ -268,10 +324,12 @@ pub async fn run_due(app: &App) {
             continue;
         };
         if planned.at_ms > now {
+            left = left.map(|at| Some(at.map_or(planned.at_ms, |at| at.min(planned.at_ms))));
             continue;
         }
         // Forgotten first: a try is sent at most once, even if the send then fails.
         if app.fleet.keep(KIND, key, None).await.is_err() {
+            left = None;
             continue;
         }
         let directory = app.fleet.directory();
@@ -308,8 +366,69 @@ pub async fn run_due(app: &App) {
             );
         }
     }
+    next.read(known.planned, left);
 }
 
 pub fn routes() -> Router<App> {
     Router::new().route("/turn-retry", post(retry))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_try_planned_beside_a_read_of_the_store_is_never_missed() {
+        let next = Next::default();
+        assert_eq!(next.at(), Err(()));
+        next.read(0, Some(None));
+        assert_eq!(next.at(), Ok(None));
+        next.plan(50);
+        next.plan(90);
+        assert_eq!(next.at(), Ok(Some(50)));
+        // The store was read before the third was kept: what was read is not the whole of it.
+        let before = next.known().planned;
+        next.plan(70);
+        next.read(before, Some(Some(90)));
+        assert_eq!(next.at(), Err(()));
+        next.read(next.known().planned, Some(Some(70)));
+        assert_eq!(next.at(), Ok(Some(70)));
+    }
+
+    #[tokio::test]
+    async fn the_store_is_read_once_while_nothing_is_planned_and_again_when_a_try_is_due() {
+        let place = crate::unkept::at_the_port::place("turn-retry-due");
+        let app = place.app().await;
+        let next = &app.schedules.retries;
+        run_due(&app).await;
+        assert_eq!(next.at(), Ok(None));
+        // Kept without a word to the runner: a look that read the store would find it.
+        let now = app.clock.now_ms();
+        let planned = |at_ms| {
+            serde_json::to_vec(&Planned {
+                agent_id: "gone".into(),
+                message_id: "m".into(),
+                text: "again".into(),
+                at_ms,
+            })
+            .unwrap()
+        };
+        let keep = |at_ms| {
+            app.fleet
+                .keep(KIND, planned_key("gone", "m"), Some(planned(at_ms)))
+        };
+        keep(now + 60_000).await.unwrap();
+        run_due(&app).await;
+        assert_eq!(next.at(), Ok(None));
+        next.plan(now + 60_000);
+        run_due(&app).await;
+        assert_eq!(next.at(), Ok(Some(now + 60_000)));
+        // Due: read, sent on (its agent is gone) and forgotten.
+        keep(now - 1).await.unwrap();
+        next.plan(now - 1);
+        run_due(&app).await;
+        assert_eq!(next.at(), Ok(None));
+        assert!(app.fleet.kept_all(KIND).await.unwrap().is_empty());
+    }
 }

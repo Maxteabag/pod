@@ -10,7 +10,7 @@
 //! - at the start, the recovery of the calls that were bound when the Host stopped, before the
 //!   Host tells that calls are recovered (a failure stops the start, as before);
 //! - its workers: the rings that were due are looked at again, openings past their time are
-//!   pruned every minute, and the opening requests are launched;
+//!   pruned now and then, and the opening requests are launched;
 //! - the speech it needs (`speech::GENERATION`, `speech::SPEECH`);
 //! - its events, which `/events` leaves out while it is off.
 
@@ -25,6 +25,10 @@ use crate::modules::Module;
 
 /// The `FEATURES` entries this feature owns. None yet: its routes are still the core's.
 pub const CAPABILITIES: &[&str] = &[];
+
+/// How often openings past their time are pruned. They are kept for a day, and a look reads the
+/// store.
+const PRUNED_EVERY: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
 /// The hub events that belong to Calls.
 pub const EVENT_KINDS: EventKinds = EventKinds {
@@ -83,7 +87,7 @@ impl PodHostFeature for Calls {
         crate::calls::resume(app);
         let pruning = app.clone();
         tokio::spawn(async move {
-            let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+            let mut tick = tokio::time::interval(PRUNED_EVERY);
             loop {
                 tick.tick().await;
                 if let Err(why) = pruning.calls.prune_openings(&pruning).await {

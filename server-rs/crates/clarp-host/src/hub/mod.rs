@@ -117,6 +117,8 @@ pub struct Hub {
     /// way to wake whoever looks (`crate::availability::run`).
     availability_moved: Mutex<HashSet<String>>,
     availability_woken: tokio::sync::Notify,
+    /// Wakes the janitors' runner: what it looks at of an agent moved (`crate::janitors::run`).
+    runner_woken: tokio::sync::Notify,
     /// The same account observation serves both agent reads and live availability.
     pub(crate) availability_quota: watch::Sender<Arc<crate::quota::Rows>>,
     /// The numbers its events may have, reserved on disk (`Reserved`); none for a hub of a test.
@@ -163,6 +165,7 @@ impl Hub {
             started_ms: now_ms,
             availability_moved: Mutex::default(),
             availability_woken: tokio::sync::Notify::new(),
+            runner_woken: tokio::sync::Notify::new(),
             availability_quota: watch::Sender::new(Arc::new(crate::quota::Rows::unasked())),
             reserved: None,
             event_numbers_ready: watch::Sender::new(true),
@@ -323,6 +326,16 @@ impl Hub {
     /// Resolves when an agent's status or queue moved ([`Hub::availability_moved`]).
     pub(crate) async fn availability_wait(&self) {
         self.availability_woken.notified().await;
+    }
+
+    /// What the janitors' runner looks at of an agent moved: it looks again. Does not wait.
+    pub(crate) fn runner_moved(&self) {
+        self.runner_woken.notify_one();
+    }
+
+    /// Resolves when an agent moved ([`Hub::runner_moved`]) since this last resolved.
+    pub(crate) async fn runner_wait(&self) {
+        self.runner_woken.notified().await;
     }
 
     /// The Host is stopping, with what every event stream is sent before it ends.

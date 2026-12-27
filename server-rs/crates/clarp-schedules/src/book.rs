@@ -74,6 +74,15 @@ impl Schedules {
             .any(|row| row.enabled && row.next_run_at.is_some_and(|at| at <= now_ms))
     }
 
+    /// When the next enabled schedule is due; `None` where none is.
+    pub fn next_due(&self) -> Option<i64> {
+        self.rows
+            .iter()
+            .filter(|row| row.enabled)
+            .filter_map(|row| row.next_run_at)
+            .min()
+    }
+
     /// Creates a new schedule using the first 12 chars of `new_id` as the suffix.
     pub fn create(
         &mut self,

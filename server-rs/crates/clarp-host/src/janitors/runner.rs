@@ -1,13 +1,18 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use clarp_actor::TurnFate;
 use clarp_janitors::TurnOutcomeSummary;
+use clarp_janitors::visits::{IdleSession, SessionId, Visits};
 use clarp_kernel::conversation::Message;
 use clarp_kernel::janitors::runs::{Delivery, Ended, Handed, Run};
 use clarp_kernel::turn::{Admission, Origin, Outcome};
+use tokio::time::Instant;
 
 use super::{FROM_A_JANITOR, KIND};
+use crate::agent::View;
 use crate::edge::App;
+use crate::fleet::Directory;
 use crate::unkept::RecordFailure;
 
 // ---- the runner ----------------------------------------------------------------------------
@@ -194,43 +199,60 @@ async fn look(app: &App) -> Result<(), RecordFailure> {
     Ok(())
 }
 
-/// Each keeper gets its look even when another could not read its records.
-pub(super) async fn tick(app: &App) {
+/// Each keeper gets its look even when another could not read its records. Answers whether the
+/// audio bookkeeper is owed another pass soon.
+pub(super) async fn tick(app: &App) -> bool {
     if let Err(why) = look(app).await {
         why.report(&app.fleet, KIND);
     }
     // After every look, what was seen of clips is written down: the bookkeeper asks no
     // model and has no turn of its own.
-    crate::audio::keep(app).await;
+    crate::audio::keep(app).await
 }
 
-/// Only bound runtimes enter the rotation. A live turn shares its own
-/// incremental read with helper cells. Idle hints are delivered by mailbox.
-fn visit_idle_bindings(app: &App, after: &mut (String, String)) {
-    use clarp_kernel::provider_tasks::{rotate_idle, visit_binding};
-    let directory = app.fleet.directory();
-    let now = app.clock.now_ms();
-    let mut bindings = Vec::new();
-    let mut agents = std::collections::BTreeMap::new();
+/// Whether what the runner looks at of an agent is another than it was: a turn began or ended,
+/// a session was bound, a background task of its tool began or ended, or what it says aloud
+/// moved. An agent says so as it publishes its view ([`crate::hub::Hub::runner_moved`]).
+pub(crate) fn runner_looks_again(prior: &View, view: &View) -> bool {
+    let running = |view: &View| view.jobs.iter().filter(|job| unfinished(job)).count();
+    !Arc::ptr_eq(&prior.speech, &view.speech)
+        || prior.status.live.is_some() != view.status.live.is_some()
+        || prior.provider_bindings != view.provider_bindings
+        || running(prior) != running(view)
+}
+
+fn unfinished(job: &clarp_kernel::jobs::Job) -> bool {
+    job.provider_owned() && job.status.is_active()
+}
+
+/// The sessions of the agents that no turn runs in and that may still have something to tell.
+/// A live turn shares its own incremental read with helper cells. The turn links that outlived
+/// their time are let go on the way.
+fn idle_sessions(directory: &Directory, now: i64) -> Vec<IdleSession> {
+    use clarp_kernel::provider_tasks::{turn_link_expired, visit_binding};
+    let mut sessions = Vec::new();
     for member in directory.members.iter().chain(&directory.janitors) {
         let view = member.agent.view();
         if view.broken.is_some() {
             continue;
         }
         let current = view.status.backend_session.as_deref();
-        let unfinished = view
-            .jobs
-            .iter()
-            .any(|job| job.provider_owned() && job.status.is_active());
+        let unfinished = view.jobs.iter().any(unfinished);
+        let mut idle = |native: &str, ended_at_ms: Option<i64>| {
+            if visit_binding(ended_at_ms, unfinished, now) {
+                sessions.push(IdleSession {
+                    id: (member.record.agent_id.clone(), native.to_owned()),
+                    ended_at_ms,
+                    unfinished,
+                });
+            }
+        };
         for (native, ended, first_exit) in &view.provider_bindings {
-            if first_exit.is_some_and(|at| clarp_kernel::provider_tasks::turn_link_expired(at, now))
-            {
+            if first_exit.is_some_and(|at| turn_link_expired(at, now)) {
                 member.agent.expire_provider_links(native);
             }
-            if (view.status.live.is_none() || current != Some(native.as_str()))
-                && visit_binding(*ended, unfinished, now)
-            {
-                bindings.push((member.record.agent_id.clone(), native.clone()));
+            if view.status.live.is_none() || current != Some(native.as_str()) {
+                idle(native, *ended);
             }
         }
         // Existing bindings that predate the observer have no cursor yet.
@@ -238,77 +260,48 @@ fn visit_idle_bindings(app: &App, after: &mut (String, String)) {
             && view.status.live.is_none()
             && let Some(native) = current
             && !view.provider_bindings.iter().any(|(id, _, _)| id == native)
-            && visit_binding(
-                view.status.last.as_ref().map(|turn| turn.ended_at_ms),
-                unfinished,
-                now,
-            )
         {
-            bindings.push((member.record.agent_id.clone(), native.to_owned()));
+            idle(
+                native,
+                view.status.last.as_ref().map(|turn| turn.ended_at_ms),
+            );
         }
-        agents.insert(member.record.agent_id.as_str(), &member.agent);
     }
-    for binding in rotate_idle(bindings, after) {
-        if let Some(agent) = agents.get(binding.0.as_str()) {
-            agent.visit_provider(&binding.1);
-        }
-        *after = binding;
-    }
+    sessions
 }
 
-/// Whether any agent currently has an idle provider binding that `visit_idle_bindings`
-/// needs to poll.
-fn has_visitable_bindings(app: &App) -> bool {
-    use clarp_kernel::provider_tasks::visit_binding;
+/// Looks at the sessions whose time has come, a few at a time in turn, and answers how long
+/// until the next one's comes. Idle hints are delivered by mailbox.
+fn visit_idle_sessions(
+    app: &App,
+    visits: &mut Visits,
+    after: &mut SessionId,
+) -> Option<Duration> {
+    let every_ms = app.config.janitors_checked_every_ms;
     let directory = app.fleet.directory();
     let now = app.clock.now_ms();
-    for member in directory.members.iter().chain(&directory.janitors) {
-        let view = member.agent.view();
-        if view.broken.is_some() {
-            continue;
+    let sessions = idle_sessions(&directory, now);
+    let due = visits.due(&sessions, now, every_ms);
+    for id in clarp_kernel::provider_tasks::rotate_idle(due, after) {
+        let mut members = directory.members.iter().chain(&directory.janitors);
+        if let Some(member) = members.find(|member| member.record.agent_id == id.0) {
+            member.agent.visit_provider(&id.1);
         }
-        let current = view.status.backend_session.as_deref();
-        let unfinished = view
-            .jobs
-            .iter()
-            .any(|job| job.provider_owned() && job.status.is_active());
-        for (native, ended, first_exit) in &view.provider_bindings {
-            if first_exit.is_some_and(|at| clarp_kernel::provider_tasks::turn_link_expired(at, now))
-            {
-                return true;
-            }
-            if (view.status.live.is_none() || current != Some(native.as_str()))
-                && visit_binding(*ended, unfinished, now)
-            {
-                return true;
-            }
-        }
-        if member.record.backend == "claude"
-            && view.status.live.is_none()
-            && let Some(native) = current
-            && !view.provider_bindings.iter().any(|(id, _, _)| id == native)
-            && visit_binding(
-                view.status.last.as_ref().map(|turn| turn.ended_at_ms),
-                unfinished,
-                now,
-            )
-        {
-            return true;
-        }
+        visits.looked(id.clone(), now);
+        *after = id;
     }
-    false
+    visits
+        .next_ms(&sessions, now, every_ms)
+        .map(Duration::from_millis)
 }
 
-/// Computes the next sleep duration for the janitor runner from armed deadlines by delegating
-/// the schedule sleep-budget decision to [`clarp_janitors::compute_runner_wait_ms`].
-async fn next_wait(app: &App, every: Duration) -> Duration {
+/// How long until a scheduled task may act, from the armed deadlines, by the sleep-budget rule
+/// of [`clarp_janitors::compute_runner_wait_ms`].
+async fn next_look(app: &App, every: Duration) -> Duration {
     if app.config.janitors_checked_every_ms < clarp_janitors::FAST_CADENCE_THRESHOLD_MS {
         return every;
     }
-    if has_visitable_bindings(app) {
-        return every;
-    }
-    let book_snapshot = app
+    let armed = app
         .janitors
         .read(app, |book, world, now_ms| {
             let mut has_in_flight = false;
@@ -328,47 +321,78 @@ async fn next_wait(app: &App, every: Duration) -> Duration {
                 });
                 deadlines.push(next_at);
             }
-            let has_audio_bookkeeper = !book.eligible("audio-bookkeeper", world).is_empty();
-            (now_ms, has_in_flight, deadlines, has_audio_bookkeeper)
+            (now_ms, has_in_flight, deadlines)
         })
         .await;
-    let Ok((now_ms, has_in_flight_scheduled_run, scheduled_deadlines_ms, has_audio_bookkeeper)) =
-        book_snapshot
-    else {
+    let Ok((now_ms, has_in_flight_scheduled_run, scheduled_deadlines_ms)) = armed else {
         return Duration::from_millis(
             clarp_janitors::IDLE_CAP_MS.max(clarp_janitors::MIN_SLEEP_MS),
         );
     };
+    // The sessions to visit and the books of what was said aloud have times of their own.
     let snapshot = clarp_janitors::RunnerScheduleSnapshot {
         checked_every_ms: app.config.janitors_checked_every_ms,
         now_ms,
         has_visitable_bindings: false,
         has_in_flight_scheduled_run,
         scheduled_deadlines_ms,
-        has_audio_bookkeeper,
+        has_audio_bookkeeper: false,
         has_label_auditor: false,
         quota_due_ms: None,
     };
     Duration::from_millis(clarp_janitors::compute_runner_wait_ms(&snapshot))
 }
 
-/// Starts the runner: sleeps until the earliest armed janitor/keeper deadline (capped at
-/// [`IDLE_CAP`]) and wakes immediately on [`Desk::wake`] when configuration or triggers change.
+/// What woke the runner.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Woken {
+    Time,
+    /// The janitors' book changed: every part looks again.
+    Asked,
+    /// An agent moved ([`runner_looks_again`]).
+    Moved,
+}
+
+/// Starts the runner. It sleeps until the first thing it has to do: the earliest armed deadline
+/// of a scheduled task (capped at [`clarp_janitors::IDLE_CAP_MS`]), the next idle session to
+/// look at ([`Visits`]), or the rest of the audio books. It wakes at once when the janitors'
+/// book changes ([`Desk::wake`]) and, once per cadence at most, when an agent moves.
 /// The Janitors feature (`features::janitors`) calls it only when it is registered.
 pub fn run(app: &App) {
     let app = app.clone();
     let every = Duration::from_millis(app.config.janitors_checked_every_ms.max(50));
     tokio::spawn(async move {
-        let mut after = Default::default();
-        let mut wait = every;
+        let mut visits = Visits::default();
+        let mut after = SessionId::default();
+        let mut passed = Instant::now();
+        let mut look_at = passed + every;
+        let mut books_at = None;
+        let mut next = look_at;
         loop {
-            tokio::select! {
-                () = tokio::time::sleep(wait) => {}
-                () = app.janitors.wake.notified() => {}
+            let mut woken = tokio::select! {
+                () = tokio::time::sleep_until(next) => Woken::Time,
+                () = app.janitors.wake.notified() => Woken::Asked,
+                () = app.hub.runner_wait() => Woken::Moved,
+            };
+            if woken == Woken::Moved {
+                // What moves within one cadence is looked at together.
+                tokio::select! {
+                    () = tokio::time::sleep_until(passed + every) => {}
+                    () = app.janitors.wake.notified() => woken = Woken::Asked,
+                }
             }
-            visit_idle_bindings(&app, &mut after);
-            tick(&app).await;
-            wait = next_wait(&app, every).await;
+            passed = Instant::now();
+            let visit_in = visit_idle_sessions(&app, &mut visits, &mut after);
+            if woken == Woken::Asked || look_at <= passed {
+                books_at = tick(&app).await.then_some(passed + every);
+                look_at = Instant::now() + next_look(&app, every).await;
+            } else if woken == Woken::Moved || books_at.is_some_and(|at| at <= passed) {
+                books_at = crate::audio::keep(&app).await.then_some(passed + every);
+            }
+            next = [visit_in.map(|wait| passed + wait), books_at]
+                .into_iter()
+                .flatten()
+                .fold(look_at, Instant::min);
         }
     });
 }

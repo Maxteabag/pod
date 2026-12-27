@@ -43,8 +43,9 @@ pub use store::{
 };
 use store::{LockRow, Store, StoreError};
 
-/// How often the background ticker evaluates recurring schedules.
-const TICK_INTERVAL: Duration = Duration::from_secs(5);
+/// The longest the background ticker sleeps while a lock or a schedule is on: a timer stands
+/// still while the machine is suspended, so a boundary may have passed when it wakes.
+const LONGEST_SLEEP_MS: i64 = 60_000;
 
 /// Compact Lockdown status embedded in `/status`, `/agents/snapshot`, `/server-info`, and SSE.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -636,15 +637,23 @@ impl Desk {
         Some(LockdownSummary::from_row(&row, now_ms, None))
     }
 
-    /// Next sleep duration for the background ticker: wakes at `until_ms` if sooner than `TICK_INTERVAL`.
-    fn next_sleep(&self, now_ms: i64) -> Duration {
+    /// How long the background ticker may sleep: to the end of the lock, and with a schedule on
+    /// to the next whole minute, where every schedule begins. `None` with neither: nothing
+    /// happens until somebody changes something ([`Desk::wake`]).
+    fn next_sleep(&self, now_ms: i64) -> Option<Duration> {
         let until = self.cached_until_ms.load(Ordering::Acquire);
-        if until > now_ms {
-            let remaining_ms = u64::try_from(until.saturating_sub(now_ms)).unwrap_or(u64::MAX);
-            Duration::from_millis(remaining_ms).min(TICK_INTERVAL)
-        } else {
-            TICK_INTERVAL
-        }
+        // A lock that is over and was not cleared is tried again, and not at once.
+        let left = until.saturating_sub(now_ms);
+        let lock_ends = (until > 0).then_some(if left > 0 { left } else { 5_000 });
+        // What cannot be read may be a schedule.
+        let scheduled = self
+            .store
+            .lock()
+            .map_or(true, |store| store.has_enabled_schedule().unwrap_or(true));
+        let schedule = scheduled.then(|| 60_000 - now_ms.rem_euclid(60_000));
+        let left = lock_ends.into_iter().chain(schedule).min()?;
+        let left = left.clamp(1, LONGEST_SLEEP_MS);
+        Some(Duration::from_millis(u64::try_from(left).unwrap_or(1)))
     }
 }
 
@@ -727,10 +736,13 @@ pub fn run(app: &App) {
             if let Some(summary) = app.lockdown.tick(now_ms) {
                 broadcast_changed(&app, &summary, now_ms);
             }
-            let sleep = app.lockdown.next_sleep(app.clock.now_ms());
-            tokio::select! {
-                () = tokio::time::sleep(sleep) => {}
-                () = app.lockdown.wake.notified() => {}
+            let woken = app.lockdown.wake.notified();
+            match app.lockdown.next_sleep(app.clock.now_ms()) {
+                Some(sleep) => tokio::select! {
+                    () = tokio::time::sleep(sleep) => {}
+                    () = woken => {}
+                },
+                None => woken.await,
             }
         }
     });

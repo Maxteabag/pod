@@ -220,7 +220,8 @@ async fn abandon_wait(
 }
 
 /// The scheduler settles a peer wait only from the recipient's own terminal evidence.
-pub(crate) async fn settle_failed_waits(app: &App) {
+pub(crate) async fn settle_failed_waits(app: &App) -> bool {
+    let mut waits = false;
     let directory = app.fleet.directory();
     for requester in &directory.members {
         let view = requester.agent.view();
@@ -239,6 +240,7 @@ pub(crate) async fn settle_failed_waits(app: &App) {
             if wake.get("state").and_then(Value::as_str) != Some("waiting") {
                 continue;
             }
+            waits = true;
             let message_id = format!("u-{}", requests::request_client_id(request_id));
             for recipient in &directory.members {
                 if let Ok(Some(why)) = recipient
@@ -252,6 +254,7 @@ pub(crate) async fn settle_failed_waits(app: &App) {
             }
         }
     }
+    waits
 }
 
 /// `pod-admin request --to SESSION --from ME --text TEXT [--goal PLAN] [--deadline S]`.

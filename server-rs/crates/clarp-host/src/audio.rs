@@ -193,19 +193,24 @@ pub(crate) async fn said(app: &App, agent_id: &str, clip: u64, turn: u64, status
         .cloned();
     if let Some(fact) = fresh {
         keep_fact(app, &fact).await;
+        app.hub.runner_moved();
     }
 }
 
 /// The bookkeeper's part of the janitors' tick: the lines that changed are looked at, what
 /// waits is written down where somebody keeps the books for its agent, and what was seen
-/// more than a week ago is forgotten.
-pub(crate) async fn keep(app: &App) {
+/// more than a week ago is forgotten. Answers whether another pass is owed soon: more waits
+/// than one pass writes down, or something could not be read or kept.
+pub(crate) async fn keep(app: &App) -> bool {
     let mut held = match app.audio.held(app).await {
         Ok(held) => held,
-        Err(why) => return app.fleet.unread(FACTS, &why.0),
+        Err(why) => {
+            app.fleet.unread(FACTS, &why.0);
+            return true;
+        }
     };
     let Some(held) = held.as_mut() else {
-        return;
+        return true;
     };
     let now = app.clock.now_ms();
     let playback = app.audio.playback_if_kept(app).await;
@@ -253,6 +258,7 @@ pub(crate) async fn keep(app: &App) {
         let mut waiting = waiting.filter(|fact| fact.completed_at.is_none());
         waiting.any(|fact| book.audio_kept_for(&fact.agent_id, world))
     });
+    let mut unread = false;
     let completed = match waits.await {
         Ok(true) => {
             let seen = &mut held.seen;
@@ -265,13 +271,21 @@ pub(crate) async fn keep(app: &App) {
         Ok(false) => Ok(Vec::new()),
         Err(why) => {
             app.fleet.unread(FACTS, &why.0);
+            unread = true;
             Ok(Vec::new())
         }
     };
-    match completed {
-        Ok(facts) => changed.extend(facts),
-        Err(why) => app.fleet.unkept(FACTS, &why.0),
-    }
+    let owed = match completed {
+        Ok(facts) => {
+            let owed = facts.len() >= rules::AT_A_TIME;
+            changed.extend(facts);
+            owed
+        }
+        Err(why) => {
+            app.fleet.unkept(FACTS, &why.0);
+            true
+        }
+    };
     // Each fact is kept as it now stands: once, also where it was seen and written down
     // on the same tick. Batch writes and expiry deletes into one fleet transaction.
     let mut last: HashMap<String, &Fact> = HashMap::new();
@@ -301,6 +315,7 @@ pub(crate) async fn keep(app: &App) {
     {
         app.fleet.unkept("playback receipts", &why.0);
     }
+    owed || unread
 }
 
 #[cfg(test)]
