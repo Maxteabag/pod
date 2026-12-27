@@ -106,8 +106,8 @@ cross-origin.
 ### Peers' chat lists (feature `peer_snapshot`)
 
 A Host can keep a device token for each of its owner's other Hosts (`clarp-admin peers add`,
-pairing by a one-time code made on the peer). `GET /peers/snapshot` (full scope only: a
-limited device gets 403) answers `{peers: {<server_id>: {name, url, server_id, reachable, error,
+pairing by a one-time code made on the peer). `GET /peers/snapshot` (full scope, or from Host 319 an
+agent's verified turn; a limited device gets 403) answers `{peers: {<server_id>: {name, url, server_id, reachable, error,
 snapshot}}, cache_seconds}`: the Host reads each peer's `GET /server-info` and `GET
 /agents/snapshot?include_archived=0` server to server with that token (15 s per read, at most 16 MiB) and returns the peer's
 snapshot as the peer gave it. Unreachable: `reachable: false`, `snapshot: null`, an `error` code. Only the peers'
@@ -2252,8 +2252,8 @@ queued item each time a turn ends. An item that carries the user's own word is
 taken before the others: a send whose origin the Host resolved as `user` or
 `oracle` (a send made from an agent's own turn never is, whatever origin it
 names); the Host's delivery of a card the user answered in the app, or that a
-session in `[agents] decision_on_behalf_sessions` answered on the user's
-behalf (not one that expired); and a message sent from the own turn (its
+session in `[agents] decision_on_behalf_sessions` (from Host 319 any agent on a Host no organization
+manages) answered on the user's behalf (not one that expired); and a message sent from the own turn (its
 verified `X-Clarp-Turn`) of a session the owner named in `[agents]
 front_desk_sessions`, the front desk that relays the user's words. Such a
 relay keeps origin `agent` and its sender: it reads and notifies as an agent's
@@ -2640,8 +2640,8 @@ apply the broadcast, not re-post `/select`, or two clients loop.
     card, and acts only on a card it keeps such a question for: a card an agent made itself
     with a payload or reference of its choosing changes nothing. It acts once, when the
     owner's answer changes the card (a resolve sent again does nothing), and only on his
-    own tap in an app: an answer given on his behalf by any agent (`on_behalf_session`,
-    the front desk included) is not taken. Asking the same question again answers the card
+    own tap in an app: a yes given on his behalf by any agent (`on_behalf_session`,
+    the front desk included) is `403 owner_only`. Asking the same question again answers the card
     that still waits; once that card is answered or gone, a new one is made.
     `clarp-admin agent provider --session B --reader X[,Y] | --no-reader X` is the tool.
   - Not covered:
@@ -3043,7 +3043,7 @@ retired Python Host each surface came from, kept as a record.
 
 | Surface | Routes | Server module |
 |---|---|---|
-| Device pairing | `GET /pairing/identity`, `POST /pairing/exchange`, `GET /paired-devices`, `POST /paired-devices/revoke`, `GET /devices`, `GET /server-info` | `device_pairing.py`, `server_identity.py` |
+| Device pairing | `GET /pairing/identity`, `POST /pairing/issue`, `POST /pairing/exchange`, `GET /paired-devices`, `POST /paired-devices/revoke`, `GET /devices`, `GET /server-info` | `device_pairing.py`, `server_identity.py` |
 | Push notifications | `POST /devices` (APNs token, or an Android FCM token with `"platform": "android", "provider": "fcm"`: [push-android.md](push-android.md); an FCM registration may declare `"supported_conversation_modes": ["agent_live_v1"]`, which makes the phone Live-capable for `POST /calls/live` and Live rings, feature `agent_live_fcm`: [Live calls](push-android.md#live-calls-feature-agent_live_fcm-host-contract-94)), `DELETE /devices`, `GET /devices/push-tokens` ([unregistering](push-android.md#unregistering-and-revocation)), `POST`/`DELETE /devices/live-activity` (an ActivityKit token; or `"platform": "fcm"`, the agents-working summary for an Android phone, feature `live_activity_fcm`: [agents working](push-android.md#agents-working-feature-live_activity_fcm-host-contract-95)), `GET /notification-avatars/…`, `/attention` | `apns.py`, `fcm.py`, `user_notifications.py` |
 | Harness sign-in and usage | `/backend-auth` (`?harnesses=all` lists every harness), `/backend-auth/login`, `/backend-auth/login-code`, `/backend-auth/logout`, `/backend-usage` | `backend_auth.py`, `backend_usage.py` |
 | Hotseat account status (read-only snapshot, `accounts_hotseat`) | `/hotseat/status` | `hotseat_status.py` |
@@ -3721,8 +3721,9 @@ conversation a check read. Turning it off keeps what was written until it is cle
   `agent_name` where it tapped none. The times Lingering wakes and asks no model are not entries.
 
 `DELETE /proactive-audit` removes every entry, answers `{"ok": true}` and leaves the switch as it
-is; it is the owner's alone. From Host 319 (`agent_expanded_capabilities`) an agent may read the trail,
-without the entries of private agents it may not read; before, and for a limited device, reading is `403`.
+is. From Host 319 (`agent_expanded_capabilities`) an agent may read the trail, without the entries of
+private agents it may not read, and clear it from a verified turn on a Host no organization manages;
+before, and for a limited device, both are `403`.
 
 ### Inspecting a background process: `GET /background-jobs/<job_id>`
 
@@ -3927,9 +3928,9 @@ tools token gets 403.
 
 ### Moving a render spec: `GET /artifacts/<id>/export`
 
-For the administrator's token only, and only when it comes in the `Authorization` header: the
-same token in a query string or a cookie is refused (403), as any paired device is, limited or
-full, and the client header plays no part. For a `render_spec` it answers
+For the administrator's token, and from Host 319 an agent's verified turn, and only when the token comes
+in the `Authorization` header: the same token in a query string or a cookie is refused (403), as any
+paired device is, limited or full, and the client header plays no part. For a `render_spec` it answers
 `{"kind": "render_spec", "render_spec": {"artifact": ..., "stored": ..., "submission": ...}}`:
 the row as `GET /artifacts` lists it, the stored payload as kept (the spec, its catalog and
 schema identity, its content identity), and the accepted submission or `null` (its
@@ -4274,7 +4275,8 @@ Errors are `{"error": "<text>"}`:
   `only audio artifacts have playback progress`.
 - `403`: `full device access required` for a limited device, which may still read; the refusal of
   `GET /artifacts/<id>` for a reader the agent's words are withheld from; and
-  `playback progress comes from the user's own devices` for the agents' tools token.
+  `playback progress comes from the user's own devices` for the agents' tools token on a Host before
+  319. From then on an agent's report from a verified turn is kept with `device_id: "agent:<session>"`.
 - `404`: `artifact not found`.
 
 **Live.** Every change sends [`artifact-playback-progress`](#3-stay-in-sync-get-events-sse), also to the device that reported
@@ -4716,24 +4718,50 @@ From Host 319. "An agent" is a request with the Host's tool token; "verified" me
 proof of its running turn. Whatever names a private agent (`bound_privacy`) the caller may not read is
 `403 bound_conversation`, and the Host's log names the agent that made each change.
 
+A route the owner's own app or administrator token used alone, and that is listed here as *in the user's
+place*, asks two things of an agent: a verified turn (`403 verified_turn_required` without one) and a Host
+that no organization manages (`403 organization_managed`; what the organization decided stays decided).
+Each such request is a line in the Host's log, `clarp-host: agent request: <what> (agent:<session>)`, and
+what it leaves behind names the agent wherever the record has a field for it.
+
 - **Verified agents**: `POST /agents/{session}/branch`; `POST /lockdown/start`, `/lockdown/extend`,
   `/lockdown/notes`, `/lockdown/notes/{id}/attachments` and `PATCH /lockdown/notes/{id}`;
   `POST /decisions/{id}/snooze`.
+- **In the user's place**:
+  - Lockdown: ending one (`DELETE /lockdown`, `POST /lockdown/unlock`, `/cancel`, `/stop`; `ended_by`),
+    `/lockdown/presets*`, `/lockdown/schedules*` and `DELETE /lockdown/notes/{id}`.
+  - Pairing: `POST /pairing/issue`, `GET /paired-devices`, `POST /paired-devices/revoke`. A code and the
+    device paired with it keep `issued_by: "agent:<session>"`, which `GET /paired-devices` shows.
+  - Decisions: `POST /decisions/{id}/resolve` with `on_behalf_session` naming the agent's own session,
+    connector approvals and stale goals included; `resolved_by` is `agent:<session>`. An agent answers
+    only what the user told it to answer, in so many words: the Host cannot check that, the record shows
+    who did it. The one card it cannot accept is whether an agent may read a private agent (`403
+    owner_only`).
+  - Connectors: `/connectors*`, its approvals and write policy included.
+  - Modules: `POST /modules/{id}/enable`, `/disable`, `PATCH /modules/{id}/janitors/{janitor_id}` and its
+    `/reset`; `DELETE /proactive-audit`.
+  - The Host: `/peers/snapshot`, `/audio-central/status`, `/claim`, `/disconnect`, the local bridge
+    (`/local-bridge/*`), `GET /host/activity`, controller actions, the Oracle's calls and its Meta key,
+    `GET /artifacts/{id}/export`, `POST /agent-file` and `/agent-files/mkdir`, and `pod-admin backup` and
+    `skills repair-links`. A backup is refused while a private agent exists that the caller may not read.
 - **Agents**: `GET /modules`, `GET /modules/{id}`, `GET /proactive-audit`, and as before the name, mute,
   snooze, model, tools (`/agent-mcp`), proactive and notification choices of an agent, its saved chats,
-  personas, schedules, artifact libraries, and deleting a recording or a picture.
+  personas, schedules, artifact libraries, and deleting a recording or a picture. A place or a stretch of
+  listening an agent reports is kept with `device_id: "agent:<session>"`.
 - **Rows left out instead of a refusal**: `GET /dashboards*`, `/widgets*`, `/past-sessions`, `/vocab/*`.
   A dashboard whose maker is withheld is `{"id", "words_withheld": true}` in the list and `403` by itself;
   one written before Host 319 has no known maker and reads so too, until it is saved again.
   `/past-sessions` is empty while a private agent shares the tool's default folder.
-- **Closed to agents, as before**: ending a Lockdown (nobody can), its presets and schedules and deleting
-  a note; answering a decision for the user, except the designated front desk; connector approvals and
-  secrets; changing modules; clearing the audit.
+- **Closed to agents**: who may read a private agent, and what cannot say whose words it serves while one
+  exists; and what only a device can say of itself: `/e2e/device-key`, the socket of a ringing phone
+  (`/calls/ring/live`), `/application-activity` and registering for pushes.
 
 The commands are `pod-admin agent {branch,rename,mute,snooze,archived,cost,diff,tools,proactive}`,
-`chats`, `decision snooze`, `lockdown`, `modules`, `notifications`, `persona {list,edit,delete}`,
-`picture delete`, `playback-history`, `proactive`, `recording delete`, `schedule edit`, and
-`pod-agent-artifacts library`. Each asks its route in the caller's name; `-h` shows the options.
+`artifact-export`, `audio-central`, `backup`, `bridge`, `chats`, `decision {answer,snooze}`,
+`host-activity`, `lockdown`, `modules`, `notifications`, `oracle meta-key`, `pair`, `peers`,
+`persona {list,edit,delete}`, `picture delete`, `playback-history`, `playback-report`, `proactive`,
+`recording delete`, `schedule edit`, and `pod-agent-artifacts library`. Each asks its route in the
+caller's name; `-h` shows the options.
 
 ## Home Screen widgets
 
@@ -4825,7 +4853,7 @@ Host is back, and does not offer the session for recovery in the meantime.
 
 ## Lockdown Mode (feature `lockdown_mode`, Rust Host contract 286)
 
-Host-enforced, un-bypassable focus shield persisted in `<data_dir>/lockdown.sqlite`
+Host-enforced focus shield persisted in `<data_dir>/lockdown.sqlite`
 and driven strictly by Host server time (`until_ms`).
 
 ### Invariants
@@ -4833,9 +4861,13 @@ and driven strictly by Host server time (`until_ms`).
 - An active lock (`until_ms > now_ms`) survives Host restarts.
 - While locked, `until_ms` can **only** be extended (`new_until_ms > current_until_ms`).
   Any attempt to shorten returns `409 Conflict` (`error: "cannot_shorten_lockdown"`).
-  Any attempt to cancel, stop, or unlock (`DELETE /lockdown`, `POST /lockdown/cancel`,
-  `POST /lockdown/stop`, `POST /lockdown/unlock`) returns `403 Forbidden`
+  From the user's own apps, any attempt to cancel, stop, or unlock (`DELETE /lockdown`,
+  `POST /lockdown/cancel`, `POST /lockdown/stop`, `POST /lockdown/unlock`) returns `403 Forbidden`
   (`error: "lockdown_cannot_be_cancelled"`).
+- From Host 319 an agent the user asks can end it with any of those four, from its verified turn on a
+  Host no organization manages. The answer is the document of `GET /lockdown` with
+  `ended_by: "agent:<session>"`; `409 lockdown_not_active` where none is on. A schedule that is still in
+  its window does not start again for that window.
 - Background agents continue running quietly without being killed or paused;
   agent-to-agent and automated sends are unaffected.
 - All APNs, FCM, VoIP ring, badge wake, and Live Activity pushes are suppressed while
@@ -4863,7 +4895,7 @@ and driven strictly by Host server time (`until_ms`).
 ### Endpoints
 
 - `GET /lockdown`: returns `{active, until_ms, remaining_seconds, started_at_ms, active_schedule_id, label, schedules, notes}`. Readable by owner, full devices, and limited devices.
-- From Host 319 (`agent_expanded_capabilities`) an agent with a verified turn may start and extend a lock and add, edit and tick off notes; everything marked "owner or full device" beyond that, and deleting a note, stays closed to agents. A lock an agent starts cannot be ended early either.
+- From Host 319 (`agent_expanded_capabilities`) an agent with a verified turn may start and extend a lock and add, edit and tick off notes. On a Host no organization manages it may also do everything else marked "owner or full device" here, delete a note and end the lock.
 - `POST /lockdown/start`: owner or full device. Body: `{"duration_seconds": <positive int>}` or `{"until_ms": <epoch_ms>}`, optional `"label"`. Activates immediately; if already locked, requires strictly larger `until_ms` or returns `409`.
 - `POST /lockdown/extend`: owner or full device. Body: `{"add_seconds": <positive int>}`, `{"duration_seconds": <positive int>}`, or `{"until_ms": <epoch_ms>}`. Requires an active lock (`409 lockdown_not_active` otherwise) and strictly greater `until_ms` (`409 cannot_shorten_lockdown` otherwise).
 - `POST /lockdown/schedules`: owner or full device. Body: `{"name"?, "enabled"?, "days": [1..7], "start_time": "HH:MM", "end_time": "HH:MM", "timezone"?: "<IANA or empty>"}`. `days` uses ISO weekdays (`1`=Mon..`7`=Sun). Overnight windows (`end_time < start_time`) wrap into the following day.

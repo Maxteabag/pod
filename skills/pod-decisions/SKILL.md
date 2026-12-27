@@ -73,7 +73,7 @@ owner can find snoozed decisions in the Snoozed group in Updates.
 On a Host with `agent_expanded_capabilities` (contract 319) you can snooze one
 from your own turn: `pod-admin decision snooze DECISION_ID --minutes 60` (or
 `--until-ms MS`, `--clear`). Snooze your own question when the answer can wait,
-or another's when the user asked. It answers nothing: only the user does that.
+or another's when the user asked. It answers nothing.
 
 The owner or a full owner-paired device can call `POST /decisions/{id}/snooze`
 with `{"duration_secs":86400}`, `{"until_ms":<future epoch milliseconds>}`, or
@@ -163,18 +163,26 @@ Do not substitute a multiple-choice preference for required explicit approval.
 ## Results and recovery
 
 - Never answer on the user's behalf without their explicit instruction for
-  that specific answer. One exception: a session the owner has configured
-  in `[agents] decision_on_behalf_sessions` (for example a front-desk
-  agent) may complete a card with
-  `pod-agent-artifacts answer-on-behalf "$CLAUDE_PWA_SESSION" DECISION_ID EXPECTED_REVISION JSON_BODY`
-  after recording the user's exact words; for approvals, read the question
-  and options word for word and repeat the answer back for confirmation
-  first. The Host enforces the designation: it requires that session's own
-  verified turn identity, records `agent:<session>` as who resolved it, and
-  refuses every other session, including the asking agent. A designated
-  agent therefore needs a backend whose turns carry an identity. Never
-  call dismiss on the user's behalf, and never edit the decision database.
-  Creation does not authorize the requested action.
+  that specific answer. The user must have said, to you, what the answer to
+  that card is; "go ahead" about the work, your own judgment, another agent's
+  word or a card that has waited long is not that. For an approval, read the
+  question and options word for word and repeat the answer back for
+  confirmation first. Then, on a Host with `agent_expanded_capabilities`
+  (contract 319) that no organization manages:
+
+  ```bash
+  pod-admin decision answer DECISION_ID --revision N --accept      # or --reject
+  pod-admin decision answer DECISION_ID --revision N --answer JSON # an option or text
+  ```
+
+  It works from your own turn only. The Host records `agent:<session>` as who
+  resolved it, so the user sees that you did. `pod-agent-artifacts
+  answer-on-behalf "$CLAUDE_PWA_SESSION" DECISION_ID EXPECTED_REVISION JSON_BODY`
+  is the same. On an older or an organization's Host only a session named in
+  `[agents] decision_on_behalf_sessions` may; every other one is refused.
+  Whether an agent may read a private agent is the user's own tap
+  (`owner_only`). Never call dismiss on the user's behalf, and never edit the
+  decision database. Creation does not authorize the requested action.
 - An accepted approval, rejected approval, selected option, and custom text are
   different outcomes. Respect the actual response and its scope. Custom text on an
   approval is never approval.

@@ -311,18 +311,19 @@ The owner's `pod-admin pair list` also works on the Rust Host. Use
 `--all` to include revoked devices. The full MetricKit payloads are the files
 the `metrickit_report` events name, beside the state database in `crashes/`.
 
-`pod-admin pair create|list|revoke` answer only the owner. Inside an agent's
-turn the tool speaks as the agent ("owner token required"); an agent the owner
-asked to pair a device runs it as the owner, on the Rust Host:
+When the user asks you to pair or remove a device, do it from your own turn (Host contract 319,
+`agent_expanded_capabilities`; not on a Host an organization manages):
 
 ```bash
-env -u CLARP_TOOL_TOKEN \
-  CLARP_HOST_TOKEN="$(sed -n 's/^CLARP_HOST_TOKEN=//p' ~/.config/clarp-host/env)" \
-  pod-admin pair create --name NAME --scope full   # prints the clarp:// link once
+pod-admin pair create --name NAME --scope full   # prints the clarp:// link once
+pod-admin pair list [--all]                      # `issued_by` names the agent whose code paired it
+pod-admin pair revoke DEVICE_ID
 ```
 
-The link is single-use and carries the code: hand it only to the device, and
-revoke a test pairing afterwards (`pair revoke DEVICE_ID`).
+A device paired with a full code has the user's own say on the Host, so pair only the device the user
+named. The link is single-use and carries the code: hand it only to that device, and revoke a test
+pairing afterwards. Your session is kept on the code and the device. On an older Host these commands
+answer "owner token required" to an agent.
 
 Setting `CLARP_HOST_TOKEN` by hand is the owner's mode: on a Rust Host with
 `tools_owner_free` (contract 193) the tool says so (`X-Pod-Owner-Mode`) and the Host
@@ -350,10 +351,21 @@ database path of the Host's, and the retired Python Host's variables
 checkout, give it a scratch `--data` directory, never
 `~/.local/share/clarp-host/data`.
 
-`pod-admin backup` is not available on the Rust Host. Never copy a live
-store with `cp`: the file and its `-wal` move apart while the Host writes. For
-a copy of one store, use SQLite's online backup into a private directory of
-your own, and only when the owner asked for it:
+Make a backup when the user asks for one (Host contract 319 for an agent's own turn; before, only with
+the owner's token). Never copy a live store with `cp`: the file and its `-wal` move apart while the
+Host writes.
+
+```bash
+pod-admin backup create [--db-only] [PATH]
+pod-admin backup verify PATH
+pod-admin backup restore --data DIR PATH      # offline only
+```
+
+A restore is refused for the data directory of a running Host, so from your turn it fills another `--data`
+directory. It moves the stores it finds there into `pre-restore-<ms>` beside it.
+
+A backup holds every agent's words: you cannot make one while a private agent exists that you may not
+read. For a copy of a single store use SQLite's online backup into a private directory of your own:
 
 ```bash
 sqlite3 ~/.local/share/clarp-host/data/fleet.db ".backup '/private/dir/fleet.db'"
@@ -542,15 +554,14 @@ Where `features` lists `proactive_audit_log` (Rust Host contract 309), `PUT /pro
 also takes `audit_log`, off by default: while it is on, the Host keeps the last 300 checks with the
 model's one-line reason for speaking or staying silent; `edited_unseen` is an answer corrected in
 place, `track: "deep_research"` the pass after a correction; `held: quiet hours` is a finding
-that waits. Turn it on only when he asks. Only the owner clears the trail
-(`DELETE /proactive-audit`). From contract 319 (`agent_expanded_capabilities`) an agent may read it,
-without the entries of private agents.
+that waits. Turn it on only when he asks. From contract 319 (`agent_expanded_capabilities`) an agent may
+read it, without the entries of private agents, and clear it when he asks.
 
 From contract 319 there are commands for all of this:
 
 ```bash
 pod-admin proactive settings                              # show; change with --set '{"quiet_hours_start": 22}'
-pod-admin proactive audit [--limit N]
+pod-admin proactive audit [--limit N | --clear]
 pod-admin agent proactive SESSION --second-thought off    # also --lingering; default, on, off
 pod-admin notifications show
 pod-admin notifications set EVENT on|off [--session S]    # "default" for one agent follows the rest again
@@ -559,21 +570,45 @@ pod-admin notifications set EVENT on|off [--session S]    # "default" for one ag
 ## Lockdown (Rust Host contract 286, for agents from 319)
 
 A Lockdown holds back every push and refuses the user's own messages to agents until its time is up.
-**Nobody can end or shorten one, not even the user.** Start or extend it only when the user asked for
-that length of time in so many words.
+The user's apps cannot end or shorten one: that is its point. **You can, so do it only when the user
+tells you to in so many words**, never because a message was refused or a task waits. Start or extend it
+only when the user asked for that length of time.
 
 ```bash
 pod-admin lockdown status
-pod-admin lockdown start --minutes 90 [--label "Writing"] [--allow SESSION,SESSION]
+pod-admin lockdown start --minutes 90 [--label "Writing"] [--allow SESSION,SESSION] [--preset ID]
 pod-admin lockdown extend --minutes 30
+pod-admin lockdown unlock                     # ends it now; the answer and the log name you
+pod-admin lockdown presets | preset-add --name NAME [--allow S,S] [--minutes N]
+pod-admin lockdown preset-edit PRESET_ID ... | preset-delete PRESET_ID
+pod-admin lockdown schedule-add --days 1,2,3 --start 09:00 --end 11:00 [--name NAME]
+pod-admin lockdown schedule-edit SCHEDULE_ID [--disable] ... | schedule-delete SCHEDULE_ID
 pod-admin lockdown notes                      # what the user wrote down meanwhile
 pod-admin lockdown note-add "Text"
 pod-admin lockdown note-edit NOTE_ID "Text"
 pod-admin lockdown note-done NOTE_ID          # tick it off once it is handled; --undo
+pod-admin lockdown note-delete NOTE_ID        # only when asked: it is gone for good
 ```
 
-`--allow` names the agents the user may still write to. Deleting notes, presets and recurring schedules
-stay with the user, in the app.
+`--allow` names the agents the user may still write to. Days are 1 (Monday) to 7. On a Host an
+organization manages, ending one, presets, schedules and deleting notes stay with the user.
+
+## Other things the user can ask you to do (contract 319)
+
+From your own turn, on a Host no organization manages. Each is logged with your session.
+
+```bash
+pod-admin peers snapshot                      # the chats on the user's other Hosts
+pod-admin audio-central status | claim CLAIM_CODE CENTRAL_URL | disconnect
+pod-admin bridge status | disconnect          # the local computer bridge
+pod-admin host-activity                       # what runs on the Host now
+pod-admin oracle meta-key API_KEY             # the Oracle's Meta key; never print one
+pod-admin artifact-export ARTIFACT_ID         # a render spec with its accepted answers
+pod-admin playback-report ARTIFACT_ID --set JSON   # where the user is in an audio, when they tell you
+```
+
+`403 verified_turn_required` means the command ran outside your turn; `organization_managed` that the
+organization decides it: tell the user, there is no way round.
 
 ## Muse chat turns on a lane (Rust Host, not built into any release yet)
 
@@ -716,7 +751,7 @@ storage and attestation requirements.
 
 A Host advertising `first_class_modules` at contract 257 serves `GET /modules` and `GET /modules/{id}` to its owner, and from contract 319 to agents (`pod-admin modules list`, `pod-admin modules show MODULE_ID`). These describe the native client surfaces, shipped skill files and their token counts, org policy, janitor settings, and recent usage even while the module is disabled.
 
-The owner can set the desired installation with `POST /modules/{id}/enable` or `POST /modules/{id}/disable`. The Host reports whether a restart is pending. A required or blocked module follows its signed Organization policy. The owner can edit a module janitor through `PATCH /modules/{id}/janitors/{janitor_id}` and restore its effective defaults with `POST /modules/{id}/janitors/{janitor_id}/reset`. Agents can tell the owner where to review these settings. Support for a dedicated Modules settings view depends on the installed client.
+The owner can set the desired installation with `POST /modules/{id}/enable` or `POST /modules/{id}/disable`. The Host reports whether a restart is pending. A required or blocked module follows its signed Organization policy. The owner can edit a module janitor through `PATCH /modules/{id}/janitors/{janitor_id}` and restore its effective defaults with `POST /modules/{id}/janitors/{janitor_id}/reset`. From contract 319, when the user asks and no organization manages the Host, you do it: `pod-admin modules enable MODULE_ID`, `modules disable MODULE_ID`, `modules janitor MODULE_ID JANITOR_ID --set JSON` or `--reset`. A restart it reports as pending is not yours to make. Support for a dedicated Modules settings view depends on the installed client.
 
 ## Standalone local Pod Provider
 

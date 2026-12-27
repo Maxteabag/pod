@@ -41,6 +41,10 @@ verified on the intended deployment separately.
 
 ## Connection and selection
 
+The owner or a full device does this; on a Host with `agent_expanded_capabilities` (contract 319) that no
+organization manages an agent can too: `pod-admin audio-central status`,
+`pod-admin audio-central claim CLAIM_CODE CENTRAL_URL` and `pod-admin audio-central disconnect`.
+
 1. Use `server_id` from `GET /server-info` when requesting a claim code.
    Send `claim_code` and `central_url` to `POST /audio-central/claim`.
    A successful claim returns `connected`, `computer_id`, `account_id` and

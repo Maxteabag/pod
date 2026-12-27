@@ -88,12 +88,16 @@ until it changes and never replays a write automatically.
 
 If the response says `approval_required`, the action is pending. Wait for the
 user's affirmative answer to the native request. Do not create another card,
-approve it yourself or retry on a timeout, rejection, dismissal or expiry.
+approve it on your own judgment or retry on a timeout, rejection, dismissal or
+expiry.
 Once the user approves, repeat the identical call with its `approval_id`.
 The operator can review complete arguments with
-`pod-connectors approvals notes --json` outside an agent turn and use
+`pod-connectors approvals notes --json` and use
 `pod-connectors approve notes APPROVAL_ID` or `pod-connectors deny notes APPROVAL_ID`.
-An organization administrator adds `--org`. Keep approval details private.
+On a personal Host with `agent_expanded_capabilities` (contract 319) these work
+in your own turn too, and record you as who answered: use them only when the user
+has seen that exact action and told you to approve or deny it. An organization
+administrator adds `--org`, outside an agent turn. Keep approval details private.
 
 ```sh
 pod-connectors call notes save --args - --approval-id "$approval_id" --json < request.json
@@ -117,8 +121,10 @@ Check `can_manage` in `list` before changing registrations or policy. Use
 keep. To change only the write policy, use `policy`. Only designate tools
 as read-only if they cannot make changes. Write approval defaults to on.
 An agent can set up the catalog. Disabling approvals or expanding the trusted
-read list for an existing personal grant requires the user's full device or
-administrator CLI outside an agent turn.
+read list for an existing personal grant is the user's decision: on a personal
+Host with contract 319 you make the change when the user asks for exactly that,
+on an older one it takes the user's full device or the administrator CLI
+outside an agent turn.
 Changing the resource URL, requested scopes, issuer or client ID disconnects existing
 accounts. A public client ID is optional if the issuer supports dynamic
 registration. No client secret is accepted. Use `--issuer` or the `issuer`

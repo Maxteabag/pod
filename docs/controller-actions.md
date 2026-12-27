@@ -33,9 +33,9 @@ behaviour on the phone.
 | Request | Who | |
 |---|---|---|
 | `GET /controller-actions` | any device | `{revision, actions, mappings, types, buttons, gestures}` |
-| `POST /controller-actions` | local administrator | create; 201 `{action}` |
-| `POST /controller-actions/update` | local administrator | `{id, …changed fields}` |
-| `POST /controller-actions/delete` | local administrator | `{id}`; also clears its mappings |
+| `POST /controller-actions` | local administrator, or an agent's verified turn from Host 319 | create; 201 `{action}` |
+| `POST /controller-actions/update` | the same | `{id, …changed fields}` |
+| `POST /controller-actions/delete` | the same | `{id}`; also clears its mappings |
 | `POST /controller-actions/mappings` | full device | `{device, button, gesture, action_id}`; `action_id: null` clears |
 | `POST /controller-actions/<id>/invoke` | paired device, limited too | `{request_id}` required; optional `device`, `button`, `gesture`, `source_kind` for the audit |
 | `GET /controller-actions/audit?limit=` | any device | newest first |
