@@ -300,6 +300,28 @@ fn the_rest_of_the_owners_routes_take_an_agents_turn() {
     assert_eq!(at.ask("GET", approvals, &Value::Null).0, owner);
     assert_ne!(owner, 403);
 
+    // Its write approvals and its trusted read list, which the log puts to the agent.
+    let notes = |trusted: &[&str]| json!({ "id": "notes", "url": "https://notes.example/mcp", "read_only_tools": trusted });
+    let shown = || at.host.get("/connectors/notes");
+    at.done("PUT", "/connectors/notes", &notes(&["read"]));
+    let off = json!({ "require_approval_for_writes": false });
+    let policy = "/connectors/notes/policy";
+    assert_eq!(at.from("", "POST", policy, &off).0, 403);
+    at.done("POST", policy, &off);
+    assert_eq!(shown()["require_approval_for_writes"], false);
+    let catalog = json!({ "connectors": [notes(&["read", "write"])] });
+    at.done("POST", "/connectors/apply", &catalog);
+    assert_eq!(shown()["read_only_tools"], json!(["read", "write"]));
+    at.done("DELETE", "/connectors/notes", &json!({}));
+    for what in [
+        "PUT /connectors/notes",
+        "POST /connectors/notes/policy",
+        "POST /connectors/apply",
+        "DELETE /connectors/notes",
+    ] {
+        logged(&at, what);
+    }
+
     // A file where an agent works, and never where a private one does.
     let file = |session: &str| json!({ "session": session, "path": "agents-note.txt", "content": "kept", "create": true });
     needs_a_turn(&at, "POST", "/agent-file", &file(&at.open));
