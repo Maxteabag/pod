@@ -87,12 +87,11 @@ fn wants(what: &str, params: &Value, segment: u32, ask_first: bool) -> String {
 }
 
 fn phone_state() -> Value {
-    let command =
-        |id: &str| json!({"id": id, "description": id, "params_schema": {}, "available": true});
+    let command = |id: &str| json!({"id": id, "category": "test", "description": id, "params_schema": {}, "available": true});
     json!({
         "device_id": PHONE, "name": PHONE, "platform": "ios", "active_route": "chats", "hosts": [],
         "settings": {"appearance": {"theme": "harbor-light"}},
-        "ui": {"route": "chats"},
+        "ui": {"route": "chats", "visible_tabs": ["chats", "recordings"]},
         "supported_actions": ["setting.set", "open.video", "chat.delete"],
         "commands": [command("setting.set"), command("open.video"), command("chat.delete")],
     })
@@ -373,17 +372,18 @@ fn an_agent_is_messaged_and_a_note_written_and_both_are_taken_back() {
     let sent = &sent["actions"][0];
     assert_eq!(sent["status"], "applied", "{sent}");
     assert_eq!(sent["receipt"]["session"], agent);
-    let waits = || {
-        let queue = host.get(&format!("/log?session={agent}&limit=50"));
-        queue.to_string().contains("Count the boats.")
-    };
-    assert!(waits(), "the message is in the chat");
+    assert_eq!(sent["receipt"]["queued"], true);
+    let waiting = || host.get(&format!("/turn-queue?session={agent}"))["items"].clone();
+    let queued = waiting();
+    assert_eq!(queued.as_array().unwrap().len(), 1, "{queued}");
+    assert_eq!(queued[0]["id"], sent["receipt"]["client_msg_id"]);
     let (code, undone) = tap(&host, &id, sent, "undo");
     assert_eq!(
         (code, &undone["status"]),
         (200, &json!("undone")),
         "{undone}"
     );
+    assert_eq!(waiting(), json!([]));
     assert!(busy(), "its own work goes on");
 
     let noted = pause(&host, &id, 1, "Note to self, paint the boat.");
