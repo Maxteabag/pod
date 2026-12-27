@@ -15,6 +15,8 @@ use crate::{
     vacuum,
 };
 
+mod plans;
+
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
 struct Scratch(PathBuf);
