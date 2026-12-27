@@ -61,7 +61,7 @@ jobs:
         run: |
           set -euo pipefail
           # This contains the disappearance fix, before its ordering correction.
-          baseline=6a80900dd7c44972a393d285a47c4dbfb6ba7ad3
+          baseline=27fbe43cee0f0b783ba194cac04195a6b313240c
           git fetch --no-tags --depth=1 origin "$baseline"
           file=core/src/history_fold.rs
           live=core/src/live_present/mod.rs
