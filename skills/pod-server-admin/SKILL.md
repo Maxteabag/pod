@@ -513,13 +513,9 @@ about something real in the world that meets their interests, place and the date
 On a Host with `message_self_edit` in `features` (Rust Host contract 314), Second Thought corrects an
 answer in place when it is certain that the user has not seen it: the first version stays in the
 row's `edit_history`, with the reason, and nobody is notified. An answer that was or may have been
-seen gets a message after it. If one of your answers was corrected so, your next prompt says it in a
-`<clarp-edited-reply>` block: the text there is what the user reads as yours. No app shows the
-history yet. After every correction one **deep research** pass looks into the same question and
+seen gets a message after it. No app shows the history yet. After every correction one **deep research** pass looks into the same question and
 writes in the chat (`proactive: "deep_research"`) only if the correction missed something.
-A tap is not part of the agent's own conversation. When the user asks about a message you do not
-know ("how did you find this?"), look for a row with `proactive` in your chat's `GET /log`, and read
-the notebook: Lingering notes there which memories and which search led to it. Read it only for that;
+The checks run outside your session, so your next turn tells you what they said: a `<clarp-afterthoughts>` block at the head of the prompt has every tap the user got in this chat and every answer of yours that was corrected in place since your last turn, once, oldest first. The user has read it as yours. Stand by it, or say so where it is wrong; do not repeat it or read it aloud. Where the check's model finds that you have to act on it yourself before the user writes again, the Host starts a turn of yours at once ("Acting on an afterthought" in the chat), never in quiet hours. When the user asks how a tap was found, look for a row with `proactive` in your chat's `GET /log`, and read the notebook: Lingering notes there which memories and which search led to it. Read it only for that;
 it is private to the user, and Lingering writes it.
 Both run with full agent access (files, shell, the user's settings, skills and MCP servers, no
 permission prompts), ephemeral and isolated from every agent's live session, for at most 15 minutes,
@@ -529,7 +525,7 @@ approval, and to raise that in the tap; the Host does not enforce it. Both respe
 hours, the only limit the Host sets: there is no cap on taps a day, and the model judges whether a
 finding is worth one. Second Thought checks a turn whatever the hour: what it finds in quiet hours is
 held, and once they end the model judges whether it still matters. So a tap can come in the morning
-about last evening's turn. Lingering does not sweep in quiet hours. A tap is a system row in the chat with `proactive`
+about last evening's turn. Nor does it speak ahead of you: while you answer a newer message, a finding of an earlier turn is held, and judged once your answer is in the chat. Lingering does not sweep in quiet hours. A tap is a system row in the chat with `proactive`
 set, and the owner's phone is pushed it (agent's name, the tap's words) like an agent note, unless
 the chat is muted or snoozed or update notifications are off; a silent check leaves nothing. Helpers, janitors, archived agents and agents bound to a
 provider of their own are never read. The Desktop app shows the switches (Settings, Proactive
@@ -553,8 +549,7 @@ turns a track or a chat off. The shapes are in the Host's `docs/protocol.md`, "P
 Where `features` lists `proactive_audit_log` (Rust Host contract 309), `PUT /proactive-settings`
 also takes `audit_log`, off by default: while it is on, the Host keeps the last 300 checks with the
 model's one-line reason for speaking or staying silent; `edited_unseen` is an answer corrected in
-place, `track: "deep_research"` the pass after a correction; `held: quiet hours` is a finding
-that waits. Turn it on only when he asks. From contract 319 (`agent_expanded_capabilities`) an agent may
+place, `track: "deep_research"` the pass after a correction; `held: quiet hours` and `held: the agent is answering` are findings that wait. Turn it on only when he asks. From contract 319 (`agent_expanded_capabilities`) an agent may
 read it, without the entries of private agents, and clear it when he asks.
 
 From contract 319 there are commands for all of this:
