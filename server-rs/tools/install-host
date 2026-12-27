@@ -1689,7 +1689,7 @@ cat > "$units/.$socket_unit.new" <<EOF
 # Written by server-rs/tools/install-host. The port of the Rust Clarp Host, held open while the
 # Host is restarted: what comes in meanwhile waits for the next Host instead of being refused.
 [Unit]
-Description=Clarp Host (Rust): its port
+Description=Pod Host: its port
 
 [Socket]
 ListenStream=$listen
@@ -1704,7 +1704,7 @@ mv -f "$units/.$socket_unit.new" "$units/$socket_unit"
 cat > "$units/clarp-host.service" <<EOF
 # Written by server-rs/tools/install-host. The Rust Clarp Host, version $version.
 [Unit]
-Description=Clarp Host (Rust)
+Description=Pod Host
 Requires=clarp-host.socket
 After=network-online.target clarp-host.socket
 
@@ -2002,9 +2002,9 @@ echo "default speech-to-text: $transcription_engine"
 if [ -n "$relay_as" ]; then
     echo "phones reach it through the connection relay as \"$relay_as\" (by $relay_config)"
 elif [ -n "$relay_config" ]; then
-    echo "the primary connection relay is off (--relay on turns it on)"
+    echo "connection relay: off (optional; --relay on uses one you run)"
 else
-    echo "the primary connection relay has no configuration file"
+    echo "connection relay: none set up (optional)"
 fi
 for name_also in ${extra_names[@]+"${extra_names[@]}"}; do
     echo "phones already paired through relay name $name_also can reach this Host there"
@@ -2025,23 +2025,30 @@ next_steps() {
     if [ -z "$claude$codex$opencode$agy" ]; then
         echo
         echo "next: install and sign in to one agent CLI (any one is enough):"
-        echo "  Claude Code: curl -fsSL https://claude.ai/install.sh | bash && claude auth login"
-        echo "  Codex:       npm install -g @openai/codex && codex login --device-auth"
+        echo "  Claude Code: curl -fsSL https://claude.ai/install.sh | bash && ~/.local/bin/claude auth login"
+        echo "  Codex:       npm install -g --prefix ~/.npm-global @openai/codex && ~/.npm-global/bin/codex login --device-auth   (needs Node.js)"
         echo "  OpenCode:    curl -fsSL https://opencode.ai/install | bash -s -- --version $opencode_pin   (free models, no account)"
     fi
     echo
-    echo "check that agents can work: pod-admin doctor"
+    case ":$PATH:" in
+        *":$HOME/.local/bin:"*) ;;
+        *)
+            echo "this terminal does not find pod-admin yet. Run this, and add it to your shell profile:"
+            echo "  export PATH=\"\$HOME/.local/bin:\$PATH\""
+            ;;
+    esac
+    echo "check that agents can work, and what to do next: pod-admin doctor"
     if [ "$is_macos" != 1 ] && [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || true)" != yes ]; then
         echo "warning: agents stop when you log out of this computer. Keep them running with:"
         echo "  loginctl enable-linger \"\$USER\"   (if that is refused, an administrator runs: sudo loginctl enable-linger $(id -un))"
     fi
     echo
     echo "connect an app:"
-    echo "  Desktop on this computer: open Pod Desktop; it finds this Host by itself."
+    echo "  Desktop on this computer: get it from https://github.com/Maxteabag/pod#3-connect-desktop-or-your-iphone-about-2-minutes; it finds this Host by itself."
     echo "  iPhone (iOS 26+): get \"Pod - AI Agents\" from https://apps.apple.com/app/id6777478543, then pair:"
     echo "    Tailscale:      tailscale serve --bg $port && pod-admin pair create"
     echo "    Same Wi-Fi:     pod-admin pair create --url http://<lan-ip>:$port --allow-local$lan_listen"
-    echo "    Your own relay: pod-admin pair create --relay   (see docs/security/relay-authentication.md)"
+    echo "    Your own relay: pod-admin pair create --relay   (https://github.com/Maxteabag/pod/blob/main/docs/security/relay-authentication.md)"
 }
 if [ "$is_macos" = 1 ]; then
     cat > "$share/bin/.clarp-host-launch.new" <<EOF

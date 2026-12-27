@@ -135,11 +135,9 @@ main() {
 
     # A Host the user installs should not stop when they log out: lingering keeps their user
     # manager, and the Host with it, running. Most systems let a user turn it on for themselves;
-    # where one asks for a password, it is left as it is and said.
+    # where one asks for a password, it is left as it is, and install-host says so at its end.
     if [ "$os" = linux ] && [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || true)" != yes ]; then
-        if ! loginctl enable-linger --no-ask-password "$(id -un)" > /dev/null 2>&1; then
-            say "warning: agents stop when $(id -un) logs out, because this system does not let a user keep their services running. Fix: loginctl enable-linger \"\$USER\" (if that is refused, an administrator runs: sudo loginctl enable-linger $(id -un)). pod-admin doctor checks it."
-        fi
+        loginctl enable-linger --no-ask-password "$(id -un)" > /dev/null 2>&1 || true
     fi
 
     local status=0
