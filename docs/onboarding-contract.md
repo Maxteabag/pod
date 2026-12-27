@@ -11,12 +11,12 @@ Voice output is scoped to one Computer. Supported choices are:
 - `cartesia`: cloud streaming, recommended when an API key is configured.
 - `elevenlabs`: cloud streaming.
 - `deepgram`: cloud streaming.
-- `clarp`: managed Clarp Voice, routed through Audio Central instead of a
+- `clarp`: managed Pod Voice, routed through Audio Central instead of a
   Computer-local key.
 - a custom adapter id: local or self-hosted synthesis you install yourself.
 - `none`: no synthesized speech.
 
-Fallback is an explicit second choice and defaults to `none`; Clarp never
+Fallback is an explicit second choice and defaults to `none`; Pod never
 silently moves work to another paid provider. Agent voice values remain a
 provider-to-voice mapping. A missing mapping is reported rather than charged to
 an unrelated provider.
@@ -59,7 +59,8 @@ is not configured by Pod.
 
 - `pod-admin` subcommands are the automation and recovery authority.
   `pod-admin doctor` reports the Host, linger on Linux, and each backend's CLI,
-  version and sign-in, with the command that fixes each.
+  version and sign-in, with the command that fixes each, and ends with the one next
+  step. `--fix` turns linger on where the system lets the user.
 - The Host has no interactive setup interface; `pod-tui` is not part of it yet.
 - A Host is installed on Linux or macOS with
   `curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash`,

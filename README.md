@@ -34,7 +34,7 @@ export PATH="$HOME/.local/bin:$PATH"   # add this line to your shell profile too
 pod-admin doctor
 ```
 
-Look for `OK    Host`. On a Linux server, also run `loginctl enable-linger "$USER"` (or ask an administrator to run `sudo loginctl enable-linger <you>`). Without it, systemd stops the Host and every running agent when you log out. `pod-admin doctor` warns while linger is off.
+Look for `OK    Host`. `doctor` says `Not ready` until step 2 is done, and its `Next:` line is always the one thing to do next. On a Linux server, also run `loginctl enable-linger "$USER"` (or ask an administrator to run `sudo loginctl enable-linger <you>`). Without it, systemd stops the Host and every running agent when you log out. `pod-admin doctor` warns while linger is off, and `pod-admin doctor --fix` turns it on where your system allows it.
 
 If the Host is unavailable, check that port 7690 is free. See [installation details, updates and recovery](docs/personal-host.md).
 
@@ -52,8 +52,7 @@ claude auth login
 **Codex** (ChatGPT account or API key). It needs Node.js 16 or newer. On Ubuntu or Debian, `sudo apt install nodejs npm` provides it. Install Codex under your home directory, so it needs no sudo:
 
 ```bash
-npm config set prefix ~/.npm-global
-npm install -g @openai/codex
+npm install -g --prefix ~/.npm-global @openai/codex
 export PATH="$HOME/.npm-global/bin:$PATH"   # add this line to your shell profile too
 codex login --device-auth
 ```
@@ -66,7 +65,9 @@ export PATH="$HOME/.opencode/bin:$PATH"
 opencode models | grep -E 'free|big-pickle'   # the free models
 ```
 
-Run `pod-admin doctor` again. It lists each backend as installed, its version and whether it is signed in, with the exact command that fixes anything missing. If you skip the sign-in, the apps can do it for you: on a Host with one user, the **Sign in** button in Desktop or iOS starts the CLI’s own sign-in.
+The free models have a usage limit. OpenCode 1.x also stalls now and then: Pod ends such a turn after 90 seconds and says so. Send the message again.
+
+Run `pod-admin doctor` again. It lists each backend as installed, its version and whether it is signed in, with the exact command that fixes anything missing. It ends with `Ready` once an agent can answer. If you skip the sign-in, the apps can do it for you: on a Host with one user, the **Sign in** button in Desktop or iOS starts the CLI’s own sign-in.
 
 Now give one agent a project you trust. Use the backend you installed (`claude`, `codex` or `opencode`):
 

@@ -2,7 +2,7 @@
 
 The [three install steps](../README.md#install-in-three-steps) use prebuilt binaries. The Host runs under your OS account and keeps working while the client is disconnected. Closing the laptop can still suspend the Host.
 
-On Linux the installer tries to enable user lingering so the service survives logout. Where it may not (a minimal VPS or container without polkit), it says so and carries on. Run `loginctl enable-linger "$USER"`, or have an administrator run `sudo loginctl enable-linger <user>`. Until then, systemd stops the Host and its running agents when your last session ends, and `pod-admin doctor` warns.
+On Linux the installer tries to enable user lingering so the service survives logout. Where it may not (a minimal VPS or container without polkit), it says so and carries on. Run `loginctl enable-linger "$USER"`, or have an administrator run `sudo loginctl enable-linger <user>`. Until then, systemd stops the Host and its running agents when your last session ends, and `pod-admin doctor` warns. `pod-admin doctor --fix` tries again to turn it on.
 
 ## Install and maintain the Host
 
@@ -12,13 +12,15 @@ Run the same installer to update an existing Host. It retains the CLI paths and 
 
 The installer writes the owner CLI under `~/.local/bin`. If the command is missing in a new terminal, add that directory to your shell’s PATH. Run `pod-admin paths` to find this installation’s configuration, database, logs, service and tools. The share directory holds binaries under `bin/`, conversations and SQLite state under `data/`, and rollback files under `releases/`. Protect the configuration and data as you would the projects themselves.
 
-If `pod-admin doctor` cannot reach the service, check the installer output, user session and chosen port. A healthy Host can still lack a usable agent CLI. `doctor` shows each backend: whether its CLI is found, whether its version is supported and whether it is signed in, with the exact command that fixes it. The Host looks for CLIs each time it starts a turn, in `~/.local/bin`, `~/.npm-global/bin`, `~/.opencode/bin`, `~/.bun/bin`, nvm’s Node directories, `/usr/local/bin`, `/opt/homebrew/bin` and your login shell’s PATH. A CLI installed after the Host works without reinstalling it. To pin one program, pass its path to the installer, for example `--codex ~/bin/codex`.
+If `pod-admin doctor` cannot reach the service, check the installer output, user session and chosen port. A healthy Host can still lack a usable agent CLI. `doctor` shows each backend: whether its CLI is found, whether its version is supported and whether it is signed in, with the exact command that fixes it, and ends with the one step to take next. The Host looks for CLIs each time it starts a turn, in `~/.local/bin`, `~/.npm-global/bin`, `~/.opencode/bin`, `~/.bun/bin`, nvm’s Node directories, `/usr/local/bin`, `/opt/homebrew/bin` and your login shell’s PATH. A CLI installed after the Host works without reinstalling it. To pin one program, pass its path to the installer, for example `--codex ~/bin/codex`.
 
 On a Host with one user, the apps’ **Sign in** button runs the CLI’s own sign-in (`claude auth login`, `codex login --device-auth` and so on) and shows its link and code. You can also sign in from a terminal as the user that runs the Host.
 
 ## Work with agents
 
 Choose a backend with `--backend` when creating an agent. Use `claude` for Claude Code, `codex` for Codex, `agy-acp` for Gemini through Antigravity, `grok` for Grok Build or `opencode` for OpenCode. The Host also accepts `deepseek` through OpenCode and `muse` through Muse Code.
+
+Without `--backend`, a new agent gets Claude Code, or the first CLI found on the computer where Claude Code is not installed. The built-in janitors choose the same way until you set their defaults in Settings.
 
 Use `pod-admin sessions` to find a session. `pod-admin agent fork --help` shows how to branch a conversation. `pod-admin agent transit --help` shows how to change backends. Review which conversation data the destination provider will receive before a move. `pod-admin schedule list` lists recurring prompts.
 
