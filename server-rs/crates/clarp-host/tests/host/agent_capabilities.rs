@@ -27,7 +27,8 @@ pub(super) fn scene_with(place: &Place, more: &[(&str, &str)]) -> Scene {
     program(&codex, CODEX);
     let mut extras = vec![("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())];
     extras.extend_from_slice(more);
-    let host = place.start_in(TOKEN, &[], &extras);
+    let peers = place.root.join("peers.json");
+    let host = place.start_in(TOKEN, &["--peers", peers.to_str().unwrap()], &extras);
     let open = host.new_agent("Open");
     host.send(&open, "the first thing said", "open-1");
     wait_for("the open agent's turn", || host.state(&open) == "done");
@@ -241,6 +242,11 @@ fn saved_chats_are_switched_at_the_end_of_the_turn_and_never_a_private_agents() 
     assert_eq!(conversation(), before);
     at.host.post("/stop", json!({ "session": at.open }));
     wait_for("the chat is switched", || conversation() != before);
+    // The first turn of the new chat: the turns of the chat before it prove nothing any more.
+    at.host.send(&at.open, "a new start", "open-3");
+    wait_for("the new chat's turn", || {
+        at.host.turns(&at.open).len() >= 2 && at.host.state(&at.open) == "done"
+    });
 
     let saved = at.said(&place, &["pod-admin", "chats", "list"]);
     let id = saved["sessions"][0]["history_id"].as_str().unwrap();
@@ -499,7 +505,7 @@ fn an_agent_deletes_a_recording_and_keeps_libraries_in_order() {
             "pod-agent-artifacts",
             "create",
             &at.open,
-            "report",
+            "document",
             "Findings",
         ],
     );

@@ -217,7 +217,7 @@ fn admin_doctor_backup_skills_and_release_guidance_work_end_to_end() {
     assert_eq!(report["agents"]["broken"], json!([]));
     assert!(report["open_files"]["open"].as_u64().unwrap_or(0) > 0);
 
-    // 2. `clarp-admin backup create` requires owner token
+    // 2. `clarp-admin backup create` takes the owner's token or an agent's turn
     let backup_dir = place.root.join("backup-out");
     let tools_token = clarp_host::tool_token(owner);
     let refused = place
@@ -236,7 +236,7 @@ fn admin_doctor_backup_skills_and_release_guidance_work_end_to_end() {
         .ended();
     assert_eq!(refused.status.code(), Some(1));
     assert!(
-        String::from_utf8_lossy(&refused.stderr).contains("administrator token"),
+        String::from_utf8_lossy(&refused.stderr).contains("verified_turn_required"),
         "{}",
         String::from_utf8_lossy(&refused.stderr)
     );

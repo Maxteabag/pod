@@ -99,7 +99,7 @@ fn not_here(what: &str) -> ToolAnswer {
             "pod-admin {what}: restart the Host with `systemctl --user restart clarp-host.service` \
              on Linux, or by running the installer again on macOS. Running turns are cut off."
         ),
-        "peers" => "pod-admin peers: only `pod-admin peers list` is supported.".to_owned(),
+        "peers" => "pod-admin peers: say list, snapshot, add or remove.".to_owned(),
         "uninstall" => "pod-admin uninstall: stop and disable the service with \
              `systemctl --user disable --now clarp-host.service` (or your OS service manager) \
              and remove ~/.local/share/clarp-host."

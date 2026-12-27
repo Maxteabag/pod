@@ -272,10 +272,14 @@ fn the_rest_of_the_owners_routes_take_an_agents_turn() {
         needs_a_turn(&at, "GET", path, &Value::Null);
         at.done("GET", path, &Value::Null);
     }
-    said(&["peers", "add", "laptop", "http://127.0.0.1:9", "a-token"]);
+    let there = "http://127.0.0.1:9";
+    said(&["peers", "add", "laptop", there, "--token", "a-token"]);
     let listed = said(&["peers", "list"]);
     assert_eq!(listed[0]["name"], "laptop", "{listed}");
-    said(&["peers", "remove", "laptop"]);
+    let (code, out, err) = at.tool(&place, &["pod-admin", "peers", "remove", "laptop"]);
+    assert_eq!(code, 0, "{out}{err}");
+    logged(&at, r#"add peer "laptop""#);
+    logged(&at, r#"remove peer "laptop""#);
     assert_eq!(said(&["peers", "list"]), json!([]));
     said(&["peers", "snapshot"]);
     said(&["audio-central", "status"]);
@@ -300,6 +304,32 @@ fn the_rest_of_the_owners_routes_take_an_agents_turn() {
     let file = |session: &str| json!({ "session": session, "path": "agents-note.txt", "content": "kept", "create": true });
     needs_a_turn(&at, "POST", "/agent-file", &file(&at.open));
     at.done("POST", "/agent-file", &file(&at.open));
+
+    // The id a file keeps when it comes from another Host.
+    let moved = |turn: &str| {
+        let mut said = vec![
+            ("x-session", at.open.as_str()),
+            ("x-asset-id", "asset_moved"),
+        ];
+        said.extend([("x-file-name", "note.png"), ("content-type", "image/png")]);
+        if !turn.is_empty() {
+            said.push(("x-clarp-turn", turn));
+        }
+        let answered = fetch(
+            &at.host,
+            &at.tools,
+            "POST",
+            "/media",
+            &said,
+            b"\x89PNG\r\n\x1a\nmoved",
+        );
+        (answered.status, answered.text())
+    };
+    assert_eq!(moved("").0, 403);
+    let (status, kept) = moved(&at.turn);
+    assert_eq!(status, 200, "{kept}");
+    assert!(kept.contains("asset_moved"), "{kept}");
+    logged(&at, "name a file's id");
 
     let backup = place.root.join("a-backup");
     let create = ["pod-admin", "backup", "create", backup.to_str().unwrap()];
@@ -330,7 +360,7 @@ fn playback_an_agent_reports_is_kept_under_its_name() {
     );
     assert_eq!(
         at.host.get(progress)["playback_progress"]["position_sec"],
-        90
+        90.0
     );
 
     let now = now_ms();

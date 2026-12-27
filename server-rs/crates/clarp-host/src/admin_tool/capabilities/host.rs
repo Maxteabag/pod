@@ -10,7 +10,7 @@ use crate::artifact_tool::{Parsed, parse};
 use crate::edge::path_segment;
 
 /// The commands of this file, as they are typed.
-pub(super) const COMMANDS: [&str; 33] = [
+pub(super) const COMMANDS: [&str; 31] = [
     "artifact-export",
     "audio-central status",
     "audio-central claim",
@@ -40,8 +40,6 @@ pub(super) const COMMANDS: [&str; 33] = [
     "modules janitor",
     "oracle meta-key",
     "peers snapshot",
-    "peers add",
-    "peers remove",
     "playback-report",
     "proactive audit",
 ];
@@ -90,8 +88,6 @@ fn plain(command: &str, rest: &[String]) -> Result<Ask, String> {
         "audio-central claim" => &["claim_code", "central_url"],
         "modules enable" | "modules disable" => &["module_id"],
         "oracle meta-key" => &["api_key"],
-        "peers add" => &["name", "url", "token"],
-        "peers remove" => &["name"],
         _ => &[],
     };
     let given = parse(rest, &[], &[], wanted)?.positional;
@@ -114,11 +110,6 @@ fn plain(command: &str, rest: &[String]) -> Result<Ask, String> {
             json!({ "api_key": given[0] }),
         ),
         "peers snapshot" => Ask::get("/peers/snapshot"),
-        "peers add" => Ask::post(
-            "/peers",
-            json!({ "name": given[0], "url": given[1], "token": given[2] }),
-        ),
-        "peers remove" => Ask::delete(format!("/peers/{}", segment())),
         _ => Ask::get("/host/activity"),
     })
 }

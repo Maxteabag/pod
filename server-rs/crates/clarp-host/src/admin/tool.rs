@@ -175,13 +175,21 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
     let started_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(0));
-    // Only peers list uses the agent tool route. The owner's add/remove command still
-    // checks its authority locally before any remote pairing request.
+    // Naming a peer is done from here: it checks its own authority before it spends a pairing
+    // code at the other Host. The rest of `peers` is asked of the Host as any command.
     if matches!(name.as_str(), "pod-admin" | "clarp-admin")
         && argv.first().is_some_and(|arg| arg == "peers")
-        && !matches!(argv.as_slice(), [_, action] if action == "list")
+        && matches!(argv.get(1).map(String::as_str), Some("add" | "remove"))
+        && !argv
+            .iter()
+            .any(|arg| matches!(arg.as_str(), "-h" | "--help"))
     {
-        let result = peer_command(argv.into_iter().skip(1), token, "", address, true);
+        let turn = env
+            .get(crate::turn_identity::TURN_ENV)
+            .map(String::as_str)
+            .filter(|turn| !turn.is_empty());
+        let words = argv.into_iter().skip(1);
+        let result = peer_command(words, token, turn, "", address, true);
         return match result {
             Ok(shown) => ToolOutcome {
                 exit: 0,

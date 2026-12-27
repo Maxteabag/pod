@@ -90,6 +90,21 @@ fn owner_only(principal: &Principal) -> Result<(), ApiError> {
     }
 }
 
+/// The same for a change, which the Host's log puts to the agent that asked for it.
+async fn may_change(
+    app: &App,
+    principal: &Principal,
+    headers: &HeaderMap,
+    what: &str,
+) -> Result<(), ApiError> {
+    owner_only(principal)?;
+    let by = crate::controls::MutationCaller::from_request(app, principal, headers).await?;
+    if by.is_agent() {
+        eprintln!("clarp-host: agent request: {what} ({})", by.actor);
+    }
+    Ok(())
+}
+
 /// `GET /peers`: the Hosts this one may write to.
 async fn list(
     State(app): State<App>,
@@ -119,11 +134,12 @@ pub(crate) async fn list_public(app: &App) -> Result<Vec<Value>, ApiError> {
 async fn add(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     Json(asked): Json<Map<String, Value>>,
 ) -> Result<Json<Value>, ApiError> {
-    owner_only(&principal)?;
     let text = |key: &str| asked.get(key).and_then(Value::as_str).unwrap_or("").trim();
     let (name, token) = (text("name"), text("token"));
+    may_change(&app, &principal, &headers, &format!("add peer {name:?}")).await?;
     let invalid = || {
         ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -160,8 +176,9 @@ async fn remove(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
     Path(name): Path<String>,
+    headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    owner_only(&principal)?;
+    may_change(&app, &principal, &headers, &format!("remove peer {name:?}")).await?;
     let path = registry_path(&app).ok_or_else(none_kept)?;
     let legacy = app.fleet.directory().legacy_peers.clone();
     let removed = name.clone();

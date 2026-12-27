@@ -4332,15 +4332,14 @@ for line in [
         stderr.contains("on-behalf answer requires the designated agent's verified turn identity"),
         "{stderr}"
     );
-    // And for itself: the owner did not name Omar.
-    let again = turn("omar", &format!("ANSWER-ON-BEHALF omar {first} 1"));
-    let stderr = again["stderr"].as_str().unwrap();
-    assert!(
-        stderr.contains("session is not designated to answer on the user's behalf"),
-        "{stderr}"
-    );
     // Nobody has answered it.
     assert_eq!(resolved_by(&first_artifact), "");
+    // For itself Omar answers, though the owner's file does not name Omar: no organization
+    // manages this Host.
+    let (theirs, their_artifact) = ask("Deploy version 1.2?");
+    let again = turn("omar", &format!("ANSWER-ON-BEHALF omar {theirs} 1"));
+    assert_eq!(again["exit"], 0, "{again}");
+    assert_eq!(resolved_by(&their_artifact), "agent:omar");
 
     // The front desk answers, in its own turn: the request is answered, by the desk.
     let desk = turn("desk", &format!("ANSWER-ON-BEHALF desk {first} 1"));

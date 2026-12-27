@@ -12,7 +12,7 @@ use futures_util::future::BoxFuture;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::edge::{ApiError, App, Principal};
+use crate::edge::{ApiError, App, Principal, turn_of};
 use crate::media_manage::{self, Denied};
 
 use super::serve::{content as serve_content, no_id};
@@ -30,6 +30,8 @@ pub struct PublishRequest {
     pub moved_at: String,
     pub named_only: bool,
     pub blob: Bytes,
+    /// The turn of the agent that says which id the file has.
+    pub named_by: Option<String>,
 }
 
 /// Narrow async port backing `/media`, `/tools/media`, `/media/deleted`, `/media/delete`,
@@ -187,11 +189,16 @@ async fn publish_for<P: MediaPort>(
         header_text(headers, "x-created-at"),
     );
     let named_only = !moved_id.is_empty() && header_text(headers, "x-named-only") == "1";
+    let mut named_by = None;
     if !moved_id.is_empty() {
-        if principal.device_id().is_some() {
+        named_by = match principal {
+            Principal::Tools => turn_of(headers).map(str::to_owned),
+            _ => None,
+        };
+        if principal != Principal::Administrator && named_by.is_none() {
             return Err(ApiError::new(
                 StatusCode::FORBIDDEN,
-                "no paired device says which id a file has",
+                "only the administrator says which id a file has",
             )
             .into());
         }
@@ -229,6 +236,7 @@ async fn publish_for<P: MediaPort>(
         moved_at,
         named_only,
         blob,
+        named_by,
     })
     .await
     .map(Json)

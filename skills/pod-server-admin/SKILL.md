@@ -599,6 +599,7 @@ From your own turn, on a Host no organization manages. Each is logged with your 
 
 ```bash
 pod-admin peers snapshot                      # the chats on the user's other Hosts
+pod-admin peers add NAME URL --code CODE      # a pairing code made on that Host; peers remove NAME
 pod-admin audio-central status | claim CLAIM_CODE CENTRAL_URL | disconnect
 pod-admin bridge status | disconnect          # the local computer bridge
 pod-admin host-activity                       # what runs on the Host now

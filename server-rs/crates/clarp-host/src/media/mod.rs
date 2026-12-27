@@ -91,6 +91,9 @@ pub(super) fn bad(why: &str) -> ApiError {
 }
 
 pub(super) async fn publish_for_app(app: &App, req: PublishRequest) -> Result<Value, Denied> {
+    if req.named_by.is_some() {
+        crate::controls::acting(app, req.named_by.as_deref(), "name a file's id").await?;
+    }
     let member = app
         .member(&req.session)
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "unknown session"))?;

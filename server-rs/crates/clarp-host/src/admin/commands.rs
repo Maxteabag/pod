@@ -4,7 +4,7 @@ use std::net::ToSocketAddrs;
 
 use serde_json::{Value, json};
 
-use super::{get, post, request};
+use super::{exchange, get, post, request};
 
 /// `clarp-host peer`: names another Host for the running Host, lists the ones it knows, or
 /// forgets one. Returns what to show.
@@ -17,15 +17,41 @@ pub fn peer(
     peer_command(
         args,
         token,
+        None,
         peer_token,
         "127.0.0.1:7690".to_string(),
         json_output,
     )
 }
 
+/// [`request`], from the turn of the agent that asks where there is one: the Host's log names it.
+fn in_turn(
+    method: &str,
+    host: &str,
+    path: &str,
+    token: &str,
+    turn: Option<&str>,
+    body: Option<&Value>,
+) -> Result<(u16, Value), String> {
+    let Some(turn) = turn else {
+        return request(method, host, path, token, body);
+    };
+    let said = [
+        (crate::turn_identity::HEADER, turn.to_owned()),
+        ("Content-Type", "application/json".to_owned()),
+    ];
+    let body = body.map(Value::to_string).unwrap_or_default();
+    let (status, _, answer) = exchange(method, host, path, token, &said, body.as_bytes())?;
+    Ok((
+        status,
+        serde_json::from_slice(&answer).unwrap_or(Value::Null),
+    ))
+}
+
 pub(super) fn peer_command(
     mut args: impl Iterator<Item = String>,
     token: &str,
+    turn: Option<&str>,
     peer_token: &str,
     mut host: String,
     json_output: bool,
@@ -129,7 +155,7 @@ pub(super) fn peer_command(
             let named = json!({
                 "name": name, "url": url, "token": credential.trim(), "server_id": server_id,
             });
-            match post(&host, "/peers", token, &named)? {
+            match in_turn("POST", &host, "/peers", token, turn, Some(&named))? {
                 (200, answer) if json_output => {
                     serde_json::to_string_pretty(&answer).map_err(|error| error.to_string())
                 }
@@ -172,7 +198,7 @@ pub(super) fn peer_command(
             path.path_segments_mut()
                 .map_err(|()| "invalid peer route")?
                 .push(name);
-            match request("DELETE", &host, path.path(), token, None)? {
+            match in_turn("DELETE", &host, path.path(), token, turn, None)? {
                 (200, _) => Ok(format!("removed peer: {name}")),
                 (status, answer) => Err(refused(status, &answer)),
             }

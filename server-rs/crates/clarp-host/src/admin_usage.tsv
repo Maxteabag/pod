@@ -90,7 +90,7 @@ search	--session --limit --before	usage: pod-admin search [-h] [--session SESSIO
 client-log	--device --since --level --event --limit	usage: pod-admin client-log [-h] [--device DEVICE] [--since SINCE] [--level LEVEL] [--event EVENT] [--limit LIMIT]
 peers		usage: pod-admin peers [-h] {list,snapshot,add,remove} ...
 peers snapshot		usage: pod-admin peers snapshot [-h]
-peers add		usage: pod-admin peers add [-h] name url token
+peers add	--code --device-name --token	usage: pod-admin peers add [-h] (--code CODE [--device-name NAME] | --token TOKEN | --token-stdin) [name] url
 peers remove		usage: pod-admin peers remove [-h] name
 peers list		usage: pod-admin peers list [-h]
 location	--session --max-age --timeout	usage: pod-admin location [-h] --session SESSION [--max-age MAX_AGE] [--timeout TIMEOUT]
