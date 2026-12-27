@@ -93,7 +93,8 @@ services:
   # with distinct volumes, bind ports / ingress routes, and scoped host tokens.
   # ---------------------------------------------------------------------------
   pod-host-user1:
-    image: ${POD_HOST_IMAGE:-ghcr.io/maxteabag/pod-host:latest}
+    # Tagged by the full commit it was built from; there is no `latest`. Linux x86-64 only.
+    image: ${POD_HOST_IMAGE:-ghcr.io/maxteabag/pod/host:afd1f6e302af3fee39398045668f0612b1a6137f}
     container_name: pod-host-user1
     restart: unless-stopped
     profiles:
