@@ -226,7 +226,7 @@ pub fn long_chat_cost_check(_out: String) {
                 assert!(crate::window().is_some_and(|w| crate::control::describe(&app, &w) > 0));
             });
             cost("shortcut bar", 15, || {
-                crate::with_window(crate::commands::show_hints);
+                crate::with_window(|app, window| crate::commands::show_hints(app, window));
             });
             cost("queue changed", 15, || app.refresh(&[Change::Queue(SESSION.to_owned())]));
             true

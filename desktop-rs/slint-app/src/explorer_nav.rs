@@ -15,7 +15,7 @@ use std::time::Instant;
 use clarp_presenter::explorer_nav::{ExplorerCursor, LivePreviewCoalescer};
 use slint::{Model, SharedString, Timer, TimerMode};
 
-use crate::{App, AppWindow, pump_now};
+use crate::{App, AppWindow};
 
 struct NavState {
     cursor: ExplorerCursor,
