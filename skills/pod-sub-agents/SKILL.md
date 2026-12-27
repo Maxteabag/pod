@@ -94,10 +94,12 @@ pod-sub-agent fork probe --cwd /path/to/wt --backend agy-acp \
 ## Fork: a helper that starts from your conversation
 
 A fork is a Pod helper agent (role `helper`, parent = you, nested under
-you in the chat list, reports back like any helper) whose conversation is a
-copy of yours up to now. It already knows the plan, the decisions and what
-you read, so its task can be one or two lines instead of a full brief. You
-keep working; the child carries on alone from its copy.
+you in the chat list, reports back like any helper) that starts with the recent
+part of your conversation as text: up to 60,000 characters, each message cut at
+4,000, tool calls as one line each and no tool results. It has not seen the files
+you read or what your commands printed, and in a long chat the early decisions are
+missing too. Put the goal, the decisions it needs and the files to read in its
+task. You keep working; the child carries on alone.
 
 ```bash
 # One child in its own worktree (created beside the repo as
@@ -133,16 +135,16 @@ How to interpret the `fork` field of each child row, including older Hosts:
   worktree. The tool call you are making while forking is not in the copy
   (Claude Code writes it after the call returns); the child is told the
   conversation ended with the fork.
-- `seed`: Grok, AGY, OpenCode and DeepSeek, or a child on a different
-  backend than yours. The child starts a fresh session whose first message
-  holds the most recent part of your transcript (about 60,000 characters,
-  each turn trimmed to 4,000, tool calls as one-line summaries), then the
-  task. Put anything it must not miss into the task itself.
+- `seed`: every child on the Rust Host; on older Hosts Grok, AGY, OpenCode and
+  DeepSeek, or a child on a different backend than yours. The child starts a
+  fresh session whose first message holds the most recent part of your
+  transcript (about 60,000 characters, each turn trimmed to 4,000, tool calls
+  as one-line summaries, no tool results), then the task. Put anything it must
+  not miss into the task itself.
 
-Fork when the shared context is the point. Do not fork to escape a full
-context window (the child inherits it) or for work that needs a fresh,
-unbiased view. The worktree rule below holds for forks too: one tree per
-child, never two children in one tree. A failed child (bad worktree, name
+Fork when the recent shared context is the point. Do not fork for work that
+needs a fresh, unbiased view. The worktree rule below holds for forks too: one
+tree per child, never two children in one tree. A failed child (bad worktree, name
 already in use) is reported in its row and on stderr; its siblings still
 start, and the command exits 1.
 
@@ -165,7 +167,7 @@ start, and the command exits 1.
 
    ```bash
    pod-sub-agent start stream-a /path/to/worktree /var/tmp/prompts/stream-a.md \
-     --title "Refactor stream A"            # --model claude-opus-5-5 is the default
+     --title "Refactor stream A"            # no --model: the owner's default for that tool
    pod-sub-agent start probe /path/to/wt prompt.md --backend codex
    pod-sub-agent status
    pod-sub-agent stop stream-a
@@ -188,7 +190,7 @@ start, and the command exits 1.
 
    Without `--model`, a helper gets the Host's default model for its tool, the
    owner's `[agents] <tool>_model` (a plain worker without `--clarp-agent` reads
-   the same setting for Codex). Pass `--model` only to choose another.
+   the same setting). Pass `--model` only to choose another.
 
    This runs `pod-admin agent create stream-a --parent "$CLARP_SESSION"
    --role helper --cwd WORKTREE`, sends the prompt from your session with

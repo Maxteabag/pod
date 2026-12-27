@@ -40,7 +40,6 @@ import threading
 import time
 
 DIR = pathlib.Path(os.environ.get("CLARP_SUB_AGENT_DIR", "/var/tmp/clarp-sub-agents"))
-DEFAULT_MODEL = "claude-opus-5-5"
 
 
 def owner_default(backend: str) -> str:
@@ -116,7 +115,7 @@ def _command(backend: str, model: str, prompt: str) -> list[str]:
                 *(["-m", model] if model else []), prompt]
     # stream-json so the log grows while the agent works; render() turns it
     # back into readable text.
-    return ["claude", "-p", prompt, "--model", model or DEFAULT_MODEL,
+    return ["claude", "-p", prompt, *(["--model", model] if model else []),
             "--dangerously-skip-permissions", "--output-format", "stream-json", "--verbose",
             "--max-turns", "400"]
 
@@ -550,14 +549,14 @@ def start(a: argparse.Namespace) -> int:
     if a.effort and not a.clarp_agent:
         sys.exit("--effort needs --clarp-agent (it is set on the helper agent)")
     if a.clarp_agent:
-        model = a.model if a.model is not None else ("" if a.backend != "claude" else DEFAULT_MODEL)
-        return start_clarp_agent(a, workdir.resolve(), prompt, model)
+        # No model: the Host gives the helper the owner's default for its tool.
+        return start_clarp_agent(a, workdir.resolve(), prompt, a.model or "")
     if a.backend not in ("claude", "codex"):
         sys.exit("without --clarp-agent, --backend must be claude or codex")
     if not shutil.which("systemd-run"):
         print("needs systemd (Linux); on macOS use launchctl submit", file=sys.stderr)
         return 3
-    model = a.model if a.model is not None else (owner_default("codex") if a.backend == "codex" else DEFAULT_MODEL)
+    model = a.model if a.model is not None else owner_default(a.backend)
     DIR.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(prompt, DIR / f"{a.name}.prompt.md")
     (DIR / f"{a.name}.title").write_text((a.title or f"Sub-agent {a.name}") + "\n")
