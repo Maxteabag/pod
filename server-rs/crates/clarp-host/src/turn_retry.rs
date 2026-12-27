@@ -392,7 +392,8 @@ mod tests {
         next.plan(70);
         next.read(before, Some(Some(90)));
         assert_eq!(next.at(), Err(()));
-        next.read(next.known().planned, Some(Some(70)));
+        let planned = next.known().planned;
+        next.read(planned, Some(Some(70)));
         assert_eq!(next.at(), Ok(Some(70)));
     }
 
