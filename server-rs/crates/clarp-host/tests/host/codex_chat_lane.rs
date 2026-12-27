@@ -16,8 +16,11 @@ import time
 root = Path(__file__).resolve().parent
 thread = "lane-thread"
 
+# The Host's janitors run on this program too: what they start is not the chat's.
+janitor = os.environ.get("CLARP_SESSION", "").endswith("-janitor")
+
 def note(name, text):
-    with (root / name).open("a") as f:
+    with (root / ("janitor-" + name if janitor else name)).open("a") as f:
         f.write(text + "\n")
 
 if sys.argv[1] == "exec":
@@ -234,8 +237,11 @@ import time
 
 root = Path(__file__).resolve().parent
 
+# The Host's janitors run on this program too: what they start is not the chat's.
+janitor = os.environ.get("CLARP_SESSION", "").endswith("-janitor")
+
 def note(name, text):
-    with (root / name).open("a") as f:
+    with (root / ("janitor-" + name if janitor else name)).open("a") as f:
         f.write(text + "\n")
 
 if sys.argv[1] == "exec":
