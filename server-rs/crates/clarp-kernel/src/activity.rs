@@ -32,12 +32,17 @@ struct Lease {
     expires_at: i64,
     input_at: i64,
     reported_at: i64,
+    /// Until when it may have been in front, as far as it said: as long as its last report that
+    /// it was holds, or when it said that it left. `None` where it never was.
+    in_front_until: Option<i64>,
 }
 
 /// What the apps have reported of themselves.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Leases {
     by_copy: HashMap<(String, String), Lease>,
+    /// The latest [`Lease::in_front_until`] of the copies that were forgotten.
+    forgotten_until: Option<i64>,
 }
 
 /// A whole number as JSON has one: not a truth value, not a fraction.
@@ -96,9 +101,16 @@ impl Leases {
         let Some(sent) = sent.filter(|sent| (now - HELD_MS..=now + AHEAD_MS).contains(sent)) else {
             return Err("stale activity report".to_string());
         };
-        self.by_copy
-            .retain(|_, lease| lease.reported_at >= now - FORGOTTEN_MS);
+        let forgotten = &mut self.forgotten_until;
+        self.by_copy.retain(|_, lease| {
+            let kept = lease.reported_at >= now - FORGOTTEN_MS;
+            if !kept {
+                *forgotten = (*forgotten).max(lease.in_front_until);
+            }
+            kept
+        });
         let key = (principal.to_string(), copy);
+        let was_until = self.by_copy.get(&key).and_then(|was| was.in_front_until);
         match self.by_copy.get(&key) {
             Some(known) if sequence <= known.sequence => return Ok(false),
             None if self.by_copy.len() >= MOST => {
@@ -114,6 +126,11 @@ impl Leases {
             expires_at: at + HELD_MS,
             input_at: at - input_age,
             reported_at: now,
+            in_front_until: if foreground {
+                Some(now + HELD_MS)
+            } else {
+                was_until.map(|until| until.min(now))
+            },
         };
         self.by_copy.insert(key, lease);
         Ok(true)
@@ -132,6 +149,15 @@ impl Leases {
                 && may(&lease.owner)
         })
     }
+
+    /// Whether it is certain that no app was in front at any time since `since_ms`. False where
+    /// no app was ever heard of: then it is not known.
+    pub fn none_in_front_since(&self, since_ms: i64) -> bool {
+        let heard_of = !self.by_copy.is_empty() || self.forgotten_until.is_some();
+        let copies = self.by_copy.values().map(|lease| lease.in_front_until);
+        let last = copies.max().flatten().max(self.forgotten_until);
+        heard_of && last.is_none_or(|until| until < since_ms)
+    }
 }
 
 #[cfg(test)]
@@ -146,6 +172,49 @@ mod tests {
     fn report(sequence: i64, foreground: bool, input_age: i64, sent: i64) -> Value {
         json!({ "instance_id": COPY, "sequence": sequence, "foreground": foreground,
                 "input_age_ms": input_age, "sent_at_ms": sent })
+    }
+
+    #[test]
+    fn no_app_was_in_front_only_where_each_that_was_heard_of_had_left_before() {
+        let mut leases = Leases::new();
+        assert!(!leases.none_in_front_since(NOW), "nobody was heard of");
+        leases
+            .report("desk", &report(1, false, 0, NOW), NOW)
+            .unwrap();
+        assert!(leases.none_in_front_since(NOW));
+
+        // One that is in front, until it says that it left: not since then, and yes before.
+        leases
+            .report("phone", &report(1, true, 0, NOW), NOW)
+            .unwrap();
+        assert!(!leases.none_in_front_since(NOW + 10));
+        let left = NOW + 20_000;
+        leases
+            .report("phone", &report(2, false, 0, left), left)
+            .unwrap();
+        assert!(!leases.none_in_front_since(left));
+        assert!(leases.none_in_front_since(left + 1));
+        // That it is still away changes nothing of when it left.
+        let later = left + 30_000;
+        leases
+            .report("phone", &report(3, false, 0, later), later)
+            .unwrap();
+        assert!(leases.none_in_front_since(left + 1));
+
+        // One that went silent may have been in front as long as its last report holds.
+        leases
+            .report("phone", &report(4, true, 0, later), later)
+            .unwrap();
+        assert!(!leases.none_in_front_since(later + HELD_MS));
+        assert!(leases.none_in_front_since(later + HELD_MS + 1));
+        // Also once that copy is forgotten.
+        let long_after = later + FORGOTTEN_MS + 1;
+        leases
+            .report("desk", &report(2, false, 0, long_after), long_after)
+            .unwrap();
+        assert_eq!(leases.by_copy.len(), 1);
+        assert!(!leases.none_in_front_since(later + HELD_MS));
+        assert!(leases.none_in_front_since(later + HELD_MS + 1));
     }
 
     #[test]

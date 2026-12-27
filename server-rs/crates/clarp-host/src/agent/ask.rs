@@ -224,6 +224,17 @@ pub(super) enum Ask {
         text: String,
         answer: Answer<bool>,
     },
+    /// The reply this turn ended with, while the agent's log says nothing of its user knowing it.
+    Correctable {
+        turn: TurnId,
+        answer: Answer<Option<clarp_actor::Correctable>>,
+    },
+    /// Lets that reply read otherwise, while that is still so.
+    EditReply {
+        turn: TurnId,
+        correction: clarp_actor::Correction,
+        answer: Answer<bool>,
+    },
     /// Admits a plain user message into the conversation log for a busy `View::Casual` send.
     AdmitCasualMessage {
         message: Message,
@@ -539,6 +550,8 @@ impl Ask {
             Self::Steer { .. } => "Steer",
             Self::Reword { .. } => "Reword",
             Self::Note { .. } => "Note",
+            Self::Correctable { .. } => "Correctable",
+            Self::EditReply { .. } => "EditReply",
             Self::AdmitCasualMessage { .. } => "AdmitCasualMessage",
             Self::CasualReply { .. } => "CasualReply",
             Self::CasualProgress { .. } => "CasualProgress",
@@ -613,6 +626,7 @@ impl Ask {
                 | Self::Queue { .. }
                 | Self::OpeningRow { .. }
                 | Self::Fate { .. }
+                | Self::Correctable { .. }
                 | Self::Became { .. }
                 | Self::UnrunRequest { .. }
                 | Self::Standing { .. }

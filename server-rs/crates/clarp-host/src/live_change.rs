@@ -136,6 +136,15 @@ impl Streams {
             _ => Changed::Unknown,
         }
     }
+
+    /// Whether an open stream says that this chat is on its screen (`*` is every chat).
+    pub(crate) fn shows(&self, session: &str, agent_id: &str) -> bool {
+        let open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        open.values()
+            .filter_map(|stream| stream.visible.as_ref())
+            .flatten()
+            .any(|name| name == "*" || name == session || name == agent_id)
+    }
 }
 
 /// The chats a `live=` value or a change names, as a stream holds them.
@@ -248,6 +257,26 @@ mod tests {
             Some(both(&[], &[])),
             "rapid changes collapse to the newest, both sets of it"
         );
+    }
+
+    #[test]
+    fn a_chat_is_on_a_screen_while_an_open_stream_says_so() {
+        let streams = Arc::new(Streams::default());
+        let plain = streams.open("device-a".into(), None);
+        assert!(!streams.shows("mike", "a1"));
+        let held = streams.open("device-b".into(), Some(vec!["mike".into()]));
+        assert!(streams.shows("mike", "a1"));
+        assert!(!streams.shows("rachel", "a2"));
+        let by_id = Visible::Set(vec!["a2".into()]);
+        streams.change(&held.id, "device-b", vec![], by_id);
+        assert!(!streams.shows("mike", "a1"));
+        assert!(streams.shows("rachel", "a2"));
+        let every = Visible::Set(vec!["*".into()]);
+        streams.change(&held.id, "device-b", vec![], every);
+        assert!(streams.shows("mike", "a1"));
+        drop(held);
+        assert!(!streams.shows("mike", "a1"), "its stream ended");
+        drop(plain);
     }
 
     #[test]

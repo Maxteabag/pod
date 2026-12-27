@@ -100,7 +100,7 @@ impl Actor {
     }
 
     /// Whether the user wrote, or the front desk said something, after this revision.
-    fn chat_went_on_after(&self, revision: u64) -> Result<bool, ActorError> {
+    pub(super) fn chat_went_on_after(&self, revision: u64) -> Result<bool, ActorError> {
         let mut after = revision / REVISION_STEP;
         loop {
             let rows = self.recorder.log().read_after(

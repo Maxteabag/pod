@@ -582,3 +582,4 @@ impl Actor {
 
 pub(super) mod casual;
 mod control;
+pub(super) mod edits;

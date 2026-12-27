@@ -585,7 +585,7 @@ fn kept(version: &Versioned) -> Option<Row> {
         {
             ("assistant".to_string(), notice.text.clone(), version.ts_ms)
         }
-        Entry::Notice(_) | Entry::TurnEnd(_) | Entry::Commentary(_) => {
+        Entry::Notice(_) | Entry::TurnEnd(_) | Entry::Commentary(_) | Entry::Edit(_) => {
             ("assistant".to_string(), String::new(), version.ts_ms)
         }
         _ => {

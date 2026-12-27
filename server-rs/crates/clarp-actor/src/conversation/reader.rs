@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use clarp_kernel::conversation::{Commentary, Entry, TurnEnd};
+use clarp_kernel::conversation::{Commentary, Edit, Entry, TurnEnd};
 use clarp_kernel::journal::kind;
 use clarp_ports::log::{AgentLog, Item, Seq};
 
@@ -421,6 +421,17 @@ impl<'a> Reader<'a> {
                 newest = newest.max(stored.seq);
                 row.commentary = true;
             }
+        }
+        // Only what a turn ended on is ever edited, never what it said along the way.
+        if !row.commentary
+            && let Entry::Reply(reply) = &mut row.entry
+            && let Some(stored) = self.log.find(&Edit::id_of(&reply.id))?
+            && let Some(Entry::Edit(edit)) =
+                Entry::from_item(&stored).map_err(|error| corrupt(&stored, error))?
+        {
+            newest = newest.max(stored.seq);
+            reply.text.clone_from(&edit.text);
+            row.edit = Some(edit);
         }
         if let Some(turn) = row.turn_number
             && let Some((end, seq)) = self.end(turn)?

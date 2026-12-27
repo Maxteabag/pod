@@ -14,7 +14,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use clarp_kernel::conversation::{Entry, Reply, ToolCall, TurnEnd};
+use clarp_kernel::conversation::{Edit, Entry, Reply, ToolCall, TurnEnd};
 use clarp_kernel::turn::{Origin, left_out_of_chats};
 use clarp_ports::log::{AgentLog, Item};
 use serde::{Deserialize, Serialize};
@@ -286,6 +286,10 @@ pub struct Versioned {
     /// its own message at its start): that turn. Found from what the join wrote with the row,
     /// so the row never stands without it (issue 845).
     pub read_into: Option<ReadInto>,
+    /// A reply that was corrected in place: its entry has the words as they read now, and this
+    /// has the versions before.
+    #[serde(default)]
+    pub edit: Option<Edit>,
 }
 
 /// The turn a message was read into, other than its own.
@@ -337,6 +341,7 @@ impl Versioned {
             coordination: None,
             session: None,
             read_into: None,
+            edit: None,
         }
     }
 }

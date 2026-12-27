@@ -446,7 +446,7 @@ pub(super) fn preview_part(version: &Versioned) -> Option<(Part, bool)> {
             imported.row["role"] == "user",
             imported.row["text"].as_str().unwrap_or(""),
         ),
-        Entry::TurnEnd(_) | Entry::Commentary(_) => (false, ""),
+        Entry::TurnEnd(_) | Entry::Commentary(_) | Entry::Edit(_) => (false, ""),
     };
     let written = list_line::read(&markup::clean_for_display(
         &markup::written_part(text),

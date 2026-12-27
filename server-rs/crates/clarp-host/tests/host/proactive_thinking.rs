@@ -1,10 +1,16 @@
 use super::*;
 
+mod proactive_audit;
+mod proactive_lingering;
+mod proactive_self_edit;
+
 /// Answers an agent's turn (one file, after an `ls`) and a check, which it tells apart by the
-/// check's `--no-session-persistence`: how each was started is kept, and a check
-/// speaks, unless a file `silent` lies beside it or the words it checks are "Never mind.". While a file `hold` lies beside it, a check
-/// answers only once a file `go` does too. Asked whether a finding still matters, it says so
-/// unless a file `moot` lies beside it.
+/// check's `--no-session-persistence`: how each was started is kept, and a check speaks, unless a
+/// file `silent` lies beside it or the words it checks are "Never mind.". While a file `hold` lies
+/// beside it, a check answers only once a file `go` does too. Where it may correct the reply and a
+/// file `revised` lies beside it, it answers with that text too. Asked whether a finding still
+/// matters, it says so unless a file `moot` lies beside it. The deep research after a correction
+/// is kept apart (`research.jsonl`), and says only what a file `deeper` has.
 pub(crate) const CLAUDE: &str = r##"#!/usr/bin/env python3
 import json
 import os
@@ -20,11 +26,17 @@ if "--version" in sys.argv:
 root = pathlib.Path(__file__).resolve().parent
 if "--no-session-persistence" in sys.argv:
     prompt = sys.stdin.read()
-    with (root / "checks.jsonl").open("a") as lines:
+    deep = "You just had to correct yourself here" in prompt
+    with (root / ("research.jsonl" if deep else "checks.jsonl")).open("a") as lines:
         told = {name: os.environ.get(name, "") for name in (
             "CLARP_SESSION", "CLARP_HOST_ADDR", "CLARP_PROVIDER_TURN", "CLARP_RUST_MANAGED_TURN")}
         lines.write(json.dumps({"argv": sys.argv[1:], "prompt": prompt, "cwd": os.getcwd(),
                                 "pid": os.getpid(), "told": told}) + "\n")
+    if deep:
+        found = (root / "deeper").read_text() if (root / "deeper").exists() else ""
+        print(json.dumps({"speak": bool(found), "message": found,
+                          "private_note": "more to it" if found else "covered"}))
+        raise SystemExit(0)
     if "<since>" in prompt:
         speak = not (root / "moot").exists()
         print(json.dumps({"speak": speak, "private_note": "still open" if speak else "already settled",
@@ -39,8 +51,11 @@ if "--no-session-persistence" in sys.argv:
     elif (root / "silent").exists() or prompt.rsplit("User: ", 1)[1].startswith("Never mind."):
         print(json.dumps({"speak": False, "message": "", "private_note": "nothing new"}))
     else:
-        print(json.dumps({"speak": True, "message": "On second thought: ask for the statement first.",
-                          "private_note": "a new fact"}))
+        answer = {"speak": True, "message": "On second thought: ask for the statement first.",
+                  "private_note": "a new fact"}
+        if "<reply_to_revise>" in prompt and (root / "revised").exists():
+            answer.update(revised_message=(root / "revised").read_text(), edit_reason="counted again")
+        print(json.dumps(answer))
     raise SystemExit(0)
 
 incoming = json.loads(sys.stdin.readline())
@@ -579,6 +594,10 @@ root = pathlib.Path(__file__).resolve().parent
 argv = sys.argv[1:]
 prompt = sys.stdin.read()
 schema = json.load(open(argv[argv.index("--output-schema") + 1]))
+if "You just had to correct yourself here" in prompt:
+    said = json.dumps({"speak": False, "message": "", "private_note": "covered"})
+    print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": said}}))
+    raise SystemExit(0)
 with (root / "codex-checks").open("a") as out:
     out.write(json.dumps({"argv": argv, "cwd": os.getcwd(), "prompt": prompt, "schema": schema,
                           "session": os.environ.get("CLARP_SESSION")}) + "\n")
@@ -653,220 +672,4 @@ print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "t
     wait_for("the end of the profile", || !profile.exists());
     assert!(gemini.join("oauth_creds.json").exists());
     assert!(gemini.join("config").is_dir());
-}
-
-#[test]
-fn lingering_reads_the_new_exchanges_once_keeps_its_notebook_and_taps_the_chat_it_is_about() {
-    let place = Place::new("lingering");
-    let claude = place.root.join("claude");
-    program(&claude, CLAUDE);
-    let relay = StandInRelay::start();
-    let relayed = format!("http://{}", relay.address);
-    let args = ["--push-relay", relayed.as_str()];
-    let world = [
-        ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
-        ("CLARP_ATTENTION_ARBITER", "off"),
-    ];
-    let host = place.start_in("lingering-owner", &args, &world);
-    let made = host.post("/agents", json!({"name": "Reader", "backend": "claude"}));
-    let session = made["session"].as_str().unwrap().to_owned();
-    phone(&host, &session);
-    let (status, changed) = host.ask(
-        "PUT",
-        "/proactive-settings",
-        Some(
-            &json!({"lingering_enabled": true, "quiet_hours_start": 0, "quiet_hours_end": 0,
-                     "audit_log": true}),
-        ),
-    );
-    assert_eq!(status, 200, "{changed}");
-    assert_eq!(changed["lingering_enabled"], true);
-    assert_eq!(changed["second_thought_enabled"], false);
-    host.send(&session, "What is here?", "lingering-1");
-    wait_for("the turn", || host.state(&session) == "done");
-    // It thinks when it starts, and then not again for hours.
-    host.kill();
-    let host = place.start_in("lingering-owner", &args, &world);
-    wait_for("the tap in the chat", || {
-        host.turns(&session)
-            .iter()
-            .any(|row| row["proactive"] == "lingering")
-    });
-    let turns = host.turns(&session);
-    let tap = turns
-        .iter()
-        .find(|row| row["proactive"] == "lingering")
-        .unwrap();
-    assert_eq!(tap["text"], "Worth a look: the README.");
-    assert_eq!(tap["origin"], "system");
-    // The tap reaches the owner's phone and opens its chat.
-    wait_for("the tap's push", || !tap_pushes(&relay).is_empty());
-    let pushes = tap_pushes(&relay);
-    assert_eq!(pushes.len(), 1, "{pushes:?}");
-    let tap_id = tap["id"].as_str().unwrap();
-    assert_tap_push(
-        &pushes[0],
-        &host,
-        &session,
-        tap_id,
-        "Worth a look: the README.",
-    );
-    let asked = checks(&place);
-    assert_eq!(
-        asked.len(),
-        1,
-        "Second Thought is off: only Lingering asked"
-    );
-    // It has all an agent's turn has, as no agent: its tools reach this Host.
-    let argv = words(&asked[0]["argv"]);
-    assert_full_access(&argv);
-    let told = &asked[0]["told"];
-    assert_eq!(told["CLARP_SESSION"], "");
-    assert_eq!(told["CLARP_PROVIDER_TURN"], "");
-    assert_ne!(told["CLARP_HOST_ADDR"], "");
-    let prompt = asked[0]["prompt"].as_str().unwrap();
-    assert!(prompt.contains("`pod-sub-agent`"), "{prompt}");
-    assert!(prompt.contains("send an email or message"), "{prompt}");
-    let persona = row(&host, &session)["persona"].as_str().unwrap().to_owned();
-    assert!(
-        prompt.contains(&format!("#{session}: {persona}, in ")),
-        "{prompt}"
-    );
-    assert!(
-        prompt.contains(&format!("] #{session}\nUser: What is here?")),
-        "{prompt}"
-    );
-    assert!(prompt.contains("Agent (excerpt): One file."), "{prompt}");
-    let data = place.root.join("data");
-    assert_eq!(
-        std::fs::read_to_string(data.join("lingering-notebook.md")).unwrap(),
-        "# Notes\n- the user looked at the files"
-    );
-    assert_eq!(host.get("/proactive-settings")["taps_today"], 1);
-    let kept = &host.get("/proactive-audit")["entries"];
-    assert_eq!(kept.as_array().unwrap().len(), 1, "{kept}");
-    assert_eq!(kept[0]["track"], "lingering");
-    assert_eq!(kept[0]["session"], session.as_str());
-    assert_eq!(kept[0]["outcome"], "spoke");
-    assert_eq!(kept[0]["private_note"], "the README is new");
-    assert_eq!(kept[0]["message_preview"], "Worth a look: the README.");
-    assert!(kept[0].get("turn_id").is_none(), "{kept}");
-    host.kill();
-    let host = place.start_in("lingering-owner", &args, &world);
-    std::thread::sleep(Duration::from_secs(3));
-    assert_eq!(checks(&place).len(), 1);
-    assert_eq!(taps(&host, &session, "lingering").len(), 1);
-    host.kill();
-    // On another day it thinks again though the user said nothing more: what it remembers may
-    // meet the date. It is told what it told them, and not what it has read.
-    let state = data.join("proactive-state.json");
-    let mut ledger: Value =
-        serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
-    let last = ledger["last_sweep_ms"].as_i64().unwrap();
-    ledger["last_sweep_ms"] = json!(last - 2 * 24 * 60 * 60 * 1000);
-    std::fs::write(&state, ledger.to_string()).unwrap();
-    let _host = place.start_in("lingering-owner", &args, &world);
-    wait_for("the thought of a new day", || checks(&place).len() == 2);
-    let asked = checks(&place);
-    let prompt = asked[1]["prompt"].as_str().unwrap();
-    assert!(
-        prompt.contains(&format!(
-            "] #{session}\nYou told the user: Worth a look: the README."
-        )),
-        "{prompt}"
-    );
-    assert!(!prompt.contains("User: What is here?"), "{prompt}");
-    assert!(
-        prompt.contains("- the user looked at the files"),
-        "{prompt}"
-    );
-}
-
-/// Off, a check leaves no trace of its reasoning on the disk; on, the model's own line is kept
-/// for a check that stayed silent and for one that spoke, for the owner and no agent, until he
-/// clears it.
-#[test]
-fn the_audit_trail_keeps_why_a_check_spoke_or_stayed_silent_only_while_the_owner_has_it_on() {
-    let place = Place::new("proactive-audit");
-    let claude = place.root.join("claude");
-    program(&claude, CLAUDE);
-    let world = [("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())];
-    let host = place.start_in("proactive-audit-owner", &[], &world);
-    let features = &host.get("/server-info")["capabilities"]["features"];
-    assert!(
-        features
-            .as_array()
-            .unwrap()
-            .contains(&json!("proactive_audit_log"))
-    );
-    let made = host.post("/agents", json!({"name": "Reader", "backend": "claude"}));
-    let session = made["session"].as_str().unwrap().to_owned();
-    let on = json!({"second_thought_enabled": true, "quiet_hours_start": 0,
-                    "quiet_hours_end": 0, "daily_budget": 10});
-    assert_eq!(host.ask("PUT", "/proactive-settings", Some(&on)).0, 200);
-    let file = place.root.join("data/proactive-audit.jsonl");
-
-    host.send(&session, "What is here?", "audit-1");
-    wait_for("the unrecorded tap", || {
-        taps(&host, &session, "second_thought").len() == 1
-    });
-    std::thread::sleep(Duration::from_secs(1));
-    assert!(!file.exists());
-    assert_eq!(
-        host.get("/proactive-audit"),
-        json!({"audit_log": false, "entries": []})
-    );
-
-    let (status, changed) = host.ask(
-        "PUT",
-        "/proactive-settings",
-        Some(&json!({"audit_log": true})),
-    );
-    assert_eq!((status, &changed["audit_log"]), (200, &json!(true)));
-    let entries = || host.get("/proactive-audit")["entries"].clone();
-    let count = || entries().as_array().unwrap().len();
-    std::fs::write(place.root.join("silent"), "").unwrap();
-    host.send(&session, "And now?", "audit-2");
-    wait_for("the silent check's entry", || count() == 1);
-    std::fs::remove_file(place.root.join("silent")).unwrap();
-    host.send(&session, "Once more?", "audit-3");
-    wait_for("the spoken check's entry", || count() == 2);
-
-    let kept = entries();
-    assert_eq!(kept[0]["outcome"], "spoke", "{kept}");
-    assert_eq!(kept[0]["private_note"], "a new fact");
-    assert_eq!(
-        kept[0]["message_preview"],
-        "On second thought: ask for the statement first."
-    );
-    assert_eq!(kept[1]["outcome"], "silent");
-    assert_eq!(kept[1]["private_note"], "nothing new");
-    assert_eq!(kept[1]["message_preview"], "");
-    for entry in kept.as_array().unwrap() {
-        assert_eq!(entry["track"], "second_thought");
-        assert_eq!(entry["session"], session.as_str());
-        assert_eq!(entry["agent_name"], row(&host, &session)["persona"]);
-        assert_eq!(entry["provider"], "claude");
-        assert_eq!(entry["model"], "claude-opus-5-6");
-        assert!(entry["turn_id"].is_u64() && entry["duration_ms"].is_u64());
-        assert!(entry["timestamp_ms"].as_i64().unwrap() > 0);
-    }
-    let newest = host.get("/proactive-audit?limit=1");
-    assert_eq!(newest["entries"], json!([kept[0]]));
-
-    let tools = clarp_host::tool_token(&host.token);
-    let (limited, _) = pair(&host, "Guest", "limited");
-    for stranger in [&tools, &limited] {
-        for method in ["GET", "DELETE"] {
-            let (status, _) = host.ask_as(stranger, method, "/proactive-audit", None);
-            assert_eq!(status, 403, "{method}");
-        }
-    }
-    assert_eq!(count(), 2);
-    assert_eq!(host.ask("DELETE", "/proactive-audit", None).0, 200);
-    assert!(!file.exists());
-    assert_eq!(
-        host.get("/proactive-audit"),
-        json!({"audit_log": true, "entries": []})
-    );
 }

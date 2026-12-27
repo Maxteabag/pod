@@ -87,6 +87,15 @@ pub fn apply_log_budget(response: &mut Value, is_delta: bool) {
                         }
                     }
                 }
+                if let Some(Value::Array(versions)) = obj.get_mut("edit_history") {
+                    for version in versions.iter_mut().filter_map(Value::as_object_mut) {
+                        truncate_large_fields_in_object(
+                            version,
+                            &["text"],
+                            LOG_ROW_PREVIEW_FIELD_LIMIT_BYTES,
+                        );
+                    }
+                }
                 if let Some(Value::Array(cells)) = obj.get_mut("display_cells") {
                     for cell in cells.iter_mut() {
                         if let Some(cell_obj) = cell.as_object_mut() {

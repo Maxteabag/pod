@@ -115,6 +115,7 @@ mod turn_run;
 mod types;
 
 pub use commands::casual::{AsSeen, Progress, TakesOver, TookBack};
+pub use commands::edits::{Correctable, Correction};
 pub use open::{
     BooksSnapshot, CommittedReads, DormantLogMeta, dormant_after, dormant_before, dormant_delivery,
     dormant_tail,

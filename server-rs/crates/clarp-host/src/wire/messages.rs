@@ -117,7 +117,7 @@ pub(crate) fn previewed_entry(entry: &Entry) -> bool {
                 .is_some_and(|name| !name.is_empty());
             by_hand && said && !tool
         }
-        Entry::Tool(_) | Entry::TurnEnd(_) | Entry::Commentary(_) => false,
+        Entry::Tool(_) | Entry::TurnEnd(_) | Entry::Commentary(_) | Entry::Edit(_) => false,
     }
 }
 
@@ -290,6 +290,22 @@ pub fn row(version: &Versioned) -> Value {
                 };
                 row["phase"] = json!(phase);
             }
+            // Corrected in place before its user saw it (feature `message_self_edit`): `text`
+            // is how it reads now, and the versions before it are here, the oldest first.
+            if let Some(edit) = &version.edit {
+                row["edited_at_ms"] = json!(edit.edited_at_ms);
+                row["edit_history"] = edit
+                    .history
+                    .iter()
+                    .map(|was| {
+                        json!({
+                            "text": markup::strip_hidden_blocks(&was.text),
+                            "edited_at_ms": was.edited_at_ms,
+                            "reason": was.reason,
+                        })
+                    })
+                    .collect();
+            }
         }
         // A call no message of the agent carries is a row by itself.
         Entry::Tool(call) => {
@@ -354,7 +370,7 @@ pub fn row(version: &Versioned) -> Value {
         // Served as it came, above.
         Entry::Imported(_) => {}
         // Never rows of their own: they are told on the row they belong to.
-        Entry::TurnEnd(_) | Entry::Commentary(_) => {}
+        Entry::TurnEnd(_) | Entry::Commentary(_) | Entry::Edit(_) => {}
     }
     if let Some(end) = &version.turn {
         row["turn"] = turn_end(end);

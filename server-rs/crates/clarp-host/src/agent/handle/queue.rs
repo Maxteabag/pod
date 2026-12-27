@@ -256,6 +256,29 @@ impl AgentHandle {
         self.ask(|answer| Ask::Note { id, text, answer }).await
     }
 
+    /// The reply this turn ended with, while the agent's log says nothing of its user knowing
+    /// it. What was opened on a screen is not known here.
+    pub(crate) async fn correctable(
+        &self,
+        turn: TurnId,
+    ) -> Result<Option<clarp_actor::Correctable>, Unavailable> {
+        self.ask(|answer| Ask::Correctable { turn, answer }).await
+    }
+
+    /// Lets that reply read otherwise, if that is still so as it is written.
+    pub(crate) async fn edit_reply(
+        &self,
+        turn: TurnId,
+        correction: clarp_actor::Correction,
+    ) -> Result<bool, Unavailable> {
+        self.ask(|answer| Ask::EditReply {
+            turn,
+            correction,
+            answer,
+        })
+        .await
+    }
+
     /// Admits a plain user message directly into the conversation log for a busy `View::Casual`
     /// turn, preserving its canonical `trace_id` and idempotency without disturbing the worker.
     pub async fn admit_casual_message(

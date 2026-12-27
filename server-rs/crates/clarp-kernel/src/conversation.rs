@@ -264,6 +264,41 @@ impl Commentary {
     }
 }
 
+/// A reply that was corrected in place before its user saw it: how it reads now, and every
+/// version before that. It is not a row: it belongs to the reply it names, which changed with
+/// it. The reply's own item is never written again, so what was said first is always there. An
+/// edit after this one is written under the same key and holds the whole history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Edit {
+    pub id: String,
+    pub turn: u64,
+    /// The id of the reply that was edited.
+    pub reply: String,
+    /// The reply as it reads now.
+    pub text: String,
+    pub edited_at_ms: i64,
+    /// The versions before this one, the oldest first.
+    pub history: Vec<Replaced>,
+}
+
+/// A version of a reply that an edit replaced.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Replaced {
+    /// Word for word as it was.
+    pub text: String,
+    /// When it was replaced.
+    pub edited_at_ms: i64,
+    /// Why, in short.
+    pub reason: String,
+}
+
+impl Edit {
+    /// The id under which the edit of this reply is kept, if it was edited.
+    pub fn id_of(reply: &str) -> String {
+        format!("e-{reply}")
+    }
+}
+
 /// Something the Host itself says in a conversation: a turn that failed, a limit that was hit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Notice {
@@ -516,6 +551,7 @@ pub enum Entry {
     Imported(Imported),
     TurnEnd(TurnEnd),
     Commentary(Commentary),
+    Edit(Edit),
     Note(Note),
 }
 
@@ -530,6 +566,7 @@ impl Entry {
             Self::Imported(_) => kind::IMPORTED,
             Self::TurnEnd(_) => kind::TURN_END,
             Self::Commentary(_) => kind::COMMENTARY,
+            Self::Edit(_) => kind::EDIT,
             Self::Note(_) => kind::AGENT_NOTE,
         }
     }
@@ -541,6 +578,7 @@ impl Entry {
         match self {
             Self::Tool(call) => call.reply.as_deref(),
             Self::Commentary(commentary) => Some(&commentary.reply),
+            Self::Edit(edit) => Some(&edit.reply),
             Self::TurnEnd(end) => Some(&end.closes),
             Self::Message(_)
             | Self::Reply(_)
@@ -560,6 +598,7 @@ impl Entry {
             Self::Imported(imported) => &imported.id,
             Self::TurnEnd(end) => &end.id,
             Self::Commentary(commentary) => &commentary.id,
+            Self::Edit(edit) => &edit.id,
             Self::Note(note) => &note.id,
         }
     }
@@ -572,7 +611,7 @@ impl Entry {
             Self::Reply(reply) => reply.origin.name(),
             Self::Tool(call) => call.origin.name(),
             Self::Imported(imported) => imported.row["origin"].as_str().unwrap_or("user"),
-            Self::Notice(_) | Self::TurnEnd(_) | Self::Commentary(_) => "user",
+            Self::Notice(_) | Self::TurnEnd(_) | Self::Commentary(_) | Self::Edit(_) => "user",
             Self::Note(_) => crate::coordination::NOTE_ORIGIN,
         }
     }
@@ -613,6 +652,7 @@ impl Entry {
             Self::Imported(_) => None,
             Self::TurnEnd(end) => Some(end.turn),
             Self::Commentary(commentary) => Some(commentary.turn),
+            Self::Edit(edit) => Some(edit.turn),
             Self::Note(note) => Some(note.turn),
         }
     }
@@ -627,6 +667,7 @@ impl Entry {
             Self::Imported(imported) => serde_json::to_vec(imported),
             Self::TurnEnd(end) => serde_json::to_vec(end),
             Self::Commentary(commentary) => serde_json::to_vec(commentary),
+            Self::Edit(edit) => serde_json::to_vec(edit),
             Self::Note(note) => serde_json::to_vec(note),
         }?;
         let mut item = NewItem::new(self.kind(), ts_ms, body).keyed(self.id());
@@ -644,6 +685,7 @@ impl Entry {
             kind::IMPORTED => Self::Imported(serde_json::from_slice(&item.body)?),
             kind::TURN_END => Self::TurnEnd(serde_json::from_slice(&item.body)?),
             kind::COMMENTARY => Self::Commentary(serde_json::from_slice(&item.body)?),
+            kind::EDIT => Self::Edit(serde_json::from_slice(&item.body)?),
             kind::AGENT_NOTE => Self::Note(serde_json::from_slice(&item.body)?),
             _ => return Ok(None),
         }))

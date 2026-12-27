@@ -10,7 +10,11 @@
 //!   new exchanges of the chats where it is on, keeps one plain notebook, and rarely taps the user
 //!   on the shoulder in the chat it is about.
 //!
-//! Both have all a turn of an agent may use ([`REACH`]), outside every agent's conversation. What
+//! A Second Thought that corrects an answer nobody has seen yet does so in place, with the first
+//! version kept ([`unseen`]). Whichever way it corrected, deep research follows once
+//! ([`deep_research`]).
+//!
+//! All have all a turn of an agent may use ([`REACH`]), outside every agent's conversation. What
 //! to say, whether to say anything, whether it still matters once the chat went on, and how deep to
 //! look are the model's judgement under a short prompt. The Host holds only plumbing and the hard
 //! boundaries: who may be read at all ([`eligible`]) and where it is on, the owner's quiet hours, a
@@ -23,12 +27,15 @@
 //! Where the owner asks for it, why each check spoke or stayed silent is kept ([`audit`]).
 
 pub(crate) mod audit;
+mod deep_research;
 pub(crate) mod exchanges;
 pub(crate) mod held;
 pub(crate) mod ledger;
 mod lingering;
+mod release;
 mod routes;
 mod second_thought;
+mod unseen;
 
 pub(crate) use routes::{agent_set, audit_clear, audit_get, get, runtime_changed, set};
 
@@ -90,10 +97,12 @@ const KEY_QUIET_END: &str = "proactive.quiet_hours_end";
 const KEY_BUDGET: &str = "proactive.daily_budget";
 const KEY_AUDIT: &str = "proactive.audit_log";
 
-/// One of the two ways of thinking on.
+/// One of the ways of thinking on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Track {
     SecondThought,
+    /// What follows a Second Thought that corrected an answer. It is on where that is.
+    DeepResearch,
     Lingering,
 }
 
@@ -102,12 +111,17 @@ impl Track {
     pub(crate) fn word(self) -> &'static str {
         match self {
             Self::SecondThought => "second_thought",
+            Self::DeepResearch => "deep_research",
             Self::Lingering => "lingering",
         }
     }
 
     fn agent_key(self, agent_id: &str) -> String {
-        format!("proactive.{}.{agent_id}", self.word())
+        let switch = match self {
+            Self::DeepResearch => Self::SecondThought,
+            other => other,
+        };
+        format!("proactive.{}.{agent_id}", switch.word())
     }
 }
 
@@ -360,7 +374,7 @@ impl Settings {
 
     pub(crate) fn global(&self, track: Track) -> bool {
         match track {
-            Track::SecondThought => self.second_thought,
+            Track::SecondThought | Track::DeepResearch => self.second_thought,
             Track::Lingering => self.lingering,
         }
     }
@@ -457,7 +471,7 @@ pub(crate) fn row_fields(directory: &Directory, record: &AgentRecord) -> Value {
 /// The track a row the Host wrote with [`deliver`] was delivered by, from its id.
 pub(crate) fn delivered_kind(row_id: &str) -> Option<&'static str> {
     let rest = row_id.strip_prefix(ROW_PREFIX)?;
-    [Track::SecondThought, Track::Lingering]
+    [Track::SecondThought, Track::DeepResearch, Track::Lingering]
         .into_iter()
         .map(Track::word)
         .find(|word| {
@@ -540,21 +554,27 @@ enum Delivery {
     Failed,
 }
 
+/// Whether the track is on for this agent now, and the agent still here: either may have changed
+/// since the run began.
+fn still_on(app: &App, member: &Member, track: Track) -> bool {
+    let directory = app.fleet.directory();
+    let settings = Settings::of(&directory);
+    let on = directory
+        .by_id(&member.record.agent_id)
+        .is_some_and(|now| runs_for(&directory, &settings, track, &now.record));
+    on && member.agent.view().status.moved.is_none()
+}
+
 /// Writes a tap into the agent's chat as a quiet row of the Host's, once under `name`, after the
 /// last checks of the hard boundaries, any of which may have changed since the run began: the
 /// track is still on for this agent and the agent still here, not in quiet hours, and the fleet's
 /// taps of today not spent.
 async fn deliver(app: &App, member: &Member, track: Track, name: &str, text: &str) -> Delivery {
-    let agent_id = &member.record.agent_id;
-    let directory = app.fleet.directory();
-    let settings = Settings::of(&directory);
-    let on = directory
-        .by_id(agent_id)
-        .is_some_and(|now| runs_for(&directory, &settings, track, &now.record));
-    drop(directory);
-    if !on || member.agent.view().status.moved.is_some() {
+    if !still_on(app, member, track) {
         return Delivery::Off;
     }
+    let agent_id = &member.record.agent_id;
+    let settings = Settings::of(&app.fleet.directory());
     let now = local_now(app);
     if settings.quiet_at(hour_of(&now)) {
         return Delivery::Limited(Limit::QuietHours);

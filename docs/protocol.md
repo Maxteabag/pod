@@ -3492,7 +3492,10 @@ finds something worth saying.
   and speaks into that chat only when it found a new, verified fact, a real mistake or a clearly
   better option. The user and the agent can go on while it looks: a new message does not end it. When
   something was said meanwhile, the same model is shown it and judges whether the finding still
-  matters: it is reworded for where the chat is now ("Circling back to earlier…"), or not said. It
+  matters: it is reworded for where the chat is now ("Circling back to earlier…"), or not said. An
+  answer nobody has seen yet is corrected in place instead
+  ([below](#an-answer-corrected-in-place-edited_at_ms-and-edit_history-feature-message_self_edit-rust-host-contract-314)),
+  and every correction is followed by [deep research](#deep-research-after-a-correction). It
   runs on the user's own turns only, so idle agents cost nothing.
 - **Lingering**: one shared background mind (never one per agent). At most every six hours, outside
   quiet hours, it reads the exchanges that are new since it last read each chat where it is on
@@ -3582,7 +3585,8 @@ agent that is never read. Apps are told with
 "lingering", "proactive_eligible"}}`.
 
 A delivered tap is a quiet row of the Host's in that chat (`GET /log`): `origin: "system"`, the
-message in `text`, and `proactive`: `"second_thought"` or `"lingering"`. It is not spoken. An app
+message in `text`, and `proactive`: `"second_thought"`, `"lingering"` or, from contract 314,
+`"deep_research"`. It is not spoken. An app
 that does not read `proactive` shows it as any system row. A silent check leaves nothing in the
 chat and tells nobody.
 
@@ -3592,6 +3596,72 @@ the tap's row id, and, where the owner's `update` choice is on, a push titled wi
 name whose body is the tap's words and which opens that chat. A muted or snoozed chat and a
 helper's are told silently (no alert, push, badge or unread mark), as for any note; unlike a note,
 a tap does not end a snooze. Lockdown and a phone's own switches hold as for every push.
+
+#### An answer corrected in place: `edited_at_ms` and `edit_history` (feature `message_self_edit`, Rust Host contract 314)
+
+A colleague who spots a mistake in a message nobody has opened yet edits the message; once it was
+read, they write another. Second Thought does the same. Its model is told when an answer is certain
+to be unseen, and may then give the whole answer as it should read, with a short reason. The answer's
+row in `GET /log` (and wherever that row is sent) then has:
+
+```json
+{
+  "id": "r-msg_01",
+  "role": "assistant",
+  "text": "Your notice is three months: see section 4 of your contract.",
+  "timestamp": "2026-12-26T12:44:08.000Z",
+  "revision": 5120,
+  "edited_at_ms": 1798289101000,
+  "edit_history": [
+    {
+      "text": "Your notice is 14 days.",
+      "edited_at_ms": 1798289101000,
+      "reason": "The contract says three months, not 14 days."
+    }
+  ]
+}
+```
+
+- `text`: how the answer reads now. `id`, `timestamp` and the row's place do not change.
+- `edited_at_ms`: when it was last edited, epoch milliseconds. Both fields are absent on a row that
+  was never edited.
+- `edit_history`: every version before this one, the oldest first, never empty. The first entry's
+  `text` is what the agent first wrote. An entry's `edited_at_ms` is when that version was replaced,
+  so the last one's is the row's. `reason`: a short line in the user's language on why; it may be
+  empty. A very long `text` is cut in a page read with a budget, as the row's own is.
+
+The row's `revision` rises. An app is told as of any changed row, by `transcript-updated` (with the
+row in `rows` where it asked for `rows=1`), and reads it with `after_revision`. There is no event of
+its own. Show a small "Edited" by the answer that opens the history. Nothing is pushed or spoken and
+no notification is sent, no tap of the day is taken, and quiet hours do not hold it.
+
+An answer counts as **seen**, and is never edited, unless the Host can rule out all of these:
+
+- The chat's read cursor reached it (`/chat-read`, `/focus`). A muted or snoozed chat counts as read.
+- The chat is in a pane (`visible` on `/events`).
+- It is the chat opened last (sending to it opens it) and an app may have been in front since the
+  answer was written. An app says so with `/application-activity`: report `foreground: false` when
+  it leaves the screen, or it counts as in front for 45 more seconds. Where no app ever reported,
+  this is not known.
+- The user wrote again, or a turn runs or waits.
+- A line of it was made to be spoken, it was said in a call, or a phone holds a live voice.
+
+What is not known counts as seen. All of it is looked at before the model is asked and again as the
+edit is written: where the answer was seen in between, the correction is a message after it. The push that announced the answer
+may have shown its first words on a lock screen; that alone does not count as seen. The agent is told
+in its next turn how its answer reads now.
+
+#### Deep research after a correction
+
+An answer that had to be corrected once has more to it than it seemed. Whenever a correction of Second
+Thought's is in the chat, in place or as a message, the Host runs one more pass on the same model
+(the Deep tier) with the same access and time limit as a check. It is given the question, the first
+answer and the correction, digs into primary sources, the workspace and edge cases, and is told to
+stay silent unless it finds something the correction missed. What it says is a tap of its own
+(`proactive: "deep_research"`): it is pushed, takes one of the day's taps, and is held in quiet hours
+as a Second Thought's is. There is one for each corrected turn at most, also over a restart, and none
+after a silent check or after what deep research itself said. It has no setting: it runs where
+Second Thought is on.
 
 #### The audit trail: `/proactive-audit`
 
@@ -3624,7 +3694,9 @@ conversation a check read. Turning it off keeps what was written until it is cle
 }
 ```
 
-- `outcome`: `spoke`, `silent`, or `held`, `skipped`, `dropped` or `error` followed by a colon and
+- `track`: `second_thought`, `lingering` or `deep_research` (contract 314).
+- `outcome`: `spoke`, `silent`, `edited_unseen` (contract 314: the answer was corrected in place,
+  and nobody was notified), or `held`, `skipped`, `dropped` or `error` followed by a colon and
   the reason (`held: quiet hours`, `held: daily budget spent`, `held: not written`,
   `held: for another day`, `skipped: no taps allowed`, `dropped: turned off`, `error: no answer`;
   for Lingering also `dropped: quiet hours` and `dropped: daily budget spent`). A Second Thought
@@ -3633,10 +3705,12 @@ conversation a check read. Turning it off keeps what was written until it is cle
   it is.
 - `private_note`: the model's own line on why, up to 500 characters; empty where no model answered.
   Where the chat went on while a Second Thought looked, or its finding was held, it has two lines:
-  what the model found, then why that still matters or no longer does. `message_preview`: up to the
+  what the model found, then why that still matters or no longer does. Of an edit the second is the
+  reason in its `edit_history`. `message_preview`: up to the
   first 160 characters of what it said, or would have said where it was held or dropped; else
   empty. What is plainly a secret is taken out of both.
-- A Second Thought has one entry for each turn it looked at, with `turn_id`. A held finding has
+- A Second Thought has one entry for each turn it looked at, with `turn_id`, and the deep research
+  after a correction has one with the same `turn_id`. A held finding has
   another, with the same `turn_id`, each time its model judges it or it is dropped. A Lingering sweep has
   no `turn_id`: one entry for each chat it wanted to tap, or one with an empty `session` and
   `agent_name` where it tapped none. The times Lingering wakes and asks no model are not entries.

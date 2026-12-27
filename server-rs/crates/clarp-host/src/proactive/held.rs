@@ -1,7 +1,7 @@
-//! What a Second Thought found and could not say yet: it was quiet hours, or the day's taps were
-//! spent. Quiet hours and the budget hold back what is said, never what is thought. A finding
-//! waits here, in one private file of the Host's data folder, until it may be said; then its model
-//! judges it once more ([`super::second_thought`]).
+//! What a Second Thought, or the deep research after it, found and could not say yet: it was
+//! quiet hours, or the day's taps were spent. Quiet hours and the budget hold back what is said,
+//! never what is thought. A finding waits here, in one private file of the Host's data folder,
+//! until it may be said; then its model judges it once more ([`super::release`]).
 //!
 //! The finding is kept, not the conversation it is about: that is read again from the chat.
 
@@ -11,7 +11,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
-use super::ledger;
+use super::{Track, ledger};
 
 /// The file in the Host's data folder, the oldest finding first.
 pub(crate) const HELD_FILE: &str = "proactive-held.json";
@@ -34,15 +34,36 @@ pub(crate) struct Held {
     pub note: String,
     /// Its model is not asked again before this.
     pub not_before_ms: i64,
+    /// The deep research after a correction found it, not the check that corrected.
+    pub deep_research: bool,
 }
 
 impl Held {
+    pub(super) fn track(&self) -> Track {
+        if self.deep_research {
+            Track::DeepResearch
+        } else {
+            Track::SecondThought
+        }
+    }
+
+    /// What the row it is said in is told apart by from the agent's others: a turn of another
+    /// conversation may have one under the same number.
+    pub(super) fn row_name(&self, same_chat: bool) -> String {
+        if same_chat {
+            self.turn.to_string()
+        } else {
+            format!("{}-{}", self.turn, self.conversation_id)
+        }
+    }
+
     fn is(&self, agent_id: &str, conversation_id: &str, turn: u64) -> bool {
         self.agent_id == agent_id && self.conversation_id == conversation_id && self.turn == turn
     }
 
     fn same(&self, other: &Self) -> bool {
-        self.is(&other.agent_id, &other.conversation_id, other.turn)
+        self.deep_research == other.deep_research
+            && self.is(&other.agent_id, &other.conversation_id, other.turn)
     }
 }
 

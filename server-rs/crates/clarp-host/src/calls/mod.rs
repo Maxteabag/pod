@@ -155,6 +155,16 @@ impl Desk {
             .unwrap_or(false)
     }
 
+    /// Whether it is certain that no phone holds a live voice now, the Oracle's among them. False
+    /// where the books cannot be looked at this moment.
+    pub(crate) fn surely_no_voice(&self) -> bool {
+        self.books.try_lock().is_ok_and(|books| {
+            books
+                .as_ref()
+                .is_none_or(|books| books.sessions.is_empty() && books.voices.is_empty())
+        })
+    }
+
     /// Whether a ring was answered, declined, cancelled or missed by now. One the desk does not
     /// have says nothing.
     pub(crate) fn ring_is_over(&self, ring_id: &str) -> bool {

@@ -42,7 +42,13 @@ pub(crate) struct Ledger {
     /// When Lingering last asked its model, epoch milliseconds.
     #[serde(default)]
     pub last_sweep_ms: i64,
+    /// The corrected turns that deep research was begun for, the newest last.
+    #[serde(default)]
+    pub researched: Vec<String>,
 }
+
+/// How many of the turns that had their deep research are remembered.
+const MOST_RESEARCHED: usize = 500;
 
 impl Ledger {
     /// The taps delivered on `day`.
@@ -70,6 +76,17 @@ impl Ledger {
         if self.day == day {
             self.taps = self.taps.saturating_sub(1);
         }
+    }
+
+    /// Whether deep research was begun for this turn now, and not before.
+    pub(crate) fn first_research(&mut self, turn: &str) -> bool {
+        if self.researched.iter().any(|known| known == turn) {
+            return false;
+        }
+        self.researched.push(turn.to_owned());
+        let old = self.researched.len().saturating_sub(MOST_RESEARCHED);
+        self.researched.drain(..old);
+        true
     }
 
     /// What was said on `day`, oldest first.
@@ -119,6 +136,14 @@ pub(crate) fn take(app: &App, day: &str, budget: u32) -> bool {
     with(app, |ledger| {
         let taken = ledger.take(day, budget);
         (taken, true)
+    })
+}
+
+/// Marks a corrected turn as having its deep research; false where it had it already.
+pub(crate) fn first_research(app: &App, turn: &str) -> bool {
+    with(app, |ledger| {
+        let first = ledger.first_research(turn);
+        (first, first)
     })
 }
 

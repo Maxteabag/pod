@@ -417,6 +417,7 @@ mod tests {
             coordination: None,
             session: None,
             read_into: None,
+            edit: None,
         }
     }
 

@@ -79,6 +79,8 @@ def prompt(mid, sid, words):
         return finish(mid, sid, json.dumps({"action": "route", "target_session": "anna",
                                            "reason": "the notes are with Anna", "clarify_question": None}))
     if scenario == "check":
+        if "You just had to correct yourself here" in words:
+            return finish(mid, sid, json.dumps({"speak": False, "message": "", "private_note": "covered"}))
         profile = Path(sys.argv[sys.argv.index("--gemini-dir") + 1])
         record("agy-checks", {"args": sys.argv[1:], "cwd": os.getcwd(), "home": str(Path.home()),
                               "session": os.environ.get("CLARP_SESSION"),

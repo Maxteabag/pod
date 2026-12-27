@@ -1,6 +1,6 @@
 //! The audit trail of proactive thinking (feature `proactive_audit_log`, contract 309): why each
-//! Second Thought and each Lingering sweep spoke or stayed silent, in the model's own line, for
-//! the owner's Diagnostics.
+//! Second Thought, the deep research after one that corrected, and each Lingering sweep spoke or
+//! stayed silent, in the model's own line, for the owner's Diagnostics.
 //!
 //! Off until the owner turns it on, and while it is off nothing is written. It is one private
 //! file of the Host's data folder that holds the last [`MOST_ENTRIES`] checks: the model's note
@@ -26,8 +26,9 @@ pub(crate) const MOST_ENTRIES: usize = 300;
 pub(crate) const MOST_NOTE: usize = 500;
 pub(crate) const MOST_PREVIEW: usize = 160;
 
-/// One check: a Second Thought of one turn; or a Lingering sweep that asked its model, once for
-/// each chat it wanted to tap, or once without a chat where it wanted none.
+/// One check: a Second Thought of one turn; the deep research after it; or a Lingering sweep that
+/// asked its model, once for each chat it wanted to tap, or once without a chat where it wanted
+/// none.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Entry {
@@ -39,7 +40,8 @@ pub(crate) struct Entry {
     pub agent_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn_id: Option<u64>,
-    /// `spoke`, `silent`, or `held`, `skipped`, `dropped` or `error`, a colon and why.
+    /// `spoke`, `edited_unseen` (a reply was corrected in place), `silent`, or `held`, `skipped`,
+    /// `dropped` or `error`, a colon and why.
     pub outcome: String,
     /// The model's own line on why; empty where no model answered.
     pub private_note: String,

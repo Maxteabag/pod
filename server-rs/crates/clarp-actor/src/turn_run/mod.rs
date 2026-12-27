@@ -357,6 +357,11 @@ impl Actor {
         } else {
             prompt
         };
+        let prompt = if bare || opening.is_some() {
+            prompt
+        } else {
+            self.told_of_an_edit(prompt)?
+        };
         let fork_note = self.fork_note(turn, bare || opening.is_some(), out, now_ms)?;
         let told = self.profile.told.as_ref().filter(|_| !bare);
         let fresh_context = takeover.is_some() || lost || afresh || carried_from.is_some();

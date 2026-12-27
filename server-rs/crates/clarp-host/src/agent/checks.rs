@@ -201,7 +201,7 @@ impl Worker {
                 }
                 let is_turn_step = matches!(
                     &row.entry,
-                    Entry::Tool(_) | Entry::TurnEnd(_) | Entry::Commentary(_)
+                    Entry::Tool(_) | Entry::TurnEnd(_) | Entry::Commentary(_) | Entry::Edit(_)
                 ) || matches!(&row.entry, Entry::Reply(reply) if reply.text.is_empty())
                     || matches!(
                         &row.entry,

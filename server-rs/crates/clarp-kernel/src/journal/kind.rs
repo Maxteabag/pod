@@ -59,6 +59,9 @@ recorded_kinds! {
     /// id: the row is sent again where it stands. An empty one only marks that a pass of
     /// such sendings was made.
     const RESENT_ROW= 115;
+    /// An [`Edit`](crate::conversation::Edit): a reply reads otherwise than it was written, for
+    /// that reply's row. The reply's own item stays as it was.
+    const EDIT= 116;
     /// A [`Note`](crate::conversation::Note): what an agent left for its user from a turn
     /// (`POST /agent-notes`). A row of the conversation, as a reply is.
     const AGENT_NOTE= 105;

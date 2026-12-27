@@ -39,7 +39,22 @@
           "view": {"enum": ["conversation", "session"], "description": "chat_view: the view this row belongs to."},
           "session_rows": {"type": "integer", "minimum": 0, "description": "chat_view: on a settled turn's anchor, the number of rows omitted by Conversation view."},
           "trace_id": {"type": "string"},
-          "proactive": {"enum": ["second_thought", "lingering"], "description": "feature proactive_thinking (Rust Host contract 304): on a system row, the track of proactive thinking that delivered it."},
+          "proactive": {"enum": ["second_thought", "lingering", "deep_research"], "description": "feature proactive_thinking (Rust Host contract 304; deep_research from 314): on a system row, the track of proactive thinking that delivered it."},
+          "edited_at_ms": {"type": "integer", "description": "feature message_self_edit (Rust Host contract 314): when this answer was last corrected in place. Absent on a row never edited."},
+          "edit_history": {
+            "type": "array",
+            "minItems": 1,
+            "description": "feature message_self_edit: the versions before the row's text, oldest first; the first is what the agent first wrote.",
+            "items": {
+              "type": "object",
+              "required": ["text", "edited_at_ms", "reason"],
+              "properties": {
+                "text": {"type": "string"},
+                "edited_at_ms": {"type": "integer", "description": "when this version was replaced"},
+                "reason": {"type": "string"}
+              }
+            }
+          },
           "phase": {"enum": ["commentary", "final", null]},
           "sent_at": {"type": "string", "description": "Host contract 115, feature waited_send_order: on a user row that waited for a running turn, when it was sent; its timestamp is when its own turn started."},
           "turn": {

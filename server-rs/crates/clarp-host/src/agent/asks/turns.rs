@@ -545,6 +545,11 @@ impl Worker {
                 answered(reworded, answer)?
             }
             Ask::Note { id, text, answer } => answered(actor.note(&id, &text, now), answer)?,
+            Ask::EditReply {
+                turn,
+                correction,
+                answer,
+            } => answered(actor.edit_reply(turn, &correction, now), answer)?,
             Ask::AdmitCasualMessage {
                 message,
                 trace_named,

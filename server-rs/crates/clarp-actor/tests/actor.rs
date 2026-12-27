@@ -267,6 +267,7 @@ fn shown_rows(rows: &[Versioned]) -> Vec<(String, String)> {
                 Entry::Notice(notice) => format!("notice: {}", notice.code),
                 Entry::TurnEnd(end) => format!("end: {}", end.status),
                 Entry::Commentary(part) => format!("along the way: {}", part.reply),
+                Entry::Edit(edit) => format!("edited: {}", edit.text),
                 Entry::Note(note) => format!("note: {}", note.text),
                 Entry::Imported(imported) => format!(
                     "from before, {}: {}",

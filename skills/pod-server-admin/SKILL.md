@@ -493,6 +493,13 @@ judges whether its finding still matters, and rewords it or stays silent;
 keeps one notebook (`lingering-notebook.md` in the Host's data folder, previous version in
 `lingering-notebook.md.bak`) and rarely taps the user in the chat it is about: about their work, or
 about something real in the world that meets their interests, place and the date.
+On a Host with `message_self_edit` in `features` (Rust Host contract 314), Second Thought corrects an
+answer in place when it is certain that the user has not seen it: the first version stays in the
+row's `edit_history`, with the reason, and nobody is notified. An answer that was or may have been
+seen gets a message after it. If one of your answers was corrected so, your next prompt says it in a
+`<clarp-edited-reply>` block: the text there is what the user reads as yours. No app shows the
+history yet. After every correction one **deep research** pass looks into the same question and
+writes in the chat (`proactive: "deep_research"`) only if the correction missed something.
 A tap is not part of the agent's own conversation. When the user asks about a message you do not
 know ("how did you find this?"), look for a row with `proactive` in your chat's `GET /log`, and read
 the notebook: Lingering notes there which memories and which search led to it. Read it only for that;
@@ -526,7 +533,8 @@ were useless or harmful. The shapes are in the Host's `docs/protocol.md`, "Proac
 
 Where `features` lists `proactive_audit_log` (Rust Host contract 309), `PUT /proactive-settings`
 also takes `audit_log`, off by default: while it is on, the Host keeps the last 300 checks with the
-model's one-line reason for speaking or staying silent; `held: quiet hours` and `held: daily budget
+model's one-line reason for speaking or staying silent; `edited_unseen` is an answer corrected in
+place, `track: "deep_research"` the pass after a correction; `held: quiet hours` and `held: daily budget
 spent` are findings that wait. Turn it on only when he asks. Only the owner
 reads or clears the trail (`GET`/`DELETE /proactive-audit`); an agent's token gets `403`.
 

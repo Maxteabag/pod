@@ -5,9 +5,10 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    ("message_self_edit", 314), // `edited_at_ms` and `edit_history` on a reply's row.
     ("dashboard_validate_only", 312), // `PUT /dashboards/{id}?validate_only=1`
-    ("oracle_agent_mind", 311),       // `delegation_strategy: "agent_mind"` on an Oracle v2 call
-    ("fluid_call_mode", 310),         // `call_mode` and `heard_playback` on `POST /send`
+    ("oracle_agent_mind", 311), // `delegation_strategy: "agent_mind"` on an Oracle v2 call
+    ("fluid_call_mode", 310),   // `call_mode` and `heard_playback` on `POST /send`
     // `WS /transcribe/live` with Scribe v3 Live or Gemini Live (`live_streaming_engine`).
     ("live_transcription_scribe_v3", 305),
     ("oracle_transcript_history", 308), // `GET /oracle/transcript`: whole Oracle threads.

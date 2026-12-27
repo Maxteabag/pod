@@ -169,6 +169,6 @@ fn message_contents(row: &Versioned) -> Option<SessionMessage> {
                 origin: origin.to_string(),
             })
         }
-        Entry::Tool(_) | Entry::TurnEnd(_) | Entry::Commentary(_) => None,
+        Entry::Tool(_) | Entry::TurnEnd(_) | Entry::Commentary(_) | Entry::Edit(_) => None,
     }
 }
