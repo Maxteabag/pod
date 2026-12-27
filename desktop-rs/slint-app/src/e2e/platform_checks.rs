@@ -467,8 +467,9 @@ pub(super) fn diagnostics_check(_out: String) {
             if elapsed < Duration::from_millis(1600) {
                 return false;
             }
-            // Block the UI thread past the threshold, as a slow handler would.
-            std::thread::sleep(Duration::from_millis(600));
+            // Block the UI thread, as a slow handler would, for longer than
+            // the watchdog rests while nothing happens and its threshold.
+            std::thread::sleep(Duration::from_millis(1000));
             true
         })),
         ("caught", Box::new(|app, _window, elapsed| {
@@ -481,13 +482,13 @@ pub(super) fn diagnostics_check(_out: String) {
             }
             check(log.contains("== stall at") && log.contains("diagnostics_check"), "a blocked UI thread is logged with the stack that blocked it");
             crate::platform::diagnostics::log_memory();
-            // Nor a blinking caret or a moving row.
+            // No moving row; a caret may blink.
             app.focus_transcript();
             live_checks::set_reduced_motion(true);
             quiet(true);
             true
         })),
-        watchdog_wakes("a quiet window", 15.0),
+        watchdog_wakes("a quiet window", 9.0),
         ("the window is hidden", Box::new(|_, window, _| {
             crate::platform::desktop::set_shown(window, false);
             true

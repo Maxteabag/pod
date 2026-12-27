@@ -227,9 +227,11 @@ fn watch_window() {
     }
     let mut caret = caret::Caret::default();
     window.window().on_winit_window_event(move |native, event| {
-        super::diagnostics::awake();
         if matches!(event, WindowEvent::RedrawRequested) {
+            super::diagnostics::awake();
             crate::perf::redraw_started();
+        } else {
+            super::diagnostics::active();
         }
         caret.observe(native, event);
         match event {

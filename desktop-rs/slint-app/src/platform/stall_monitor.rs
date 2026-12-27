@@ -13,7 +13,7 @@
 //!
 //! Each heartbeat wakes the GUI thread, so it is asked for only as often as
 //! it can tell something: at the full rate while the GUI thread works and for
-//! a second after, twice a second while nothing happens, and in a window that
+//! a second after, twice a second while nothing happens but a frame now and then, and in a window that
 //! shows nothing, where no one feels a stall, every two seconds.
 
 #[cfg(unix)]
@@ -32,6 +32,9 @@ use clarp_core::diagnostics::{MemoryWatch, StallDetector, StallEvent};
 const ROTATE_BYTES: u64 = 4 * 1024 * 1024;
 /// How long after the GUI thread last worked the heartbeat keeps its full rate.
 const ACTIVE_FOR_MS: i64 = 1000;
+/// And after it only drew. Shorter than a heartbeat, longer than the time
+/// between an animation's frames: resting between those would cost more wakes.
+const DREW_FOR_MS: i64 = 70;
 const QUIET_REST: Duration = Duration::from_millis(500);
 const HIDDEN_REST: Duration = Duration::from_secs(2);
 const MEMORY_EVERY: Duration = Duration::from_millis(500);
@@ -65,6 +68,7 @@ pub struct Shared {
     started: Instant,
     last_beat_ms: AtomicI64,
     last_awake_ms: AtomicI64,
+    last_active_ms: AtomicI64,
     running: AtomicBool,
     /// The window shows nothing.
     hidden: AtomicBool,
@@ -75,10 +79,10 @@ pub struct Shared {
 }
 
 /// How long the watchdog may rest after the GUI thread answered.
-fn rest(now_ms: i64, last_awake_ms: i64, hidden: bool) -> Option<Duration> {
+fn rest(now_ms: i64, last_awake_ms: i64, last_active_ms: i64, hidden: bool) -> Option<Duration> {
     if hidden {
         Some(HIDDEN_REST)
-    } else if now_ms - last_awake_ms >= ACTIVE_FOR_MS {
+    } else if now_ms - last_awake_ms >= DREW_FOR_MS && now_ms - last_active_ms >= ACTIVE_FOR_MS {
         Some(QUIET_REST)
     } else {
         None
@@ -105,9 +109,25 @@ impl Shared {
         }
     }
 
+    /// It works on more than a frame: more is likely to follow.
+    pub fn active(&self) {
+        self.last_active_ms.store(self.now_ms(), Ordering::SeqCst);
+        self.awake();
+    }
+
     pub fn set_hidden(&self, hidden: bool) {
         self.hidden.store(hidden, Ordering::SeqCst);
-        self.awake();
+        self.active();
+    }
+
+    /// How long the watchdog may rest now; not while work that began after
+    /// the last heartbeat may still go on.
+    fn may_rest(&self) -> Option<Duration> {
+        let last_awake = self.last_awake_ms.load(Ordering::SeqCst);
+        let answered = self.last_beat_ms.load(Ordering::SeqCst) >= last_awake;
+        let last_active = self.last_active_ms.load(Ordering::SeqCst);
+        let hidden = self.hidden.load(Ordering::SeqCst);
+        rest(self.now_ms(), last_awake, last_active, hidden).filter(|_| answered || hidden)
     }
 
     fn end_rest(&self) {
@@ -123,8 +143,7 @@ impl Shared {
     fn rest(&self, time: Duration) -> i64 {
         self.resting.store(true, Ordering::SeqCst);
         // Work that began just before `resting` was set did not end it.
-        let last_awake = self.last_awake_ms.load(Ordering::SeqCst);
-        if self.running() && rest(self.now_ms(), last_awake, self.hidden.load(Ordering::SeqCst)).is_some() {
+        if self.running() && self.may_rest().is_some() {
             std::thread::park_timeout(time);
         }
         self.resting.store(false, Ordering::SeqCst);
@@ -162,6 +181,7 @@ impl StallMonitor {
             started: Instant::now(),
             last_beat_ms: AtomicI64::new(0),
             last_awake_ms: AtomicI64::new(0),
+            last_active_ms: AtomicI64::new(0),
             running: AtomicBool::new(threshold_ms > 0),
             hidden: AtomicBool::new(false),
             resting: AtomicBool::new(false),
@@ -260,10 +280,9 @@ fn watch(shared: Arc<Shared>, threshold_ms: i64, memory_mb: i64, log: PathBuf, g
             None => {}
         }
         let answered = shared.last_beat_ms.load(Ordering::SeqCst) >= asked;
-        let last_awake = shared.last_awake_ms.load(Ordering::SeqCst);
         if !stalled
             && answered
-            && let Some(time) = rest(shared.now_ms(), last_awake, shared.hidden.load(Ordering::SeqCst))
+            && let Some(time) = shared.may_rest()
         {
             watched_from = shared.rest(time);
         }
@@ -368,16 +387,20 @@ fn append(log: &Path, text: &str) {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::{ACTIVE_FOR_MS, HIDDEN_REST, Names, QUIET_REST, Shared, StallMonitor, module_offset, rest, symbolize};
+    use super::{ACTIVE_FOR_MS, DREW_FOR_MS, HIDDEN_REST, Names, QUIET_REST, Shared, StallMonitor, module_offset, rest, symbolize};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, mpsc::channel};
     use std::time::Duration;
 
     #[test]
     fn the_watchdog_rests_only_while_nothing_works_or_shows() {
-        assert_eq!(rest(5000, 5000 - ACTIVE_FOR_MS + 1, false), None);
-        assert_eq!(rest(5000, 5000 - ACTIVE_FOR_MS, false), Some(QUIET_REST));
-        assert_eq!(rest(5000, 5000, true), Some(HIDDEN_REST));
+        let (idle, active) = (5000 - ACTIVE_FOR_MS, 5000 - ACTIVE_FOR_MS + 1);
+        assert_eq!(rest(5000, active, active, false), None);
+        assert_eq!(rest(5000, idle, idle, false), Some(QUIET_REST));
+        assert_eq!(rest(5000, 5000, 5000, true), Some(HIDDEN_REST));
+        // A blinking caret draws now and then, an animation every frame.
+        assert_eq!(rest(5000, 5000 - DREW_FOR_MS, idle, false), Some(QUIET_REST));
+        assert_eq!(rest(5000, 5000 - 16, idle, false), None);
     }
 
     /// A stand-in for the event loop: answers beats until told to block.

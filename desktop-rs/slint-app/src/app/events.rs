@@ -286,6 +286,7 @@ pub fn pump() {
     let changes = app.engine.borrow_mut().pump();
     crate::control::revision_seen(app.engine.borrow().control_revision());
     if !changes.is_empty() {
+        platform::diagnostics::active();
         let engine = started.elapsed();
         app.refresh(&changes);
         playback::refresh_overlays(&app);

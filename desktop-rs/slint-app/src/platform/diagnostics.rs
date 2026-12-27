@@ -86,6 +86,16 @@ pub fn awake() {
     });
 }
 
+/// The UI thread has work beyond a frame (an input, changes from the
+/// engine): it is watched closely for a while.
+pub fn active() {
+    MONITOR.with(|slot| {
+        if let Some(monitor) = slot.borrow().as_ref() {
+            monitor.shared().active();
+        }
+    });
+}
+
 /// A window that shows nothing is watched less closely.
 pub fn window_shown(shown: bool) {
     MONITOR.with(|slot| {
