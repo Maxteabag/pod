@@ -67,7 +67,11 @@ fn a_finding_of_an_earlier_turn_waits_for_the_answer_that_is_on_its_way() {
     let place = Place::new("piggyback-race");
     let claude = place.root.join("claude");
     program(&claude, CLAUDE);
-    let world = [("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())];
+    // The Host's other readers of finished turns would start the same stand-in.
+    let world = [
+        ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
+        ("CLARP_MODULES_DISABLE", "stories,intentions"),
+    ];
     let host = place.start_in("", &[], &world);
     let made = host.post("/agents", json!({"name": "Reader", "backend": "claude"}));
     let session = made["session"].as_str().unwrap().to_owned();
@@ -142,7 +146,11 @@ fn an_urgent_finding_wakes_the_agent_once_and_is_not_told_again() {
     let place = Place::new("piggyback-urgent");
     let claude = place.root.join("claude");
     program(&claude, CLAUDE);
-    let world = [("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())];
+    // The Host's other readers of finished turns would start the same stand-in.
+    let world = [
+        ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
+        ("CLARP_MODULES_DISABLE", "stories,intentions"),
+    ];
     let host = place.start_in("", &[], &world);
     let made = host.post("/agents", json!({"name": "Reader", "backend": "claude"}));
     let session = made["session"].as_str().unwrap().to_owned();
