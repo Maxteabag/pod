@@ -32,6 +32,8 @@ mod explorer_nav;
 mod headless;
 #[cfg(feature = "e2e")]
 mod onboarding_checks;
+#[cfg(target_os = "linux")]
+mod onboarding_display;
 mod host_down_view;
 mod keymap;
 mod keymap_view;

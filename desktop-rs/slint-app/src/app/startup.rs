@@ -172,6 +172,11 @@ pub(crate) fn run() {
         None
     };
     #[cfg(target_os = "linux")]
+    if !headless && let Some(why) = crate::onboarding_display::cannot_open() {
+        eprintln!("{why}");
+        std::process::exit(1);
+    }
+    #[cfg(target_os = "linux")]
     if !headless && let Err(error) = platform::clipboard::install() {
         eprintln!("clarp-slint: cannot initialize the display: {error}");
         std::process::exit(1);
