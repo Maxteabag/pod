@@ -70,49 +70,87 @@ const PACKED_CACHE_TOTAL_MAX_BYTES: usize = 4 << 20;
 /// `/agents/archived`, `/voice-catalog`, `/log`) hash the exact bytes on the heavy worker thread
 /// before compressing so repeated fetches reuse pre-compressed `Bytes`.
 const HASH_FOR_CACHE_MIN: usize = 64 << 10;
+/// Up to this size an answer is packed on the quick lane: a page of a chat, not a list of the
+/// fleet.
+const QUICK_PACK_MAX: usize = 256 << 10;
 
 type HeavyJob = Box<dyn FnOnce() + Send + 'static>;
 
-fn heavy_worker() -> Option<&'static tokio::sync::mpsc::UnboundedSender<HeavyJob>> {
-    static WORKER: OnceLock<Option<tokio::sync::mpsc::UnboundedSender<HeavyJob>>> = OnceLock::new();
-    WORKER
-        .get_or_init(|| {
-            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<HeavyJob>();
-            std::thread::Builder::new()
-                .name("clarp-heavy".to_owned())
-                .spawn(move || {
-                    while let Some(job) = rx.blocking_recv() {
-                        job();
-                    }
-                })
-                .ok()
-                .map(|_| tx)
-        })
-        .as_ref()
+/// One thread that does jobs in the order they come.
+struct Lane {
+    name: &'static str,
+    jobs: OnceLock<Option<tokio::sync::mpsc::UnboundedSender<HeavyJob>>>,
+}
+
+static HEAVY: Lane = Lane::named("clarp-heavy");
+static QUICK: Lane = Lane::named("clarp-quick");
+
+impl Lane {
+    const fn named(name: &'static str) -> Self {
+        Self {
+            name,
+            jobs: OnceLock::new(),
+        }
+    }
+
+    fn jobs(&self) -> Option<&tokio::sync::mpsc::UnboundedSender<HeavyJob>> {
+        self.jobs
+            .get_or_init(|| {
+                let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<HeavyJob>();
+                std::thread::Builder::new()
+                    .name(self.name.to_owned())
+                    .spawn(move || {
+                        while let Some(job) = rx.blocking_recv() {
+                            job();
+                        }
+                    })
+                    .ok()
+                    .map(|_| tx)
+            })
+            .as_ref()
+    }
+
+    async fn run<F, R>(&self, job: F) -> Option<R>
+    where
+        F: FnOnce() -> R + Send + 'static,
+        R: Send + 'static,
+    {
+        if let Some(tx) = self.jobs() {
+            let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+            match tx.send(Box::new(move || {
+                let _ = reply_tx.send(job());
+            })) {
+                Ok(()) => return reply_rx.await.ok(),
+                Err(err) => {
+                    let _ = tokio::task::spawn_blocking(err.0).await;
+                    return reply_rx.await.ok();
+                }
+            }
+        }
+        tokio::task::spawn_blocking(job).await.ok()
+    }
 }
 
 /// Runs CPU-heavy or large-buffer work (compression, multi-MB JSON serialization, SHA-256
-/// hashing, dormant log reads) on a single dedicated worker thread so large transient buffers
-/// reuse one glibc allocator arena instead of scattering 64 MiB arenas across Tokio's blocking
-/// pool threads.
+/// hashing) on a single dedicated worker thread so large transient buffers reuse one glibc
+/// allocator arena instead of scattering 64 MiB arenas across Tokio's blocking pool threads.
 pub(crate) async fn run_heavy<F, R>(job: F) -> Option<R>
 where
     F: FnOnce() -> R + Send + 'static,
     R: Send + 'static,
 {
-    if let Some(tx) = heavy_worker() {
-        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
-        match tx.send(Box::new(move || {
-            let _ = reply_tx.send(job());
-        })) {
-            Ok(()) => return reply_rx.await.ok(),
-            Err(err) => {
-                let _ = tokio::task::spawn_blocking(err.0).await;
-                return reply_rx.await.ok();
-            }
-        }
-    }
-    tokio::task::spawn_blocking(job).await.ok()
+    HEAVY.run(job).await
+}
+
+/// Runs the short work of opening a chat (a page read from its log, packing that page) on a
+/// thread of its own. An app that comes to the front asks for the lists and for its open chat at
+/// once; behind [`run_heavy`] the chat would wait until every list was made and packed.
+pub(crate) async fn run_quick<F, R>(job: F) -> Option<R>
+where
+    F: FnOnce() -> R + Send + 'static,
+    R: Send + 'static,
+{
+    QUICK.run(job).await
 }
 
 /// Shared only by responses backed by the same immutable body. A plain
@@ -383,33 +421,42 @@ pub async fn layer(request: Request, next: Next) -> Response {
     let Ok(plain) = axum::body::to_bytes(body, usize::MAX).await else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    // Packing a large list runs on the single heavy worker thread so transient compressor scratch
-    // buffers stay in one glibc arena instead of inflating Tokio's blocking pool.
+    // Packing runs on a dedicated worker thread so transient compressor scratch buffers stay in
+    // one glibc arena instead of inflating Tokio's blocking pool: a large list on the heavy one,
+    // a page of a chat on the one that waits for no list.
+    let lane = if plain.len() <= QUICK_PACK_MAX {
+        &QUICK
+    } else {
+        &HEAVY
+    };
     let packing = plain.clone();
-    let packed = run_heavy(move || {
-        let key = digest
-            .or_else(|| deferred.as_ref().map(|slot| slot.resolve(&packing)))
-            .or_else(|| (packing.len() >= HASH_FOR_CACHE_MIN).then(|| body_exact_digest(&packing)));
-        if let Some(key) = key
-            && let Some(hit) = cached_packed(key, encoding)
-        {
-            return Some(hit);
-        }
-        let compressed = match encoding {
-            Encoding::Gzip => gzip(&packing),
-            Encoding::Brotli => brotli_compress(&packing),
-            Encoding::Zstd => zstd_compress(&packing),
-        }?;
-        let bytes = Bytes::from(compressed);
-        if let Some(key) = key
-            && bytes.len() < packing.len()
-        {
-            store_packed(key, encoding, bytes.clone());
-        }
-        Some(bytes)
-    })
-    .await
-    .flatten();
+    let packed = lane
+        .run(move || {
+            let key = digest
+                .or_else(|| deferred.as_ref().map(|slot| slot.resolve(&packing)))
+                .or_else(|| {
+                    (packing.len() >= HASH_FOR_CACHE_MIN).then(|| body_exact_digest(&packing))
+                });
+            if let Some(key) = key
+                && let Some(hit) = cached_packed(key, encoding)
+            {
+                return Some(hit);
+            }
+            let compressed = match encoding {
+                Encoding::Gzip => gzip(&packing),
+                Encoding::Brotli => brotli_compress(&packing),
+                Encoding::Zstd => zstd_compress(&packing),
+            }?;
+            let bytes = Bytes::from(compressed);
+            if let Some(key) = key
+                && bytes.len() < packing.len()
+            {
+                store_packed(key, encoding, bytes.clone());
+            }
+            Some(bytes)
+        })
+        .await
+        .flatten();
     match packed {
         Some(packed) if packed.len() < plain.len() => {
             parts.headers.remove(header::CONTENT_LENGTH);

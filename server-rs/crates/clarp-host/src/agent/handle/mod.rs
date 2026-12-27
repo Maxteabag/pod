@@ -15,6 +15,18 @@ pub(crate) struct PairCacheStamp {
     pub(crate) head_revision: u64,
 }
 
+/// What decides the page of a chat at rest, beside the agent's view: how far its log has been
+/// committed and what is known of its sends' delivery. All zero for an agent with no thread,
+/// whose log nobody writes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ChatStamp {
+    awake: bool,
+    invalidation: u64,
+    last_seq: clarp_ports::log::Seq,
+    stop_generation: u64,
+    held_deliveries: usize,
+}
+
 impl AgentHandle {
     /// Resolves once the agent's row is its own (issue 935): read from what its log committed,
     /// or open, or known not to open.

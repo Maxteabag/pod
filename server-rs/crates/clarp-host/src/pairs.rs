@@ -80,7 +80,7 @@ struct LookupOutcome {
 /// Per-agent cache of extracted agent-to-agent pair rows for `GET /agent-conversations`.
 ///
 /// Keyed by each agent's `(conversation_id, head_revision)` stamp so repeated polls never
-/// reopen and rescan hundreds of unchanged dormant `log.db` files on the `clarp-heavy` thread.
+/// reopen and rescan hundreds of unchanged dormant `log.db` files on the `clarp-quick` thread.
 pub struct PairCache {
     entries: Mutex<HashMap<String, CachedAgentPairs>>,
     refresh_lock: tokio::sync::Mutex<()>,
@@ -134,7 +134,7 @@ impl PairCache {
         }
 
         // Coalesce concurrent cold/stale refreshes so multiple clients polling at once
-        // never stampede `clarp-heavy` with duplicate fleet-wide SQLite scans.
+        // never stampede `clarp-quick` with duplicate fleet-wide SQLite scans.
         let _refresh_guard = self.refresh_lock.lock().await;
         let LookupOutcome { mut hits, misses } = self.lookup_all(eligible);
         if misses.is_empty() {

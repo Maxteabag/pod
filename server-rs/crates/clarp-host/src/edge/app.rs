@@ -126,6 +126,8 @@ pub struct App {
     pub library_cache: Arc<crate::library::LibraryCache>,
     /// Pre-serialized `/log` response cache for settled chats on owner/device reads.
     pub log_cache: Arc<LogCache>,
+    /// What each agent's kept turns add up to, for the helper costs on a chat's rows.
+    pub helper_use: Arc<crate::usage::HelperUse>,
     /// Per-agent extracted pair-row cache for `GET /agent-conversations`.
     pub pair_cache: Arc<crate::pairs::PairCache>,
     /// Idempotency ledger for retried `/tools/run` write invocations (issue 884).

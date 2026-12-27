@@ -59,7 +59,9 @@ pub(super) async fn log(
                 .is_empty()
         {
             let directory = app.fleet.directory();
-            let mutation_epoch = app.snapshot_cache.mutation_epoch.load(Ordering::Acquire);
+            let stands = LogStands::of(&app, &member);
+            let agent_id = &member.record.agent_id;
+            let helper_costs = crate::usage::helper_turn_costs(&app, agent_id).await;
             let limit = query.limit.unwrap_or(100).clamp(1, 5_000);
             let include_automated = !query.include_automated.as_deref().is_some_and(|said| {
                 said == "0" || said.eq_ignore_ascii_case("false") || said.eq_ignore_ascii_case("no")
@@ -74,7 +76,9 @@ pub(super) async fn log(
                 LogCacheKey {
                     agent_id: member.record.agent_id.clone(),
                     limited,
-                    mutation_epoch,
+                    stands,
+                    helper_costs,
+                    has_turn_key: app.turns.has_key(),
                     head_revision: view.status.head_revision,
                     after_revision,
                     limit,
@@ -130,7 +134,8 @@ pub(super) async fn log(
             return Ok(cached_snapshot_response(&etag, exact_digest, body));
         }
     }
-    let answer = log_answer(&app, query).await?;
+    let costs = cache_key.as_ref().map(|(key, ..)| &key.helper_costs);
+    let answer = log_answer(&app, query, costs).await?;
     if let Some((key, member, view, directory)) = cache_key {
         let mut serialized = Vec::with_capacity(32 * 1024);
         let serialized_ok = serde_json::to_writer(&mut serialized, &answer).is_ok();
@@ -172,8 +177,7 @@ pub(super) async fn log(
                         && post_view.status.queue_depth == 0);
                 let still_clean = view_ok
                     && Arc::ptr_eq(&app.fleet.directory(), &directory)
-                    && app.snapshot_cache.mutation_epoch.load(Ordering::Acquire)
-                        == key.mutation_epoch
+                    && LogStands::of(&app, &member) == key.stands
                     && member
                         .agent
                         .kept_while_opening(&member.record.agent_id)
@@ -233,8 +237,13 @@ pub(super) async fn log(
     Ok(Json(answer).into_response())
 }
 
-/// The answer to `GET /log` with this query.
-pub(super) async fn log_answer(app: &App, query: LogQuery) -> Result<Value, ApiError> {
+/// The answer to `GET /log` with this query. `helper_costs`: what the agent's helpers used,
+/// where the caller has asked for it already.
+pub(super) async fn log_answer(
+    app: &App,
+    query: LogQuery,
+    helper_costs: Option<&crate::usage::HelperCosts>,
+) -> Result<Value, ApiError> {
     if let Some((low, high)) = crate::pairs::parse_pair_session(&query.session) {
         let limit = query.limit.unwrap_or(100).clamp(1, 5_000);
         let after_revision = query.after_revision.filter(|revision| *revision > 0);
@@ -404,7 +413,12 @@ pub(super) async fn log_answer(app: &App, query: LogQuery) -> Result<Value, ApiE
     answer["last_message"] = message;
     answer["last_message_preview"] = parts;
     // Roll up descendant helper turn tokens and cost onto the parent turn's row (issue 903).
-    let helper_costs = crate::usage::helper_turn_costs(app, &member.record.agent_id).await;
+    let helper_costs = match helper_costs {
+        Some(known) => std::borrow::Cow::Borrowed(known),
+        None => std::borrow::Cow::Owned(
+            crate::usage::helper_turn_costs(app, &member.record.agent_id).await,
+        ),
+    };
     if !helper_costs.is_empty()
         && let Some(rows) = answer["turns"].as_array_mut()
     {

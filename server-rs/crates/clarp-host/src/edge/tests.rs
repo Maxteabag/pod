@@ -81,6 +81,7 @@ use axum::http::HeaderValue;
 
 use super::*;
 
+mod chat_open;
 mod requests;
 
 #[test]

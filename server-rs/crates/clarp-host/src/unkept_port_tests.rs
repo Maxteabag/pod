@@ -90,6 +90,11 @@ impl Place {
         *self.refused.lock().unwrap() = kind.map(fleet::shelf);
     }
 
+    /// One record is read as ever; whoever reads the kind whole is refused.
+    pub(crate) fn refuse_lists(&self, kind: &str) {
+        *self.refused.lock().unwrap() = Some(format!("list:{}", fleet::shelf(kind)));
+    }
+
     pub(crate) fn allow_reads(&self) {
         *self.refused_read.lock().unwrap() = None;
     }
@@ -194,6 +199,7 @@ impl Place {
             snapshot_cache: Arc::default(),
             library_cache: Arc::default(),
             log_cache: Arc::default(),
+            helper_use: Arc::default(),
             pair_cache: Arc::default(),
             tool_calls: Arc::default(),
             server_updates: Arc::default(),
@@ -674,6 +680,7 @@ async fn a_turns_use_the_store_will_not_keep_is_said_once_by_its_kind_and_never_
         clock: Arc::new(SystemClock),
         hub: Arc::new(Hub::new(0)),
         limits: Arc::default(),
+        helpers: Arc::default(),
         server_id: "host".into(),
     };
     crate::usage::keep(place.fleet.clone(), told, works).await;

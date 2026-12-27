@@ -30,7 +30,11 @@ use crate::hub::Hub;
 use crate::pairing::Scope;
 use crate::quota;
 
+mod helpers;
 pub(crate) mod opencode;
+
+use helpers::Wrote;
+pub use helpers::{HelperCosts, HelperUse, helper_turn_costs};
 
 /// What this desk keeps, declared once (`kept.rs`: the registry walks it at every start).
 pub(crate) const KEPT: &[crate::kept::Kind] = &[
@@ -127,6 +131,8 @@ pub struct Works {
     pub hub: Arc<Hub>,
     /// What the tools said is left of their accounts.
     pub limits: Arc<quota::Desk>,
+    /// The sums of the kept turns that chats are read with, moved as turns are kept.
+    pub helpers: Arc<HelperUse>,
     /// Which Host this is.
     pub server_id: String,
 }
@@ -186,7 +192,19 @@ pub async fn keep(fleet: FleetHandle, mut told: mpsc::UnboundedReceiver<Told>, w
         let Ok(written) = serde_json::to_vec(&used) else {
             continue;
         };
-        fleet.keep_said(KIND, name, Some(written)).await;
+        works.helpers.writing();
+        // A turn told twice is kept once, and counted once.
+        let had = fleet.kept(KIND, name.clone()).await;
+        let known = matches!(&had, Ok(Some(had)) if *had == written);
+        let kept = fleet.keep(KIND, name, Some(written)).await;
+        works.helpers.wrote(match (&had, &kept) {
+            (Ok(None), Ok(())) => Wrote::Turn(&used),
+            (_, Ok(())) if known => Wrote::Nothing,
+            _ => Wrote::Unknown,
+        });
+        if let Err(why) = kept {
+            fleet.unkept(KIND, &why.0);
+        }
         bump_epoch();
         since_looked += 1;
         if since_looked < LOOKED_OVER_EVERY {
@@ -204,7 +222,10 @@ pub async fn keep(fleet: FleetHandle, mut told: mpsc::UnboundedReceiver<Told>, w
             .map(|(name, _)| (KIND, name))
             .collect();
         if !deletes.is_empty() {
-            if let Err(why) = fleet.change_together(Vec::new(), deletes).await {
+            works.helpers.writing();
+            let let_go = fleet.change_together(Vec::new(), deletes).await;
+            works.helpers.wrote(Wrote::Unknown);
+            if let Err(why) = let_go {
                 fleet.unkept(KIND, &why.0);
             } else {
                 bump_epoch();
@@ -399,15 +420,6 @@ async fn load_usage_and_lineage(
         }
     }
     (records, lineage)
-}
-
-/// Descendant helper turn costs aggregated per launching parent turn ID (issue 903).
-pub async fn helper_turn_costs(
-    app: &App,
-    agent_id: &str,
-) -> std::collections::BTreeMap<String, usage::TurnHelperCost> {
-    let (records, lineage) = load_usage_and_lineage(app).await;
-    usage::helper_costs_for_agent(agent_id, &records, &lineage)
 }
 
 /// Daily own + helper token and cost rollup for one agent (issue 903).

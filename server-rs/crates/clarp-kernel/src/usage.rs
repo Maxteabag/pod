@@ -206,27 +206,6 @@ pub struct TurnHelperCost {
     pub helper_turns: u64,
 }
 
-/// Resolves the root `(direct_child_under_target, parent_turn_id)` for a helper `agent_id` by
-/// walking up the `lineage` map (`agent_id -> (parent_agent_id, parent_turn_id)`).
-fn root_turn_under(
-    target_agent_id: &str,
-    start_agent_id: &str,
-    lineage: &std::collections::BTreeMap<String, (Option<String>, Option<String>)>,
-) -> Option<String> {
-    let mut cur = start_agent_id;
-    let mut depth = 0usize;
-    while depth < 32 {
-        depth += 1;
-        let (parent_id, parent_turn) = lineage.get(cur)?;
-        let parent_id = parent_id.as_deref()?;
-        if parent_id == target_agent_id {
-            return parent_turn.clone();
-        }
-        cur = parent_id;
-    }
-    None
-}
-
 /// Whether `start_agent_id` is a descendant helper of `target_agent_id`.
 fn is_descendant_of(
     target_agent_id: &str,
@@ -248,44 +227,102 @@ fn is_descendant_of(
     false
 }
 
-/// Aggregates all descendant helper turns onto the parent turn IDs of `agent_id` (issue 903).
-pub fn helper_costs_for_agent(
-    agent_id: &str,
-    records: &[Used],
-    extra_lineage: &std::collections::BTreeMap<String, (Option<String>, Option<String>)>,
-) -> std::collections::BTreeMap<String, TurnHelperCost> {
-    let mut lineage = extra_lineage.clone();
-    for rec in records {
-        if let Some(aid) = rec.agent_id.as_deref()
-            && !lineage.contains_key(aid)
-            && rec.parent_agent_id.is_some()
+impl TurnHelperCost {
+    fn absorb(&mut self, other: &Self) {
+        self.helper_tokens_in = self.helper_tokens_in.saturating_add(other.helper_tokens_in);
+        self.helper_tokens_out = self
+            .helper_tokens_out
+            .saturating_add(other.helper_tokens_out);
+        self.helper_turns = self.helper_turns.saturating_add(other.helper_turns);
+        if let Some(cost) = other.helper_cost_usd {
+            *self.helper_cost_usd.get_or_insert(0.0) += cost;
+        }
+    }
+}
+
+/// Who made an agent, and in which of its turns, where that is known.
+pub type MadeBy<'a> = (&'a str, Option<&'a str>);
+
+/// What the kept turns of each agent add up to (issue 903).
+///
+/// All turns of a helper count under the one turn that launched it, so a chat's rollup needs one
+/// sum for each agent and not the turns themselves. A Host keeps this beside the kept turns:
+/// reading a chat then costs a look at each agent, however many turns the last seven days had.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct HelperLedger {
+    // Ordered, so the same turns always give the same sum to the last digit.
+    agents: std::collections::BTreeMap<String, AgentTurns>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq)]
+struct AgentTurns {
+    sum: TurnHelperCost,
+    /// Who made the agent, as the first of its turns that says so.
+    made_by: Option<(String, Option<String>)>,
+}
+
+impl HelperLedger {
+    /// Counts one more turn. Turns are added in the order they are kept in, each once.
+    pub fn add(&mut self, used: &Used) {
+        let Some(agent_id) = used.agent_id.as_deref() else {
+            return;
+        };
+        let turns = self.agents.entry(agent_id.to_owned()).or_default();
+        turns.sum.absorb(&TurnHelperCost {
+            helper_tokens_in: used.tokens_in,
+            helper_tokens_out: used.tokens_out,
+            helper_cost_usd: used.cost_usd,
+            helper_turns: 1,
+        });
+        if turns.made_by.is_none()
+            && let Some(parent) = &used.parent_agent_id
         {
-            lineage.insert(
-                aid.to_owned(),
-                (rec.parent_agent_id.clone(), rec.parent_turn_id.clone()),
-            );
+            turns.made_by = Some((parent.clone(), used.parent_turn_id.clone()));
         }
     }
-    let mut out = std::collections::BTreeMap::<String, TurnHelperCost>::new();
-    for rec in records {
-        let Some(aid) = rec.agent_id.as_deref() else {
-            continue;
+
+    /// What the helpers below `agent_id`, at any depth, used under each of its turns that
+    /// launched one. `made_by` says who made an agent as the roster has it now; an agent the
+    /// roster no longer has goes by what its own turns said.
+    pub fn costs_for<'a>(
+        &'a self,
+        agent_id: &str,
+        made_by: impl Fn(&str) -> Option<MadeBy<'a>>,
+    ) -> std::collections::BTreeMap<String, TurnHelperCost> {
+        let maker = |id: &str| {
+            made_by(id).or_else(|| {
+                let (parent, turn) = self.agents.get(id)?.made_by.as_ref()?;
+                Some((parent.as_str(), turn.as_deref()))
+            })
         };
-        if aid == agent_id {
-            continue;
+        let mut out = std::collections::BTreeMap::<String, TurnHelperCost>::new();
+        for (helper, turns) in &self.agents {
+            if helper == agent_id {
+                continue;
+            }
+            if let Some(turn) = launching_turn(agent_id, helper, &maker) {
+                out.entry(turn.to_owned()).or_default().absorb(&turns.sum);
+            }
         }
-        let Some(turn_id) = root_turn_under(agent_id, aid, &lineage) else {
-            continue;
-        };
-        let entry = out.entry(turn_id).or_default();
-        entry.helper_tokens_in = entry.helper_tokens_in.saturating_add(rec.tokens_in);
-        entry.helper_tokens_out = entry.helper_tokens_out.saturating_add(rec.tokens_out);
-        entry.helper_turns = entry.helper_turns.saturating_add(1);
-        if let Some(cost) = rec.cost_usd {
-            *entry.helper_cost_usd.get_or_insert(0.0) += cost;
-        }
+        out
     }
-    out
+}
+
+/// The turn of `agent_id` that launched the helper `start` is, or is somewhere below.
+fn launching_turn<'a>(
+    agent_id: &str,
+    start: &str,
+    maker: &impl Fn(&str) -> Option<MadeBy<'a>>,
+) -> Option<&'a str> {
+    let (mut parent, mut turn) = maker(start)?;
+    // Who made whom is a tree; a record that says otherwise is not walked for ever.
+    for _ in 1..32 {
+        if parent == agent_id {
+            return turn;
+        }
+        (parent, turn) = maker(parent)?;
+    }
+    (parent == agent_id).then_some(turn).flatten()
 }
 
 /// Sums an agent's own turns plus all descendant helper turns per UTC day over the last 7 days
@@ -404,6 +441,67 @@ pub fn daily_agent_cost(
 mod tests {
     use super::*;
 
+    /// Resolves the root `(direct_child_under_target, parent_turn_id)` for a helper `agent_id` by
+    /// walking up the `lineage` map (`agent_id -> (parent_agent_id, parent_turn_id)`).
+    fn root_turn_under(
+        target_agent_id: &str,
+        start_agent_id: &str,
+        lineage: &std::collections::BTreeMap<String, (Option<String>, Option<String>)>,
+    ) -> Option<String> {
+        let mut cur = start_agent_id;
+        let mut depth = 0usize;
+        while depth < 32 {
+            depth += 1;
+            let (parent_id, parent_turn) = lineage.get(cur)?;
+            let parent_id = parent_id.as_deref()?;
+            if parent_id == target_agent_id {
+                return parent_turn.clone();
+            }
+            cur = parent_id;
+        }
+        None
+    }
+
+    /// The rollup by its plain definition, a walk over every turn: what [`HelperLedger`] must equal.
+    fn helper_costs_for_agent(
+        agent_id: &str,
+        records: &[Used],
+        extra_lineage: &std::collections::BTreeMap<String, (Option<String>, Option<String>)>,
+    ) -> std::collections::BTreeMap<String, TurnHelperCost> {
+        let mut lineage = extra_lineage.clone();
+        for rec in records {
+            if let Some(aid) = rec.agent_id.as_deref()
+                && !lineage.contains_key(aid)
+                && rec.parent_agent_id.is_some()
+            {
+                lineage.insert(
+                    aid.to_owned(),
+                    (rec.parent_agent_id.clone(), rec.parent_turn_id.clone()),
+                );
+            }
+        }
+        let mut out = std::collections::BTreeMap::<String, TurnHelperCost>::new();
+        for rec in records {
+            let Some(aid) = rec.agent_id.as_deref() else {
+                continue;
+            };
+            if aid == agent_id {
+                continue;
+            }
+            let Some(turn_id) = root_turn_under(agent_id, aid, &lineage) else {
+                continue;
+            };
+            let entry = out.entry(turn_id).or_default();
+            entry.helper_tokens_in = entry.helper_tokens_in.saturating_add(rec.tokens_in);
+            entry.helper_tokens_out = entry.helper_tokens_out.saturating_add(rec.tokens_out);
+            entry.helper_turns = entry.helper_turns.saturating_add(1);
+            if let Some(cost) = rec.cost_usd {
+                *entry.helper_cost_usd.get_or_insert(0.0) += cost;
+            }
+        }
+        out
+    }
+
     #[test]
     fn aggregates_nested_helper_costs_onto_parent_turn_and_daily_summary() {
         let now = 1_800_000_000_000_i64;
@@ -458,5 +556,141 @@ mod tests {
         assert_eq!(daily["last_24h"]["helper_tokens_in"], 800);
         assert_eq!(daily["last_24h"]["total_tokens_in"], 1_800);
         assert!((daily["last_24h"]["total_cost_usd"].as_f64().unwrap() - 0.08).abs() < 1e-9);
+    }
+
+    type Lineage = std::collections::BTreeMap<String, (Option<String>, Option<String>)>;
+
+    fn ledger_of(records: &[Used]) -> HelperLedger {
+        let mut ledger = HelperLedger::default();
+        for used in records {
+            ledger.add(used);
+        }
+        ledger
+    }
+
+    fn from_ledger(
+        ledger: &HelperLedger,
+        agent: &str,
+        roster: &Lineage,
+    ) -> std::collections::BTreeMap<String, TurnHelperCost> {
+        ledger.costs_for(agent, |id| {
+            let (parent, turn) = roster.get(id)?;
+            Some((parent.as_deref()?, turn.as_deref()))
+        })
+    }
+
+    /// A week of a large fleet: `agents` agents, two of three of them made by an earlier one.
+    fn week(agents: usize, turns: usize) -> (Vec<Used>, Lineage) {
+        let maker = |n: usize| (n % 3 != 0).then(|| (n / 3, format!("turn-{}", n % 7)));
+        let records = (0..turns)
+            .map(|at| {
+                let n = (at * 7_919) % agents;
+                let made = maker(n);
+                Used {
+                    tool: "claude".into(),
+                    at_ms: 1_800_000_000_000 + at as i64,
+                    tokens_in: 1_000 + at as u64,
+                    tokens_out: 10 + at as u64,
+                    // In 1/64ths, which add up exactly in any order.
+                    cost_usd: (at % 4 != 0).then_some((at % 64) as f64 / 64.0),
+                    providers: Vec::new(),
+                    agent_id: (at % 50 != 0).then(|| format!("agent-{n}")),
+                    turn_id: Some(format!("turn-{at}")),
+                    parent_agent_id: made.as_ref().map(|(by, _)| format!("agent-{by}")),
+                    parent_turn_id: made.map(|(_, turn)| turn),
+                }
+            })
+            .collect();
+        // The roster has half of the agents still, one of them moved to another maker, and one
+        // whose launching turn it does not know.
+        let mut roster: Lineage = (0..agents)
+            .filter(|n| n % 2 == 0)
+            .filter_map(|n| {
+                let (by, turn) = maker(n)?;
+                Some((
+                    format!("agent-{n}"),
+                    (Some(format!("agent-{by}")), Some(turn)),
+                ))
+            })
+            .collect();
+        roster.insert(
+            "agent-10".into(),
+            (Some("agent-1".into()), Some("moved".into())),
+        );
+        roster.insert("agent-14".into(), (Some("agent-1".into()), None));
+        (records, roster)
+    }
+
+    #[test]
+    fn the_ledger_tells_every_chat_what_a_walk_over_every_turn_tells_it() {
+        let (records, roster) = week(120, 3_000);
+        let ledger = ledger_of(&records);
+        let mut with_helpers = 0;
+        for n in 0..120 {
+            let agent = format!("agent-{n}");
+            let plain = helper_costs_for_agent(&agent, &records, &roster);
+            assert_eq!(from_ledger(&ledger, &agent, &roster), plain, "{agent}");
+            with_helpers += usize::from(!plain.is_empty());
+        }
+        assert!(with_helpers > 20, "{with_helpers}");
+        assert!(from_ledger(&ledger, "nobody", &roster).is_empty());
+    }
+
+    #[test]
+    fn agents_said_to_have_made_each_other_are_not_walked_for_ever() {
+        let turn = |agent: &str, by: &str| Used {
+            agent_id: Some(agent.into()),
+            parent_agent_id: Some(by.into()),
+            parent_turn_id: Some("t".into()),
+            ..Used::said("claude", 1, (Some(1), Some(1)), None, false).unwrap()
+        };
+        let records = [turn("a", "b"), turn("b", "a")];
+        let none = Lineage::new();
+        let ledger = ledger_of(&records);
+        assert!(from_ledger(&ledger, "elsewhere", &none).is_empty());
+        assert_eq!(
+            from_ledger(&ledger, "a", &none),
+            helper_costs_for_agent("a", &records, &none)
+        );
+    }
+
+    /// Run on a build machine:
+    /// `cargo test --release -p clarp-kernel --lib helper_rollup_cost -- --ignored --nocapture`
+    #[test]
+    #[ignore = "a measurement, not a check"]
+    fn helper_rollup_cost() {
+        // The size of a live Host on 27 Dec 2026: 10,206 kept turns of 494 agents.
+        let (records, roster) = week(494, 10_206);
+        let kept: Vec<Vec<u8>> = records
+            .iter()
+            .map(|used| serde_json::to_vec(used).unwrap())
+            .collect();
+        let timed = |what: &str, run: &dyn Fn() -> usize| {
+            let mut took: Vec<f64> = (0..50)
+                .map(|_| {
+                    let start = std::time::Instant::now();
+                    std::hint::black_box(run());
+                    start.elapsed().as_secs_f64() * 1e3
+                })
+                .collect();
+            took.sort_by(f64::total_cmp);
+            println!("PERF {what}: p50={:.3}ms p95={:.3}ms", took[25], took[47]);
+        };
+        // Judged as it is listed, then read: twice, as a kept record is.
+        timed("rollup by reading every kept turn", &|| {
+            assert!(
+                kept.iter()
+                    .all(|b| serde_json::from_slice::<Used>(b).is_ok())
+            );
+            let read: Vec<Used> = kept
+                .iter()
+                .map(|b| serde_json::from_slice(b).unwrap())
+                .collect();
+            helper_costs_for_agent("agent-1", &read, &roster).len()
+        });
+        let ledger = ledger_of(&records);
+        timed("rollup from the ledger", &|| {
+            from_ledger(&ledger, "agent-1", &roster).len()
+        });
     }
 }

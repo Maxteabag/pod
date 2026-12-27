@@ -70,7 +70,7 @@ async fn rows_of(
         coordination: options.coordination.then(|| "auto".to_string()),
         ..LogQuery::default()
     };
-    let answer = log_answer(&app, query).await.ok()?;
+    let answer = log_answer(&app, query, None).await.ok()?;
     if options.log && !same_agent() {
         return None;
     }

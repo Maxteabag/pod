@@ -490,6 +490,30 @@ async fn run_heavy_executes_jobs_and_bounded_window_zstd_and_brotli_roundtrip() 
 }
 
 #[tokio::test]
+async fn a_page_of_a_chat_waits_for_no_list_that_is_being_made() {
+    use std::time::Duration;
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let (begun, busy) = tokio::sync::oneshot::channel();
+    // A list of the fleet that takes as long as this test does.
+    let list = tokio::spawn(run_heavy(move || {
+        let _ = begun.send(());
+        held.recv_timeout(Duration::from_secs(60)).is_ok()
+    }));
+    busy.await.unwrap();
+    let within = Duration::from_secs(20);
+
+    let read = tokio::time::timeout(within, run_quick(|| 7)).await;
+    assert_eq!(read.expect("a page is read meanwhile"), Some(7));
+    let packed = tokio::time::timeout(within, fetch("/big", Some("gzip"))).await;
+    let (response, body) = packed.expect("and packed meanwhile");
+    assert_eq!(encoding(&response), Some("gzip"));
+    assert_eq!(decoded(&body), big_json().into_bytes());
+
+    release.send(()).unwrap();
+    assert_eq!(list.await.unwrap(), Some(true));
+}
+
+#[tokio::test]
 async fn mobile_events_only_batch_ready_frames_in_order() {
     use futures_util::StreamExt;
     let request = Request::builder()

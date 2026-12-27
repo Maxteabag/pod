@@ -318,7 +318,7 @@ impl AgentHandle {
             which
         };
         let slot = Arc::clone(&self.committed_log);
-        let result = crate::packed::run_heavy(move || {
+        let result = crate::packed::run_quick(move || {
             // Held from before the log is opened, so no read meets walks that are ahead of it.
             let mut kept = slot.kept.lock().unwrap_or_else(PoisonError::into_inner);
             let log = snapshot
@@ -399,7 +399,7 @@ impl AgentHandle {
         } else {
             which
         };
-        let result = crate::packed::run_heavy(move || {
+        let result = crate::packed::run_quick(move || {
             let log = engine.read_committed(&dir, codecs).ok()?;
             let kept = clarp_actor::CommittedReads::default();
             read(&*log, &kept, &meta, head_revision, effective_which).ok()

@@ -255,10 +255,12 @@ pub(crate) async fn serve(mut config: Config) -> Result<(), String> {
     for pool in &pools {
         pool.watch_limits(limits.clone());
     }
+    let helper_use: Arc<clarp_host::usage::HelperUse> = Arc::default();
     let counts = clarp_host::usage::Works {
         clock: clock.clone(),
         hub: hub.clone(),
         limits: limits.clone(),
+        helpers: helper_use.clone(),
         server_id: server_id.clone(),
     };
     tokio::spawn(clarp_host::usage::keep(fleet.clone(), used, counts));
@@ -405,6 +407,7 @@ pub(crate) async fn serve(mut config: Config) -> Result<(), String> {
         snapshot_cache: Arc::default(),
         library_cache: Arc::default(),
         log_cache: Arc::default(),
+        helper_use,
         pair_cache: Arc::default(),
         tool_calls: Arc::default(),
         server_updates: Arc::default(),

@@ -31,6 +31,36 @@ impl AgentHandle {
         })
     }
 
+    /// The stamp of a chat at rest: while it and the agent's view stand, every page of the chat
+    /// reads the same, whatever is written elsewhere on the Host. `None` while a turn runs or
+    /// waits, or the agent is being opened: such a chat may change with neither.
+    pub(crate) fn chat_stamp(&self) -> Option<ChatStamp> {
+        let view = self.view.borrow().clone();
+        if view.broken.is_some()
+            || view.glanced
+            || view.status.live.is_some()
+            || view.status.queue_depth > 0
+            || !view.status.waiting.is_empty()
+        {
+            return None;
+        }
+        if self.is_dormant() {
+            return Some(ChatStamp::default());
+        }
+        let (invalidation, snapshot) = self.committed_log.load();
+        let snapshot = snapshot?;
+        if snapshot.has_drafts || snapshot.head_revision != view.status.head_revision {
+            return None;
+        }
+        Some(ChatStamp {
+            awake: true,
+            invalidation,
+            last_seq: snapshot.last_seq,
+            stop_generation: snapshot.status_stop_generation,
+            held_deliveries: snapshot.held_deliveries,
+        })
+    }
+
     /// The tail of a chat, where it can be read without its agent's thread.
     async fn tail_unasked(&self, limit: usize, which: Which) -> Option<Result<Page, Unavailable>> {
         if let Some(read) = self
