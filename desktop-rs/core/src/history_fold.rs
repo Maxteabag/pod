@@ -158,7 +158,8 @@ pub fn present(rows: &[Message], live: Option<&LiveView>, options: &Options) -> 
         // them, not part of the turn's work: it never folds, and it is not
         // the turn's answer. Folding it as commentary hid it the moment the
         // turn counted as over, e.g. when the user sent the next message.
-        if row.role == "user" || row.activity || row.kind == "note" {
+        // So is what proactive thinking said on its own after the turn.
+        if row.role == "user" || row.activity || row.kind == "note" || !row.proactive.is_empty() {
             continue;
         }
         let traced = (!row.trace_id.is_empty()).then(|| prompt_by_trace.get(row.trace_id.as_str()).copied()).flatten();

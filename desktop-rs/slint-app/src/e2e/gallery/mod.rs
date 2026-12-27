@@ -5,6 +5,7 @@ mod bindings;
 mod connection;
 mod dashboard;
 pub(super) mod edges;
+mod edits;
 mod empty;
 pub(super) mod errorbar;
 mod exports;
@@ -169,6 +170,7 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-launch-folders" => launch::folders::stages(&mut stages, &out),
         "gallery-launch" => launch::stages(&mut stages, &out),
         "gallery-goal" => feeds::goal(&mut stages, &out),
+        "gallery-edits" => edits::stages(&mut stages, &out),
         "gallery-empty" => empty::stages(&mut stages, &out),
         "gallery-feeds" => feeds::stages(&mut stages, &out),
         "gallery-overlays" => overlays::stages(&mut stages, &out),

@@ -532,6 +532,23 @@ fn a_note_to_the_user_never_folds_away() {
     assert_eq!(read(&folded.folds[0]), ["Ran sleep 60", "Worked for 16s, 1 tool", &format!("row {T1_ANSWER}")], "the fold is as without the note");
 }
 
+/// So does what proactive thinking said after the turn, though it carries
+/// that turn's trace: it neither folds nor takes the answer's place.
+#[test]
+fn a_proactive_message_never_folds_away() {
+    for track in ["second_thought", "lingering", "deep_research"] {
+        let mut rows = real_rows(false);
+        let at = rows.iter().position(|r| r.id == T1_ANSWER).expect("the answer row");
+        let mut tap = row(&json!({"id": "tap", "role": "assistant", "origin": "system", "proactive": track,
+            "text": "The release moved to May.", "trace_id": T1, "revision": 1}));
+        tap.timestamp = rows[at].timestamp.clone();
+        rows.insert(at + 1, tap);
+        let folded = present(&rows, None, &options(&[]));
+        assert!(!folded.hidden_rows.contains("tap"), "{track} stays: {:?}", sorted(&folded.hidden_rows));
+        assert_eq!(read(&folded.folds[0]), ["Ran sleep 60", "Worked for 16s, 1 tool", &format!("row {T1_ANSWER}")], "the fold is as without it");
+    }
+}
+
 /// A row's text was written before its tool calls: settled, the turn reads
 /// text, then tool, as the live turn drew it, whatever the row's phase.
 #[test]

@@ -1,0 +1,42 @@
+#. chat, small label under a corrected reply (past participle)
+msgctxt "message"
+msgid "Edited"
+msgstr "Editado"
+
+#. chat, hint of the Edited label under a corrected reply
+msgid "Show edit history"
+msgstr "Ver el historial de ediciones"
+
+#. Edit history dialog, title
+msgid "Edit history"
+msgstr "Historial de ediciones"
+
+#. Edit history dialog, the first version of a reply
+msgctxt "message version"
+msgid "Original"
+msgstr "Original"
+
+#. Edit history dialog, a version between the original and the current one
+msgctxt "message version"
+msgid "Revised"
+msgstr "Revisado"
+
+#. Edit history dialog, the version the chat shows now
+msgctxt "message version"
+msgid "Current version"
+msgstr "Versión actual"
+
+#. chat, caption over a message the agent sent by itself after double-checking its answer
+msgctxt "proactive message"
+msgid "Second thought"
+msgstr "Segunda opinión"
+
+#. chat, caption over a message from the background mind that follows the chats
+msgctxt "proactive message"
+msgid "Lingering thought"
+msgstr "Reflexión de fondo"
+
+#. chat, caption over a message the agent sent by itself after looking into something thoroughly
+msgctxt "proactive message"
+msgid "Deep research"
+msgstr "Investigación exhaustiva"

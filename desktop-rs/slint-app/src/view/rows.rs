@@ -372,6 +372,8 @@ pub(crate) fn message_row(
         work_box: SharedString::new(),
         // The pane fills in the count, the buttons and their state.
         error: m.turn_error.as_ref().map(crate::turn_error_view::card).unwrap_or_default(),
+        caption: if author == "assistant" { clarp_presenter::edit_history::proactive_caption(&m.proactive).into() } else { SharedString::new() },
+        edited: author == "assistant" && clarp_core::message_edit::is_edited(m),
     }
 }
 

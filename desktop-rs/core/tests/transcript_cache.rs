@@ -147,3 +147,38 @@ fn a_cached_chat_still_says_why_a_turn_or_a_send_failed() {
     }
     std::fs::remove_dir_all(directory).ok();
 }
+
+#[test]
+fn a_cached_chat_keeps_a_replys_versions_and_what_wrote_a_message() {
+    let directory = std::env::temp_dir().join(format!("clarp-cache-edits-{}", std::process::id()));
+    let cache = TranscriptCache::new(&directory);
+    let mut original = Conversation::default();
+    original.open_session("rachel");
+    original.apply_log(
+        &log(json!({"conversation_id": "c", "latest_revision": 3, "turns": [
+            {"id": "a", "role": "assistant", "text": "Third", "revision": 1, "edited_at_ms": 200, "edit_history": [
+                {"text": "First \"quoted\"\n\nline", "edited_at_ms": 100, "reason": "Wrong year"},
+                {"text": "Second", "edited_at_ms": 200, "reason": ""}]},
+            {"id": "p", "role": "assistant", "origin": "system", "text": "Found it", "revision": 2, "proactive": "deep_research"},
+            {"id": "n", "role": "assistant", "text": "Plain", "revision": 3}]})),
+        LoadKind::Tail,
+    );
+    let rows = original.rows().to_vec();
+    assert_eq!(rows[0].edit_history.len(), 2);
+
+    // Both ways a chat is written: the snapshot and the background writer.
+    let snapshot = original.cache_snapshot();
+    assert!(snapshot["turns"][2].get("edit_history").is_none(), "a row without corrections carries no empty history");
+    cache.save("host", "snapshot", &snapshot).unwrap();
+    cache.writer("host").save_cache_data("rows", &original.cache_data()).unwrap();
+    for session in ["snapshot", "rows"] {
+        let mut restored = Conversation::default();
+        restored.open_session(session);
+        assert!(restored.restore_cache_snapshot(&cache.load("host", session)));
+        assert_eq!(restored.rows().len(), rows.len());
+        for (kept, row) in restored.rows().iter().zip(&rows) {
+            assert_eq!((kept.edited_at_ms, &kept.edit_history, &kept.proactive), (row.edited_at_ms, &row.edit_history, &row.proactive), "{session}");
+        }
+    }
+    std::fs::remove_dir_all(directory).ok();
+}

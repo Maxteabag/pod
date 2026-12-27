@@ -49,6 +49,7 @@ pub mod mention;
 pub mod modules;
 pub mod notify_events;
 pub mod org_client;
+pub mod message_edit;
 pub mod message_search;
 pub mod narrator;
 pub mod outage;

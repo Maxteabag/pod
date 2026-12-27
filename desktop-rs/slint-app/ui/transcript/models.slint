@@ -221,6 +221,27 @@ export struct MessageRow {
     work-box: string,
     // A failed turn the Host explains (author "error").
     error: ErrorCard,
+    // What proactive thinking wrote on its own says which part of it did
+    // ("Deep research"); "" on every other row.
+    caption: string,
+    // Its agent corrected this reply in place; Edited opens its versions.
+    edited: bool,
+}
+
+// One version of a corrected reply: what it is, when it was written, and
+// why it replaced the version before it ("" for the original).
+export struct EditVersion {
+    label: string,
+    when: string,
+    reason: string,
+    blocks: [MessageBlock],
+}
+
+// The Edit history dialog: the pane and the message it opens for.
+export global EditHistoryBridge {
+    in property <[EditVersion]> versions;
+    callback open(string, string);
+    callback close();
 }
 
 // A row handed to the transcript to measure off screen, and the batch it

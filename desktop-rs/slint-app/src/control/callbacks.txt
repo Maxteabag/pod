@@ -181,6 +181,8 @@ DashboardsBridge refresh_list void -
 DashboardsBridge run_action void int
 DashboardsBridge select void string
 DialogsBridge select_copy_all void -
+EditHistoryBridge close void -
+EditHistoryBridge open void string,string
 FindBridge close void -
 FindBridge edited void string
 FindBridge expire_mark void string,int

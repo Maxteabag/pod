@@ -76,6 +76,7 @@ ContactRow.double_clicked - void window.pointer
 ConversationItem.clicked - void window.pointer
 Dashboards.close - void sheet.dismiss
 DecisionSnoozeButtons.pick int void ui.updates.snooze_decision
+EditHistoryDialog.link_clicked string void ui.appwindow.link_clicked
 Editor.edited - void window.key
 EmptyChat.new_agent - void chat.new
 ErrorBanner.copy - void ui.appwindow.copy_undelivered

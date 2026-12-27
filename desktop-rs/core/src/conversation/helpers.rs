@@ -44,8 +44,12 @@ pub(super) fn changed_roles(previous: &Message, incoming: &Message) -> Vec<Role>
     check(previous.automated != incoming.automated, Role::Automated);
     check(previous.category != incoming.category, Role::Category);
     check(previous.tool_details_available != incoming.tool_details_available, Role::ToolDetailsAvailable);
-    // A turn's anchor arrives again as conversation once the turn ends.
-    check(previous.revision == incoming.revision && (previous.view != incoming.view || previous.session_rows != incoming.session_rows), Role::Revision);
+    // A turn's anchor arrives again as conversation once the turn ends, and a
+    // row cached before the app kept edits gains them at the same revision.
+    check(previous.revision == incoming.revision
+        && (previous.view != incoming.view || previous.session_rows != incoming.session_rows
+            || previous.edited_at_ms != incoming.edited_at_ms || previous.edit_history != incoming.edit_history
+            || previous.proactive != incoming.proactive), Role::Revision);
     check(previous.activity_count != incoming.activity_count, Role::ActivityCount);
     check(previous.timestamp != incoming.timestamp, Role::DayLabel);
     roles
@@ -74,8 +78,8 @@ pub fn message_to_json(message: &Message) -> Value {
 }
 
 /// How a row's turn or send ended, only what it has: a cached chat keeps why
-/// a turn failed and why a message was not delivered. The Host sends an old
-/// row again only when it changes.
+/// a turn failed and why a message was not delivered, and a corrected reply
+/// its earlier versions. The Host sends an old row again only when it changes.
 pub(crate) fn outcome_to_json(message: &Message) -> Object {
     let mut outcome = Object::new();
     if !message.phase.is_empty() {
@@ -93,6 +97,10 @@ pub(crate) fn outcome_to_json(message: &Message) -> Object {
     if !message.delivery_error.is_empty() {
         outcome.insert("delivery_error".into(), Value::from(message.delivery_error.as_str()));
     }
+    if !message.proactive.is_empty() {
+        outcome.insert("proactive".into(), Value::from(message.proactive.as_str()));
+    }
+    crate::message_edit::write(message, &mut outcome);
     outcome
 }
 

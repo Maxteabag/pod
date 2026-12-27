@@ -609,6 +609,13 @@ pub struct Message {
     /// interrupted notice (`error`, feature `turn_error_explained`, Rust Host
     /// contract 220): drawn as one card. `None` from an older Host.
     pub turn_error: Option<crate::turn_error::TurnError>,
+    /// When a reply was last corrected in place, and its earlier versions,
+    /// oldest first (`message_self_edit`, contract 314; `message_edit`).
+    pub edited_at_ms: Option<i64>,
+    pub edit_history: Vec<crate::message_edit::MessageEditEntry>,
+    /// The proactive track that wrote this row on its own: `second_thought`,
+    /// `lingering` or `deep_research`; empty on every other row.
+    pub proactive: String,
 }
 
 /// A failure that was no fault of the tool: its process was killed by a
@@ -674,6 +681,9 @@ impl Message {
             send_state: send_state(object),
             tools: json::array(object, "tools"),
             display_cells: json::array(object, "display_cells"),
+            edited_at_ms: crate::message_edit::edited_at(object),
+            edit_history: crate::message_edit::history(object),
+            proactive: s("proactive"),
             ..Self::default()
         }
     }

@@ -1,0 +1,51 @@
+import { Grid } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
+import { Palette, ChatText } from "../theme.slint";
+import { TooltipArea } from "../tooltip.slint";
+import { EditHistoryBridge } from "models.slint";
+
+// i18n-screen: chat
+
+// What proactive thinking wrote on its own says so over its first line.
+export component ProactiveCaption inherits Text {
+    in property <string> row-id;
+    color: Palette.muted;
+    font-size: ChatText.note;
+    overflow: elide;
+    accessible-role: text;
+    accessible-id: root.row-id == "" ? "" : "proactive:" + root.row-id;
+    accessible-label: root.text;
+}
+
+// Under a reply its agent corrected in place: one quiet word that opens
+// every version of it.
+export component EditedMark inherits HorizontalLayout {
+    in property <string> row-id;
+    in property <string> pane-id;
+    in property <string> family;
+    alignment: start;
+    Rectangle {
+        width: word.preferred-width;
+        height: Math.max(Design.target, word.preferred-height);
+        accessible-role: button;
+        accessible-id: root.row-id == "" ? "" : "edited:" + root.row-id;
+        accessible-label: word.text;
+        accessible-description: touch.tip;
+        accessible-action-default => { touch.dismiss(); EditHistoryBridge.open(root.pane-id, root.row-id); }
+        word := Text {
+            x: 0px;
+            // i18n: chat, small label under a reply the agent corrected after sending it; a click shows the earlier versions (past participle)
+            text: @tr("message" => "Edited");
+            color: touch.has-hover ? Palette.text : Palette.muted;
+            font-family: root.family;
+            font-size: ChatText.note;
+            vertical-alignment: center;
+        }
+        touch := TooltipArea {
+            // i18n: chat, hint of the Edited label under a corrected reply (verb phrase): opens the reply's earlier versions
+            tip: @tr("Show edit history");
+            mouse-cursor: pointer;
+            clicked => { EditHistoryBridge.open(root.pane-id, root.row-id); }
+        }
+    }
+}

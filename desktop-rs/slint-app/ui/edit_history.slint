@@ -1,0 +1,105 @@
+import { ScrollView } from "std-widgets.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Palette, ChromeText } from "theme.slint";
+import { IconButton } from "kit/buttons.slint";
+import { Divider } from "kit/cards.slint";
+import { Label, Caption } from "kit/labels.slint";
+import { Modal } from "dialogs.slint";
+import { Block } from "transcript/blocks.slint";
+import { EditHistoryBridge } from "transcript/models.slint";
+
+// i18n-screen: chat
+
+// Every version of a reply its agent corrected in place, the newest first.
+// Each says when it was written and why it replaced the one below it.
+export component EditHistoryDialog inherits Modal {
+    callback link-clicked(string);
+    card-id: "edit-history";
+    card-width: Grid.u330;
+    property <length> inner-width: Math.max(Grid.pixel, root.visible-card-width - 2 * Space.wide);
+    property <length> list-top: Space.wide + heading.preferred-height + Space.medium;
+    card-height: Math.min(Grid.u360, root.list-top + list.preferred-height + Space.wide);
+    dismissed => { EditHistoryBridge.close(); }
+
+    // Holds the keyboard while open, so typing never reaches the composer behind.
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            let bottom = Math.min(0px, body.visible-height - body.content-height);
+            if (event.text == Key.Home) { body.content-y = 0px; return accept; }
+            if (event.text == Key.End) { body.content-y = bottom; return accept; }
+            let step = event.text == Key.PageDown ? body.visible-height * 0.9
+                : event.text == Key.PageUp ? -body.visible-height * 0.9
+                : event.text == Key.DownArrow ? 2 * ChromeText.body
+                : event.text == Key.UpArrow ? -2 * ChromeText.body : 0px;
+            if (step == 0px) { return reject; }
+            body.content-y = Math.clamp(body.content-y - step, bottom, 0px);
+            accept
+        }
+    }
+    heading := HorizontalLayout {
+        x: Space.wide;
+        y: Space.wide;
+        width: root.inner-width;
+        height: self.preferred-height;
+        spacing: Space.room;
+        Label {
+            horizontal-stretch: 1;
+            // i18n: Edit history dialog, title at the top (noun): the versions of a reply the agent corrected
+            text: @tr("Edit history");
+            font-size: ChromeText.heading;
+            font-weight: 600;
+        }
+        IconButton {
+            size: Grid.u14;
+            icon: @image-url("icons/close.svg");
+            // i18n: Edit history dialog, icon button that closes the dialog (verb)
+            label: @tr("Close");
+            align-tip-end: true;
+            shortcut-action: "escape";
+            clicked => { EditHistoryBridge.close(); }
+        }
+    }
+    body := ScrollView {
+        x: Space.wide;
+        y: root.list-top;
+        width: root.inner-width + Space.large;
+        height: Math.max(Grid.pixel, root.visible-card-height - self.y - Space.wide);
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: list.preferred-height;
+        list := VerticalLayout {
+            width: root.inner-width + Space.large;
+            height: self.preferred-height;
+            padding-right: Space.large;
+            for version[index] in EditHistoryBridge.versions: Rectangle {
+                width: root.inner-width;
+                height: entry.preferred-height;
+                accessible-role: groupbox;
+                accessible-id: "edit-version:" + index;
+                accessible-label: version.label;
+                accessible-description: version.reason;
+                entry := VerticalLayout {
+                    width: parent.width;
+                    padding-top: index == 0 ? 0px : Space.large;
+                    padding-bottom: index + 1 == EditHistoryBridge.versions.length ? 0px : Space.large;
+                    spacing: Space.small;
+                    HorizontalLayout {
+                        spacing: Space.room;
+                        Label { horizontal-stretch: 1; text: version.label; font-weight: 600; }
+                        Caption { horizontal-stretch: 0; text: version.when; }
+                    }
+                    if version.reason != "": Caption { width: root.inner-width; text: version.reason; wrap: word-wrap; }
+                    for block in version.blocks: Block {
+                        block: block;
+                        body-size: ChromeText.body;
+                        body-color: Palette.text;
+                        viewer: false;
+                        link-clicked(url) => { root.link-clicked(url); }
+                    }
+                }
+                if index > 0: Divider { y: 0px; }
+            }
+        }
+    }
+}

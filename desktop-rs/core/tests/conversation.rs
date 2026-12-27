@@ -664,3 +664,49 @@ fn a_held_message_and_one_steered_into_its_turn_keep_the_hosts_order() {
     h.log(json!({"conversation_id": "c", "latest_revision": 6, "turns": [row("u-a", "user", "ta", 1), row("r-a", "assistant", "ta", 2), row("u-b", "user", "tb", 3), row("u-c", "user", "tc", 4), row("r-b", "assistant", "tb", 5)]}), LoadKind::Tail);
     assert_eq!(ids(&h)[2..], ["u-b", "u-c", "r-b"], "after reading again: the Host's order");
 }
+
+fn edited(revision: i64, text: &str, history: Value) -> Value {
+    let at = history.as_array().and_then(|h| h.last()).map(|e| e["edited_at_ms"].clone());
+    json!({"id": "a", "role": "assistant", "text": text, "timestamp": "2026-12-27T10:00:00Z", "revision": revision,
+        "edited_at_ms": at, "edit_history": history})
+}
+
+/// A reply its agent corrects comes again under its own id with a higher
+/// revision: it changes in its place, and an older copy never undoes it.
+#[test]
+fn a_corrected_reply_changes_in_place_and_an_older_copy_never_undoes_it() {
+    let mut h = Harness::new("rachel");
+    let after = json!({"id": "b", "role": "user", "text": "Thanks", "timestamp": "2026-12-27T10:01:00Z", "revision": 2});
+    let first = json!({"id": "a", "role": "assistant", "text": "In 2025", "timestamp": "2026-12-27T10:00:00Z", "revision": 1});
+    h.log(json!({"conversation_id": "c", "latest_revision": 2, "turns": [first, after]}), LoadKind::Tail);
+    assert!(h.model.rows()[0].edited_at_ms.is_none() && h.model.rows()[0].edit_history.is_empty());
+
+    let once = json!([{"text": "In 2025", "edited_at_ms": 100, "reason": "Wrong year"}]);
+    let twice = json!([{"text": "In 2025", "edited_at_ms": 100, "reason": "Wrong year"}, {"text": "In 2026", "edited_at_ms": 200, "reason": ""}]);
+    h.clear();
+    h.log(json!({"conversation_id": "c", "latest_revision": 3, "turns": [edited(3, "In 2026", once.clone())]}), LoadKind::Delta);
+    assert_eq!(h.ids(), ["a", "b"], "it keeps its place");
+    assert_eq!(h.bodies(), ["In 2026", "Thanks"]);
+    assert_eq!(h.data_changes(), [&vec![Role::Body, Role::Revision]]);
+    let row = &h.model.rows()[0];
+    assert_eq!((row.edited_at_ms, row.edit_history.len(), row.edit_history[0].reason.as_str()), (Some(100), 1, "Wrong year"));
+
+    h.log(json!({"conversation_id": "c", "latest_revision": 4, "turns": [edited(4, "In May 2026", twice)]}), LoadKind::Delta);
+    h.log(json!({"conversation_id": "c", "latest_revision": 4, "turns": [edited(3, "In 2026", once)]}), LoadKind::Delta);
+    let row = &h.model.rows()[0];
+    assert_eq!((row.text.as_str(), row.edited_at_ms, row.edit_history.len()), ("In May 2026", Some(200), 2));
+}
+
+/// A chat cached before the app kept corrections gets them when the Host
+/// reads the row out again, though its revision is the same.
+#[test]
+fn a_row_held_without_its_history_gains_it_at_the_same_revision() {
+    let mut h = Harness::new("rachel");
+    h.log(json!({"conversation_id": "c", "latest_revision": 3, "turns": [
+        {"id": "a", "role": "assistant", "text": "In 2026", "timestamp": "2026-12-27T10:00:00Z", "revision": 3}]}), LoadKind::Tail);
+    h.clear();
+    h.log(json!({"conversation_id": "c", "latest_revision": 3, "turns": [
+        edited(3, "In 2026", json!([{"text": "In 2025", "edited_at_ms": 100, "reason": ""}]))]}), LoadKind::Tail);
+    assert_eq!(h.data_changes(), [&vec![Role::Revision]]);
+    assert_eq!(h.model.rows()[0].edit_history.len(), 1);
+}

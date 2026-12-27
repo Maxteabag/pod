@@ -445,3 +445,25 @@ fn approved_origin_is_checked_as_an_origin_not_a_prefix() {
     );
     assert_eq!(sanitized, r#"<img src="https://host.example/a"><img src=""><img src="">"#);
 }
+
+#[test]
+fn a_corrected_reply_reads_its_versions_and_a_proactive_one_its_track() {
+    let read = |value: serde_json::Value| clarp_core::protocol::Message::from_json(value.as_object().unwrap());
+    let row = read(serde_json::json!({"id": "a", "role": "assistant", "text": "Third", "edited_at_ms": 200, "edit_history": [
+        {"text": "First", "edited_at_ms": 100, "reason": "Wrong year"},
+        "not an entry",
+        {"text": "Second", "edited_at_ms": 200}]}));
+    assert_eq!(row.edited_at_ms, Some(200));
+    let entries: Vec<_> = row.edit_history.iter().map(|e| (e.text.as_str(), e.edited_at_ms, e.reason.as_str())).collect();
+    assert_eq!(entries, [("First", Some(100), "Wrong year"), ("", None, ""), ("Second", Some(200), "")], "a damaged entry keeps its place");
+    assert!(clarp_core::message_edit::is_edited(&row));
+
+    let plain = read(serde_json::json!({"id": "b", "role": "assistant", "text": "Hi", "edited_at_ms": null, "edit_history": "none"}));
+    assert_eq!((plain.edited_at_ms, plain.edit_history.len(), plain.proactive.as_str()), (None, 0, ""));
+    assert!(!clarp_core::message_edit::is_edited(&plain));
+
+    for track in ["second_thought", "lingering", "deep_research"] {
+        let row = read(serde_json::json!({"id": "p", "role": "assistant", "origin": "system", "text": "Found it", "proactive": track}));
+        assert_eq!(row.proactive, track);
+    }
+}

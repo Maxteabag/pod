@@ -12,6 +12,7 @@ import { TranscriptLane } from "lane.slint";
 import { ReplyActions } from "reply_actions.slint";
 import { ActivitySummary } from "activity_summary.slint";
 import { WorkGuide, ToolCard, DecisionReceipt, LiveItem, PromptLine } from "cards.slint";
+import { ProactiveCaption, EditedMark } from "edited.slint";
 import { BlockBridge } from "models.slint";
 
 // i18n-screen: chat
@@ -537,6 +538,12 @@ export component TranscriptRow inherits TranscriptLane {
                 view-bottom: root.view-bottom;
                 measuring: root.measuring;
             }
+            if root.message.caption != "": ProactiveCaption {
+                width: root.content-width;
+                text: root.message.caption;
+                font-family: root.meta-family;
+                row-id: root.measuring ? "" : root.message.id;
+            }
             // Use the same shaped lines for the off-screen height and the visible row.
             if root.message.spoken != "": StyledText {
                 width: root.content-width;
@@ -592,6 +599,11 @@ export component TranscriptRow inherits TranscriptLane {
                 font-family: root.meta-family;
                 font-size: ChatText.note;
                 wrap: word-wrap;
+            }
+            if root.message.edited: EditedMark {
+                family: root.meta-family;
+                pane-id: root.pane-id;
+                row-id: root.measuring ? "" : root.message.id;
             }
             if root.message.activity-label != "": ActivitySummary {
                 message: root.message;

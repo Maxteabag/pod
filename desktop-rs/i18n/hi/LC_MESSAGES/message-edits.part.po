@@ -1,0 +1,42 @@
+#. chat, small label under a corrected reply (past participle)
+msgctxt "message"
+msgid "Edited"
+msgstr "संपादित"
+
+#. chat, hint of the Edited label under a corrected reply
+msgid "Show edit history"
+msgstr "संपादन इतिहास दिखाएँ"
+
+#. Edit history dialog, title
+msgid "Edit history"
+msgstr "संपादन इतिहास"
+
+#. Edit history dialog, the first version of a reply
+msgctxt "message version"
+msgid "Original"
+msgstr "मूल"
+
+#. Edit history dialog, a version between the original and the current one
+msgctxt "message version"
+msgid "Revised"
+msgstr "संशोधित"
+
+#. Edit history dialog, the version the chat shows now
+msgctxt "message version"
+msgid "Current version"
+msgstr "मौजूदा संस्करण"
+
+#. chat, caption over a message the agent sent by itself after double-checking its answer
+msgctxt "proactive message"
+msgid "Second thought"
+msgstr "दूसरी राय"
+
+#. chat, caption over a message from the background mind that follows the chats
+msgctxt "proactive message"
+msgid "Lingering thought"
+msgstr "पृष्ठभूमि विचार"
+
+#. chat, caption over a message the agent sent by itself after looking into something thoroughly
+msgctxt "proactive message"
+msgid "Deep research"
+msgstr "गहन शोध"

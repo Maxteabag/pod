@@ -17,6 +17,7 @@ pub mod badges;
 pub mod catalogue;
 pub mod composer_visibility;
 pub mod dashboards;
+pub mod edit_history;
 pub mod engine_adapters;
 pub mod explorer_nav;
 pub mod forms;

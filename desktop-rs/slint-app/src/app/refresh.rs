@@ -497,6 +497,7 @@ impl App {
         if plan.skills_inspector && *self.overlay.borrow() == skills_inspector_view::OVERLAY {
             skills_inspector_view::sync(self, &window);
         }
+        crate::edit_history_view::refresh(self, &window, changes);
         whole.lap("launch");
         // ---- profile and overview
         if plan.profile_surface {
