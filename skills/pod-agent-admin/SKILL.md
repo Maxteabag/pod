@@ -114,7 +114,9 @@ agent. The persona catalog is shared, with its existing rules for built-ins.
 `taken_by`. Play `preview_url` for the shortlist and let the user pick; do not
 choose a voice on description alone. `taken_by` is computed from running
 agents only, so also check the personas list for a voice already claimed by a
-personality with no live session.
+personality with no live session. When the user asks for a voice another agent
+has, set it: `POST /agent-voice` lets agents share one (an older Host answers
+`409 voice taken`).
 
 You may also leave `voice_id` out. Every Host that advertises feature
 `voice_pool` (Host contract 123 and later) gives a new agent or contact made

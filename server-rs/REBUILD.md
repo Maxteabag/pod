@@ -862,7 +862,7 @@ Host's own function, recorded in rooms of their own by `tools/catalog-vectors.py
 whether each can be used, each voice with who has it and whether it is this agent's. Its lists of voices are
 carried as data; Cartesia's is Cartesia's own, asked for with the owner's key and kept a quarter of an hour.
 One thing is this Host's: an engine it has not built is told as one that cannot be used here. An agent is
-given a voice with `POST /agent-voice`, kept with the agent; a voice another agent has is refused. A preview
+given a voice with `POST /agent-voice`, kept with the agent; agents may share one. A preview
 of a voice is made once by its own engine and kept.
 
 **A turn is shown as it runs** (16 Nov 2026). Counted on the owner's Host over a day, `GET /live` was asked

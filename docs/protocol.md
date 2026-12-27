@@ -3293,6 +3293,8 @@ stored values to the map shape and writes only rows that sound the same under ev
 - `POST /agent-voice` `{session, voice_id}` without `provider`: the id goes under the provider
   its form names (a uuid: Cartesia; a Chirp 3 HD name: Google; 20 letters and digits:
   ElevenLabs; otherwise ElevenLabs), merged into the agent's map. With `provider`, as before.
+  Agents may share a voice: one another agent has is given too. `taken_by` in the catalogues
+  only says who has it.
 - `POST /personas/update` merges `voice_id` into the stored map per provider. Optional
   `base_voice_id`: the map the app last read. A provider whose incoming value equals the base
   keeps the stored value (another app may have changed it since); one in the base but not in

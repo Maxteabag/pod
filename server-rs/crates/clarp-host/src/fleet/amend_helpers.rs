@@ -160,25 +160,6 @@ impl Fleet {
                         return Ok(Err(NotAmended::Unknown));
                     }
                 }
-                let occupied = self
-                    .members
-                    .iter()
-                    .filter(|other| {
-                        other.record.agent_id != record.agent_id
-                            && !other.record.is_janitor
-                            && !other.record.is_oracle_internal
-                    })
-                    .find(|other| {
-                        let stored = clarp_kernel::voices::assignment_map(&other.record.voice_id);
-                        clarp_kernel::said::resolve_voice(Some(&stored), &provider).as_deref()
-                            == Some(voice.as_str())
-                    });
-                if let Some(other) = occupied {
-                    return Ok(Err(NotAmended::Occupied {
-                        owner: other.record.persona.clone(),
-                        session: other.record.session.clone(),
-                    }));
-                }
                 let stored = clarp_kernel::voices::assignment_map(&record.voice_id);
                 record.voice_id = clarp_kernel::said::merge_voice(Some(&stored), &provider, &voice);
             }

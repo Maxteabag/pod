@@ -8,7 +8,7 @@
 //! the owner has, so that nobody gives an agent a voice nothing on this Host can speak in.
 //!
 //! An agent's voice is kept with the agent, as the Python Host keeps it: one voice for each
-//! engine it has one for. A voice another agent has is refused.
+//! engine it has one for. Agents may share a voice: one another agent has is given too.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
@@ -413,7 +413,7 @@ async fn agent_voice(
         return Err(ApiError::new(StatusCode::NOT_FOUND, "no such agent"));
     };
     by.require_readable(&target.record)?;
-    match app
+    let amended = app
         .fleet
         .amend(
             validated.session.clone(),
@@ -424,18 +424,9 @@ async fn agent_voice(
                 by_agent: by.agent_id().map(str::to_owned),
             },
         )
-        .await?
-    {
-        Ok(_) => {}
-        Err(crate::fleet::NotAmended::Occupied { owner, session }) => {
-            let by = if owner.is_empty() { session } else { owner };
-            return Ok((
-                StatusCode::CONFLICT,
-                Json(json!({ "error": "voice taken", "by": by })),
-            )
-                .into_response());
-        }
-        Err(_) => return Err(ApiError::new(StatusCode::NOT_FOUND, "no such agent")),
+        .await?;
+    if amended.is_err() {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "no such agent"));
     }
     // Open apps show the voice the agent now speaks with (its profile is added as it is told).
     let changed = clarp_voice::herald::voice_changed_roster_event(&validated.session);

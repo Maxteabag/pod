@@ -22514,7 +22514,7 @@ fn an_apps_voice_picker_reads_the_catalogue_and_gives_an_agent_a_voice() {
         30
     );
 
-    // An agent is given a voice for one engine. Another agent cannot have the same.
+    // An agent is given a voice for one engine. Another agent may be given the same.
     let give = |change: Value| host.ask("POST", "/agent-voice", Some(&change));
     assert_eq!(
         give(json!({ "session": echo, "provider": "Cartesia", "voice_id": "c-voice-one" })),
@@ -22533,8 +22533,17 @@ fn an_apps_voice_picker_reads_the_catalogue_and_gives_an_agent_a_voice() {
     );
     assert_eq!(
         give(json!({ "session": maximus, "provider": "cartesia", "voice_id": "c-voice-one" })),
-        (409, json!({ "error": "voice taken", "by": "Echo" }))
+        (200, json!({ "ok": true }))
     );
+    for (session, other) in [(&maximus, "Echo"), (&echo, "Maximus")] {
+        let catalogue = host.get(&format!("/voice-catalog?for={session}"));
+        let shared = voice(&provider(&catalogue, "cartesia"), "c-voice-one");
+        assert_eq!(
+            (&shared["current"], &shared["taken_by"]),
+            (&json!(true), &json!(other)),
+            "both speak with it"
+        );
+    }
     for (change, status, why) in [
         (
             json!({ "session": maximus }),
@@ -22661,7 +22670,7 @@ fn an_apps_voice_picker_reads_the_catalogue_and_gives_an_agent_a_voice() {
         (413, json!({ "error": "batch too large" }))
     );
 
-    // The Host is killed and started again: the agent has the voice it was given.
+    // The Host is killed and started again: both agents have the voice they were given.
     host.kill();
     let host = place.start_in("", &args, &world);
     let catalogue = host.get(&format!("/voice-catalog?for={maximus}"));
@@ -22672,7 +22681,10 @@ fn an_apps_voice_picker_reads_the_catalogue_and_gives_an_agent_a_voice() {
         .clone()
         .find(|voice| voice["id"] == "c-voice-one")
         .unwrap();
-    assert_eq!(given["taken_by"], "Echo");
+    assert_eq!(
+        (&given["current"], &given["taken_by"]),
+        (&json!(true), &json!("Echo"))
+    );
 }
 
 /// A stand-in for Claude Code that streams a turn the way Claude Code does: it thinks, says
