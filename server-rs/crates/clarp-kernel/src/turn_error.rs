@@ -590,7 +590,7 @@ pub fn explained_in(failure: &Failure<'_>, zone: &jiff::tz::TimeZone) -> Value {
         && let Some(setup) = crate::tool_setup::setup(failure.backend)
     {
         params["install"] = json!(setup.install);
-        if let Some(sign_in) = setup.sign_in {
+        if let Some(sign_in) = setup.first_sign_in() {
             params["sign_in"] = json!(sign_in);
         }
     }

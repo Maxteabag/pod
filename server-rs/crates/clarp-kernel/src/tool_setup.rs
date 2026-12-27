@@ -25,6 +25,20 @@ pub struct Setup {
     pub sign_in: Option<&'static str>,
 }
 
+impl Setup {
+    /// The sign-in command as it runs right after `install`, in a terminal that does not look in
+    /// the folder the program was put in yet.
+    pub fn first_sign_in(&self) -> Option<String> {
+        let command = self.sign_in?;
+        let folder = match self.name {
+            "Claude Code" => "~/.local/bin/",
+            "Codex" => "~/.npm-global/bin/",
+            _ => "",
+        };
+        Some(format!("{folder}{command}"))
+    }
+}
+
 /// How the CLI of this backend is installed and signed in to. `None` for what is no CLI a
 /// person installs (the gateway, the scripted backend).
 pub fn setup(backend: &str) -> Option<Setup> {
@@ -36,7 +50,7 @@ pub fn setup(backend: &str) -> Option<Setup> {
         },
         "codex" => Setup {
             name: "Codex",
-            install: "npm install -g @openai/codex",
+            install: "npm install -g --prefix ~/.npm-global @openai/codex",
             sign_in: Some("codex login --device-auth"),
         },
         "opencode" => Setup {
@@ -115,7 +129,7 @@ pub fn missing_said(backend: &str, unsupported: Option<&str>) -> Said {
         );
     }
     let (install_en, install_nb) = install_step(&setup);
-    let (sign_en, sign_nb) = match setup.sign_in {
+    let (sign_en, sign_nb) = match setup.first_sign_in() {
         Some(command) => (
             format!(", sign in with `{command}`"),
             format!(", logg inn med `{command}`"),
@@ -194,8 +208,8 @@ mod tests {
         assert_eq!(
             said.en,
             "Codex isn't installed on this computer. Install it with `npm install -g \
-             @openai/codex`, sign in with `codex login --device-auth`, then send the message \
-             again. Pod finds it without a restart."
+             --prefix ~/.npm-global @openai/codex`, sign in with `~/.npm-global/bin/codex login \
+             --device-auth`, then send the message again. Pod finds it without a restart."
         );
         assert!(said.nb.contains("codex login --device-auth"));
     }
