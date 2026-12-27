@@ -1,5 +1,6 @@
 mod access;
 mod approvals;
+mod events;
 mod gateway;
 mod registry;
 

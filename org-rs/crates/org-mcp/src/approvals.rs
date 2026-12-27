@@ -125,7 +125,7 @@ pub(super) async fn resolve_approval(
             let (principal, card) = if connector {
                 (session.admin(conn)?, Card::connector(conn, &id)?)
             } else {
-                (session.principal(conn)?, Card::load(conn, &id)?)
+                (session.human(conn)?, Card::load(conn, &id)?)
             };
             let Some(card) = card else {
                 return Err(ApiError::not_found(
@@ -206,7 +206,7 @@ pub(super) async fn resolve_approval(
 fn active(conn: &Connection, id: &str) -> Result<bool, ApiError> {
     let (sql, key) = if let Some(runner) = id.strip_prefix("runner:") {
         (
-            "SELECT EXISTS(SELECT 1 FROM runners WHERE id=?1 AND enrolled=1)",
+            "SELECT EXISTS(SELECT 1 FROM runners WHERE id=?1 AND enrolled=1 AND revoked=0)",
             runner,
         )
     } else {

@@ -1,6 +1,6 @@
 use super::*;
 
-async fn authorize_host(s: &Server, token: &str) -> (String, Value) {
+pub(super) async fn authorize_host(s: &Server, token: &str) -> (String, Value) {
     let start = s
         .expect(
             Method::POST,

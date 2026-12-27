@@ -5,6 +5,7 @@ pub mod crypto;
 pub mod db;
 pub mod desk_cards;
 pub mod error;
+pub mod group_slug;
 pub mod hub;
 pub mod models;
 pub mod net;
@@ -13,6 +14,7 @@ pub use audit::{record_audit, verify_audit_chain, AuditEntry, GENESIS_HASH};
 pub use auth::{
     authenticate_token, create_test_user_and_token, extract_bearer_token, issue_device_tokens,
     load_user_groups, Principal, ACCESS_TOKEN_TTL_MS, HOST_TOKEN_TTL_MS, REFRESH_TOKEN_TTL_MS,
+    RUNNER_ENROLLMENT_TTL_MS, UNKNOWN_DEVICE,
 };
 pub use crypto::{
     canonical_json_bytes, constant_time_eq, hex_encode, now_ms, random_token_hex, random_user_code,

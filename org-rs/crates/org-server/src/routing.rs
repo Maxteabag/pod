@@ -5,6 +5,7 @@ pub(crate) fn developer(conn: &Connection, who: &Principal) -> Result<bool, ApiE
         && resolve_effective_routing_conn(conn, who)?.allow_raw_models)
 }
 
+use crate::members::Session;
 use axum::extract::{Path, State};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -211,6 +212,7 @@ async fn put_org_routing(
     headers: axum::http::HeaderMap,
     Json(mut policy): Json<RoutingPolicy>,
 ) -> Result<Json<Value>, ApiError> {
+    let principal = Session::require_device(principal)?;
     if !principal.is_org_admin() {
         return Err(ApiError::forbidden(
             "forbidden",
@@ -318,6 +320,7 @@ async fn put_group_routing(
     Path(slug): Path<String>,
     Json(mut policy): Json<GroupRoutingPolicy>,
 ) -> Result<Json<Value>, ApiError> {
+    let principal = Session::require_device(principal)?;
     if !principal.is_admin_of_group(&slug) {
         return Err(ApiError::forbidden(
             "forbidden",

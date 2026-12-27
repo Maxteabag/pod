@@ -1,12 +1,13 @@
 mod user_patch;
 
-use crate::group_slug::{group_slug, SHARED_FALLBACK};
+use crate::idp_groups;
 use crate::members::{account, require_other_owner, Session};
 use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
 use axum::http::StatusCode;
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
+use org_core::group_slug::group_slug;
 use org_core::{
     bump_policy_revision_conn, constant_time_eq, extract_bearer_token, get_meta_conn, now_ms,
     random_token_hex, record_audit, set_meta_conn, sha256_hex, ApiError, AppState, Role,
@@ -418,23 +419,24 @@ async fn create_scim_group(
     auth: ScimAuth,
     Json(req): Json<CreateScimGroupRequest>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let slug = req
-        .slug
-        .filter(|s| !s.trim().is_empty())
+    let chosen = req.slug.filter(|s| !s.trim().is_empty());
+    let slug = chosen
+        .clone()
         .unwrap_or_else(|| group_slug(&req.display_name));
     let now = now_ms();
     let group_id = format!("grp_{}", uuid::Uuid::new_v4().simple());
 
     let res = state.db.write(|conn| {
         auth.check(conn)?;
-        let existing: Option<String> = conn
-            .query_row(
-                "SELECT id FROM groups WHERE slug = ?1 OR (slug = ?2 AND name = ?3)",
-                params![slug, SHARED_FALLBACK, req.display_name.trim()],
+        let exists = match &chosen {
+            Some(slug) => conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM groups WHERE slug = ?1)",
+                [slug],
                 |r| r.get(0),
-            )
-            .optional()?;
-        if existing.is_some() {
+            )?,
+            None => idp_groups::find(conn, &req.display_name)?.is_some(),
+        };
+        if exists {
             return Err(ApiError::conflict("group_exists", "group already exists"));
         }
 

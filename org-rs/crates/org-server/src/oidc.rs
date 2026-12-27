@@ -1,6 +1,6 @@
 mod identity;
 mod jwt;
-use crate::group_slug::group_slug;
+use crate::idp_groups;
 use crate::members::Session;
 use axum::extract::State;
 use axum::routing::{get, post};
@@ -601,26 +601,7 @@ async fn oidc_callback(
                 "UPDATE group_members SET is_group_admin=0 WHERE user_id=?1", [&user_id],
             )?;
             for raw_g in &raw_groups {
-                let slug = group_slug(raw_g);
-                let group_id: String = match conn
-                    .query_row(
-                        "SELECT id FROM groups WHERE slug = ?1 OR LOWER(name) = LOWER(?2) LIMIT 1",
-                        params![slug, raw_g],
-                        |r| r.get(0),
-                    )
-                    .optional()?
-                {
-                    Some(id) => id,
-                    None => {
-                        let id = format!("grp_{}", uuid::Uuid::new_v4().simple());
-                        conn.execute(
-                            "INSERT INTO groups (id, slug, name, data_classification, policy_json, created_at)
-                             VALUES (?1, ?2, ?3, 'internal', '{}', ?4)",
-                            params![id, slug, raw_g, now],
-                        )?;
-                        id
-                    }
-                };
+                let group_id = idp_groups::find_or_create(conn, raw_g, now)?;
                 let is_group_admin = i64::from(
                     cfg.group_role_map
                         .get(raw_g)

@@ -25,6 +25,57 @@ async fn groups_without_ascii_letters_do_not_become_one() {
 }
 
 #[tokio::test]
+async fn groups_told_apart_only_by_punctuation_do_not_share_access() {
+    let s = Server::memory().await;
+    let (_, owner) = s.account("owner", Role::OrgOwner);
+    let (member, token) = s.account("member", Role::Member);
+    let scim = s.scim(&owner).await;
+    let mut slugs = Vec::new();
+    for name in ["C++", "C#", "C"] {
+        let made = group(&s, &scim, name, 201).await;
+        slugs.push(made["slug"].as_str().unwrap().to_string());
+        // The same name again is the same group, however it is written.
+        group(&s, &scim, &format!(" {} ", name.to_lowercase()), 409).await;
+    }
+    assert!(slugs[0] != slugs[1] && slugs[1] != slugs[2] && slugs[0] != slugs[2]);
+    assert_eq!(slugs[2], "c");
+
+    // What is shared with the one group does not reach a member of the other.
+    s.sql(&format!(
+        "INSERT INTO group_members(group_id,user_id)
+             SELECT id, '{member}' FROM groups WHERE name = 'C#';
+         INSERT INTO mcp_servers(id,name,transport,scope,policy,created_at) VALUES
+             ('plus','Plus','streamable_http','group:{}','approved',1),
+             ('sharp','Sharp','streamable_http','group:{}','approved',2);",
+        slugs[0], slugs[1]
+    ));
+    let seen = s
+        .expect(Method::GET, "/v1/mcp/servers", &token, Value::Null, 200)
+        .await;
+    let ids: Vec<_> = seen["servers"].as_array().unwrap().iter().collect();
+    assert_eq!(ids.len(), 1);
+    assert_eq!(ids[0]["id"], "sharp");
+}
+
+#[tokio::test]
+async fn a_slug_the_provider_chooses_is_kept() {
+    let s = Server::memory().await;
+    let (_, owner) = s.account("owner", Role::OrgOwner);
+    let scim = s.scim(&owner).await;
+    let create = |body: Value, status| {
+        let (s, scim) = (&s, &scim);
+        async move {
+            s.expect(Method::POST, "/scim/v2/Groups", scim, body, status)
+                .await
+        }
+    };
+    let made = create(json!({"displayName": "C++", "slug": "cpp"}), 201).await;
+    assert_eq!(made["slug"], "cpp");
+    create(json!({"displayName": "Other", "slug": "cpp"}), 409).await;
+    create(json!({"displayName": "C++"}), 409).await;
+}
+
+#[tokio::test]
 async fn a_provider_that_removes_the_members_is_not_told_so_in_vain() {
     let s = Server::memory().await;
     let (_, owner) = s.account("owner", Role::OrgOwner);

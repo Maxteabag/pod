@@ -1,4 +1,5 @@
 use crate::audit::record_audit;
+use crate::auth::{RUNNER_ENROLLMENT_TTL_MS, UNKNOWN_DEVICE};
 use crate::error::ApiError;
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde_json::Value;
@@ -306,10 +307,7 @@ impl Db {
              PRAGMA busy_timeout = 5000;
              PRAGMA foreign_keys = ON;",
         )?;
-        conn.execute_batch(SCHEMA_SQL)?;
-        run_migrations(&conn)?;
-        conn.execute_batch(include_str!("usage.sql"))?;
-        crate::control::install(&conn)?;
+        prepare(&conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
@@ -321,10 +319,7 @@ impl Db {
             "PRAGMA busy_timeout = 5000;
              PRAGMA foreign_keys = ON;",
         )?;
-        conn.execute_batch(SCHEMA_SQL)?;
-        run_migrations(&conn)?;
-        conn.execute_batch(include_str!("usage.sql"))?;
-        crate::control::install(&conn)?;
+        prepare(&conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
@@ -405,6 +400,14 @@ pub fn bump_policy_revision_conn(conn: &Connection) -> Result<u64, ApiError> {
     Ok(next)
 }
 
+fn prepare(conn: &Connection) -> Result<(), ApiError> {
+    conn.execute_batch(SCHEMA_SQL)?;
+    run_migrations(conn)?;
+    conn.execute_batch(include_str!("usage.sql"))?;
+    crate::control::install(conn)?;
+    crate::group_slug::migrate(conn)
+}
+
 fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
     let alters = [
         "ALTER TABLE mcp_approvals ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0",
@@ -418,6 +421,8 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
         "ALTER TABLE mcp_servers ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1",
         "ALTER TABLE mcp_servers ADD COLUMN allowed_tools_json TEXT NOT NULL DEFAULT '[]'",
         "ALTER TABLE mcp_servers ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE runners ADD COLUMN enrollment_expires_at INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE runners ADD COLUMN revoked INTEGER NOT NULL DEFAULT 0",
     ];
     for sql in alters {
         match conn.execute(sql, []) {
@@ -459,6 +464,28 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
          WHERE expires_at <= unixepoch('subsec') * 1000 AND host_token IS NOT NULL",
         [],
     )?;
+    // An enrollment token made before they expired is good as long as one made now.
+    tx.execute(
+        "UPDATE runners SET enrollment_expires_at = created_at + ?1
+         WHERE enrollment_expires_at = 0",
+        [RUNNER_ENROLLMENT_TTL_MS],
+    )?;
+    let has_approver: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('tokens')
+         WHERE name='approved_by_device_id')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !has_approver {
+        tx.execute_batch("ALTER TABLE tokens ADD COLUMN approved_by_device_id TEXT")?;
+        tx.execute(
+            "UPDATE tokens SET approved_by_device_id = ?1
+             WHERE kind = 'host' AND revoked = 0 AND host_id IN (
+                 SELECT resource FROM audit_log
+                 WHERE action IN ('auth.device_approve','managed_host.enroll'))",
+            [UNKNOWN_DEVICE],
+        )?;
+    }
     let has_disabled: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info('managed_hosts') WHERE name='disabled')",
         [],
@@ -541,6 +568,49 @@ END;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn credentials_from_before_get_an_end() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA_SQL).unwrap();
+        conn.execute_batch(
+            "INSERT INTO users(id,email,display_name,role,created_at)
+                 VALUES ('u','u@example.test','U','member',1);
+             INSERT INTO runners(id,name,enrollment_token_hash,created_at)
+                 VALUES ('run','R','e',1000);
+             INSERT INTO tokens(token_hash,kind,user_id,host_id,expires_at,created_at) VALUES
+                 ('approved','host','u','hst_a',9,1), ('provisioned','host','u','hst_b',9,1);",
+        )
+        .unwrap();
+        record_audit(
+            &conn,
+            Some("u"),
+            "auth.device_approve",
+            "hst_a",
+            "success",
+            &serde_json::json!({}),
+        )
+        .unwrap();
+        for _ in 0..2 {
+            run_migrations(&conn).unwrap();
+            let expires: i64 = conn
+                .query_row("SELECT enrollment_expires_at FROM runners", [], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            assert_eq!(expires, 1000 + RUNNER_ENROLLMENT_TTL_MS);
+            let approver = |token: &str| -> Option<String> {
+                conn.query_row(
+                    "SELECT approved_by_device_id FROM tokens WHERE token_hash = ?1",
+                    [token],
+                    |r| r.get(0),
+                )
+                .unwrap()
+            };
+            assert_eq!(approver("approved").as_deref(), Some(UNKNOWN_DEVICE));
+            assert_eq!(approver("provisioned"), None);
+        }
+    }
 
     #[test]
     fn opening_again_passes_and_a_migration_that_fails_is_told() {

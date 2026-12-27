@@ -63,9 +63,17 @@ pub(super) async fn issue(
         let raw = format!("pod_ht_{}", random_token_hex(24));
         let expires_at = now + HOST_TOKEN_TTL_MS;
         conn.execute(
-            "INSERT INTO tokens(token_hash,kind,user_id,host_id,created_at,expires_at)
-             VALUES(?1,'host',?2,?3,?4,?5)",
-            params![sha256_hex(raw.as_bytes()), who.user_id, id, now, expires_at],
+            "INSERT INTO tokens(token_hash,kind,user_id,host_id,created_at,expires_at,
+                                approved_by_device_id)
+             VALUES(?1,'host',?2,?3,?4,?5,?6)",
+            params![
+                sha256_hex(raw.as_bytes()),
+                who.user_id,
+                id,
+                now,
+                expires_at,
+                who.device_id
+            ],
         )?;
         record_audit(
             conn,

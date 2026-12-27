@@ -1,4 +1,6 @@
 use super::*;
+use crate::events::{EventStream, Unreadable};
+use axum::http::header::CONTENT_TYPE;
 use axum::response::{IntoResponse, Response};
 use org_core::auth::Session;
 
@@ -287,6 +289,7 @@ pub(super) async fn gateway_proxy(
     }
 
     let out_req = out_req.json(&upstream_payload);
+    let sent_id = upstream_payload["id"].clone();
     gateway.before_dispatch(approval.as_ref())?;
     let audit_action = if req.method == "tools/call" {
         "mcp.tools.call"
@@ -305,7 +308,7 @@ pub(super) async fn gateway_proxy(
     let agent = agent_id.clone();
     let call = tokio::spawn(async move {
         let mut upstream_status = None;
-        let answer = exchange(out_req, &mut upstream_status).await;
+        let answer = exchange(out_req, &sent_id, &mut upstream_status).await;
         let mut evidence = json!({
             "user_id": principal.user_id,
             "agent_id": agent,
@@ -345,6 +348,7 @@ const ANSWER_LIMIT: usize = 32 * 1024 * 1024;
 
 async fn exchange(
     request: reqwest::RequestBuilder,
+    id: &Value,
     upstream_status: &mut Option<u16>,
 ) -> Result<(StatusCode, Value), ApiError> {
     let failed = |code: &str, message: &str| ApiError::new(StatusCode::BAD_GATEWAY, code, message);
@@ -368,13 +372,45 @@ async fn exchange(
             "upstream MCP server returned invalid JSON",
         )
     };
+    let too_large = || {
+        failed(
+            "upstream_too_large",
+            "upstream MCP server returned too much",
+        )
+    };
+    let streamed = answer
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("text/event-stream"));
+    if streamed {
+        // The tool may have run by now. A caller that is only told of a failure repeats the call.
+        let unanswered = || {
+            failed(
+                "upstream_answer_missing",
+                "the upstream MCP server's stream ended before its answer; the call may have been carried out, so check before repeating it",
+            )
+        };
+        let mut events = EventStream::default();
+        let mut taken = 0;
+        while let Some(chunk) = answer.chunk().await.map_err(|_| unanswered())? {
+            taken += chunk.len();
+            if taken > ANSWER_LIMIT {
+                return Err(too_large());
+            }
+            // The server may keep the stream open after its answer. Nobody waits for the rest.
+            if let Some(body) = events.feed(&chunk, id).map_err(|Unreadable| unreadable())? {
+                return Ok((status, body));
+            }
+        }
+        let last = events.finish(id).map_err(|Unreadable| unanswered())?;
+        return last.map(|body| (status, body)).ok_or_else(unanswered);
+    }
     let mut body = Vec::new();
     while let Some(chunk) = answer.chunk().await.map_err(|_| unreadable())? {
         if body.len() + chunk.len() > ANSWER_LIMIT {
-            return Err(failed(
-                "upstream_too_large",
-                "upstream MCP server returned too much",
-            ));
+            return Err(too_large());
         }
         body.extend_from_slice(&chunk);
     }

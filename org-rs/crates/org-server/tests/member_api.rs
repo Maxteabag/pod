@@ -116,6 +116,8 @@ async fn scim_cannot_disable_the_only_owner() {
 mod artifact_types;
 #[path = "member_api/concurrency.rs"]
 mod concurrency;
+#[path = "member_api/credentials.rs"]
+mod credentials;
 #[path = "member_api/invitations.rs"]
 mod invitations;
 #[path = "member_api/management.rs"]

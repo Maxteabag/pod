@@ -220,7 +220,7 @@ async fn update(
     Json(body): Json<budgets::Update>,
 ) -> Result<Json<budgets::Updated>, ApiError> {
     transaction(&state, TransactionBehavior::Immediate, |conn, now| {
-        let principal = admin(conn, &bearer)?;
+        let principal = signed_admin(conn, &bearer)?;
         org_core::control::check(conn, &headers)?;
         budgets::upsert(conn, now, &principal.user_id, body).map(Json)
     })

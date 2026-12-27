@@ -1,4 +1,5 @@
 mod invites;
+mod runners;
 use crate::members::Session;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -7,7 +8,7 @@ use axum::{Json, Router};
 use org_core::{
     constant_time_eq, get_meta_conn, issue_device_tokens, now_ms, random_token_hex,
     random_user_code, record_audit, set_meta_conn, sha256_hex, ApiError, AppState, Role,
-    UserProfile, HOST_TOKEN_TTL_MS,
+    UserProfile, HOST_TOKEN_TTL_MS, UNKNOWN_DEVICE,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -22,8 +23,7 @@ pub fn router() -> Router<AppState> {
         .route("/v1/auth/device/start", post(device_start))
         .route("/v1/auth/device/approve", post(device_approve))
         .route("/v1/auth/device/poll", post(device_poll))
-        .route("/v1/runners", post(create_runner))
-        .route("/v1/runners/enroll", post(enroll_runner))
+        .merge(runners::router())
 }
 
 #[derive(Debug, Deserialize)]
@@ -273,7 +273,7 @@ async fn revoke_device(
     session: Session,
     Path(device_id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    state.db.write(|conn| {
+    let hosts = state.db.write(|conn| {
         let principal = session.human(conn)?;
         let owner_user_id: Option<String> = conn
             .query_row(
@@ -304,6 +304,22 @@ async fn revoke_device(
             "UPDATE tokens SET revoked = 1 WHERE device_id = ?1",
             params![device_id],
         )?;
+        // Whoever held the device could approve a Host with it, and that Host would keep the
+        // member's access for a year.
+        let hosts = conn
+            .prepare(
+                "SELECT host_id FROM tokens WHERE kind = 'host' AND revoked = 0 AND user_id = ?1
+                 AND approved_by_device_id IN (?2, ?3) ORDER BY host_id",
+            )?
+            .query_map(params![owner_user_id, device_id, UNKNOWN_DEVICE], |r| {
+                r.get(0)
+            })?
+            .collect::<Result<Vec<String>, _>>()?;
+        conn.execute(
+            "UPDATE tokens SET revoked = 1 WHERE kind = 'host' AND revoked = 0 AND user_id = ?1
+             AND approved_by_device_id IN (?2, ?3)",
+            params![owner_user_id, device_id, UNKNOWN_DEVICE],
+        )?;
 
         record_audit(
             conn,
@@ -311,12 +327,12 @@ async fn revoke_device(
             "auth.device_revoke",
             &device_id,
             "success",
-            &json!({"target_user_id": owner_user_id}),
+            &json!({"target_user_id": owner_user_id, "revoked_host_ids": hosts}),
         )?;
-        Ok(())
+        Ok(hosts)
     })?;
 
-    Ok(Json(json!({"ok": true})))
+    Ok(Json(json!({"ok": true, "revoked_host_ids": hosts})))
 }
 
 #[derive(Debug, Deserialize)]
@@ -444,14 +460,16 @@ async fn device_approve(
         let host_token_hash = sha256_hex(host_token.as_bytes());
 
         conn.execute(
-            "INSERT INTO tokens (token_hash, kind, user_id, device_id, host_id, revoked, used, expires_at, created_at)
-             VALUES (?1, 'host', ?2, NULL, ?3, 0, 0, ?4, ?5)",
+            "INSERT INTO tokens (token_hash, kind, user_id, device_id, host_id, revoked, used,
+                                 expires_at, created_at, approved_by_device_id)
+             VALUES (?1, 'host', ?2, NULL, ?3, 0, 0, ?4, ?5, ?6)",
             params![
                 host_token_hash,
                 principal.user_id,
                 host_id,
                 now + HOST_TOKEN_TTL_MS,
-                now
+                now,
+                principal.device_id
             ],
         )?;
 
@@ -555,115 +573,4 @@ async fn device_poll(
             })),
         ))
     })
-}
-
-#[derive(Debug, Deserialize)]
-struct CreateRunnerRequest {
-    name: String,
-    #[serde(default)]
-    groups: Vec<String>,
-}
-
-async fn create_runner(
-    State(state): State<AppState>,
-    session: Session,
-    Json(req): Json<CreateRunnerRequest>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let now = now_ms();
-    let runner_id = format!("run_{}", uuid::Uuid::new_v4().simple());
-    let enrollment_token = format!("pod_enr_{}", random_token_hex(24));
-    let token_hash = sha256_hex(enrollment_token.as_bytes());
-    let groups_json = serde_json::to_string(&req.groups)?;
-
-    state.db.write(|conn| {
-        let principal = session.admin(conn)?;
-        conn.execute(
-            "INSERT INTO runners (id, name, groups_json, enrollment_token_hash, enrolled, created_at)
-             VALUES (?1, ?2, ?3, ?4, 0, ?5)",
-            params![runner_id, req.name.trim(), groups_json, token_hash, now],
-        )?;
-        record_audit(
-            conn,
-            Some(&principal.user_id),
-            "runner.create",
-            &runner_id,
-            "success",
-            &json!({"name": req.name, "groups": req.groups}),
-        )?;
-        Ok(())
-    })?;
-
-    Ok((
-        StatusCode::CREATED,
-        Json(json!({
-            "runner_id": runner_id,
-            "enrollment_token": enrollment_token,
-        })),
-    ))
-}
-
-#[derive(Debug, Deserialize)]
-struct EnrollRunnerRequest {
-    enrollment_token: String,
-    host_public_key: Option<String>,
-}
-
-async fn enroll_runner(
-    State(state): State<AppState>,
-    Json(req): Json<EnrollRunnerRequest>,
-) -> Result<Json<Value>, ApiError> {
-    let token_hash = sha256_hex(req.enrollment_token.trim().as_bytes());
-    let result = state.db.write(|conn| {
-        let row: Option<(String, i64)> = conn
-            .query_row(
-                "SELECT id, enrolled FROM runners WHERE enrollment_token_hash = ?1",
-                params![token_hash],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-
-        let Some((runner_id, enrolled)) = row else {
-            return Err(ApiError::unauthorized(
-                "invalid_enrollment_token",
-                "runner enrollment token not found",
-            ));
-        };
-
-        if enrolled != 0 {
-            return Err(ApiError::conflict(
-                "already_enrolled",
-                "runner enrollment token already used",
-            ));
-        }
-
-        let now = now_ms();
-        let host_token = format!("pod_rtk_{}", random_token_hex(24));
-        let host_token_hash = sha256_hex(host_token.as_bytes());
-
-        conn.execute(
-            "UPDATE runners SET enrolled = 1, host_public_key = ?1 WHERE id = ?2",
-            params![req.host_public_key, runner_id],
-        )?;
-        conn.execute(
-            "INSERT INTO tokens (token_hash, kind, user_id, device_id, host_id, revoked, used, expires_at, created_at)
-             VALUES (?1, 'runner', NULL, NULL, ?2, 0, 0, ?3, ?4)",
-            params![host_token_hash, runner_id, now + HOST_TOKEN_TTL_MS, now],
-        )?;
-
-        record_audit(
-            conn,
-            None,
-            "runner.enroll",
-            &runner_id,
-            "success",
-            &json!({}),
-        )?;
-
-        Ok(json!({
-            "runner_id": runner_id,
-            "host_token": host_token,
-        }))
-    })?;
-
-    Ok(Json(result))
 }

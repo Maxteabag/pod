@@ -3,6 +3,11 @@
 Use a signed-in owner's or administrator's access token as the bearer for
 management requests. Host and runner tokens cannot manage members.
 
+The same holds for changing policy, model routing and budgets and for resolving
+MCP approvals: each needs a person signed in on a device. A Host token answers
+403 there, also when its member is an owner. It still reads the signed bundle,
+sends usage and asks for approvals.
+
 ## Invite a new teammate
 
 ```http
@@ -60,6 +65,40 @@ owner before disabling or demoting the last one (409).
 `POST /v1/groups/design/members` with `{"user_id":"usr_example","is_group_admin":true}`.
 Changing to `member` clears group administration. Changing to `external_guest`
 removes internal groups and non-guest room memberships.
+
+## Devices, Hosts and runners
+
+`DELETE /v1/devices/{id}` revokes a device of your own, or as an administrator
+anyone's. The Hosts it approved, and the managed Host credentials it asked for,
+end with it. `revoked_host_ids` in the response names them, and each has to be
+joined again. A Host approved before the device was recorded may have come from
+any of the member's devices, so it ends with the first one revoked.
+
+`POST /v1/runners` returns an `enrollment_token` and `expires_at` (Unix
+milliseconds). The token enrolls one runner within 24 hours, or within the
+`ttl_seconds` you send, 30 days at most. After that it answers 410
+`enrollment_token_expired`. Tokens made by an older server also expire 24 hours
+after they were made. `GET /v1/runners` lists runners with a `status` of
+`pending`, `enrolled`, `expired` or `revoked`. `DELETE /v1/runners/{id}` ends a
+runner's access or its unused token at once. It cannot be undone.
+
+## Groups from an identity provider
+
+A sign-in or SCIM puts members in the group of the name the provider gives. The
+group gets a slug, and access goes by slug. Names that differ in case, or in
+whether a space, `-` or `_` parts the words, are the same group: "Sales Team"
+is `sales-team`. A name with any other character gets a hash of itself at the
+end, so "C++" and "C#" become `c-` followed by twelve different characters. A
+provider that sends the slug of an existing group joins that group.
+
+An older server gave both the slug `c`. On its first start this version renames
+such groups once and moves everything that refers to them: policy, routing, skills,
+MCP servers, artifacts, rooms, Hosts, runners and pending invitations. Slugs that an
+administrator chose stay. Each rename is a `group.slug_change` in the audit log
+with `from`, `to` and the number of `members`. Someone who came in under the
+other name remains a member until their next sign-in through the provider, so
+review the members of a renamed group. Update scripts that name the old slug.
+Past usage keeps it.
 
 ## Offboard a member
 

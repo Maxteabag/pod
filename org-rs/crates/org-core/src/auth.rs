@@ -10,6 +10,11 @@ use rusqlite::{params, Connection, OptionalExtension};
 pub const ACCESS_TOKEN_TTL_MS: i64 = 3_600_000; // 1 hour
 pub const REFRESH_TOKEN_TTL_MS: i64 = 30 * 24 * 3_600_000; // 30 days
 pub const HOST_TOKEN_TTL_MS: i64 = 365 * 24 * 3_600_000; // 1 year
+pub const RUNNER_ENROLLMENT_TTL_MS: i64 = 24 * 3_600_000; // 1 day
+
+/// Stands for the device behind a Host credential issued before that was recorded. Such a
+/// credential ends with any device of its member, for it may have come from that one.
+pub const UNKNOWN_DEVICE: &str = "unknown";
 
 #[derive(Debug, Clone)]
 pub struct Principal {
@@ -277,7 +282,8 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
             })?;
             let runner_row: Option<(String, String)> = conn
                 .query_row(
-                    "SELECT name, groups_json FROM runners WHERE id = ?1 AND enrolled = 1",
+                    "SELECT name, groups_json FROM runners
+                     WHERE id = ?1 AND enrolled = 1 AND revoked = 0",
                     params![rid],
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )
