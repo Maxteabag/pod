@@ -27,9 +27,8 @@ const CHANGED_BATCH: usize = 2;
 const MANY: usize = 32;
 const SETTLED: Duration = Duration::from_secs(1);
 const PAUSE: Duration = Duration::from_millis(33);
-/// Adaptive throttling thresholds for heavy Markdown/card batches so
-/// off-screen measuring on large transcripts never causes back-to-back GUI
-/// stalls.
+/// How long a batch of heavy rows took, and the pause that follows, so that
+/// measuring never causes one stall after another.
 const FAST_BATCH: Duration = Duration::from_millis(24);
 const SLOW_BATCH: Duration = Duration::from_millis(35);
 const HEAVY_BATCH: Duration = Duration::from_millis(80);
@@ -271,9 +270,8 @@ impl HeightBook {
         let Some(row) = self.asked.get(id) else { return };
         self.heights.insert(row.id.clone(), (row.clone(), height, self.epoch, self.asked_version));
         if self.asked_version != self.rows_version {
-            // Rows mutated while this batch was in flight: force one full
-            // verification scan so changed rows are re-measured and deleted
-            // rows are pruned rather than reusing the stale snapshot height.
+            // Rows changed while this batch was out: read them all again, so
+            // that this height does not count for a row that changed.
             self.synced_version = None;
         }
         self.reported.insert(row.id.clone());
@@ -310,9 +308,7 @@ impl HeightBook {
             return false;
         }
         self.at_width(width);
-        // Fast path during scrolling: when `rows` has not changed since this
-        // row's height was verified at the current width & epoch and its drawn
-        // height matches within 0.5 px, return in O(1) without cloning the row.
+        // While scrolling: known at this height, without cloning the row.
         if !self.is_stale(id)
             && self
                 .heights
@@ -386,8 +382,7 @@ impl HeightBook {
         let mut unknown = 0;
         let mut waiting = 0;
         let now = Instant::now();
-        let reuse = trust_version && self.synced_version == Some(self.rows_version) && self.slots.len() == count;
-        if !reuse {
+        if !trust_version || self.synced_version != Some(self.rows_version) || self.slots.len() != count {
             self.read_rows(rows);
         }
         let (current, version) = (self.epoch, self.rows_version);
@@ -588,7 +583,6 @@ fn starts(heights: &[Height]) -> Vec<f32> {
     }
     starts
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -728,8 +722,7 @@ mod tests {
         assert!(book.update_if_dirty(&model));
         assert_eq!(book.measure.row_count(), CHANGED_BATCH);
         book.laid_out = None;
-        // About 200 / 8 batches, the last 32 rows in pairs.
-        assert!(finish(&mut book, &model, 90.0) <= 40);
+        assert!(finish(&mut book, &model, 90.0) <= 40, "about 200 / {BATCH} batches, the last {MANY} rows in pairs");
         assert_eq!(book.before.row_data(200), Some(200.0 * 90.0));
     }
 
