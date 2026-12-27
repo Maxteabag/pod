@@ -1,4 +1,5 @@
 //! Driver for a single OpenCode server. Only the driver knows the server's password.
+use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
@@ -26,6 +27,13 @@ fn leave_stop_to_shim(stop: &Mutex<Stop>) {
         loop {
             std::thread::park();
         }
+    }
+}
+impl Server {
+    /// Ends a server whose event loop is stuck: it never gets to a TERM, and grows by hundreds
+    /// of megabytes a second while it is asked. Dropped after this, it is only waited for.
+    fn kill(&self) {
+        let _ = kill(Pid::from_raw(self.0.id() as i32), Signal::SIGKILL);
     }
 }
 impl Drop for Server {
@@ -90,6 +98,9 @@ fn stop_handle() -> Result<Arc<Mutex<Stop>>> {
     Ok(stop)
 }
 
+/// Where a line of the turn's record goes.
+type Emit<'a> = &'a mut dyn FnMut(&Value) -> Result<()>;
+
 fn emit(value: &Value) -> Result<()> {
     let mut out = io::stdout().lock();
     serde_json::to_writer(&mut out, value)?;
@@ -98,8 +109,8 @@ fn emit(value: &Value) -> Result<()> {
     Ok(())
 }
 
-fn serve(client: Client, request: &Value, stop: &Mutex<Stop>) -> Result<()> {
-    let prior = request["session"].as_str().unwrap_or_default();
+/// Opens the turn's session, new or `prior`: its id, and the client of the folder it runs in.
+fn open(client: Client, prior: &str) -> Result<(String, Client)> {
     let (sid, folder) = client.open_session(prior)?;
     // A session made in another folder is run, and heard from, only there (issue 921).
     let client = match client.for_session(&folder) {
@@ -112,13 +123,27 @@ fn serve(client: Client, request: &Value, stop: &Mutex<Stop>) -> Result<()> {
         }
         None => client,
     };
-    let sid = if request["fork"] == true {
-        client.fork_session(&sid)?
-    } else {
-        sid
-    };
-    emit(&json!({"type":"session", "sessionID":sid}))?;
-    let session = format!("/session/{}", component(&sid));
+    Ok((sid, client))
+}
+
+/// How following a turn on one server ended.
+enum Heard {
+    /// The turn is over.
+    Done,
+    /// The server fell silent, with what the turn had done by then.
+    Silent(Seen),
+}
+
+/// Prompts the session and follows it until the turn is over or the server falls silent.
+fn follow(
+    client: &Client,
+    sid: &str,
+    request: &Value,
+    stop: &Mutex<Stop>,
+    silence: Duration,
+    emit: Emit<'_>,
+) -> Result<Heard> {
+    let session = format!("/session/{}", component(sid));
     let stream = client.subscribe()?;
     let body = follow::body(
         request["prompt"].as_str().unwrap_or_default(),
@@ -135,32 +160,171 @@ fn serve(client: Client, request: &Value, stop: &Mutex<Stop>) -> Result<()> {
         state.session = Some((client.clone(), session.clone()));
     }
     client.post(&format!("{session}/prompt_async"), Some(&body), 30)?;
-    let mut turn = follow::Follow::new(&sid);
+    let mut turn = follow::Follow::new(sid);
+    let mut seen = Seen::default();
     loop {
-        let ev = stream.recv_timeout(SILENCE).map_err(unheard)?;
-        if turn.see(&client, &ev, &mut emit)? {
-            return Ok(());
+        let ev = match stream.recv_timeout(silence) {
+            Ok(ev) => ev,
+            Err(mpsc::RecvTimeoutError::Timeout) => return Ok(Heard::Silent(seen)),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(SERVER_ENDED.into()),
+        };
+        seen.note(sid, &ev);
+        if turn.see(client, &ev, emit)? {
+            return Ok(Heard::Done);
+        }
+    }
+}
+
+/// What the events of a turn told of it, for when its server falls silent.
+#[derive(Default)]
+struct Seen {
+    /// The message OpenCode stored the prompt as.
+    prompt: Option<String>,
+    /// A tool was called, by the session or one it started.
+    tool: bool,
+    /// The model's answer ended, and nothing began after it.
+    answered: bool,
+    /// The parts of the answer that were told, by their ids, each with its message.
+    texts: BTreeMap<String, String>,
+}
+
+impl Seen {
+    fn note(&mut self, sid: &str, ev: &Value) {
+        let props = &ev["properties"];
+        let (info, part) = (&props["info"], &props["part"]);
+        match ev["type"].as_str() {
+            Some("message.updated") if info["sessionID"] == sid && info["role"] == "user" => {
+                if self.prompt.is_none() {
+                    self.prompt = info["id"].as_str().map(str::to_owned);
+                }
+            }
+            // The server runs this turn alone: any call on it is the turn's.
+            Some("message.part.updated") if part["type"] == "tool" => self.tool = true,
+            Some("message.part.updated") if part["sessionID"] == sid => {
+                match part["type"].as_str() {
+                    Some("step-start") => self.answered = false,
+                    Some("step-finish") => self.answered = part["reason"] == "stop",
+                    Some("text") => {
+                        if let (Some(id), Some(message)) =
+                            (part["id"].as_str(), part["messageID"].as_str())
+                        {
+                            self.texts.insert(id.to_owned(), message.to_owned());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Takes the turn's messages out of the session on a new server, and what was told of the
+    /// answer out of the turn's record, so that the prompt can be given once more. False, with
+    /// nothing changed, where a tool may have run or the session is not as the events told it.
+    fn take_back(&self, client: &Client, sid: &str, emit: Emit<'_>) -> Result<bool> {
+        let Some(prompt) = self.prompt.as_deref().filter(|_| !self.tool) else {
+            return Ok(false);
+        };
+        let path = format!("/session/{}/message", component(sid));
+        let stored = client.get(&format!("{path}?limit=50"), 30)?;
+        let stored = stored.as_array().map_or(&[][..], Vec::as_slice);
+        let Some(at) = stored.iter().position(|m| m["info"]["id"] == prompt) else {
+            return Ok(false);
+        };
+        // Everything from the prompt on is the turn's. A call it stored but never told of may
+        // have run.
+        let turn = &stored[at..];
+        let called = |m: &Value| {
+            let parts = m["parts"].as_array().map_or(&[][..], Vec::as_slice);
+            parts.iter().any(|part| part["type"] == "tool")
+        };
+        let answers = |m: &Value| m["info"]["parentID"] == prompt;
+        if turn.iter().any(called) || !turn[1..].iter().all(answers) {
+            return Ok(false);
+        }
+        for id in turn.iter().rev().filter_map(|m| m["info"]["id"].as_str()) {
+            let status = client.delete(&format!("{path}/{}", component(id)), 30)?;
+            if !(200..300).contains(&status) {
+                return Err(format!("OpenCode kept a message of the turn (HTTP {status})").into());
+            }
+        }
+        for (id, message) in self.texts.iter().filter(|(_, message)| *message != prompt) {
+            emit(
+                &json!({"type":"message.part.updated", "properties":{"part":{
+                "id":id, "sessionID":sid, "messageID":message, "type":"text", "text":""}}}),
+            )?;
+        }
+        Ok(true)
+    }
+}
+
+/// Runs the turn on `server`. A server that falls silent is killed. If the answer had ended, so
+/// has the turn; if no tool was called, the turn is given once more to a new server.
+fn turn(
+    binary: &str,
+    password: &str,
+    (server, port): (Server, u16),
+    request: &Value,
+    stop: &Arc<Mutex<Stop>>,
+    silence: Duration,
+    emit: Emit<'_>,
+) -> Result<()> {
+    let directory = std::env::current_dir()?.display().to_string();
+    let prior = request["session"].as_str().unwrap_or_default();
+    let (sid, client) = open(Client::new(port, password, directory.clone()), prior)?;
+    let sid = if request["fork"] == true {
+        client.fork_session(&sid)?
+    } else {
+        sid
+    };
+    emit(&json!({"type":"session", "sessionID":sid}))?;
+    let Heard::Silent(seen) = follow(&client, &sid, request, stop, silence, emit)? else {
+        return Ok(());
+    };
+    // A Stop that comes from here on finds no session to abort, and ends the driver at once.
+    stop.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .session = None;
+    server.kill();
+    drop(server);
+    if seen.answered {
+        eprintln!("clarp-shim: OpenCode: the server fell silent after its answer, and was killed");
+        return Ok(());
+    }
+    if seen.tool || stop_requested(stop) {
+        return Err(SILENT.into());
+    }
+    eprintln!("clarp-shim: OpenCode: the server fell silent and was killed; the turn starts again");
+    let (server, Some(port)) = start_server(binary, password, stop)? else {
+        return Err(SILENT.into());
+    };
+    let (sid, client) = open(Client::new(port, password, directory), &sid)?;
+    if !seen.take_back(&client, &sid, emit)? {
+        return Err(SILENT.into());
+    }
+    match follow(&client, &sid, request, stop, silence, emit)? {
+        Heard::Done => Ok(()),
+        Heard::Silent(seen) => {
+            server.kill();
+            if seen.answered {
+                Ok(())
+            } else {
+                Err(SILENT.into())
+            }
         }
     }
 }
 
 /// How long a turn waits for its server's next event. OpenCode sends `server.heartbeat` every
-/// 10 s whatever its session does (a long tool call included), so this much silence means its
-/// event loop is stuck: OpenCode 1.18.33 can spin at full CPU with its memory growing by
-/// gigabytes and send nothing more (seen on a fresh Host, Dec 2026).
-const SILENCE: Duration = Duration::from_secs(90);
+/// 10 s whatever its session does (a long tool call included), so three missed ones mean its
+/// event loop is stuck.
+const SILENCE: Duration = Duration::from_secs(30);
 
-/// What the turn ends with when its server's events stop: a stream that ended is a server that
-/// went away; silence is a server that still runs but stopped answering.
-fn unheard(why: mpsc::RecvTimeoutError) -> &'static str {
-    match why {
-        mpsc::RecvTimeoutError::Disconnected => "OpenCode server stopped before the turn finished",
-        mpsc::RecvTimeoutError::Timeout => {
-            "OpenCode stopped answering: it sent nothing for 90 seconds, not even its heartbeat, \
-             so the turn was ended. Send the message again."
-        }
-    }
-}
+/// What the turn ends with when its server's event stream ended: the server went away.
+const SERVER_ENDED: &str = "OpenCode server stopped before the turn finished";
+/// What the turn ends with when its server still ran but stopped answering.
+const SILENT: &str = "OpenCode stopped answering: it sent nothing for 30 seconds, not even its \
+                      heartbeat, so the turn was ended. Send the message again.";
 
 /// How long the turn's server waits before each new start after one that ended before it said
 /// where it listens: two servers opening OpenCode's database at the same moment (the lane's,
@@ -183,6 +347,7 @@ fn start_server(
     let child = Command::new(binary)
         .args(["serve", "--hostname", "127.0.0.1", "--port", "0"])
         .env("OPENCODE_SERVER_PASSWORD", password)
+        .envs(opencode::without_audit())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .spawn()?;
@@ -215,13 +380,15 @@ pub fn run(binary: &str) -> Result<u8> {
         (server, listens) = start_server(binary, &password, &stop)?;
     }
     if let Some(port) = listens {
-        let client = Client::new(
-            port,
+        turn(
+            binary,
             &password,
-            std::env::current_dir()?.display().to_string(),
-        );
-        serve(client, &req, &stop)?;
-        drop(server);
+            (server, port),
+            &req,
+            &stop,
+            SILENCE,
+            &mut emit,
+        )?;
         Ok(0)
     } else {
         drop(server);
@@ -238,6 +405,7 @@ pub fn run(binary: &str) -> Result<u8> {
         use std::os::unix::process::CommandExt;
         Err(Command::new(binary)
             .args(args)
+            .envs(opencode::without_audit())
             .stdin(Stdio::null())
             .exec()
             .into())
@@ -245,15 +413,5 @@ pub fn run(binary: &str) -> Result<u8> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_silent_server_is_told_apart_from_one_that_ended() {
-        assert_eq!(
-            unheard(mpsc::RecvTimeoutError::Disconnected),
-            "OpenCode server stopped before the turn finished"
-        );
-        assert!(unheard(mpsc::RecvTimeoutError::Timeout).starts_with("OpenCode stopped answering"));
-    }
-}
+#[path = "opencode_tests.rs"]
+mod tests;

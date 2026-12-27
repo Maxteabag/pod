@@ -144,7 +144,9 @@ impl Backend for OpenCode {
             prompt_as_file: false,
             before_stop: None,
             args,
-            env: vec![permissions()],
+            env: std::iter::once(permissions())
+                .chain(rules::without_audit().map(|(name, value)| (name.into(), value.into())))
+                .collect(),
             stdin: Vec::new(),
         })
     }

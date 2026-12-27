@@ -1,4 +1,30 @@
+use std::ffi::{OsStr, OsString};
+
 use serde_json::{Value, json};
+
+/// What every OpenCode process is started with, so that opening a project does not hang it.
+///
+/// The first time OpenCode 1.x opens a project it installs its own plugin package
+/// (`@opencode-ai/plugin`) into its configuration folder, with npm's installer inside its own
+/// process. npm then audits what it installed. OpenCode publishes many thousands of versions of
+/// that package and of the one it depends on, and the audit compares them on the one thread that
+/// also runs the turn and sends the heartbeat: a full core and gigabytes of memory for minutes,
+/// and no more events (measured on 1.18.33, 27 Dec 2026). A server ended meanwhile leaves the
+/// install unfinished, so the next one begins it again.
+///
+/// The install itself is unchanged. What an agent runs inherits this: its own `npm install`
+/// prints no audit summary, and `npm audit` works as always. A user who set the option
+/// themselves, either way, keeps what they set (`None`).
+pub fn without_audit() -> Option<(&'static str, &'static str)> {
+    unless_set(std::env::vars_os().map(|(name, _)| name))
+}
+
+fn unless_set(mut names: impl Iterator<Item = OsString>) -> Option<(&'static str, &'static str)> {
+    const AUDIT: &str = "npm_config_audit";
+    // npm reads its variables in any case.
+    let set = names.any(|name| OsStr::eq_ignore_ascii_case(&name, AUDIT));
+    (!set).then_some((AUDIT, "false"))
+}
 
 /// The arguments after the executable for a run or a single routing question.
 pub fn command(session: &str, model: &str, effort: &str, thinking: bool) -> Vec<String> {
@@ -73,4 +99,20 @@ pub fn refused(status: &Value) -> Option<String> {
     } else {
         said.to_string()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_audit_is_off_unless_the_user_said_something_of_it() {
+        let with = |names: &[&str]| unless_set(names.iter().map(OsString::from));
+        assert_eq!(
+            with(&["PATH", "npm_config_registry"]),
+            Some(("npm_config_audit", "false"))
+        );
+        assert_eq!(with(&["PATH", "npm_config_audit"]), None);
+        assert_eq!(with(&["NPM_CONFIG_AUDIT"]), None);
+    }
 }

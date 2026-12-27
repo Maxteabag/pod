@@ -158,10 +158,11 @@ fn every_tool_is_asked_one_question_as_the_python_hosts_router_asks_it() {
             let on_stdin = launch.stdin == prompt.as_bytes();
             let in_args = launch.args.iter().any(|arg| arg.contains(prompt));
             assert!(on_stdin != in_args, "{what}: the question once");
-            // Nothing set in the tool's environment, but OpenCode's question tool, which is denied.
+            // Nothing set in the tool's environment, but OpenCode's question tool, which is denied,
+            // and npm's audit of OpenCode's own plugin, which is off.
             let names: Vec<&str> = launch.env.iter().map(|(name, _)| name.as_str()).collect();
             let denied: &[&str] = match id {
-                "opencode" | "deepseek" => &["OPENCODE_PERMISSION"],
+                "opencode" | "deepseek" => &["OPENCODE_PERMISSION", "npm_config_audit"],
                 _ => &[],
             };
             assert_eq!(names, denied, "{what}: its environment");

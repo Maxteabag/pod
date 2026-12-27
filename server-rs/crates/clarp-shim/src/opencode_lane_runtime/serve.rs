@@ -189,6 +189,7 @@ impl Serve {
         let mut child = crate::tool_child::command(program)
             .args(serve)
             .env("OPENCODE_SERVER_PASSWORD", &password)
+            .envs(clarp_tool_args::opencode::without_audit())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

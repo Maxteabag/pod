@@ -44,6 +44,7 @@ impl Serve {
         let mut child = crate::child::command(program)
             .args(["serve", "--hostname", "127.0.0.1", "--port", "0"])
             .env("OPENCODE_SERVER_PASSWORD", &password)
+            .envs(clarp_kernel::opencode::without_audit())
             .current_dir(home)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
