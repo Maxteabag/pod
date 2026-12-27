@@ -18,6 +18,8 @@ export component EditHistoryDialog inherits ReadingSheet {
     list-height: list.preferred-height;
     dismissed => { EditHistoryBridge.close(); }
     list := VerticalLayout {
+        // Under the title; the space beside it is the scrollbar's.
+        x: 0px;
         width: root.list-width;
         height: self.preferred-height;
         for version[index] in EditHistoryBridge.versions: Rectangle {

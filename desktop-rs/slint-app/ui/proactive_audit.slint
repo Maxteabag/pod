@@ -34,6 +34,8 @@ export component ProactiveAuditDialog inherits ReadingSheet {
     dismissed => { ProactiveAuditBridge.close(); }
     list-height: list.preferred-height;
     list := VerticalLayout {
+        // Under the title; the space beside it is the scrollbar's.
+        x: 0px;
         width: root.list-width;
         height: self.preferred-height;
         if ProactiveAuditBridge.rows.length == 0: Caption {
