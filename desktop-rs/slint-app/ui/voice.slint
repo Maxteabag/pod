@@ -93,7 +93,7 @@ export component VoiceDialog inherits Modal {
                             tip: @tr("Preview");
                             clicked => { VoiceBridge.preview(voice.id); }
                         }
-                        if !voice.current && !voice.taken: IconButton {
+                        if !voice.current: IconButton {
                             y: (parent.height - self.height) / 2;
                             icon: @image-url("icons/check.svg");
                             // i18n: voice picker dialog, tooltip of the check button on a voice row (verb): use this voice for the agent
