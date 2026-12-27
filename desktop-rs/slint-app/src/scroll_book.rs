@@ -21,6 +21,11 @@ use crate::{MeasureRow, MessageRow};
 /// old height meanwhile and are measured a couple at a time.
 const BATCH: usize = 8;
 const CHANGED_BATCH: usize = 2;
+/// Every batch draws the window. With more rows than this to measure again
+/// and the layout at rest for `SETTLED`, whole batches go out instead: a
+/// quarter of the frames for a long chat that was resized.
+const MANY: usize = 32;
+const SETTLED: Duration = Duration::from_secs(1);
 const PAUSE: Duration = Duration::from_millis(33);
 /// Adaptive throttling thresholds for heavy Markdown/card batches so
 /// off-screen measuring on large transcripts never causes back-to-back GUI
@@ -105,15 +110,18 @@ pub struct HeightBook {
     /// this many times.
     width: f32,
     epoch: u32,
+    /// When the layout last changed.
+    laid_out: Option<Instant>,
     /// Monotonic counter bumped whenever the pane's `messages` model mutates
     /// so `shown()` and `update_if_dirty()` can verify unchanged rows in O(1)
     /// without cloning them.
     rows_version: u64,
-    /// `rows_version` at which `row_ids` and `index` were last synchronized.
+    /// `rows_version` at which `slots` and `index` were last synchronized.
     synced_version: Option<u64>,
-    /// Row ids in model order at `synced_version`, letting repeated batch
-    /// updates skip cloning every `MessageRow` while `rows_version` is steady.
-    row_ids: Vec<SharedString>,
+    /// What the book knows of each row, in model order at `synced_version`,
+    /// so that a look between two batches reads neither the rows nor
+    /// `heights`. Kept in step with `heights` through `noted`.
+    slots: Vec<Slot>,
     /// True when rows, layout, or measurements changed since the last clean pass.
     dirty: bool,
     /// Rows measured as they are now, and rows waiting, at the last update;
@@ -137,9 +145,8 @@ pub struct HeightBook {
     reported: HashSet<SharedString>,
     /// Row id → its index, as of the last update.
     index: HashMap<SharedString, usize>,
-    /// Rows measured before they or the layout changed: since when, and
-    /// how long such a row waits before it is measured off screen.
-    stale: HashMap<SharedString, Instant>,
+    /// How long a row measured before it or the layout changed waits before
+    /// it is measured off screen.
     grace: Duration,
     /// The rows the transcript measures (the batch out).
     pub measure: Rc<VecModel<MeasureRow>>,
@@ -164,10 +171,11 @@ impl HeightBook {
     pub fn refresh_row_same_height(&mut self, row: &MessageRow) -> bool {
         if let Some((seen, _, epoch, ver)) = self.heights.get_mut(&row.id)
             && *epoch == self.epoch
-            && !self.stale.contains_key(&row.id)
+            && self.index.get(&row.id).and_then(|&i| self.slots.get(i)).is_none_or(|slot| slot.stale.is_none())
         {
             *seen = row.clone();
             *ver = self.rows_version;
+            self.noted(&row.id);
             true
         } else {
             false
@@ -200,8 +208,7 @@ impl HeightBook {
         self.batch_cap = 0;
         self.pause = Duration::ZERO;
         self.synced_version = None;
-        self.row_ids.clear();
-        self.stale.clear();
+        self.slots.clear();
         self.index.clear();
         if self.measure.row_count() > 0 {
             self.measure.set_vec(Vec::new());
@@ -212,6 +219,7 @@ impl HeightBook {
     /// its old height standing in meanwhile.
     pub fn relayout(&mut self) {
         self.epoch += 1;
+        self.laid_out = Some(Instant::now());
         self.dirty = true;
         self.asked.clear();
         self.reported.clear();
@@ -224,9 +232,8 @@ impl HeightBook {
         self.heights.clear();
         self.asked.clear();
         self.reported.clear();
-        self.stale.clear();
         self.index.clear();
-        self.row_ids.clear();
+        self.slots.clear();
         self.synced_version = None;
         self.sent = None;
         self.batch_elapsed = None;
@@ -248,6 +255,7 @@ impl HeightBook {
         if let Some((_, _, epoch, _)) = self.heights.get_mut(id) {
             *epoch = epoch.wrapping_sub(1);
             self.dirty = true;
+            self.noted(id);
         }
     }
 
@@ -269,6 +277,7 @@ impl HeightBook {
             self.synced_version = None;
         }
         self.reported.insert(row.id.clone());
+        self.noted(id);
         if self.reported.len() >= self.asked.len()
             && let Some(sent) = self.sent
         {
@@ -304,7 +313,7 @@ impl HeightBook {
         // Fast path during scrolling: when `rows` has not changed since this
         // row's height was verified at the current width & epoch and its drawn
         // height matches within 0.5 px, return in O(1) without cloning the row.
-        if !self.stale.contains_key(id)
+        if !self.is_stale(id)
             && self
                 .heights
                 .get(id)
@@ -319,17 +328,34 @@ impl HeightBook {
             && (*h - height).abs() < 0.5
         {
             *ver = self.rows_version;
+            self.noted(id);
             return false;
         }
         self.heights.insert(row.id.clone(), (row, height, self.epoch, self.rows_version));
+        self.noted(id);
         self.dirty = true;
         true
+    }
+
+    /// The entry of row `id` in `heights` changed.
+    fn noted(&mut self, id: &str) {
+        if let Some(&i) = self.index.get(id)
+            && let Some(slot) = self.slots.get_mut(i)
+        {
+            slot.measured = self.heights.get(id).map(|(_, height, epoch, ver)| (*height, *epoch, *ver));
+        }
+    }
+
+    /// Whether row `id` was last seen waiting for a new height.
+    fn is_stale(&self, id: &str) -> bool {
+        self.index.get(id).and_then(|&i| self.slots.get(i)).is_some_and(|slot| slot.stale.is_some())
     }
 
     fn at_width(&mut self, width: f32) {
         if (width - self.width).abs() >= 0.5 {
             self.width = width;
             self.epoch += 1;
+            self.laid_out = Some(Instant::now());
             self.dirty = true;
         }
     }
@@ -360,70 +386,34 @@ impl HeightBook {
         let mut unknown = 0;
         let mut waiting = 0;
         let now = Instant::now();
-        let mut stale = HashMap::new();
-        let reuse_ids = trust_version && self.synced_version == Some(self.rows_version) && self.row_ids.len() == count;
-        if reuse_ids {
-            // Fast path: `rows` did not mutate since the last scan, so skip
-            // cloning every `MessageRow` and rebuilding `self.index`.
-            for (i, id) in self.row_ids.iter().enumerate() {
-                match self.heights.get(id) {
-                    Some((_, height, epoch, ver)) if *epoch == self.epoch && *ver == self.rows_version => {
-                        heights.push(Height::Measured(*height));
-                    }
-                    Some((_, height, _, _)) => {
-                        heights.push(Height::Was(*height));
-                        let since = *self.stale.get(id).unwrap_or(&now);
-                        stale.insert(id.clone(), since);
-                        if now.duration_since(since) >= self.grace {
-                            missing.push(i);
-                        } else {
-                            waiting += 1;
-                        }
-                    }
-                    None => {
-                        heights.push(Height::Unknown);
+        let reuse = trust_version && self.synced_version == Some(self.rows_version) && self.slots.len() == count;
+        if !reuse {
+            self.read_rows(rows);
+        }
+        let (current, version) = (self.epoch, self.rows_version);
+        for (i, slot) in self.slots.iter_mut().enumerate() {
+            match slot.measured {
+                Some((height, epoch, ver)) if epoch == current && ver == version => {
+                    slot.stale = None;
+                    heights.push(Height::Measured(height));
+                }
+                Some((height, _, _)) => {
+                    heights.push(Height::Was(height));
+                    let since = *slot.stale.get_or_insert(now);
+                    if now.duration_since(since) >= self.grace {
                         missing.push(i);
-                        unknown += 1;
+                    } else {
+                        waiting += 1;
                     }
                 }
-            }
-        } else {
-            self.index.clear();
-            self.row_ids.clear();
-            self.row_ids.reserve(count);
-            for i in 0..count {
-                let Some(row) = rows.row_data(i) else { continue };
-                match self.heights.get_mut(&row.id) {
-                    Some((seen, height, epoch, ver)) if *seen == row && *epoch == self.epoch => {
-                        *ver = self.rows_version;
-                        heights.push(Height::Measured(*height));
-                    }
-                    Some((_, height, _, _)) => {
-                        heights.push(Height::Was(*height));
-                        let since = *self.stale.get(&row.id).unwrap_or(&now);
-                        stale.insert(row.id.clone(), since);
-                        if now.duration_since(since) >= self.grace {
-                            missing.push(i);
-                        } else {
-                            waiting += 1;
-                        }
-                    }
-                    None => {
-                        heights.push(Height::Unknown);
-                        missing.push(i);
-                        unknown += 1;
-                    }
+                None => {
+                    slot.stale = None;
+                    heights.push(Height::Unknown);
+                    missing.push(i);
+                    unknown += 1;
                 }
-                self.index.insert(row.id.clone(), i);
-                self.row_ids.push(row.id);
-            }
-            self.synced_version = Some(self.rows_version);
-            if self.heights.len() > heights.len().saturating_sub(unknown) {
-                let index = &self.index;
-                self.heights.retain(|id, _| index.contains_key(id));
             }
         }
-        self.stale = stale;
         (self.known, self.missing) = (heights.len() - missing.len() - waiting, missing.len() + waiting);
         match (self.missing, self.pass) {
             (0, Some(started)) => (self.pass, self.last_pass) = (None, Some(started.elapsed())),
@@ -451,7 +441,8 @@ impl HeightBook {
             return waiting > 0;
         }
         self.batch += 1;
-        let size = if unknown > 0 { self.effective_batch_cap() } else { CHANGED_BATCH.min(self.effective_batch_cap()) };
+        let settled = missing.len() > MANY && self.laid_out.is_none_or(|at| now.saturating_duration_since(at) >= SETTLED);
+        let size = if unknown > 0 || settled { self.effective_batch_cap() } else { CHANGED_BATCH.min(self.effective_batch_cap()) };
         let batch: Vec<MessageRow> = missing.iter().rev().take(size).filter_map(|&i| rows.row_data(i)).collect();
         self.asked = batch.iter().map(|row| (row.id.clone(), row.clone())).collect();
         self.asked_version = self.rows_version;
@@ -461,6 +452,38 @@ impl HeightBook {
         self.measure.set_vec(batch.into_iter().map(|row| MeasureRow { row, batch: self.batch }).collect::<Vec<_>>());
         self.dirty = true;
         true
+    }
+
+    /// The rows changed: verifies every measured one against the row as it
+    /// is now, and drops the heights of rows that are gone.
+    fn read_rows(&mut self, rows: &VecModel<MessageRow>) {
+        let before = std::mem::take(&mut self.index);
+        let slots = std::mem::take(&mut self.slots);
+        let count = rows.row_count();
+        self.slots.reserve(count);
+        self.index.reserve(count);
+        let mut twice = false;
+        for i in 0..count {
+            let Some(row) = rows.row_data(i) else { continue };
+            let measured = self.heights.get_mut(&row.id).map(|(seen, height, epoch, ver)| {
+                if *seen == row {
+                    *ver = self.rows_version;
+                } else if *ver == self.rows_version {
+                    // Never the version of a row it was not measured for.
+                    *ver = ver.wrapping_sub(1);
+                }
+                (*height, *epoch, *ver)
+            });
+            let stale = before.get(&row.id).and_then(|&i| slots.get(i)).and_then(|slot| slot.stale);
+            twice |= self.index.insert(row.id.clone(), self.slots.len()).is_some();
+            self.slots.push(Slot { measured, stale });
+        }
+        // `index` finds one of two rows with the same id: read them every time.
+        self.synced_version = (!twice).then_some(self.rows_version);
+        if self.heights.len() > self.slots.iter().filter(|slot| slot.measured.is_some()).count() {
+            let index = &self.index;
+            self.heights.retain(|id, _| index.contains_key(id));
+        }
     }
 
     /// The row `y` px down the chat falls on.
@@ -524,6 +547,14 @@ fn pause_for_elapsed(elapsed: Duration) -> Duration {
     }
 }
 
+/// One row's entry in `heights` (height, layout and `rows_version`), and
+/// since when it waits for a new height.
+#[derive(Clone, Copy, Default)]
+struct Slot {
+    measured: Option<(f32, u32, u64)>,
+    stale: Option<Instant>,
+}
+
 /// A row's height as the book knows it.
 #[derive(Clone, Copy)]
 enum Height {
@@ -582,6 +613,20 @@ mod tests {
             for m in sent {
                 book.measured(m.batch, &m.row.id, 14.0, 800.0);
                 book.measured(m.batch, &m.row.id, height(&m.row.id), 800.0);
+            }
+            batches += 1;
+            assert!(batches < 100, "the book finishes");
+        }
+        batches
+    }
+
+    /// Measures as the app does, reading the rows only when they changed;
+    /// the batches it took.
+    fn finish(book: &mut HeightBook, rows: &VecModel<MessageRow>, height: f32) -> usize {
+        let mut batches = 0;
+        while book.update_if_dirty(rows) {
+            for m in book.measure.iter().collect::<Vec<_>>() {
+                book.measured(m.batch, &m.row.id, height, 800.0);
             }
             batches += 1;
             assert!(batches < 100, "the book finishes");
@@ -672,6 +717,31 @@ mod tests {
         assert_eq!(book.before.row_data(10), Some(1000.0));
     }
 
+    /// Rows go a couple at a time while the window is being resized, and in
+    /// whole batches once it rests: every batch costs a frame.
+    #[test]
+    fn a_long_chat_at_a_new_width_takes_whole_batches_once_the_layout_rests() {
+        let model = rows(200);
+        let mut book = HeightBook::default();
+        measure_all(&mut book, &model, |_| 100.0);
+        book.relayout();
+        assert!(book.update_if_dirty(&model));
+        assert_eq!(book.measure.row_count(), CHANGED_BATCH);
+        book.laid_out = None;
+        // About 200 / 8 batches, the last 32 rows in pairs.
+        assert!(finish(&mut book, &model, 90.0) <= 40);
+        assert_eq!(book.before.row_data(200), Some(200.0 * 90.0));
+    }
+
+    /// Two rows with one id are both measured, and the book comes to rest.
+    #[test]
+    fn rows_that_share_an_id_do_not_keep_the_book_busy() {
+        let model = Rc::new(VecModel::from(vec![row("a"), row("b"), row("a")]));
+        let mut book = HeightBook::default();
+        assert!(finish(&mut book, &model, 50.0) < 5);
+        assert_eq!(book.before.row_data(3), Some(150.0));
+    }
+
     #[test]
     fn row_at_finds_the_row_a_distance_falls_on() {
         let model = rows(4);
@@ -755,15 +825,7 @@ mod tests {
     fn update_if_dirty_measures_multiple_batches_via_cached_ids_without_rescan() {
         let model = rows(24);
         let mut book = HeightBook::new();
-        let mut batches = 0;
-        while book.update_if_dirty(&model) {
-            let sent: Vec<MeasureRow> = book.measure.iter().collect();
-            for m in sent {
-                book.measured(m.batch, &m.row.id, 75.0, 800.0);
-            }
-            batches += 1;
-            assert!(batches < 20);
-        }
+        assert!(finish(&mut book, &model, 75.0) < 20);
         assert_eq!(book.progress(), (24, 0));
         assert_eq!(book.before.row_data(24), Some(24.0 * 75.0));
     }
