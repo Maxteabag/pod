@@ -13,6 +13,9 @@ const KEPT_AGENTS: usize = 494;
 const OTHER_CHATS: usize = 300;
 const EXCHANGES: usize = 50;
 const OPENINGS: usize = 60;
+/// As a phone asks. A caller on the Host's own machine is answered plain unless it refuses that.
+const GZIP: (&str, &str) = ("Accept-Encoding", "gzip, identity;q=0");
+const BROTLI: (&str, &str) = ("Accept-Encoding", "br, identity;q=0");
 
 fn words(n: usize) -> String {
     const WORDS: [&str; 12] = [
@@ -71,6 +74,12 @@ impl Bench {
             before(n);
             let (elapsed, got) = self.open(headers);
             assert_eq!(got.status, status, "{what}: {}", got.text());
+            let packed = if status == 200 && headers.contains(&GZIP) {
+                "gzip"
+            } else {
+                ""
+            };
+            assert_eq!(got.header("content-encoding"), packed, "{what}");
             took.push(elapsed.as_secs_f64() * 1_000.0);
             bytes = got.body.len();
         }
@@ -133,7 +142,7 @@ fn what_opening_a_chat_costs() {
     wait_for("the chat after the restart", || {
         bench.host.turns(&session).len() >= EXCHANGES * 2 && rests(&bench.host, &session)
     });
-    let gzip = [("Accept-Encoding", "gzip")];
+    let gzip = [GZIP];
 
     bench.measure("opened again, nothing written", 200, &gzip, |_| {});
     bench.measure("opened again after a write elsewhere", 200, &gzip, |_| {
@@ -143,10 +152,7 @@ fn what_opening_a_chat_costs() {
         bench.write_elsewhere();
     });
     let etag = bench.open(&[]).1.header("etag").to_owned();
-    let held = [
-        ("Accept-Encoding", "gzip"),
-        ("If-None-Match", etag.as_str()),
-    ];
+    let held = [GZIP, ("If-None-Match", etag.as_str())];
     bench.measure("held already, after a write elsewhere", 304, &held, |_| {
         bench.write_elsewhere();
     });
@@ -167,11 +173,11 @@ fn what_opening_a_chat_costs() {
         bench.write_elsewhere();
         let address = address.clone();
         *list.borrow_mut() = Some(std::thread::spawn(move || {
-            let packed = [("Accept-Encoding", "br")];
-            fetch_at(&address, "", "GET", "/agents/snapshot", &packed, b"")
+            fetch_at(&address, "", "GET", "/agents/snapshot", &[BROTLI], b"")
         }));
         std::thread::sleep(Duration::from_millis(3));
     });
     let last = list.borrow_mut().take().unwrap().join().unwrap();
+    assert_eq!(last.header("content-encoding"), "br");
     println!("PERF the list, packed: {} bytes", last.body.len());
 }
