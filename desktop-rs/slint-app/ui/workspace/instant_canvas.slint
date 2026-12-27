@@ -120,8 +120,8 @@ export component InstantCanvas inherits GlassPage {
                     spacing: Space.small;
                     Image { source: @image-url("../icons/agent.svg"); width: Grid.optical13; height: Grid.optical13; colorize: Palette.muted; }
                     Text {
-                        // i18n: Quick chat setup, compact choice for automatic persona selection
-                        text: LaunchHub.instant-persona != "" ? LaunchHub.instant-persona : @tr("Auto");
+                        // i18n: Quick chat setup, the persona button while the app chooses an agent persona (noun phrase)
+                        text: LaunchHub.instant-persona != "" ? LaunchHub.instant-persona : @tr("Auto persona");
                         color: Palette.muted;
                         font-size: ChromeText.small;
                         vertical-alignment: center;

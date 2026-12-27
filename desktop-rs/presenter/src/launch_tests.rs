@@ -227,6 +227,18 @@ fn ready_to_launch_waits_for_catalog_only_on_antigravity_acp() {
 }
 
 #[test]
+fn new_chat_names_the_default_model_in_full() {
+    let mut port = base_port();
+    assert_eq!(instant_model_pill(&port, "claude", "", ""), "Default model");
+    assert_eq!(instant_model_pill(&port, "claude", "", "high"), "Default model, High");
+    assert_eq!(project_instant(&port, "claude", "", "", "~", "").model_label, "Default model");
+    port.models.clear();
+    assert_eq!(instant_model_pill(&port, "claude", "", ""), "Default model");
+    // The picker's own list keeps the short word.
+    assert_eq!(project_hub(&port, &HubState { backend: "claude".into(), ..Default::default() }, false).model_labels[0], "Default");
+}
+
+#[test]
 fn qualified_default_survives_the_hub_and_instant_summary() {
     let mut port = base_port();
     port.models = vec![json!({"id":"", "label":"Default (Claude)"}), json!({"id":"named", "label":"Default"})];

@@ -18,16 +18,9 @@ component JoinForm inherits VerticalLayout {
     in property <bool> cancellable;
     callback closed();
     spacing: Space.room;
-    // i18n: Organization, first step for an invited employee
-    OrgHead { title: @tr("Join your team"); }
+    // i18n: Organization, title of the form where an invited person enters a link or code (verb phrase)
+    OrgHead { title: @tr("Join an organization"); }
     OrgDivider { }
-    Text {
-        // i18n: Organization, how to use a full link or a separate code
-        text: @tr("Paste your invite link. If you only have a code, enter your team’s address below too.");
-        color: Palette.muted;
-        font-size: ChromeText.detail;
-        wrap: word-wrap;
-    }
     OrgField {
         // i18n: Organization, secret invitation field
         label: @tr("Invite link or code");
@@ -38,6 +31,21 @@ component JoinForm inherits VerticalLayout {
             enabled: !OrgBridge.busy;
             // i18n: Organization, accessible name for the invitation field
             accessible-label: @tr("Invite link or code");
+        }
+    }
+    // A link names its organization. A code alone does not, and only a member
+    // already signed in has an address to fall back on.
+    if !OrgBridge.signed-in && OrgBridge.invite-needs-address(OrgBridge.join-input): OrgField {
+        // i18n: Organization, label of the web address field shown when the invitation is only a code (noun)
+        label: @tr("Organization address");
+        Field {
+            text <=> OrgBridge.server-url;
+            edited(value) => { OrgConsole.address-edited(); }
+            input-id: "org-invite-address";
+            enabled: !OrgBridge.busy;
+            placeholder-text: "https://org.example.com";
+            // i18n: Organization, accessible name of the web address field shown when the invitation is only a code (noun)
+            accessible-label: @tr("Organization address");
         }
     }
     if OrgBridge.join-input != "": Text {
@@ -104,7 +112,7 @@ component ServerSection inherits VerticalLayout {
             text <=> OrgBridge.server-url;
             edited(value) => { OrgConsole.address-edited(); }
             enabled: !OrgBridge.busy;
-            placeholder-text: "https://team.example.com";
+            placeholder-text: "https://org.example.com";
             accepted => { OrgBridge.check-health(); }
         }
         server-actions := HorizontalLayout {
@@ -306,7 +314,8 @@ export component OrgOverviewTab inherits VerticalLayout {
             cancellable: OrgBridge.signed-in;
             closed => { root.show-invite = false; }
         }
-        if !OrgBridge.connected: ServerSection { }
+        // Before joining, the form above asks for the address when it needs one.
+        if OrgBridge.signed-in && !OrgBridge.connected: ServerSection { }
         if !OrgBridge.signed-in: WorkSection { }
     }
 }
@@ -315,7 +324,7 @@ component OwnerForm inherits VerticalLayout {
     spacing: Space.room;
     Text {
         // i18n: Organization owner setup, description of the single-use credential supplied by the server
-        text: @tr("Only the person setting up the team needs this step.");
+        text: @tr("Only the person setting up the organization needs this step.");
         color: Palette.muted;
         font-size: ChromeText.detail;
         wrap: word-wrap;

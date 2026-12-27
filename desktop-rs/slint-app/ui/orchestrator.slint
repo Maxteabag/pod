@@ -50,8 +50,6 @@ export global OrchestratorBridge {
 export component OrchestratorDialog inherits Modal {
     card-width: Grid.u295;
     card-height: content.preferred-height;
-    // The options under the master switch read as dimmed while it is off.
-    property <float> option-opacity: OrchestratorBridge.enabled ? 1 : 0.45;
     dismissed => { OrchestratorBridge.close(); }
     // Holds the keyboard while the lazily-mounted dialog shows so Escape reaches the window.
     holder := FocusScope { width: 0; height: 0; }
@@ -68,111 +66,110 @@ export component OrchestratorDialog inherits Modal {
             IconButton { icon: @image-url("icons/close.svg"); tip: @tr("Close"); shortcut-action: "escape"; clicked => { OrchestratorBridge.close(); } }
         }
         ToggleRow {
-            // i18n: Auto-routing dialog, label beside the switch that turns automatic AI routing on
-            label: @tr("Enable auto-routing");
+            // i18n: Auto-routing dialog, label beside the switch that lets the app pick which agent gets a message (verb phrase)
+            label: @tr("Choose the agent for me");
             checked: OrchestratorBridge.enabled;
             toggled(on) => { OrchestratorBridge.enabled = on; }
         }
-        ToggleRow {
-            // i18n: Auto-routing dialog, label beside the switch: automatic routing runs only when the message names no agent
-            label: @tr("Only when I don’t name an agent");
-            enabled: OrchestratorBridge.enabled;
-            checked: OrchestratorBridge.fallback-only;
-            toggled(on) => { OrchestratorBridge.fallback-only = on; }
-        }
-        // Everything below the master switch only matters while it is on.
-        HorizontalLayout {
-            spacing: Space.room;
-            VerticalLayout {
-                spacing: Space.tight;
-                horizontal-stretch: 1;
-                // i18n: Auto-routing dialog, label over the list of AI providers (noun)
-                Text { text: @tr("Provider"); color: Palette.chrome-text; opacity: root.option-opacity; font-size: ChromeText.detail; }
-                // i18n: Auto-routing dialog, accessibility label of the AI provider list (noun)
-                SelectBox { enabled: OrchestratorBridge.enabled; opacity: root.option-opacity; model: OrchestratorBridge.provider-labels; current-index <=> OrchestratorBridge.provider-index; accessible-label: @tr("Provider"); }
+        // These only matter while the switch is on.
+        if OrchestratorBridge.enabled: VerticalLayout {
+            spacing: Space.medium;
+            ToggleRow {
+                // i18n: Auto-routing dialog, label beside the switch: automatic routing runs only when the message names no agent
+                label: @tr("Only when I don’t name an agent");
+                checked: OrchestratorBridge.fallback-only;
+                toggled(on) => { OrchestratorBridge.fallback-only = on; }
             }
-            VerticalLayout {
-                spacing: Space.tight;
-                horizontal-stretch: 1;
-                // i18n: Auto-routing dialog, label over the reasoning effort list (noun: how hard the model thinks)
-                Text { text: @tr("Effort"); color: Palette.chrome-text; opacity: root.option-opacity; font-size: ChromeText.detail; }
-                // i18n: Auto-routing dialog, accessibility label of the reasoning effort list (noun)
-                SelectBox { enabled: OrchestratorBridge.enabled; opacity: root.option-opacity; model: OrchestratorBridge.effort-labels; current-index <=> OrchestratorBridge.effort-index; accessible-label: @tr("Effort"); }
-            }
-        }
-        Rectangle {
-            height: Grid.u14;
-            border-radius: Design.chip;
-            background: adv-touch.has-hover ? Palette.hover : transparent;
-            accessible-role: button;
-            // i18n: Auto-routing dialog, disclosure button that shows how sure the model must be, the model and the time limit
-            accessible-label: @tr("More options");
-            accessible-action-default => { OrchestratorBridge.show-advanced = !OrchestratorBridge.show-advanced; }
             HorizontalLayout {
-                cross-axis-alignment: center;
-                padding-left: Space.tight;
-                padding-right: Space.tight;
-                spacing: Space.small;
-                alignment: start;
-                Image {
-                    source: OrchestratorBridge.show-advanced ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
-                    width: ChromeText.detail;
-                    height: ChromeText.detail;
-                    colorize: Palette.muted;
-                    accessible-role: none;
+                spacing: Space.room;
+                VerticalLayout {
+                    spacing: Space.tight;
+                    horizontal-stretch: 1;
+                    // i18n: Auto-routing dialog, label over the list of AI providers (noun)
+                    Text { text: @tr("Provider"); color: Palette.chrome-text; font-size: ChromeText.detail; }
+                    // i18n: Auto-routing dialog, accessibility label of the AI provider list (noun)
+                    SelectBox { model: OrchestratorBridge.provider-labels; current-index <=> OrchestratorBridge.provider-index; accessible-label: @tr("Provider"); }
                 }
+                VerticalLayout {
+                    spacing: Space.tight;
+                    horizontal-stretch: 1;
+                    // i18n: Auto-routing dialog, label over the reasoning effort list (noun: how hard the model thinks)
+                    Text { text: @tr("Effort"); color: Palette.chrome-text; font-size: ChromeText.detail; }
+                    // i18n: Auto-routing dialog, accessibility label of the reasoning effort list (noun)
+                    SelectBox { model: OrchestratorBridge.effort-labels; current-index <=> OrchestratorBridge.effort-index; accessible-label: @tr("Effort"); }
+                }
+            }
+            Rectangle {
+                height: Grid.u14;
+                border-radius: Design.chip;
+                background: adv-touch.has-hover ? Palette.hover : transparent;
+                accessible-role: button;
+                // i18n: Auto-routing dialog, disclosure button that shows how sure the model must be, the model and the time limit
+                accessible-label: @tr("More options");
+                accessible-action-default => { OrchestratorBridge.show-advanced = !OrchestratorBridge.show-advanced; }
+                HorizontalLayout {
+                    cross-axis-alignment: center;
+                    padding-left: Space.tight;
+                    padding-right: Space.tight;
+                    spacing: Space.small;
+                    alignment: start;
+                    Image {
+                        source: OrchestratorBridge.show-advanced ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
+                        width: ChromeText.detail;
+                        height: ChromeText.detail;
+                        colorize: Palette.muted;
+                        accessible-role: none;
+                    }
+                    Text {
+                        // i18n: Auto-routing dialog, disclosure button that shows how sure the model must be, the model and the time limit
+                        text: @tr("More options");
+                        color: Palette.text;
+                        font-size: ChromeText.detail;
+                        vertical-alignment: center;
+                    }
+                }
+                adv-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { OrchestratorBridge.show-advanced = !OrchestratorBridge.show-advanced; }
+                }
+            }
+            if OrchestratorBridge.show-advanced: VerticalLayout {
+                spacing: Space.room;
                 Text {
-                    // i18n: Auto-routing dialog, disclosure button that shows how sure the model must be, the model and the time limit
-                    text: @tr("More options");
-                    color: Palette.text;
+                    // i18n: Auto-routing dialog, label over the slider (noun: how sure the routing model must be); {} is the value, 0.50 to 0.99
+                    text: @tr("Confidence  {}", Math.round(OrchestratorBridge.confidence * 100) / 100);
+                    color: Palette.chrome-text;
                     font-size: ChromeText.detail;
-                    vertical-alignment: center;
                 }
-            }
-            adv-touch := TouchArea {
-                mouse-cursor: pointer;
-                clicked => { OrchestratorBridge.show-advanced = !OrchestratorBridge.show-advanced; }
-            }
-        }
-        if OrchestratorBridge.show-advanced: VerticalLayout {
-            spacing: Space.room;
-            Text {
-                // i18n: Auto-routing dialog, label over the slider (noun: how sure the routing model must be); {} is the value, 0.50 to 0.99
-                text: @tr("Confidence  {}", Math.round(OrchestratorBridge.confidence * 100) / 100);
-                color: Palette.chrome-text; opacity: root.option-opacity;
-                font-size: ChromeText.detail;
-            }
-            Slider {
-                minimum: 0.5;
-                maximum: 0.99;
-                step: 0.01;
-                enabled: OrchestratorBridge.enabled;
-                value <=> OrchestratorBridge.confidence;
-                // i18n: Auto-routing dialog, accessibility label of the confidence slider (noun)
-                accessible-label: @tr("Confidence");
-            }
-            // i18n: Auto-routing dialog, label over the field that names a model to use instead of the provider's default (noun)
-            Text { text: @tr("Model"); color: Palette.chrome-text; opacity: root.option-opacity; font-size: ChromeText.detail; }
-            Field {
-                enabled: OrchestratorBridge.enabled;
-                text <=> OrchestratorBridge.model;
-                // i18n: Auto-routing dialog, placeholder of the model field: empty means the provider's default model (noun/adjective)
-                placeholder-text: @tr("Default");
-                // i18n: Auto-routing dialog, accessibility label of the model field (noun)
-                accessible-label: @tr("Model");
-            }
-            // i18n: Auto-routing dialog, label over the box with the longest time routing may take (noun)
-            Text { text: @tr("Timeout (seconds)"); color: Palette.chrome-text; opacity: root.option-opacity; font-size: ChromeText.detail; }
-            HorizontalLayout {
-                alignment: start;
-                SpinBox {
-                    width: Grid.u80;
-                    minimum: 1;
-                    maximum: 60;
-                    enabled: OrchestratorBridge.enabled;
-                    value <=> OrchestratorBridge.timeout-seconds;
-                    // i18n: Auto-routing dialog, accessibility label of the box with the longest time routing may take (noun)
-                    accessible-label: @tr("Timeout (seconds)");
+                Slider {
+                    minimum: 0.5;
+                    maximum: 0.99;
+                    step: 0.01;
+                    value <=> OrchestratorBridge.confidence;
+                    // i18n: Auto-routing dialog, accessibility label of the confidence slider (noun)
+                    accessible-label: @tr("Confidence");
+                }
+                // i18n: Auto-routing dialog, label over the field that names a model to use instead of the provider's default (noun)
+                Text { text: @tr("Model"); color: Palette.chrome-text; font-size: ChromeText.detail; }
+                Field {
+                    text <=> OrchestratorBridge.model;
+                    // i18n: Auto-routing dialog, placeholder of the model field: empty means the provider's default model (noun/adjective)
+                    placeholder-text: @tr("Default");
+                    // i18n: Auto-routing dialog, accessibility label of the model field (noun)
+                    accessible-label: @tr("Model");
+                }
+                // i18n: Auto-routing dialog, label over the box with the longest time routing may take (noun)
+                Text { text: @tr("Timeout (seconds)"); color: Palette.chrome-text; font-size: ChromeText.detail; }
+                HorizontalLayout {
+                    alignment: start;
+                    SpinBox {
+                        width: Grid.u80;
+                        minimum: 1;
+                        maximum: 60;
+                        value <=> OrchestratorBridge.timeout-seconds;
+                        // i18n: Auto-routing dialog, accessibility label of the box with the longest time routing may take (noun)
+                        accessible-label: @tr("Timeout (seconds)");
+                    }
                 }
             }
         }

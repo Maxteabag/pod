@@ -841,10 +841,6 @@ msgstr "मॉडल रूटिंग"
 msgid "Model routing saved."
 msgstr "मॉडल रूटिंग सहेजी गई।"
 
-#. composer "+" menu section caption for mode toggle chips
-msgid "Modes"
-msgstr "मोड"
-
 #. Artifacts Library, the "…" button at the end of a row; {0} is the artifact's title
 #. list row, accessible name of the "…" button; {0} is the row's name
 #. Recordings, the "…" button at the end of a row; {0} is the recording's title

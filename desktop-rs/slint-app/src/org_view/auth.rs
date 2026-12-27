@@ -62,15 +62,15 @@ pub(super) fn run_check_health(window: &AppWindow) {
                             console::denied(&window);
                         }
                         None => {
-                            // i18n: Organization, address check confirms which team answered
-                            set_status(&window, clarp_core::tr!("Found {}. Check the team name before joining.", h.org_name));
+                            // i18n: Organization, address check confirms which organization answered
+                            set_status(&window, clarp_core::tr!("Found {}. Check the organization’s name before joining.", h.org_name));
                         }
                     }
                 }
                 Err(_) => {
                     window.global::<OrgBridge>().set_server_healthy(false);
-                    // i18n: Organization, the address check did not reach the team
-                    set_error(&window, clarp_core::tr!("Check your team’s address and your connection, then try again."));
+                    // i18n: Organization, the address check did not reach the organization
+                    set_error(&window, clarp_core::tr!("Check the organization’s address and your connection, then try again."));
                 }
             }
         });
@@ -260,6 +260,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             Err(message) => message.into(),
         }
     });
+    bridge.on_invite_needs_address(|input| needs_address(&input));
     bridge.bind_submit_join(|| {
         let Some(window) = crate::window() else { return };
         let b = window.global::<OrgBridge>();
@@ -307,10 +308,10 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                         bridge.set_server_url(target_url.into());
                         bridge.set_join_input(SharedString::new());
                         // i18n: Organization, success after redeeming an invitation
-                        save_auth_session(&window, session, &clarp_core::tr!("You’ve joined your team."));
+                        save_auth_session(&window, session, &clarp_core::tr!("You’ve joined the organization."));
                     }
                     // i18n: Invite redemption, no confirmed membership and no automatic repeat
-                    Ok(_) | Err(_) => set_error(&window, clarp_core::tr!("We couldn’t confirm your invitation. Check your connection or ask your team for a new link.")),
+                    Ok(_) | Err(_) => set_error(&window, clarp_core::tr!("We couldn’t confirm your invitation. Check your connection or ask your organization for a new link.")),
                 }
             });
         });
@@ -702,6 +703,15 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
 }
 
+/// The invitation is a code, or a link that leaves its organization out.
+fn needs_address(input: &str) -> bool {
+    let raw = input.trim();
+    let parsed = org_client::parse_org_join_link(raw);
+    let named = url::Url::parse(raw).is_ok_and(|link| org_client::org_join_field_counts(&link).1 > 0);
+    let unreadable = parsed.code.is_empty() || (raw.contains("://") && parsed.code == raw);
+    !unreadable && !named && parsed.server_url.is_none()
+}
+
 // Preview and submit must agree. A pasted link with a broken destination
 // must never silently send its code to the last organization instead.
 fn invitation(input: &str, address: &str) -> Result<(org_client::OrgJoinLink, String), String> {
@@ -712,11 +722,11 @@ fn invitation(input: &str, address: &str) -> Result<(org_client::OrgJoinLink, St
         .unwrap_or_default();
     if codes > 1 || parsed.code.is_empty() || (raw.contains("://") && parsed.code == raw) {
         // i18n: Organization, the pasted value is incomplete or for a different purpose
-        return Err(clarp_core::tr!("Check the invite link or ask your team for a new one."));
+        return Err(clarp_core::tr!("Check the invite link or ask your organization for a new one."));
     }
     if destinations > 1 || (destinations == 1 && parsed.server_url.is_none()) {
         // i18n: Organization, invitation contains an unusable destination
-        return Err(clarp_core::tr!("Ask your team for a link with a valid address."));
+        return Err(clarp_core::tr!("Ask your organization for a link with a valid address."));
     }
     let target = parsed.server_url.clone().unwrap_or_else(|| org_client::normalize_org_base_url(address));
     if !url::Url::parse(&target).is_ok_and(|u| {
@@ -725,14 +735,25 @@ fn invitation(input: &str, address: &str) -> Result<(org_client::OrgJoinLink, St
             && u.query().is_none() && u.fragment().is_none()
     }) {
         // i18n: Organization, the invitation code needs a separate address
-        return Err(clarp_core::tr!("Enter your team’s full address below, including https://."));
+        return Err(clarp_core::tr!("Enter the organization’s full address, including https://."));
     }
     Ok((parsed, target))
 }
 
 #[cfg(test)]
 mod invite_tests {
-    use super::invitation;
+    use super::{invitation, needs_address};
+
+    #[test]
+    fn only_an_invitation_without_a_destination_asks_for_the_address() {
+        for code in ["1234", " 1234 ", "pod://org-join?code=1234"] {
+            assert!(needs_address(code), "{code}");
+        }
+        for other in ["", "  ", "pod://pair?code=1234", "pod://org-join?url=https://org.example",
+                      "pod://org-join?code=1234&url=https://org.example", "pod://org-join?code=1234&url="] {
+            assert!(!needs_address(other), "{other}");
+        }
+    }
 
     #[test]
     fn invite_preview_uses_the_same_destination_as_join() {

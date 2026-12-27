@@ -5,6 +5,7 @@ import { Palette, Focus, Look, ChatLook, Motion, ChromeText, RevealText } from "
 import { TooltipArea } from "../tooltip.slint";
 import { RoomUnreadValue } from "list_controls.slint";
 import { AgentAvatar, AvatarArt } from "../avatar.slint";
+import { LaunchHub } from "../launch/models.slint";
 
 export struct ChatRow {
     session: string,
@@ -244,7 +245,8 @@ export component Row inherits Rectangle {
         // Even a square Story in a large-radius theme clears the corners.
         corner-limit: root.avatar-size / 2 * AvatarArt.corner-ratio + Design.stroke + Space.pin;
         current: root.cursor;
-        chosen: root.chat.selected;
+        // New chat is open in its place: no chat is.
+        chosen: root.chat.selected && !LaunchHub.instant-open;
         hovered: touch.has-hover;
         down: touch.pressed;
         quiet: root.quiet;

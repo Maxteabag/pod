@@ -842,10 +842,6 @@ msgstr "Routage de modèles"
 msgid "Model routing saved."
 msgstr "Routage de modèles enregistré."
 
-#. composer "+" menu section caption for mode toggle chips
-msgid "Modes"
-msgstr "Modes"
-
 #. Artifacts Library, the "…" button at the end of a row; {0} is the artifact's title
 #. list row, accessible name of the "…" button; {0} is the row's name
 #. Recordings, the "…" button at the end of a row; {0} is the recording's title

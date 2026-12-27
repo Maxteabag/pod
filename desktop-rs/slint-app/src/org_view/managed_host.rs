@@ -77,8 +77,8 @@ fn apply_discovery(window: &AppWindow, base_url: &str, disc: &OrgDiscovery) {
 
 fn connect_provisioned_host(app: &Rc<App>, window: &AppWindow, prov: ProvisionedManagedHost) {
     if prov.host_url.trim().is_empty() {
-        // i18n: Organization, team setup has not assigned a computer
-        set_managed_error(window, clarp_core::tr!("Ask your team to check which computer is assigned to you."));
+        // i18n: Organization, the organization has not assigned a computer
+        set_managed_error(window, clarp_core::tr!("Ask your organization to check which computer is assigned to you."));
         return;
     }
     let display_name = if prov.host_name.trim().is_empty() {
@@ -255,13 +255,13 @@ pub(super) fn run_discover_and_add(window: &AppWindow, raw_domain: &str) {
     });
 
     // i18n: Organization, looking up the company address
-    let looking = clarp_core::tr!("Finding your team…");
+    let looking = clarp_core::tr!("Finding your organization…");
     let client = OrgHttpClient::new(base_url.clone(), "");
     let work = async move { client.discover_org().await };
     begin(window, &runtime, uuid::Uuid::new_v4(), looking, work, move |app, window, found| {
         let Ok(disc) = found else {
             // i18n: Organization, failed company address lookup
-            return set_managed_error(window, clarp_core::tr!("Check your team’s address and your connection, then try again."));
+            return set_managed_error(window, clarp_core::tr!("Check the organization’s address and your connection, then try again."));
         };
         apply_discovery(window, &base_url, &disc);
         if let Some(token) = existing_token {

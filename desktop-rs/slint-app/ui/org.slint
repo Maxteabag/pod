@@ -46,19 +46,21 @@ export component OrgView inherits GlassPage {
     property <bool> wide: root.width >= Grid.u320;
     // Signing out waits for the answer to the question at the top of the page.
     property <bool> asks-sign-out;
+    // Before joining there is nothing to open but the form and the connection.
+    property <string> page: OrgBridge.signed-in || OrgBridge.active-tab == "setup" ? OrgBridge.active-tab : "connect";
     // Every page, grouped by what it is for. A page the member's role cannot
     // open stays in the list as hidden, so the order never depends on the role.
     property <[NavEntry]> pages: [
         // i18n: Organization, heading above the pages members work in (noun)
-        { id: "heading-work", label: @tr("org.navigation" => "Work"), heading: true, hidden: false },
+        { id: "heading-work", label: @tr("org.navigation" => "Work"), heading: true, hidden: !OrgBridge.signed-in },
         // i18n: Organization navigation, page with the member's profile and sign-in
         { id: "connect", label: @tr("org.navigation" => "Overview"), heading: false, hidden: false },
         // i18n: Organization navigation, page with shared conversations
-        { id: "rooms", label: @tr("Rooms"), heading: false, hidden: false },
+        { id: "rooms", label: @tr("Rooms"), heading: false, hidden: !OrgBridge.signed-in },
         // i18n: Organization navigation, page with agents shared with the member's groups
-        { id: "agents", label: @tr("Agents"), heading: false, hidden: false },
+        { id: "agents", label: @tr("Agents"), heading: false, hidden: !OrgBridge.signed-in },
         // i18n: Organization navigation, page with shared files and publications
-        { id: "artifacts", label: @tr("Artifacts"), heading: false, hidden: false },
+        { id: "artifacts", label: @tr("Artifacts"), heading: false, hidden: !OrgBridge.signed-in },
         // i18n: Organization navigation, page with browser-authorized MCP connections
         { id: "connectors", label: @tr("Connectors"), heading: false, hidden: !OrgBridge.signed-in },
         // i18n: Organization, heading above the pages about members and spending (noun)
@@ -68,9 +70,9 @@ export component OrgView inherits GlassPage {
         // i18n: Organization navigation, page with service usage and monthly spending caps
         { id: "budgets", label: @tr("Budgets"), heading: false, hidden: !OrgConsole.allowed },
         // i18n: Organization, heading above the pages that set rules for members (noun)
-        { id: "heading-rules", label: @tr("org.navigation" => "Rules"), heading: true, hidden: false },
+        { id: "heading-rules", label: @tr("org.navigation" => "Rules"), heading: true, hidden: !OrgBridge.signed-in },
         // i18n: Organization navigation, page with organization and group rules
-        { id: "policies", label: @tr("Policies"), heading: false, hidden: false },
+        { id: "policies", label: @tr("Policies"), heading: false, hidden: !OrgBridge.signed-in },
         // i18n: Organization navigation, page with shared skills (noun)
         { id: "skills", label: @tr("Skills"), heading: false, hidden: !OrgGovBridge.is-governance-admin },
         // i18n: Organization navigation, page with shared MCP servers (noun phrase)
@@ -80,13 +82,13 @@ export component OrgView inherits GlassPage {
         // i18n: Organization navigation, page with compliance settings and checks
         { id: "compliance", label: @tr("Compliance"), heading: false, hidden: !OrgConsole.allowed || OrgBridge.org-id == "" },
         // i18n: Organization, heading above the pages about servers and sign-in (noun)
-        { id: "heading-setup", label: @tr("org.navigation" => "Setup"), heading: true, hidden: false },
+        { id: "heading-setup", label: @tr("org.navigation" => "Setup"), heading: true, hidden: !OrgBridge.signed-in },
         // i18n: Organization navigation, page with the server address and ways to sign in (noun)
         { id: "setup", label: @tr("org.navigation" => "Connection"), heading: false, hidden: false },
         // i18n: Organization navigation, page with the computers the organization runs for members (noun phrase)
         { id: "managed-hosts", label: @tr("Managed computers"), heading: false, hidden: !OrgGovBridge.is-org-admin },
         // i18n: Organization navigation, page with the audit log
-        { id: "audit", label: @tr("Activity"), heading: false, hidden: false },
+        { id: "audit", label: @tr("Activity"), heading: false, hidden: !OrgBridge.signed-in },
     ];
 
     focus-host := FocusScope {
@@ -175,7 +177,7 @@ export component OrgView inherits GlassPage {
                 accessible-id: "org-pages";
                 item-prefix: "org-";
                 entries: root.pages;
-                active: OrgBridge.active-tab;
+                active: root.page;
                 chosen(id) => { OrgBridge.select-tab(id); }
             }
             Rectangle {
@@ -200,7 +202,7 @@ export component OrgView inherits GlassPage {
                 accessible-label: @tr("Page");
                 model: OrgBridge.page-labels(root.pages);
                 option-ids: OrgBridge.page-ids(root.pages);
-                index: OrgBridge.index-of(self.option-ids, OrgBridge.active-tab);
+                index: OrgBridge.index-of(self.option-ids, root.page);
                 selected => { OrgBridge.select-tab(self.option-ids[self.current-index]); }
             }
 
@@ -284,25 +286,25 @@ export component OrgView inherits GlassPage {
                 }
             }
 
-            if OrgBridge.active-tab == "connect": OrgOverviewTab { vertical-stretch: 1; }
-            if OrgBridge.active-tab == "setup": OrgSetupTab { vertical-stretch: 1; }
-            if OrgConsole.allowed && OrgBridge.active-tab == "members": MembersTab { vertical-stretch: 1; }
-            if OrgConsole.allowed && OrgBridge.active-tab == "budgets": BudgetsTab { vertical-stretch: 1; }
-            if OrgConsole.allowed && OrgBridge.org-id != "" && OrgBridge.active-tab == "compliance": ComplianceTab { active: root.visible; vertical-stretch: 1; }
-            if OrgBridge.signed-in && OrgBridge.active-tab == "connectors": ConnectorsTab { vertical-stretch: 1; }
-            if OrgBridge.active-tab == "rooms": OrgRoomsTab { vertical-stretch: 1; }
-            if OrgBridge.active-tab == "agents": OrgAgentsTab { vertical-stretch: 1; }
-            if OrgBridge.active-tab == "artifacts": OrgArtifactsTab { vertical-stretch: 1; }
-            if OrgBridge.active-tab == "policies": OrgPoliciesTab { vertical-stretch: 1; }
-            if OrgCompliance.protected-tab != "" && OrgCompliance.protected-tab == OrgBridge.active-tab: ConsoleText {
+            if root.page == "connect": OrgOverviewTab { vertical-stretch: 1; }
+            if root.page == "setup": OrgSetupTab { vertical-stretch: 1; }
+            if OrgConsole.allowed && root.page == "members": MembersTab { vertical-stretch: 1; }
+            if OrgConsole.allowed && root.page == "budgets": BudgetsTab { vertical-stretch: 1; }
+            if OrgConsole.allowed && OrgBridge.org-id != "" && root.page == "compliance": ComplianceTab { active: root.visible; vertical-stretch: 1; }
+            if OrgBridge.signed-in && root.page == "connectors": ConnectorsTab { vertical-stretch: 1; }
+            if root.page == "rooms": OrgRoomsTab { vertical-stretch: 1; }
+            if root.page == "agents": OrgAgentsTab { vertical-stretch: 1; }
+            if root.page == "artifacts": OrgArtifactsTab { vertical-stretch: 1; }
+            if root.page == "policies": OrgPoliciesTab { vertical-stretch: 1; }
+            if OrgCompliance.protected-tab != "" && OrgCompliance.protected-tab == root.page: ConsoleText {
                 // i18n: Organization settings, the last fix has not been verified yet
                 text: @tr("Refresh Compliance to verify the change before saving here.");
             }
-            if OrgGovBridge.is-governance-admin && OrgBridge.active-tab == "skills": OrgSkillsTab { vertical-stretch: 1; }
-            if OrgGovBridge.is-governance-admin && OrgBridge.active-tab == "mcp": OrgMcpGovTab { vertical-stretch: 1; }
-            if OrgGovBridge.is-governance-admin && OrgBridge.active-tab == "routing": OrgRoutingTab { vertical-stretch: 1; }
-            if OrgGovBridge.is-org-admin && OrgBridge.active-tab == "managed-hosts": OrgManagedHostsTab { vertical-stretch: 1; }
-            if OrgBridge.active-tab == "audit": OrgAuditTab { vertical-stretch: 1; }
+            if OrgGovBridge.is-governance-admin && root.page == "skills": OrgSkillsTab { vertical-stretch: 1; }
+            if OrgGovBridge.is-governance-admin && root.page == "mcp": OrgMcpGovTab { vertical-stretch: 1; }
+            if OrgGovBridge.is-governance-admin && root.page == "routing": OrgRoutingTab { vertical-stretch: 1; }
+            if OrgGovBridge.is-org-admin && root.page == "managed-hosts": OrgManagedHostsTab { vertical-stretch: 1; }
+            if root.page == "audit": OrgAuditTab { vertical-stretch: 1; }
             }
             }
         }

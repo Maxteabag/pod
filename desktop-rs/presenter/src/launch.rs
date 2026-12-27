@@ -623,7 +623,14 @@ pub fn instant_model_pill(
     if backend == GATEWAY {
         return tier_label(port.launch_tiers(), model, "");
     }
-    let models = personal_models(&port.models_for_backend(backend));
+    let mut models = personal_models(&port.models_for_backend(backend));
+    // In the picker "Default" stands under "Model"; alone it must say what it is.
+    // i18n: Model picker, the provider's default model (adjective-like choice)
+    let bare = tr!("model" => "Default");
+    for (_, label) in models.iter_mut().filter(|(id, label)| id.is_empty() && (*label == bare || label == "Default")) {
+        // i18n: New chat, the model pill while the provider's own default model is used (noun phrase)
+        *label = tr!("Default model");
+    }
     let efforts = choices(&port.efforts_for_model(backend, model));
     format_model_summary(&models, &efforts, model, effort)
 }

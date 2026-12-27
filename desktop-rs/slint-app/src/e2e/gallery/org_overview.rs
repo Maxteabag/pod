@@ -190,10 +190,24 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             item(w, "profile-card").is_none(),
             "no profile without a session",
         );
+        check(
+            item(w, "org-rooms").is_none() && item(w, "overview-server").is_none(),
+            "nothing but the ways in before joining",
+        );
     }));
     stages.push(reveal("org-invite-join"));
     stages.push(feeds::capture(out, "overview-10-join", ready, |w| {
         action(w, "org-invite-join", &tr!("Join Organization"));
+        check(
+            item(w, "org-invite-address").is_none(),
+            "no address before there is a code",
+        );
+        w.global::<OrgBridge>().set_join_input("ABCD-1234".into());
+    }));
+    stages.push(reveal("org-invite-address"));
+    stages.push(feeds::capture(out, "overview-10-code", ready, |w| {
+        field(w, "org-invite-address", ADDRESS);
+        w.global::<OrgBridge>().set_join_input("".into());
     }));
     stages.push(reveal("overview-sso"));
     stages.push(feeds::capture(out, "overview-11-work", ready, |w| {

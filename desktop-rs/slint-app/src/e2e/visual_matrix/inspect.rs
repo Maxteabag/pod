@@ -136,18 +136,23 @@ impl Audit {
         );
         if modal {
             // The connection dialog scrolls and each saved Host has its own
-            // Connect action. Measure the card and its primary submit button.
+            // Connect action. Connected, it has no main button: measure the
+            // card and the close button beside its title.
             let (heading, action) = if scene == "keymap" {
                 ("keymap-heading", "keymap-reset")
             } else {
-                ("connection-heading", "connection-submit")
+                ("connection-heading", "connection-close")
             };
             let title = self.add("title", id(heading));
             let button = self.add("action", id(action));
             let card = self.add("dialog", id(&format!("{scene}-card")));
             self.inside("title", title, card);
             self.inside("action", button, card);
-            self.above(title, button, "dialog title and action");
+            if scene == "keymap" {
+                self.above(title, button, "dialog title and action");
+            } else {
+                self.left(title, button, "dialog title and close");
+            }
             self.require(
                 (card.0 * 2. + card.2 - self.screen.2).abs() <= 2.
                     && (card.1 * 2. + card.3 - self.screen.3).abs() <= 2.,

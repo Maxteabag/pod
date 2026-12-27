@@ -11,20 +11,20 @@ msgid "Join at {}"
 msgstr "Rejoindre sur {}"
 
 #. Organization, success after redeeming an invitation
-msgid "You’ve joined your team."
-msgstr "Vous avez rejoint votre équipe."
+msgid "You’ve joined the organization."
+msgstr "Vous avez rejoint l’organisation."
 
 #. Organization, the pasted value is incomplete or for a different purpose
-msgid "Check the invite link or ask your team for a new one."
-msgstr "Vérifiez le lien d’invitation ou demandez-en un nouveau à votre équipe."
+msgid "Check the invite link or ask your organization for a new one."
+msgstr "Vérifiez le lien d’invitation ou demandez-en un nouveau à votre organisation."
 
 #. Organization, invitation contains an unusable destination
-msgid "Ask your team for a link with a valid address."
-msgstr "Demandez à votre équipe un lien avec une adresse valide."
+msgid "Ask your organization for a link with a valid address."
+msgstr "Demandez à votre organisation un lien avec une adresse valide."
 
 #. Organization, the invitation code needs a separate address
-msgid "Enter your team’s full address below, including https://."
-msgstr "Saisissez ci-dessous l’adresse complète de votre équipe, avec https://."
+msgid "Enter the organization’s full address, including https://."
+msgstr "Saisissez l’adresse complète de l’organisation, avec https://."
 
 #. composer, accessibility label and tooltip of the voice dictation button
 msgid "Record a voice message"
@@ -119,12 +119,8 @@ msgid "Pair another computer"
 msgstr "Jumeler un autre ordinateur"
 
 #. Organization, first step for an invited employee
-msgid "Join your team"
-msgstr "Rejoignez votre équipe"
-
-#. Organization, how to use a full link or a separate code
-msgid "Paste your invite link. If you only have a code, enter your team’s address below too."
-msgstr "Collez le lien d’invitation. Si vous avez seulement un code, saisissez aussi l’adresse de votre équipe ci-dessous."
+msgid "Join an organization"
+msgstr "Rejoindre une organisation"
 
 #. Organization, secret invitation field
 msgid "Invite link or code"
@@ -139,8 +135,8 @@ msgid "Renew access"
 msgstr "Renouveler l’accès"
 
 #. Organization owner setup, description of the single-use credential supplied by the server
-msgid "Only the person setting up the team needs this step."
-msgstr "Cette étape concerne uniquement la personne qui configure l’équipe."
+msgid "Only the person setting up the organization needs this step."
+msgstr "Cette étape concerne uniquement la personne qui configure l’organisation."
 
 #. Organization owner setup, label for the owner's one-time setup credential
 msgid "Owner setup key"
@@ -272,7 +268,7 @@ msgstr "Envoyer · clic droit pour guider ou mettre en attente"
 
 #. Quick chat setup, accessible name for having the app choose an agent persona
 msgid "Auto persona"
-msgstr "Choix automatique de l’agent"
+msgstr "Agent automatique"
 
 #. Instant New Chat Canvas close button (returns to active chat)
 msgid "Back to chat"
@@ -323,8 +319,8 @@ msgid "Remove Plan mode"
 msgstr "Retirer le mode plan"
 
 #. Invite redemption, no confirmed membership and no automatic repeat
-msgid "We couldn’t confirm your invitation. Check your connection or ask your team for a new link."
-msgstr "Impossible de confirmer l’invitation. Vérifiez votre connexion ou demandez un nouveau lien à votre équipe."
+msgid "We couldn’t confirm your invitation. Check your connection or ask your organization for a new link."
+msgstr "Impossible de confirmer l’invitation. Vérifiez votre connexion ou demandez un nouveau lien à votre organisation."
 
 #. Pairing, a work invitation or an incomplete pairing link is in the wrong field
 msgid "Check the pairing link. For a work invite, choose Use an invite."
@@ -351,12 +347,12 @@ msgid "We couldn’t load the messages. Check your connection and try again."
 msgstr "Impossible de charger les messages. Vérifiez votre connexion et réessayez."
 
 #. Organization, address check confirms which team answered
-msgid "Found {}. Check the team name before joining."
-msgstr "Équipe trouvée : {}. Vérifiez son nom avant de la rejoindre."
+msgid "Found {}. Check the organization’s name before joining."
+msgstr "Organisation trouvée : {}. Vérifiez son nom avant de la rejoindre."
 
 #. Organization, the address check did not reach the team
-msgid "Check your team’s address and your connection, then try again."
-msgstr "Vérifiez l’adresse de l’équipe et votre connexion, puis réessayez."
+msgid "Check the organization’s address and your connection, then try again."
+msgstr "Vérifiez l’adresse de l’organisation et votre connexion, puis réessayez."
 
 #. Organization, no saved access to renew
 msgid "Sign in again to renew access."
@@ -367,8 +363,8 @@ msgid "Access renewed."
 msgstr "Accès renouvelé."
 
 #. Organization, team setup has not assigned a computer
-msgid "Ask your team to check which computer is assigned to you."
-msgstr "Demandez à votre équipe de vérifier quel ordinateur vous est attribué."
+msgid "Ask your organization to check which computer is assigned to you."
+msgstr "Demandez à votre organisation de vérifier quel ordinateur vous est attribué."
 
 #. Organization, starting the connection after selecting a work computer
 msgid "Connecting to {}…"
@@ -383,8 +379,8 @@ msgid "Sign in using your browser, then return to Pod."
 msgstr "Connectez-vous dans votre navigateur, puis revenez dans Pod."
 
 #. Organization, looking up the company address
-msgid "Finding your team…"
-msgstr "Recherche de votre équipe…"
+msgid "Finding your organization…"
+msgstr "Recherche de votre organisation…"
 
 #. Organization, invite sign-in after looking up a company address
 msgid "Found {}. Use your invite to join, then choose Connect my computer."
@@ -397,3 +393,11 @@ msgstr "Saisissez l’adresse de l’entreprise ou collez le lien de l’ordinat
 #. Organization Add Managed Host button to provision a managed Host using the active org session
 msgid "Connect my computer"
 msgstr "Connecter mon ordinateur"
+
+#. Organization, label and accessible name of the web address field shown when the invitation is only a code (noun)
+msgid "Organization address"
+msgstr "Adresse de l’organisation"
+
+#. New chat, the model pill while the provider's own default model is used (noun phrase)
+msgid "Default model"
+msgstr "Modèle par défaut"

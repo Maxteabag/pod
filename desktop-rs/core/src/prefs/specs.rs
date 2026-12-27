@@ -492,10 +492,10 @@ const SPECS_A: &[Spec] = &[
         name: "showwhenready",
         key: "conversation/showWhenReady",
         // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Show an answer once it is complete instead of as it streams
-        label: en::tr!("Show when ready"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “Show when ready” saying what it does.
+        label: en::tr!("Show replies when finished"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Show replies when finished” saying what it does.
         description: en::tr!("Show an answer once it is complete instead of as it streams"),
-        aliases: &["streaming", "typing", "wait for answer", "no streaming"],
+        aliases: &["streaming", "typing", "wait for answer", "show when ready", "no streaming"],
         section: CHAT,
         kind: toggle(false),
         scope: G,

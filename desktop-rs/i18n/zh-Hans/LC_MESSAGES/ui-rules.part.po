@@ -837,10 +837,6 @@ msgstr "模型路由"
 msgid "Model routing saved."
 msgstr "模型路由已保存。"
 
-#. composer "+" menu section caption for mode toggle chips
-msgid "Modes"
-msgstr "模式"
-
 #. Artifacts Library, the "…" button at the end of a row; {0} is the artifact's title
 #. list row, accessible name of the "…" button; {0} is the row's name
 #. Recordings, the "…" button at the end of a row; {0} is the recording's title

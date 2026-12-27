@@ -337,7 +337,7 @@ fn boxes(matching: impl Fn(&str) -> bool + 'static) -> Vec<(f32, f32, f32, f32)>
 
 /// `--check extras --out DIR`: a reply's display cells fold with its tool
 /// calls and open with their detail lines, an artifact made during it shows
-/// as a card under it, and with "Show when ready" a working agent shows the
+/// as a card under it, and with "Show replies when finished" a working agent shows the
 /// typing indicator.
 pub(super) fn extras_check(out: String) {
     let (out1, out2) = (out.clone(), out.clone());
@@ -400,7 +400,7 @@ pub(super) fn extras_check(out: String) {
                 &format!("the visible plan count and bar match the summary without a step list {count:?}"),
             );
             shot(&out1, "extras-01-cells");
-            check(crate::commands::run(&app_now(), window, "setting:showWhenReady"), "Show when ready turns on");
+            check(crate::commands::run(&app_now(), window, "setting:showWhenReady"), "Show replies when finished turns on");
             let thinking = json!({"session": "rachel", "set": {"latest_state": "thinking"}});
             check(control("/__control/agent", &thinking).is_ok(), "the Host has Rachel working");
             true

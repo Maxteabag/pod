@@ -11,20 +11,20 @@ msgid "Join at {}"
 msgstr "{} पर जुड़ें"
 
 #. Organization, success after redeeming an invitation
-msgid "You’ve joined your team."
-msgstr "आप टीम में शामिल हो गए हैं।"
+msgid "You’ve joined the organization."
+msgstr "आप संगठन में शामिल हो गए हैं।"
 
 #. Organization, the pasted value is incomplete or for a different purpose
-msgid "Check the invite link or ask your team for a new one."
-msgstr "निमंत्रण लिंक जाँचें या टीम से नया लिंक माँगें।"
+msgid "Check the invite link or ask your organization for a new one."
+msgstr "निमंत्रण लिंक जाँचें या संगठन से नया लिंक माँगें।"
 
 #. Organization, invitation contains an unusable destination
-msgid "Ask your team for a link with a valid address."
-msgstr "टीम से सही पते वाला लिंक माँगें।"
+msgid "Ask your organization for a link with a valid address."
+msgstr "संगठन से सही पते वाला लिंक माँगें।"
 
 #. Organization, the invitation code needs a separate address
-msgid "Enter your team’s full address below, including https://."
-msgstr "नीचे टीम का पूरा पता https:// के साथ दर्ज करें।"
+msgid "Enter the organization’s full address, including https://."
+msgstr "संगठन का पूरा पता https:// के साथ दर्ज करें।"
 
 #. composer, accessibility label and tooltip of the voice dictation button
 msgid "Record a voice message"
@@ -119,12 +119,8 @@ msgid "Pair another computer"
 msgstr "दूसरा कंप्यूटर जोड़ें"
 
 #. Organization, first step for an invited employee
-msgid "Join your team"
-msgstr "अपनी टीम से जुड़ें"
-
-#. Organization, how to use a full link or a separate code
-msgid "Paste your invite link. If you only have a code, enter your team’s address below too."
-msgstr "निमंत्रण लिंक चिपकाएँ। अगर आपके पास सिर्फ़ कोड है, तो नीचे टीम का पता भी दर्ज करें।"
+msgid "Join an organization"
+msgstr "किसी संगठन से जुड़ें"
 
 #. Organization, secret invitation field
 msgid "Invite link or code"
@@ -139,8 +135,8 @@ msgid "Renew access"
 msgstr "ऐक्सेस का नवीनीकरण करें"
 
 #. Organization owner setup, description of the single-use credential supplied by the server
-msgid "Only the person setting up the team needs this step."
-msgstr "यह चरण सिर्फ़ टीम सेट करने वाले व्यक्ति के लिए है।"
+msgid "Only the person setting up the organization needs this step."
+msgstr "यह चरण सिर्फ़ संगठन सेट करने वाले व्यक्ति के लिए है।"
 
 #. Organization owner setup, label for the owner's one-time setup credential
 msgid "Owner setup key"
@@ -272,7 +268,7 @@ msgstr "भेजें · दिशा देने या कतार मे�
 
 #. Quick chat setup, accessible name for having the app choose an agent persona
 msgid "Auto persona"
-msgstr "एजेंट अपने आप चुनें"
+msgstr "ऑटो एजेंट"
 
 #. Instant New Chat Canvas close button (returns to active chat)
 msgid "Back to chat"
@@ -323,8 +319,8 @@ msgid "Remove Plan mode"
 msgstr "योजना मोड हटाएँ"
 
 #. Invite redemption, no confirmed membership and no automatic repeat
-msgid "We couldn’t confirm your invitation. Check your connection or ask your team for a new link."
-msgstr "निमंत्रण की पुष्टि नहीं हो सकी। कनेक्शन जाँचें या टीम से नया लिंक माँगें।"
+msgid "We couldn’t confirm your invitation. Check your connection or ask your organization for a new link."
+msgstr "निमंत्रण की पुष्टि नहीं हो सकी। कनेक्शन जाँचें या संगठन से नया लिंक माँगें।"
 
 #. Pairing, a work invitation or an incomplete pairing link is in the wrong field
 msgid "Check the pairing link. For a work invite, choose Use an invite."
@@ -351,12 +347,12 @@ msgid "We couldn’t load the messages. Check your connection and try again."
 msgstr "मैसेज लोड नहीं हो सके। कनेक्शन जाँचें और फिर कोशिश करें।"
 
 #. Organization, address check confirms which team answered
-msgid "Found {}. Check the team name before joining."
-msgstr "{} मिल गया। शामिल होने से पहले टीम का नाम जाँचें।"
+msgid "Found {}. Check the organization’s name before joining."
+msgstr "{} मिल गया। शामिल होने से पहले संगठन का नाम जाँचें।"
 
 #. Organization, the address check did not reach the team
-msgid "Check your team’s address and your connection, then try again."
-msgstr "टीम का पता और अपना कनेक्शन जाँचकर फिर कोशिश करें।"
+msgid "Check the organization’s address and your connection, then try again."
+msgstr "संगठन का पता और अपना कनेक्शन जाँचकर फिर कोशिश करें।"
 
 #. Organization, no saved access to renew
 msgid "Sign in again to renew access."
@@ -367,8 +363,8 @@ msgid "Access renewed."
 msgstr "ऐक्सेस का नवीनीकरण हो गया।"
 
 #. Organization, team setup has not assigned a computer
-msgid "Ask your team to check which computer is assigned to you."
-msgstr "अपनी टीम से पूछें कि आपको कौन सा कंप्यूटर दिया गया है।"
+msgid "Ask your organization to check which computer is assigned to you."
+msgstr "अपने संगठन से पूछें कि आपको कौन सा कंप्यूटर दिया गया है।"
 
 #. Organization, starting the connection after selecting a work computer
 msgid "Connecting to {}…"
@@ -383,8 +379,8 @@ msgid "Sign in using your browser, then return to Pod."
 msgstr "ब्राउज़र में साइन इन करें, फिर Pod पर वापस आएँ।"
 
 #. Organization, looking up the company address
-msgid "Finding your team…"
-msgstr "आपकी टीम ढूँढी जा रही है…"
+msgid "Finding your organization…"
+msgstr "आपका संगठन ढूँढा जा रहा है…"
 
 #. Organization, invite sign-in after looking up a company address
 msgid "Found {}. Use your invite to join, then choose Connect my computer."
@@ -397,3 +393,11 @@ msgstr "कंपनी का पता दर्ज करें या कं
 #. Organization Add Managed Host button to provision a managed Host using the active org session
 msgid "Connect my computer"
 msgstr "मेरा कंप्यूटर जोड़ें"
+
+#. Organization, label and accessible name of the web address field shown when the invitation is only a code (noun)
+msgid "Organization address"
+msgstr "संगठन का पता"
+
+#. New chat, the model pill while the provider's own default model is used (noun phrase)
+msgid "Default model"
+msgstr "डिफ़ॉल्ट मॉडल"

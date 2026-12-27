@@ -1866,8 +1866,8 @@ msgid "Effort"
 msgstr "Esfuerzo"
 
 #. Auto-routing dialog, label beside the switch that turns automatic AI routing on
-msgid "Enable auto-routing"
-msgstr "Activar enrutamiento automático"
+msgid "Choose the agent for me"
+msgstr "Elegir el agente por mí"
 
 #. All agents overview, agent card menu item (verb phrase): turn on the agent's heartbeat (a regular check-in prompt)
 msgid "Enable heartbeat"
@@ -5604,7 +5604,7 @@ msgstr "Mostrar todos"
 msgid "Show all artifacts"
 msgstr "Mostrar todos los artefactos"
 
-#. Settings page and Ctrl+K, the line under the preference “Show when ready” saying what it does.
+#. Settings page and Ctrl+K, the line under the preference “Show replies when finished” saying what it does.
 msgid "Show an answer once it is complete instead of as it streams"
 msgstr "Muestra una respuesta cuando está completa en lugar de mientras se genera"
 
@@ -5666,7 +5666,7 @@ msgstr "Muestra los prompts de otros agentes en una línea hasta que se abren"
 msgid "Show queue"
 msgstr "Mostrar cola"
 
-#. Settings page and Ctrl+K, the line under the setting “Show when ready” saying what it does
+#. Settings page and Ctrl+K, the line under the setting “Show replies when finished” saying what it does
 msgid "Show replies once complete."
 msgstr "Muestra las respuestas cuando están completas."
 
@@ -5684,8 +5684,8 @@ msgstr "Muestra la franja de mensajes en espera encima del campo de mensaje."
 
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Show replies once complete.
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Show an answer once it is complete instead of as it streams
-msgid "Show when ready"
-msgstr "Mostrar al completarse"
+msgid "Show replies when finished"
+msgstr "Mostrar las respuestas al completarse"
 
 #. chat, accessibility label of a reply's work icon (an action): shows the tool calls and steps of the turn
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens or folds the work of a finished turn in Conversation view (the message the keyboard is on, else the latest turn), or the running turn's Running box.
@@ -6733,7 +6733,7 @@ msgstr "Volumen"
 msgid "Wait for attachments to finish uploading or remove them"
 msgstr "Espera a que terminen de subirse los adjuntos o quítalos"
 
-#. Settings page and Ctrl+K, the line under the setting “Show when ready” saying what it does
+#. Settings page and Ctrl+K, the line under the setting “Show replies when finished” saying what it does
 msgid "Wait until a reply finishes before showing it."
 msgstr "Espera a que termine una respuesta antes de mostrarla."
 

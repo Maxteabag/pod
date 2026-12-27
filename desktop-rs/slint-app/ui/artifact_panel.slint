@@ -397,8 +397,8 @@ export component ArtifactSidePanel inherits Rectangle {
             version-menu-open <=> root.version-menu-open;
         }
 
-        // ---- Canvas Sub-Header (visible on Canvas tab) ----
-        if root.on-canvas: ArtifactPanelCanvasHeader {
+        // ---- Canvas Sub-Header (while an artifact is open) ----
+        if root.on-canvas && ArtifactPanelBridge.mode != "list": ArtifactPanelCanvasHeader {
             width: root.body-width;
             export-menu-open <=> root.export-menu-open;
             version-menu-open <=> root.version-menu-open;

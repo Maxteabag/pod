@@ -88,6 +88,11 @@ global LibraryColumns {
     out property <length> agent: Grid.u55;
     out property <length> updated: Grid.u55;
     out property <length> row: Grid.u26;
+    // The title takes what the others leave, up to a width that keeps the
+    // type and the agent beside it on a wide window.
+    out property <length> title-limit: Grid.u240;
+    out property <length> others: self.state + self.kind + self.agent + self.updated
+        + Grid.u8 + Grid.u15 + 2 * Space.room + 7 * Space.large;
 }
 
 component Cell inherits Text {
@@ -158,6 +163,8 @@ component ArtifactLibraryCard inherits Rectangle {
         : root.item.progress != "" ? root.item.progress : root.item.outcome;
     property <string> under: !root.narrow ? (root.item.custom-library ? root.item.library-name : "")
         : root.item.agent-name != "" ? @tr("{0}, {1}", root.item.kind, root.item.agent-name) : root.item.kind;
+    property <bool> in-columns: !root.narrow && !root.asking;
+    property <length> title-width: Math.max(0px, Math.min(LibraryColumns.title-limit, root.width - LibraryColumns.others));
     property <bool> asking: root.item.can-delete && (root.item.confirm-delete || root.item.deleting);
 
     height: Math.max(LibraryColumns.row, line.preferred-height);
@@ -191,7 +198,9 @@ component ArtifactLibraryCard inherits Rectangle {
         }
         VerticalLayout {
             alignment: center;
-            horizontal-stretch: 1;
+            horizontal-stretch: root.in-columns ? 0 : 1;
+            min-width: root.in-columns ? root.title-width : 0px;
+            max-width: root.in-columns ? root.title-width : Grid.unbounded;
             padding-top: Space.small;
             padding-bottom: Space.small;
             Text {
@@ -210,6 +219,9 @@ component ArtifactLibraryCard inherits Rectangle {
                 overflow: elide;
             }
         }
+        if root.in-columns: Cell { width: LibraryColumns.kind; text: root.item.kind; }
+        if root.in-columns: Cell { width: LibraryColumns.agent; text: root.item.agent-name; }
+        if root.in-columns: Rectangle { horizontal-stretch: 1; }
         if !root.asking && (!root.narrow || root.item.failed): Cell {
             width: root.narrow ? self.preferred-width : LibraryColumns.state;
             text: root.state;
@@ -217,8 +229,6 @@ component ArtifactLibraryCard inherits Rectangle {
             color: root.item.failed ? Palette.danger : Palette.muted;
             font-weight: root.item.failed ? 600 : 400;
         }
-        if !root.asking && !root.narrow: Cell { width: LibraryColumns.kind; text: root.item.kind; }
-        if !root.asking && !root.narrow: Cell { width: LibraryColumns.agent; text: root.item.agent-name; }
         if !root.asking: Cell { width: LibraryColumns.updated; text: root.item.updated-label; color: Palette.muted; horizontal-alignment: right; }
         if !root.asking: VerticalLayout {
             alignment: center;

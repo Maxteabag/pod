@@ -233,7 +233,8 @@ export component OwnAnswer inherits HorizontalLayout {
 // is the same pending and answered, so a decision answered above a reader
 // who scrolled up does not move what they read: one line for why and how
 // urgent (then whether it was delivered), one row for the buttons (then
-// how it was answered), with the send's status beside them.
+// how it was answered), with the send's progress beside them. Only a refused
+// answer adds lines: its reason, in full, below the buttons.
 export component DecisionBody inherits VerticalLayout {
     in property <ArtifactItem> artifact;
     in property <bool> measuring;
@@ -295,13 +296,19 @@ export component DecisionBody inherits VerticalLayout {
             Text { text: root.artifact.resolved; color: root.artifact.resolved-ok ? Palette.success : Palette.muted; font-size: ChatText.detail; font-weight: 600; vertical-alignment: center; }
             if root.artifact.answer != "": Text { text: "" + root.artifact.answer; color: Palette.text; font-size: ChatText.detail; overflow: elide; vertical-alignment: center; }
         }
-        if root.artifact.status-text != "": Text {
+        if root.artifact.status-text != "" && root.artifact.status-tone != "danger": Text {
             text: root.artifact.status-text;
-            color: root.artifact.status-tone == "danger" ? Palette.danger : Palette.muted;
+            color: Palette.muted;
             font-size: ChatText.detail;
             overflow: elide;
             vertical-alignment: center;
         }
+    }
+    if root.artifact.status-text != "" && root.artifact.status-tone == "danger": Text {
+        text: root.artifact.status-text;
+        color: Palette.danger;
+        font-size: ChatText.detail;
+        wrap: word-wrap;
     }
     if root.artifact.pending && root.artifact.can-snooze: DecisionSnoozeButtons {
         snoozed: root.artifact.snoozed;

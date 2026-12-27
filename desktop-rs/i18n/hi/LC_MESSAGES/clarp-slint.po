@@ -1856,8 +1856,8 @@ msgid "Effort"
 msgstr "प्रयास स्तर"
 
 #. Auto-routing dialog, label beside the switch that turns automatic AI routing on
-msgid "Enable auto-routing"
-msgstr "ऑटो-राउटिंग चालू करें"
+msgid "Choose the agent for me"
+msgstr "मेरे लिए एजेंट चुनें"
 
 #. All agents overview, agent card menu item (verb phrase): turn on the agent's heartbeat (a regular check-in prompt)
 msgid "Enable heartbeat"
@@ -5567,7 +5567,7 @@ msgstr "सभी दिखाएं"
 msgid "Show all artifacts"
 msgstr "सभी आर्टिफैक्ट्स दिखाएं"
 
-#. Settings page and Ctrl+K, the line under the preference “Show when ready” saying what it does.
+#. Settings page and Ctrl+K, the line under the preference “Show replies when finished” saying what it does.
 msgid "Show an answer once it is complete instead of as it streams"
 msgstr "जवाब आते-आते दिखाने के बजाय पूरा होने पर दिखाएं"
 
@@ -5628,7 +5628,7 @@ msgstr "दूसरे एजेंटों के प्रॉम्प्ट
 msgid "Show queue"
 msgstr "कतार दिखाएं"
 
-#. Settings page and Ctrl+K, the line under the setting “Show when ready” saying what it does
+#. Settings page and Ctrl+K, the line under the setting “Show replies when finished” saying what it does
 msgid "Show replies once complete."
 msgstr "जवाब पूरा होने पर ही दिखाएं।"
 
@@ -5646,8 +5646,8 @@ msgstr "मैसेज बॉक्स के ऊपर इंतज़ार �
 
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Show replies once complete.
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Show an answer once it is complete instead of as it streams
-msgid "Show when ready"
-msgstr "तैयार होने पर दिखाएं"
+msgid "Show replies when finished"
+msgstr "जवाब पूरे होने पर दिखाएं"
 
 #. chat, accessibility label of a reply's work icon (an action): shows the tool calls and steps of the turn
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens or folds the work of a finished turn in Conversation view (the message the keyboard is on, else the latest turn), or the running turn's Running box.
@@ -6679,7 +6679,7 @@ msgstr "आवाज़ का स्तर"
 msgid "Wait for attachments to finish uploading or remove them"
 msgstr "अटैचमेंट का अपलोड पूरा होने दें या उन्हें हटाएं"
 
-#. Settings page and Ctrl+K, the line under the setting “Show when ready” saying what it does
+#. Settings page and Ctrl+K, the line under the setting “Show replies when finished” saying what it does
 msgid "Wait until a reply finishes before showing it."
 msgstr "उत्तर पूरा होने तक प्रतीक्षा करें और फिर दिखाएं।"
 

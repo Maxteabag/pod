@@ -11,7 +11,6 @@ export component ActivitySummary inherits Chip {
     in property <string> backend;
     in property <bool> measuring;
     in property <bool> compact;
-    in property <bool> rimless;
     callback toggled();
     accessible-role: button;
     accessible-id: root.measuring ? "" : "activity-summary:" + root.message.id;
@@ -21,8 +20,8 @@ export component ActivitySummary inherits Chip {
     down: act-touch.pressed;
     hovered: act-touch.has-hover;
     chosen: root.message.expanded;
-    border-width: root.rimless ? 0px : Design.stroke;
-    border-color: root.message.expanded ? Palette.accent.with-alpha(0.32) : act-touch.has-hover ? Palette.border : Palette.rule;
+    // It sits inside the message's own box.
+    border-width: 0px;
     HorizontalLayout {
         padding-left: root.compact ? Space.tight : Space.room * ChatText.scale;
         padding-right: root.compact ? Space.tight : Space.room * ChatText.scale;

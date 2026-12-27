@@ -52,7 +52,7 @@ fn shortcut_hints(w: &AppWindow, tree: &ItemRc, footer: &Rect, status: &Rect) {
 }
 
 /// The dialog names the state in words only while something is off, and the
-/// main button says what it does or is doing.
+/// main button says what it does or is doing. Connected, there is no main button.
 fn inspect_dialog(w: &AppWindow, state: &str, words: &str) {
     let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
     let translated = |words: &str| clarp_core::i18n::translate("", words, "", None, &[]);
@@ -85,8 +85,8 @@ fn inspect_dialog(w: &AppWindow, state: &str, words: &str) {
         occupied.push(r);
     }
     for action in ["connection-cancel", "connection-forget", "connection-submit"] {
-        if action == "connection-cancel" && state == "live" {
-            check(!shown(action), "nothing to cancel on the connected computer");
+        if action != "connection-forget" && state == "live" {
+            check(!shown(action), &format!("no {action} on the connected computer"));
             continue;
         }
         let Some(button) = element(action) else {
@@ -101,7 +101,6 @@ fn inspect_dialog(w: &AppWindow, state: &str, words: &str) {
         let caption = button.accessible_label().unwrap_or_default();
         if action == "connection-submit" {
             let main = translated(match state {
-                "live" => "Done",
                 _ if busy => words,
                 _ => "Connect",
             });
@@ -292,7 +291,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         Box::new(|_, w, _| {
             w.global::<ConnectionBridge>()
                 .set_dialog_state("live".into());
-            native_ui_checks::click("connection-submit")
+            native_ui_checks::click("connection-close")
         }),
     ));
 }

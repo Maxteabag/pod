@@ -95,6 +95,7 @@ export component ComposerNotices inherits VerticalLayout {
             icon: @image-url("../icons/stop.svg");
             // i18n: composer, accessibility label and tooltip of the voice dictation button
             text: @tr("Stop and send");
+            primary: true;
             tip: Keys.label("talk") == "" ? self.text : self.text + " (" + Keys.label("talk") + ")";
             clicked => { root.send-recording(); }
         }

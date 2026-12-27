@@ -41,21 +41,12 @@ export component AudioBody inherits VerticalLayout {
 export component NoArtifacts inherits VerticalLayout {
     alignment: center;
     padding: Space.panel;
-    spacing: Space.normal;
     Text {
         // i18n: artifact side panel, empty state when the active chat has no artifacts
         text: @tr("No artifacts in this chat yet");
         color: Palette.muted;
         font-size: ChromeText.label;
         horizontal-alignment: center;
-    }
-    Text {
-        // i18n: artifact side panel, hint under the empty state
-        text: @tr("Reports, code blocks, tables, and plans open here.");
-        color: Palette.faint;
-        font-size: ChromeText.note;
-        horizontal-alignment: center;
-        wrap: word-wrap;
     }
 }
 

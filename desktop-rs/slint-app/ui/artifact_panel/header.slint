@@ -134,8 +134,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 font-family: Palette.chrome-family;
                 horizontal-stretch: 1;
                 min-width: 0px;
-                // i18n: artifact side panel, default title
-                text: ArtifactPanelBridge.title == "" ? @tr("Artifacts") : ArtifactPanelBridge.title;
+                text: ArtifactPanelBridge.title;
                 color: Palette.chrome-text;
                 font-size: ChromeText.label;
                 font-weight: 600;

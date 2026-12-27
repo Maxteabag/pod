@@ -122,14 +122,6 @@ export component ComposerPlusMenuBody inherits GlassPopup {
             pm-skills := TouchArea { mouse-cursor: pointer; clicked => { root.trigger-skills(); } }
         }
         Rectangle { height: Grid.pixel; background: Palette.rule; }
-        HorizontalLayout {
-                cross-axis-alignment: center;
-            padding-left: Space.room;
-            padding-top: Space.tight;
-            padding-bottom: Space.pin;
-            // i18n: composer "+" menu section caption for mode toggle chips
-            Text { text: @tr("Modes"); color: Palette.faint; font-size: ChromeText.micro; font-family: Palette.chrome-family; font-weight: 600; }
-        }
         // Plan mode toggle
         Rectangle {
             height: Grid.u15;

@@ -1833,8 +1833,8 @@ msgid "Effort"
 msgstr "推理强度"
 
 #. Auto-routing dialog, label beside the switch that turns automatic AI routing on
-msgid "Enable auto-routing"
-msgstr "启用自动路由"
+msgid "Choose the agent for me"
+msgstr "替我选择智能体"
 
 #. All agents overview, agent card menu item (verb phrase): turn on the agent's heartbeat (a regular check-in prompt)
 msgid "Enable heartbeat"
@@ -5496,7 +5496,7 @@ msgstr "显示全部"
 msgid "Show all artifacts"
 msgstr "显示全部产物"
 
-#. Settings page and Ctrl+K, the line under the preference “Show when ready” saying what it does.
+#. Settings page and Ctrl+K, the line under the preference “Show replies when finished” saying what it does.
 msgid "Show an answer once it is complete instead of as it streams"
 msgstr "回答完成后再显示，而不是边生成边显示"
 
@@ -5557,7 +5557,7 @@ msgstr "将其他智能体发来的提示词显示为一行，打开后再展开
 msgid "Show queue"
 msgstr "显示队列"
 
-#. Settings page and Ctrl+K, the line under the setting “Show when ready” saying what it does
+#. Settings page and Ctrl+K, the line under the setting “Show replies when finished” saying what it does
 msgid "Show replies once complete."
 msgstr "回复完成后再显示。"
 
@@ -5575,8 +5575,8 @@ msgstr "在输入框上方显示等待中的消息栏。"
 
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Show replies once complete.
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Show an answer once it is complete instead of as it streams
-msgid "Show when ready"
-msgstr "完成后显示"
+msgid "Show replies when finished"
+msgstr "回复完成后再显示"
 
 #. chat, accessibility label of a reply's work icon (an action): shows the tool calls and steps of the turn
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens or folds the work of a finished turn in Conversation view (the message the keyboard is on, else the latest turn), or the running turn's Running box.
@@ -6600,7 +6600,7 @@ msgstr "音量"
 msgid "Wait for attachments to finish uploading or remove them"
 msgstr "请等待附件上传完成，或将其移除"
 
-#. Settings page and Ctrl+K, the line under the setting “Show when ready” saying what it does
+#. Settings page and Ctrl+K, the line under the setting “Show replies when finished” saying what it does
 msgid "Wait until a reply finishes before showing it."
 msgstr "等回复全部生成完毕后再显示。"
 

@@ -2519,8 +2519,8 @@ msgid "Enable Recordings to save meetings"
 msgstr "Slå på Opptak for å lagre møter"
 
 #. Auto-routing dialog, label beside the switch that turns automatic AI routing on
-msgid "Enable auto-routing"
-msgstr "Aktiver automatisk ruting"
+msgid "Choose the agent for me"
+msgstr "Velg agenten for meg"
 
 #. All agents overview, agent card menu item (verb phrase): turn on the agent's heartbeat (a regular check-in prompt)
 msgid "Enable heartbeat"
@@ -6141,10 +6141,6 @@ msgstr "Rapport"
 msgid "Reports"
 msgstr "Rapporter"
 
-#. artifact side panel, hint under the empty state
-msgid "Reports, code blocks, tables, and plans open here."
-msgstr "Rapporter, kodeblokker, tabeller og planer åpnes her."
-
 #. Artifacts Library, empty state explanation when no artifacts exist yet
 msgid ""
 "Reports, plans, forms, decisions, media, and files published by any agent appear here."
@@ -6894,7 +6890,7 @@ msgstr "Vis alle artefakter"
 msgid "Show all intentions"
 msgstr "Vis alle intensjoner"
 
-#. Settings page and Ctrl+K, the line under the preference “Show when ready” saying what it does.
+#. Settings page and Ctrl+K, the line under the preference “Show replies when finished” saying what it does.
 msgid "Show an answer once it is complete instead of as it streams"
 msgstr "Vis et svar når det er ferdig, i stedet for mens det strømmer inn"
 
@@ -6976,7 +6972,7 @@ msgstr "Vis meldinger fra andre agenter som én linje til de åpnes"
 msgid "Show queue"
 msgstr "Vis køen"
 
-#. Settings page and Ctrl+K, the line under the setting “Show when ready” saying what it does
+#. Settings page and Ctrl+K, the line under the setting “Show replies when finished” saying what it does
 msgid "Show replies once complete."
 msgstr "Vis svar når de er ferdige."
 
@@ -7010,8 +7006,8 @@ msgstr "Vis stripen med ventende meldinger over meldingsfeltet."
 
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Show replies once complete.
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Show an answer once it is complete instead of as it streams
-msgid "Show when ready"
-msgstr "Vis når ferdig"
+msgid "Show replies when finished"
+msgstr "Vis svar når de er ferdige"
 
 #. chat, accessibility label of a reply's work icon (an action): shows the tool calls and steps of the turn
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens or folds the work of a finished turn in Conversation view (the message the keyboard is on, else the latest turn), or the running turn's Running box.
@@ -9003,7 +8999,7 @@ msgstr "Vent før kjøring"
 msgid "Wait for attachments to finish uploading or remove them"
 msgstr "Vent til vedleggene er lastet opp, eller fjern dem"
 
-#. Settings page and Ctrl+K, the line under the setting “Show when ready” saying what it does
+#. Settings page and Ctrl+K, the line under the setting “Show replies when finished” saying what it does
 msgid "Wait until a reply finishes before showing it."
 msgstr "Vent til svaret er ferdig før det vises."
 

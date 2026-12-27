@@ -11,20 +11,20 @@ msgid "Join at {}"
 msgstr "将在 {} 加入团队"
 
 #. Organization, success after redeeming an invitation
-msgid "You’ve joined your team."
-msgstr "你已加入团队。"
+msgid "You’ve joined the organization."
+msgstr "你已加入组织。"
 
 #. Organization, the pasted value is incomplete or for a different purpose
-msgid "Check the invite link or ask your team for a new one."
-msgstr "请检查邀请链接，或向团队索取新链接。"
+msgid "Check the invite link or ask your organization for a new one."
+msgstr "请检查邀请链接，或向组织索取新链接。"
 
 #. Organization, invitation contains an unusable destination
-msgid "Ask your team for a link with a valid address."
-msgstr "请向团队索取包含有效地址的链接。"
+msgid "Ask your organization for a link with a valid address."
+msgstr "请向组织索取包含有效地址的链接。"
 
 #. Organization, the invitation code needs a separate address
-msgid "Enter your team’s full address below, including https://."
-msgstr "请在下方输入团队的完整地址，包括 https://。"
+msgid "Enter the organization’s full address, including https://."
+msgstr "请输入组织的完整地址，包括 https://。"
 
 #. composer, accessibility label and tooltip of the voice dictation button
 msgid "Record a voice message"
@@ -119,12 +119,8 @@ msgid "Pair another computer"
 msgstr "配对其他电脑"
 
 #. Organization, first step for an invited employee
-msgid "Join your team"
-msgstr "加入你的团队"
-
-#. Organization, how to use a full link or a separate code
-msgid "Paste your invite link. If you only have a code, enter your team’s address below too."
-msgstr "请粘贴邀请链接。如果只有邀请码，还需在下方输入团队地址。"
+msgid "Join an organization"
+msgstr "加入一个组织"
 
 #. Organization, secret invitation field
 msgid "Invite link or code"
@@ -139,8 +135,8 @@ msgid "Renew access"
 msgstr "续期访问权限"
 
 #. Organization owner setup, description of the single-use credential supplied by the server
-msgid "Only the person setting up the team needs this step."
-msgstr "只有设置团队的人需要完成此步骤。"
+msgid "Only the person setting up the organization needs this step."
+msgstr "只有设置组织的人需要完成此步骤。"
 
 #. Organization owner setup, label for the owner's one-time setup credential
 msgid "Owner setup key"
@@ -272,7 +268,7 @@ msgstr "发送 · 右键点击以调整方向或加入队列"
 
 #. Quick chat setup, accessible name for having the app choose an agent persona
 msgid "Auto persona"
-msgstr "自动选择智能体"
+msgstr "自动智能体"
 
 #. Instant New Chat Canvas close button (returns to active chat)
 msgid "Back to chat"
@@ -323,8 +319,8 @@ msgid "Remove Plan mode"
 msgstr "移除计划模式"
 
 #. Invite redemption, no confirmed membership and no automatic repeat
-msgid "We couldn’t confirm your invitation. Check your connection or ask your team for a new link."
-msgstr "无法确认邀请。请检查网络连接，或向团队索取新链接。"
+msgid "We couldn’t confirm your invitation. Check your connection or ask your organization for a new link."
+msgstr "无法确认邀请。请检查网络连接，或向组织索取新链接。"
 
 #. Pairing, a work invitation or an incomplete pairing link is in the wrong field
 msgid "Check the pairing link. For a work invite, choose Use an invite."
@@ -351,12 +347,12 @@ msgid "We couldn’t load the messages. Check your connection and try again."
 msgstr "无法加载消息。请检查网络连接，然后重试。"
 
 #. Organization, address check confirms which team answered
-msgid "Found {}. Check the team name before joining."
-msgstr "已找到 {}。请在加入前核对团队名称。"
+msgid "Found {}. Check the organization’s name before joining."
+msgstr "已找到 {}。请在加入前核对组织名称。"
 
 #. Organization, the address check did not reach the team
-msgid "Check your team’s address and your connection, then try again."
-msgstr "请检查团队地址和网络连接，然后重试。"
+msgid "Check the organization’s address and your connection, then try again."
+msgstr "请检查组织地址和网络连接，然后重试。"
 
 #. Organization, no saved access to renew
 msgid "Sign in again to renew access."
@@ -367,8 +363,8 @@ msgid "Access renewed."
 msgstr "访问权限已续期。"
 
 #. Organization, team setup has not assigned a computer
-msgid "Ask your team to check which computer is assigned to you."
-msgstr "请让团队确认分配给你的是哪台电脑。"
+msgid "Ask your organization to check which computer is assigned to you."
+msgstr "请让组织确认分配给你的是哪台电脑。"
 
 #. Organization, starting the connection after selecting a work computer
 msgid "Connecting to {}…"
@@ -383,8 +379,8 @@ msgid "Sign in using your browser, then return to Pod."
 msgstr "请在浏览器中登录，然后返回 Pod。"
 
 #. Organization, looking up the company address
-msgid "Finding your team…"
-msgstr "正在查找你的团队…"
+msgid "Finding your organization…"
+msgstr "正在查找你的组织…"
 
 #. Organization, invite sign-in after looking up a company address
 msgid "Found {}. Use your invite to join, then choose Connect my computer."
@@ -397,3 +393,11 @@ msgstr "请输入公司地址，或将电脑链接粘贴到配对栏。"
 #. Organization Add Managed Host button to provision a managed Host using the active org session
 msgid "Connect my computer"
 msgstr "连接我的电脑"
+
+#. Organization, label and accessible name of the web address field shown when the invitation is only a code (noun)
+msgid "Organization address"
+msgstr "组织地址"
+
+#. New chat, the model pill while the provider's own default model is used (noun phrase)
+msgid "Default model"
+msgstr "默认模型"

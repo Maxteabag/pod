@@ -413,7 +413,7 @@ export component ConnectionPage inherits Modal {
         if (action == "pair") { code.focus(); } else { server.focus(); }
     }
     // The address in the form is the computer already connected: there is
-    // nothing to submit, only the way back.
+    // nothing to submit, and the close button is the way back.
     property <bool> connected-here: root.state == "live" && root.repair-target == "" && root.switch-from == ""
         && server.text == root.base-url && token.text == "" && code.text == "";
     property <bool> can-close: root.can-cancel || root.state == "live" || root.show-first-run;
@@ -459,7 +459,7 @@ export component ConnectionPage inherits Modal {
                 // i18n: Connection page, title (verb phrase); Pod is the product name
                 Text { accessible-id: "connection-heading"; text: @tr("Connect to Pod"); wrap: word-wrap; color: Palette.text; font-size: ChromeText.subhead; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
                 // i18n: Connection page, tooltip of the close button at the top (verb)
-                if root.can-close: IconButton { icon: @image-url("icons/close.svg"); tip: @tr("Close"); shortcut-action: "escape"; align-tip-end: true; clicked => { root.cancel(); } }
+                if root.can-close: IconButton { accessible-id: "connection-close"; icon: @image-url("icons/close.svg"); tip: @tr("Close"); shortcut-action: "escape"; align-tip-end: true; clicked => { root.cancel(); } }
             }
             if root.show-first-run: FirstSteps {
                 prefix: "connection-";
@@ -642,7 +642,8 @@ export component ConnectionPage inherits Modal {
             y: notice.y + notice.height + (notice.visible ? Space.room : 0px);
             width: Math.max(Grid.pixel, root.visible-card-width - 2 * self.x);
             property <length> gap: Space.normal;
-            property <length> last-two: submit-btn.width + (forget-btn.visible ? forget-btn.width + self.gap : 0px);
+            property <length> last-two: root.connected-here ? forget-btn.width
+                : submit-btn.width + (forget-btn.visible ? forget-btn.width + self.gap : 0px);
             property <bool> split-key: forget-btn.visible && self.last-two > self.width;
             property <bool> split-cancel: cancel-btn.visible
                 && cancel-btn.width + self.gap + self.last-two > self.width;
@@ -653,6 +654,8 @@ export component ConnectionPage inherits Modal {
                 ? status.height + self.gap : 0px;
             property <length> first-height: self.split-cancel ? cancel-btn.height
                 : self.split-key ? forget-btn.height : submit-btn.height;
+            // The row keeps its height without the main button, so the page does
+            // not move when an edited address brings the button back.
             height: root.asking != "" ? question.preferred-height : submit-btn.y + submit-btn.height;
             question := RowQuestion {
                 visible: root.asking != "";
@@ -716,12 +719,10 @@ export component ConnectionPage inherits Modal {
                 clicked => { root.asking-name = root.computer-name != "" ? root.computer-name : root.base-url; root.asking = "key"; }
             }
             submit-btn := TextButton {
-                visible: root.asking == "";
+                visible: root.asking == "" && !root.connected-here;
                 accessible-id: "connection-submit";
-                // i18n: Connection page, main button when this computer is already connected: closes the page
-                text: root.connected-here ? @tr("Done")
-                    // i18n: Connection page, main button while a pairing code is exchanged (a state)
-                    : root.state == "pairing" ? @tr("Pairing…")
+                // i18n: Connection page, main button while a pairing code is exchanged (a state)
+                text: root.state == "pairing" ? @tr("Pairing…")
                     // i18n: Connection page, main button while connecting (a state)
                     : root.connecting ? @tr("Connecting…")
                     // i18n: Connection page, main button when a code has been entered, pairs the computer
@@ -733,8 +734,8 @@ export component ConnectionPage inherits Modal {
                 width: self.min-width;
                 x: parent.width - self.width;
                 y: forget-btn.y + (actions.split-key ? forget-btn.height + actions.gap : 0px);
-                enabled: !root.connecting;
-                clicked => { if (root.connected-here) { root.cancel(); } else { root.submit(code.text != ""); } }
+                enabled: self.visible && !root.connecting;
+                clicked => { root.submit(code.text != ""); }
             }
         }
     }

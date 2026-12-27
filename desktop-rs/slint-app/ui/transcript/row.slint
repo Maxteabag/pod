@@ -598,8 +598,6 @@ export component TranscriptRow inherits TranscriptLane {
                 backend: root.backend;
                 measuring: root.measuring;
                 compact: root.content-width < Grid.u60 * ChatText.scale;
-                // A glass reply has its own rim.
-                rimless: root.padded && Design.glass && !Design.borderless;
                 toggled => { root.toggle-activity(root.message.id, root.message.group-id); }
             }
             // A row's tool calls under its text: the order a settled turn

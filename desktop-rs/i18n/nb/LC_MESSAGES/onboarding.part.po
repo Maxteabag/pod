@@ -15,12 +15,12 @@ msgid "Ask a teammate to add you to a room."
 msgstr "Be noen på teamet om å legge deg til i et rom."
 
 #. Organization, invitation contains an unusable destination
-msgid "Ask your team for a link with a valid address."
-msgstr "Be teamet om en lenke med gyldig adresse."
+msgid "Ask your organization for a link with a valid address."
+msgstr "Be organisasjonen om en lenke med gyldig adresse."
 
 #. Organization, team setup has not assigned a computer
-msgid "Ask your team to check which computer is assigned to you."
-msgstr "Be teamet sjekke hvilken datamaskin du har fått tildelt."
+msgid "Ask your organization to check which computer is assigned to you."
+msgstr "Be organisasjonen sjekke hvilken datamaskin du har fått tildelt."
 
 #. empty chat welcome prompt; {} is the agent's name
 msgid ""
@@ -30,7 +30,7 @@ msgstr ""
 
 #. Quick chat setup, accessible name for having the app choose an agent persona
 msgid "Auto persona"
-msgstr "Velg en agent automatisk"
+msgstr "Automatisk agent"
 
 #. Instant New Chat Canvas close button (returns to active chat)
 msgid "Back to chat"
@@ -65,16 +65,16 @@ msgid "Check connection"
 msgstr "Sjekk tilkoblingen"
 
 #. Organization, the pasted value is incomplete or for a different purpose
-msgid "Check the invite link or ask your team for a new one."
-msgstr "Sjekk invitasjonslenken eller be teamet om en ny."
+msgid "Check the invite link or ask your organization for a new one."
+msgstr "Sjekk invitasjonslenken eller be organisasjonen om en ny."
 
 #. Pairing, a work invitation or an incomplete pairing link is in the wrong field
 msgid "Check the pairing link. For a work invite, choose Use an invite."
 msgstr "Sjekk sammenkoblingslenken. Velg Bruk invitasjon hvis lenken er fra jobben."
 
 #. Organization, the address check did not reach the team
-msgid "Check your team’s address and your connection, then try again."
-msgstr "Sjekk adressen til teamet og tilkoblingen, og prøv igjen."
+msgid "Check the organization’s address and your connection, then try again."
+msgstr "Sjekk adressen til organisasjonen og tilkoblingen, og prøv igjen."
 
 #. Organization, a room must be selected first
 msgid "Choose a room to read the conversation."
@@ -155,24 +155,24 @@ msgstr ""
 "Skriv inn adressen til datamaskinen ovenfor eller lim inn hele sammenkoblingslenken."
 
 #. Organization, the invitation code needs a separate address
-msgid "Enter your team’s full address below, including https://."
-msgstr "Skriv inn hele adressen til teamet nedenfor, inkludert https://."
+msgid "Enter the organization’s full address, including https://."
+msgstr "Skriv inn hele adressen til organisasjonen, inkludert https://."
 
 #. Organization rooms, badge identifying a participant from outside the organization
 msgid "External"
 msgstr "Ekstern"
 
 #. Organization, looking up the company address
-msgid "Finding your team…"
-msgstr "Finner teamet ditt…"
+msgid "Finding your organization…"
+msgstr "Finner organisasjonen din…"
 
 #. Connection page, button (verb phrase): delete the access token this computer has saved
 msgid "Forget device key"
 msgstr "Glem enhetsnøkkelen"
 
 #. Organization, address check confirms which team answered
-msgid "Found {}. Check the team name before joining."
-msgstr "Fant {}. Sjekk teamnavnet før du blir med."
+msgid "Found {}. Check the organization’s name before joining."
+msgstr "Fant {}. Sjekk navnet på organisasjonen før du blir med."
 
 #. Organization, invite sign-in after looking up a company address
 msgid "Found {}. Use your invite to join, then choose Connect my computer."
@@ -206,8 +206,8 @@ msgid "Join at {}"
 msgstr "Bli med på {}"
 
 #. Organization, first step for an invited employee
-msgid "Join your team"
-msgstr "Bli med i teamet ditt"
+msgid "Join an organization"
+msgstr "Bli med i en organisasjon"
 
 #. Organization rooms, guidance before selection or empty history message after selection
 msgid "Loading messages…"
@@ -246,8 +246,8 @@ msgid "Offline"
 msgstr "Frakoblet"
 
 #. Organization owner setup, description of the single-use credential supplied by the server
-msgid "Only the person setting up the team needs this step."
-msgstr "Dette trinnet er bare for den som setter opp teamet."
+msgid "Only the person setting up the organization needs this step."
+msgstr "Dette trinnet er bare for den som setter opp organisasjonen."
 
 #. empty chat pane welcome subtitle
 msgid "Open a chat in the sidebar or start one below."
@@ -277,12 +277,6 @@ msgstr ""
 #. Organization owner setup, hint inside the one-time credential field
 msgid "Paste the setup key"
 msgstr "Lim inn oppsettsnøkkelen"
-
-#. Organization, how to use a full link or a separate code
-msgid ""
-"Paste your invite link. If you only have a code, enter your team’s address below too."
-msgstr ""
-"Lim inn invitasjonslenken. Har du bare en kode, må du også skrive inn adressen til teamet nedenfor."
 
 #. Message composer, badge showing that planning mode is selected
 msgid "Plan"
@@ -401,10 +395,8 @@ msgid "Use an invite"
 msgstr "Bruk invitasjon"
 
 #. Invite redemption, no confirmed membership and no automatic repeat
-msgid ""
-"We couldn’t confirm your invitation. Check your connection or ask your team for a new link."
-msgstr ""
-"Vi kunne ikke bekrefte invitasjonen. Sjekk tilkoblingen eller be teamet om en ny lenke."
+msgid "We couldn’t confirm your invitation. Check your connection or ask your organization for a new link."
+msgstr "Vi kunne ikke bekrefte invitasjonen. Sjekk tilkoblingen eller be organisasjonen om en ny lenke."
 
 #. Chat, failed to load the first page
 msgid "We couldn’t load the messages. Check your connection and try again."
@@ -415,5 +407,13 @@ msgid "Welcome to Pod"
 msgstr "Velkommen til Pod"
 
 #. Organization, success after redeeming an invitation
-msgid "You’ve joined your team."
-msgstr "Du er med i teamet."
+msgid "You’ve joined the organization."
+msgstr "Du er med i organisasjonen."
+
+#. Organization, label and accessible name of the web address field shown when the invitation is only a code (noun)
+msgid "Organization address"
+msgstr "Adressen til organisasjonen"
+
+#. New chat, the model pill while the provider's own default model is used (noun phrase)
+msgid "Default model"
+msgstr "Standardmodell"

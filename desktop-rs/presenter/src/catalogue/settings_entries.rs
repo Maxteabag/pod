@@ -18,11 +18,11 @@ pub const TIMESTAMPS: Entry = keyed(e(
 pub const SHOW_WHEN_READY: Entry = e(
     "show-when-ready",
     // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Wait until a reply finishes before showing it.
-    en::tr!("Show when ready"),
+    en::tr!("Show replies when finished"),
     "chats",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Show when ready” saying what it does
+    // i18n: Settings page and Ctrl+K, the line under the setting “Show replies when finished” saying what it does
     en::tr!("Wait until a reply finishes before showing it."),
-    &["stream", "streaming", "typing", "live text", "wait for answer", "toggle"],
+    &["stream", "streaming", "typing", "live text", "wait for answer", "show when ready", "toggle"],
 );
 
 pub const REDUCED_MOTION: Entry = e(
