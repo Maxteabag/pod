@@ -169,6 +169,7 @@ impl ArtifactBook {
         let mut audio_chapters_validated = false;
         if kind == "audio" && payload.contains_key("chapters") {
             let mut checked = payload.clone();
+            super::chapter_thumbnails::drop_lost(&mut checked, published);
             if super::chapters::normalize(&kind, &mut checked, published).is_ok() {
                 payload = checked;
                 audio_chapters_validated = true;

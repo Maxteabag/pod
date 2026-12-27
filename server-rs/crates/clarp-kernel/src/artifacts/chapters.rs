@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 use crate::media::MediaBook;
 
 use super::validate::require_published;
-use super::{Refused, SAFE_INTEGER, Why};
+use super::{Refused, SAFE_INTEGER, Why, chapter_thumbnails};
 
 pub(super) fn bad(message: impl Into<String>) -> Refused {
     Refused {
@@ -161,7 +161,7 @@ fn with_sections(rows: Vec<Row>, sections: Vec<Value>) -> Result<Vec<Row>, Refus
     let mut before = 0;
     for (at, section) in sections.into_iter().enumerate() {
         let path = format!("{AUDIO_SECTIONS}[{at}]");
-        let Value::Object(fields) = section else {
+        let Value::Object(mut fields) = section else {
             return Err(bad(format!("payload {path} must be an object")));
         };
         let first = fields
@@ -172,7 +172,8 @@ fn with_sections(rows: Vec<Row>, sections: Vec<Value>) -> Result<Vec<Row>, Refus
             .ok_or_else(|| invalid(&path, "first_chapter_index"))?;
         before = first;
         let level = level_of(&fields, &path)?.unwrap_or(0);
-        let title = fields.get("title").cloned().unwrap_or(Value::Null);
+        // The rest is what the Host counts, and is counted anew.
+        fields.retain(|field, _| field == "title" || field == chapter_thumbnails::FIELD);
         headings.push((
             first,
             Row {
@@ -180,7 +181,7 @@ fn with_sections(rows: Vec<Row>, sections: Vec<Value>) -> Result<Vec<Row>, Refus
                 sent: None,
                 level,
                 section: true,
-                fields: Map::from_iter([("title".to_owned(), title)]),
+                fields,
                 ends_by: None,
             },
         ));
@@ -318,10 +319,13 @@ fn chapter(row: &Row, published: &MediaBook) -> Result<(Map<String, Value>, Opti
         duration = duration.map(|duration| duration.min(by - start));
     }
     let mut kept = row.fields.clone();
-    for field in ["level", "parent_section_index"] {
+    for field in ["level", "parent_section_index", chapter_thumbnails::FIELD] {
         kept.remove(field);
     }
     kept.insert("title".into(), json!(title));
+    if let Some(url) = chapter_thumbnails::of(&row.fields, path, published)? {
+        kept.insert(chapter_thumbnails::FIELD.into(), json!(url));
+    }
     for (field, value) in [("end_ms", end), ("duration_ms", duration)] {
         if let Some(value) = value {
             kept.insert(field.into(), json!(value));
@@ -375,10 +379,13 @@ pub(super) fn normalize(
     let mut places = Vec::with_capacity(rows.len());
     for row in &rows {
         if row.section {
-            let heading = Map::from_iter([
+            let mut heading = Map::from_iter([
                 ("title".to_owned(), json!(row.title()?)),
                 ("first_chapter_index".to_owned(), json!(chapters.len())),
             ]);
+            if let Some(url) = chapter_thumbnails::of(&row.fields, &row.path, published)? {
+                heading.insert(chapter_thumbnails::FIELD.into(), json!(url));
+            }
             places.push((headings.len(), None));
             headings.push(heading);
         } else {

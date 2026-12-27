@@ -340,3 +340,233 @@ fn the_user_and_the_maker_regroup_a_book_and_nobody_else() {
     assert_eq!(again["chapter_sections"], shown["chapter_sections"]);
     assert_ne!(run("nowhere").0, 0);
 }
+
+fn picture(host: &Host, session: &str, name: &str) -> Value {
+    let bytes = [b"\x89PNG\r\n\x1a\n".as_slice(), name.as_bytes()].concat();
+    upload(host, session, name, "image/png", &bytes)["url"].clone()
+}
+
+const FAR: &str = "https://example.org/pictures/far.png";
+
+/// Two packs in one file: a heading and a chapter under it with pictures, and one without.
+fn packs(near: &Value) -> Value {
+    json!([
+        {"title": "Sleep", "thumbnail_url": near, "children": [
+            {"title": "Deep rest", "start_ms": 0, "duration_ms": 1_000, "thumbnail_url": format!("  {FAR} ")},
+            {"title": "Slow breath", "start_ms": 1_000, "duration_ms": 1_000, "thumbnail_url": null}
+        ]},
+        {"title": "Focus", "thumbnail_url": FAR, "children": [
+            {"title": "Clear desk", "start_ms": 2_000, "duration_ms": 1_000, "thumbnail_url": near},
+            {"title": "One thing", "start_ms": 3_000, "duration_ms": 1_000, "thumbnail_url": " "}
+        ]}
+    ])
+}
+
+#[test]
+fn chapters_and_headings_keep_pictures_of_their_own_in_every_form() {
+    let place = Place::new("chapter-pictures");
+    let host = place.start_with_token(TOKEN);
+    let contract = &host.get("/server-info")["contract"];
+    assert_eq!(contract["features"]["audio_chapter_thumbnails"], 317);
+    let author = host.new_agent("Visualization publisher");
+    let file = track(&host, &author, "packs.mp3");
+    let near = picture(&host, &author, "near.png");
+    let publish = |id: &str, payload: Value| {
+        let mut book = publication(&author, id, &file);
+        for (key, value) in payload.as_object().unwrap() {
+            book["payload"][key] = value.clone();
+        }
+        made(&host, &book)
+    };
+
+    let tree = publish("tree", json!({"chapters": packs(&near)}));
+    assert_eq!(
+        json!(each(&tree["chapters"], "thumbnail_url")),
+        json!([FAR, null, near, null])
+    );
+    assert_eq!(
+        json!(each(&tree["chapter_sections"], "thumbnail_url")),
+        json!([near, FAR])
+    );
+    for without in [1, 3] {
+        assert!(tree["chapters"][without].get("thumbnail_url").is_none());
+    }
+
+    let mut rows = Vec::new();
+    for pack in packs(&near).as_array().unwrap() {
+        let mut heading = pack.clone();
+        let children = heading.as_object_mut().unwrap().remove("children").unwrap();
+        heading["is_section"] = json!(true);
+        rows.push(heading);
+        for child in children.as_array().unwrap() {
+            let mut child = child.clone();
+            child["level"] = json!(1);
+            rows.push(child);
+        }
+    }
+    let listed = publish("listed", json!({"chapters": rows}));
+    let kept = publish(
+        "kept",
+        json!({"chapters": tree["chapters"], "chapter_sections": tree["chapter_sections"]}),
+    );
+    for book in [&tree, &listed, &kept] {
+        for key in ["chapters", "chapter_sections"] {
+            assert_eq!(book[key], tree[key]);
+            assert_eq!(book["payload"][key], tree[key]);
+        }
+    }
+    for path in [
+        "/artifacts",
+        "/artifacts?representation=flat-v1",
+        "/artifacts?representation=summary-v1",
+    ] {
+        let list = host.get(path);
+        let mut found = list["artifacts"].as_array().unwrap().iter();
+        let row = found.find(|row| row["artifact_id"] == "tree").unwrap();
+        for key in ["chapters", "chapter_sections"] {
+            assert_eq!(row[key], tree[key], "{path}");
+        }
+    }
+
+    // A part with audio of its own is a chapter, and a book without layers has pictures too.
+    let mut flat = principles(&author, &file);
+    flat["payload"]["chapters"][0]["thumbnail_url"] = near.clone();
+    let part = made(&host, &flat);
+    assert_eq!(part["chapters"][0]["thumbnail_url"], near);
+    assert!(part.get("chapter_sections").is_none());
+    let plain = json!([{"title": "One", "start_ms": 0, "thumbnail_url": near}]);
+    let plain = publish("plain", json!({"chapters": plain}));
+    assert_eq!(
+        plain["chapters"],
+        json!([{"index": 0, "title": "One", "start_ms": 0, "thumbnail_url": near}])
+    );
+}
+
+#[test]
+fn a_picture_of_a_chapter_or_a_heading_is_changed_and_taken_away() {
+    let place = Place::new("chapter-pictures-edit");
+    let host = place.start_with_token(TOKEN);
+    let author = host.new_agent("Visualization publisher");
+    let file = track(&host, &author, "packs.mp3");
+    let near = picture(&host, &author, "near.png");
+    let other = picture(&host, &author, "other.png");
+    let mut book = publication(&author, "packs", &file);
+    book["payload"]["chapters"] = packs(&near);
+    let first = made(&host, &book);
+
+    let path = "/artifacts/packs";
+    let change = |chapters: &Value, sections: &Value| {
+        let body = json!({"payload": {"chapters": chapters, "chapter_sections": sections}});
+        let (status, answer) = host.ask("PATCH", path, Some(&body));
+        assert_eq!(status, 200, "{answer}");
+        let row = host.get(path)["artifact"].clone();
+        assert_eq!(answer["artifact"]["chapters"], row["chapters"]);
+        assert_eq!(answer["artifact"]["payload"], row["payload"]);
+        row
+    };
+    let (mut chapters, mut sections) =
+        (first["chapters"].clone(), first["chapter_sections"].clone());
+    chapters[1]["thumbnail_url"] = other.clone();
+    sections[0]["thumbnail_url"] = other.clone();
+    let row = change(&chapters, &sections);
+    assert_eq!(row["chapters"], chapters);
+    assert_eq!(row["chapter_sections"], sections);
+
+    // A change of something else leaves them.
+    let author_only = json!({"payload": {"author": "Peter"}});
+    let (status, answer) = host.ask("PATCH", path, Some(&author_only));
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["artifact"]["chapters"], chapters);
+    assert_eq!(answer["artifact"]["chapter_sections"], sections);
+
+    chapters[0]["thumbnail_url"] = json!(null);
+    chapters[1].as_object_mut().unwrap().remove("thumbnail_url");
+    sections[0]["thumbnail_url"] = json!("");
+    let row = change(&chapters, &sections);
+    for cleared in [
+        &row["chapters"][0],
+        &row["chapters"][1],
+        &row["chapter_sections"][0],
+    ] {
+        assert!(cleared.get("thumbnail_url").is_none(), "{cleared}");
+    }
+    assert_eq!(row["chapters"][2]["thumbnail_url"], near);
+    assert_eq!(row["chapter_sections"][1]["thumbnail_url"], FAR);
+
+    // The agent's tool takes them from a file.
+    std::fs::write(place.root.join("chapters.json"), packs(&other).to_string()).unwrap();
+    let argv = ["pod-agent-artifacts", "chapters", "packs", "chapters.json"];
+    let (exit, out, err) = tool(&host, &place.root, None, &argv);
+    assert_eq!(exit, 0, "{out} {err}");
+    let shown: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(shown["chapter_sections"][0]["thumbnail_url"], other);
+    assert_eq!(shown["chapters"][2]["thumbnail_url"], other);
+}
+
+#[test]
+fn a_picture_that_is_not_safe_or_not_published_is_refused_by_its_row() {
+    let place = Place::new("chapter-pictures-refused");
+    let host = place.start_with_token(TOKEN);
+    let author = host.new_agent("Visualization publisher");
+    let stranger = host.new_agent("Someone else");
+    let file = track(&host, &author, "packs.mp3");
+    let near = picture(&host, &author, "near.png");
+    let foreign = picture(&host, &stranger, "foreign.png");
+    let mut book = publication(&author, "packs", &file);
+    book["payload"]["chapters"] = packs(&near);
+    let first = made(&host, &book);
+
+    for bad in [
+        json!("javascript:alert(1)"),
+        json!("http://example.org/a.png"),
+        json!("//example.org/a.png"),
+        json!("https://name:word@example.org/a.png"),
+        json!("data:image/png;base64,AAAA"),
+        json!("/media/asset_missing"),
+        json!("/media/../secret"),
+        json!("/server-info"),
+        json!(12),
+        json!({"url": near}),
+        file["url"].clone(),
+        foreign,
+    ] {
+        let mut on_heading = packs(&near);
+        on_heading[1]["thumbnail_url"] = bad.clone();
+        let mut on_child = packs(&near);
+        on_child[1]["children"][0]["thumbnail_url"] = bad.clone();
+        let mut chapters = first["chapters"].clone();
+        chapters[2]["thumbnail_url"] = bad.clone();
+        let mut sections = first["chapter_sections"].clone();
+        sections[1]["thumbnail_url"] = bad.clone();
+        for (payload, row) in [
+            (json!({"chapters": on_heading}), "chapters[1]"),
+            (json!({"chapters": on_child}), "chapters[1].children[0]"),
+            (
+                json!({"chapters": chapters, "chapter_sections": first["chapter_sections"]}),
+                "chapters[2]",
+            ),
+            (
+                json!({"chapters": first["chapters"], "chapter_sections": sections}),
+                "chapter_sections[1]",
+            ),
+        ] {
+            let mut anew = publication(&author, "refused", &file);
+            for (key, value) in payload.as_object().unwrap() {
+                anew["payload"][key] = value.clone();
+            }
+            let patch = json!({"payload": payload});
+            for (method, path, body) in [
+                ("POST", "/artifacts", &anew),
+                ("PATCH", "/artifacts/packs", &patch),
+            ] {
+                let (status, answer) = host.ask(method, path, Some(body));
+                assert_eq!(status, 400, "{method} {bad}: {answer}");
+                let says = format!("payload {row}.thumbnail_url must ");
+                let error = answer["error"].as_str().unwrap();
+                assert!(error.starts_with(&says), "{error:?} is not of {row}");
+            }
+        }
+    }
+    let row = host.get("/artifacts/packs")["artifact"].clone();
+    assert_eq!(row["payload"], first["payload"]);
+}

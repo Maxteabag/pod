@@ -5,6 +5,7 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    ("audio_chapter_thumbnails", 317), // `thumbnail_url` on `chapters` and `chapter_sections`.
     // `level`, `parent_index` and `chapter_sections` on an audio artifact's chapters.
     ("nested_audio_chapters", 316),
     ("nested_artifact_libraries", 316), // `parent_library_id`, `include_sublibraries=true`

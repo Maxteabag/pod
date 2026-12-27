@@ -4029,7 +4029,8 @@ is unchanged.
 
 ### Chapters of an audio artifact, in up to three layers
 
-Features `audio_chapters` (Host contract 269) and `nested_audio_chapters` (Host contract 316). An
+Features `audio_chapters` (Host contract 269), `nested_audio_chapters` (Host contract 316) and
+`audio_chapter_thumbnails` (Host contract 317). An
 `audio` artifact has `chapters` in its `payload` and on its row, in every representation. They are a
 flat list **in playing order, and everything in it plays**: next and previous are the next and the
 previous entry, and `chapter_index` of `playback-progress` and `playback-history` is a position in it.
@@ -4071,6 +4072,19 @@ Below level 0 a chapter has exactly one of the two.
 - `chapter_count` counts the chapters under it at any depth, and `duration_ms` is their length together,
   absent where one of them is not known. Neither counts in the artifact's own `duration_ms`.
 - `parent_index` or `parent_section_index` as on a chapter.
+
+**Pictures** (feature `audio_chapter_thumbnails`). A chapter and a heading may each have a
+`thumbnail_url` of their own, so one artifact can hold several packs or categories that look apart:
+
+```json
+{"index": 0, "level": 0, "title": "Sleep", "thumbnail_url": "/media/asset_1", "first_chapter_index": 0,
+ "chapter_count": 4}
+```
+
+It is an `https` URL, or the `/media/<id>` path of an image the artifact's agent published, and is absent
+where the row has none. It is not inherited: the Host does not copy a heading's picture to what is under
+it. Any form below takes it on any row; spaces around it are cut, and `null` and `""` are the same as
+leaving it out. A Host without the feature drops it from headings and does not check it on chapters.
 
 **To draw the list,** go through `chapters`. Before chapter `i` draw each heading whose
 `first_chapter_index` is `i`, in the order they stand, then the chapter; indent by `level`. That is the
@@ -4120,6 +4134,8 @@ For the user (the administrator or a full device) and the agent that made the ar
 out stays. In the payload only `chapters`, `chapter_sections`, `author` and `thumbnail_url` can be
 changed: the recording is what was published. `chapters` is replaced as a whole, **with its headings**:
 to keep them, send them too. Send each chapter with the fields it was read with, its `url` above all.
+A `thumbnail_url` left out of a chapter or a heading is taken away, so one picture is changed by sending
+the whole list with that one changed.
 The answer is `{"artifact": {…}, "changed": true}`, and the row carries `playback_progress` as elsewhere.
 With `?validate_only=1` nothing is written and the answer is `{"valid": true}`. Agents' tools without a
 turn use `POST /artifacts/<id>` with `payload_patch`, as before, which takes the same forms.
@@ -4138,6 +4154,8 @@ stands before it`), and nothing is changed:
 - `chapter_sections` together with `children` or `is_section`;
 - more than 500 chapters and headings together;
 - a file that is not the agent's own published audio;
+- a `thumbnail_url` that is no text, is not `https`, or is a path on this Host other than that of an image
+  the agent published (`payload chapter_sections[1].thumbnail_url must …`);
 - in a change, a chapter without a `url` in a book whose chapters all had one;
 - in `PATCH`, a field that cannot be changed there.
 

@@ -41,6 +41,7 @@ pub mod updates;
 pub mod voice_match;
 
 mod book;
+mod chapter_thumbnails;
 mod chapters;
 #[cfg(test)]
 mod tests;

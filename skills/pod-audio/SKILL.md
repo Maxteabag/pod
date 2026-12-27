@@ -70,6 +70,25 @@ Give a chapter `children`:
   `"is_section": true`.
 - The 500 limit counts chapters and headings together. A fourth layer or a skipped level is refused.
 
+### Pictures on parts and chapters
+
+On a Host advertising `audio_chapter_thumbnails` (contract 317) any chapter and any heading can have
+its own `thumbnail_url`, in every form above. Use it when one audio artifact is a library of distinct
+packs or categories; an ordinary book needs only its cover. Keep the pack in one artifact instead of
+publishing several.
+
+```json
+{"chapters": [
+  {"title": "Sleep", "thumbnail_url": "/media/asset_1", "children": [
+    {"title": "Deep rest", "start_ms": 0, "duration_ms": 600000, "thumbnail_url": "/media/asset_2"}]}]}
+```
+
+- Publish the image first with `pod-media-publish`, in the same session as the audio, and use the `url`
+  it returns. An `https` image URL works too. Anything else is refused with the row named.
+- The artifact's own `thumbnail_url` is still the cover; set it as well. An app that does not draw
+  these pictures yet shows the cover and the titles, so a title must say what the pack is by itself.
+- To change or remove one, send the whole list again (below) with that `thumbnail_url` changed or left out.
+
 To set or regroup the chapters of a published audiobook, write them to a file and run:
 
 ```sh

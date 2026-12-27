@@ -169,7 +169,7 @@ fn split_url(raw: &str) -> Option<Url<'_>> {
 
 /// Refuses a URL an app should not open: anything but HTTPS to a host, or a path of the
 /// Host's own where one is allowed.
-fn safe_url(raw: &str, field: &str, allow_relative: bool) -> Result<(), Refused> {
+pub(super) fn safe_url(raw: &str, field: &str, allow_relative: bool) -> Result<(), Refused> {
     if raw.starts_with('/') && !raw.starts_with("//") {
         return if allow_relative {
             Ok(())
