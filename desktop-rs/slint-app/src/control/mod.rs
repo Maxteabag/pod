@@ -96,6 +96,12 @@ fn snapshot(app: &App, w: &AppWindow, device: &str) -> Value {
         "ui":ui,"supported_actions":registry::legacy_ids()})
 }
 
+/// What one comparison with the Host's copy describes, for its cost.
+#[cfg(feature = "e2e")]
+pub(crate) fn describe(app: &App, w: &AppWindow) -> usize {
+    snapshot(app, w, "check").as_object().map_or(0, serde_json::Map::len)
+}
+
 /// How often the window's state is compared with what the Host was told.
 /// Every comparison describes the whole window, so it is quick only while
 /// someone uses the window or a call is on. In the background it changes
@@ -418,6 +424,19 @@ async fn legacy(
             let patch = settings::patch(app, action, p)?;
             settings::validate(app, &patch)?;
             settings::apply(app, w, &patch)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ATTENDED, UNATTENDED, pace};
+
+    #[test]
+    fn the_window_is_described_often_only_while_someone_is_at_it() {
+        assert_eq!(pace(false, false, false), UNATTENDED);
+        for attended in [(true, false, false), (false, true, false), (false, false, true)] {
+            assert_eq!(pace(attended.0, attended.1, attended.2), ATTENDED, "{attended:?}");
         }
     }
 }

@@ -222,6 +222,12 @@ pub fn long_chat_cost_check(_out: String) {
             cost("one chat row changed", 15, || app.refresh(&[chat()]));
             cost("Updates list changed", 15, || app.refresh(&[Change::Updates]));
             cost("roster changed", 15, || app.refresh(&[Change::Roster]));
+            cost("window described for remote control", 15, || {
+                assert!(crate::window().is_some_and(|w| crate::control::describe(&app, &w) > 0));
+            });
+            cost("shortcut bar", 15, || {
+                crate::with_window(crate::commands::show_hints);
+            });
             cost("queue changed", 15, || app.refresh(&[Change::Queue(SESSION.to_owned())]));
             true
         })),
