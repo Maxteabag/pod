@@ -18,7 +18,7 @@
 
 use std::sync::LazyLock;
 
-use fancy_regex::Regex;
+use regex::Regex;
 
 /// Words of the Host's and the client's insides: the reader never needs them.
 const INTERNAL: &[&str] = &[
@@ -43,9 +43,10 @@ static CODE_WORD: LazyLock<Regex> = LazyLock::new(|| {
         .expect("static pattern")
 });
 /// Pod runs on a computer, and the person has agents. Copy says so and never
-/// "Host", "client", "server" or "contact".
+/// "Host", "client", "server" or "contact". "MCP server" is a name of its own,
+/// so it is matched whole and left out.
 static MACHINE_WORD: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(?<!MCP )\b(host|client|server|contact)s?\b").expect("static pattern")
+    Regex::new(r"(?i)(MCP )?\b(host|client|server|contact)s?\b").expect("static pattern")
 });
 /// Four or more capitals: shouted, unless it is a real acronym.
 static CAPITALS: LazyLock<Regex> =
@@ -60,10 +61,10 @@ const ACRONYMS: &[&str] = &[
 pub fn breaks_copy(text: &str) -> Vec<String> {
     let bare = PLACEHOLDER.replace_all(text, " ");
     let mut found = Vec::new();
-    for word in CODE_WORD.find_iter(&bare).flatten() {
+    for word in CODE_WORD.find_iter(&bare) {
         found.push(format!("internal word '{}'", word.as_str()));
     }
-    for word in MACHINE_WORD.find_iter(&bare).flatten() {
+    for word in MACHINE_WORD.find_iter(&bare).filter(|w| !w.as_str().to_ascii_lowercase().starts_with("mcp ")) {
         found.push(format!(
             "'{}': say computer (this computer, or its name) or agent",
             word.as_str()
@@ -71,7 +72,6 @@ pub fn breaks_copy(text: &str) -> Vec<String> {
     }
     for word in CAPITALS
         .find_iter(&bare)
-        .flatten()
         .filter(|w| !ACRONYMS.contains(&w.as_str()))
     {
         found.push(format!("capitals '{}'", word.as_str()));
@@ -110,16 +110,16 @@ pub fn is_sentence(message: &str) -> bool {
 pub fn breaks(text: &str) -> Vec<String> {
     let bare = PLACEHOLDER.replace_all(text, " ");
     let mut found = Vec::new();
-    for word in INTERNAL_WORD.find_iter(&bare).flatten() {
+    for word in INTERNAL_WORD.find_iter(&bare) {
         found.push(format!("internal word '{}'", word.as_str()));
     }
-    for id in RAW_ID.find_iter(&bare).flatten().filter(|m| m.as_str().contains(['_', '-']) || m.as_str().contains(|c: char| c.is_ascii_digit())) {
+    for id in RAW_ID.find_iter(&bare).filter(|m| m.as_str().contains(['_', '-']) || m.as_str().contains(|c: char| c.is_ascii_digit())) {
         found.push(format!("raw id '{}'", id.as_str()));
     }
-    if let Some(status) = HTTP_STATUS.find(text).ok().flatten() {
+    if let Some(status) = HTTP_STATUS.find(text) {
         found.push(format!("HTTP status '{}'", status.as_str()));
     }
-    if let Some(phrase) = PHRASING.find(text).ok().flatten() {
+    if let Some(phrase) = PHRASING.find(text) {
         found.push(format!("catalogue phrasing '{}'", phrase.as_str()));
     }
     // A dash between two thoughts: say it as two, or with a colon (CL-077).

@@ -516,4 +516,5 @@ fn a_bare_code_is_not_shown_as_an_error() {
     ] {
         assert!(is_sentence(words), "shown as it is: {words:?}");
     }
+    assert!(is_sentence(&"The server's own words. ".repeat(60_000)), "a long one is read to its end");
 }

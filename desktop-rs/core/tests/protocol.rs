@@ -47,6 +47,10 @@ fn sidebar_preview_is_plain_text() {
     );
     assert_eq!(plain_preview_text("- first *point*\n> quoted"), "first point quoted");
     assert_eq!(plain_preview_text("snake_case_name stays"), "snake_case_name stays");
+    assert_eq!(plain_preview_text("*one* _two_ *three four*, a*b*c"), "one two three four, a*b*c");
+    // A text of any length is read to its end.
+    let words = "plain words ".repeat(120_000);
+    assert_eq!(plain_preview_text(&format!("{words}*end*")), format!("{words}end"));
 }
 
 #[test]

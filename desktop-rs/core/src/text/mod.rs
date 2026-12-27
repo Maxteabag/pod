@@ -3,7 +3,9 @@
 
 use std::sync::LazyLock;
 
-use fancy_regex::{Captures, Regex};
+// Patterns here read text of any length, so they use the engine that never
+// backtracks: one that does gives up on a long text, or never ends.
+use regex::{Captures, Regex};
 
 mod code_spans;
 
@@ -208,7 +210,7 @@ fn close_vox_gap(s: &[char], i: usize) -> Vec<char> {
     let line_start = s[..i].iter().rposition(|c| *c == '\n').map_or(0, |k| k + 1);
     let line_before: String = s[line_start..i].iter().collect();
     let mut out: Vec<char>;
-    if LINE_OPENING.is_match(&line_before).unwrap_or(false)
+    if LINE_OPENING.is_match(&line_before)
         || left.is_some_and(|c| ".!?".contains(c))
     {
         // The filler opened a sentence: its comma or stop goes with it and
@@ -276,7 +278,7 @@ fn close_vox_gap(s: &[char], i: usize) -> Vec<char> {
 /// Hide `<vox>` fillers from the written text, with the punctuation only the
 /// filler needed.
 fn drop_vox_for_display(text: &str) -> String {
-    static VOX_CONTENT: LazyLock<Regex> = LazyLock::new(|| re(r"(?is)<vox\b[^>]*>(.*?)</vox>"));
+    static VOX_CONTENT: LazyLock<Regex> = LazyLock::new(|| re(r"(?is)<vox(?-u:\b)[^>]*>(.*?)</vox>"));
     static VOX_EDGE: LazyLock<Regex> =
         LazyLock::new(|| re(r"(?s)^([\s,.;:!?…—–-]*)(.*?)([\s,.;:!?…—–-]*)$"));
     static VOX_RUN: LazyLock<Regex> =
@@ -288,8 +290,6 @@ fn drop_vox_for_display(text: &str) -> String {
             // to the sentence around it, so it moves outside the hidden part.
             let edge = VOX_EDGE
                 .captures(&caps[1])
-                .ok()
-                .flatten()
                 .expect("edge pattern matches anything");
             if edge[2].is_empty() {
                 format!("{}{}", &edge[1], &edge[3])
@@ -365,13 +365,13 @@ fn put_code_back(text: String, code: &[String]) -> String {
 /// in it, which the Host speaks to the user (#653: such a commentary row
 /// stays in view). Read from the markup itself, never guessed from words.
 pub fn has_speech(text: &str) -> bool {
-    static SPEAK_BLOCK: LazyLock<Regex> = LazyLock::new(|| re(r"(?is)<speak\b[^>]*>(.*?)(?:</speak\s*>|$)"));
+    static SPEAK_BLOCK: LazyLock<Regex> = LazyLock::new(|| re(r"(?is)<speak(?-u:\b)[^>]*>(.*?)(?:</speak\s*>|$)"));
     static ANY_TAG: LazyLock<Regex> = LazyLock::new(|| re(r"<[^>]*>"));
     if !carries_speech(text) {
         return false;
     }
     let (text, _) = set_code_aside(text);
-    SPEAK_BLOCK.captures_iter(&text).filter_map(Result::ok).any(|c| {
+    SPEAK_BLOCK.captures_iter(&text).any(|c| {
         c.get(1).is_some_and(|words| !replace_all(&ANY_TAG, words.as_str(), "").trim().is_empty())
     })
 }
@@ -416,13 +416,13 @@ fn may_carry_voice_markup(text: &str, streaming: bool) -> bool {
 /// pause or filler leaves closed only where they were. A still-streaming
 /// reply also hides a voice tag that has not finished arriving.
 pub fn cleaned_display_text(text: &str, streaming: bool) -> String {
-    static SPEAK_TAG: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)</?speak\b[^>]*>"));
+    static SPEAK_TAG: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)</?speak(?-u:\b)[^>]*>"));
     static AUDIO_TAG: LazyLock<Regex> =
-        LazyLock::new(|| re(r"(?i)</?(?:break|speed|volume|emotion)\b[^>]*/?>"));
+        LazyLock::new(|| re(r"(?i)</?(?:break|speed|volume|emotion)(?-u:\b)[^>]*/?>"));
     // A spoken pause often stands in for a comma ("Sure <break/> here's"):
     // mark where it was, then close the gap there only; spacing elsewhere
     // (code, tables) stays.
-    static PAUSE_TAG: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)[ \t]*<break\b[^>]*/?>[ \t]*"));
+    static PAUSE_TAG: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)[ \t]*<break(?-u:\b)[^>]*/?>[ \t]*"));
 
     // Most text has no voice markup: skip the regex passes (previews, code
     // generics, a streaming reply every frame).
@@ -477,7 +477,7 @@ pub fn cleaned_display_text(text: &str, streaming: bool) -> String {
 /// reply with no speech is all written. While a reply streams, a speak block
 /// that has not closed yet runs to the end of what has arrived.
 pub fn reply_parts(text: &str, streaming: bool) -> (String, String) {
-    static SPEAK_BLOCK: LazyLock<Regex> = LazyLock::new(|| re(r"(?is)<speak\b[^>]*>(.*?)(?:</speak\s*>|$)"));
+    static SPEAK_BLOCK: LazyLock<Regex> = LazyLock::new(|| re(r"(?is)<speak(?-u:\b)[^>]*>(.*?)(?:</speak\s*>|$)"));
     if !carries_speech(text) {
         return (String::new(), cleaned_display_text(text, streaming));
     }
@@ -486,7 +486,7 @@ pub fn reply_parts(text: &str, streaming: bool) -> (String, String) {
     let mut spoken: Vec<String> = Vec::new();
     let mut rest = String::with_capacity(text.len());
     let mut last = 0;
-    for caps in SPEAK_BLOCK.captures_iter(text).filter_map(Result::ok) {
+    for caps in SPEAK_BLOCK.captures_iter(text) {
         let (Some(whole), Some(words)) = (caps.get(0), caps.get(1)) else { continue };
         rest.push_str(&text[last..whole.start()]);
         // A block inside a line leaves a space so the words around it stay
@@ -514,6 +514,23 @@ pub fn reply_parts(text: &str, streaming: bool) -> (String, String) {
     }
 }
 
+/// `*word*` and `_word_` without their marks; `snake_case_name` stays.
+fn drop_single_emphasis(text: &str) -> String {
+    static EMPHASIS: LazyLock<Regex> =
+        LazyLock::new(|| re(r"(?:^|\W)([*_])\S(?:[^*_]*\S)?([*_])(?:\W|$)"));
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    while let Some(caps) = EMPHASIS.captures_at(text, at) {
+        let (Some(open), Some(close)) = (caps.get(1), caps.get(2)) else { break };
+        out.push_str(&text[at..open.start()]);
+        out.push_str(&text[open.end()..close.start()]);
+        // What follows the closing mark may stand before the next opening one.
+        at = close.end();
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
 /// One line of plain text for a sidebar preview: markdown tables, headings,
 /// quotes, list markers, emphasis, code fences and link syntax are removed so
 /// a reply that opens with a table reads as words, not pipes and dashes.
@@ -523,14 +540,12 @@ pub fn plain_preview_text(markdown: &str) -> String {
     static LINE_PREFIX: LazyLock<Regex> = LazyLock::new(|| re(r"^(#{1,6}\s+|>\s*|[-*+]\s+)"));
     static LINK: LazyLock<Regex> = LazyLock::new(|| re(r"!?\[([^\]]*)\]\([^)]*\)"));
     static EMPHASIS: LazyLock<Regex> = LazyLock::new(|| re(r"(\*\*|__|~~|`)"));
-    static SINGLE_EMPHASIS: LazyLock<Regex> =
-        LazyLock::new(|| re(r"(^|\W)[*_](\S(?:[^*_]*\S)?)[*_](?=\W|$)"));
     let mut text = String::with_capacity(markdown.len());
     for line in markdown.split('\n') {
         let line = line.trim();
         if line.is_empty()
             || line.starts_with("```")
-            || (line.contains("--") && TABLE_SEPARATOR.is_match(line).unwrap_or(false))
+            || (line.contains("--") && TABLE_SEPARATOR.is_match(line))
         {
             continue;
         }
@@ -561,7 +576,7 @@ pub fn plain_preview_text(markdown: &str) -> String {
         text = replace_all(&EMPHASIS, &text, "");
     }
     if text.contains('*') || text.contains('_') {
-        text = replace_all(&SINGLE_EMPHASIS, &text, "$1$2");
+        text = drop_single_emphasis(&text);
     }
     simplified(&text)
 }
