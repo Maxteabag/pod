@@ -101,7 +101,7 @@ fn check_signed_in(ledger: &mut RepairLedger, read_at: i64, now: i64) -> bool {
 #[test]
 fn an_uncertain_repair_pauses_its_account_and_leaves_the_others_repaired() {
     let seats = seats_with_salt();
-    let mut ledger = with_a_paused(NOW);
+    let ledger = with_a_paused(NOW);
     assert!(ledger.active.is_none(), "the slot is free for the others");
     assert_eq!(row(&ledger, &seats, "saved-a").paused_at, Some(NOW));
     assert_eq!(ledger.preview(), "Auth repair: paused: 1");
