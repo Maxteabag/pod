@@ -76,6 +76,9 @@ fn plan(
         let rec_id = session.recording_id.as_deref().unwrap_or(&session.id);
         return Ok(Step::AlreadyFinalized(store::find(db, rec_id)?));
     }
+    if session.status == discard::STATUS {
+        return Err(discarded());
+    }
     let (ext, mime) = audio::format_for("", &session.mime)?;
     let held = held(db, id)?;
     let mut on_disk: Vec<(u32, Chunk)> = load_chunks(db, id)?
@@ -278,6 +281,9 @@ fn commit(
         let rec_id = current.recording_id.as_deref().unwrap_or(&current.id);
         return store::find(db, rec_id).map(Some);
     }
+    if current.status == discard::STATUS {
+        return Err(discarded());
+    }
     if held(db, id)? != plan.held {
         return Ok(None);
     }
@@ -332,17 +338,22 @@ pub(super) async fn finalize(
     Path(id): Path<String>,
     Json(req): Json<FinalizeRequest>,
 ) -> Answer<Json<Recording>> {
+    let saved = save(&app, id.clone(), req).await;
+    discard::settle(&app, id, saved).await.map(Json)
+}
+
+async fn save(app: &App, id: String, req: FinalizeRequest) -> Answer<Recording> {
     let staging = chunks_dir(&app.config.data_dir, &id);
     let root = app.config.data_dir.join("recordings");
     for _ in 0..ATTEMPTS {
         let (session_id, dir) = (id.clone(), staging.clone());
         let (total, recover) = (req.total_chunks, req.recover);
-        let step = store::access(&app, move |_, db| {
+        let step = store::access(app, move |_, db| {
             plan(db, &session_id, &dir, total, recover)
         })
         .await?;
         let plan = match step {
-            Step::AlreadyFinalized(recording) => return Ok(Json(recording)),
+            Step::AlreadyFinalized(recording) => return Ok(recording),
             Step::Stitch(plan) => plan,
         };
 
@@ -386,7 +397,7 @@ pub(super) async fn finalize(
             tags: Vec::new(),
             audio_url: format!("/recordings/{id}/audio"),
         };
-        let saved = store::access(&app, move |app, db| commit(app, db, &plan, &audio, draft));
+        let saved = store::access(app, move |app, db| commit(app, db, &plan, &audio, draft));
         let Some(recording) = saved.await? else {
             continue;
         };
@@ -397,7 +408,7 @@ pub(super) async fn finalize(
         {
             eprintln!("clarp-host: chunk staging cleanup ({id}): {e}");
         }
-        return Ok(Json(recording));
+        return Ok(recording);
     }
     Err(conflict(json!({"error": "chunks are still arriving"})))
 }

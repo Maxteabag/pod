@@ -4560,6 +4560,30 @@ output takes effect immediately. Otherwise the Host runs `command` or uses
 the stored spec. The built-in actions are available alongside custom actions.
 
 
+## Recording sessions (features `recordings_chunked` and `recording_session_discard`)
+
+A long recording is sent in pieces while it runs, so a phone that dies loses seconds of it, not hours.
+
+- `POST /recordings/sessions` with `{"client_id", "title"?, "mime"?}` opens a session, `201`; the same
+  `client_id` again answers the same session, `200`.
+- `PUT /recordings/sessions/{id}/chunks/{seq}` stores one piece (from 0), with optional
+  `X-Chunk-Sha256` and `X-Chunk-Duration-Ms`.
+- `POST /recordings/sessions/{id}/finalize` with `{"total_chunks", "title"?, "duration_ms"?}` makes one
+  recording of them, or answers `409` with `missing_seqs`. `{"recover": true}` saves what there is.
+- `GET /recordings/sessions` lists the sessions that were never finished: what an app offers to recover.
+- `DELETE /recordings/sessions/{id}` (feature `recording_session_discard`, Rust Host contract 315) throws
+  one away: its pieces, its title and anything left on disk.
+  - `{id}` is the session's `id` or its `client_id`.
+  - The answer is `200`, `{"ok": true, "id", "status": "discarded"}`, however often it is sent and for a
+    session the Host does not know.
+  - A session already saved is not touched: `{"ok": true, "id", "status": "finalized", "recording_id"}`.
+    `DELETE /recordings/{recording_id}` deletes the recording.
+  - From then on the session answers `410` to everything else, and a `POST` with its `client_id` does too.
+
+An app sends the `DELETE` when the user discards a take, and only then: a take cut off by a crash or a
+lost connection stays, to be recovered. An app that is offline keeps the discard and sends it when the
+Host is back, and does not offer the session for recovery in the meantime.
+
 ## Lockdown Mode (feature `lockdown_mode`, Rust Host contract 286)
 
 Host-enforced, un-bypassable focus shield persisted in `<data_dir>/lockdown.sqlite`

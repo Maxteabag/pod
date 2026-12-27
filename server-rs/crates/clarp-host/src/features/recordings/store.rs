@@ -104,6 +104,7 @@ fn open(dir: &std::path::Path) -> Answer<Connection> {
             eprintln!("clarp-host: recording cleanup: {}", e.message());
         }
     }
+    discard::sweep(&db, dir)?;
     // Clean up any chunk staging directories left behind by a crash after finalize commit.
     let mut finalized_stmt =
         db.prepare("SELECT id FROM recording_sessions WHERE status='finalized'")?;

@@ -1,6 +1,7 @@
 //! Host-wide recordings. The feature owns the HTTP routes, audio library and agent tool.
 mod audio;
 mod cli;
+mod discard;
 mod finalize;
 mod sessions;
 mod store;
@@ -24,7 +25,12 @@ use serde_json::{Value, json};
 use std::{path::PathBuf, sync::Arc};
 
 pub const TOOL: &str = "pod-recordings";
-pub const CAPABILITIES: &[&str] = &["recordings", "recordings_audio_only", "recordings_chunked"];
+pub const CAPABILITIES: &[&str] = &[
+    "recordings",
+    "recordings_audio_only",
+    "recordings_chunked",
+    "recording_session_discard",
+];
 pub const EVENT_KINDS: EventKinds = EventKinds {
     exact: &[],
     prefixes: &["recording."],
@@ -61,7 +67,10 @@ impl PodHostFeature for Recordings {
                 "/recordings/sessions",
                 get(sessions::list).post(sessions::create),
             )
-            .route("/recordings/sessions/{id}", get(sessions::get))
+            .route(
+                "/recordings/sessions/{id}",
+                get(sessions::get).delete(discard::discard),
+            )
             .route(
                 "/recordings/sessions/{id}/chunks/{seq}",
                 put(sessions::upload_chunk).layer(DefaultBodyLimit::disable()),
@@ -110,6 +119,13 @@ fn missing_session() -> Error {
     Error(
         StatusCode::NOT_FOUND,
         json!({"error": "recording session not found"}),
+    )
+}
+/// The user threw the take away: nothing more of it is taken, and there is nothing to retry.
+fn discarded() -> Error {
+    Error(
+        StatusCode::GONE,
+        json!({"error": "recording session was discarded"}),
     )
 }
 fn disk(e: impl std::fmt::Display) -> Error {

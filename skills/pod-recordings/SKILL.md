@@ -49,3 +49,7 @@ pod-recordings tag "$id" "singing,practice"
 Notes and tags replace the previous values. Only use
 `pod-recordings delete "$id"` for an explicitly requested deletion. It
 removes the library's audio file and metadata.
+
+A take the user discarded in an app is not in this library and cannot be brought back. From contract 315
+(`recording_session_discard`) what was already streamed of it is deleted on the Host as well. A take that
+was only cut off is not discarded: the user recovers it in the app's Recordings.

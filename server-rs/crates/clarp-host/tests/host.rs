@@ -305,6 +305,8 @@ mod r108_stream_ids;
 mod r136_peer_wait;
 #[path = "host/r175_engine_order.rs"]
 mod r175_engine_order;
+#[path = "host/recording_discard.rs"]
+mod recording_discard;
 #[path = "host/recordings.rs"]
 mod recordings;
 #[path = "host/relay_aliases.rs"]

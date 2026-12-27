@@ -68,6 +68,17 @@ pub(super) struct SessionRow {
     updated_at_ms: i64,
 }
 
+impl SessionRow {
+    /// Refuses a session that takes no more audio.
+    fn open(self) -> Answer<Self> {
+        match self.status.as_str() {
+            "recording" => Ok(self),
+            discard::STATUS => Err(discarded()),
+            _ => Err(conflict(json!({"error": "session already finalized"}))),
+        }
+    }
+}
+
 pub(super) struct ChunkRow {
     pub(super) seq: u32,
     pub(super) sha256: String,
@@ -213,6 +224,9 @@ pub(super) async fn create(
 
     let (status, view) = store::access(&app, move |app, db| {
         if let Some(existing) = load_session_by_client(db, &client_id)? {
+            if existing.status == discard::STATUS {
+                return Err(discarded());
+            }
             return Ok((StatusCode::OK, build_view(db, existing)?));
         }
         if let Some(recording) = store::existing(db, &None, &Some(client_id.clone()))? {
@@ -292,6 +306,9 @@ pub(super) async fn get(
 ) -> Answer<Json<SessionView>> {
     let view = store::access(&app, move |_, db| {
         let session = load_session(db, &id)?.ok_or_else(missing_session)?;
+        if session.status == discard::STATUS {
+            return Err(discarded());
+        }
         build_view(db, session)
     })
     .await?;
@@ -304,6 +321,17 @@ pub(super) async fn upload_chunk(
     headers: HeaderMap,
     body: Body,
 ) -> Answer<Json<ChunkReceipt>> {
+    let receipt = receive_chunk(&app, id.clone(), seq, headers, body).await;
+    discard::settle(&app, id, receipt).await.map(Json)
+}
+
+async fn receive_chunk(
+    app: &App,
+    id: String,
+    seq: u32,
+    headers: HeaderMap,
+    body: Body,
+) -> Answer<ChunkReceipt> {
     let expected_sha256 = match headers.get("x-chunk-sha256") {
         Some(v) => {
             let s = v
@@ -328,11 +356,10 @@ pub(super) async fn upload_chunk(
     };
 
     let session_id = id.clone();
-    let ext = store::access(&app, move |_, db| {
-        let session = load_session(db, &session_id)?.ok_or_else(missing_session)?;
-        if session.status != "recording" {
-            return Err(conflict(json!({"error": "session already finalized"})));
-        }
+    let ext = store::access(app, move |_, db| {
+        let session = load_session(db, &session_id)?
+            .ok_or_else(missing_session)?
+            .open()?;
         let (ext, _) = audio::format_for("", &session.mime)?;
         Ok(ext)
     })
@@ -374,11 +401,8 @@ pub(super) async fn upload_chunk(
     drop(file);
 
     let final_path = dir.join(&filename);
-    let receipt = store::access(&app, move |app, db| {
-        let session = load_session(db, &id)?.ok_or_else(missing_session)?;
-        if session.status != "recording" {
-            return Err(conflict(json!({"error": "session already finalized"})));
-        }
+    store::access(app, move |app, db| {
+        load_session(db, &id)?.ok_or_else(missing_session)?.open()?;
         let existing: Option<(String, i64)> = db
             .query_row(
                 "SELECT sha256, bytes FROM recording_chunks WHERE session_id=? AND seq=?",
@@ -447,9 +471,7 @@ pub(super) async fn upload_chunk(
             total_bytes: summary.total_bytes,
         })
     })
-    .await?;
-
-    Ok(Json(receipt))
+    .await
 }
 
 #[cfg(test)]
