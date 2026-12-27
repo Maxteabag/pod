@@ -1,0 +1,95 @@
+// Five OKLab stops. The page colour doubles as the sixth stop.
+uniform float3 k0, k1, k2, k3, k4;
+uniform float time, light;
+uniform float2 resolution;
+uniform float height;
+
+float hash(float2 p) {
+    float3 q = fract(p.xyx * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+
+float noiseValue(float2 p) {
+    float2 i = floor(p), f = fract(p);
+    f = f*f*f*(f*(f*6.0-15.0)+10.0);
+    return mix(mix(hash(i), hash(i+float2(1,0)), f.x),
+               mix(hash(i+float2(0,1)), hash(i+1.0), f.x), f.y);
+}
+
+float fbm(float2 p) {
+    float a = 0.55, s = 0.0;
+    for (int i = 0; i < 4; i++) {
+        s += a * noiseValue(p);
+        p = float2x2(1.6, 1.2, -1.2, 1.6) * p + 5.7;
+        a *= 0.42;
+    }
+    return s / 0.92;
+}
+
+float3 srgb(float3 l) {
+    float3 m = float3(l.x+0.3963*l.y+0.2158*l.z, l.x-0.1056*l.y-0.0639*l.z, l.x-0.0895*l.y-1.2915*l.z);
+    m = m*m*m;
+    float3 c = saturate(float3(4.0767*m.x-3.3077*m.y+0.231*m.z,
+                                -1.2684*m.x+2.6098*m.y-0.3413*m.z,
+                                -0.0042*m.x-0.7034*m.y+1.7076*m.z));
+    return mix(c*12.92, 1.055*pow(c, float3(1.0/2.4))-0.055, step(float3(0.0031308), c));
+}
+
+float3 ramp(float t) {
+    t = clamp(t, 0.0, 4.9999);
+    float f = fract(t);
+    f = mix(f, f*f*(3.0-2.0*f), 0.6);
+    if (t < 1.0) return mix(k0,k1,f);
+    if (t < 2.0) return mix(k1,k2,f);
+    if (t < 3.0) return mix(k2,k3,f);
+    if (t < 4.0) return mix(k3,k4,f);
+    return mix(k4,k0,f);
+}
+
+float line(float x) {
+    return 0.56 - 0.34*(x-0.27) + 0.10*sin(x*4.4-time*0.42+0.4) + 0.045*sin(x*8.3-time*0.27+2.0);
+}
+
+float across(float2 p, float h) {
+    float s = (line(p.x+0.004)-line(p.x-0.004))/0.008;
+    return (p.y-line(p.x))/h/sqrt(1.0+0.6*s*s);
+}
+
+float contour(float2 p) {
+    return (p.y-line(p.x)*0.9)*height/9.5 + (fbm(p*3.4+float2(0.0,time*0.03))-0.5)*7.0;
+}
+
+float3 rose(float2 p, float2 frag) {
+    float t = (across(p,0.66)+0.5)*5.0;
+    float l = contour(p);
+    // Runtime effects must also run on Skia's raster backend. Reconstruct
+    // fwidth from the same horizontal and vertical fragment-quad neighbours.
+    float2 offset = (1.0 - 2.0*mod(floor(frag),2.0))/resolution.y;
+    float w = max(0.000001, abs(contour(p+float2(offset.x,0))-l) + abs(contour(p+float2(0,offset.y))-l));
+    float e = smoothstep(0.1,1.5,min(t,5.0-t));
+    float th = mix(0.055,0.40,e);
+    float3 ink = mix(mix(k0,k1,0.55),ramp(t),smoothstep(0.0,0.5,e));
+    return mix(k0,ink,1.0-smoothstep(-w,w,abs(fract(l)-0.5)-th));
+}
+
+float3 storm(float2 p) {
+    float2 u = p*2.7 + float2(time*0.018,time*0.035);
+    float2 w = float2(fbm(u+3.1),fbm(u+float2(8.3,2.8)))-0.5;
+    float2 v = u*1.15 + w*0.85;
+    float n = fbm(v), up = fbm(v+float2(-0.04,-0.16));
+    float fine = fbm(p*8.5+w*1.6+float2(0.0,time*0.05));
+    float d = across(p+float2(0.0,(n-0.5)*0.62+(fine-0.5)*0.13),0.72);
+    float t = (d+0.5)*5.0;
+    float3 c = ramp(t);
+    float lit = saturate(0.62+(up-n)*2.6+(fine-0.5)*0.7);
+    float b = smoothstep(0.15,1.4,min(t,5.0-t));
+    return mix(c,light > 0.5 ? mix(k3,c,0.80) : mix(k0,c,0.52),(1.0-lit)*b);
+}
+
+half4 main(float2 frag) {
+    float2 p = frag/resolution.y;
+    float3 c = smoke ? storm(p) : rose(p,frag);
+    float dither = (hash(float2(frag.x,resolution.y-frag.y))-0.5)/255.0;
+    return half4(saturate(srgb(c) + dither),1.0);
+}

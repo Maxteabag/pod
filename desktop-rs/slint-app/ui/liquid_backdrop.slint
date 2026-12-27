@@ -3,6 +3,7 @@ import { ChatLook } from "design.slint";
 export global LiquidPrism {
     in property <bool> enabled;
     in property <bool> gpu;
+    in property <bool> textured;
     // Unit step of a critically damped spring, settled within 0.2%.
     public pure function response(t: float) -> float {
         let x = 8.5 * Math.clamp(t, 0, 1);

@@ -101,3 +101,35 @@ msgstr "Fiolette detaljer og lavendelfargede meldingsbobler."
 #. Appearance, Studio Dark theme, description of its typography and palette
 msgid "Warm charcoal, off-white type and apricot highlights."
 msgstr "Varm koksgrå bakgrunn, kremhvit tekst og aprikosfargede detaljer."
+
+#. Keep this theme name in English.
+msgid "Rose Thread"
+msgstr "Rose Thread"
+
+#. Appearance, Rose Thread theme description
+msgid "Green and pink contour lines on near-black."
+msgstr "Grønne og rosa konturlinjer på nesten svart bakgrunn."
+
+#. Appearance, light theme name
+msgid "Rose Thread Light"
+msgstr "Rose Thread (lys)"
+
+#. Appearance, Rose Thread Light theme description
+msgid "Green and pink contour lines on ivory."
+msgstr "Grønne og rosa konturlinjer på elfenbenshvit bakgrunn."
+
+#. Keep this theme name in English.
+msgid "Storm Smoke"
+msgstr "Storm Smoke"
+
+#. Appearance, Storm Smoke theme description
+msgid "Violet clouds with peach highlights at dusk."
+msgstr "Fiolette skyer med ferskenfarget lys i skumringen."
+
+#. Appearance, light theme name
+msgid "Storm Smoke Light"
+msgstr "Storm Smoke (lys)"
+
+#. Appearance, Storm Smoke Light theme description
+msgid "Lavender clouds in a pale pink sky."
+msgstr "Lavendelfargede skyer på en blekrosa himmel."

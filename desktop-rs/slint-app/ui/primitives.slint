@@ -149,9 +149,11 @@ export component MessageBubble inherits Rectangle {
     // A match keeps the shape of its message and takes the highlight tint.
     property <bool> filled: root.card || root.prompt || (Design.log && root.outgoing);
     property <color> surface: root.outgoing ? Palette.bubble
-        : Design.tactile || Design.recessed ? Palette.sunken : Palette.raised;
+        : Design.tactile || Design.recessed || (LiquidPrism.textured && Palette.light) ? Palette.sunken : Palette.raised;
     background: root.highlighted ? (!root.filled ? transparent
             : Palette.accent.mix(Design.log ? Palette.window : root.surface, 0.18))
+        // Preserve the verified bubble opacity over the full gradient.
+        : LiquidPrism.textured && root.card ? root.surface.with-alpha(Design.surface-opacity * root.arrival)
         : LiquidPrism.gpu && (root.card || root.prompt) ? (root.outgoing ? Palette.bubble : Palette.raised).with-alpha((Palette.light ? 0.69 : 0.58) * root.arrival)
         : Design.log && root.outgoing ? Palette.accent.with-alpha(0.075)
         : root.outgoing ? Palette.bubble.transparentize(1 - Design.surface-opacity * root.arrival)

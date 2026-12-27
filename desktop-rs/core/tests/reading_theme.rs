@@ -169,3 +169,24 @@ fn the_font_list_marks_monospace_families_and_filters_by_words() {
     assert_eq!(found("sans mono", false), ["DejaVu Sans Mono", "Noto Sans Mono"], "every word must match");
     assert_eq!(found("", true).len(), 4);
 }
+
+#[test]
+fn textured_message_ink_survives_the_entire_gradient() {
+    use beauty_compiler::readability::over;
+    for id in ["rose-thread", "rose-thread-light", "storm-smoke", "storm-smoke-light"] {
+        let t = theme(id);
+        assert_eq!(t["id"], id);
+        let incoming = if t["light"] == true { "sunken" } else { "raised" };
+        let opacity = grammar(id).surface_opacity;
+        for fill in [incoming, "bubble"] {
+            // Black and white bound every channel, including crossfades.
+            for under in ["#000000", "#ffffff"] {
+                let surface = over(s(t, fill), opacity, under).unwrap();
+                for (ink, minimum) in [("text", 8.4), ("secondary", 4.6), ("mutedText", 4.6), ("faintText", 4.6)] {
+                    let ratio = contrast(s(t, ink), &surface);
+                    assert!(ratio >= minimum, "{id} {ink} on {fill} over {under}: {ratio}");
+                }
+            }
+        }
+    }
+}

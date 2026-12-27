@@ -223,11 +223,13 @@ export component AppWindow inherits Window {
     changed prism-still => { if (self.prism-still) { LiquidPrism.settle(); } }
     out property <bool> prism-running: LiquidPrism.enabled && !root.prism-still && ChatLook.window-shown
         && (LiquidPrism.gpu || root.surface == "chats" || root.surface == "updates" || root.surface == "intentions") && !PlaybackBridge.fullscreen;
-    property <duration> prism-tick: LiquidPrism.gpu && root.prism-running ? animation-tick() : 0ms;
-    changed prism-tick => { if (LiquidPrism.gpu && root.prism-running) { LiquidPrism.advance(); } }
+    // Textured fields share a capped clock on Skia and software.
+    property <bool> prism-vsync: LiquidPrism.gpu && !LiquidPrism.textured;
+    property <duration> prism-tick: root.prism-vsync && root.prism-running ? animation-tick() : 0ms;
+    changed prism-tick => { if (root.prism-vsync && root.prism-running) { LiquidPrism.advance(); } }
     Timer {
-        interval: 33ms;
-        running: !LiquidPrism.gpu && root.prism-running;
+        interval: LiquidPrism.textured ? 34ms : 33ms;
+        running: !root.prism-vsync && root.prism-running;
         triggered => { LiquidPrism.advance(); }
     }
 

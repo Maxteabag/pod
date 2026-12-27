@@ -273,6 +273,9 @@ pub(crate) fn apply(window: &AppWindow, id: &str, previous_base: slint::Color) {
     }
     gpu::install(window, &prism.get_theme(), theme, previous_base);
     prism.set_theme(theme.into());
+    prism.set_textured(fields::THEMES.iter().any(|(name, field)| {
+        *name == id && matches!(field, fields::Field::Textured(_))
+    }));
     prism.set_enabled(active);
     if !active {
         prism.set_frame(Image::default());

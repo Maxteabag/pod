@@ -101,3 +101,35 @@ msgstr "壁炉"
 #. Appearance, animated theme
 msgid "Amber flames and sparks over glowing coals"
 msgstr "炽热的炭火上跃动着琥珀色火焰和火星"
+
+#. Keep this theme name in English.
+msgid "Rose Thread"
+msgstr "Rose Thread"
+
+#. Appearance, Rose Thread theme description
+msgid "Green and pink contour lines on near-black."
+msgstr "近黑色背景上交织着绿色和粉色等高线。"
+
+#. Appearance, light theme name
+msgid "Rose Thread Light"
+msgstr "Rose Thread（浅色）"
+
+#. Appearance, Rose Thread Light theme description
+msgid "Green and pink contour lines on ivory."
+msgstr "象牙白背景上交织着绿色和粉色等高线。"
+
+#. Keep this theme name in English.
+msgid "Storm Smoke"
+msgstr "Storm Smoke"
+
+#. Appearance, Storm Smoke theme description
+msgid "Violet clouds with peach highlights at dusk."
+msgstr "暮色中的紫色云层泛着桃色霞光。"
+
+#. Appearance, light theme name
+msgid "Storm Smoke Light"
+msgstr "Storm Smoke（浅色）"
+
+#. Appearance, Storm Smoke Light theme description
+msgid "Lavender clouds in a pale pink sky."
+msgstr "淡粉色天空中飘着淡紫色云朵。"

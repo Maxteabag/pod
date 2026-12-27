@@ -8,7 +8,9 @@ mod glass;
 mod organic;
 mod print;
 mod sky;
+mod textured;
 mod thermal;
+pub(super) use textured::Gradient;
 
 type Color = [f32; 3];
 const fn rgb(hex: u32) -> Color {
@@ -49,8 +51,9 @@ pub(super) enum Field {
     Jazz,
     Studio,
     Terminal,
+    Textured(Gradient),
 }
-pub(super) const THEMES: [(&str, Field); 22] = [
+pub(super) const THEMES: [(&str, Field); 26] = [
     ("aurora-prism", Field::Glass(0)),
     ("solar-prism", Field::Glass(1)),
     ("crimson-prism", Field::Glass(2)),
@@ -73,6 +76,10 @@ pub(super) const THEMES: [(&str, Field); 22] = [
     ("midnight-jazz-noir", Field::Jazz),
     ("nocturne-studio", Field::Studio),
     ("cyber-terminal", Field::Terminal),
+    ("rose-thread", Field::Textured(Gradient::Rose)),
+    ("rose-thread-light", Field::Textured(Gradient::RoseLight)),
+    ("storm-smoke", Field::Textured(Gradient::Storm)),
+    ("storm-smoke-light", Field::Textured(Gradient::StormLight)),
 ];
 
 #[derive(Clone, Copy)]
@@ -128,6 +135,10 @@ impl Field {
             Self::Silk | Self::Mesh | Self::Pool | Self::Muscat | Self::Fireplace | Self::Lava => {
                 (super::WIDTH, super::HEIGHT)
             }
+            // Match the 640x320 presentation. Smoke takes the existing
+            // bilinear path from a half-width, half-height source.
+            Self::Textured(g) if g.smoke() => (super::WIDTH, super::HEIGHT),
+            Self::Textured(_) => (2 * super::WIDTH, 2 * super::HEIGHT),
             _ => (512, 288),
         };
         let s = Scene { w, h, base, t, e };
@@ -145,6 +156,7 @@ impl Field {
             | Self::Jazz
             | Self::Studio
             | Self::Terminal => atmosphere::render(s, self),
+            Self::Textured(g) => textured::render(s, g),
             Self::Rings => sky::rings(s),
             Self::Stars => sky::stars(s),
             Self::Compass => print::compass(s),
@@ -173,7 +185,11 @@ mod tests {
                 theme["light"],
                 matches!(
                     field,
-                    Field::Riso | Field::Compass | Field::Muscat | Field::Arctic
+                    Field::Riso
+                        | Field::Compass
+                        | Field::Muscat
+                        | Field::Arctic
+                        | Field::Textured(Gradient::RoseLight | Gradient::StormLight)
                 )
             );
             let c = crate::view::color(theme["window"].as_str().unwrap()).unwrap();

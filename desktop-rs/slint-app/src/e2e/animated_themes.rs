@@ -76,6 +76,7 @@ pub(super) fn run(out: String) {
                         == matches!(
                             id,
                             "riso-halftone" | "compass-field" | "sunlit-muscat" | "arctic-glass"
+                                | "rose-thread-light" | "storm-smoke-light"
                         ),
                     "correct ink polarity",
                 );

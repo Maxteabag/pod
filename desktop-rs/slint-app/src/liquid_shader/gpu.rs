@@ -7,10 +7,16 @@ use skia::{
     Canvas, FilterMode, ImageFilter, Matrix, RuntimeEffect, image_filters as filters,
     runtime_effect::RuntimeShaderBuilder as Builder,
 };
-use std::{cell::Cell, rc::Rc, time::Instant};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Instant,
+};
 
 struct Programs {
     field: RuntimeEffect,
+    rose: RuntimeEffect,
+    storm: RuntimeEffect,
     lens: RuntimeEffect,
     pyramid: [ImageFilter; 3],
 }
@@ -19,7 +25,18 @@ impl Programs {
     fn compile() -> Result<Self, String> {
         let kawase = RuntimeEffect::make_for_shader(include_str!("kawase.sksl"), None)?;
         let frost = |levels| Self::frost(&kawase, levels).ok_or("invalid blur filter");
+        let textured = |smoke: bool| {
+            RuntimeEffect::make_for_shader(
+                format!(
+                    "const bool smoke = {smoke};\n{}",
+                    include_str!("textured.sksl")
+                ),
+                None,
+            )
+        };
         Ok(Self {
+            rose: textured(false)?,
+            storm: textured(true)?,
             field: RuntimeEffect::make_for_shader(include_str!("field.sksl"), None)?,
             lens: RuntimeEffect::make_for_shader(include_str!("lens.sksl"), None)?,
             pyramid: [frost(1)?, frost(2)?, frost(3)?],
@@ -96,6 +113,8 @@ struct Scene {
     previous_base: [f32; 3],
     clock: Cell<Clock>,
     announced: Cell<bool>,
+    // Reuse the GPU image during input redraws and while motion is paused.
+    cached: RefCell<Option<(FieldFrame, skia::Shader)>>,
 }
 
 fn index(id: &str) -> Option<f32> {
@@ -141,12 +160,18 @@ pub(super) fn install(window: &AppWindow, old: &str, id: &str, old_color: slint:
             previous_base,
             clock: Cell::new(clock),
             announced: Cell::new(prism.get_gpu()),
+            cached: RefCell::new(None),
         })),
     );
 }
 
 impl Scene {
-    fn shader(&self, window: &AppWindow) -> Option<effects::Background> {
+    fn shader(
+        &self,
+        window: &AppWindow,
+        canvas: &Canvas,
+        presenting: bool,
+    ) -> Option<effects::Background> {
         let prism = window.global::<LiquidPrism>();
         let size = window.window().size();
         if size.width == 0 || size.height == 0 {
@@ -156,12 +181,15 @@ impl Scene {
         let now = Instant::now();
         let elapsed = now.duration_since(clock.last).as_secs_f32();
         let dt = elapsed.min(0.067);
-        clock.last = now;
+        let textured = gradient(self.theme).is_some();
+        let advance = !textured || elapsed >= 1. / 30.;
         if window.global::<ChatLook>().get_reduced_motion() {
+            clock.last = now;
             clock.phase = STILL_PHASE.into();
             clock.energy = Spring { x: 0., v: 0. };
             clock.blend = Spring { x: 1., v: 0. };
-        } else if window.get_prism_running() {
+        } else if window.get_prism_running() && advance {
+            clock.last = now;
             clock
                 .energy
                 .step(if prism.get_working() { WORKING } else { IDLE }, dt, 7.);
@@ -186,21 +214,46 @@ impl Scene {
             time: clock.phase as f32,
             chat: window.get_surface() == "chats" && !window.get_selected_name().is_empty(),
         };
-        Self::compose(&self.programs.field, &frame, window.get_window_opacity())
+        let opacity = window.get_window_opacity();
+        if textured && presenting {
+            let mut cache = self.cached.borrow_mut();
+            if let Some((last, shader)) = cache.as_ref()
+                && last == &frame
+            {
+                return Some(effects::Background {
+                    shader: shader.clone(),
+                    opacity,
+                });
+            }
+            let background = Self::compose(&self.programs, canvas, &frame, opacity)?;
+            *cache = Some((frame, background.shader.clone()));
+            return Some(background);
+        }
+        Self::compose(&self.programs, canvas, &frame, opacity)
     }
 
     fn compose(
-        effect: &RuntimeEffect,
+        programs: &Programs,
+        canvas: &Canvas,
         frame: &FieldFrame,
         opacity: f32,
     ) -> Option<effects::Background> {
         Some(effects::Background {
-            shader: frame.shader(effect)?,
+            shader: frame.shader(programs, canvas)?,
             opacity,
         })
     }
 }
 
+fn gradient(index: f32) -> Option<fields::Gradient> {
+    let (_, field) = fields::THEMES.get((index as usize).checked_sub(1)?)?;
+    match field {
+        fields::Field::Textured(g) => Some(*g),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
 struct FieldFrame {
     physical: [f32; 2],
     scale: f32,
@@ -215,7 +268,84 @@ struct FieldFrame {
 }
 
 impl FieldFrame {
-    fn shader(&self, effect: &RuntimeEffect) -> Option<skia::Shader> {
+    fn shader(&self, programs: &Programs, canvas: &Canvas) -> Option<skia::Shader> {
+        // Keep the original one-pass crossfade for the other fields.
+        if gradient(self.theme).is_none() && (self.blend >= 1. || gradient(self.previous).is_none())
+        {
+            return self.field(&programs.field);
+        }
+        let draw = |theme, base| {
+            if let Some(g) = gradient(theme) {
+                self.textured(programs, canvas, g, base)
+            } else {
+                Self {
+                    theme,
+                    base,
+                    blend: 1.,
+                    ..*self
+                }
+                .field(&programs.field)
+            }
+        };
+        if self.blend <= 0. {
+            return draw(self.previous, self.previous_base);
+        }
+        let current = draw(self.theme, self.base)?;
+        if self.blend >= 1. {
+            return Some(current);
+        }
+        let previous = draw(self.previous, self.previous_base)?;
+        let alpha = skia::Color::from_argb((255. * self.blend).round() as u8, 0, 0, 0);
+        let fade = skia::color_filters::blend(alpha, skia::BlendMode::DstIn)?;
+        Some(skia::shaders::blend(
+            skia::BlendMode::SrcOver,
+            previous,
+            current.with_color_filter(fade),
+        ))
+    }
+
+    fn textured(
+        &self,
+        programs: &Programs,
+        canvas: &Canvas,
+        g: fields::Gradient,
+        base: [f32; 3],
+    ) -> Option<skia::Shader> {
+        // Shade into a device-local surface, never a CPU readback. Preserve
+        // logical point spacing even when the cloud has only 1/4 the pixels.
+        let effect = if g.smoke() {
+            &programs.storm
+        } else {
+            &programs.rose
+        };
+        let [w, h] = self
+            .physical
+            .map(|v| if g.smoke() { (v * 0.5).ceil() } else { v });
+        let mut b = Builder::new(effect.clone());
+        b.set_uniform_float("resolution", &[w, h]).ok()?;
+        b.set_uniform_float("height", &[self.physical[1] / self.scale])
+            .ok()?;
+        b.set_uniform_float("light", &[if g.light() { 1. } else { 0. }])
+            .ok()?;
+        b.set_uniform_float("time", &[fields::Gradient::phase(self.time, self.energy)])
+            .ok()?;
+        let stops = g.stops(base.map(|v| v * 255.));
+        for (key, stop) in ["k0", "k1", "k2", "k3", "k4"].into_iter().zip(stops) {
+            b.set_uniform_float(key, &stop).ok()?;
+        }
+        let info = canvas.image_info().with_dimensions((w as i32, h as i32));
+        let mut surface = canvas.new_surface(&info, None)?;
+        let shader = b.make_shader(&Matrix::default())?;
+        surface
+            .canvas()
+            .draw_paint(skia::Paint::default().set_shader(shader));
+        let scale = Matrix::scale((self.physical[0] / w, self.physical[1] / h));
+        surface
+            .image_snapshot()
+            .to_shader(None, FilterMode::Linear, &scale)
+    }
+
+    fn field(&self, effect: &RuntimeEffect) -> Option<skia::Shader> {
         // draw_paint uses physical coordinates. Convert both axes to points
         // here and the fragment to points in SkSL, exactly once.
         let size = self.physical.map(|v| (v / self.scale).max(1.));
@@ -247,12 +377,12 @@ impl Effects for Scene {
         if !presenting {
             // A raster screenshot must not switch the live window to fallback.
             return (gpu && self.announced.get())
-                .then(|| self.shader(&window))
+                .then(|| self.shader(&window, canvas, presenting))
                 .flatten();
         }
         let shader = canvas
             .recording_context()
-            .and_then(|_| self.shader(&window));
+            .and_then(|_| self.shader(&window, canvas, presenting));
         let active = shader.is_some();
         if self.announced.replace(active) != active {
             // Do not mutate bindings during the component traversal.
@@ -366,7 +496,9 @@ mod tests {
             energy: IDLE,
             chat: false,
         };
-        let draw = |f: &FieldFrame| raster(f.shader(&programs.field).unwrap(), (160, 100));
+        let mut target = skia::surfaces::raster_n32_premul((160, 100)).unwrap();
+        let canvas = target.canvas();
+        let draw = |f: &FieldFrame| raster(f.shader(&programs, canvas).unwrap(), (160, 100));
         let mut images = std::collections::HashSet::new();
         let mut previous = draw(&frame);
         images.insert(previous.as_bytes().to_vec());
@@ -399,6 +531,57 @@ mod tests {
     }
 
     #[test]
+    fn textured_sksl_matches_the_software_field_below_the_welcome_seam() {
+        let programs = Programs::compile().unwrap();
+        for (id, field) in fields::THEMES {
+            if !matches!(field, fields::Field::Textured(_)) {
+                continue;
+            }
+            let theme = clarp_core::reading_theme::effective(id);
+            let color = crate::view::color(theme["window"].as_str().unwrap()).unwrap();
+            let base = [color.red(), color.green(), color.blue()].map(f32::from);
+            let cpu = field.render(base, STILL_PHASE, IDLE, 49.);
+            let (w, h) = (cpu.width() as i32, cpu.height() as i32);
+            assert_eq!((w, h), (640, 320));
+            let frame = FieldFrame {
+                physical: [w as f32, h as f32],
+                scale: 1.,
+                base: base.map(|c| c / 255.),
+                theme: index(id).unwrap(),
+                previous: 0.,
+                previous_base: [0.; 3],
+                blend: 1.,
+                time: STILL_PHASE,
+                energy: IDLE,
+                chat: false,
+            };
+            let mut surface = skia::surfaces::raster_n32_premul((w, h)).unwrap();
+            let canvas = surface.canvas();
+            let shader = frame.shader(&programs, canvas).unwrap();
+            canvas.draw_paint(skia::Paint::default().set_shader(shader));
+            let gpu = canvas.peek_pixels().unwrap();
+            let mut delta = 0u32;
+            let mut count = 0;
+            // Skia may fuse multiply-adds in the noise hash. Compare the
+            // average channel error rather than requiring bitwise identity.
+            for y in (h / 4..h).step_by(5) {
+                for x in (0..w).step_by(5) {
+                    let c = cpu.as_slice()[(y * w + x) as usize];
+                    let g = gpu.get_color((x, y));
+                    delta += u32::from(c.r.abs_diff(g.r()))
+                        + u32::from(c.g.abs_diff(g.g()))
+                        + u32::from(c.b.abs_diff(g.b()));
+                    count += 3;
+                }
+            }
+            assert!(
+                delta < 3 * count,
+                "{id} accumulated error {delta} in {count} channels"
+            );
+        }
+    }
+
+    #[test]
     fn window_opacity_premultiplies_the_complete_scene_once() {
         let programs = Programs::compile().unwrap();
         let frame = FieldFrame {
@@ -414,10 +597,10 @@ mod tests {
             chat: true,
         };
         let draw = |opacity| {
-            let scene = Scene::compose(&programs.field, &frame, opacity).unwrap();
             let mut surface = skia::surfaces::raster_n32_premul((96, 64)).unwrap();
             let canvas = surface.canvas();
             canvas.clear(skia::Color::TRANSPARENT);
+            let scene = Scene::compose(&programs, canvas, &frame, opacity).unwrap();
             scene.draw(canvas);
             // Include translucent chrome as well as exposed field pixels.
             let mut paint = skia::Paint::default();
