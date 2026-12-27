@@ -1,6 +1,7 @@
 //! What opening a chat costs on a Host that has been in use for a week: how long the answer to
 //! `GET /log` takes and how many bytes it is. A measurement, run by hand on a release build:
 //!
+//!   cargo build --release -p clarp-shim
 //!   cargo test --release -p clarp-host --test host chat_open_latency -- --ignored --nocapture
 
 use super::*;
@@ -19,6 +20,23 @@ fn words(n: usize) -> String {
     ];
     let said = (0..60).map(|k| WORDS[(n * 7 + k * k + k * n) % WORDS.len()]);
     format!("{n} {}", said.collect::<Vec<_>>().join(" "))
+}
+
+/// Says something in the chat, and waits until it is answered and the agent rests.
+fn say(host: &Host, session: &str, n: usize) {
+    let said = words(n);
+    host.send(session, &said, &format!("said-{n}"));
+    wait_for("the answer", || {
+        let rows = host.turns(session);
+        let [.., asked, answer] = rows.as_slice() else {
+            return false;
+        };
+        asked["text"] == said.as_str() && answer["role"] == "assistant" && rests(host, session)
+    });
+}
+
+fn rests(host: &Host, session: &str) -> bool {
+    ["done", "idle"].contains(&host.state(session).as_str())
 }
 
 struct Bench {
@@ -100,14 +118,8 @@ fn what_opening_a_chat_costs() {
     for n in 0..OTHER_CHATS {
         host.new_agent(&format!("Other {n}"));
     }
-    let answered = |host: &Host, rows: usize| {
-        wait_for("the answer", || {
-            host.turns(&session).len() >= rows && host.state(&session) == "done"
-        });
-    };
     for n in 0..EXCHANGES {
-        host.send(&session, &words(n), &format!("said-{n}"));
-        answered(&host, (n + 1) * 2);
+        say(&host, &session, n);
     }
     host.kill();
     keep_a_week_of_turns(&place);
@@ -118,7 +130,9 @@ fn what_opening_a_chat_costs() {
         host: place.start(),
         path,
     };
-    answered(&bench.host, EXCHANGES * 2);
+    wait_for("the chat after the restart", || {
+        bench.host.turns(&session).len() >= EXCHANGES * 2 && rests(&bench.host, &session)
+    });
     let gzip = [("Accept-Encoding", "gzip")];
 
     bench.measure("opened again, nothing written", 200, &gzip, |_| {});
@@ -137,10 +151,7 @@ fn what_opening_a_chat_costs() {
         bench.write_elsewhere();
     });
     bench.measure("opened after something was said in it", 200, &gzip, |n| {
-        bench
-            .host
-            .send(&session, &words(n), &format!("said-again-{n}"));
-        wait_for("the answer", || bench.host.state(&session) == "done");
+        say(&bench.host, &session, 1_000 + n);
     });
 
     // An app that comes to the front asks for the list of chats and for the open chat at once.
@@ -152,10 +163,7 @@ fn what_opening_a_chat_costs() {
             assert_eq!(asked.join().unwrap().status, 200);
         }
         // A list that is not packed yet, and a page that is not made yet.
-        bench
-            .host
-            .send(&session, &words(n), &format!("said-beside-{n}"));
-        wait_for("the answer", || bench.host.state(&session) == "done");
+        say(&bench.host, &session, 2_000 + n);
         bench.write_elsewhere();
         let address = address.clone();
         *list.borrow_mut() = Some(std::thread::spawn(move || {
