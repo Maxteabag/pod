@@ -1,6 +1,6 @@
 # Run a personal Pod Host
 
-The [three install steps](../README.md#install-in-three-steps) use prebuilt binaries. The Host runs under your OS account and keeps working while the client is disconnected. Closing the laptop can still suspend the Host.
+The [three install steps](../README.md#install) use prebuilt binaries. The Host runs under your OS account and keeps working while the client is disconnected. Closing the laptop can still suspend the Host.
 
 On Linux the installer tries to enable user lingering so the service survives logout. Where it may not (a minimal VPS or container without polkit), it says so and carries on. Run `loginctl enable-linger "$USER"`, or have an administrator run `sudo loginctl enable-linger <user>`. Until then, systemd stops the Host and its running agents when your last session ends, and `pod-admin doctor` warns. `pod-admin doctor --fix` tries again to turn it on.
 

@@ -2044,7 +2044,7 @@ next_steps() {
     fi
     echo
     echo "connect an app:"
-    echo "  Desktop on this computer: get it from https://github.com/Maxteabag/pod#3-connect-desktop-or-your-iphone-about-2-minutes; it finds this Host by itself."
+    echo "  Desktop on this computer: get it from https://github.com/Maxteabag/pod#3-open-desktop-or-pair-your-iphone; it finds this Host by itself."
     echo "  iPhone (iOS 26+): get \"Pod - AI Agents\" from https://apps.apple.com/app/id6777478543, then pair:"
     echo "    Tailscale:      tailscale serve --bg $port && pod-admin pair create"
     echo "    Same Wi-Fi:     pod-admin pair create --url http://<lan-ip>:$port --allow-local$lan_listen"
