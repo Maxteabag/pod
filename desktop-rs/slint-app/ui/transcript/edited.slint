@@ -1,5 +1,4 @@
-import { Grid } from "@beauty/tokens.slint";
-import { Design } from "../design.slint";
+import { Space } from "@beauty/tokens.slint";
 import { Palette, ChatText } from "../theme.slint";
 import { TooltipArea } from "../tooltip.slint";
 import { EditHistoryBridge } from "models.slint";
@@ -26,7 +25,7 @@ export component EditedMark inherits HorizontalLayout {
     alignment: start;
     Rectangle {
         width: word.preferred-width;
-        height: Math.max(Design.target, word.preferred-height);
+        height: word.preferred-height;
         accessible-role: button;
         accessible-id: root.row-id == "" ? "" : "edited:" + root.row-id;
         accessible-label: word.text;
@@ -41,7 +40,12 @@ export component EditedMark inherits HorizontalLayout {
             font-size: ChatText.note;
             vertical-alignment: center;
         }
+        // A comfortable target around the word, without an empty band under it.
         touch := TooltipArea {
+            x: -Space.small;
+            y: -Space.small;
+            width: parent.width + 2 * Space.small;
+            height: parent.height + 2 * Space.small;
             // i18n: chat, hint of the Edited label under a corrected reply (verb phrase): opens the reply's earlier versions
             tip: @tr("Show edit history");
             mouse-cursor: pointer;
