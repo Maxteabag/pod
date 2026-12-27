@@ -15,6 +15,9 @@ use std::{
 };
 
 struct Visit {
+    /// Which opening of the page this is: a late picture of an earlier one
+    /// is not shown.
+    visit: uuid::Uuid,
     scope: ReplyScope,
     api: ApiClient,
     rx: mpsc::Receiver<ApiReply>,
@@ -384,6 +387,24 @@ pub fn reconcile(app: &App, w: &AppWindow) {
         }
     });
 }
+/// The picture `key` was decoded, or none could be: shown if it is still the
+/// one picked.
+fn show_picture(visit: uuid::Uuid, key: &str, image: Option<slint::Image>) {
+    let Some(w) = crate::window() else { return };
+    if !VISIT.with_borrow(|v| v.as_ref().is_some_and(|s| s.visit == visit && s.selected == key)) {
+        return;
+    }
+    let b = w.global::<HubBridge>();
+    match image {
+        Some(image) => {
+            b.set_preview(image);
+            b.set_content("".into());
+            b.set_readable(true);
+        }
+        // i18n: Explorer, a picture could not be read
+        None => b.set_content(tr!("This image can’t be shown.").into()),
+    }
+}
 fn tick() {
     let (Some(app), Some(w)) = (crate::app(), crate::window()) else {
         return;
@@ -445,6 +466,7 @@ pub fn open(app: &App, w: &AppWindow, page: &str) {
     let timer = slint::Timer::default();
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(80), tick);
     let mut s = Visit {
+        visit: uuid::Uuid::new_v4(),
         scope,
         api,
         rx,

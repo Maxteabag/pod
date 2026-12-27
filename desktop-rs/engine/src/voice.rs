@@ -107,6 +107,21 @@ impl Engine {
         self.set_error(message);
     }
 
+    /// Like `report_error`, for words that had no chat to go to any more:
+    /// they can be copied for as long as the error shows.
+    pub fn report_undelivered(&mut self, message: &str, words: &str) {
+        self.set_error(message);
+        if self.outage.undelivered != words {
+            self.outage.undelivered = words.to_owned();
+            self.changes.push(Change::Error);
+        }
+    }
+
+    /// The words the shown error is about, "" for any other.
+    pub fn undelivered(&self) -> &str {
+        &self.outage.undelivered
+    }
+
     /// Clips announced for `session` while this window was not listening.
     pub(crate) fn request_recoverable_clips(&mut self, session: &str) {
         if self.server_info_loaded

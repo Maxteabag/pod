@@ -152,6 +152,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_cancelled_sign_in_stops_listening() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let waiting = tokio::spawn(async move { receive(listener, "s").await });
+        tokio::task::yield_now().await;
+        waiting.abort();
+        assert!(waiting.await.unwrap_err().is_cancelled());
+        assert!(tokio::net::TcpStream::connect(addr).await.is_err(), "a late browser finds nobody");
+    }
+
+    #[tokio::test]
     async fn an_idle_connection_and_an_icon_do_not_hold_up_the_answer() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();

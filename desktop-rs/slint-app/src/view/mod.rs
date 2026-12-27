@@ -2,6 +2,7 @@
 //! and the reading theme's palette.
 
 mod markdown;
+pub(crate) mod pictures;
 mod rows;
 mod theme;
 
@@ -17,6 +18,8 @@ pub(crate) use markdown::{
     Highlight, coalesce_plain_prose, language_name, message_block, spoken_summary, styled, table_columns,
     with_highlight,
 };
+#[allow(unused_imports)]
+pub(crate) use pictures::trim_caches;
 #[allow(unused_imports)]
 pub(crate) use rows::{
     ChatImages, QueueGrace, RowCache, SEND_STATUS_GRACE, Shown, message_row, message_stamp, queued_shown,
@@ -277,44 +280,8 @@ fn open_url(url: &str, own_window: bool) {
     crate::platform::opener::open(url, own_window);
 }
 
-const ATTACHMENT_THUMB_CAP: usize = 32;
-type AttachmentThumbKey = (String, u128, u64);
-
-thread_local! {
-    static ATTACHMENT_THUMBS: std::cell::RefCell<crate::model_sync::LruCache<AttachmentThumbKey, slint::Image>> =
-        std::cell::RefCell::new(crate::model_sync::LruCache::new(ATTACHMENT_THUMB_CAP));
-}
-
-/// Drops cached composer attachment thumbnails when the window is hidden or occluded.
-pub(crate) fn trim_caches() {
-    ATTACHMENT_THUMBS.with(|cache| cache.borrow_mut().clear());
-}
-
-/// Loads and caches a composer image attachment thumbnail by `(path, mtime, size)`
-/// so repeated composer refreshes never re-decode the image from disk on the UI thread.
-fn cached_attachment_thumbnail(local: &str) -> slint::Image {
-    let path = std::path::Path::new(local);
-    let stamp = std::fs::metadata(path).ok().map(|m| {
-        let modified = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
-        (modified, m.len())
-    });
-    let Some((modified, len)) = stamp else {
-        eprintln!("clarp-slint: no thumbnail for {local}");
-        return slint::Image::default();
-    };
-    let key = (local.to_owned(), modified, len);
-    ATTACHMENT_THUMBS.with(|cache| {
-        cache.borrow_mut().get_or_insert_with(key, || {
-            slint::Image::load_from_path(path).unwrap_or_else(|_| {
-                eprintln!("clarp-slint: no thumbnail for {local}");
-                slint::Image::default()
-            })
-        })
-    })
-}
-
-/// A composer chip; images show a thumbnail of the local file.
-pub(crate) fn attachment(value: &serde_json::Value) -> Attachment {
+/// A chip of `session`'s composer; images show a thumbnail of the local file.
+pub(crate) fn attachment(value: &serde_json::Value, session: &str) -> Attachment {
     let text = |key: &str| value.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_owned();
     let local = if !text("local_source").is_empty() {
         text("local_source")
@@ -324,7 +291,7 @@ pub(crate) fn attachment(value: &serde_json::Value) -> Attachment {
         String::new()
     };
     let thumbnail = if text("content_type").starts_with("image/") && !local.is_empty() {
-        cached_attachment_thumbnail(&local)
+        pictures::thumbnail(&local, session)
     } else {
         slint::Image::default()
     };

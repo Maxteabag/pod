@@ -27,8 +27,9 @@ pub enum Notice {
     /// The shared journal (another window, or MPRIS) changed mute.
     Muted(bool),
     Error(String),
-    /// A dictation was dropped with the chat or computer it was for.
-    Undelivered,
+    /// A dictation was dropped with the chat or computer it was for: what
+    /// was said, as far as it was written down already.
+    Undelivered(String),
     /// Recheck the destination before uploading or delivering a dictation.
     Dictation(String),
     /// Recording, transcribing or playback changed: redraw and publish.
@@ -121,7 +122,7 @@ pub fn with<R>(act: impl FnOnce(&mut Audio) -> R) -> Option<R> {
             // survive an endpoint change.
             let current = AUDIO.with(|slot| slot.borrow().as_ref().is_some_and(|audio| scope == audio.api.reply_scope()));
             if !current {
-                notices.retain(|notice| matches!(notice, Notice::Muted(_) | Notice::Changed | Notice::Undelivered));
+                notices.retain(|notice| matches!(notice, Notice::Muted(_) | Notice::Changed | Notice::Undelivered(_)));
             }
             if !notices.is_empty() {
                 crate::audio_notices(notices);
@@ -399,8 +400,9 @@ impl Audio {
             self.cancel_recording();
             self.live.cancel_all();
             self.live_path = None;
+            let words = self.dictations.words();
             if self.dictations.clear() || recording {
-                self.notices.extend([Notice::Undelivered, Notice::Changed]);
+                self.notices.extend([Notice::Undelivered(words), Notice::Changed]);
             }
             let effects = self.player.reset();
             self.apply(effects);

@@ -28,6 +28,8 @@ export global QuickSummonBridge {
     in-out property <bool> picker-open;
     // Active OS window label ("App · Title"), empty when unavailable.
     in property <string> active-window-label;
+    // A window to capture is known; without one the whole screen is.
+    in property <bool> window-known;
     in-out property <bool> include-window-context: true;
     in property <bool> capturing-screenshot;
     in property <bool> has-screenshot;
@@ -419,9 +421,14 @@ export component QuickSummonOverlay inherits Rectangle {
                         height: Grid.u14;
                         icon: @image-url("icons/attach.svg");
                         // i18n: Quick chat screenshot capture chip label (while capturing vs idle)
-                        text: QuickSummonBridge.capturing-screenshot ? @tr("Capturing…") : @tr("Attach window screenshot");
+                        text: QuickSummonBridge.capturing-screenshot ? @tr("Capturing…")
+                            : QuickSummonBridge.window-known ? @tr("Attach window screenshot")
+                            // i18n: Quick chat screenshot capture chip label when no window is known: captures everything on the screen
+                            : @tr("Attach screenshot of the whole screen");
                         // i18n: Quick chat button to capture and attach a screenshot of the active window
-                        tip: @tr("Attach active window screenshot");
+                        tip: QuickSummonBridge.window-known ? @tr("Attach active window screenshot")
+                            // i18n: Quick chat screenshot capture chip label when no window is known: captures everything on the screen
+                            : @tr("Attach screenshot of the whole screen");
                         enabled: !QuickSummonBridge.capturing-screenshot;
                         clicked => {
                             QuickSummonBridge.capture-screenshot();

@@ -297,6 +297,12 @@ pub(crate) fn run() {
     let _control = crate::control::start(&state, &window);
     platform::serve_mpris();
     platform::desktop::start();
+    if !headless && let Some(cache) = clarp_core::media::cache_dir() {
+        platform::runtime::handle().spawn_blocking(move || {
+            let own_media = format!("media-{}", std::process::id());
+            clarp_core::cache_sweep::sweep(&cache, &own_media, std::time::SystemTime::now());
+        });
+    }
     avatar_view::prewarm_portraits();
     avatar_view::apply(&state, &window);
     preview_view::start(false);

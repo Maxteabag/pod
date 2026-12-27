@@ -100,9 +100,13 @@ pub fn open_source_target(app: &App, window: &AppWindow, kind: &str, target: &st
         }
     }
     if let Some((path, range)) = cited
-        && let Some(capped) = read_cited_file(&path)
+        && let Some(file) = read_cited_file(&path)
     {
-        let (shown_text, subtitle) = clarp_presenter::artifact_panel::cited_lines(&path, &capped, range);
+        let (shown_text, mut subtitle) = clarp_presenter::artifact_panel::cited_lines(&path, &file.text, range);
+        if file.misses(range) {
+            // i18n: Artifact panel, under the name of a cited file that is too big to show whole; {} is its path
+            subtitle = clarp_core::tr!("{} (only the start of the file is shown)", subtitle);
+        }
         let lang = path
             .extension()
             .and_then(|e| e.to_str())

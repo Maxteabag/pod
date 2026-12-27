@@ -571,10 +571,13 @@ export component ConnectionPage inherits Modal {
             if root.repair-target == "" && root.switch-from == "": Text { text: @tr("Sign in through work"); wrap: word-wrap; color: Palette.muted; font-size: ChromeText.note; }
             if root.repair-target == "" && root.switch-from == "": ConnectionRow {
                 action-id: "connection-sign-in";
-                // i18n: Connection page, button (verb phrase): discover and add an organization-managed computer
-                action-text: @tr("Sign in");
-                action-enabled: root.org-domain-text != "" && !root.connecting && !OrgGovBridge.managed-host-busy;
-                action-clicked => { root.add-managed(root.org-domain-text); }
+                // i18n: Connection page, button (verb phrase): discover and add an organization-managed computer; while that runs, the button that stops it
+                action-text: OrgGovBridge.managed-host-busy ? @tr("Cancel") : @tr("Sign in");
+                action-enabled: OrgGovBridge.managed-host-busy || (root.org-domain-text != "" && !root.connecting);
+                action-clicked => {
+                    if (OrgGovBridge.managed-host-busy) { OrgGovBridge.cancel-managed-host(); }
+                    else { root.add-managed(root.org-domain-text); }
+                }
                 Field {
                     property <length> focused-viewport: self.has-focus ? body.visible-height : 0px;
                     changed focused-viewport => {

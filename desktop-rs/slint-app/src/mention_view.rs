@@ -527,11 +527,8 @@ fn capture_screenshot(target_session: String) {
     let spawned = std::thread::Builder::new()
         .name("capture-screenshot".into())
         .spawn(move || {
-            let stamp = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_millis());
-            let out_path = std::env::temp_dir().join(format!("pod-capture-{stamp}.png"));
-            let ok = capture_screen_to(&out_path);
+            let out_path = crate::quick_summon::screenshot_output_path(false).unwrap_or_default();
+            let ok = !out_path.as_os_str().is_empty() && capture_screen_to(&out_path);
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(app) = crate::app() {
                     if ok && out_path.is_file() {

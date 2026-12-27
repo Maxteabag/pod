@@ -109,42 +109,62 @@ fn connect_provisioned_host(app: &Rc<App>, window: &AppWindow, prov: Provisioned
 }
 
 thread_local! {
-    static ASSIGNMENT: std::cell::RefCell<Option<(uuid::Uuid, tokio::task::JoinHandle<()>)>> =
+    /// The step under way: the address looked up, the browser waited for, or
+    /// a computer being assigned.
+    static STEP: std::cell::RefCell<Option<(uuid::Uuid, tokio::task::JoinHandle<()>)>> =
         const { std::cell::RefCell::new(None) };
 }
 
-pub(super) fn cancel_provision(window: &AppWindow) {
-    if let Some((_, task)) = ASSIGNMENT.take() {
+fn under_way(id: uuid::Uuid) -> bool {
+    STEP.with_borrow(|step| step.as_ref().is_some_and(|(current, _)| *current == id))
+}
+
+/// Ends the step under way: its request is dropped, and a browser that
+/// answers later finds nobody listening.
+pub(super) fn cancel_step(window: &AppWindow) {
+    if let Some((_, task)) = STEP.take() {
         task.abort();
         set_managed_busy(window, false);
         window.global::<OrgGovBridge>().set_managed_host_status("".into());
     }
 }
 
-/// Only the current assignment may complete. An aborted network task may
-/// already have queued a result for the UI when the user signs out.
-fn spawn_provision(window: &AppWindow, runtime: tokio::runtime::Handle, client: OrgHttpClient) {
-    cancel_provision(window);
+/// Makes `work` the step under way. Only that one may complete: a cancelled
+/// task may already have queued a result for the UI.
+fn begin<T: Send + 'static>(
+    window: &AppWindow,
+    runtime: &tokio::runtime::Handle,
+    id: uuid::Uuid,
+    status: String,
+    work: impl Future<Output = T> + Send + 'static,
+    done: impl FnOnce(&Rc<App>, &AppWindow, T) + Send + 'static,
+) {
+    cancel_step(window);
     set_managed_busy(window, true);
-    // i18n: Organization, waiting for a computer to be assigned
-    let waiting = clarp_core::tr!("Getting your work computer ready…");
-    window.global::<OrgGovBridge>().set_managed_host_status(waiting.into());
-    let id = uuid::Uuid::new_v4();
+    window.global::<OrgGovBridge>().set_managed_host_status(status.into());
     let task = runtime.spawn(async move {
-        let res = client.provision_my_host().await;
+        let result = work.await;
         let _ = slint::invoke_from_event_loop(move || {
-            if !ASSIGNMENT.with_borrow(|task| task.as_ref().is_some_and(|(key, _)| *key == id)) {
+            if !under_way(id) {
                 return;
             }
-            ASSIGNMENT.take();
-            let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
-            match res {
-                Ok(prov) => connect_provisioned_host(&app, &window, prov),
-                Err(err) => set_managed_error(&window, err),
+            STEP.take();
+            if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+                done(&app, &window, result);
             }
         });
     });
-    ASSIGNMENT.set(Some((id, task)));
+    STEP.set(Some((id, task)));
+}
+
+fn spawn_provision(window: &AppWindow, runtime: tokio::runtime::Handle, client: OrgHttpClient) {
+    // i18n: Organization, waiting for a computer to be assigned
+    let waiting = clarp_core::tr!("Getting your work computer ready…");
+    let work = async move { client.provision_my_host().await };
+    begin(window, &runtime, uuid::Uuid::new_v4(), waiting, work, |app, window, assigned| match assigned {
+        Ok(prov) => connect_provisioned_host(app, window, prov),
+        Err(err) => set_managed_error(window, err),
+    });
 }
 
 /// Launches OIDC/PKCE sign-in against `base_url` and, on completion, saves the
@@ -152,16 +172,9 @@ fn spawn_provision(window: &AppWindow, runtime: tokio::runtime::Handle, client: 
 pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_after: bool) {
     let Some(app) = crate::app() else { return };
     let runtime = app.engine.borrow().runtime();
-    let listener = match TcpListener::bind("127.0.0.1:0") {
-        Ok(l) => l,
-        Err(err) => {
-            // i18n: Organization, single sign-on could not start on this computer; the value is the reason
-            set_managed_error(window, clarp_core::tr!("Could not start single sign-on: {}", err));
-            return;
-        }
-    };
-    let port = match listener.local_addr() {
-        Ok(addr) => addr.port(),
+    let bound = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr().map(|addr| (addr.port(), l)));
+    let (port, listener) = match bound {
+        Ok(bound) => bound,
         Err(err) => {
             // i18n: Organization, single sign-on could not start on this computer; the value is the reason
             set_managed_error(window, clarp_core::tr!("Could not start single sign-on: {}", err));
@@ -176,99 +189,45 @@ pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_aft
     );
     let challenge = pkce_s256_challenge(&verifier);
     let client = OrgHttpClient::new(base_url.clone(), "");
-
-    set_managed_busy(window, true);
-    window
-        .global::<OrgGovBridge>()
-        // i18n: Organization, user must finish sign-in in the browser
-        .set_managed_host_status(clarp_core::tr!("Sign in using your browser, then return to Pod.").into());
-
-    let generation = super::console::epoch();
-    runtime.spawn(async move {
-        let start = match client.oidc_start(&redirect_uri, &challenge, "Pod Desktop").await {
-            Ok(s) => s,
-            Err(err) => {
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(window) = crate::window() {
-                        // Signed in another way meanwhile: this one is over.
-                        if generation != super::console::epoch() {
-                            return set_managed_busy(&window, false);
-                        }
-                        set_managed_error(&window, err);
-                    }
-                });
-                return;
-            }
-        };
+    let id = uuid::Uuid::new_v4();
+    let work = async move {
+        let start = client.oidc_start(&redirect_uri, &challenge, "Pod Desktop").await?;
         let auth_url = start.authorization_url.clone();
-        let expected_state = start.state.clone();
         let _ = slint::invoke_from_event_loop(move || {
-            crate::open_link(&auth_url);
+            if under_way(id) {
+                crate::open_link(&auth_url);
+            }
         });
-
-        let callback_res = tokio::time::timeout(
-            Duration::from_secs(180),
-            super::oidc_callback::receive(listener, &expected_state),
-        )
-        .await;
-
-        let (code, state) = match callback_res {
-            Ok(Ok(pair)) => pair,
-            Ok(Err(err)) => {
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(window) = crate::window() {
-                        // Signed in another way meanwhile: this one is over.
-                        if generation != super::console::epoch() {
-                            return set_managed_busy(&window, false);
-                        }
-                        set_managed_error(&window, err);
-                    }
-                });
-                return;
-            }
-            Err(_) => {
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(window) = crate::window() {
-                        if generation != super::console::epoch() {
-                            return set_managed_busy(&window, false);
-                        }
-                        set_managed_error(&window, "SSO sign-in timed out. Try again.");
-                    }
-                });
-                return;
-            }
+        let answer = super::oidc_callback::receive(listener, &start.state);
+        let (code, state) = tokio::time::timeout(Duration::from_secs(180), answer)
+            .await
+            // i18n: Organization, the browser sign-in was not finished in time
+            .map_err(|_| clarp_core::tr!("Sign-in timed out. Try again."))??;
+        client.oidc_callback(&state, &code, &verifier).await
+    };
+    // i18n: Organization, user must finish sign-in in the browser
+    let waiting = clarp_core::tr!("Sign in using your browser, then return to Pod.");
+    begin(window, &runtime, id, waiting, work, move |app, window, session: Result<_, String>| {
+        let session = match session {
+            Ok(session) => session,
+            Err(err) => return set_managed_error(window, err),
         };
-
-        let session_res = client.oidc_callback(&state, &code, &verifier).await;
-        let _ = slint::invoke_from_event_loop(move || {
-            let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
-            if generation != super::console::epoch() {
-                set_managed_busy(&window, false);
-                return;
-            }
-            match session_res {
-                Ok(session) => {
-                    STATE.with(|s| {
-                        s.borrow_mut()
-                            .config
-                            .switch_base_url(&base_url, app.engine.borrow_mut().settings_mut());
-                    });
-                    window.global::<OrgBridge>().set_server_url(base_url.clone().into());
-                    let token = session.access_token.clone();
-                    // i18n: Organization, confirmation after single sign-on
-                    let done = clarp_core::tr!("Signed in via Organization SSO.");
-                    save_auth_session(&window, session, &done);
-                    if provision_after {
-                        let authed = OrgHttpClient::new(base_url, token);
-                        let rt = app.engine.borrow().runtime();
-                        spawn_provision(&window, rt, authed);
-                    } else {
-                        set_managed_busy(&window, false);
-                    }
-                }
-                Err(err) => set_managed_error(&window, err),
-            }
+        STATE.with(|s| {
+            s.borrow_mut()
+                .config
+                .switch_base_url(&base_url, app.engine.borrow_mut().settings_mut());
         });
+        window.global::<OrgBridge>().set_server_url(base_url.clone().into());
+        let token = session.access_token.clone();
+        // i18n: Organization, confirmation after single sign-on
+        let done = clarp_core::tr!("Signed in via Organization SSO.");
+        save_auth_session(window, session, &done);
+        if provision_after {
+            let rt = app.engine.borrow().runtime();
+            spawn_provision(window, rt, OrgHttpClient::new(base_url, token));
+        } else {
+            set_managed_busy(window, false);
+        }
     });
 }
 
@@ -295,48 +254,33 @@ pub(super) fn run_discover_and_add(window: &AppWindow, raw_domain: &str) {
         }
     });
 
-    set_managed_busy(window, true);
-    window
-        .global::<OrgGovBridge>()
-        // i18n: Organization, looking up the company address
-        .set_managed_host_status(clarp_core::tr!("Finding your team…").into());
-
+    // i18n: Organization, looking up the company address
+    let looking = clarp_core::tr!("Finding your team…");
     let client = OrgHttpClient::new(base_url.clone(), "");
-    let generation = super::console::epoch();
-    runtime.spawn(async move {
-        let res = client.discover_org().await;
-        let _ = slint::invoke_from_event_loop(move || {
-            let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
-            if generation != super::console::epoch() {
-                set_managed_busy(&window, false);
-                return;
+    let work = async move { client.discover_org().await };
+    begin(window, &runtime, uuid::Uuid::new_v4(), looking, work, move |app, window, found| {
+        let Ok(disc) = found else {
+            // i18n: Organization, failed company address lookup
+            return set_managed_error(window, clarp_core::tr!("Check your team’s address and your connection, then try again."));
+        };
+        apply_discovery(window, &base_url, &disc);
+        if let Some(token) = existing_token {
+            let rt = app.engine.borrow().runtime();
+            spawn_provision(window, rt, OrgHttpClient::new(base_url, token));
+        } else if disc.oidc_enabled {
+            run_oidc_login(window, base_url, true);
+        } else {
+            set_managed_status(
+                window,
+                // i18n: Organization, invite sign-in after looking up a company address
+                clarp_core::tr!("Found {}. Use your invite to join, then choose Connect my computer.", disc.org_name),
+            );
+            if window.get_surface() != "organization" {
+                crate::commands::close_overlay(app, window);
+                super::open(app, window);
+                window.global::<OrgBridge>().set_server_url(base_url.into());
             }
-            match res {
-                Ok(disc) => {
-                    apply_discovery(&window, &base_url, &disc);
-                    if let Some(token) = existing_token {
-                        let authed = OrgHttpClient::new(base_url, token);
-                        let rt = app.engine.borrow().runtime();
-                        spawn_provision(&window, rt, authed);
-                    } else if disc.oidc_enabled {
-                        run_oidc_login(&window, base_url, true);
-                    } else {
-                        set_managed_status(
-                            &window,
-                            // i18n: Organization, invite sign-in after looking up a company address
-                            clarp_core::tr!("Found {}. Use your invite to join, then choose Connect my computer.", disc.org_name),
-                        );
-                        if window.get_surface() != "organization" {
-                            crate::commands::close_overlay(&app, &window);
-                            super::open(&app, &window);
-                            window.global::<OrgBridge>().set_server_url(base_url.into());
-                        }
-                    }
-                }
-                // i18n: Organization, failed company address lookup
-                Err(_) => set_managed_error(&window, clarp_core::tr!("Check your team’s address and your connection, then try again.")),
-            }
-        });
+        }
     });
 }
 
@@ -387,6 +331,12 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             return;
         }
         spawn_provision(&window, runtime, client);
+    });
+
+    gov.bind_cancel_managed_host(|| {
+        if let Some(window) = crate::window() {
+            cancel_step(&window);
+        }
     });
 
     gov.bind_start_oidc_login(|| {

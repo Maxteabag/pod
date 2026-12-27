@@ -116,7 +116,11 @@ pub(super) fn composer_check(out: String) {
             }
             let chip = view().attachments.row_data(0).expect("chip");
             check(chip.name == "photo.png", &format!("Ctrl+Shift+O attaches the file: {} ({})", chip.name, chip.status));
-            check(chip.thumbnail.size().width > 0, "an image shows its thumbnail");
+            // Decoded away from the UI thread.
+            if chip.thumbnail.size().width == 0 {
+                return false;
+            }
+            check(true, "an image shows its thumbnail");
             true
         })),
         ("uploaded", Box::new(|_, window, _| {

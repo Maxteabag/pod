@@ -142,6 +142,8 @@ export global OrgGovBridge {
     callback discover-and-add-managed-host(string);
     callback provision-managed-host();
     callback start-oidc-login();
+    // Ends the lookup, the browser sign-in or the assignment under way.
+    callback cancel-managed-host();
 
     // Callbacks: Skills Governance
     callback filter-gov-skills();

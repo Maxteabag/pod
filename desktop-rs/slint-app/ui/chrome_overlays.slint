@@ -74,6 +74,9 @@ export component ShortcutBar inherits Rectangle {
 export component ErrorBanner inherits Rectangle {
     in property <string> error;
     in property <string> dismiss-key;
+    // The error is about words of the user's that went nowhere.
+    in property <bool> copyable;
+    callback copy();
     callback dismiss();
     // Opaque under the theme's colour, whatever its alpha.
     background: Palette.window;
@@ -95,6 +98,15 @@ export component ErrorBanner inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 1;
+        }
+        if root.copyable: VerticalLayout {
+            alignment: center;
+            TextButton {
+                accessible-id: "error-copy";
+                // i18n: main window, error banner, button (verb phrase): copies what the user said, which could not be sent
+                text: @tr("Copy what you said");
+                clicked => { root.copy(); }
+            }
         }
         // The key that dismisses it, as the shortcut bar spells keys.
         if root.dismiss-key != "": HorizontalLayout {

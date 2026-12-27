@@ -195,6 +195,12 @@ fn update(app: &App, w: &AppWindow) {
     let state = engine.recordings();
     bridge.set_pending(state.pending > 0);
     bridge.set_loaded(state.loaded);
+    bridge.set_more_note(if state.more {
+        // i18n: Recordings, below the list when there are more recordings than it shows; {} is how many it shows
+        tr!("Only the newest {} are listed. Search to find older ones.", clarp_engine::recordings::LIST_LIMIT).into()
+    } else {
+        Default::default()
+    });
     if bridge.get_load_problem() != state.list_error.as_str() {
         bridge.set_load_problem(state.list_error.as_str().into());
     }

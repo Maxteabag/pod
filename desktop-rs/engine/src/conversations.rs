@@ -20,6 +20,7 @@ impl Engine {
     pub fn select(&mut self, session: &str) {
         self.record_interaction(session);
         self.open_session(session, false);
+        self.learn_skills_count(session);
     }
 
     /// The explorer can display a chat while the cursor is moving.

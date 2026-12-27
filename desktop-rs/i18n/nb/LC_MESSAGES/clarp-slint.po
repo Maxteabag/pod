@@ -752,6 +752,10 @@ msgstr "Legg ved mappe"
 msgid "Attach folder or workspace"
 msgstr "Legg ved mappe eller arbeidsområde"
 
+#. Quick chat screenshot capture chip label when no window is known: captures everything on the screen
+msgid "Attach screenshot of the whole screen"
+msgstr "Legg ved bilde av hele skjermen"
+
 #. artifacts gallery, filter chip: audio files (noun)
 msgid "Audio"
 msgstr "Lyd"
@@ -1799,6 +1803,10 @@ msgstr "Kopier adressen"
 msgid "Copy the code from your browser, then choose Paste code."
 msgstr "Kopier koden fra nettleseren, og velg deretter Lim inn kode."
 
+#. main window, error banner, button (verb phrase): copies what the user said, which could not be sent
+msgid "Copy what you said"
+msgstr "Kopier det du sa"
+
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Roundness of pane outlines, bubbles and cards; 0 is square
 msgid "Corner radius"
 msgstr "Hjørneradius"
@@ -1806,6 +1814,10 @@ msgstr "Hjørneradius"
 #. Usage and budgets, table column: what it cost (noun)
 msgid "Cost"
 msgstr "Kostnad"
+
+#. Quick chat screen capture, error when capturing the whole screen fails
+msgid "Could not capture the screen"
+msgstr "Kunne ikke ta bilde av skjermen"
 
 #. error banner: the chat's messages-between-agents choice was not saved; {} is the Host's reason
 msgid "Could not change messages between agents: {}"
@@ -4990,6 +5002,10 @@ msgstr "Én sammenleggbar arbeidsrad per svarrunde."
 #. form card footnote: why Send is held back
 msgid "One required answer is missing."
 msgstr "Ett påkrevd svar mangler."
+
+#. Recordings, below the list when there are more recordings than it shows; {} is how many it shows
+msgid "Only the newest {} are listed. Search to find older ones."
+msgstr "Bare de {} nyeste vises. Søk for å finne eldre."
 
 #. Auto-routing dialog, label beside the switch: automatic routing runs only when the message names no agent
 msgid "Only when I don’t name an agent"
@@ -9103,6 +9119,14 @@ msgstr ""
 msgid "Which voice service speaks replies aloud (shared across devices)."
 msgstr "Hvilken stemmetjeneste som leser svar høyt (delt på tvers av enheter)."
 
+#. Quick chat attached screenshot chip label when the whole screen was captured, without dimensions
+msgid "Whole screen"
+msgstr "Hele skjermen"
+
+#. Quick chat attached screenshot chip label when the whole screen was captured, with pixel dimensions
+msgid "Whole screen, {}×{}"
+msgstr "Hele skjermen, {}×{}"
+
 #. Settings page and Ctrl+K, the line under the preference “Bubble width” saying what it does.
 msgid "Widest your own messages get, as a share of the chat's width"
 msgstr "Hvor brede dine egne meldinger kan bli, som andel av chattens bredde"
@@ -10125,6 +10149,10 @@ msgstr "{} (hurtigtaster)"
 #. Activity bar settings, a pinned dashboard this computer does not have; {} is its short name
 msgid "{} (not on this computer)"
 msgstr "{} (ikke på denne datamaskinen)"
+
+#. Artifact panel, under the name of a cited file that is too big to show whole; {} is its path
+msgid "{} (only the start of the file is shown)"
+msgstr "{} (bare starten av filen vises)"
 
 #. agent profile, context gauge: tokens used when the window size is not known; {} used
 msgid "{} / unknown tokens"

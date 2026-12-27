@@ -20,6 +20,8 @@ export global RecordingsBridge {
     // The list itself: read at least once, and why the newest read failed.
     in property <bool> loaded;
     in property <string> load-problem;
+    // The computer has more recordings than the list holds.
+    in property <string> more-note;
     in property <string> elapsed;
     // Long enough that throwing it away needs a question.
     in property <bool> worth-asking;
@@ -259,6 +261,14 @@ export component Recordings inherits GlassPage {
                     padding-right: Look.reserved-track;
                     for i in Math.min(RecordingsBridge.clips.length, more.shown): ClipCard { clip-row: RecordingsBridge.clips[i]; }
                     more := ShowMore { total: RecordingsBridge.clips.length; padding-top: Space.room; }
+                    if RecordingsBridge.more-note != "" && more.shown >= RecordingsBridge.clips.length: Text {
+                        accessible-id: "recordings-more-note";
+                        text: RecordingsBridge.more-note;
+                        font-size: ChromeText.small;
+                        color: Palette.muted;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
                 }
             }
         }

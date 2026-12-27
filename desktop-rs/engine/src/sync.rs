@@ -361,7 +361,8 @@ impl Engine {
     }
     pub(crate) fn set_error(&mut self, message: &str) {
         self.error_source.clear();
-        if self.error != message {
+        let words = std::mem::take(&mut self.outage.undelivered);
+        if self.error != message || !words.is_empty() {
             self.error = message.into();
             self.changes.push(Change::Error);
         }

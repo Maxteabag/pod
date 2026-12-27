@@ -4,6 +4,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// The longest side of a previewed picture.
+const PREVIEW_SIDE: u32 = 2560;
+
 // The Host preserves '+' literally when parsing file queries.
 fn request(endpoint: &str, session: &str, root: &str, path: &str) -> String {
     let q = url::form_urlencoded::Serializer::new(String::new())
@@ -98,20 +101,11 @@ impl Visit {
                     if app.engine.borrow().shared_filesystem()
                         && let Some(path) = local_image(&self.root, arg)
                     {
-                        match slint::Image::load_from_path(&path) {
-                            Ok(image) => {
-                                b.set_preview(image);
-                                b.set_content("".into());
-                                b.set_readable(true);
-                            }
-                            Err(_) => b.set_content(
-                                {
-                                    // i18n: Explorer, a picture could not be read
-                                    clarp_core::tr!("This image can’t be shown.")
-                                }
-                                .into(),
-                            ),
-                        }
+                        b.set_content(clarp_core::tr!("Loading…").into());
+                        let (visit, key) = (self.visit, arg.to_owned());
+                        crate::view::pictures::load(path, PREVIEW_SIDE, move |image| {
+                            super::show_picture(visit, &key, image);
+                        });
                         return;
                     }
                     b.set_content(clarp_core::tr!("Loading…").into());

@@ -249,7 +249,10 @@ fn a_refused_change_reconciles_a_chat_that_stays_shown() {
     d.until("the new stream applies rachel", |e| events_queries(&host).len() > streams && e.viewport_effective().is_some_and(|(_, v)| v == ["rachel"]));
     d.until("rachel's live state read anew", |_| live_reads(&host, "rachel") > live_before);
     d.until("rachel's history caught up", |_| log_reads(&host, "rachel").len() > log_before);
-    d.settle(Duration::from_millis(500));
+    // The roster is read at most once per interval, so its read may still be
+    // due. A second one would follow it within the next interval.
+    d.until("the roster read anew", |_| host.requests("GET", "/agents/snapshot").len() > snapshots);
+    d.settle(clarp_engine::SNAPSHOT_MIN_INTERVAL + Duration::from_millis(300));
     assert_eq!(host.requests("GET", "/agents/snapshot").len(), snapshots + 1, "one roster snapshot for the new stream, its nudge included");
     let read = log_reads(&host, "rachel")[log_before].clone();
     assert!(read["query"].get("after_revision").is_some(), "from rachel's own revision: {read}");

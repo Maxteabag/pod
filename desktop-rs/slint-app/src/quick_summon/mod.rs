@@ -38,6 +38,7 @@ pub use context::{
     encode_single_instance_wire, format_prompt_with_context, parse_cli_args,
     parse_hyprland_activewindow, parse_macos_active_window, prepare_forward_args,
 };
+pub(crate) use context::screenshot_output_path;
 use context::{capture_window_screenshot_blocking, restore_previous_window};
 
 // i18n-screen: quick summon
@@ -174,6 +175,7 @@ fn sync_bridge(app: &App, window: &AppWindow) {
             .map(ActiveWindow::summary)
             .unwrap_or_default();
         bridge.set_active_window_label(win_label.into());
+        bridge.set_window_known(state.active_window.is_some());
         bridge.set_capturing_screenshot(state.capturing_screenshot);
         bridge.set_has_screenshot(state.screenshot_path.is_some());
         bridge.set_screenshot_label(state.screenshot_label.clone().into());
@@ -314,6 +316,7 @@ fn start_screenshot_capture(app: &App, window: &AppWindow) {
     sync_bridge(app, window);
 
     std::thread::spawn(move || {
+        let of_window = active_window.is_some();
         let result = capture_window_screenshot_blocking(active_window);
         let _ = slint::invoke_from_event_loop(move || {
             with_window(|app, window| {
@@ -326,12 +329,7 @@ fn start_screenshot_capture(app: &App, window: &AppWindow) {
                     match &result {
                         Ok(shot) => {
                             state.screenshot_path = Some(shot.path.clone());
-                            state.screenshot_label = match shot.dimensions {
-                                // i18n: Quick chat attached screenshot chip label with pixel dimensions
-                                Some((w, h)) => tr!("Window screenshot, {}×{}", w, h),
-                                // i18n: Quick chat attached screenshot chip label without dimensions
-                                None => tr!("Window screenshot"),
-                            };
+                            state.screenshot_label = shot.label(of_window);
                         }
                         Err(_) => {
                             state.screenshot_path = None;

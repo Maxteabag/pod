@@ -86,13 +86,13 @@ fn same_address_replacement_before_reply_or_after_queue_retires_the_recording() 
         if before_reply {
             let mut notices = vec![];
             d.observe(|_| Some(primary("B")), &[Change::ServerInfo], &mut notices);
-            assert_eq!(notices, [Notice::Undelivered, Notice::Changed]);
+            assert_eq!(notices, [Notice::Undelivered(String::new()), Notice::Changed], "nothing written down yet");
             assert!(d.posted("one").is_none());
         } else {
             ready(&mut d, "x", "one");
             // The engine changed without a corresponding audio endpoint change.
             assert_eq!(notice(&mut d, "one", primary("B")), None);
-            assert!(std::mem::take(&mut d.undelivered), "a dropped dictation is reported");
+            assert!(d.undelivered.take().is_some_and(|words| !words.is_empty()), "a dropped dictation is reported with its words");
         }
         assert_eq!(notice(&mut d, "one", primary("A")), None);
         assert_eq!(d.requests.in_flight(), 0);
@@ -181,7 +181,7 @@ fn replacement_while_waiting_drops_only_the_affected_upload() {
     let mut notices = Vec::new();
     d.observe(|s| Some(if s == CHAT { peer(&a, "new") } else { primary("A") }),
         &[Change::ServerInfo, Change::Roster], &mut notices);
-    assert_eq!(notices, [Notice::Dictation("two".into()), Notice::Undelivered, Notice::Changed]);
+    assert_eq!(notices, [Notice::Dictation("two".into()), Notice::Undelivered(String::new()), Notice::Changed]);
     assert_eq!(notice(&mut d, "one", peer(&a, "key")), None);
     assert_eq!(d.requests.for_session(CHAT), 0);
     let mut uploads = 0;

@@ -613,9 +613,17 @@ fn settle_fetches(app: &App, window: &AppWindow) {
         STATE.with(|s| s.borrow_mut().fetching.remove(&fetch_key));
         match (purpose, result) {
             ("story-video", Ok(bytes)) => {
-                if let Err(err) = save_and_open_video(&artifact_id, &file_name, &bytes) {
-                    window.global::<StoryViewerBridge>().set_media_error(err.into());
-                }
+                // A clip can be hundreds of megabytes: not written on the UI thread.
+                crate::platform::runtime::handle().spawn_blocking(move || {
+                    let Err(err) = save_and_open_video(&artifact_id, &file_name, &bytes) else { return };
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(window) = crate::window()
+                            && active_slide().is_some_and(|active| active.id == slide_id)
+                        {
+                            window.global::<StoryViewerBridge>().set_media_error(err.into());
+                        }
+                    });
+                });
             }
             ("story-video", Err(err)) => {
                 window.global::<StoryViewerBridge>().set_media_error(err.into());
@@ -683,7 +691,10 @@ fn save_and_open_video(artifact_id: &str, name: &str, bytes: &[u8]) -> Result<()
     let path = clarp_core::links::safe_cache_file_path(&root, "stories", artifact_id, name, "story.mp4")?;
     let folder = path.parent().ok_or_else(|| "invalid cache path".to_owned())?;
     std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    // Under its name only once it is whole: a player may still show the last one.
+    let mut staging = tempfile::NamedTempFile::new_in(folder).map_err(|e| e.to_string())?;
+    std::io::Write::write_all(&mut staging, bytes).map_err(|e| e.to_string())?;
+    staging.persist(&path).map_err(|e| e.error.to_string())?;
     let safe_to_open = path
         .file_name()
         .and_then(|n| n.to_str())

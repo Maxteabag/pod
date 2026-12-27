@@ -379,6 +379,10 @@ impl App {
                 if window.get_error() != error_str {
                     window.set_error(SharedString::from(error_str));
                 }
+                let copyable = !engine.undelivered().is_empty() && error_str == engine.error();
+                if window.get_error_copyable() != copyable {
+                    window.set_error_copyable(copyable);
+                }
             }
             drop(engine);
             if close_connection {

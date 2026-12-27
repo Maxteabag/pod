@@ -43,7 +43,7 @@ mod host_update;
 pub mod host_down;
 mod intentions;
 mod recent;
-mod recordings;
+pub mod recordings;
 pub mod module_catalogue;
 pub use clarp_net::{modules, pulse_lab as pulse_lab_api};
 pub mod pulse_lab;

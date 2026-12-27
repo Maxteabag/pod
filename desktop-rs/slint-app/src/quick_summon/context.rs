@@ -133,24 +133,48 @@ pub(super) struct CapturedScreenshot {
     pub(super) dimensions: Option<(u32, u32)>,
 }
 
-fn screenshot_output_path() -> Result<PathBuf, String> {
+impl CapturedScreenshot {
+    /// The attached picture's name. With no window known the whole screen
+    /// was captured, and it says so.
+    pub(super) fn label(&self, of_window: bool) -> String {
+        match (self.dimensions, of_window) {
+            // i18n: Quick chat attached screenshot chip label with pixel dimensions
+            (Some((w, h)), true) => tr!("Window screenshot, {}×{}", w, h),
+            // i18n: Quick chat attached screenshot chip label without dimensions
+            (None, true) => tr!("Window screenshot"),
+            // i18n: Quick chat attached screenshot chip label when the whole screen was captured, with pixel dimensions
+            (Some((w, h)), false) => tr!("Whole screen, {}×{}", w, h),
+            // i18n: Quick chat attached screenshot chip label when the whole screen was captured, without dimensions
+            (None, false) => tr!("Whole screen"),
+        }
+    }
+}
+
+/// A new file for a picture of a window, or of the screen. The agent sees its
+/// name; `clarp_core::cache_sweep` removes it once it is old.
+pub(crate) fn screenshot_output_path(of_window: bool) -> Result<PathBuf, String> {
     let dir = clarp_core::media::cache_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("quick-summon-captures");
     // i18n: Quick chat window capture, error creating temporary storage for the screenshot
     std::fs::create_dir_all(&dir).map_err(|_| tr!("Could not capture window screenshot"))?;
-    Ok(dir.join(format!("window-{}.png", uuid::Uuid::new_v4())))
+    let what = if of_window { "window" } else { "screen" };
+    Ok(dir.join(format!("{what}-{}.png", uuid::Uuid::new_v4())))
 }
 
 pub(super) fn capture_window_screenshot_blocking(
     active_window: Option<ActiveWindow>,
 ) -> Result<CapturedScreenshot, String> {
-    let path = screenshot_output_path()?;
-    let run_ok = capture_screenshot_command(&path, active_window.as_ref());
-    if !run_ok {
-        let _ = std::fs::remove_file(&path);
+    let path = screenshot_output_path(active_window.is_some())?;
+    let failed = || match active_window {
         // i18n: Quick chat window capture, error when capturing the selected window fails
-        return Err(tr!("Could not capture window screenshot"));
+        Some(_) => tr!("Could not capture window screenshot"),
+        // i18n: Quick chat screen capture, error when capturing the whole screen fails
+        None => tr!("Could not capture the screen"),
+    };
+    if !capture_screenshot_command(&path, active_window.as_ref()) {
+        let _ = std::fs::remove_file(&path);
+        return Err(failed());
     }
     let mut signature = [0; 8];
     if std::fs::File::open(&path)
@@ -158,8 +182,7 @@ pub(super) fn capture_window_screenshot_blocking(
         || !clarp_core::media::is_png(&signature)
     {
         let _ = std::fs::remove_file(&path);
-        // i18n: Quick chat window capture, error when the screenshot is unavailable for attachment
-        return Err(tr!("Could not capture window screenshot"));
+        return Err(failed());
     }
     let dimensions = image::image_dimensions(&path).ok();
     Ok(CapturedScreenshot { path, dimensions })

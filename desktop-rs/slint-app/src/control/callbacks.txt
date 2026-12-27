@@ -23,6 +23,7 @@ AppWindow chat_chosen void string
 AppWindow chat_hover void string,bool
 AppWindow chat_prefetch void string
 AppWindow copy_message void string,string
+AppWindow copy_undelivered void -
 AppWindow create_workspace void -
 AppWindow desktop_update_open void -
 AppWindow dismiss_error void -
@@ -374,6 +375,7 @@ OrgGovBridge save_gov_mcp void -
 OrgGovBridge save_gov_skill void -
 OrgGovBridge save_routing void -
 OrgGovBridge start_oidc_login void -
+OrgGovBridge cancel_managed_host void -
 OrgGovBridge upsert_routing_profile void -
 PlaybackBridge close_video void -
 PlaybackBridge cycle_rate void -

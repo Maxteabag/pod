@@ -397,6 +397,19 @@ fn wire_workspace_and_composer(window: &AppWindow) {
             pump_now(&app);
         }
     });
+    window.bind_copy_undelivered(|| {
+        with_window(|app, _| {
+            let words = app.engine.borrow().undelivered().to_owned();
+            if words.is_empty() {
+                return;
+            }
+            match crate::platform::clipboard::copy(&words) {
+                Ok(()) => app.engine.borrow_mut().dismiss_error(),
+                Err(error) => eprintln!("clarp-slint: could not copy: {error}"),
+            }
+            pump_now(app);
+        })
+    });
     window.bind_dismiss_error(|| {
         with_window(|app, window| {
             commands::run(app, window, "dismiss-error");

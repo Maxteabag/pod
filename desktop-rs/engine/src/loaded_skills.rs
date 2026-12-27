@@ -22,6 +22,18 @@ pub(crate) struct LoadedSkillsState {
     /// When the lists were last asked for.
     asked: Option<std::time::Instant>,
     pub(crate) supported: Option<bool>,
+    /// How many each chat has, as last answered. The lists above are only
+    /// those of `session`.
+    counts: std::collections::HashMap<String, usize>,
+}
+
+impl LoadedSkillsState {
+    /// Both lists were answered: how many `session` has is known.
+    fn note_count(&mut self) {
+        if self.pending == 0 && self.error.is_empty() && self.supported == Some(true) {
+            self.counts.insert(self.session.clone(), self.skills.len() + self.mcp_servers.len());
+        }
+    }
 }
 
 impl Engine {
@@ -134,13 +146,28 @@ impl Engine {
         self.loaded_skills.mcp_servers.clone()
     }
 
+    /// How many skills and servers `session`'s agent has; 0 until its Host
+    /// said so, never the number of another chat.
     pub fn loaded_skills_count_for_session(&self, session: &str) -> usize {
         if !session.is_empty() {
-            on_peer!(self.peer_ref(session), |engine, _local| {
-                engine.loaded_skills.skills.len() + engine.loaded_skills.mcp_servers.len()
+            on_peer!(self.peer_ref(session), |engine, local| {
+                engine.loaded_skills_count_for_session(local)
             });
         }
-        self.loaded_skills.skills.len() + self.loaded_skills.mcp_servers.len()
+        self.loaded_skills.counts.get(session).copied().unwrap_or(0)
+    }
+
+    /// The chat was opened: its header says how many skills it has, so its
+    /// Host is asked once.
+    pub(crate) fn learn_skills_count(&mut self, session: &str) {
+        on_peer!(self.peer_mut(session), |engine, local| engine.learn_skills_count(local));
+        let state = &self.loaded_skills;
+        let known = state.counts.contains_key(session) || state.session == session && state.asked.is_some();
+        if !session.is_empty() && !session.starts_with("pair:") && !known
+            && self.loaded_skills_offered() && state.supported != Some(false)
+        {
+            self.load_skills_and_mcp(session);
+        }
     }
 
     pub fn loaded_skills_loading_for_session(&self, session: &str) -> bool {
@@ -180,6 +207,7 @@ impl Engine {
         self.loaded_skills.pending = 0;
         self.loaded_skills.error.clear();
         self.loaded_skills.session.clear();
+        self.loaded_skills.counts.clear();
         self.loaded_skills.asked = None;
         self.loaded_skills.supported = None;
     }
@@ -249,6 +277,7 @@ impl Engine {
                 self.loaded_skills.skills = parsed.skills;
                 self.loaded_skills.supported = Some(true);
                 self.loaded_skills.pending = (self.loaded_skills.pending - 1).max(0);
+                self.loaded_skills.note_count();
                 self.changes.push(Change::LoadedSkills);
             }
             return true;
@@ -259,6 +288,7 @@ impl Engine {
                 self.loaded_skills.mcp_servers = parsed.servers;
                 self.loaded_skills.supported = Some(true);
                 self.loaded_skills.pending = (self.loaded_skills.pending - 1).max(0);
+                self.loaded_skills.note_count();
                 self.changes.push(Change::LoadedSkills);
             }
             return true;
@@ -315,6 +345,33 @@ mod skill_list_tests {
         assert_eq!(engine.agent_skills("bella", false), None);
         engine.loaded_skills_failure(&tag, "", 404);
         assert_eq!(engine.agent_skills("bella", true), None, "an older Host");
+    }
+
+    #[test]
+    fn a_header_never_shows_another_chats_count() {
+        let mut engine = idle_engine("https://host.test");
+        let info = json!({"contract": {"host": 300}, "capabilities": {"features": ["loaded_skills"]}});
+        engine.loaded_skills_server_info(info.as_object().unwrap());
+        let answer = |engine: &mut crate::Engine, skills: usize, servers: usize| {
+            let generation = engine.loaded_skills.generation;
+            let items = |n: usize| (0..n).map(|i| json!({"id": format!("i{i}"), "name": format!("n{i}")})).collect::<Vec<_>>();
+            engine.loaded_skills_json(&format!("loaded-skills:{generation}"), json!({"skills": items(skills)}).as_object().unwrap());
+            engine.loaded_skills_json(&format!("loaded-mcp:{generation}"), json!({"servers": items(servers)}).as_object().unwrap());
+        };
+        engine.learn_skills_count("rachel");
+        assert_eq!(engine.loaded_skills_count_for_session("rachel"), 0, "asked, not answered yet");
+        answer(&mut engine, 3, 1);
+        assert_eq!(engine.loaded_skills_count_for_session("rachel"), 4);
+        assert_eq!(engine.loaded_skills_count_for_session("bella"), 0, "not rachel's");
+        engine.learn_skills_count("bella");
+        assert_eq!(engine.loaded_skills_count_for_session("rachel"), 4, "still shown in the other pane");
+        answer(&mut engine, 1, 0);
+        assert_eq!(engine.loaded_skills_count_for_session("bella"), 1);
+        let asked = engine.loaded_skills.generation;
+        engine.learn_skills_count("rachel");
+        assert_eq!(engine.loaded_skills.generation, asked, "a known count is not asked for again");
+        engine.reset_loaded_skills();
+        assert_eq!(engine.loaded_skills_count_for_session("rachel"), 0, "another Host's chat of that name");
     }
 }
 

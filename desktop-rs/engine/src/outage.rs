@@ -64,6 +64,8 @@ pub(crate) struct OutageState {
     /// What a replaced connection left without an answer, said once the new
     /// one is under way.
     pub(crate) unanswered: String,
+    /// What was said and could not be delivered, while the banner says so.
+    pub(crate) undelivered: String,
     /// Bumped when an outage ends or the Host changes: a timer of the one
     /// before does nothing.
     pub(crate) epoch: u64,

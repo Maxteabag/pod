@@ -165,8 +165,8 @@ component WorkSection inherits VerticalLayout {
     in property <bool> primary;
     // A bare domain can use a little less space than a full server URL.
     private property <length> inline-domain-width: 28 * ChromeText.label;
-    // i18n: Organization Add Managed computer button, waiting for the connection
-    private property <string> connecting-label: @tr("Connecting…");
+    // i18n: Organization Add Managed computer button while signing in: stops it (verb)
+    private property <string> cancel-label: @tr("Cancel");
     // i18n: Organization Add Managed computer button to discover and connect (verb phrase)
     private property <string> sign-in-label: @tr("Sign in");
     accessible-role: groupbox;
@@ -201,7 +201,7 @@ component WorkSection inherits VerticalLayout {
             font-family: Palette.chrome-family;
             font-size: ChromeText.detail;
             font-weight: 600;
-            text: OrgGovBridge.managed-host-busy ? root.sign-in-label : root.connecting-label;
+            text: OrgGovBridge.managed-host-busy ? root.sign-in-label : root.cancel-label;
         }
         work-actions := HorizontalLayout {
             x: parent.stacked ? 0px : parent.width - self.width;
@@ -212,11 +212,14 @@ component WorkSection inherits VerticalLayout {
             TextButton {
                 accessible-id: "overview-sign-in";
                 height: Grid.u18;
-                text: OrgGovBridge.managed-host-busy ? root.connecting-label : root.sign-in-label;
+                text: OrgGovBridge.managed-host-busy ? root.cancel-label : root.sign-in-label;
                 width: Math.max(self.min-width, other-caption.preferred-width + Grid.u12);
-                primary: root.primary;
-                enabled: !OrgGovBridge.managed-host-busy && OrgGovBridge.managed-domain != "";
-                clicked => { OrgGovBridge.discover-and-add-managed-host(OrgGovBridge.managed-domain); }
+                primary: root.primary && !OrgGovBridge.managed-host-busy;
+                enabled: OrgGovBridge.managed-host-busy || OrgGovBridge.managed-domain != "";
+                clicked => {
+                    if (OrgGovBridge.managed-host-busy) { OrgGovBridge.cancel-managed-host(); }
+                    else { OrgGovBridge.discover-and-add-managed-host(OrgGovBridge.managed-domain); }
+                }
             }
             if OrgBridge.signed-in: TextButton {
                 accessible-id: "overview-computer";

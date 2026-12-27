@@ -28,7 +28,12 @@ pub struct Recordings {
     pub loaded: bool,
     /// Why the newest read failed, "" after one that went well.
     pub list_error: String,
+    /// The Host has more than the newest `LIST_LIMIT` it was asked for.
+    pub more: bool,
 }
+
+/// How many recordings are read at once, newest first.
+pub const LIST_LIMIT: usize = 200;
 
 impl Recordings {
     pub fn take_rows_changed(&self) -> bool {
@@ -216,7 +221,7 @@ impl Engine {
         self.api.get(
             &state.list_tag,
             "/recordings",
-            &[("q", &state.query), ("limit", "200")],
+            &[("q", &state.query), ("limit", &LIST_LIMIT.to_string())],
         );
     }
 
@@ -323,10 +328,14 @@ impl Engine {
                     self.recordings.loaded = true;
                     self.recordings.list_error.clear();
                     let query = self.recordings.query.trim().to_lowercase();
-                    self.recordings.items = o
-                        .get("recordings")
-                        .or_else(|| o.get("items"))
-                        .and_then(Value::as_array)
+                    let read = o.get("recordings").or_else(|| o.get("items")).and_then(Value::as_array);
+                    let count = read.map_or(0, Vec::len);
+                    // A Host that does not count them filled what was asked for.
+                    self.recordings.more = o
+                        .get("total")
+                        .and_then(Value::as_u64)
+                        .map_or(count >= LIST_LIMIT, |total| total > count as u64);
+                    self.recordings.items = read
                         .into_iter()
                         .flatten()
                         .filter(|item| matches_search(item, &query))
@@ -368,6 +377,25 @@ mod tests {
     use crate::Config;
     use clarp_core::settings::Settings;
     use serde_json::json;
+
+    #[test]
+    fn a_list_that_stops_early_says_so() {
+        let mut e = crate::connection::forget_order::idle_engine("https://host.test");
+        e.server_id = "host-a".into();
+        e.recordings.scope = Some((e.api.media_generation(), "host-a".into()));
+        e.recordings.list_tag = "recordings:list:1".into();
+        let clips = |n: usize| (0..n).map(|i| json!({"id": format!("rec_{i}")})).collect::<Vec<_>>();
+        for (answer, more) in [
+            (json!({"recordings": clips(LIST_LIMIT), "total": 231}), true),
+            (json!({"recordings": clips(LIST_LIMIT), "total": LIST_LIMIT}), false),
+            (json!({"recordings": clips(3), "total": 3}), false),
+            (json!({"recordings": clips(LIST_LIMIT)}), true),
+            (json!({"recordings": clips(3)}), false),
+        ] {
+            assert!(e.recording_reply("recordings:list:1", Ok(answer.as_object().unwrap())));
+            assert_eq!(e.recordings.more, more, "{} read, {}", e.recordings.items.len(), answer["total"]);
+        }
+    }
 
     #[test]
     fn search_and_library_expose_only_clip_metadata() {

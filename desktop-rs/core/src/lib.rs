@@ -11,6 +11,7 @@ pub mod audio;
 pub mod audio_journal;
 pub mod availability;
 pub mod branches;
+pub mod cache_sweep;
 pub mod catalog;
 pub mod chat_find;
 pub mod chat_preview;

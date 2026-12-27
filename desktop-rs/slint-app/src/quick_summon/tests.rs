@@ -179,3 +179,14 @@ fn a_window_that_cannot_be_captured_is_not_replaced_by_the_whole_screen() {
     assert_eq!(grim_area(Some(&ActiveWindow { geometry: None, ..window })), None);
     assert_eq!(grim_area(None), Some(Vec::new()), "no window was named");
 }
+
+#[test]
+fn a_picture_of_the_whole_screen_is_not_called_a_window() {
+    use super::context::{CapturedScreenshot, screenshot_output_path};
+    let shot = |dimensions| CapturedScreenshot { path: PathBuf::new(), dimensions };
+    assert_eq!(shot(Some((800, 600))).label(true), "Window screenshot, 800×600");
+    assert_eq!(shot(Some((2560, 1440))).label(false), "Whole screen, 2560×1440");
+    assert_eq!(shot(None).label(false), "Whole screen");
+    let name = |of_window| screenshot_output_path(of_window).unwrap().file_name().unwrap().to_string_lossy().into_owned();
+    assert!(name(true).starts_with("window-") && name(false).starts_with("screen-"), "the agent reads the name");
+}

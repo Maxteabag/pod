@@ -117,7 +117,9 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             true
         }),
     ));
-    stages.push(feeds::capture(out, "overview-06-working", ready, |_| {}));
+    stages.push(feeds::capture(out, "overview-06-working", ready, |w| {
+        action(w, "overview-sign-in", &tr!("Cancel"));
+    }));
     stages.push((
         "compare the busy sign-in",
         Box::new(move |_, w, _| {

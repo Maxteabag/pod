@@ -104,6 +104,15 @@ pub(super) enum Stage {
     Ready(Transcript),
 }
 
+impl Stage {
+    fn words(&self) -> Option<&str> {
+        match self {
+            Self::Ready(said) => Some(said.text.trim()).filter(|text| !text.is_empty()),
+            _ => None,
+        }
+    }
+}
+
 struct Pending {
     tag: String,
     target: String,
@@ -120,8 +129,8 @@ pub(super) struct Dictations {
     // At most the active recording and one slot per outstanding request.
     // An identity change can suspend a slot, but never creates one.
     pending: Vec<Pending>,
-    /// One was dropped in `take`, and nobody was told yet.
-    undelivered: bool,
+    /// One was dropped in `take`, and nobody was told yet: its words.
+    undelivered: Option<String>,
 }
 
 impl Dictations {
@@ -173,6 +182,11 @@ impl Dictations {
         self.requests.cancel_session(session)
     }
 
+    /// What was said and is written down, but not delivered yet.
+    pub fn words(&self) -> String {
+        self.pending.iter().filter_map(|p| p.stage.words()).collect::<Vec<_>>().join("\n")
+    }
+
     pub fn clear(&mut self) -> bool {
         self.pending.clear();
         self.requests.cancel_all()
@@ -199,11 +213,13 @@ impl Dictations {
     // two UI turns. A later switch back cannot restore a retired recording.
     fn observe(&mut self, current: impl Fn(&str) -> Option<Route>, changes: &[Change], notices: &mut Vec<Notice>) {
         let (mut changed, mut lost) = (false, false);
+        let mut words = Vec::new();
         self.pending.retain_mut(|p| match p.route.check(current(&p.target), changes) {
             Decision::Retire => {
                 // The recording in progress has no request yet; its end is
                 // reported with the microphone's.
                 lost |= self.requests.finish(&p.tag).is_some();
+                words.extend(p.stage.words().map(str::to_owned));
                 false
             }
             Decision::Wait => true,
@@ -216,7 +232,7 @@ impl Dictations {
             }
         });
         if lost {
-            notices.push(Notice::Undelivered);
+            notices.push(Notice::Undelivered(words.join("\n")));
         }
         if changed || lost {
             notices.push(Notice::Changed);
@@ -236,8 +252,8 @@ impl Dictations {
                 return None;
             }
             Decision::Retire => {
+                self.undelivered = Some(p.stage.words().unwrap_or_default().to_owned());
                 self.cancel(tag);
-                self.undelivered = true;
                 return None;
             }
             Decision::Current => p.waiting = false,
@@ -272,8 +288,8 @@ impl Audio {
         let taken = self.dictations.take(tag, |s| Route::read(engine, s), |wav, id| {
             self.api.post_bytes(tag, "/transcribe", wav, "audio/wav", &[("X-Hands-Free", "0"), ("X-Transcription-ID", id)]);
         });
-        if std::mem::take(&mut self.dictations.undelivered) {
-            self.notices.extend([Notice::Undelivered, Notice::Changed]);
+        if let Some(words) = self.dictations.undelivered.take() {
+            self.notices.extend([Notice::Undelivered(words), Notice::Changed]);
         }
         taken
     }

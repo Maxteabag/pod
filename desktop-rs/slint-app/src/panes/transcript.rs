@@ -177,7 +177,7 @@ impl App {
     }
 
     pub(super) fn composer(engine: &Engine, view: &mut PaneView, session: &str) {
-        let attachments: Vec<Attachment> = engine.attachments(session).iter().map(attachment).collect();
+        let attachments: Vec<Attachment> = engine.attachments(session).iter().map(|a| attachment(a, session)).collect();
         crate::model_sync::sync_nested_model_rc(&mut view.attachments, attachments);
         view.can_send = engine.can_send(session);
         view.queued = crate::view::queued_shown(session, engine.queue_count(session));
