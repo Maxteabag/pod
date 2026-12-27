@@ -1,0 +1,74 @@
+#. Settings > Proactive thinking, row and dialog title: the log of what each background check decided
+msgid "Proactive thinking audit"
+msgstr "Journal de réflexion proactive"
+
+#. Settings > Proactive thinking, under the Proactive thinking audit row
+msgid "See what each check decided and why."
+msgstr "Voyez ce que chaque vérification a décidé, et pourquoi."
+
+#. Settings > Proactive thinking, row label (a switch)
+msgid "Record Second Thought reasoning"
+msgstr "Enregistrer le raisonnement de Deuxième avis"
+
+#. Settings > Proactive thinking, under the Record Second Thought reasoning switch
+msgid "Your computer keeps why each Second Thought and Lingering check spoke or stayed silent."
+msgstr "Votre ordinateur garde la raison pour laquelle chaque vérification de Deuxième avis et Réflexion de fond a parlé ou non."
+
+#. Proactive thinking audit, empty state
+msgid "No checks yet"
+msgstr "Aucune vérification pour l’instant"
+
+#. Proactive thinking audit, the list could not be loaded
+msgid "Couldn’t read the audit from the computer."
+msgstr "Impossible de lire le journal depuis l’ordinateur."
+
+#. Proactive thinking audit, outcome: it sent the user a message
+msgctxt "audit outcome"
+msgid "Spoke"
+msgstr "A parlé"
+
+#. Proactive thinking audit, outcome: it corrected the answer before the user had seen it
+msgctxt "audit outcome"
+msgid "Edited the reply"
+msgstr "A modifié la réponse"
+
+#. Proactive thinking audit, outcome: nothing worth saying
+msgctxt "audit outcome"
+msgid "Silent"
+msgstr "Silencieux"
+
+#. Proactive thinking audit, outcome: it waits for a better time
+msgctxt "audit outcome"
+msgid "Held for later"
+msgstr "En attente"
+
+#. Proactive thinking audit, outcome: it did not run
+msgctxt "audit outcome"
+msgid "Skipped"
+msgstr "Ignorée"
+
+#. Proactive thinking audit, outcome: what it had to say was thrown away
+msgctxt "audit outcome"
+msgid "Dropped"
+msgstr "Abandonné"
+
+#. Proactive thinking audit, outcome: it could not be completed
+msgctxt "audit outcome"
+msgid "Failed"
+msgstr "Échec"
+
+#. Proactive thinking audit, why a check did not run
+msgid "Quiet hours"
+msgstr "Heures calmes"
+
+#. Proactive thinking audit, why a check did not run: the day's messages were used up
+msgid "Daily limit reached"
+msgstr "Limite quotidienne atteinte"
+
+#. Proactive thinking audit, why a check said nothing
+msgid "The chat had moved on"
+msgstr "La discussion avait déjà avancé"
+
+#. Proactive thinking audit, why a check failed
+msgid "The model didn’t answer"
+msgstr "Le modèle n’a pas répondu"

@@ -1,0 +1,74 @@
+#. Settings > Proactive thinking, row and dialog title: the log of what each background check decided
+msgid "Proactive thinking audit"
+msgstr "सक्रिय सोच का लॉग"
+
+#. Settings > Proactive thinking, under the Proactive thinking audit row
+msgid "See what each check decided and why."
+msgstr "देखें कि हर जाँच ने क्या तय किया और क्यों।"
+
+#. Settings > Proactive thinking, row label (a switch)
+msgid "Record Second Thought reasoning"
+msgstr "दूसरी राय के कारण रिकॉर्ड करें"
+
+#. Settings > Proactive thinking, under the Record Second Thought reasoning switch
+msgid "Your computer keeps why each Second Thought and Lingering check spoke or stayed silent."
+msgstr "आपका कंप्यूटर रखता है कि दूसरी राय और पृष्ठभूमि विचार की हर जाँच क्यों बोली या चुप रही।"
+
+#. Proactive thinking audit, empty state
+msgid "No checks yet"
+msgstr "अभी तक कोई जाँच नहीं"
+
+#. Proactive thinking audit, the list could not be loaded
+msgid "Couldn’t read the audit from the computer."
+msgstr "कंप्यूटर से लॉग नहीं पढ़ा जा सका।"
+
+#. Proactive thinking audit, outcome: it sent the user a message
+msgctxt "audit outcome"
+msgid "Spoke"
+msgstr "बोला"
+
+#. Proactive thinking audit, outcome: it corrected the answer before the user had seen it
+msgctxt "audit outcome"
+msgid "Edited the reply"
+msgstr "जवाब संपादित किया"
+
+#. Proactive thinking audit, outcome: nothing worth saying
+msgctxt "audit outcome"
+msgid "Silent"
+msgstr "चुप"
+
+#. Proactive thinking audit, outcome: it waits for a better time
+msgctxt "audit outcome"
+msgid "Held for later"
+msgstr "बाद के लिए रोका गया"
+
+#. Proactive thinking audit, outcome: it did not run
+msgctxt "audit outcome"
+msgid "Skipped"
+msgstr "छोड़ी गई"
+
+#. Proactive thinking audit, outcome: what it had to say was thrown away
+msgctxt "audit outcome"
+msgid "Dropped"
+msgstr "हटाया गया"
+
+#. Proactive thinking audit, outcome: it could not be completed
+msgctxt "audit outcome"
+msgid "Failed"
+msgstr "नहीं हो सका"
+
+#. Proactive thinking audit, why a check did not run
+msgid "Quiet hours"
+msgstr "शांत घंटे"
+
+#. Proactive thinking audit, why a check did not run: the day's messages were used up
+msgid "Daily limit reached"
+msgstr "दैनिक सीमा पूरी हो गई"
+
+#. Proactive thinking audit, why a check said nothing
+msgid "The chat had moved on"
+msgstr "चैट आगे बढ़ चुकी थी"
+
+#. Proactive thinking audit, why a check failed
+msgid "The model didn’t answer"
+msgstr "मॉडल ने जवाब नहीं दिया"

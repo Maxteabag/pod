@@ -12,6 +12,8 @@ use serde_json::{Map, Value};
 
 use crate::{Change, Engine};
 
+mod audit;
+
 const WRITE_TAG: &str = "proactive-settings-write";
 const READ_PREFIX: &str = "proactive-settings-read:";
 const AGENT_TAG: &str = "agent-proactive:";
@@ -28,6 +30,7 @@ pub(crate) struct Proactive {
     before_write: Option<Settings>,
     /// The Janitor Defaults, whose Deep tier is what proactive thinking runs on.
     pub(crate) janitors: crate::janitor_defaults::JanitorDefaults,
+    audit: audit::Audit,
 }
 
 impl Engine {
@@ -110,6 +113,11 @@ impl Engine {
     /// (again after every reconnect, for a change missed meanwhile).
     pub(crate) fn proactive_server_info(&mut self, info: &Object) {
         let feature = pro::offered_by(info);
+        let audited = feature && clarp_core::proactive_audit::offered_by(info);
+        if audited != self.proactive.audit.offered {
+            self.proactive.audit.offered = audited;
+            self.changes.push(Change::Preferences);
+        }
         if feature != self.proactive.feature {
             self.proactive.feature = feature;
             if !feature {
@@ -128,6 +136,7 @@ impl Engine {
     /// Endpoint replacement discards pending replies: an unanswered write
     /// must not block the new connection's read.
     pub(crate) fn reset_proactive_requests(&mut self) {
+        self.proactive.audit.reset();
         self.proactive.pending_read = None;
         if let Some(previous) = self.proactive.before_write.take() {
             self.proactive.settings = Some(previous);
@@ -156,6 +165,9 @@ impl Engine {
     }
 
     pub(crate) fn proactive_json(&mut self, tag: &str, object: &Object) -> bool {
+        if self.audit_reply(tag, Some(object)) {
+            return true;
+        }
         if let Some(session) = tag.strip_prefix(AGENT_TAG) {
             // The answer carries the agent's fields as the Host keeps them.
             let fields: Object = [pro::SECOND_THOUGHT, pro::LINGERING, pro::ELIGIBLE]
@@ -184,6 +196,9 @@ impl Engine {
     }
 
     pub(crate) fn proactive_failure(&mut self, tag: &str, detail: &str, status: u16) -> bool {
+        if self.audit_reply(tag, None) {
+            return true;
+        }
         if tag.starts_with(AGENT_TAG) {
             // The snapshot puts the Host's own value back on the row.
             self.request_snapshot();
@@ -222,7 +237,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn engine() -> Engine {
+    pub(super) fn engine() -> Engine {
         Engine::new(
             crate::Config {
                 base_url: "http://127.0.0.1:1".into(),
@@ -238,7 +253,7 @@ mod tests {
         .unwrap()
     }
 
-    fn obj(value: Value) -> Object {
+    pub(super) fn obj(value: Value) -> Object {
         value.as_object().cloned().unwrap()
     }
 

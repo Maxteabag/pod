@@ -1,0 +1,74 @@
+import { Space } from "@beauty/tokens.slint";
+import { Divider } from "kit/cards.slint";
+import { Label, Caption, StateWord } from "kit/labels.slint";
+import { ReadingSheet } from "reading_sheet.slint";
+
+// i18n-screen: proactive thinking
+
+// One proactive check: whose chat, what it did, and why.
+export struct AuditRow {
+    title: string,
+    detail: string,
+    outcome: string,
+    failed: bool,
+    line: string,
+}
+
+export global ProactiveAuditBridge {
+    in property <[AuditRow]> rows;
+    in property <bool> loading;
+    // What stands in place of the list: it could not be read.
+    in property <string> note;
+    callback refresh();
+    callback close();
+}
+
+// What Second Thought, Lingering and deep research decided, newest first.
+export component ProactiveAuditDialog inherits ReadingSheet {
+    card-id: "proactive-audit";
+    // i18n: Proactive thinking audit, title of the dialog (noun phrase): the log of what each background check decided and why
+    title: @tr("Proactive thinking audit");
+    refreshable: true;
+    refresh-enabled: !ProactiveAuditBridge.loading;
+    refresh => { ProactiveAuditBridge.refresh(); }
+    dismissed => { ProactiveAuditBridge.close(); }
+    list-height: list.preferred-height;
+    list := VerticalLayout {
+        width: root.list-width;
+        height: self.preferred-height;
+        if ProactiveAuditBridge.rows.length == 0: Caption {
+            width: root.list-width;
+            wrap: word-wrap;
+            accessible-role: text;
+            accessible-id: "audit-note";
+            accessible-label: self.text;
+            text: ProactiveAuditBridge.loading
+                // i18n: Proactive thinking audit, shown while the list is being read
+                ? @tr("Loading…")
+                : ProactiveAuditBridge.note != "" ? ProactiveAuditBridge.note
+                // i18n: Proactive thinking audit, empty state: no background check has been recorded
+                : @tr("No checks yet");
+        }
+        for row[index] in ProactiveAuditBridge.rows: Rectangle {
+            height: entry.preferred-height;
+            accessible-role: groupbox;
+            accessible-id: "audit-row:" + index;
+            accessible-label: row.title;
+            accessible-description: row.outcome;
+            entry := VerticalLayout {
+                width: root.list-width;
+                padding-top: index == 0 ? 0px : Space.medium;
+                padding-bottom: index + 1 == ProactiveAuditBridge.rows.length ? 0px : Space.medium;
+                spacing: Space.pin;
+                HorizontalLayout {
+                    spacing: Space.room;
+                    Label { horizontal-stretch: 1; text: row.title; font-weight: 600; }
+                    StateWord { text: row.outcome; tone: row.failed ? "bad" : ""; }
+                }
+                Caption { text: row.detail; }
+                if row.line != "": Label { width: root.list-width; text: row.line; wrap: word-wrap; }
+            }
+            if index > 0: Divider { y: 0px; }
+        }
+    }
+}

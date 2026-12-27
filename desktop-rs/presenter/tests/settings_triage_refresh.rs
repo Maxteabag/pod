@@ -325,6 +325,8 @@ fn settings_client_vs_host_scope_classification_and_categories() {
         ("lingering", "PROACTIVE THINKING"),
         ("proactive-model", "PROACTIVE THINKING"),
         ("proactive-daily-limit", "PROACTIVE THINKING"),
+        ("proactive-audit-log", "PROACTIVE THINKING"),
+        ("proactive-audit", "PROACTIVE THINKING"),
         ("fast-janitors", "JANITORS"),
         ("deep-janitors-model", "JANITORS"),
         ("voice-provider", "VOICE & AUDIO"),

@@ -498,6 +498,9 @@ impl App {
             skills_inspector_view::sync(self, &window);
         }
         crate::edit_history_view::refresh(self, &window, changes);
+        if plan.preferences {
+            crate::proactive_audit_view::refresh(self, &window);
+        }
         whole.lap("launch");
         // ---- profile and overview
         if plan.profile_surface {

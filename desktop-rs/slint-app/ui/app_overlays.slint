@@ -22,6 +22,7 @@ import { LinkHints, LinkHintLayer } from "link_hints.slint";
 import { QuickSummonOverlay, QuickSummonToast, QuickSummonBridge } from "quick_summon.slint";
 import { SkillsInspector } from "skills_inspector.slint";
 import { EditHistoryDialog } from "edit_history.slint";
+import { ProactiveAuditDialog } from "proactive_audit.slint";
 import { ThemeStudio } from "studio.slint";
 import { PrefEditorDialog, PrefConfirmDialog } from "prefs.slint";
 import { HelpOverlay, SaveToast } from "chrome_overlays.slint";
@@ -272,6 +273,10 @@ export component AppOverlays inherits Rectangle {
         width: parent.width;
         height: parent.height;
         link-clicked(url) => { root.link-clicked(url); }
+    }
+    if root.overlay == "proactive-audit": ProactiveAuditDialog {
+        width: parent.width;
+        height: parent.height;
     }
     if root.overlay == "profile": AgentProfile {
         width: parent.width;

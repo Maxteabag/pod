@@ -59,6 +59,8 @@ pub struct Settings {
     pub quiet_hours_end: i64,
     pub daily_budget: i64,
     pub taps_today: i64,
+    /// The Host keeps what each check decided (`proactive_audit`).
+    pub audit_log: bool,
 }
 
 impl Default for Settings {
@@ -73,6 +75,7 @@ impl Default for Settings {
             quiet_hours_end: 8,
             daily_budget: 4,
             taps_today: 0,
+            audit_log: false,
         }
     }
 }
@@ -98,6 +101,7 @@ impl Settings {
             quiet_hours_end: number("quiet_hours_end", base.quiet_hours_end),
             daily_budget: number("daily_budget", base.daily_budget),
             taps_today: number("taps_today", base.taps_today),
+            audit_log: flag("audit_log").unwrap_or(false),
         })
     }
 
@@ -107,6 +111,7 @@ impl Settings {
         match (key, value) {
             ("second_thought_enabled", Value::Bool(on)) => self.second_thought_enabled = *on,
             ("lingering_enabled", Value::Bool(on)) => self.lingering_enabled = *on,
+            ("audit_log", Value::Bool(on)) => self.audit_log = *on,
             ("provider", Value::String(text)) => self.provider = text.clone(),
             ("model", Value::String(text)) => self.model = text.clone(),
             ("quiet_hours_start", number) => self.quiet_hours_start = number.as_i64().unwrap_or(self.quiet_hours_start),
@@ -274,9 +279,9 @@ mod tests {
     #[test]
     fn the_settings_read_from_the_hosts_answer_and_event() {
         let answer = object(json!({"second_thought_enabled": true, "lingering_enabled": false, "provider": "codex",
-            "model": "gpt-6", "quiet_hours_start": 23, "quiet_hours_end": 7, "daily_budget": 9, "taps_today": 2}));
+            "model": "gpt-6", "quiet_hours_start": 23, "quiet_hours_end": 7, "daily_budget": 9, "taps_today": 2, "audit_log": true}));
         let read = Settings::read(&answer).unwrap();
-        assert!(read.second_thought_enabled && !read.lingering_enabled);
+        assert!(read.second_thought_enabled && !read.lingering_enabled && read.audit_log);
         assert_eq!((read.provider.as_str(), read.model.as_str()), ("codex", "gpt-6"));
         assert_eq!((read.quiet_hours_start, read.quiet_hours_end, read.daily_budget, read.taps_today), (23, 7, 9, 2));
         let mut event = answer.clone();
@@ -284,6 +289,7 @@ mod tests {
         assert_eq!(Settings::read(&event), Some(read));
         assert_eq!(Settings::read(&object(json!({"error": "bad"}))), None, "a refusal is not settings");
         let partial = Settings::read(&object(json!({"lingering_enabled": true}))).unwrap();
+        assert!(!partial.audit_log, "nothing is recorded unless the Host says so");
         assert_eq!((partial.quiet_hours_start, partial.quiet_hours_end, partial.daily_budget), (22, 8, 4), "the Host's defaults fill the rest");
     }
 

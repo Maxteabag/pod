@@ -1,5 +1,6 @@
 //! Fresh fake Host and real window per gallery walk. Set CLARP_CHECK_THEME
 //! to a catalog ID and CLARP_CHECK_SCALE to the desired UI percentage.
+mod audit;
 mod binding_names;
 mod bindings;
 mod connection;
@@ -170,6 +171,7 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-launch-folders" => launch::folders::stages(&mut stages, &out),
         "gallery-launch" => launch::stages(&mut stages, &out),
         "gallery-goal" => feeds::goal(&mut stages, &out),
+        "gallery-audit" => audit::stages(&mut stages, &out),
         "gallery-edits" => edits::stages(&mut stages, &out),
         "gallery-empty" => empty::stages(&mut stages, &out),
         "gallery-feeds" => feeds::stages(&mut stages, &out),

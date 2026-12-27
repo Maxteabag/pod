@@ -61,6 +61,7 @@ host_args=()
 # explorer: a fleet longer than the explorer shows.
 [ "$name" = long-chat-cost ] && { host_args=(--roster 60); export CLARP_HEADLESS_SIZE=1600x1000; }
 [ "$name" = explorer ] && host_args=(--roster 180)
+[ "$name" = gallery-audit ] && host_args=(--proactive)
 [ "$name" = fleet-brief ] && host_args=(--roster 1500 --branch-example)
 # Include real last-message fields for the agent preview in the switcher.
 [ "$name" = switcher ] && host_args=(--branch-example)

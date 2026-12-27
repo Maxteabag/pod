@@ -258,6 +258,8 @@ fn registered_settings_split_cleanly_between_client_and_host_and_cross_scope_sea
         "proactive-quiet-start",
         "proactive-quiet-end",
         "proactive-daily-limit",
+        "proactive-audit-log",
+        "proactive-audit",
         "fast-janitors",
         "fast-janitors-model",
         "fast-janitors-effort",

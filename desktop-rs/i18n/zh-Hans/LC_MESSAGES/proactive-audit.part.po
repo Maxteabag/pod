@@ -1,0 +1,74 @@
+#. Settings > Proactive thinking, row and dialog title: the log of what each background check decided
+msgid "Proactive thinking audit"
+msgstr "主动思考记录"
+
+#. Settings > Proactive thinking, under the Proactive thinking audit row
+msgid "See what each check decided and why."
+msgstr "查看每次检查的决定和原因。"
+
+#. Settings > Proactive thinking, row label (a switch)
+msgid "Record Second Thought reasoning"
+msgstr "记录“再想一想”的理由"
+
+#. Settings > Proactive thinking, under the Record Second Thought reasoning switch
+msgid "Your computer keeps why each Second Thought and Lingering check spoke or stayed silent."
+msgstr "电脑会保存“再想一想”和“后台思考”每次检查发言或保持沉默的原因。"
+
+#. Proactive thinking audit, empty state
+msgid "No checks yet"
+msgstr "还没有检查"
+
+#. Proactive thinking audit, the list could not be loaded
+msgid "Couldn’t read the audit from the computer."
+msgstr "无法从电脑读取记录。"
+
+#. Proactive thinking audit, outcome: it sent the user a message
+msgctxt "audit outcome"
+msgid "Spoke"
+msgstr "已发言"
+
+#. Proactive thinking audit, outcome: it corrected the answer before the user had seen it
+msgctxt "audit outcome"
+msgid "Edited the reply"
+msgstr "已编辑回复"
+
+#. Proactive thinking audit, outcome: nothing worth saying
+msgctxt "audit outcome"
+msgid "Silent"
+msgstr "未发言"
+
+#. Proactive thinking audit, outcome: it waits for a better time
+msgctxt "audit outcome"
+msgid "Held for later"
+msgstr "暂缓"
+
+#. Proactive thinking audit, outcome: it did not run
+msgctxt "audit outcome"
+msgid "Skipped"
+msgstr "已跳过"
+
+#. Proactive thinking audit, outcome: what it had to say was thrown away
+msgctxt "audit outcome"
+msgid "Dropped"
+msgstr "已丢弃"
+
+#. Proactive thinking audit, outcome: it could not be completed
+msgctxt "audit outcome"
+msgid "Failed"
+msgstr "失败"
+
+#. Proactive thinking audit, why a check did not run
+msgid "Quiet hours"
+msgstr "安静时段"
+
+#. Proactive thinking audit, why a check did not run: the day's messages were used up
+msgid "Daily limit reached"
+msgstr "已达每日上限"
+
+#. Proactive thinking audit, why a check said nothing
+msgid "The chat had moved on"
+msgstr "聊天已有新进展"
+
+#. Proactive thinking audit, why a check failed
+msgid "The model didn’t answer"
+msgstr "模型没有回答"

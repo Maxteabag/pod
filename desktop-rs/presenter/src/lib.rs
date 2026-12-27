@@ -32,6 +32,7 @@ pub mod modules;
 pub mod org;
 pub mod org_governance;
 pub mod ports;
+pub mod proactive_audit;
 pub mod processes;
 pub mod profile;
 pub mod provider;

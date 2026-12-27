@@ -794,4 +794,5 @@ fn wire_feature_views(state: &Rc<App>, window: &AppWindow) {
     quick_summon::wire(window);
     skills_inspector_view::wire(window);
     crate::edit_history_view::wire(window);
+    crate::proactive_audit_view::wire(window);
 }

@@ -17,6 +17,11 @@ fn offered(app: &App) -> bool {
     app.engine.borrow().proactive_offered()
 }
 
+/// Its Host keeps an audit of the checks (feature `proactive_audit_log`).
+fn audited(app: &App) -> bool {
+    app.engine.borrow().proactive_audit_offered()
+}
+
 /// Its provider and model are rows here only on a Host without the two
 /// Janitor Defaults: they are the Deep one there, in that section.
 fn own_model(app: &App) -> bool {
@@ -206,5 +211,35 @@ pub(super) fn register() -> Vec<Setting> {
         })
         .default("4")
         .when(offered),
+        Setting::toggle(
+            e(
+                "proactive-audit-log",
+                // i18n: Settings > Proactive thinking, row label (a switch, verb phrase): keep a record of why the background checks spoke or stayed silent
+                en::tr!("Record Second Thought reasoning"),
+                "host",
+                // i18n: Settings > Proactive thinking, the line under the Record Second Thought reasoning switch
+                en::tr!("Your computer keeps why each Second Thought and Lingering check spoke or stayed silent."),
+                &["proactive", "audit log", "reasoning", "second thought log", "lingering log", "toggle"],
+            ),
+            SECTION,
+            |app| settings(app).audit_log,
+            |app, _, on| set(app, "audit_log", on),
+        )
+        .default("off")
+        .when(audited),
+        Setting::action(
+            e(
+                "proactive-audit",
+                // i18n: Settings > Proactive thinking, row label (noun phrase): opens the log of what each background check decided and why
+                en::tr!("Proactive thinking audit"),
+                "host",
+                // i18n: Settings > Proactive thinking, the line under the Proactive thinking audit row
+                en::tr!("See what each check decided and why."),
+                &["proactive", "audit", "second thought log", "lingering log", "deep research", "why silent"],
+            ),
+            SECTION,
+            |app, window| crate::proactive_audit_view::open(app, window),
+        )
+        .when(audited),
     ]
 }

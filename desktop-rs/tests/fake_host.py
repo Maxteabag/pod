@@ -374,7 +374,20 @@ coordination = {"on": False, "visibility": "hide", "overrides": {}}
 # on its row.
 proactive = {"on": False, "settings": {"second_thought_enabled": True, "lingering_enabled": False,
                                        "provider": "claude", "model": "claude-opus-5-6", "quiet_hours_start": 22,
-                                       "quiet_hours_end": 8, "daily_budget": 4, "taps_today": 1}}
+                                       "quiet_hours_end": 8, "daily_budget": 4, "taps_today": 1, "audit_log": True}}
+# What its checks decided (feature proactive_audit_log, Host contract 309), the newest first.
+proactive_audit = [
+    {"id": f"audit-{i}", "timestamp_ms": 1790676300000 - i * 1500000, "track": track, "session": session,
+     "agent_name": name, "turn_id": 40 - i, "outcome": outcome, "private_note": note, "message_preview": "",
+     "provider": "claude", "model": "claude-opus-5-6", "duration_ms": 8200}
+    for i, (track, session, name, outcome, note) in enumerate([
+        ("second_thought", "rachel", "Rachel", "edited_unseen", "The reply gave last year's ferry times. The new timetable started on Monday."),
+        ("deep_research", "mike", "Mike", "spoke", "Three sources disagreed, so all of them were read before answering."),
+        ("second_thought", "mike", "Mike", "silent", "Nothing here would change what the user does next."),
+        ("lingering", "", "", "skipped: quiet hours", ""),
+        ("second_thought", "rachel", "Rachel", "error: no answer", ""),
+    ])
+]
 # The two Janitor Defaults (feature janitor_default_tiers, Host contract 313),
 # offered with proactive thinking, whose model the Deep one is.
 janitor_defaults = {"fast": {"backend": "claude", "model": "claude-sonnet-5-6", "effort": ""},
@@ -2086,6 +2099,7 @@ class Handler(BaseHTTPRequestHandler):
                 features.append("hidden_coordination")
             if proactive["on"]:
                 features.append("proactive_thinking")
+                features.append("proactive_audit_log")
                 features.append("janitor_default_tiers")
             if transit["on"]:
                 features.append("agent_backend_transit")
@@ -2165,6 +2179,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/proactive-settings" and proactive["on"]:
             with state_lock:
                 return self.reply(200, proactive["settings"])
+        if url.path == "/proactive-audit" and proactive["on"]:
+            return self.reply(200, {"audit_log": proactive["settings"]["audit_log"], "entries": proactive_audit})
         if url.path == "/janitors/defaults" and proactive["on"]:
             with state_lock:
                 return self.reply(200, {**janitor_defaults["fast"], **janitor_defaults})

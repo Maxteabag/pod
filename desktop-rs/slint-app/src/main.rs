@@ -72,6 +72,7 @@ mod search_view;
 mod select_text;
 mod skills_inspector_view;
 mod edit_history_view;
+mod proactive_audit_view;
 mod stories_view;
 mod switcher;
 mod turn_error_view;

@@ -405,6 +405,8 @@ PreviewBridge choose void string
 PreviewBridge update void -
 PreviewWindow choose void string
 PreviewWindow done void -
+ProactiveAuditBridge close void -
+ProactiveAuditBridge refresh void -
 ProcessesBridge answered void bool
 ProcessesBridge helper_opened void string
 ProcessesBridge job_opened void string

@@ -185,6 +185,7 @@ ReaderMark.mounted - void window.pointer
 ReaderMark.placed length,length void window.pointer
 ReaderText.cursor_moved int void window.pointer
 ReaderText.found length,length void window.pointer
+ReadingSheet.refresh - void ui.proactiveaudit.refresh
 Recordings.close - void sheet.dismiss
 ReplyAction.copy - void ui.appwindow.copy_message
 ReplyAction.save - void ui.block.save_message_artifact

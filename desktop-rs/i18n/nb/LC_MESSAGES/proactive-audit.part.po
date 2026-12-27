@@ -1,0 +1,74 @@
+#. Settings > Proactive thinking, row and dialog title: the log of what each background check decided
+msgid "Proactive thinking audit"
+msgstr "Logg for proaktiv tenkning"
+
+#. Settings > Proactive thinking, under the Proactive thinking audit row
+msgid "See what each check decided and why."
+msgstr "Se hva hver sjekk kom fram til, og hvorfor."
+
+#. Settings > Proactive thinking, row label (a switch)
+msgid "Record Second Thought reasoning"
+msgstr "Logg begrunnelsen for Ettertanke"
+
+#. Settings > Proactive thinking, under the Record Second Thought reasoning switch
+msgid "Your computer keeps why each Second Thought and Lingering check spoke or stayed silent."
+msgstr "Datamaskinen lagrer hvorfor hver sjekk fra Ettertanke og Bakgrunnstanker sa fra eller var stille."
+
+#. Proactive thinking audit, empty state
+msgid "No checks yet"
+msgstr "Ingen sjekker ennå"
+
+#. Proactive thinking audit, the list could not be loaded
+msgid "Couldn’t read the audit from the computer."
+msgstr "Kunne ikke lese loggen fra datamaskinen."
+
+#. Proactive thinking audit, outcome: it sent the user a message
+msgctxt "audit outcome"
+msgid "Spoke"
+msgstr "Sa fra"
+
+#. Proactive thinking audit, outcome: it corrected the answer before the user had seen it
+msgctxt "audit outcome"
+msgid "Edited the reply"
+msgstr "Redigerte svaret"
+
+#. Proactive thinking audit, outcome: nothing worth saying
+msgctxt "audit outcome"
+msgid "Silent"
+msgstr "Stille"
+
+#. Proactive thinking audit, outcome: it waits for a better time
+msgctxt "audit outcome"
+msgid "Held for later"
+msgstr "Holdt tilbake til senere"
+
+#. Proactive thinking audit, outcome: it did not run
+msgctxt "audit outcome"
+msgid "Skipped"
+msgstr "Hoppet over"
+
+#. Proactive thinking audit, outcome: what it had to say was thrown away
+msgctxt "audit outcome"
+msgid "Dropped"
+msgstr "Forkastet"
+
+#. Proactive thinking audit, outcome: it could not be completed
+msgctxt "audit outcome"
+msgid "Failed"
+msgstr "Mislyktes"
+
+#. Proactive thinking audit, why a check did not run
+msgid "Quiet hours"
+msgstr "Stilletid"
+
+#. Proactive thinking audit, why a check did not run: the day's messages were used up
+msgid "Daily limit reached"
+msgstr "Dagsgrensen er nådd"
+
+#. Proactive thinking audit, why a check said nothing
+msgid "The chat had moved on"
+msgstr "Chatten hadde gått videre"
+
+#. Proactive thinking audit, why a check failed
+msgid "The model didn’t answer"
+msgstr "Modellen svarte ikke"

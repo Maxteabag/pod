@@ -439,6 +439,7 @@ pub fn essential_description(id: &str) -> bool {
                 | "pause-mobile-push"
                 | "pref-import"
                 | "pref-reset-all"
+                | "proactive-audit-log"
                 | "proactive-model"
                 | "scroll-dashcam"
                 | "second-thought"
