@@ -87,7 +87,7 @@ fn backend(id: &'static str, home: &Path) -> Backend {
     let name = setup.map_or(id, |setup| setup.name);
     let install = setup.map_or_else(String::new, |setup| format!("install: {}", setup.install));
     let sign_in = setup
-        .and_then(|setup| setup.sign_in)
+        .and_then(|setup| setup.first_sign_in())
         .map(|command| format!("sign in: {command}"))
         .unwrap_or_default();
     let program = clarp_backend::program(id).unwrap_or_default();
@@ -128,12 +128,55 @@ fn backend(id: &'static str, home: &Path) -> Backend {
         "claude" | "codex" => {
             if !signed_in(id, &path, home) {
                 found.state = "signed_out";
-                found.fix = format!("{sign_in} (or tap Sign in in the app)");
+                let command = setup.and_then(|setup| setup.sign_in).unwrap_or_default();
+                let command = runnable(command, &path, home);
+                found.fix = format!("sign in: {command} (or tap Sign in in the app)");
             }
         }
         _ => found.state = "unverified",
     }
     found
+}
+
+/// A tool's own command as the user can run it from any terminal: a program in a folder of the
+/// user's, which their shell may not look in yet, is named by its whole path.
+fn runnable(command: &str, program: &Path, home: &Path) -> String {
+    match (command.split_once(' '), program.strip_prefix(home)) {
+        (Some((_, rest)), Ok(under_home)) => format!("~/{} {rest}", under_home.display()),
+        _ => command.to_string(),
+    }
+}
+
+/// Whether some CLI can be expected to answer: one that is ready, or one that is installed and
+/// keeps its sign-in where this Host cannot read it.
+pub(super) fn some_can_work(backends: &[Backend]) -> bool {
+    backends
+        .iter()
+        .any(|backend| backend.usable() || backend.state == "unverified")
+}
+
+/// The one thing to do next on a Host no agent works on yet. `None` once there is an agent and
+/// a CLI that can answer it.
+pub(super) fn next_step(backends: &[Backend], agents: usize) -> Option<String> {
+    let first = |state: &str| backends.iter().find(|backend| backend.state == state);
+    if let Some(backend) = first("ready").or_else(|| first("unverified")) {
+        return (agents == 0).then(|| {
+            format!(
+                "Next: go to a project you trust and make your first agent: \
+                 pod-admin agent create Atlas --backend {} --cwd \"$PWD\"",
+                backend.id
+            )
+        });
+    }
+    let again = "Then run pod-admin doctor again.";
+    if let Some(backend) = first("signed_out").or_else(|| first("unsupported")) {
+        return Some(format!("Next: {} · {}. {again}", backend.name, backend.fix));
+    }
+    let free = tool_setup::setup("opencode")?;
+    Some(format!(
+        "Next: install one agent CLI above. Without an account, OpenCode has free models: {}   {again}",
+        free.install
+    ))
 }
 
 /// Whether Claude Code or Codex is signed in: its login file says so, or, where there is none,
@@ -221,6 +264,30 @@ pub(super) fn lingers(launcher: &str) -> Option<bool> {
 /// The command that keeps the Host running after its user logs out.
 pub(super) const LINGER_FIX: &str = "loginctl enable-linger \"$USER\"";
 
+/// Turns lingering on for this user, where the system lets them without a password.
+pub(super) fn linger_on() -> bool {
+    let uid = nix::unistd::getuid().to_string();
+    let args = ["enable-linger", "--no-ask-password", &uid];
+    run(Path::new("loginctl"), &args, Duration::from_secs(5)).is_some_and(|(well, _)| well)
+}
+
+/// What `doctor` says while lingering is off; `tried`: `--fix` could not turn it on.
+pub(super) fn linger_off(tried: bool) -> String {
+    let user = std::env::var("USER").unwrap_or_else(|_| "<your user>".to_string());
+    let administrator = format!("sudo loginctl enable-linger {user}");
+    if tried {
+        format!(
+            "WARN  Linger: off, and this system does not let you turn it on. Agents stop when you \
+             log out. Ask an administrator to run: {administrator}"
+        )
+    } else {
+        format!(
+            "WARN  Linger: off. Agents stop when you log out. Fix: {LINGER_FIX} (if that is \
+             refused, ask an administrator to run: {administrator})"
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,5 +316,44 @@ mod tests {
         );
         assert!(found("ready", "").usable());
         assert!(!found("signed_out", "x").usable());
+    }
+
+    #[test]
+    fn the_next_step_is_one_command_and_stops_once_an_agent_can_answer() {
+        let next = |state, agents| next_step(&[found(state, "sign in: codex login")], agents);
+        let none = next("not_installed", 0).unwrap_or_default();
+        assert!(none.contains("opencode.ai/install"), "{none}");
+        let out = next("signed_out", 1).unwrap_or_default();
+        assert!(
+            out.starts_with("Next: Codex · sign in: codex login."),
+            "{out}"
+        );
+        let ready = next("ready", 0).unwrap_or_default();
+        assert!(
+            ready.contains("agent create Atlas --backend codex"),
+            "{ready}"
+        );
+        assert_eq!(next("ready", 1), None);
+        assert_eq!(next("unverified", 1), None);
+    }
+
+    #[test]
+    fn a_cli_whose_sign_in_cannot_be_read_is_not_a_host_without_one() {
+        assert!(some_can_work(&[found("unverified", "")]));
+        assert!(!some_can_work(&[
+            found("signed_out", ""),
+            found("not_installed", "")
+        ]));
+    }
+
+    #[test]
+    fn a_sign_in_command_runs_from_any_terminal() {
+        let home = Path::new("/home/ada");
+        let said = |program: &str| runnable("codex login --device-auth", Path::new(program), home);
+        assert_eq!(
+            said("/home/ada/.npm-global/bin/codex"),
+            "~/.npm-global/bin/codex login --device-auth"
+        );
+        assert_eq!(said("/usr/bin/codex"), "codex login --device-auth");
     }
 }

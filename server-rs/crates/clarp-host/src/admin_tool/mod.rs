@@ -87,6 +87,14 @@ fn not_here(what: &str) -> ToolAnswer {
             .to_owned(),
         "push" => "pod-admin push: push registrations are managed per paired device (`pod-admin pair list`)."
             .to_owned(),
+        "logs" | "log" => "pod-admin logs: the Host's own log is \
+             `journalctl --user -u clarp-host.service --since -1h` on Linux and the files under \
+             ~/.local/share/clarp-host/logs on macOS. `pod-admin search WORDS` searches the chats."
+            .to_owned(),
+        "restart" | "start" => format!(
+            "pod-admin {what}: restart the Host with `systemctl --user restart clarp-host.service` \
+             on Linux, or by running the installer again on macOS. Running turns are cut off."
+        ),
         "peers" => "pod-admin peers: only `pod-admin peers list` is supported.".to_owned(),
         "uninstall" => "pod-admin uninstall: stop and disable the service with \
              `systemctl --user disable --now clarp-host.service` (or your OS service manager) \
@@ -222,8 +230,8 @@ fn left_out(parsed: &crate::artifact_tool::Parsed, needed: &[&str]) -> Option<St
 const OVERVIEW: &str = "usage: pod-admin COMMAND [ARGS...]   (pod-admin COMMAND -h for a command's options)
 
 Getting started:
-  doctor             check the Host, each agent CLI (installed, signed in) and linger, with the fix
-  agent              create, list, archive and change agents (agent create NAME --backend codex --cwd DIR)
+  doctor             check the Host and each agent CLI, and say what to run next (--fix: put right what Pod can)
+  agent              create, list, archive and change agents (agent create NAME --backend claude --cwd DIR)
   sessions           list the agents and what they are doing
   pair               connect a phone or another computer (pair create)
   url                print this Host's address
@@ -258,7 +266,8 @@ The Host:
   update, rollback   install a newer Pod, or go back to the one before
   backup             back the Host's data up, check or restore a backup
   paths              print where the Host keeps its data
-  peers              list the other Hosts this one knows";
+  peers              list the other Hosts this one knows
+  version            print this Host's version";
 
 /// Usage lines and value-taking flags from the Python argparse tree, with the
 /// Rust commands added. Reading help never dispatches the command.
@@ -324,6 +333,10 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
         return feature.run_admin_command(app, call, rest).await;
     }
     match call.argv.split_first() {
+        Some((command, [])) if command == "help" => ToolAnswer::printed(0, OVERVIEW),
+        Some((command, [])) if matches!(command.as_str(), "version" | "--version" | "-V") => {
+            ToolAnswer::printed(0, crate::admin_ops::version(app))
+        }
         Some((command, rest)) if command == "front-desk" => {
             crate::org::front_desk::command(app, call, owner_token, rest).await
         }
@@ -398,7 +411,9 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
         Some((command, rest)) if command == "location" => misc::location(app, rest).await,
         Some((command, rest)) if command == "calendar" => misc::calendar(app, rest),
         Some((command, rest)) if command == "resume" => messaging::resume(app, call, rest).await,
-        Some((command, rest)) if command == "doctor" => crate::admin_ops::doctor(app, rest).await,
+        Some((command, rest)) if command == "doctor" || command == "status" => {
+            crate::admin_ops::doctor(app, rest).await
+        }
         Some((command, rest)) if command == "backup" => {
             crate::admin_ops::backup(app, rest, owner_token).await
         }

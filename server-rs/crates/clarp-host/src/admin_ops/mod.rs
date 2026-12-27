@@ -38,18 +38,31 @@ pub fn pre_upgrade_backup_cli(args: &[String]) -> Result<(), String> {
     backup::pre_upgrade_backup(Path::new(data), Path::new(dest), now_ms, previous)
 }
 
-/// `pod-admin doctor [--json]`: health read covering version, data folder and free disk,
+/// What `pod-admin version` prints: Pod's version, the build installed and the contract.
+pub(crate) fn version(app: &App) -> String {
+    let deployed = match app.config.deployed_version.as_str() {
+        "" => String::new(),
+        build => format!(" ({build})"),
+    };
+    format!("Pod {VERSION}{deployed}, contract {HOST_CONTRACT}")
+}
+
+/// `pod-admin doctor [--json] [--fix]`: health read covering version, data folder and free disk,
 /// open file descriptors, push configuration, connection relays, live lanes, broken agents,
 /// and whether agents can work: each agent CLI (installed, supported, signed in) and, on a
 /// Linux systemd Host, whether it keeps running after its user logs out. It is not OK while
-/// no CLI is ready, an agent's CLI is not, or lingering is off.
+/// no CLI is ready or an agent's CLI is not. Lingering that is off is a warning: agents work, as
+/// long as the user stays logged in. It ends with the one thing to do next; `--fix` first turns
+/// lingering on where the system lets the user do so.
 pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
-    let parsed = match parse(args, &[], &["--json"], &[]) {
+    let parsed = match parse(args, &[], &["--json", "--fix"], &[]) {
         Ok(parsed) => parsed,
         Err(why) => {
             return ToolAnswer::said(
                 2,
-                format!("usage: pod-admin doctor [-h] [--json]\npod-admin doctor: error: {why}"),
+                format!(
+                    "usage: pod-admin doctor [-h] [--json] [--fix]\npod-admin doctor: error: {why}"
+                ),
             );
         }
     };
@@ -82,9 +95,13 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
     let backends = readiness::backends(&crate::config::home()).await;
     let ready_backends = backends.iter().filter(|backend| backend.usable()).count();
     let launcher = app.config.launcher.clone();
-    let lingers = tokio::task::spawn_blocking(move || readiness::lingers(&launcher))
-        .await
-        .unwrap_or(None);
+    let fix = parsed.flags.contains("--fix");
+    let lingers = tokio::task::spawn_blocking(move || match readiness::lingers(&launcher) {
+        Some(false) if fix && readiness::linger_on() => readiness::lingers(&launcher),
+        found => found,
+    })
+    .await
+    .unwrap_or(None);
 
     let directory = app.fleet.directory();
     let janitors = directory.janitors.len();
@@ -146,9 +163,8 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
         && android_ok
         && relay_ok
         && broken_agents.is_empty()
-        && ready_backends > 0
-        && stranded.is_empty()
-        && lingers != Some(false);
+        && readiness::some_can_work(&backends)
+        && stranded.is_empty();
 
     let report = json!({
         "ok": ok,
@@ -196,13 +212,9 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
     }
 
     let mut lines = Vec::new();
-    let deployed = if app.config.deployed_version.is_empty() {
-        String::new()
-    } else {
-        format!(" ({})", app.config.deployed_version)
-    };
     lines.push(format!(
-        "OK    Host: Pod {VERSION}{deployed}, contract {HOST_CONTRACT}, server {}",
+        "OK    Host: {}, server {}",
+        version(app),
         app.server_id
     ));
     if let (Some(avail), Some(total)) = (
@@ -246,18 +258,13 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
     ));
     match lingers {
         Some(true) => lines.push("OK    Linger: on (agents keep working after you log out)".into()),
-        Some(false) => lines.push(format!(
-            "FAIL  Linger: off. Agents stop when you log out. Fix: {} (if that is refused, ask an \
-             administrator to run: sudo loginctl enable-linger {})",
-            readiness::LINGER_FIX,
-            std::env::var("USER").unwrap_or_else(|_| "<your user>".to_string())
-        )),
+        Some(false) => lines.push(readiness::linger_off(fix)),
         None => {}
     }
     for backend in &backends {
         lines.push(backend.line());
     }
-    if ready_backends == 0 {
+    if !readiness::some_can_work(&backends) {
         lines.push(
             "FAIL  Agent CLIs: none is ready. Install and sign in to one of the CLIs above; Pod \
              finds it without a restart."
@@ -299,7 +306,10 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
             }
         }
     }
-    lines.push(if ok {
+    lines.extend(readiness::next_step(&backends, active_agents));
+    lines.push(if ok && lingers == Some(false) {
+        "Ready: open Pod and talk to an agent. Agents stop when you log out (WARN above).".into()
+    } else if ok {
         "Ready: open Pod and talk to an agent.".to_string()
     } else {
         "Not ready: fix the lines marked FAIL above.".to_string()

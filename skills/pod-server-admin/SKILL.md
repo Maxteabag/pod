@@ -38,8 +38,12 @@ Antigravity, Grok) as ready, not installed, not signed in, or a version Pod
 cannot run (OpenCode 2.x), each with the exact install or sign-in command. It
 names agents whose CLI is not ready. On a Linux systemd Host it also checks
 whether the Host keeps running after its user logs out (fix:
-`loginctl enable-linger "$USER"`). It exits 1 and ends with "Not ready" while
-anything needs fixing; it is not OK while no CLI is ready. Never hand-edit a
+`loginctl enable-linger "$USER"`, or `pod-admin doctor --fix`, which turns it on
+where the system lets the user; otherwise an administrator has to). Linger off is
+a warning. It exits 1 and ends with "Not ready" while anything marked FAIL needs
+fixing; it is not OK while no CLI can work. Its `Next:` line is the one command to
+run next. `pod-admin status` is the same command, `pod-admin version` prints the
+build, and `pod-admin agent list` is `pod-admin sessions`. Never hand-edit a
 release under `~/.local/share/clarp-host/releases`.
 
 ## Agent CLIs: found live, missing ones said at once (Rust Host contract 303)

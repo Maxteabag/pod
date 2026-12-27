@@ -200,7 +200,7 @@ fn address(app: &App, parsed: &Parsed) -> Result<String, String> {
     let raw = if parsed.flags.contains("--relay") {
         relay_url.ok_or_else(|| {
             "no relay is set up on this Host. Pod does not run a public relay yet: deploy your \
-             own (see docs/security/relay-authentication.md), or pair over Tailscale or LAN."
+             own (https://github.com/Maxteabag/pod/blob/main/docs/security/relay-authentication.md), or pair over Tailscale or LAN."
                 .to_owned()
         })?
     } else if let Some(explicit) = parsed.option("--url").filter(|url| !url.trim().is_empty()) {
@@ -290,8 +290,7 @@ fn local_url_help(listen: SocketAddr, relay_configured: bool) -> String {
     let loopback_note = if listen.ip().is_loopback() {
         format!(
             "\nNote: this Host is currently bound to {listen} (loopback only), so phones on \
-             your LAN cannot reach it directly until you expose it via Tailscale Serve or \
-             restart the Host bound to LAN (`--listen 0.0.0.0:{port}`).\n"
+             your LAN cannot reach it until you use one of the ways below.\n"
         )
     } else {
         String::new()
@@ -299,7 +298,8 @@ fn local_url_help(listen: SocketAddr, relay_configured: bool) -> String {
     let lan_step = if listen.ip().is_loopback() {
         format!(
             "Same Wi-Fi (LAN):\n\
-             \x20 1. Restart the Host with `--listen 0.0.0.0:{port}` (or pass `--listen 0.0.0.0:{port}` to `install-host`).\n\
+             \x20 1. Run the installer again, listening on your network (it keeps your data and settings):\n\
+             \x20    curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash -s -- --listen 0.0.0.0:{port}\n\
              \x20 2. Run: pod-admin pair create --url http://<lan-ip>:{port} --allow-local\n\
              \x20    (`--allow-local` / `--allow-loopback` allows private LAN or loopback URLs.)"
         )
@@ -314,7 +314,7 @@ fn local_url_help(listen: SocketAddr, relay_configured: bool) -> String {
         "Relay:\n  pod-admin pair create --relay".to_owned()
     } else {
         "Relay (none set up; Pod does not run a public relay yet):\n\
-         \x20 Deploy your own relay (see docs/security/relay-authentication.md), then run:\n\
+         \x20 Deploy your own relay (https://github.com/Maxteabag/pod/blob/main/docs/security/relay-authentication.md), then run:\n\
          \x20 pod-admin pair create --relay"
             .to_owned()
     };

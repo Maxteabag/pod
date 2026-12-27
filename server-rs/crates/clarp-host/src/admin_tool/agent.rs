@@ -109,6 +109,13 @@ async fn agent_create(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer
     if let Some(cwd) = parsed.option("--cwd").filter(|cwd| !cwd.is_empty()) {
         asked.insert("cwd".to_string(), json!(named_from(call, cwd)));
     }
+    let inherits = parsed.option("--parent").is_some() || parsed.option("--session").is_some();
+    if parsed.option("--backend").is_none()
+        && !inherits
+        && let Some(tool) = crate::features::janitor_defaults::instead_of_claude()
+    {
+        asked.insert("backend".to_string(), json!(tool));
+    }
     let turn = call
         .env
         .get(crate::turn_identity::TURN_ENV)
@@ -119,7 +126,11 @@ async fn agent_create(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer
         return refused_by_host(why.status().as_u16(), &json!({"error":why.message()}));
     }
     match edge::make_agent(app, &asked).await {
-        Ok(made) => shown(&made),
+        Ok(made) => {
+            let mut answer = shown(&made);
+            answer.stderr = super::sessions::cannot_answer_yet(&made).await;
+            answer
+        }
         Err((status, why)) => refused_by_host(status.as_u16(), &why),
     }
 }
@@ -711,6 +722,7 @@ pub(super) async fn agent(
 ) -> ToolAnswer {
     match args.split_first() {
         Some((command, rest)) if command == "create" => agent_create(app, call, rest).await,
+        Some((command, [])) if command == "list" => super::messaging::sessions(app),
         Some((command, rest)) if command == "helper-state" => agent_helper_state(app, rest).await,
         Some((command, rest)) if command == "fork" => agent_fork(app, call, rest).await,
         Some((command, rest)) if command == "transit" => agent_transit(app, rest).await,
@@ -721,7 +733,7 @@ pub(super) async fn agent(
         Some((command, _)) => not_here(&format!("agent {command}")),
         None => ToolAnswer::said(
             2,
-            "usage: pod-admin agent {archive,create,fork,helper-state,provider,transit} ...",
+            "usage: pod-admin agent {archive,create,fork,helper-state,list,provider,transit} ...",
         ),
     }
 }

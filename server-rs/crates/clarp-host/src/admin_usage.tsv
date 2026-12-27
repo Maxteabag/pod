@@ -34,7 +34,9 @@ skills repair-links		usage: pod-admin skills repair-links [-h]
 transcription		usage: pod-admin transcription [-h] {agent,discover} ...
 transcription agent	--session --language --engines	usage: pod-admin transcription agent [-h] [--session SESSION] [--language LANGUAGE] [--engines ENGINES]
 transcription discover		usage: pod-admin transcription discover [-h] [--json]
-doctor		usage: pod-admin doctor [-h]
+doctor		usage: pod-admin doctor [-h] [--json] [--fix]
+status		usage: pod-admin status [-h] [--json] [--fix]   (the same as doctor)
+agent list		usage: pod-admin agent list [-h]   (the same as sessions)
 url		usage: pod-admin url [-h] [--qr] [--json]
 paths		usage: pod-admin paths [-h]
 sessions		usage: pod-admin sessions [-h]
@@ -66,7 +68,7 @@ backup verify		usage: pod-admin backup verify [-h] path
 backup restore	--data	usage: pod-admin backup restore [-h] [--data DIR] [--json] path
 update		usage: pod-admin update [-h]
 rollback		usage: pod-admin rollback [-h] [--allow-older-schema] [version]
-agent		usage: pod-admin agent [-h] {archive,create,fork,helper-state,provider,transit} ...
+agent		usage: pod-admin agent [-h] {archive,create,fork,helper-state,list,provider,transit} ...
 agent archive	--session	usage: pod-admin agent archive [-h] --session SESSION [--restore]
 agent create	--parent --role --cwd --backend --model --effort --session --voice-id --codex-home --codex-provider --cloud-speech	usage: pod-admin agent create [-h] [--parent PARENT] [--role {agent,helper}] [--cwd CWD] [--backend BACKEND] [--model MODEL] [--effort EFFORT] [--session SESSION] [--voice-id VOICE_ID] [--codex-home CODEX_HOME] [--codex-provider CODEX_PROVIDER] [--cloud-speech {on,off}] [--test] name
 agent fork	--task --task-file --count --spec --worktree --cwd --from --backend --model --effort	usage: pod-admin agent fork [-h] [--task TASK] [--task-file TASK_FILE] [--count COUNT] [--spec SPEC] [--worktree WORKTREE] [--cwd CWD] [--from FROM_SESSION] [--backend BACKEND] [--model MODEL] [--effort EFFORT] [name]

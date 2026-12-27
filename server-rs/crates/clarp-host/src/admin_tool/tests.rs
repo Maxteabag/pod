@@ -61,7 +61,7 @@ fn admin_gap_help_reports_the_selected_command_without_dispatching() {
         ("-h", "usage: pod-admin COMMAND [ARGS...]"),
         (
             "agent --help",
-            "usage: pod-admin agent [-h] {archive,create,fork,helper-state,provider,transit}",
+            "usage: pod-admin agent [-h] {archive,create,fork,helper-state,list,provider,transit}",
         ),
         ("agent create -h", "usage: pod-admin agent create [-h]"),
         (
@@ -81,7 +81,7 @@ fn admin_gap_help_reports_the_selected_command_without_dispatching() {
     let overview = help(&["--help".to_string()]).unwrap().stdout;
     assert!(overview.contains("  doctor  "), "{overview}");
     assert!(
-        overview.contains("check the Host, each agent CLI"),
+        overview.contains("check the Host and each agent CLI"),
         "{overview}"
     );
     assert!(help(&["prompt", "--text", "--help"].map(str::to_string)).is_none());

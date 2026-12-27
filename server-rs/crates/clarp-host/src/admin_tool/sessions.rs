@@ -99,3 +99,21 @@ pub(super) async fn model(app: &App, call: &ToolCall, args: &[String]) -> ToolAn
         }
     }
 }
+
+/// What is said beside a new agent whose CLI is not on this computer, or is a version Pod cannot
+/// run: it was made, and its first turn would only say so.
+pub(super) async fn cannot_answer_yet(made: &Value) -> String {
+    let backend = made["agent"]["backend"].as_str().unwrap_or("").to_owned();
+    let name = made["name"].as_str().unwrap_or("The agent").to_owned();
+    let looked = tokio::task::spawn_blocking(move || {
+        crate::tool_check::missing(&backend)?;
+        clarp_kernel::tool_setup::setup(&backend).map(|setup| setup.name)
+    });
+    match looked.await {
+        Ok(Some(tool)) => format!(
+            "note: {name} cannot answer yet: {tool} is not installed, or is a version Pod cannot \
+             run. `pod-admin doctor` shows the command that fixes it.\n"
+        ),
+        _ => String::new(),
+    }
+}
