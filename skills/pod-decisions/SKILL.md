@@ -10,8 +10,7 @@ after the turn ends. This safety net may be disabled or lack an eligible model.
 
 Create a Decision card only when a specific action needs the user's explicit
 yes/no approval or a choice between concrete, mutually exclusive alternatives.
-Name the action that depends on the answer. Make routine choices yourself and
-continue independent work.
+Name the action that depends on the answer. Make routine choices yourself and continue independent work. Do the obvious next step of the work you were given (fix the bug you found, run the tests, check the logs, tidy up after yourself) instead of asking about it. A card is for an answer that spends money, cannot be undone, speaks in the user's name, changes shared rules, or turns on the user's own wishes.
 
 Keep conversation, brainstorming, Socratic follow-ups and open-ended creative
 questions in chat. Ask for missing details in chat when there are no concrete
