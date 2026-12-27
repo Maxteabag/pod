@@ -14,18 +14,36 @@ pub const SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 /// Maximum chapters in a single audio artifact.
 pub const MAX_AUDIO_CHAPTERS: usize = 500;
 
+/// Layers of chapters in one audio artifact: part, chapter, sub-chapter.
+pub const MAX_AUDIO_CHAPTER_DEPTH: usize = 3;
+
+/// The payload field with the headings of an audio artifact that have no audio of their own.
+pub const AUDIO_SECTIONS: &str = "chapter_sections";
+
+/// Whether any chapter, at any depth of the tree as it is sent, has a media file of its own.
+pub fn chapters_have_tracks(chapters: &Value) -> bool {
+    chapters.as_array().is_some_and(|chapters| {
+        chapters.iter().any(|chapter| {
+            chapter["url"].as_str().is_some_and(|url| !url.is_empty())
+                || chapters_have_tracks(&chapter["children"])
+        })
+    })
+}
+
 /// Audio metadata promoted alongside the standard public payload fields.
 pub fn audio_fields(
     payload: &serde_json::Map<String, Value>,
 ) -> impl Iterator<Item = (&'static str, &Value)> {
-    ["author", "chapters"].into_iter().filter_map(|key| {
-        let value = payload.get(key)?;
-        let present = match key {
-            "author" => value.as_str().is_some_and(|text| !text.trim().is_empty()),
-            _ => value.as_array().is_some_and(|items| !items.is_empty()),
-        };
-        present.then_some((key, value))
-    })
+    ["author", "chapters", AUDIO_SECTIONS]
+        .into_iter()
+        .filter_map(|key| {
+            let value = payload.get(key)?;
+            let present = match key {
+                "author" => value.as_str().is_some_and(|text| !text.trim().is_empty()),
+                _ => value.as_array().is_some_and(|items| !items.is_empty()),
+            };
+            present.then_some((key, value))
+        })
 }
 
 /// Widget identity and rendered snapshot promoted onto a `widget` artifact's row, whole and in

@@ -1,4 +1,3 @@
-use clarp_artifacts::model::MAX_AUDIO_CHAPTERS;
 use serde_json::{Map, Value};
 
 use crate::media::MediaBook;
@@ -6,7 +5,7 @@ use crate::python;
 
 use super::{
     INTEGER_FIELDS, MAX_STORY_VIDEO_DURATION_MS, MAX_STORY_VIDEO_DURATION_SECS, Refused,
-    SAFE_INTEGER, STRING_FIELDS, Why, countdown, is_true, refuse, reports, sanitized, whole,
+    SAFE_INTEGER, STRING_FIELDS, chapters, countdown, is_true, refuse, reports, sanitized, whole,
 };
 
 /// Checks a payload and makes it what is kept: no hidden blocks, and the fields every kind
@@ -46,7 +45,7 @@ fn checked_payload(
     };
     if python::dumps(&Value::Object(payload.clone())).len() > limit {
         return if chaptered {
-            Err(bad_chapters("artifact payload too large"))
+            Err(chapters::bad("artifact payload too large"))
         } else {
             refuse("artifact payload too large")
         };
@@ -221,103 +220,9 @@ fn required_fields(kind: &str) -> &'static [&'static str] {
     }
 }
 
-fn bad_chapters(message: impl Into<String>) -> Refused {
-    Refused {
-        why: Why::BadRequest,
-        message: message.into(),
-    }
-}
-
-pub(super) fn normalize_audio(
-    kind: &str,
-    payload: &mut Map<String, Value>,
-    published: &MediaBook,
-) -> Result<(), Refused> {
-    if kind != "audio" {
-        return Ok(());
-    }
-    let Some(chapters) = payload.get_mut("chapters") else {
-        return Ok(());
-    };
-    let chapters = chapters
-        .as_array_mut()
-        .filter(|items| items.len() <= MAX_AUDIO_CHAPTERS)
-        .ok_or_else(|| {
-            bad_chapters(format!(
-                "payload chapters must be an array of at most {MAX_AUDIO_CHAPTERS} items"
-            ))
-        })?;
-    let mut multi_track = false;
-    let mut total = Some(0_i64);
-    for (index, chapter) in chapters.iter_mut().enumerate() {
-        let invalid =
-            |field: &str| bad_chapters(format!("invalid payload chapters[{index}].{field}"));
-        let chapter = chapter
-            .as_object_mut()
-            .ok_or_else(|| bad_chapters(format!("payload chapters[{index}] must be an object")))?;
-        let string = |field: &str| {
-            chapter
-                .get(field)
-                .map(|value| value.as_str().ok_or_else(|| invalid(field)))
-                .transpose()
-        };
-        let integer = |field: &str, min: i64| {
-            chapter
-                .get(field)
-                .map(|value| {
-                    value
-                        .as_i64()
-                        .filter(|number| (min..=SAFE_INTEGER).contains(number))
-                        .ok_or_else(|| invalid(field))
-                })
-                .transpose()
-        };
-        let title = string("title")?
-            .map(str::trim)
-            .filter(|title| !title.is_empty() && title.chars().count() <= 240)
-            .ok_or_else(|| invalid("title"))?
-            .to_owned();
-        let start = integer("start_ms", 0)?.ok_or_else(|| invalid("start_ms"))?;
-        let end = integer("end_ms", start)?;
-        let duration = integer("duration_ms", 0)?.or_else(|| end.map(|end| end - start));
-        let mime = string("mime_type")?;
-        if mime.is_some_and(|mime| !mime.starts_with("audio/")) {
-            return Err(invalid("mime_type"));
-        }
-        let name = string("file_name")?;
-        if name.is_some_and(|name| name.chars().count() > 260) {
-            return Err(invalid("file_name"));
-        }
-        if let Some(url) = string("url")?.filter(|url| !url.is_empty()) {
-            require_published("audio", url, mime, name, published).map_err(|why| {
-                bad_chapters(format!("payload chapters[{index}]: {}", why.message))
-            })?;
-            multi_track = true;
-        }
-        chapter.insert("index".into(), Value::from(index));
-        chapter.insert("title".into(), Value::from(title));
-        if let Some(duration) = duration {
-            chapter.insert("duration_ms".into(), Value::from(duration));
-        }
-        total = total.zip(duration).map(|(sum, duration)| sum + duration);
-    }
-    if multi_track
-        && !payload.contains_key("duration_ms")
-        && let Some(total) = total
-    {
-        if total > SAFE_INTEGER {
-            return Err(bad_chapters(
-                "total chapter duration is outside the supported range",
-            ));
-        }
-        payload.insert("duration_ms".into(), Value::from(total));
-    }
-    Ok(())
-}
-
 /// Refuses a recording, a film or a file that does not name a file its agent published, as
 /// what that file is. A chapter may leave the media's MIME and filename implicit.
-fn require_published(
+pub(super) fn require_published(
     kind: &str,
     url: &str,
     mime: Option<&str>,

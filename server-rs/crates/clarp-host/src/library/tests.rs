@@ -232,6 +232,7 @@ fn scoped_artifacts_entries_never_share_across_privacy_scopes() {
     let key = ArtifactsCacheKey {
         playback: 0,
         library_id: String::new(),
+        include_sublibraries: false,
         limited: false,
         capable: render_spec::Access::default(),
         representation: String::new(),

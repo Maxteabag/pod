@@ -477,6 +477,7 @@ impl Fleet {
                 self.expire(now);
                 let listing = Listing {
                     library_id: String::new(),
+                    sublibraries: Default::default(),
                     session: text(args, "session"),
                     agent_id: text(args, "agent_id"),
                     kind: text(args, "type"),

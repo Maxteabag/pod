@@ -49,6 +49,7 @@ use clarp_kernel::notify_events::Loc;
 
 mod actor_ops;
 mod artifact_routes;
+mod audio_edit;
 #[cfg(test)]
 pub(crate) use artifact_routes::artifact_rest_param;
 mod cache;
@@ -57,6 +58,7 @@ mod decision_routes;
 mod detail;
 mod inbox;
 pub(crate) mod libraries;
+mod library_tree;
 pub(crate) mod listening;
 pub(crate) mod native_ui;
 mod pages;

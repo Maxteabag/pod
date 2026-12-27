@@ -141,12 +141,7 @@ pub(in crate::library) async fn made(
         let multi_track = kind_lower == "audio"
             && payload
                 .get("chapters")
-                .and_then(Value::as_array)
-                .is_some_and(|chapters| {
-                    chapters
-                        .iter()
-                        .any(|chapter| chapter["url"].as_str().is_some_and(|url| !url.is_empty()))
-                });
+                .is_some_and(clarp_artifacts::model::chapters_have_tracks);
         let needs_duration = kind_lower == "story"
             || !multi_track
                 && match payload.get("duration_ms") {

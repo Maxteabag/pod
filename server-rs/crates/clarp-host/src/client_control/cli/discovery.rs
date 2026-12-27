@@ -39,18 +39,16 @@ fn matches_audio(a: &Artifact, query: &str) -> bool {
         return false;
     }
     let contains = |s: &str| s.to_lowercase().contains(query);
+    let payload = a.public_payload();
     query.is_empty()
         || [&a.title, &a.summary, &a.session, &a.artifact_id]
             .iter()
             .any(|s| contains(s))
-        || a.public_payload()
-            .get("chapters")
-            .and_then(Value::as_array)
-            .is_some_and(|items| {
-                items
-                    .iter()
-                    .any(|c| c["title"].as_str().is_some_and(contains))
-            })
+        || ["chapters", clarp_artifacts::model::AUDIO_SECTIONS]
+            .iter()
+            .filter_map(|key| payload.get(*key)?.as_array())
+            .flatten()
+            .any(|c| c["title"].as_str().is_some_and(contains))
 }
 
 fn project(a: &Artifact) -> Value {
@@ -62,10 +60,14 @@ fn project(a: &Artifact) -> Value {
         .flatten()
         .enumerate()
         .map(|(index, c)| {
-            json!({
+            let mut chapter = json!({
                 "chapter_index": index, "title": c["title"],
                 "start_sec": c["start_ms"].as_f64().map(|ms| ms / 1000.0)
-            })
+            });
+            if let Some(level) = c.get("level") {
+                chapter["level"] = level.clone();
+            }
+            chapter
         })
         .collect();
     let kind = if podcast(a) {

@@ -29,8 +29,7 @@ fn matching_artifacts<'a>(
                         } else {
                             member.record.archived_at_ms.is_none()
                         })
-                        && (listing.library_id.is_empty()
-                            || artifact.effective_library_id() == listing.library_id)
+                        && listing.in_library(artifact)
                         && (listing.session.is_empty() || artifact.session == listing.session)
                         && (listing.agent_id.is_empty() || artifact.agent_id == listing.agent_id)
                         && (listing.kind.is_empty() || artifact.kind == listing.kind)
@@ -162,6 +161,7 @@ pub(crate) struct ArtifactsCacheKey {
     pub(super) session: String,
     pub(super) agent_id: String,
     pub(super) library_id: String,
+    pub(super) include_sublibraries: bool,
     pub(super) kind: String,
     pub(super) search: String,
     pub(super) created_from: Option<i64>,
@@ -434,6 +434,8 @@ pub(crate) fn parse_artifacts_cache_key(
         session: text("session"),
         agent_id: text("agent_id"),
         library_id: text("library_id"),
+        // One that is not understood is refused where the list is made.
+        include_sublibraries: libraries::include_sublibraries(&query).ok()?,
         kind: text("type"),
         search: text("search"),
         created_from,

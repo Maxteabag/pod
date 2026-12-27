@@ -19,7 +19,7 @@
 //!
 //! Interactive forms and countdowns have their own rules below.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use clarp_speech::markup::strip_hidden_blocks;
@@ -41,6 +41,7 @@ pub mod updates;
 pub mod voice_match;
 
 mod book;
+mod chapters;
 #[cfg(test)]
 mod tests;
 mod validate;
@@ -424,6 +425,8 @@ pub struct New {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Listing {
     pub library_id: String,
+    /// The libraries below `library_id` whose artifacts are listed with its own.
+    pub sublibraries: BTreeSet<String>,
     pub session: String,
     pub agent_id: String,
     pub kind: String,
@@ -434,6 +437,17 @@ pub struct Listing {
     pub offset: i64,
     /// By when they were made, instead of by when they last changed.
     pub by_creation: bool,
+}
+
+impl Listing {
+    /// Whether an artifact is in the library that is asked for, or in one below it.
+    pub fn in_library(&self, artifact: &Artifact) -> bool {
+        if self.library_id.is_empty() {
+            return true;
+        }
+        let library_id = artifact.effective_library_id();
+        library_id == self.library_id || self.sublibraries.contains(&library_id)
+    }
 }
 
 /// The artifacts of one agent.
@@ -600,8 +614,7 @@ pub fn list(shelves: &[Shelf<'_>], listing: &Listing, now: i64) -> Vec<Value> {
                 .created_from
                 .is_none_or(|from| artifact.created_at >= from)
             && listing.created_to.is_none_or(|to| artifact.created_at < to)
-            && (listing.library_id.is_empty()
-                || artifact.effective_library_id() == listing.library_id)
+            && listing.in_library(artifact)
     };
     let mut found: Vec<(&Shelf<'_>, &Artifact)> = shelves
         .iter()

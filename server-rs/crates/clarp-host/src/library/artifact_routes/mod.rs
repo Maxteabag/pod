@@ -26,7 +26,9 @@ pub(super) async fn list_artifacts(
             .map(Some)
             .map_err(|_| refused(StatusCode::BAD_REQUEST, "invalid limit")),
     };
-    let listing = Listing {
+    let below = libraries::include_sublibraries(&query)?;
+    let mut listing = Listing {
+        sublibraries: Default::default(),
         session: text("session"),
         agent_id: text("agent_id"),
         library_id: text("library_id"),
@@ -48,7 +50,11 @@ pub(super) async fn list_artifacts(
     );
     let owner_reader = crate::edge::is_owner_reader(&principal, &headers);
     let reader = crate::bound_privacy::reader_of(&app, Some(&principal), &headers).await?;
-    libraries::load_owners(&app, &reader, &listing.library_id).await?;
+    if below {
+        listing.sublibraries =
+            library_tree::sublibraries(&app.fleet.directory(), &listing.library_id)?;
+    }
+    libraries::load_listed(&app, &reader, &listing).await?;
     let now_ms = app.clock.now_ms();
     if owner_reader {
         let key = ArtifactsCacheKey {
@@ -60,6 +66,7 @@ pub(super) async fn list_artifacts(
             session: listing.session.clone(),
             agent_id: listing.agent_id.clone(),
             library_id: listing.library_id.clone(),
+            include_sublibraries: below,
             kind: listing.kind.clone(),
             search: listing.search.clone(),
             created_from: listing.created_from,
@@ -78,6 +85,10 @@ pub(super) async fn list_artifacts(
         let directory = app.fleet.directory();
         if let Some(response) = lookup_owner_artifacts(&app, &key, &directory, &headers, now_ms) {
             return Ok(response);
+        }
+        // By the tree of the same directory the answer is kept under.
+        if below {
+            listing.sublibraries = library_tree::sublibraries(&directory, &listing.library_id)?;
         }
         let (fleet, books) =
             Fleet::scoped_with_books(&directory, &listing.session, &listing.agent_id);
@@ -150,6 +161,9 @@ pub(super) async fn list_artifacts(
         ));
     }
     let directory = app.fleet.directory();
+    if below {
+        listing.sublibraries = library_tree::sublibraries(&directory, &listing.library_id)?;
+    }
     let (fleet, books) = Fleet::scoped_with_books(&directory, &listing.session, &listing.agent_id);
     let selected = select_artifacts(&fleet, &listing, &reader);
     drop(fleet);

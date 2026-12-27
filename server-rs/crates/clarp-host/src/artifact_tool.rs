@@ -7,6 +7,7 @@
 //!
 //! Publish-render-spec prints the refusal body as the Python tool does.
 
+mod chapters;
 mod native_ui;
 
 use axum::body::Bytes;
@@ -697,6 +698,7 @@ pub async fn run(app: &App, call: &ToolCall, owner: bool) -> ToolAnswer {
                 }
             }
         }
+        ("chapters", _) => chapters::run(app, call, rest).await,
         ("progress", 2..=3) => match rest[1].trim().parse::<f64>() {
             Err(_) => Err(format!("could not convert string to float: '{}'", rest[1])),
             Ok(progress) => {

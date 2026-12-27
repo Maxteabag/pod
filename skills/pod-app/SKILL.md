@@ -86,7 +86,7 @@ when the key exists. Preview and check the receipt before saving.
 
 **Voice turns.** When starting an audiobook, podcast, or audio artifact for the user during a voice turn, do NOT speak after starting playback. Emit any brief acknowledgment before running `pod-app audio play-artifact` (or finish silently without `<speak>`), so post-action speech never interrupts playback.
 
-On Hosts listing `audio find` in `pod-app --help`, search all readable sessions before choosing a device. Use `--session` to narrow the search. Title, summary, session, artifact ID and chapter titles match case-insensitively. Read `.artifacts[]` and use the exact zero-based `chapters[].chapter_index` (chapter 13 is normally index 12). The default limit is 20 matches.
+On Hosts listing `audio find` in `pod-app --help`, search all readable sessions before choosing a device. Use `--session` to narrow the search. Title, summary, session, artifact ID and chapter titles match case-insensitively. Read `.artifacts[]` and use the exact zero-based `chapters[].chapter_index` (chapter 13 is normally index 12; with parts and sub-chapters, contract 316, match the title instead, since each of them that plays has an index, and `level` says its layer). The default limit is 20 matches.
 
 On contract 275, check `pod-app commands --category audio --device ID` for the selected client's playback controls. Use the published audio artifact ID. Positions and deltas are in seconds. The optional `--speed` sets playback speed for the artifact. Without `--position` or `--chapter`, Desktop goes on from where the user left off on a Host advertising `audio_playback_progress` (contract 300); pass `--position 0` to start over. The older `audio speed` command changes the voice setting.
 

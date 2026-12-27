@@ -5,6 +5,9 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // `level`, `parent_index` and `chapter_sections` on an audio artifact's chapters.
+    ("nested_audio_chapters", 316),
+    ("nested_artifact_libraries", 316), // `parent_library_id`, `include_sublibraries=true`
     ("recording_session_discard", 315), // `DELETE /recordings/sessions/{id}`
     ("message_self_edit", 314),         // `edited_at_ms` and `edit_history` on a reply's row.
     ("dashboard_validate_only", 312),   // `PUT /dashboards/{id}?validate_only=1`

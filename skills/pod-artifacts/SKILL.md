@@ -78,4 +78,18 @@ custom and agent libraries in the global Artifacts Library.
   With `POST /artifacts` or a render-spec publication request file, set the
   top-level `library_id` field.
 
+On a Host advertising `nested_artifact_libraries` (contract 316) a custom library can stand in
+another custom library, up to ten deep:
+
+- Create it there with `"parent_library_id":"lib-audiobooks"` in `POST /artifact-libraries`, or move it
+  later with the same field in `PATCH /artifact-libraries/<library_id>`. `null` moves it back to the
+  top; leaving the field out keeps it where it is. What is below it moves along.
+- `GET /artifact-libraries` shows `parent_library_id`, `depth`, `child_library_count`,
+  `descendant_library_count` and `total_artifact_count`; `artifact_count` is what is directly in it.
+- `GET /artifacts?library_id=<library_id>&include_sublibraries=true` also lists what is in the
+  libraries below.
+- Deleting a library moves the libraries in it one step up. None is deleted with it.
+- An agent's own library cannot hold libraries. Apps that do not draw the tree yet list every custom
+  library side by side. The parts of one audiobook are chapters, not libraries: see `pod-audio`.
+
 On earlier Hosts, publish using the agent's session and omit the library option.

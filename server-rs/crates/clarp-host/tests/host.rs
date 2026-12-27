@@ -231,6 +231,10 @@ mod native_agent_goal;
 mod native_artifacts;
 #[path = "host/native_goal_folder.rs"]
 mod native_goal_folder;
+#[path = "host/nested_artifact_libraries.rs"]
+mod nested_artifact_libraries;
+#[path = "host/nested_audio_chapters.rs"]
+mod nested_audio_chapters;
 #[path = "host/network_wait.rs"]
 mod network_wait;
 #[path = "host/notification_buttons.rs"]

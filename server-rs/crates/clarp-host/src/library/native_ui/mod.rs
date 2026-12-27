@@ -198,6 +198,13 @@ async fn edit(
                 .map(Json);
         }
     }
+    let validate_only = render_spec::validate_only(query.as_deref());
+    if method == axum::http::Method::PATCH
+        && let Some(answer) =
+            audio_edit::edited(&app, &id, &body, &principal, &headers, validate_only).await?
+    {
+        return Ok(Json(answer));
+    }
     let member = holder(&app, &id)?;
     check_maker(
         &app,
@@ -213,15 +220,9 @@ async fn edit(
     {
         return Err(invalid("ambiguous data patch"));
     }
-    update(
-        &app,
-        &member,
-        &id,
-        Value::Object(fields),
-        render_spec::validate_only(query.as_deref()),
-    )
-    .await
-    .map(Json)
+    update(&app, &member, &id, Value::Object(fields), validate_only)
+        .await
+        .map(Json)
 }
 
 pub(crate) async fn update(

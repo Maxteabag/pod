@@ -45,12 +45,50 @@ the artifact's Host.
 - The Host accepts up to 500 chapters in playback order and assigns the
   zero-based `index`. Titles are limited to 240 characters.
 
+### Parts, chapters and sub-chapters
+
+On a Host advertising `nested_audio_chapters` (contract 316) chapters can have up to three layers:
+part, chapter, sub-chapter. Split the book as its content asks; a short book needs no layers. Apps
+that do not draw layers yet show and play the same chapters as one flat list, without the headings.
+
+Give a chapter `children`:
+
+```json
+{"chapters": [
+  {"title": "Part II: Life Principles", "start_ms": 0, "duration_ms": 3000, "children": [
+    {"title": "1. Embrace Reality", "start_ms": 3000, "duration_ms": 125000, "children": [
+      {"title": "Principle 1.1: Be a Hyperrealist", "start_ms": 128000, "duration_ms": 192000}]}]},
+  {"title": "Act I", "children": [
+    {"title": "Scene 1", "start_ms": 320000, "duration_ms": 38000}]}]}
+```
+
+- A part with audio of its own is a chapter like any other: give it its `start_ms` and its own length,
+  or its own `url`.
+- A part that is only a heading ("Act I") needs just a `title` and `children`. The Host keeps it in
+  `chapter_sections`, not in `chapters`, so `chapter_index` counts only what plays.
+- Instead of a tree you can send one list where each row has a `level` (0, 1 or 2), and headings say
+  `"is_section": true`.
+- The 500 limit counts chapters and headings together. A fourth layer or a skipped level is refused.
+
+To set or regroup the chapters of a published audiobook, write them to a file and run:
+
+```sh
+pod-agent-artifacts chapters <artifact_id> chapters.json
+```
+
+The file holds the list, or an object with `chapters` (and `chapter_sections`) as the artifact's
+`payload` shows them. It replaces all chapters and headings and leaves the recording alone. Use it
+for a long book's chapters too: publish the book first, since they may not fit in one argument. Keep
+each chapter's `url` when it has one. The user can regroup the same chapters in an app that offers it,
+so read the current ones before you change them. Headings and levels can change freely, but putting
+playable chapters in another order moves the user's saved place to another chapter.
+
 ## Where the user is
 
 On a Host advertising `audio_playback_progress` (contract 300) the Host keeps the user's
 place in every `audio` artifact, podcasts included, and Desktop goes on from it. The place
 belongs to the artifact's id: correct a published audiobook by updating that artifact,
-not by publishing a new one, and keep the order of its `chapters`. To see how far the user
+not by publishing a new one, and keep the order of its `chapters` (grouping them under headings is fine). To see how far the user
 has come, read `playback_progress` on the artifact (`position_sec` into the file that was playing,
 `chapter_index` from zero, `finished`); it is absent when they have not started.
 Only the user's own devices write it.

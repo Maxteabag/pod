@@ -4,14 +4,18 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
+use super::library_tree::Tree;
 use super::*;
 use crate::bound_privacy::{Reader, may_read, reader_of};
 
 const KEY: &str = "artifacts.libraries";
 
 #[derive(Clone, Serialize, Deserialize)]
-struct Row {
-    library_id: String,
+pub(super) struct Row {
+    pub(super) library_id: String,
+    /// The custom library this one stands in; none at the top.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) parent_library_id: Option<String>,
     kind: String,
     name: String,
     description: String,
@@ -19,25 +23,25 @@ struct Row {
     color: String,
     agent_id: Option<String>,
     session: Option<String>,
-    artifact_count: usize,
-    latest_artifact_at: Option<i64>,
+    pub(super) artifact_count: usize,
+    pub(super) latest_artifact_at: Option<i64>,
     created_at: i64,
-    updated_at: i64,
-    archived_at: Option<i64>,
+    pub(super) updated_at: i64,
+    pub(super) archived_at: Option<i64>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-struct Stored {
-    row: Row,
+pub(super) struct Stored {
+    pub(super) row: Row,
     // A durable hint only. Write it before the agent append so a restart can find
     // assignments without opening every archived agent. The books decide membership.
     #[serde(default)]
     owners: BTreeSet<String>,
 }
 
-type Catalog = BTreeMap<String, Stored>;
+pub(super) type Catalog = BTreeMap<String, Stored>;
 
-fn catalog(directory: &Directory) -> Result<Catalog, ApiError> {
+pub(super) fn catalog(directory: &Directory) -> Result<Catalog, ApiError> {
     directory
         .setting(KEY)
         .map(serde_json::from_str)
@@ -119,14 +123,30 @@ pub(crate) async fn load_owners(
     reader: &Reader,
     library_id: &str,
 ) -> Result<(), ApiError> {
-    if library_id.starts_with("agent:") {
+    let listing = Listing {
+        library_id: library_id.to_owned(),
+        ..Listing::default()
+    };
+    load_listed(app, reader, &listing).await
+}
+
+/// Opens the books of the archived agents with artifacts in the libraries that are listed.
+pub(super) async fn load_listed(
+    app: &App,
+    reader: &Reader,
+    listing: &Listing,
+) -> Result<(), ApiError> {
+    let library_id = listing.library_id.as_str();
+    if top_level(library_id) {
         return Ok(());
     }
     let directory = app.fleet.directory();
     let libraries = catalog(&directory)?;
     let owners: BTreeSet<_> = libraries
         .iter()
-        .filter(|(id, _)| library_id.is_empty() || **id == library_id)
+        .filter(|(id, _)| {
+            library_id.is_empty() || *id == library_id || listing.sublibraries.contains(*id)
+        })
         .flat_map(|(_, lib)| &lib.owners)
         .collect();
     for id in owners {
@@ -147,6 +167,13 @@ struct Fields {
     description: Option<String>,
     icon: Option<String>,
     color: Option<String>,
+    /// Left out keeps the parent; `null` or an empty text is the top.
+    #[serde(default, deserialize_with = "given")]
+    parent_library_id: Option<Option<String>>,
+}
+
+fn given<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(value).map(Some)
 }
 
 impl Fields {
@@ -175,6 +202,25 @@ impl Fields {
             return Err(refused(StatusCode::BAD_REQUEST, "name required"));
         }
         Ok(())
+    }
+}
+
+/// An agent's own library, which stands beside the custom ones and holds none.
+pub(super) fn top_level(id: &str) -> bool {
+    id.starts_with("agent:")
+}
+
+/// `include_sublibraries` of a list of artifacts.
+pub(super) fn include_sublibraries(query: &HashMap<String, String>) -> Result<bool, ApiError> {
+    flag(query, "include_sublibraries", false)
+}
+
+fn flag(query: &HashMap<String, String>, key: &str, default: bool) -> Result<bool, ApiError> {
+    match query.get(key).map(String::as_str) {
+        None => Ok(default),
+        Some("1" | "true") => Ok(true),
+        Some("0" | "false") => Ok(false),
+        Some(_) => Err(refused(StatusCode::BAD_REQUEST, format!("invalid {key}"))),
     }
 }
 
@@ -256,39 +302,24 @@ fn counts(directory: &Directory, reader: &Reader) -> BTreeMap<String, (usize, i6
     counts
 }
 
-fn with_count(mut row: Row, count: Option<(usize, i64)>) -> Row {
-    if let Some((count, latest)) = count {
-        row.artifact_count = count;
-        row.latest_artifact_at = Some(latest);
-    }
-    row
-}
-
 async fn list(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, ApiError> {
-    let flag = |key: &str, default| match query.get(key).map(String::as_str) {
-        None => Ok(default),
-        Some("1" | "true") => Ok(true),
-        Some("0" | "false") => Ok(false),
-        Some(_) => Err(refused(StatusCode::BAD_REQUEST, format!("invalid {key}"))),
-    };
-    let include_agents = flag("include_agents", true)?;
-    let include_archived = flag("include_archived", false)?;
+    let include_agents = flag(&query, "include_agents", true)?;
+    let include_archived = flag(&query, "include_archived", false)?;
     let reader = reader_of(&app, Some(&principal), &headers).await?;
     load_owners(&app, &reader, "").await?;
     let directory = app.fleet.directory();
     let counts = counts(&directory, &reader);
-    let mut rows: Vec<_> = catalog(&directory)?
-        .into_values()
+    let libraries = catalog(&directory)?;
+    let tree = Tree::of(&libraries);
+    let mut rows: Vec<_> = libraries
+        .values()
         .filter(|lib| include_archived || lib.row.archived_at.is_none())
-        .map(|lib| {
-            let count = counts.get(&lib.row.library_id).copied();
-            with_count(lib.row, count)
-        })
+        .map(|lib| library_tree::shown(&tree, &lib.row, &counts))
         .collect();
     if include_agents {
         rows.extend(directory.members.iter().filter_map(|member| {
@@ -298,8 +329,9 @@ async fn list(
             }
             let library_id = format!("agent:{}", record.agent_id);
             let &(artifact_count, latest) = counts.get(&library_id)?;
-            Some(Row {
+            Some(json!(Row {
                 library_id,
+                parent_library_id: None,
                 kind: "agent".into(),
                 name: record.persona.clone(),
                 description: String::new(),
@@ -312,15 +344,15 @@ async fn list(
                 created_at: record.created_at_ms,
                 updated_at: latest,
                 archived_at: None,
-            })
+            }))
         }));
     }
     rows.sort_by_cached_key(|row| {
         (
-            row.kind == "agent",
-            std::cmp::Reverse(row.latest_artifact_at),
-            row.name.to_lowercase(),
-            row.library_id.clone(),
+            row["kind"] == "agent",
+            std::cmp::Reverse(row["latest_artifact_at"].as_i64()),
+            row["name"].as_str().map(str::to_lowercase),
+            row["library_id"].as_str().map(str::to_owned),
         )
     });
     let mut answer = Json(json!({"libraries": rows})).into_response();
@@ -363,8 +395,10 @@ async fn create(
         let mut libraries = catalog(&app.fleet.directory())?;
         let requested = fields.library_id.clone().unwrap_or_default();
         let now = app.clock.now_ms();
+        let parent = fields.parent_library_id.clone().flatten();
         let mut row = Row {
             library_id: requested,
+            parent_library_id: library_tree::placed(&libraries, None, parent.as_deref())?,
             kind: "custom".into(),
             name: String::new(),
             description: String::new(),
@@ -390,15 +424,17 @@ async fn create(
                 ));
             }
         }
+        let id = row.library_id.clone();
         libraries.insert(
-            row.library_id.clone(),
+            id.clone(),
             Stored {
-                row: row.clone(),
+                row,
                 owners: BTreeSet::new(),
             },
         );
         save(&app, &libraries).await?;
         notify(&app);
+        let row = library_tree::shown(&Tree::of(&libraries), &libraries[&id].row, &BTreeMap::new());
         Ok((
             StatusCode::CREATED,
             Json(json!({"ok": true, "library": row})),
@@ -420,15 +456,35 @@ async fn patch(
     committed(async move {
         let _guard = app.library_cache.library_writes.lock().await;
         let mut libraries = catalog(&app.fleet.directory())?;
+        if !libraries.contains_key(&id) {
+            return Err(missing());
+        }
+        let moved = match &fields.parent_library_id {
+            Some(parent) => Some(library_tree::placed(
+                &libraries,
+                Some(&id),
+                parent.as_deref(),
+            )?),
+            None => None,
+        };
         let lib = libraries.get_mut(&id).ok_or_else(missing)?;
         fields.apply(&mut lib.row)?;
+        if let Some(parent) = moved {
+            lib.row.parent_library_id = parent;
+        }
         lib.row.updated_at = app.clock.now_ms().max(lib.row.updated_at + 1);
-        let row = lib.row.clone();
-        load_owners(&app, &reader, &id).await?;
+        let tree = Tree::of(&libraries);
+        let listing = Listing {
+            library_id: id.clone(),
+            sublibraries: tree.below(&id).into_iter().map(str::to_owned).collect(),
+            ..Listing::default()
+        };
+        load_listed(&app, &reader, &listing).await?;
         save(&app, &libraries).await?;
         notify(&app);
-        let count = counts(&app.fleet.directory(), &reader).remove(&id);
-        Ok(Json(json!({"ok": true, "library": with_count(row, count)})))
+        let counts = counts(&app.fleet.directory(), &reader);
+        let row = library_tree::shown(&tree, &libraries[&id].row, &counts);
+        Ok(Json(json!({"ok": true, "library": row})))
     })
     .await
 }
@@ -445,6 +501,7 @@ async fn delete(
     committed(async move {
         let _guard = app.library_cache.library_writes.lock().await;
         let mut libraries = catalog(&app.fleet.directory())?;
+        let promoted = library_tree::promote_children(&mut libraries, &id, app.clock.now_ms());
         libraries.remove(&id).ok_or_else(missing)?;
         // Verify every assignment before changing any of them. The hint may also
         // name agents whose artifacts have since moved away.
@@ -485,7 +542,8 @@ async fn delete(
         save(&app, &libraries).await?;
         notify(&app);
         Ok(Json(
-            json!({"ok": true, "library_id": id, "reassigned_count": reassigned}),
+            json!({"ok": true, "library_id": id, "reassigned_count": reassigned,
+                "promoted_library_ids": promoted}),
         ))
     })
     .await

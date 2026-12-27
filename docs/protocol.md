@@ -4027,6 +4027,170 @@ included. A request carrying a turn token (`X-Clarp-Turn`, an agent's) or coming
 paired peer Host (`X-Clarp-Peer`) is refused `403 {"error": "agents_may_not"}`. Publishing
 is unchanged.
 
+### Chapters of an audio artifact, in up to three layers
+
+Features `audio_chapters` (Host contract 269) and `nested_audio_chapters` (Host contract 316). An
+`audio` artifact has `chapters` in its `payload` and on its row, in every representation. They are a
+flat list **in playing order, and everything in it plays**: next and previous are the next and the
+previous entry, and `chapter_index` of `playback-progress` and `playback-history` is a position in it.
+A client that knows no layers plays a layered book right without a change.
+
+**A chapter.** `index`, `title` and `start_ms` are always there; `end_ms`, `duration_ms`, `url`,
+`mime_type` and `file_name` where they are known. With a `url` the chapter has a file of its own and
+`start_ms` is in that file; without one it is a part of the artifact's main file. In a layered book
+every chapter also has:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `level` | `0`, `1` or `2` | Part, chapter, sub-chapter. Absent from every chapter of a book without layers. |
+| `parent_index` | integer | The chapter it stands directly under, as an index into `chapters`. Absent at level 0, and where a heading is directly above. |
+| `parent_section_index` | integer | The heading it stands directly under, as an index into `chapter_sections`. Absent otherwise. |
+
+Below level 0 a chapter has exactly one of the two.
+
+**A heading: `chapter_sections`.** A part with no audio of its own ("Act I" over its scenes) is not in
+`chapters`, where a client would have nothing to play. It stands in `chapter_sections`, beside
+`chapters` in the `payload` and on the row, and absent where the book has none:
+
+```json
+{"chapters": [
+   {"index": 0, "level": 2, "parent_section_index": 1, "title": "Part 1", "start_ms": 0,
+    "duration_ms": 10000, "url": "/media/a"},
+   {"index": 1, "level": 2, "parent_section_index": 1, "title": "Part 2", "start_ms": 0,
+    "duration_ms": 10000, "url": "/media/b"},
+   {"index": 2, "level": 1, "parent_section_index": 0, "title": "Scene 2", "start_ms": 0,
+    "duration_ms": 10000, "url": "/media/c"}],
+ "chapter_sections": [
+   {"index": 0, "level": 0, "title": "Act I", "first_chapter_index": 0, "chapter_count": 3,
+    "duration_ms": 30000},
+   {"index": 1, "level": 1, "parent_section_index": 0, "title": "Scene 1", "first_chapter_index": 0,
+    "chapter_count": 2, "duration_ms": 20000}]}
+```
+
+- `first_chapter_index` is the first chapter under the heading, at any depth; tapping a heading plays it.
+- `chapter_count` counts the chapters under it at any depth, and `duration_ms` is their length together,
+  absent where one of them is not known. Neither counts in the artifact's own `duration_ms`.
+- `parent_index` or `parent_section_index` as on a chapter.
+
+**To draw the list,** go through `chapters`. Before chapter `i` draw each heading whose
+`first_chapter_index` is `i`, in the order they stand, then the chapter; indent by `level`. That is the
+whole tree in its order.
+
+A part that has audio of its own (three seconds that say its name) is an ordinary chapter at level 0,
+with others under it by `parent_index`:
+
+```json
+{"chapters": [
+   {"index": 0, "level": 0, "title": "Part II: Life Principles", "start_ms": 0, "duration_ms": 3000},
+   {"index": 1, "level": 1, "parent_index": 0, "title": "1. Embrace Reality and Deal with It",
+    "start_ms": 3000, "duration_ms": 125000},
+   {"index": 2, "level": 2, "parent_index": 1, "title": "Principle 1.1: Be a Hyperrealist",
+    "start_ms": 128000, "duration_ms": 192000}]}
+```
+
+**Sending them.** `payload.chapters` of `POST /artifacts` and of a change takes any of these, and the
+Host keeps the form above:
+
+- **A tree.** A chapter may have `children`, a list of chapters, down to the third layer. `children` is
+  not kept.
+- **A list with levels.** Each row says its `level` (0 when left out). `parent_index` may be left out;
+  given, it is the position in the list that is sent, and must be the row it stands under.
+- **What was read**: `chapters` and `chapter_sections` together. Sent back unchanged, they stay the same.
+
+`index`, and what the Host counts for a heading, are ignored. In a tree or a list, a row **with
+others under it** is a heading when any of these holds, and a chapter otherwise:
+
+- it says `"is_section": true`;
+- it has no `url`, and no `start_ms` or a length of 0;
+- it has no `url` and gives no length, in a book where another row has a `url`;
+- it begins where the first chapter under it begins, in the same file.
+
+A chapter with others under it plays until the first of them begins: a longer length, such as that of
+the whole part, is cut to that.
+
+**Changing them: `PATCH /artifacts/<id>`** (feature `nested_audio_chapters`; before it, `409` for audio).
+For the user (the administrator or a full device) and the agent that made the artifact, in its turn
+(`X-Clarp-Turn`):
+
+```json
+{"payload": {"chapters": [{"title": "Act I", "children": [ ... ]}]}}
+```
+
+`title`, `summary` and `payload` may be sent; `payload_patch` is another name for `payload`. What is left
+out stays. In the payload only `chapters`, `chapter_sections`, `author` and `thumbnail_url` can be
+changed: the recording is what was published. `chapters` is replaced as a whole, **with its headings**:
+to keep them, send them too. Send each chapter with the fields it was read with, its `url` above all.
+The answer is `{"artifact": {…}, "changed": true}`, and the row carries `playback_progress` as elsewhere.
+With `?validate_only=1` nothing is written and the answer is `{"valid": true}`. Agents' tools without a
+turn use `POST /artifacts/<id>` with `payload_patch`, as before, which takes the same forms.
+
+Adding, renaming or removing headings, and changing levels, moves no `chapter_index`. Putting chapters
+in another order, or adding one that plays before others, does: the kept place and the history go on
+naming positions, so they then name other chapters.
+
+**Refused** with `400` and the row in words (`payload chapters[2].level is 2, but no level 1 chapter
+stands before it`), and nothing is changed:
+
+- more than three layers, or a `level` other than 0, 1 and 2;
+- a level that skips one, or a first row not at level 0;
+- a `parent_index` that does not name the row above it;
+- a heading with no chapter under it, or with a `url`;
+- `chapter_sections` together with `children` or `is_section`;
+- more than 500 chapters and headings together;
+- a file that is not the agent's own published audio;
+- in a change, a chapter without a `url` in a book whose chapters all had one;
+- in `PATCH`, a field that cannot be changed there.
+
+`403` for a limited device, another agent, or a tool without a turn; `404` for an unknown artifact.
+
+### Libraries of artifacts, and libraries inside them
+
+Features `artifact_libraries` (Host contract 268) and `nested_artifact_libraries` (Host contract 316).
+An artifact is in one library: its agent's (`agent:<agent_id>`) or a custom one, which is shared by the
+whole Host. A custom library can stand in another custom library, ten in one another at most. An
+agent's library holds no libraries and stands in none.
+
+**`GET /artifact-libraries`** (`include_agents`, `include_archived`) answers `{"libraries": […]}`. A
+custom row, with what contract 316 adds after `archived_at`:
+
+```json
+{"library_id": "lib-shakespeare", "parent_library_id": "lib-audiobooks", "kind": "custom",
+ "name": "Shakespeare", "description": "", "icon": "folder", "color": "moss",
+ "agent_id": null, "session": null, "artifact_count": 2, "latest_artifact_at": 1798374305000,
+ "created_at": 1798370000000, "updated_at": 1798370000000, "archived_at": null,
+ "depth": 1, "child_library_count": 3, "descendant_library_count": 4, "total_artifact_count": 9}
+```
+
+- `parent_library_id` is absent at the top. `depth` is 0 there and one more for each library above.
+- `artifact_count` counts what is directly in the library, as before. `total_artifact_count` adds
+  what is in every library below it.
+- `child_library_count` counts the libraries directly in it, `descendant_library_count` all below.
+- Agents' rows (`"kind": "agent"`) have none of these five.
+
+The list is flat, in the order it always had; a client builds the tree from `parent_library_id`.
+
+**`POST /artifact-libraries`** takes `parent_library_id` beside `name`, `library_id`, `description`, `icon`
+and `color`. Left out, `null` or `""`, the library stands at the top. `201` with `{"ok": true, "library": {…}}`.
+
+**`PATCH /artifact-libraries/<id>`** (or `POST`) moves a library, with all that is below it:
+`{"parent_library_id": "lib-audiobooks"}`. `null` or `""` moves it to the top, and **left out it stays
+where it is**. `200` with the row.
+
+Both refuse a parent with `400`: `library cannot be nested inside itself or a sub-library`, `parent
+library not found`, `parent library is archived`, an agent's library as the parent, and `libraries can be
+nested at most 10 deep`, which counts what is below the library that is moved.
+
+**`DELETE /artifact-libraries/<id>`** never takes other libraries along. Those directly in it move up to
+where it stood, and its own artifacts go back to their agents' libraries. `200` with
+`{"ok": true, "library_id", "reassigned_count", "promoted_library_ids": ["lib-hamlet"]}`.
+
+**`GET /artifacts?library_id=<id>`** lists what is directly in the library, as before. With
+`include_sublibraries=true` (or `1`) it lists what is in every library below it as well, in one order and
+under the same `limit` and `offset`. Any value but `true`, `1`, `false` and `0` is `400`. Without a
+`library_id` it changes nothing. An earlier Host ignores it: ask only where the feature is.
+
+Every change sends `{"type": "artifact_libraries_changed"}`: read the libraries again.
+
 ### Where the user is in an audio artifact: `playback-progress`
 
 Feature `audio_playback_progress` (Host contract 300; gate on the feature). The Host keeps one

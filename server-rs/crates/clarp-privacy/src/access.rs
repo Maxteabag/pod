@@ -159,6 +159,7 @@ pub fn reads_about(tool: &str, verb: &str) -> bool {
                 | "create-ui"
                 | "update-ui"
                 | "promote-type"
+                | "chapters"
         ),
         "pod-story" | "clarp-story" => matches!(verb, "list" | "delete"),
         _ => false,

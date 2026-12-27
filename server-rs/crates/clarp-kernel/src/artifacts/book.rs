@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use clarp_artifacts::model::AUDIO_SECTIONS;
 use clarp_artifacts::native_ui;
 use serde_json::{Value, json};
 
@@ -14,10 +15,13 @@ impl Artifact {
     pub fn public_payload(&self) -> std::borrow::Cow<'_, Map<String, Value>> {
         if self.kind == "audio"
             && !self.audio_chapters_validated
-            && self.payload.contains_key("chapters")
+            && ["chapters", AUDIO_SECTIONS]
+                .iter()
+                .any(|key| self.payload.contains_key(*key))
         {
             let mut payload = self.payload.clone();
             payload.remove("chapters");
+            payload.remove(AUDIO_SECTIONS);
             std::borrow::Cow::Owned(payload)
         } else {
             std::borrow::Cow::Borrowed(&self.payload)
@@ -288,7 +292,7 @@ impl ArtifactBook {
         } else {
             payload(new.payload.as_ref(), &kind)?
         };
-        validate::normalize_audio(&kind, &mut payload, ctx.published)?;
+        chapters::normalize(&kind, &mut payload, ctx.published)?;
         require_payload(&kind, &payload, ctx.published)?;
         let opening = Opening {
             kind,
@@ -397,6 +401,7 @@ impl ArtifactBook {
             (Some(_), Some(_)) => return refuse("provide payload or payload_patch, not both"),
             (None, Some(patch)) => {
                 let mut merged = current.payload.clone();
+                chapters::before_patch(&current.kind, &mut merged, patch);
                 merged.extend(payload(Some(patch), &current.kind)?);
                 payload(Some(&Value::Object(merged)), &current.kind)?
             }
@@ -405,8 +410,11 @@ impl ArtifactBook {
         };
         let payload_changed = whole.is_some() || patch.is_some();
         if payload_changed {
-            validate::normalize_audio(&current.kind, &mut new_payload, ctx.published)?;
+            chapters::normalize(&current.kind, &mut new_payload, ctx.published)?;
             require_payload(&current.kind, &new_payload, ctx.published)?;
+        }
+        if patch.is_some() {
+            chapters::keep_files(&current.kind, &current.payload, &new_payload)?;
         }
         let mut changed = applied(current, data, status, new_payload, ctx.now_ms)?;
         if payload_changed {
