@@ -9,7 +9,7 @@ use clarp_actor::conversation::{Page, Versioned, Which};
 use clarp_kernel::conversation::Entry;
 use tokio::sync::mpsc;
 
-use super::decision_catcher;
+use super::decision_catcher::{self, made};
 use super::janitor::{self, Row};
 use crate::edge::App;
 use crate::features::inbox::{self, Inbox, Signal};
@@ -83,6 +83,10 @@ pub(super) fn start(app: &App) -> Inbox {
     sender
 }
 
+fn form_key(member: &Member, form: &str) -> String {
+    format!("{}:form:{form}", member.record.agent_id)
+}
+
 struct Observer {
     app: App,
     started_ms: i64,
@@ -142,7 +146,7 @@ impl Observer {
     }
 
     /// After missed events, marks only already-awake non-dormant agents whose head moved
-    /// past our cursor. Never wakes dormant or archived agents.
+    /// past our cursor or who made a form. Never wakes dormant or archived agents.
     fn enqueue_awake_behind(&self, dirty: &mut HashSet<String>) {
         let directory = self.app.fleet.directory();
         for member in &directory.members {
@@ -159,12 +163,18 @@ impl Observer {
                 continue;
             }
             let head = view.status.head_revision;
-            if head > 0
+            let behind = head > 0
                 && self
                     .cursors
                     .get(&member.record.agent_id)
-                    .is_none_or(|cursor| cursor.revision < head)
-            {
+                    .is_none_or(|cursor| cursor.revision < head);
+            let now = self.app.clock.now_ms();
+            let form_missed = || {
+                made::new_forms(&view, self.started_ms, now)
+                    .iter()
+                    .any(|form| !self.seen.set.contains(&form_key(member, &form.artifact_id)))
+            };
+            if behind || form_missed() {
                 dirty.insert(member.record.agent_id.clone());
             }
         }
@@ -256,13 +266,18 @@ impl Observer {
         let _ = sender.send(row);
     }
 
-    /// Tells the chat's Decision Catcher when turns that said something are over.
+    /// Tells the chat's Decision Catcher when turns that said something are over, and of each
+    /// form that was made, in a turn or outside of any.
     fn hand_over_settled(&mut self, member: &Member, cursor: &mut ObserverCursor) {
         let view = member.agent.view();
+        let mut form_made = false;
+        for form in made::new_forms(&view, self.started_ms, self.app.clock.now_ms()) {
+            form_made |= self.seen.insert(form_key(member, &form.artifact_id));
+        }
         let running = view.status.live.as_ref().map(|live| live.turn.0);
         let told = cursor.unsettled.len();
         cursor.unsettled.retain(|turn| Some(*turn) == running);
-        if cursor.unsettled.len() == told {
+        if cursor.unsettled.len() == told && !form_made {
             return;
         }
         let agent_id = &member.record.agent_id;

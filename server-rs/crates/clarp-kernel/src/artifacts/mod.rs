@@ -32,6 +32,7 @@ use crate::media::MediaBook;
 pub mod answers;
 pub mod countdown;
 pub mod decisions;
+pub mod form_cards;
 pub mod form_events;
 pub mod forms;
 pub mod moved;

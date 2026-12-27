@@ -384,7 +384,9 @@ pub(in crate::library) async fn submit(
         artifact_id: artifact_id.to_string(),
         sent: Box::new(sent),
     };
-    let done = member.agent.artifact(want).await?.map_err(told)?;
+    let done = change_form(app, member, artifact_id, want)
+        .await?
+        .map_err(told)?;
     done.receipt
         .ok_or_else(|| refused(StatusCode::INTERNAL_SERVER_ERROR, "no receipt"))
 }
@@ -403,7 +405,9 @@ pub(in crate::library) async fn take_back(
         artifact_id: artifact_id.to_string(),
         submission_id: submission_id.to_string(),
     };
-    let mut done = ask_agent(&member, want).await?;
+    let mut done = change_form(app, &member, artifact_id, want)
+        .await?
+        .map_err(conflict)?;
     libraries::name_row(&app.fleet.directory(), &mut done.artifact);
     Ok(json!({ "artifact": done.artifact, "undone": done.changed }))
 }
@@ -526,7 +530,9 @@ pub(in crate::library) async fn changed_as(
             "use PUT or PATCH to update native UI data",
         ));
     }
-    let done = ask_agent(member, want).await?;
+    let done = change_form(app, member, &artifact_id, want)
+        .await?
+        .map_err(conflict)?;
     let artifact = shown(app, done.artifact, "", capable).await;
     Ok(if action == "update" {
         json!({ "artifact": artifact })

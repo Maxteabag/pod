@@ -45,10 +45,12 @@ pub const INDEX_VERSION: u64 = 1;
 /// The most a page holds.
 const MOST: i64 = 200;
 
-/// Where an artifact stands for its user: `blocking` when it failed or is a form that waits
-/// for their answers, `review` when it is ready to look at or done, `working` while it is being made.
+/// Where an artifact stands for its user: `blocking` when it failed, is an unanswered native
+/// form, or is a form an open request asks them to fill in (`asked`, from
+/// [`ArtifactBook::forms_asked`](super::ArtifactBook::forms_asked)), `review` when it is ready
+/// to look at or done, `working` while it is being made.
 /// A kind with its own list, a draft, a cancelled or expired artifact, or a deleted one is omitted.
-pub fn bucket(artifact: &Artifact, now: i64) -> Option<&'static str> {
+pub fn bucket(artifact: &Artifact, asked: bool, now: i64) -> Option<&'static str> {
     if !TYPES.contains(&artifact.kind.as_str()) || artifact.deleted_at.is_some() {
         return None;
     }
@@ -66,11 +68,10 @@ pub fn bucket(artifact: &Artifact, now: i64) -> Option<&'static str> {
     }
     match artifact.status.as_str() {
         "failed" => Some("blocking"),
-        "active" => Some("working"),
         // Opening the chat must leave the form waiting for an answer.
-        "ready" if artifact.kind == "render_spec" || super::forms::unanswered(artifact) => {
-            Some("blocking")
-        }
+        "ready" | "active" if asked => Some("blocking"),
+        "active" => Some("working"),
+        "ready" if artifact.kind == "render_spec" => Some("blocking"),
         "ready" | "completed" => Some("review"),
         _ => None,
     }
@@ -80,6 +81,8 @@ pub fn bucket(artifact: &Artifact, now: i64) -> Option<&'static str> {
 struct Shown<'a> {
     shelf: &'a Shelf<'a>,
     artifact: &'a Artifact,
+    /// An open request asks the user to fill it in.
+    asked: bool,
     bucket: &'static str,
 }
 
@@ -88,11 +91,14 @@ fn shown<'a>(shelves: &'a [Shelf<'a>], now: i64) -> Vec<Shown<'a>> {
     let mut shown: Vec<Shown<'a>> = shelves
         .iter()
         .flat_map(|shelf| {
+            let asked = shelf.artifacts.forms_asked(now);
             shelf.artifacts.artifacts().filter_map(move |artifact| {
+                let asked = asked.contains(artifact.artifact_id.as_str());
                 Some(Shown {
                     shelf,
                     artifact,
-                    bucket: bucket(artifact, now)?,
+                    asked,
+                    bucket: bucket(artifact, asked, now)?,
                 })
             })
         })
@@ -111,14 +117,15 @@ fn shown<'a>(shelves: &'a [Shelf<'a>], now: i64) -> Vec<Shown<'a>> {
     shown
 }
 
-/// Agent IDs counted by the badge, in the same order as the inbox. The
+/// Agent IDs counted by the badge, in the same order as the inbox. A form an open request asks
+/// for is counted as that request, and not again. The
 /// original badge examined at most 50 pages of 200, including archived rows.
 pub fn blocking_agents(shelves: &[Shelf<'_>], now: i64) -> Vec<String> {
     shown(shelves, now)
         .into_iter()
         .take(10_000)
         .take_while(|row| row.bucket == "blocking")
-        .filter(|row| row.artifact.archived_at.is_none())
+        .filter(|row| row.artifact.archived_at.is_none() && !row.asked)
         .map(|row| row.artifact.agent_id.clone())
         .collect()
 }

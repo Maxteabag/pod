@@ -382,7 +382,7 @@ impl ArtifactBook {
         if decision.status != "pending" {
             return refuse("decision is no longer pending");
         }
-        Ok((closed(artifact, "withdrawn", "agent", now), true))
+        Ok((withdrawn(artifact, now), true))
     }
 
     /// What was told to the agent is told: the request's delivery is done.
@@ -510,6 +510,11 @@ fn with_snooze(artifact: &Artifact, until: Option<i64>, now: i64) -> Artifact {
         decision.revision += 1;
     }
     next
+}
+
+/// A pending request as taking it back leaves it.
+pub fn withdrawn(artifact: &Artifact, now: i64) -> Artifact {
+    closed(artifact, "withdrawn", "agent", now)
 }
 
 /// A pending request closed without an answer, and without a word to the agent.

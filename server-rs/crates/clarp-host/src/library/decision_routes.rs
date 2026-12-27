@@ -588,6 +588,32 @@ fn snooze_deadline(data: &Map<String, Value>, now: i64) -> Result<Option<i64>, A
         })
 }
 
+/// Asks for a change of a form, and has the phones and the index follow what became of the
+/// requests that ask for it ([`form_cards`]), as they follow a request's own actions.
+pub(super) async fn change_form(
+    app: &App,
+    member: &Member,
+    form_id: &str,
+    want: Want,
+) -> Result<Result<Done, Refused>, ApiError> {
+    let agent_id = &member.record.agent_id;
+    let view = member.agent.view();
+    let requests = view.books.artifacts.requests_for(form_id);
+    follow(app, agent_id, &requests, Step::BeforeAction).await;
+    let done = member.agent.artifact(want).await;
+    follow(app, agent_id, &requests, Step::AfterAction).await;
+    Ok(done?)
+}
+
+/// The form's change stands whatever becomes of a banner, so a step that fails is only said.
+async fn follow(app: &App, agent_id: &str, requests: &[String], step: Step) {
+    for id in requests {
+        if let Err(why) = app.fleet.decision_step(agent_id, id, step).await {
+            app.fleet.unkept(DECISION_OWNER, &why.0);
+        }
+    }
+}
+
 async fn finish_action(
     app: &App,
     member: &Member,

@@ -20,6 +20,7 @@ use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
 use clarp_actor::{Actor, ActorError, Kept, Outputs};
 use clarp_kernel::artifacts::decisions::{self, Ask, Given, OnBehalf};
+use clarp_kernel::artifacts::form_cards;
 use clarp_kernel::artifacts::forms::{self, Sent, Submission};
 use clarp_kernel::artifacts::render_spec::{self as spec, Catalog, J, Publish};
 use clarp_kernel::artifacts::reports::{self, Page, Revisions};
@@ -103,6 +104,7 @@ use cache::{
     books_match, evict_library_vec, lookup_owner_artifacts, select_artifacts, select_pinned,
     weak_arc_eq,
 };
+use decision_routes::change_form;
 use inbox::{InboxCursorError, select_inbox_page};
 use pages::{
     all_shown, hydrate_plan_row, hydrate_plans_for_selected, load_pages_for_selected,
@@ -151,6 +153,18 @@ impl DecisionGuard {
                         && decision.open(now)
                         && !self.shown.contains(&item.artifact_id))
             })
+        })
+    }
+
+    /// Whether the form a request asks for no longer waits: it was answered or closed, or
+    /// another open request asks for it.
+    pub(crate) fn form_settled(book: &ArtifactBook, ask: &Ask, now: i64) -> bool {
+        let form = ask
+            .payload
+            .as_ref()
+            .and_then(|p| p[form_cards::FORM].as_str());
+        form.is_some_and(|id| {
+            !book.get(id).is_some_and(form_cards::unanswered) || book.forms_asked(now).contains(id)
         })
     }
 }

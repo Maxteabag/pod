@@ -114,12 +114,17 @@ with the immutable submission into the normal voice preamble and configured
 reply synthesis. The native wrapper owns this flag; HTML answer data must not
 choose a recipient, audio provider or delivery policy. Retries keep the original
 preference. Previously delivered answers are not replayed to obtain speech.
-From Host contract 318 (`html_form_attention`) an unanswered `ready` form waits
-under **Needs your response** in Updates on iOS and Android until it is answered,
-and opening its chat does not archive it. It is not a decision card: it is not
-in `GET /attention` or on the Decisions screen, so ask a single question that
-must be answered there with `pod-decisions`. A page the user need not answer is
-a report; publish it with `create-report`.
+From Host contract 318 (`html_form_attention`) the Decision Catcher janitor
+judges whether the user has to fill in your form. It reads what you told the
+user and the form's title, summary and fields, also when a helper published it.
+If it waits on the user, it makes a card in Decisions and keeps the form under
+**Needs your response** in Updates on iOS, Android and Desktop until it is
+answered; the submission clears both. A cockpit, calculator or sandbox stays
+quietly for review. So say plainly, in the summary and to the user, what you
+need decided and what you will do with the answers, or that nothing waits for
+the page. Do not add a `pod-decisions` card for the same form. The janitor can
+be switched off or have no model; then no form is raised this way. A page
+without answers is a report; publish it with `create-report`.
 Archiving a form hides it from the inbox; ready/active forms remain open
 for answers. Closing/cancelling or discarding the form stops new submissions.
 

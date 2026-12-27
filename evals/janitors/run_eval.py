@@ -125,6 +125,8 @@ def wrong_card(exp: dict, pred: dict) -> list[str]:
         wrong.append(f"is a {pred.get('response_type')}")
     if "message_id" in exp and pred.get("message_id") != exp["message_id"]:
         wrong.append(f"is about {pred.get('message_id')}, not {exp['message_id']}")
+    if "form_id" in exp and pred.get("form_id") != exp["form_id"]:
+        wrong.append(f"names the form {pred.get('form_id')}, not {exp['form_id']}")
     asks = f"{pred.get('title') or ''} {pred.get('question') or ''}".lower()
     if "mentions" in exp and not any(word in asks for word in exp["mentions"]):
         wrong.append(f"does not say {exp['mentions']}")

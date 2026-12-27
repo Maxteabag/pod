@@ -1,29 +1,34 @@
-//! Turns a question an agent left in its chat into a native card the user can answer with a tap.
+//! Turns a question an agent left in its chat, or a form it needs filled in, into a native card.
 //!
 //! Whether something waits on the user is for the janitor to judge: a real Pod agent
 //! (`clarp-decision-catcher-janitor`, `is_janitor: true`) on the Fast Janitor Default. This
-//! module gives it every reply and note since the user last spoke, and holds what must be exact:
-//! one run of a chat at a time, one card for a reply, and no card once the user or the chat has
-//! moved on.
+//! module gives it every reply and note since the user last spoke and what the agent made
+//! ([`made`]), and holds what must be exact: one run of a chat at a time, one card for a reply
+//! or a form, and no card once the user or the chat has moved on.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
 use clarp_actor::conversation::{Versioned, Which};
 use clarp_kernel::artifacts::ArtifactBook;
+use clarp_kernel::artifacts::form_cards::{FORM, unanswered};
 use clarp_kernel::conversation::Entry;
 use clarp_protocol::module_policy::{Hook, JanitorConfig};
 use clarp_speech::markup::clean_for_display;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use super::janitor::{self, clip, shown_end, trigger_prompt};
+use super::janitor::{self, shown_end, trigger_prompt};
 use crate::edge::App;
 use crate::features::janitor_defaults::Tier;
 use crate::features::package_control::{record, runtime_config};
 use crate::fleet::{AgentRecord, Member};
 use crate::janitors::agent_runner::{self, JanitorIdentity};
 use crate::library::{DecisionGuard, DecisionRequest, asked_of};
+
+pub(super) mod made;
+mod verdict;
 
 const ID: &str = "decision_catcher";
 /// How many rows of a chat are read at a time, back to where the user last spoke.
@@ -68,7 +73,6 @@ fn eligible(agent: &AgentRecord) -> bool {
         && agent.archived_at_ms.is_none()
         && !agent.is_janitor
         && !agent.is_oracle_internal
-        && agent.parent_agent_id.is_none()
 }
 
 /// The part of a chat that is judged, with what was said just before it.
@@ -77,8 +81,8 @@ struct Window {
     conversation: Vec<Value>,
     /// The replies and notes to judge, oldest first.
     new: Vec<String>,
-    /// When the first message shown was written.
-    begins_ms: i64,
+    /// When the first message shown was written, if any is.
+    begins_ms: Option<i64>,
 }
 
 /// Where the replies to judge begin: after the user's last words and the last reply judged.
@@ -101,12 +105,21 @@ fn by_user(row: &Versioned) -> bool {
 
 /// Every reply and every note the user was shown counts, whatever began its turn: the answer
 /// to a card, a goal's wake and another agent's message begin turns too. `running`: the turn
-/// that is not over, which may still settle what it asked.
-fn window(rows: &[Versioned], running: Option<u64>, since: &Since<'_>) -> Check<Window> {
+/// that is not over, which may still settle what it asked. `form_ms`: when the first of the
+/// forms to judge was made. What was said to other agents from then on is shown with it, as it
+/// may be all that was said of the form.
+fn window(
+    rows: &[Versioned],
+    running: Option<u64>,
+    since: &Since<'_>,
+    form_ms: Option<i64>,
+) -> Window {
     let mut said = Vec::new();
     let mut from = 0;
     for row in rows {
-        if row.live || row.coordination.is_some() {
+        // A note is the user's to read, whomever its turn answers.
+        let to_agent = row.coordination.is_some() && !matches!(row.entry, Entry::Note(_));
+        if row.live || to_agent && form_ms.is_none_or(|made| row.ts_ms < made) {
             continue;
         }
         let (role, text) = match &row.entry {
@@ -117,7 +130,7 @@ fn window(rows: &[Versioned], running: Option<u64>, since: &Since<'_>) -> Check<
         };
         let text = clean_for_display(text, false);
         if !text.is_empty() {
-            said.push((row.entry.id(), role, text, row.ts_ms));
+            said.push((row.entry.id(), role, text, row.ts_ms, to_agent));
         }
         if since.begins_after(row) {
             from = said.len();
@@ -125,30 +138,28 @@ fn window(rows: &[Versioned], running: Option<u64>, since: &Since<'_>) -> Check<
     }
     let new: Vec<String> = said[from..]
         .iter()
-        .filter(|(_, role, ..)| *role == "assistant")
+        .filter(|(_, role, _, _, to_agent)| *role == "assistant" && !to_agent)
         .map(|(id, ..)| (*id).to_owned())
         .collect();
-    if new.is_empty() {
-        return Err(Failure::Skipped("nothing_new_since_user"));
-    }
     let shown = &said[from.saturating_sub(EARLIER)..];
     let earlier = from.min(EARLIER);
-    Ok(Window {
-        begins_ms: shown[0].3,
+    Window {
+        begins_ms: shown.first().map(|first| first.3),
         conversation: shown
             .iter()
             .enumerate()
-            .map(|(at, (id, role, text, _))| {
+            .map(|(at, (id, role, text, _, to_agent))| {
                 if at < earlier {
                     return json!({"id": id, "role": role, "text": janitor::shown(text, 4000)});
                 }
                 // The question is often the last line of a long summary.
                 let end = shown_end(text, 16_000);
-                json!({"id": id, "role": role, "text": end, "new": true})
+                let mark = if *to_agent { "to_another_agent" } else { "new" };
+                json!({"id": id, "role": role, "text": end, mark: true})
             })
             .collect(),
         new,
-    })
+    }
 }
 
 /// The cards the user has open, and those that ended while what is shown was said.
@@ -163,7 +174,11 @@ fn cards(book: &ArtifactBook, begins_ms: i64, now: i64) -> Vec<Value> {
             } else {
                 &d.resolved_choice
             };
-            json!({"title": item.title, "question": d.question, "status": status})
+            let mut card = json!({"title": item.title, "question": d.question, "status": status});
+            if let Some(form) = item.form_asked() {
+                card["form_id"] = json!(form);
+            }
+            card
         })
         .collect()
 }
@@ -173,6 +188,8 @@ struct Look {
     member: Arc<Member>,
     model: String,
     new: Vec<String>,
+    /// The forms no run has judged yet.
+    forms: Vec<String>,
     prompt: String,
     guard: DecisionGuard,
 }
@@ -182,6 +199,7 @@ struct Chat {
     started_ms: i64,
     /// The newest reply that was judged. One whose run failed is judged with the next.
     judged: Option<String>,
+    judged_forms: HashSet<String>,
 }
 
 impl Chat {
@@ -201,6 +219,17 @@ impl Chat {
         if member.agent.is_dormant() || view.status.moved.is_some() {
             return Err(Failure::Skipped("inactive_chat"));
         }
+        let now = app.clock.now_ms();
+        let forms: Vec<_> = made::new_forms(&view, self.started_ms, now)
+            .into_iter()
+            .filter(|form| !self.judged_forms.contains(&form.artifact_id))
+            .collect();
+        // What a helper says is its maker's to read. A form of its own only the user can answer.
+        if member.record.parent_agent_id.is_some() && forms.is_empty() {
+            return Err(Failure::Skipped("not_user_facing"));
+        }
+        let form_ms = forms.iter().map(|form| form.created_at).min();
+        let forms: Vec<String> = forms.iter().map(|f| f.artifact_id.clone()).collect();
         // A message of the user's need not have a row until a turn reads it.
         let mut spoke_ms = self.started_ms;
         if view.status.queue_depth > 0 {
@@ -219,15 +248,29 @@ impl Chat {
             judged: self.judged.as_deref(),
             ms: spoke_ms,
         };
-        let (rows, head) = rows(&member, &since).await?;
+        let reads = if form_ms.is_some() {
+            Which::WithoutAutomated
+        } else {
+            READS
+        };
+        let (rows, head) = rows(&member, &since, reads).await?;
         let running = view.status.live.as_ref().map(|live| live.turn.0);
-        let window = window(&rows, running, &since)?;
+        let window = window(&rows, running, &since, form_ms);
+        if window.new.is_empty() && forms.is_empty() {
+            return Err(Failure::Skipped("nothing_new_since_user"));
+        }
         let book = &view.books.artifacts;
-        let now = app.clock.now_ms();
-        let payload = json!({
+        let begins_ms = window.begins_ms.into_iter().chain(form_ms).min();
+        let begins_ms = begins_ms.unwrap_or(now);
+        let (artifacts, not_shown) = made::rows(book, &forms, begins_ms, now);
+        let mut payload = json!({
             "conversation": window.conversation,
-            "cards": cards(book, window.begins_ms, now),
+            "artifacts": artifacts,
+            "cards": cards(book, begins_ms, now),
         });
+        if not_shown > 0 {
+            payload["older_artifacts_not_shown"] = json!(not_shown);
+        }
         let prompt = trigger_prompt(
             &config.prompt,
             include_str!("decision-catcher-trigger.txt"),
@@ -246,10 +289,16 @@ impl Chat {
         Ok(Look {
             model: config.model,
             new: window.new,
+            forms,
             prompt,
             guard,
             member,
         })
+    }
+
+    fn settled(&mut self, look: Look) {
+        self.judged = look.new.last().cloned().or(self.judged.take());
+        self.judged_forms.extend(look.forms);
     }
 
     /// Judges the chat until there is nothing more to ask of the user. A card is made only of
@@ -270,49 +319,62 @@ impl Chat {
                         verdict = Some((look.prompt, answer));
                         continue;
                     }
-                    self.judged = look.new.last().cloned();
+                    self.settled(look);
                     return Ok(if created { "created" } else { "ignored" });
                 }
             };
-            let mut fields = card(&answer)?;
-            let source = look
+            let mut fields = verdict::card(&answer)?;
+            let asks = look
                 .new
                 .iter()
-                .find(|id| answer["message_id"] == id.as_str())
-                .or(look.new.last())
-                .cloned()
-                .unwrap_or_default();
+                .find(|id| answer["message_id"] == id.as_str());
+            let form = verdict::form(&answer);
+            // A card is one of a reply, or of a form when that is what is new.
+            let source = match form {
+                Some(id) if look.forms.iter().any(|new| new == id) => Some(id),
+                _ => asks.or(look.new.last()).map(String::as_str),
+            };
+            let source = source.or(look.forms.first().map(String::as_str));
+            let source = source.unwrap_or_default();
             let reference = format!("decision-catcher:{}:{source}", self.agent);
-            if look
-                .member
-                .agent
-                .view()
-                .books
-                .artifacts
-                .artifacts()
-                .any(|item| item.reference_id == reference)
-            {
-                self.judged = look.new.last().cloned();
+            let view = look.member.agent.view();
+            let book = &view.books.artifacts;
+            let asked = form.is_some_and(|id| book.forms_asked(app.clock.now_ms()).contains(id));
+            if asked || book.artifacts().any(|item| item.reference_id == reference) {
+                self.settled(look);
                 return if created {
                     Ok("created")
                 } else {
                     Err(Failure::Skipped("already_asked"))
                 };
             }
+            let message = match form {
+                Some(_) => asks.cloned().unwrap_or_default(),
+                None => source.to_owned(),
+            };
+            let mut payload = json!({"source": ID, "source_message_id": message});
+            if let Some(id) = form {
+                if !book.get(id).is_some_and(unanswered) {
+                    return Err(Failure::Error("no_such_form"));
+                }
+                payload[FORM] = json!(id);
+            }
             fields.insert("reference_id".into(), json!(reference));
-            fields.insert(
-                "payload".into(),
-                json!({"source": ID, "source_message_id": source}),
-            );
+            fields.insert("payload".into(), payload);
             let request = DecisionRequest {
                 fields: &fields,
-                guard: Some(look.guard),
+                guard: Some(look.guard.clone()),
             };
-            match asked_of(app, &look.member, request).await {
-                // Another of the replies may ask something too.
-                Ok(_) if look.new.len() > 1 => created = true,
+            let said = asked_of(app, &look.member, request).await;
+            if said.is_ok() {
+                // Discarding its card must not make the form new again.
+                self.judged_forms.extend(form.map(str::to_owned));
+            }
+            match said {
+                // Another of the replies or forms may ask something too.
+                Ok(_) if look.new.len() + look.forms.len() > 1 => created = true,
                 Ok(_) => {
-                    self.judged = look.new.last().cloned();
+                    self.settled(look);
                     return Ok("created");
                 }
                 Err(e) if e.message() == "decision source changed" => {
@@ -325,15 +387,15 @@ impl Chat {
 }
 
 /// The chat's rows back to where the replies to judge begin, and its head as they were read.
-async fn rows(member: &Member, since: &Since<'_>) -> Check<(Vec<Versioned>, u64)> {
+async fn rows(member: &Member, since: &Since<'_>, reads: Which) -> Check<(Vec<Versioned>, u64)> {
     let unread = |_| Failure::Error("conversation_unavailable");
-    let page = member.agent.tail(PAGE, READS).await.map_err(unread)?;
+    let page = member.agent.tail(PAGE, reads).await.map_err(unread)?;
     let (mut rows, mut more) = (page.entries, page.has_more);
     while more && !rows.iter().any(|row| since.begins_after(row)) {
         let Some(first) = rows.first().map(|row| row.entry.id().to_owned()) else {
             break;
         };
-        let older = member.agent.before(first, PAGE, READS).await;
+        let older = member.agent.before(first, PAGE, reads).await;
         let Some(older) = older.map_err(unread)? else {
             break;
         };
@@ -358,7 +420,8 @@ async fn judge(app: &App, look: &Look, spent: &mut Spent) -> Check<Value> {
         .map_err(|_| Failure::Error("invalid_decision"))
 }
 
-/// Judges one chat each time turns of it settle, once it has been quiet for the debounce.
+/// Judges one chat each time turns of it settle or a form is made, once it has been quiet for
+/// the debounce.
 pub(super) async fn run_chat(
     app: App,
     agent: String,
@@ -369,6 +432,7 @@ pub(super) async fn run_chat(
         agent,
         started_ms,
         judged: None,
+        judged_forms: HashSet::new(),
     };
     while settled.recv().await.is_some() {
         if let Ok(config) = config(&app) {
@@ -396,348 +460,6 @@ pub(super) async fn run_chat(
     }
 }
 
-fn field(value: &Value, key: &str, max: usize) -> String {
-    let raw = value[key].as_str().unwrap_or_default();
-    clip(&clean_for_display(raw, true), max).trim().to_owned()
-}
-
-/// The request a verdict describes, in the shape and the lengths a card takes.
-fn card(answer: &Value) -> Check<Map<String, Value>> {
-    let invalid = || Failure::Error("invalid_decision");
-    let title = field(answer, "title", 120);
-    let question = field(answer, "question", 600);
-    let mut context = field(answer, "context", 1200);
-    if answer["action"] != "create_decision" || title.is_empty() || question.is_empty() {
-        return Err(invalid());
-    }
-    let mut fields = Map::new();
-    match answer["response_type"].as_str() {
-        Some("approval") => {
-            for key in ["yes_label", "no_label"] {
-                let label = field(answer, key, 60);
-                if !label.is_empty() {
-                    fields.insert(key.into(), json!(label));
-                }
-            }
-        }
-        Some("single_choice") => {
-            let mut options = options(answer).ok_or_else(invalid)?;
-            // A card has room for three; the free answer takes any of the others.
-            for more in options.split_off(options.len().min(3)) {
-                context.push_str(&format!("\n+ {}", field(&more, "label", 160)));
-            }
-            let recommended = &answer["recommended_option_id"];
-            if options.iter().any(|o| o["id"] == *recommended) {
-                fields.insert("recommended_option_id".into(), recommended.clone());
-            }
-            fields.insert("options".into(), json!(options));
-            fields.insert("allow_custom_text".into(), json!(true));
-        }
-        _ => return Err(invalid()),
-    }
-    let blocking = answer["blocks_progress"].as_bool().unwrap_or(false);
-    let urgent = answer["urgency"] == "high";
-    if blocking || urgent {
-        let reason = if context.is_empty() {
-            &question
-        } else {
-            &context
-        };
-        fields.insert("priority_reason".into(), json!(reason));
-    }
-    fields.insert("title".into(), json!(title));
-    fields.insert("question".into(), json!(question));
-    fields.insert("context".into(), json!(context));
-    fields.insert("response_type".into(), answer["response_type"].clone());
-    fields.insert("response_effort".into(), json!("quick"));
-    fields.insert("blocks_progress".into(), json!(blocking));
-    fields.insert(
-        "urgency".into(),
-        json!(if urgent { "time_sensitive" } else { "normal" }),
-    );
-    Ok(fields)
-}
-
-/// The options as they were offered, each with an id a card accepts. `None`: not a choice.
-fn options(answer: &Value) -> Option<Vec<Value>> {
-    let mut options: Vec<Value> = Vec::new();
-    for (at, option) in answer["options"].as_array()?.iter().enumerate() {
-        let label = field(option, "label", 160);
-        if label.is_empty() {
-            return None;
-        }
-        let mut id = field(option, "id", 81);
-        let fits = (1..=80).contains(&id.len())
-            && id
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'));
-        if !fits || options.iter().any(|o| o["id"] == id) {
-            id = format!("option_{}", at + 1);
-        }
-        options.push(
-            json!({"id": id, "label": label, "description": field(option, "description", 400)}),
-        );
-    }
-    (options.len() >= 2).then_some(options)
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-mod tests {
-    use super::*;
-    use clarp_kernel::artifacts::{Ctx, Maker, decisions::Ask};
-    use clarp_kernel::conversation::{Message, Note, Reply};
-    use clarp_kernel::turn::Origin;
-
-    fn asks(id: &str, at: i64) -> Versioned {
-        let entry = Entry::Message(Message {
-            id: id.into(),
-            text: format!("text of {id}"),
-            ..Default::default()
-        });
-        Versioned::of(entry, 1, at)
-    }
-
-    fn says(id: &str, turn: u64, at: i64) -> Versioned {
-        let entry = Entry::Reply(Reply {
-            id: id.into(),
-            turn,
-            text: format!("text of {id}"),
-            ..Default::default()
-        });
-        Versioned::of(entry, 1, at)
-    }
-
-    const START: Since<'static> = Since {
-        judged: None,
-        ms: 0,
-    };
-
-    fn new_of(rows: &[Versioned], running: Option<u64>, since: &Since<'_>) -> Vec<String> {
-        window(rows, running, since).map_or_else(|_| Vec::new(), |w| w.new)
-    }
-
-    #[test]
-    fn only_original_user_facing_threads() {
-        let whole = AgentRecord::default();
-        assert!(eligible(&whole));
-        let changes: [fn(&mut AgentRecord); 4] = [
-            |a| a.parent_agent_id = Some("parent".into()),
-            |a| a.is_janitor = true,
-            |a| a.archived_at_ms = Some(42),
-            |a| a.deleted_at_ms = Some(42),
-        ];
-        for change in changes {
-            let mut agent = whole.clone();
-            change(&mut agent);
-            assert!(!eligible(&agent));
-        }
-    }
-
-    #[test]
-    fn a_status_line_after_a_question_leaves_the_question_to_be_judged() {
-        let rows = [
-            says("before", 1, 5),
-            asks("ask", 10),
-            says("question", 2, 20),
-            says("ack", 3, 22),
-        ];
-        let window = window(&rows, None, &START).unwrap();
-        assert_eq!(window.new, ["question", "ack"]);
-        assert_eq!(window.begins_ms, 5);
-        let marked: Vec<_> = window
-            .conversation
-            .iter()
-            .map(|m| (m["id"].as_str().unwrap(), m["new"] == true))
-            .collect();
-        assert_eq!(
-            marked,
-            [
-                ("before", false),
-                ("ask", false),
-                ("question", true),
-                ("ack", true)
-            ]
-        );
-    }
-
-    #[test]
-    fn a_reply_counts_whatever_began_its_turn_and_also_when_work_followed_it() {
-        let mut question = says("question", 2, 20);
-        let Entry::Reply(reply) = &mut question.entry else {
-            unreachable!()
-        };
-        reply.origin = Origin::Trigger {
-            name: "decision".into(),
-        };
-        question.commentary = true;
-        let rows = [asks("ask", 10), question.clone(), says("ack", 2, 22)];
-        assert_eq!(new_of(&rows, None, &START), ["question", "ack"]);
-        // What another agent was told is not the user's to answer.
-        question.coordination = Some("other".into());
-        assert_eq!(new_of(&[question], None, &START), [""; 0]);
-    }
-
-    #[test]
-    fn nothing_is_left_to_judge_once_the_user_spoke() {
-        let row = says("question", 2, 20);
-        for after in [
-            vec![asks("answer", 20)],
-            vec![asks("answer", 21), says("answered", 3, 22)],
-        ] {
-            let rows = [vec![row.clone()], after].concat();
-            assert_eq!(new_of(&rows, Some(3), &START), [""; 0]);
-        }
-        // A message that still waits to be read has no row yet.
-        let waiting = |ms| Since { judged: None, ms };
-        assert_eq!(
-            new_of(std::slice::from_ref(&row), None, &waiting(20)),
-            [""; 0]
-        );
-        assert_eq!(new_of(&[row], None, &waiting(19)), ["question"]);
-    }
-
-    #[test]
-    fn a_running_turn_and_a_judged_reply_are_not_judged() {
-        let rows = [
-            asks("ask", 10),
-            says("one", 2, 20),
-            says("two", 3, 30),
-            says("three", 4, 40),
-        ];
-        let since = Since {
-            judged: Some("one"),
-            ms: 0,
-        };
-        assert_eq!(new_of(&rows, None, &since), ["two", "three"]);
-        assert_eq!(new_of(&rows, Some(4), &since), ["two"]);
-        assert_eq!(
-            window(&rows[..2], None, &since),
-            Err(Failure::Skipped("nothing_new_since_user"))
-        );
-    }
-
-    #[test]
-    fn a_note_is_judged_as_a_reply_is() {
-        let note = |id: &str, turn, at| {
-            let text = format!("text of {id}");
-            let trace_id = None;
-            let id = id.into();
-            Versioned::of(
-                Entry::Note(Note {
-                    id,
-                    turn,
-                    text,
-                    trace_id,
-                }),
-                1,
-                at,
-            )
-        };
-        // The turn answered another agent: the note is all the user was shown of it.
-        let rows = [asks("ask", 10), note("note", 2, 15)];
-        assert_eq!(new_of(&rows, None, &START), ["note"]);
-        assert_eq!(new_of(&rows, Some(2), &START), [""; 0]);
-        let rows = [note("a", 1, 5), says("b", 2, 20), note("c", 3, 30)];
-        assert_eq!(new_of(&rows, None, &START), ["a", "b", "c"]);
-        let since = Since {
-            judged: Some("b"),
-            ms: 0,
-        };
-        assert_eq!(new_of(&rows, None, &since), ["c"]);
-    }
-
-    #[test]
-    fn a_card_the_janitor_was_not_shown_and_a_used_reference_hold_a_card_back() {
-        let mut book = ArtifactBook::new();
-        let ask = Ask {
-            title: "Approval".into(),
-            question: json!("Ready?"),
-            reference_id: "source".into(),
-            ..Default::default()
-        };
-        let maker = Maker {
-            agent_id: "a",
-            session: "alice",
-            persona: "Alice",
-        };
-        let mut ctx = Ctx {
-            now_ms: 42,
-            token_hex: &mut |n| "ab".repeat(n),
-            taken: &|_| false,
-            published: &Default::default(),
-            elsewhere: &|_| false,
-            page: &|_| None,
-        };
-        let mut made = book.ask(maker, &ask, &mut ctx).unwrap();
-        let mut guard = DecisionGuard {
-            conversation: "c".into(),
-            head: 1,
-            queue_revision: 0,
-            shown: Vec::new(),
-        };
-        book.apply(&ArtifactBook::record(&made, 42));
-        assert!(guard.covered(&book, "other", 43));
-        guard.shown = DecisionGuard::open_in(&book, 43);
-        assert!(!guard.covered(&book, "other", 44));
-        assert!(guard.covered(&book, "source", 44));
-        assert_eq!(cards(&book, 1_000, 44)[0]["status"], "open");
-
-        let decision = made.decision.as_mut().unwrap();
-        decision.status = "accepted".into();
-        decision.resolved_choice = "accepted".into();
-        decision.resolved_at = Some(50);
-        book.apply(&ArtifactBook::record(&made, 50));
-        assert!(guard.covered(&book, "source", 51));
-        assert_eq!(cards(&book, 45, 51)[0]["status"], "accepted");
-        assert!(cards(&book, 51, 52).is_empty());
-    }
-
-    #[test]
-    fn an_approval_carries_only_what_a_card_takes() {
-        let mut answer = json!({"action":"create_decision","response_type":"approval","question":"Skal jeg sende?",
-            "yes_label":"Send","title":" ","blocks_progress":true,"urgency":"high","payload":{"unsafe":true}});
-        assert!(card(&answer).is_err());
-        answer["title"] = json!("ø".repeat(300));
-        let fields = card(&answer).unwrap();
-        assert_eq!(fields["title"].as_str().unwrap().chars().count(), 120);
-        assert_eq!(fields["yes_label"], "Send");
-        assert_eq!(fields["urgency"], "time_sensitive");
-        assert_eq!(fields["priority_reason"], answer["question"]);
-        for absent in ["no_label", "options", "payload"] {
-            assert!(!fields.contains_key(absent), "{absent}");
-        }
-        answer["action"] = json!("execute");
-        assert!(card(&answer).is_err());
-    }
-
-    #[test]
-    fn a_choice_keeps_every_alternative_the_agent_offered() {
-        let labels = |fields: &Map<String, Value>| -> Vec<String> {
-            let options = fields["options"].as_array().unwrap();
-            let label = |o: &Value| o["label"].as_str().unwrap().to_owned();
-            options.iter().map(label).collect()
-        };
-        let mut answer = json!({"action":"create_decision","response_type":"single_choice",
-            "title":"Choose a location","question":"Which region?","recommended_option_id":"east",
-            "options":[{"id":"east","label":"East"},{"id":"east","label":"Skip for now"},
-            {"id":"bad id","label":"Other"},{"id":"west","label":"West"}]});
-        let fields = card(&answer).unwrap();
-        assert_eq!(labels(&fields), ["East", "Skip for now", "Other"]);
-        let ids = fields["options"].as_array().unwrap().iter();
-        let ids: Vec<_> = ids.map(|o| o["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["east", "option_2", "option_3"]);
-        assert_eq!(fields["context"], "\n+ West");
-        assert_eq!(fields["recommended_option_id"], "east");
-        assert_eq!(fields["allow_custom_text"], true);
-        for bad in [
-            Value::Null,
-            json!("invalid"),
-            json!([{"id":"east","label":"East"}]),
-            json!([{"id":"east","label":"East"},{"id":"west"}]),
-        ] {
-            answer["options"] = bad;
-            assert!(card(&answer).is_err());
-        }
-    }
-}
+mod tests;

@@ -32,12 +32,14 @@ def prompt_of(given: dict) -> str:
     rows = [dict(row) for row in given["conversation"]]
     last_user = max((n for n, row in enumerate(rows) if row["role"] == "user"), default=-1)
     for row in rows[last_user + 1:]:
-        row["new"] = True
-    payload = json.dumps({"cards": given["cards"], "conversation": rows}, indent=2, ensure_ascii=False)
+        if "to_another_agent" not in row:
+            row["new"] = True
+    said = {"conversation": rows, "artifacts": given.get("artifacts", []), "cards": given["cards"]}
+    payload = json.dumps(said, indent=2, ensure_ascii=False)
     trigger = (PROMPTS / "decision-catcher-trigger.txt").read_text(encoding="utf-8").rstrip()
     trigger = trigger.replace("{session}", "harbor").replace("{cwd}", "/srv/harbor")
     instructions = (PROMPTS / "decision-catcher-prompt.txt").read_text(encoding="utf-8")
-    return f"{instructions}\n{trigger.replace('{payload}', payload)}"
+    return f"{instructions}\n\n{trigger.replace('{payload}', payload)}"
 
 
 def verdict_of(text: str) -> dict:
@@ -72,6 +74,7 @@ def run(case: dict, model: str, seconds: int, prompt_for=prompt_of) -> dict:
         "action": verdict.get("action"),
         "response_type": verdict.get("response_type"),
         "message_id": verdict.get("message_id"),
+        "form_id": verdict.get("form_id"),
         "title": verdict.get("title", ""),
         "question": verdict.get("question", ""),
         "options": [option.get("label", "") for option in verdict.get("options") or []],

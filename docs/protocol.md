@@ -3926,6 +3926,28 @@ always answers `custom` unless the words are a command. The cases are in
 `contract/fixtures/decision-voice-match.json`; apps read them and never match by themselves. The
 tools token gets 403.
 
+### A form the user has to fill in (`html_form_attention`)
+
+From Host contract 318 (Rust Host). Whether an `html_form` waits for its user is judged by the
+Decision Catcher janitor, not read off the form. The janitor is asked when a chat has been quiet
+for a few seconds after a reply, a `tell-user` note or a new form, a helper's form included. It is
+shown the conversation, what the agent made since the user last spoke (`artifacts`: id, type,
+title, summary, status, and for a form `takes_answers`, `answered`, `card_open` and the
+`answer_schema` of a new one) and the user's cards.
+
+Where it says that the form waits, it makes a decision card: `response_type` `text_input`, with
+`form_artifact_id` on its row in `GET /attention?decision_format=2` and `GET /artifacts`, and the
+reference `decision-catcher:<agent_id>:<form_id>`. `POST /decisions` takes the same thing as
+`payload.form_artifact_id`. While such a card is open the form has `attention_bucket` `blocking`,
+otherwise `review`; the badge counts the two once.
+
+- `POST /artifacts/<form>/submit` closes the card in the same write: `answered`, nothing to
+  deliver, `payload.answered_by_submission` naming the submission. The agent gets the form's
+  answers and no second message. Undoing the submission opens the card again.
+- Cancelling or discarding the form withdraws the card.
+- An answer to the card goes to the agent as any text answer does. Then, and when the card is
+  dismissed, the form is `review` and can still be answered. The janitor does not ask again.
+
 ### Moving a render spec: `GET /artifacts/<id>/export`
 
 For the administrator's token, and from Host 319 an agent's verified turn, and only when the token comes

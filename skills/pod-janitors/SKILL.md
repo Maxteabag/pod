@@ -111,13 +111,20 @@ quiet for six seconds after a turn, it reads every reply and every `tell-user`
 note since the user last spoke, whatever began the turn (a message, the answer to
 a card, a goal's wake, another agent), and makes a card of a question or approval that waits on the user. A status
 line after the question does not hide it. It is shown the chat's cards, so it
-does not ask again what a card asks or the user has answered. It skips helpers
-and what other agents are told, makes no card once the user has replied, and at
-most one per reply. It uses the same inference and residency controls as
+does not ask again what a card asks or the user has answered. It skips what
+helpers say and what other agents are told, makes no card once the user has
+replied, and at most one per reply.
+From Host contract 318 (`html_form_attention`) it is also shown what the agent
+made (forms, reports, files: title, summary, whether it takes answers and has
+them). A new HTML form wakes it by itself, a helper's form too. The model judges
+whether the user has to fill the form in; no rule does. If so, it makes a card
+that names the form, which then stands under **Needs your response** in Updates;
+submitting the form clears both. Otherwise the form stays for review. It uses the same inference and residency controls as
 capture. Edit its switch, debounce, prompt or model independently in Modules
 or via `PATCH /modules/intentions/janitors/decision_catcher`. Inspect its
 run log in `GET /modules/intentions`. Cards appear in chat and Attention
-with a `decision-catcher:<agent_id>:<message_id>` reference.
+with a `decision-catcher:<agent_id>:<message_id>` reference, or `<form_id>` last
+for a form.
 
 With Intentions enabled and `intentions_qa` (Host contract 270), Desktop
 can filter Intentions by Tasks or Q&A and show answers. Use

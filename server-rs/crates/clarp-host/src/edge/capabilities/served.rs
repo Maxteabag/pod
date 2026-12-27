@@ -11,7 +11,7 @@ pub(super) const SERVED: &[Feature] = &[
     // organization manages the Host; `"when": "turn_end"` for a saved chat; lists that leave out
     // a private agent's rows instead of refusing.
     ("agent_expanded_capabilities", 319),
-    // An unanswered HTML form has `attention_bucket` `blocking` in `GET /attention/inbox`.
+    // `form_artifact_id` on a request that asks for a form, which is `blocking` meanwhile.
     ("html_form_attention", 318),
     ("audio_chapter_thumbnails", 317), // `thumbnail_url` on `chapters` and `chapter_sections`.
     // `level`, `parent_index` and `chapter_sections` on an audio artifact's chapters.

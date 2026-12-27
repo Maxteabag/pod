@@ -27,8 +27,10 @@ different answers is rejected. The normal dispatch worker uses a stable
 That turn's prompt row (`u-html-form-{submission_id}`) is the agent's alone: the
 Host leaves it out of `/log`, the chat-list preview and `/turn-queue`, so the
 user's chat shows the form card, not the answers as a message (issue 428).
-An unanswered `ready` form stands under **Needs your response** in Updates (Host
-contract 318) until it is answered; opening its chat does not archive it.
+A form the user has to fill in stands under **Needs your response** in Updates,
+with a card in Decisions, until it is answered (Host contract 318). The Decision
+Catcher janitor judges which forms those are; a page that is there to be used or
+not stays for review, and opening its chat archives it.
 Archiving hides the inbox entry without closing a ready or active form.
 Completed, cancelled, expired, or discarded forms reject new answers; an
 identical retry of an already accepted submission still returns its receipt.

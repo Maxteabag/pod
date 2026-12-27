@@ -41,10 +41,35 @@ impl Inbox {
             },
             HostEvent::Lagged => Signal::Lagged,
         };
+        self.tell(signal);
+    }
+
+    /// The same for something an agent made, which need not move its transcript.
+    pub(super) fn note_artifact(&self, event: &HostEvent) {
+        if let HostEvent::Published(published) = event
+            && published.preview.is_none()
+            && let Some(agent_id) = made_by(&published.json)
+        {
+            self.tell(Signal::Dirty(agent_id));
+        }
+    }
+
+    fn tell(&self, signal: Signal) {
         if self.signals.try_send(signal).is_err() {
             self.overflowed.store(true, Ordering::Relaxed);
         }
     }
+}
+
+/// The agent whose artifact an event says was made or changed.
+fn made_by(event: &str) -> Option<String> {
+    const KIND: &str = "artifact-updated";
+    // Most events are of other kinds: only one that may be this is read.
+    if !event.contains(KIND) {
+        return None;
+    }
+    let event: serde_json::Value = serde_json::from_str(event).ok()?;
+    (event["type"] == KIND).then(|| event["agent_id"].as_str().map(str::to_owned))?
 }
 
 pub(super) fn channel() -> (Inbox, mpsc::Receiver<Signal>, Arc<AtomicBool>) {

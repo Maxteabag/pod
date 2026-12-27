@@ -156,12 +156,13 @@ pub(super) fn select_inbox_page(
         .0
         .iter()
         .flat_map(|(member, view)| {
-            view.books
-                .artifacts
-                .artifacts()
-                .filter_map(move |artifact| {
-                    Some((member, view, artifact, updates::bucket(artifact, now_ms)?))
-                })
+            let book = &view.books.artifacts;
+            let asked = book.forms_asked(now_ms);
+            book.artifacts().filter_map(move |artifact| {
+                let asked = asked.contains(artifact.artifact_id.as_str());
+                let bucket = updates::bucket(artifact, asked, now_ms)?;
+                Some((member, view, artifact, bucket))
+            })
         })
         .collect();
     let rank = |bucket: &str| match bucket {

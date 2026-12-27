@@ -229,6 +229,7 @@ pub fn carry_out(
                             || actor.queue_state().revision != guard.queue_revision
                             || actor.moved().is_some()
                             || guard.covered(book, &ask.reference_id, now)
+                            || DecisionGuard::form_settled(book, ask, now)
                     }
                     Want::GoalQuestion(_) => !stale::can_ask(actor, record, ask, now),
                     _ => false,
@@ -475,7 +476,17 @@ pub fn carry_out(
                 }
             }
         } else {
-            outs.push(actor.keep(&kept(std::slice::from_ref(&artifact)), now)?);
+            // A form and the request that asks for it change in one append.
+            let book = actor.artifacts();
+            let with: Vec<Artifact> = match want {
+                Want::Request(..) => book.brought_back(&artifact, now).into_iter().collect(),
+                Want::Submit { .. } | Want::Update { .. } | Want::Discard { .. } => {
+                    book.requests_after(&artifact, now)
+                }
+                _ => Vec::new(),
+            };
+            let all = [vec![artifact.clone()], with].concat();
+            outs.push(actor.keep(&kept(&all), now)?);
         }
     }
     // The artifact is shown as the change left it; then an answer is told to its agent.
@@ -520,7 +531,9 @@ fn reopened(
             });
         }
     };
-    let records = kept(std::slice::from_ref(&artifact));
+    let requests = actor.artifacts().requests_after(&artifact, now);
+    let all = [vec![artifact.clone()], requests].concat();
+    let records = kept(&all);
     let mut taken_back = None;
     if let Some(message_id) = queued {
         let waiting = actor

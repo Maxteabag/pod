@@ -41,9 +41,12 @@ shows a readable error. Archived items can be restored.
   chat must not silently discard a waiting decision.
 - **CI is not attention.** `workflow_run` artifacts are excluded from
   `GET /attention/inbox`; an agent blocked by a failure asks a question.
-- **A form waits until it is answered.** An unanswered `ready` form (`render_spec`,
-  and `html_form` from contract 318) is `blocking` in `GET /attention/inbox`, so
-  opening its chat does not archive it. Reports are `review`.
+- **A form waits when a card asks for it.** The Decision Catcher judges whether
+  the user has to fill in an `html_form`, and makes a card that names it
+  (`form_artifact_id`, contract 318). While the card is open the form is
+  `blocking` in `GET /attention/inbox`, so opening its chat does not archive it;
+  answering the form closes the card. Any other `html_form` is `review`. An
+  unanswered `ready` `render_spec` is `blocking` without a card (contract 143).
 - **Interruptions are earned.** Turn-done pushes are always `active`. A new
   decision push is `time-sensitive` only when it blocks progress *and* has
   `urgency: time_sensitive`.

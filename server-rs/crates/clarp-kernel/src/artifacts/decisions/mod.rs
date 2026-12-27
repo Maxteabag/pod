@@ -12,7 +12,7 @@ mod book;
 
 pub use book::{
     Given, OnBehalf, Undo, attention, delivery_prompt, delivery_row, pending_deliveries, says_yes,
-    snoozed,
+    snoozed, withdrawn,
 };
 
 use serde::{Deserialize, Serialize};
@@ -468,6 +468,9 @@ impl Decision {
         });
         if let Some(until) = self.active_snooze(now) {
             item["snoozed_until"] = json!(until);
+        }
+        if let Some(form) = artifact.form_asked() {
+            item[super::form_cards::FORM] = json!(form);
         }
         item
     }

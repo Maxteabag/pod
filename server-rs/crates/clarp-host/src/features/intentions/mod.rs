@@ -102,6 +102,7 @@ impl PodHostFeature for Intentions {
     fn on_event(&self, event: &HostEvent) {
         if let Some(inbox) = self.observer.get() {
             inbox.note(event);
+            inbox.note_artifact(event);
         }
     }
 

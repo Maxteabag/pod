@@ -1,5 +1,6 @@
 //! The Decision Catcher on a real Host: what it is asked about a chat, and which cards come of it.
 
+use super::form_attention::{PICK, buckets, publish_form, submit_form};
 use super::*;
 
 /// What an agent of the stand-in Claude tells its user, from a turn that answers another agent.
@@ -339,4 +340,84 @@ fn a_card_is_made_once_and_only_of_the_chat_as_it_still_is() {
         listener.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock
     );
+}
+
+fn form_card(form: &str) -> Value {
+    json!({"action":"create_decision","response_type":"form","form_id":form,
+        "title":"Agent audit","question":"Which abilities may agents keep?",
+        "context":"The form is in this chat and in Updates.","blocks_progress":false,
+        "urgency":"normal"})
+}
+
+/// The janitor is asked about a form that no turn and no reply speaks of. Its word decides, and
+/// nothing else: the one it says waits is in Decisions and blocks in Updates until it is
+/// answered, and the one it leaves alone stays for review.
+#[test]
+fn the_janitor_says_whether_a_form_waits_and_the_answers_clear_it() {
+    let place = Place::new("decision-form");
+    let (host, listener) = catcher_host(&place);
+    let session = host.new_agent("Auditor");
+    let attention = || host.get("/attention?decision_format=2");
+    let pick: Value = serde_json::from_str(PICK).unwrap();
+
+    publish_form(&host, &session, "cockpit", pick.clone());
+    let (socket, prompt) = janitor_content(&listener, "decision_catcher");
+    let shown = &payload(&prompt)["artifacts"][0];
+    assert_eq!(shown["id"], "cockpit");
+    assert_eq!(shown["type"], "html_form");
+    assert_eq!(
+        (&shown["new"], &shown["answered"]),
+        (&json!(true), &json!(false))
+    );
+    assert!(shown["answer_schema"].as_str().unwrap().contains("choice"));
+    classify(socket, json!({"action":"ignore"}));
+    wait_for("the form to be left alone", || {
+        catcher(&host)["run_log"][0]["outcome"] == "ignored"
+    });
+    assert_eq!(attention()["count"], 0);
+    assert_eq!(buckets(&host)["cockpit"], "review");
+
+    publish_form(&host, &session, "audit", pick);
+    let (socket, prompt) = janitor_content(&listener, "decision_catcher");
+    let given = payload(&prompt);
+    let new: Vec<_> = given["artifacts"].as_array().unwrap().iter().collect();
+    let new: Vec<_> = new.iter().filter(|row| row["new"] == true).collect();
+    assert_eq!((new.len(), &new[0]["id"]), (1, &json!("audit")), "{given}");
+    classify(socket, form_card("audit"));
+    wait_for("the card of the form", || attention()["count"] == 1);
+    let card = attention()["items"][0].clone();
+    assert_eq!(card["form_artifact_id"], "audit");
+    assert_eq!(card["response_type"], "text_input");
+    let places = buckets(&host);
+    assert_eq!(
+        (&*places["audit"], &*places["cockpit"]),
+        ("blocking", "review")
+    );
+
+    submit_form(&host, "audit", "submission-of-the-audit", 0);
+    assert_eq!(attention()["count"], 0);
+    assert_eq!(buckets(&host)["audit"], "review");
+}
+
+/// A helper's words are its maker's to read, and are not judged. Its form is the user's.
+#[test]
+fn the_form_of_a_helper_is_judged_and_its_words_are_not() {
+    let place = Place::new("decision-helper-form");
+    let (host, listener) = catcher_host(&place);
+    let maker = host.new_agent("Maker");
+    let helper = json!({"name":"Slice","backend":"scripted","role":"helper","parent":maker});
+    let helper = host.post("/agents", helper);
+    let helper = helper["session"].as_str().unwrap();
+    host.send(helper, "Should I deploy now?", "work");
+    wait_for("the helper's words to be left alone", || {
+        catcher(&host)["run_log"][0]["reason"] == "not_user_facing"
+    });
+    publish_form(&host, helper, "plan", serde_json::from_str(PICK).unwrap());
+    let (socket, prompt) = janitor_content(&listener, "decision_catcher");
+    assert_eq!(payload(&prompt)["artifacts"][0]["id"], "plan");
+    classify(socket, form_card("plan"));
+    wait_for("the card of the form", || {
+        host.get("/attention?decision_format=2")["count"] == 1
+    });
+    assert_eq!(buckets(&host)["plan"], "blocking");
 }

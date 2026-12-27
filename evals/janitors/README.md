@@ -38,17 +38,21 @@ python3 evals/janitors/run_eval.py --validate-all
 
 ## Decision Catcher
 
-A case is a chat (`conversation`, and the `cards` the user has or had). `decision_catcher/run_cases.py`
+A case is a chat (`conversation`, the `artifacts` the agent made, and the `cards` the user has or had). `decision_catcher/run_cases.py`
 sends it the way the Host does: the Host's own prompt and trigger files, with the replies after the
 user's last words marked `new`. `expected` may also hold `accept_types` (either type of card is
 right), `message_id` (the reply that asks), `mentions` (one of these is in the title or the
-question) and `options` (each is in a label, and there are no others). It needs a signed-in `agy`
-and takes about half a minute.
+question), `form_id` (the form the card is for) and `options` (each is in a label, and there are no
+others). It needs a signed-in `agy` and takes about a minute.
 
 ```bash
 python3 evals/janitors/decision_catcher/run_cases.py --model <the Janitor Defaults model> --out /var/tmp/loop1.jsonl
 python3 evals/janitors/run_eval.py --janitor decision_catcher --predictions /var/tmp/loop1.jsonl
 ```
+
+With `gemini-helium-medium` on 27 Dec 2026, two runs each: 50 of 50 and 50 of 50. The prompt before
+it, which was not shown what the agent made, took the right action in 14 of the 23 cases about
+forms and notes (`dc-28` to `dc-50`): it raised none of the nine forms that wait on the user.
 
 ## Storyteller
 
