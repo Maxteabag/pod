@@ -663,3 +663,78 @@ fn recordings_chunked_sessions_upload_stitch_and_recover() {
         seg0
     );
 }
+
+/// A phone that dies mid-segment leaves an MP4 without its index. ffmpeg ends a concat there,
+/// drops everything after it and still exits 0, and both copies used to be deleted afterwards.
+#[test]
+fn an_unreadable_chunk_costs_neither_the_later_ones_nor_its_own_bytes() {
+    let place = Place::new("recordings-unreadable-chunk");
+    let host = place.start_with_token(OWNER);
+    let tmp = place.root.join("synth");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let whole = make_tiny_m4a(&tmp, "whole.m4a", 440);
+    let index = whole.windows(4).rposition(|w| w == b"moov").unwrap() - 4;
+    let cut = &whole[..index];
+    let (code, session) = host.ask(
+        "POST",
+        "/recordings/sessions",
+        Some(&json!({"client_id": "died-mid-segment"})),
+    );
+    assert_eq!(code, 201, "{session}");
+    let id = session["id"].as_str().unwrap();
+    for (seq, bytes) in [(0, &whole[..]), (1, cut), (2, &whole[..]), (3, &whole[..])] {
+        let path = format!("/recordings/sessions/{id}/chunks/{seq}");
+        let put = fetch(
+            &host,
+            OWNER,
+            "PUT",
+            &path,
+            &[("X-Chunk-Duration-Ms", "250")],
+            bytes,
+        );
+        assert_eq!(put.status, 200, "{}", put.text());
+    }
+    // The device believes there are three; the fourth must not vanish either.
+    let (code, saved) = host.ask(
+        "POST",
+        &format!("/recordings/sessions/{id}/finalize"),
+        Some(&json!({"total_chunks": 3, "duration_ms": 750})),
+    );
+    assert_eq!(code, 200, "{saved}");
+    assert_eq!(saved["duration_ms"], 500);
+
+    let probe = clarp_sealed::command("ffprobe", sealed::sealed(&[], &place.root, &[]))
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "csv=p=0",
+        ])
+        .arg(saved["file_path"].as_str().unwrap())
+        .output()
+        .unwrap();
+    let seconds: f64 = String::from_utf8_lossy(&probe.stdout)
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(
+        seconds > 0.45,
+        "chunk 2 is missing from {seconds}s of audio"
+    );
+
+    let recordings = place.root.join("data/recordings");
+    let aside = recordings.join("leftover").join(id);
+    assert_eq!(std::fs::read(aside.join("seg_00001.m4a")).unwrap(), cut);
+    assert_eq!(std::fs::read(aside.join("seg_00003.m4a")).unwrap(), whole);
+    assert!(!recordings.join("chunks").join(id).exists());
+    assert_eq!(
+        host.ask("DELETE", &format!("/recordings/{id}"), None).0,
+        200
+    );
+    assert!(
+        !aside.exists(),
+        "a deleted recording leaves no audio behind"
+    );
+}

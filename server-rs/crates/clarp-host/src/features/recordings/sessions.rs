@@ -10,7 +10,6 @@ use futures_util::StreamExt;
 use http::HeaderMap;
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
 use std::path::{Path as FsPath, PathBuf};
 use tokio::fs;
 use tokio::io::AsyncWriteExt;
@@ -58,31 +57,23 @@ pub(super) struct ChunkReceipt {
     total_bytes: u64,
 }
 
-#[derive(Default, Deserialize)]
-pub(super) struct FinalizeRequest {
-    total_chunks: Option<u32>,
-    title: Option<String>,
-    duration_ms: Option<u64>,
-    #[serde(default)]
-    recover: bool,
-}
-
-struct SessionRow {
-    id: String,
-    client_id: String,
-    title: String,
-    mime: String,
-    status: String,
-    recording_id: Option<String>,
-    created_at_ms: i64,
+pub(super) struct SessionRow {
+    pub(super) id: String,
+    pub(super) client_id: String,
+    pub(super) title: String,
+    pub(super) mime: String,
+    pub(super) status: String,
+    pub(super) recording_id: Option<String>,
+    pub(super) created_at_ms: i64,
     updated_at_ms: i64,
 }
 
-struct ChunkRow {
-    seq: u32,
+pub(super) struct ChunkRow {
+    pub(super) seq: u32,
+    pub(super) sha256: String,
     bytes: u64,
-    duration_ms: u64,
-    filename: String,
+    pub(super) duration_ms: u64,
+    pub(super) filename: String,
 }
 
 struct ChunkSummary {
@@ -91,7 +82,7 @@ struct ChunkSummary {
     total_bytes: u64,
 }
 
-fn chunks_dir(data_dir: &FsPath, id: &str) -> PathBuf {
+pub(super) fn chunks_dir(data_dir: &FsPath, id: &str) -> PathBuf {
     data_dir.join("recordings").join("chunks").join(id)
 }
 
@@ -99,7 +90,7 @@ fn chunk_filename(seq: u32, ext: &str) -> String {
     format!("seg_{seq:05}.{ext}")
 }
 
-fn load_session(db: &Connection, id: &str) -> Answer<Option<SessionRow>> {
+pub(super) fn load_session(db: &Connection, id: &str) -> Answer<Option<SessionRow>> {
     db.query_row(
         "SELECT id, client_id, title, mime, status, recording_id, created_at_ms, updated_at_ms
          FROM recording_sessions WHERE id=?",
@@ -143,9 +134,9 @@ fn load_session_by_client(db: &Connection, client_id: &str) -> Answer<Option<Ses
     .map_err(Error::from)
 }
 
-fn load_chunks(db: &Connection, session_id: &str) -> Answer<Vec<ChunkRow>> {
+pub(super) fn load_chunks(db: &Connection, session_id: &str) -> Answer<Vec<ChunkRow>> {
     let mut stmt = db.prepare(
-        "SELECT seq, bytes, duration_ms, filename
+        "SELECT seq, bytes, duration_ms, filename, sha256
          FROM recording_chunks
          WHERE session_id=?
          ORDER BY seq ASC",
@@ -157,6 +148,7 @@ fn load_chunks(db: &Connection, session_id: &str) -> Answer<Vec<ChunkRow>> {
                 bytes: row.get::<_, i64>(1)?.max(0) as u64,
                 duration_ms: row.get::<_, i64>(2)?.max(0) as u64,
                 filename: row.get(3)?,
+                sha256: row.get(4)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -458,284 +450,6 @@ pub(super) async fn upload_chunk(
     .await?;
 
     Ok(Json(receipt))
-}
-
-enum FinalizeStep {
-    AlreadyFinalized(Recording),
-    Stitch {
-        session: SessionRow,
-        ext: &'static str,
-        mime: &'static str,
-        chunk_paths: Vec<PathBuf>,
-        sum_duration_ms: u64,
-    },
-}
-
-fn concat_list_line(path: &FsPath) -> Answer<String> {
-    let raw = path.to_str().ok_or_else(|| bad("invalid chunk path"))?;
-    let escaped = raw.replace('\'', "'\\''");
-    Ok(format!("file '{escaped}'\n"))
-}
-
-async fn stitch_chunks(
-    recordings_root: &FsPath,
-    staging_dir: &FsPath,
-    session_id: &str,
-    ext: &str,
-    chunk_paths: &[PathBuf],
-) -> Answer<(audio::Stage, u64)> {
-    let staged_path =
-        recordings_root.join(format!(".{session_id}.{}.part.{ext}", crate::ids::hex(8)));
-    let stage = audio::Stage(staged_path.clone());
-
-    if chunk_paths.len() == 1 {
-        fs::copy(&chunk_paths[0], &staged_path)
-            .await
-            .map_err(disk)?;
-    } else {
-        let list_path = staging_dir.join(format!(".concat_{}.txt", crate::ids::hex(8)));
-        let _list_guard = audio::Stage(list_path.clone());
-        let mut list_content = String::new();
-        for p in chunk_paths {
-            list_content.push_str(&concat_list_line(p)?);
-        }
-        fs::write(&list_path, list_content).await.map_err(disk)?;
-
-        let mut cmd = crate::child::asynchronous("ffmpeg");
-        cmd.args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-y",
-            "-f",
-            "concat",
-            "-safe",
-            "0",
-            "-i",
-        ])
-        .arg(&list_path)
-        .args(["-c", "copy"]);
-        if ext == "m4a" {
-            cmd.args(["-movflags", "+faststart"]);
-        }
-        cmd.arg(&staged_path);
-
-        let output = cmd.output().await.map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                disk("ffmpeg is not installed; cannot stitch multi-chunk recording")
-            } else {
-                disk(format!("failed to start ffmpeg: {e}"))
-            }
-        })?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            return Err(disk(if stderr.is_empty() {
-                format!("ffmpeg concat failed with status {}", output.status)
-            } else {
-                format!("ffmpeg concat failed: {stderr}")
-            }));
-        }
-    }
-
-    let file = fs::File::open(&staged_path).await.map_err(disk)?;
-    let size_bytes = file.metadata().await.map_err(disk)?.len();
-    if size_bytes == 0 {
-        return Err(disk("stitched recording is empty"));
-    }
-    file.sync_all().await.map_err(disk)?;
-    drop(file);
-    Ok((stage, size_bytes))
-}
-
-pub(super) async fn finalize(
-    State(app): State<App>,
-    Path(id): Path<String>,
-    Json(req): Json<FinalizeRequest>,
-) -> Answer<Json<Recording>> {
-    let session_id = id.clone();
-    let recover = req.recover;
-    let total_chunks = req.total_chunks;
-    let staging_dir = chunks_dir(&app.config.data_dir, &id);
-    let staging_for_plan = staging_dir.clone();
-
-    let step = store::access(&app, move |_, db| {
-        let session = load_session(db, &session_id)?.ok_or_else(missing_session)?;
-        if session.status == "finalized" {
-            let rec_id = session.recording_id.as_deref().unwrap_or(&session.id);
-            return Ok(FinalizeStep::AlreadyFinalized(store::find(db, rec_id)?));
-        }
-        let (ext, mime) = audio::format_for("", &session.mime)?;
-        let chunks = load_chunks(db, &session_id)?;
-        let mut by_seq: BTreeMap<u32, (PathBuf, u64)> = BTreeMap::new();
-        for c in chunks {
-            let path = staging_for_plan.join(&c.filename);
-            if path.is_file() {
-                by_seq.insert(c.seq, (path, c.duration_ms));
-            }
-        }
-
-        let selected: Vec<(PathBuf, u64)> = if recover {
-            if by_seq.is_empty() {
-                return Err(bad("no chunks available to recover"));
-            }
-            by_seq.into_values().collect()
-        } else {
-            let expected = total_chunks.ok_or_else(|| bad("total_chunks required"))?;
-            if expected == 0 {
-                return Err(bad("total_chunks must be at least 1"));
-            }
-            let missing_seqs: Vec<u32> = (0..expected)
-                .filter(|seq| !by_seq.contains_key(seq))
-                .collect();
-            if !missing_seqs.is_empty() {
-                return Err(conflict(json!({
-                    "error": "missing chunks",
-                    "missing_seqs": missing_seqs,
-                })));
-            }
-            let mut out = Vec::with_capacity(expected as usize);
-            for seq in 0..expected {
-                if let Some(entry) = by_seq.remove(&seq) {
-                    out.push(entry);
-                }
-            }
-            out
-        };
-
-        let mut chunk_paths = Vec::with_capacity(selected.len());
-        let mut sum_duration_ms = 0u64;
-        for (path, dur) in selected {
-            chunk_paths.push(path);
-            sum_duration_ms = sum_duration_ms.saturating_add(dur);
-        }
-        Ok(FinalizeStep::Stitch {
-            session,
-            ext,
-            mime,
-            chunk_paths,
-            sum_duration_ms,
-        })
-    })
-    .await?;
-
-    let (session, ext, mime, chunk_paths, sum_duration_ms) = match step {
-        FinalizeStep::AlreadyFinalized(recording) => return Ok(Json(recording)),
-        FinalizeStep::Stitch {
-            session,
-            ext,
-            mime,
-            chunk_paths,
-            sum_duration_ms,
-        } => (session, ext, mime, chunk_paths, sum_duration_ms),
-    };
-
-    let recordings_root = app.config.data_dir.join("recordings");
-    fs::create_dir_all(&recordings_root).await.map_err(disk)?;
-    let recordings_root = fs::canonicalize(&recordings_root).await.map_err(disk)?;
-    let canonical_chunks: Vec<PathBuf> = {
-        let mut out = Vec::with_capacity(chunk_paths.len());
-        for p in &chunk_paths {
-            out.push(fs::canonicalize(p).await.map_err(disk)?);
-        }
-        out
-    };
-
-    let (stage, size_bytes) = stitch_chunks(
-        &recordings_root,
-        &staging_dir,
-        &session.id,
-        ext,
-        &canonical_chunks,
-    )
-    .await?;
-
-    let title = req
-        .title
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .or_else(|| {
-            let t = session.title.trim();
-            (!t.is_empty()).then_some(t)
-        })
-        .unwrap_or("Recording")
-        .to_string();
-    let duration_ms = req.duration_ms.unwrap_or(sum_duration_ms);
-    let filename = format!("{}.{ext}", session.id);
-    let final_path = recordings_root.join(&filename);
-    let client_id = session.client_id.clone();
-    let recorded_at_ms = session.created_at_ms;
-    let session_id = session.id.clone();
-
-    let recording = store::access(&app, move |app, db| {
-        let current = load_session(db, &session_id)?.ok_or_else(missing_session)?;
-        if current.status == "finalized" {
-            let rec_id = current.recording_id.as_deref().unwrap_or(&current.id);
-            return store::find(db, rec_id);
-        }
-        let now = app.clock.now_ms();
-        let r = Recording {
-            id: session_id.clone(),
-            title,
-            filename: filename.clone(),
-            original_filename: filename,
-            file_path: final_path,
-            mime_type: mime.into(),
-            size_bytes,
-            duration_ms,
-            recorded_at_ms,
-            created_at_ms: now,
-            updated_at_ms: now,
-            source_device: String::new(),
-            notes: String::new(),
-            tags: Vec::new(),
-            audio_url: format!("/recordings/{session_id}/audio"),
-        };
-        let (words, tags) = store::index(&r);
-        let body = serde_json::to_string(&r).map_err(disk)?;
-        let path_str = r
-            .file_path
-            .to_str()
-            .ok_or_else(|| bad("invalid audio path"))?;
-        db.execute("INSERT INTO unlink_audio VALUES (?)", [path_str])?;
-        std::fs::rename(&stage.0, &r.file_path).map_err(disk)?;
-        let commit = || -> Answer<()> {
-            std::fs::File::open(r.file_path.parent().ok_or_else(missing)?)
-                .and_then(|dir| dir.sync_all())
-                .map_err(disk)?;
-            let tx = db.unchecked_transaction()?;
-            tx.execute(
-                "INSERT INTO recordings(id,upload_id,client_id,recorded,body,searchable,tags)
-                 VALUES(?,NULL,?,?,?,?,?)",
-                params![r.id, client_id, r.recorded_at_ms, body, words, tags],
-            )?;
-            tx.execute(
-                "UPDATE recording_sessions
-                 SET status='finalized', recording_id=?, updated_at_ms=?
-                 WHERE id=?",
-                params![r.id, now, session_id],
-            )?;
-            tx.execute("DELETE FROM unlink_audio WHERE path=?", [path_str])?;
-            tx.commit()?;
-            Ok(())
-        };
-        if let Err(e) = commit() {
-            let _ = store::unlink(db, path_str);
-            return Err(e);
-        }
-        store::event(app, &r, "recording.created");
-        Ok(r)
-    })
-    .await?;
-
-    // Only remove chunk staging directory AFTER canonical file + DB commit succeed.
-    if let Err(e) = fs::remove_dir_all(&staging_dir).await
-        && e.kind() != std::io::ErrorKind::NotFound
-    {
-        eprintln!("clarp-host: chunk staging cleanup ({}): {e}", recording.id);
-    }
-
-    Ok(Json(recording))
 }
 
 #[cfg(test)]

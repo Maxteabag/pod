@@ -123,6 +123,11 @@ fn open(dir: &std::path::Path) -> Answer<Connection> {
     Ok(db)
 }
 
+/// Chunks of a finalized session that are not in its recording.
+pub(super) fn leftover_dir(recordings: &std::path::Path, id: &str) -> PathBuf {
+    recordings.join("leftover").join(id)
+}
+
 pub(super) fn unlink(db: &Connection, path: &str) -> Answer<()> {
     if let Err(e) = fs::remove_file(path)
         && e.kind() != std::io::ErrorKind::NotFound
@@ -296,6 +301,12 @@ pub(super) async fn remove(app: &App, id: String) -> Answer<Value> {
         tx.commit()?;
         event(app, &r, "recording.deleted");
         unlink(db, path)?;
+        if let Some(recordings) = r.file_path.parent()
+            && let Err(e) = fs::remove_dir_all(leftover_dir(recordings, &id))
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(disk(e));
+        }
         Ok(json!({"ok":true,"id":id}))
     })
     .await

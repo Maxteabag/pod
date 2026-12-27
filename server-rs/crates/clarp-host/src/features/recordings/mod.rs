@@ -1,6 +1,7 @@
 //! Host-wide recordings. The feature owns the HTTP routes, audio library and agent tool.
 mod audio;
 mod cli;
+mod finalize;
 mod sessions;
 mod store;
 
@@ -67,7 +68,7 @@ impl PodHostFeature for Recordings {
             )
             .route(
                 "/recordings/sessions/{id}/finalize",
-                post(sessions::finalize),
+                post(finalize::finalize),
             )
             .route("/recordings/{id}", get(one).patch(edit).delete(remove))
             .route("/recordings/{id}/audio", get(audio::play))
