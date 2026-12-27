@@ -3661,7 +3661,7 @@ Thought's is in the chat, in place or as a message, the Host runs one more pass 
 (the Deep tier) with the same access and time limit as a check. It is given the question, the first
 answer and the correction, digs into primary sources, the workspace and edge cases, and is told to
 stay silent unless it finds something the correction missed. What it says is a tap of its own
-(`proactive: "deep_research"`): it is pushed, takes one of the day's taps, and is held in quiet hours
+(`proactive: "deep_research"`): it is pushed, counts in `taps_today`, and is held in quiet hours
 as a Second Thought's is. There is one for each corrected turn at most, also over a restart, and none
 after a silent check or after what deep research itself said. It has no setting: it runs where
 Second Thought is on.
