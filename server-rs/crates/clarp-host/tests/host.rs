@@ -17487,11 +17487,12 @@ fn the_program_an_agent_starts_helpers_with_works_against_this_host() {
         row("counter")["cwd"],
         json!(work.canonicalize().unwrap().display().to_string())
     );
-    assert_eq!(row("counter")["model"], "claude-opus-5-5");
     // It was handed its brief as a message from its maker, and worked on it.
     wait_for("the helper's answer", || {
         host.conversation("counter").len() == 2 && host.state("counter") == "done"
     });
+    // No model was named, so it ran on its tool's own: the one the stand-in says it is.
+    assert_eq!(row("counter")["model"], "stand-in");
     let rows = host.turns("counter");
     assert_eq!(rows[0]["origin"], "agent");
     assert_eq!(rows[0]["sender_session"], "maker");
