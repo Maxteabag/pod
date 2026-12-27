@@ -212,6 +212,9 @@ fn organization(w: &AppWindow) {
         units: "412 minutes".into(),
         cost: "$82.40".into(),
     }]));
+    // Both forms wait behind a button; the scenes measure them open.
+    console.set_invite_open(true);
+    console.set_budget_open(true);
     org.set_active_tab("members".into());
 }
 

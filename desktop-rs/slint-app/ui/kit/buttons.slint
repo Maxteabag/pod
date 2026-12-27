@@ -137,6 +137,8 @@ export component TextButton inherits LiquidControl {
     in property <bool> enabled: true;
     in property <bool> primary;
     in property <bool> danger;
+    // Only the words until the pointer is on it: the way out beside a main button.
+    in property <bool> plain;
     // The arrow keys of the page around it are on this button.
     in property <bool> keyboard-selected;
     callback clicked();
@@ -156,12 +158,14 @@ export component TextButton inherits LiquidControl {
         : root.primary ? Palette.accent
         : root.danger ? Palette.danger.with-alpha(0.35)
         : touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.45)
+        : root.plain ? transparent
         : Palette.border;
-    backdrop-blur: LiquidPrism.gpu && root.enabled && !root.primary && !root.danger ? Grid.u2 : 0px;
+    backdrop-blur: LiquidPrism.gpu && root.enabled && !root.primary && !root.danger && !root.plain ? Grid.u2 : 0px;
     background: !root.enabled ? transparent
         : root.primary ? (touch.pressed ? Palette.accent.darker(0.14) : touch.has-hover ? Palette.accent.darker(0.06) : Palette.accent)
         : root.danger ? (touch.pressed ? Palette.danger-surface.darker(0.12) : touch.has-hover ? Palette.danger-surface : Palette.control)
         : touch.pressed ? Palette.control.darker(0.12) : touch.has-hover ? (LiquidPrism.gpu ? Palette.hover.with-alpha(0.54) : Palette.hover)
+        : root.plain ? transparent
         : LiquidPrism.gpu ? Palette.control.with-alpha(0.58) : Palette.control;
     animate background { duration: root.primary ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }

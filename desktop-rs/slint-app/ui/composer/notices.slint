@@ -88,6 +88,7 @@ export component ComposerNotices inherits VerticalLayout {
             accessible-id: "composer-recording-cancel";
             // i18n: composer, button beside the recording notice that throws the recording away (verb)
             text: @tr("Cancel");
+            plain: true;
             clicked => { root.cancel-recording(); }
         }
         IconTextButton {
