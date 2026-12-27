@@ -92,11 +92,14 @@ fn the_audit_trail_keeps_why_a_check_spoke_or_stayed_silent_only_while_the_owner
 
     let tools = clarp_host::tool_token(&host.token);
     let (limited, _) = pair(&host, "Guest", "limited");
-    for stranger in [&tools, &limited] {
-        for method in ["GET", "DELETE"] {
-            let (status, _) = host.ask_as(stranger, method, "/proactive-audit", None);
-            assert_eq!(status, 403, "{method}");
-        }
+    for (stranger, method, expected) in [
+        (&tools, "GET", 200),
+        (&tools, "DELETE", 403),
+        (&limited, "GET", 403),
+        (&limited, "DELETE", 403),
+    ] {
+        let (status, _) = host.ask_as(stranger, method, "/proactive-audit", None);
+        assert_eq!(status, expected, "{method}");
     }
     assert_eq!(count(), 2);
     assert_eq!(host.ask("DELETE", "/proactive-audit", None).0, 200);

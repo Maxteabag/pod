@@ -84,6 +84,9 @@ pod-admin schedule add <session> \
 pod-admin schedule toggle <schedule_id> --enable
 pod-admin schedule toggle <schedule_id> --disable
 
+# Change a schedule in place (Host contract 319)
+pod-admin schedule edit <schedule_id> --cron "0 9 * * 1-5" --prompt "..."   # also --name, --enable, --disable
+
 # Remove a schedule
 pod-admin schedule remove <schedule_id>
 ```
@@ -205,6 +208,19 @@ every transcript, activity and state event; send `{"live": [...], "visible":
 
 Never expose provider API keys to the phone or place them in prompts. Creating
 or editing a persona does not authorize deleting its conversation history.
+
+## Editing and deleting personas
+
+On a Host with `agent_expanded_capabilities` (contract 319):
+
+```bash
+pod-admin persona list
+pod-admin persona edit "Nora" --personality "..."   # also --name, --voice-id, --avatar-symbol
+pod-admin persona delete "Nora"                     # refused while a chat uses it
+```
+
+An edit keeps what you do not name. Of a built-in persona only the symbol can be changed, and none can
+be deleted. Delete a persona only when the user asked for it.
 
 ## Archiving and restoring agents
 

@@ -1,4 +1,4 @@
-		usage: pod-admin [-h] {experience,janitor,trigger,controller-action,intention,skills,front-desk,transcription,doctor,url,paths,sessions,oracle,call,pair,voice,backup,update,rollback,agent,stop,repair,prompt,tell-user,request,reply,bookkeeping,model,client-log,search,peers,location,calendar,schedule,persona,portrait} ...
+		usage: pod-admin [-h] {experience,janitor,trigger,controller-action,intention,skills,front-desk,transcription,doctor,url,paths,sessions,oracle,call,pair,voice,backup,update,rollback,agent,chats,decision,lockdown,modules,notifications,picture,playback-history,playback-report,artifact-export,audio-central,bridge,host-activity,proactive,recording,stop,repair,prompt,tell-user,request,reply,bookkeeping,model,client-log,search,peers,location,calendar,schedule,persona,portrait} ...
 janitor		usage: pod-admin janitor [-h] {list,templates,inspect,runs,configure,attach,enable,pause,remove,release,export,reset-defaults,create,run-context,review,outcome,migrate-pilot} ...
 janitor list		usage: pod-admin janitor list [-h]
 janitor templates		usage: pod-admin janitor templates [-h]
@@ -40,7 +40,7 @@ agent list		usage: pod-admin agent list [-h]   (the same as sessions)
 url		usage: pod-admin url [-h] [--qr] [--json]
 paths		usage: pod-admin paths [-h]
 sessions		usage: pod-admin sessions [-h]
-oracle		usage: pod-admin oracle [-h] {connect} ...
+oracle		usage: pod-admin oracle [-h] {connect,meta-key} ...
 oracle connect	--principal	usage: pod-admin oracle connect [-h] [--principal PRINCIPAL] agent
 call		usage: pod-admin call [-h] {status,start,end,add,remove,hold,resume,switch,transfer,ring,ring-status,ring-cancel,rings} ...
 call status	--call --principal	usage: pod-admin call status [-h] [--call CALL] [--principal PRINCIPAL]
@@ -68,7 +68,7 @@ backup verify		usage: pod-admin backup verify [-h] path
 backup restore	--data	usage: pod-admin backup restore [-h] [--data DIR] [--json] path
 update		usage: pod-admin update [-h]
 rollback		usage: pod-admin rollback [-h] [--allow-older-schema] [version]
-agent		usage: pod-admin agent [-h] {archive,create,fork,helper-state,list,provider,transit} ...
+agent		usage: pod-admin agent [-h] {archive,archived,branch,cost,create,diff,fork,helper-state,list,mute,proactive,provider,rename,snooze,tools,transit} ...
 agent archive	--session	usage: pod-admin agent archive [-h] --session SESSION [--restore]
 agent create	--parent --role --cwd --backend --model --effort --session --voice-id --codex-home --codex-provider --cloud-speech	usage: pod-admin agent create [-h] [--parent PARENT] [--role {agent,helper}] [--cwd CWD] [--backend BACKEND] [--model MODEL] [--effort EFFORT] [--session SESSION] [--voice-id VOICE_ID] [--codex-home CODEX_HOME] [--codex-provider CODEX_PROVIDER] [--cloud-speech {on,off}] [--test] name
 agent fork	--task --task-file --count --spec --worktree --cwd --from --backend --model --effort	usage: pod-admin agent fork [-h] [--task TASK] [--task-file TASK_FILE] [--count COUNT] [--spec SPEC] [--worktree WORKTREE] [--cwd CWD] [--from FROM_SESSION] [--backend BACKEND] [--model MODEL] [--effort EFFORT] [name]
@@ -88,17 +88,20 @@ bookkeeping status	--session	usage: pod-admin bookkeeping status [-h] --session 
 model	--effort --session	usage: pod-admin model [-h] [--effort EFFORT] [--session SESSION] [model]
 search	--session --limit --before	usage: pod-admin search [-h] [--session SESSION] [--limit LIMIT] [--before BEFORE] words [words ...]
 client-log	--device --since --level --event --limit	usage: pod-admin client-log [-h] [--device DEVICE] [--since SINCE] [--level LEVEL] [--event EVENT] [--limit LIMIT]
-peers		usage: pod-admin peers [-h] {list} ...
+peers		usage: pod-admin peers [-h] {list,snapshot,add,remove} ...
+peers snapshot		usage: pod-admin peers snapshot [-h]
+peers add		usage: pod-admin peers add [-h] name url token
+peers remove		usage: pod-admin peers remove [-h] name
 peers list		usage: pod-admin peers list [-h]
 location	--session --max-age --timeout	usage: pod-admin location [-h] --session SESSION [--max-age MAX_AGE] [--timeout TIMEOUT]
 calendar	--session --title --start --end --time-zone --location --notes --url --calendar	usage: pod-admin calendar [-h] --session SESSION --title TITLE --start START --end END [--time-zone TIME_ZONE] [--location LOCATION] [--notes NOTES] [--url URL] [--calendar CALENDAR] [--all-day]
-schedule		usage: pod-admin schedule [-h] {list,add,toggle,remove} ...
+schedule		usage: pod-admin schedule [-h] {list,add,edit,toggle,remove} ...
 schedule list	--session -s	usage: pod-admin schedule list [-h] [--session SESSION]
 schedule add	--name -n --cron -c --prompt -p	usage: pod-admin schedule add [-h] --name NAME --cron CRON --prompt PROMPT [--disabled] session
 schedule toggle		usage: pod-admin schedule toggle [-h] [--enable] [--disable] schedule_id
 schedule remove		usage: pod-admin schedule remove [-h] schedule_id
 experience	--since	usage: pod-admin experience [-h] [--since SINCE] [--open] [--json]
-persona		usage: pod-admin persona [-h] {create} ...
+persona		usage: pod-admin persona [-h] {create,delete,edit,list} ...
 persona create	--voice-id --personality --avatar-symbol	usage: pod-admin persona create [-h] [--voice-id VOICE_ID] [--personality PERSONALITY] [--avatar-symbol AVATAR_SYMBOL] [--no-picture] name
 portrait		usage: pod-admin portrait [-h] {add,select} ...
 portrait add	--session --asset	usage: pod-admin portrait add [-h] --session SESSION --asset ASSET_ID
@@ -117,3 +120,70 @@ front-desk		usage: pod-admin front-desk {list,ask,status} [--json]
 front-desk list		usage: pod-admin front-desk list [--json]
 front-desk ask	--question	usage: pod-admin front-desk ask DESK --question TEXT [--read-only | --escalate] [--json]
 front-desk status		usage: pod-admin front-desk status DESK APPROVAL_ID [--json]
+agent branch	--message --name	usage: pod-admin agent branch [-h] [--message MESSAGE_ID] [--name NAME] [--full-history] [session]
+agent rename		usage: pod-admin agent rename [-h] session name
+agent mute		usage: pod-admin agent mute [-h] session {on,off}
+agent snooze	--minutes --until-ms	usage: pod-admin agent snooze [-h] (--minutes N | --until-ms MS | --clear) session
+agent archived	--limit --cursor	usage: pod-admin agent archived [-h] [--limit LIMIT] [--cursor CURSOR]
+agent cost		usage: pod-admin agent cost [-h] [session]
+agent diff	--base	usage: pod-admin agent diff [-h] [--base REF] [session]
+agent tools	--set --user-mcp	usage: pod-admin agent tools [-h] [--set SERVER,SERVER | --none] [--user-mcp {on,off,default}] session
+agent proactive	--second-thought --lingering	usage: pod-admin agent proactive [-h] [--second-thought {default,on,off}] [--lingering {default,on,off}] session
+chats		usage: pod-admin chats [-h] {list,show,new,restore,delete} ...
+chats list	--session	usage: pod-admin chats list [-h] [--session SESSION]
+chats show	--session	usage: pod-admin chats show [-h] [--session SESSION] chat_id
+chats new	--session --when	usage: pod-admin chats new [-h] [--session SESSION] [--compacted] [--when {now,turn_end}]
+chats restore	--session --when	usage: pod-admin chats restore [-h] [--session SESSION] [--when {now,turn_end}] chat_id
+chats delete	--session	usage: pod-admin chats delete [-h] [--session SESSION] chat_id
+decision		usage: pod-admin decision [-h] {answer,snooze} ...
+decision answer	--revision --answer	usage: pod-admin decision answer [-h] --revision N (--accept | --reject | --answer JSON) decision_id
+decision snooze	--minutes --until-ms	usage: pod-admin decision snooze [-h] (--minutes N | --until-ms MS | --clear) decision_id
+lockdown		usage: pod-admin lockdown [-h] {status,start,extend,unlock,presets,preset-add,preset-edit,preset-delete,schedule-add,schedule-edit,schedule-delete,notes,note-add,note-edit,note-done,note-delete} ...
+lockdown status		usage: pod-admin lockdown status [-h]
+lockdown start	--minutes --label --allow --preset	usage: pod-admin lockdown start [-h] --minutes N [--label LABEL] [--allow SESSION,SESSION] [--preset PRESET_ID]
+lockdown extend	--minutes	usage: pod-admin lockdown extend [-h] --minutes N
+lockdown unlock		usage: pod-admin lockdown unlock [-h]
+lockdown presets		usage: pod-admin lockdown presets [-h]
+lockdown preset-add	--name --description --allow --minutes	usage: pod-admin lockdown preset-add [-h] --name NAME [--description TEXT] [--allow SESSION,SESSION] [--minutes N]
+lockdown preset-edit	--name --description --allow --minutes	usage: pod-admin lockdown preset-edit [-h] [--name NAME] [--description TEXT] [--allow SESSION,SESSION] [--minutes N] preset_id
+lockdown preset-delete		usage: pod-admin lockdown preset-delete [-h] preset_id
+lockdown schedule-add	--name --days --start --end --timezone	usage: pod-admin lockdown schedule-add [-h] --days 1,2,5 --start HH:MM --end HH:MM [--name NAME] [--timezone ZONE] [--enable | --disable]
+lockdown schedule-edit	--name --days --start --end --timezone	usage: pod-admin lockdown schedule-edit [-h] [--days 1,2,5] [--start HH:MM] [--end HH:MM] [--name NAME] [--timezone ZONE] [--enable | --disable] schedule_id
+lockdown schedule-delete		usage: pod-admin lockdown schedule-delete [-h] schedule_id
+lockdown note-delete		usage: pod-admin lockdown note-delete [-h] note_id
+lockdown notes		usage: pod-admin lockdown notes [-h]
+lockdown note-add		usage: pod-admin lockdown note-add [-h] text
+lockdown note-edit		usage: pod-admin lockdown note-edit [-h] note_id text
+lockdown note-done		usage: pod-admin lockdown note-done [-h] [--undo] note_id
+modules		usage: pod-admin modules [-h] {list,show,enable,disable,janitor} ...
+modules enable		usage: pod-admin modules enable [-h] module_id
+modules disable		usage: pod-admin modules disable [-h] module_id
+modules janitor	--set	usage: pod-admin modules janitor [-h] (--set JSON | --reset) module_id janitor_id
+modules list		usage: pod-admin modules list [-h]
+modules show		usage: pod-admin modules show [-h] module_id
+notifications		usage: pod-admin notifications [-h] {show,set} ...
+notifications show		usage: pod-admin notifications show [-h]
+notifications set	--session	usage: pod-admin notifications set [-h] [--session SESSION] event {on,off,default}
+persona list		usage: pod-admin persona list [-h]
+persona edit	--name --voice-id --personality --avatar-symbol	usage: pod-admin persona edit [-h] [--name NAME] [--voice-id VOICE_ID] [--personality PERSONALITY] [--avatar-symbol AVATAR_SYMBOL] name
+persona delete		usage: pod-admin persona delete [-h] name
+picture		usage: pod-admin picture [-h] {delete} ...
+picture delete		usage: pod-admin picture delete [-h] asset_id
+playback-history	--artifact --search --since-ms --until-ms --limit	usage: pod-admin playback-history [-h] [--artifact ARTIFACT_ID] [--search TEXT] [--since-ms MS] [--until-ms MS] [--limit LIMIT]
+proactive		usage: pod-admin proactive [-h] {settings,audit} ...
+proactive settings	--set	usage: pod-admin proactive settings [-h] [--set JSON_OBJECT]
+proactive audit	--limit	usage: pod-admin proactive audit [-h] [--limit LIMIT | --clear]
+recording		usage: pod-admin recording [-h] {delete} ...
+recording delete		usage: pod-admin recording delete [-h] recording_id
+schedule edit	--name -n --cron -c --prompt -p	usage: pod-admin schedule edit [-h] [--name NAME] [--cron CRON] [--prompt PROMPT] [--enable | --disable] schedule_id
+audio-central		usage: pod-admin audio-central [-h] {status,claim,disconnect} ...
+audio-central status		usage: pod-admin audio-central status [-h]
+audio-central claim		usage: pod-admin audio-central claim [-h] claim_code central_url
+audio-central disconnect		usage: pod-admin audio-central disconnect [-h]
+bridge		usage: pod-admin bridge [-h] {status,disconnect} ...
+bridge status		usage: pod-admin bridge status [-h]
+bridge disconnect		usage: pod-admin bridge disconnect [-h]
+host-activity		usage: pod-admin host-activity [-h]
+artifact-export		usage: pod-admin artifact-export [-h] artifact_id
+playback-report	--set	usage: pod-admin playback-report [-h] --set JSON artifact_id
+oracle meta-key		usage: pod-admin oracle meta-key [-h] api_key

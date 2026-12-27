@@ -17,6 +17,8 @@ struct Owner<'a> {
     session: Option<String>,
     origin: String,
     device: Option<String>,
+    /// An agent that manages the connectors as the owner does, in its own name.
+    manages: bool,
 }
 impl Owner<'_> {
     fn current(&self) -> Result<()> {
@@ -48,7 +50,7 @@ impl Access for Owner<'_> {
             origin: self.origin.clone(),
             user: "owner".into(),
             manage: true,
-            agent: self.session.clone(),
+            agent: self.session.clone().filter(|_| !self.manages),
             org: false,
         })
     }
@@ -117,7 +119,7 @@ impl Access for Owner<'_> {
             .is_some_and(|d| {
                 d.resolved_choice == "accepted"
                     && d.status == "accepted"
-                    && d.resolved_by == "user"
+                    && (d.resolved_by == "user" || d.resolved_by.starts_with("agent:"))
                     && d.delivery
                         .as_ref()
                         .is_some_and(|delivery| delivery.hold_until.is_none())
@@ -183,6 +185,24 @@ async fn dispatch(
     } else {
         (None, "owner".into())
     };
+    let path = uri
+        .path()
+        .strip_prefix("/connectors")
+        .unwrap_or("")
+        .trim_start_matches('/');
+    // A tool of a connector is used as the agent that calls it. The connectors themselves, their
+    // settings and what waits for approval an agent has in hand as the owner does.
+    let settings = path == "apply"
+        || path.ends_with("/approvals")
+        || path.ends_with("/policy")
+        || matches!(method, Method::PUT | Method::DELETE);
+    let manages = session.is_some()
+        && settings
+        && !enrolled(&app)
+        && !crate::features::package_control::managed(&app);
+    if let Some(by) = session.as_deref().filter(|_| method != Method::GET) {
+        eprintln!("clarp-host: agent request: {method} /connectors/{path} (agent:{by})");
+    }
     let device = match principal {
         Principal::Device { device_id, .. } => Some(device_id),
         _ => None,
@@ -192,15 +212,11 @@ async fn dispatch(
         session,
         origin,
         device,
+        manages,
     };
     if let Err(e) = caller.current() {
         return e.into_response();
     }
-    let path = uri
-        .path()
-        .strip_prefix("/connectors")
-        .unwrap_or("")
-        .trim_start_matches('/');
     if enrolled(&app) {
         let (Some(bundle), Some(base), Some(token)) = (
             app.org.bundle(),
@@ -232,7 +248,7 @@ async fn dispatch(
     // The personal approvals list reads the local agent book synchronously.
     // A Host restart leaves archived books unloaded until their first read.
     if method == Method::GET
-        && caller.session.is_none()
+        && (caller.session.is_none() || caller.manages)
         && let Some(id) = path.strip_suffix("/approvals")
     {
         let lookup = crate::fleet::decision_index::Lookup::Connector(id.to_owned());

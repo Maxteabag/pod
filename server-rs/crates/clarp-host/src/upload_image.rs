@@ -18,17 +18,17 @@ const PREVIEW_MAX: usize = 50 * 1024 * 1024;
 
 pub(crate) async fn get(
     State(app): State<App>,
+    _: crate::controls::ActingAgent,
     Extension(principal): Extension<Principal>,
     Params((session, name)): Params<(String, String)>,
 ) -> Result<Response, ApiError> {
     if app.config.auth_token.is_empty()
-        || !matches!(
+        || matches!(
             principal,
-            Principal::Administrator
-                | Principal::Device {
-                    scope: Scope::Full,
-                    ..
-                }
+            Principal::Device {
+                scope: Scope::Limited,
+                ..
+            }
         )
     {
         return Err(ApiError::new(

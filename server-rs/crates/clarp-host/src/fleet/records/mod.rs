@@ -51,6 +51,9 @@ pub struct AgentRecord {
     /// private key prevents a delayed retry creating a second top-level agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch_request_id: Option<String>,
+    /// The agent that made it as a branch of a conversation, where no user did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branched_by: Option<crate::session_history::branches::BranchedBy>,
     pub created_at_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted_at_ms: Option<i64>,
@@ -603,6 +606,14 @@ pub(crate) struct Adopted {
 pub enum ContactAsked {
     Pool { mint: bool },
     Anonymous,
+}
+
+/// The conversation an agent begins with when it is a copy of another's session: the copy's own
+/// name, and the agent that asked for it, where one did.
+#[derive(Debug, Clone)]
+pub struct Forked {
+    pub conversation: String,
+    pub by: Option<crate::session_history::branches::BranchedBy>,
 }
 
 /// What an app says of a persona it makes or changes.

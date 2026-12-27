@@ -16,7 +16,7 @@ pub(super) enum Ask {
     /// The inner error is a refusal: the request cannot be met, and says why.
     Create {
         request: CreateAgentRequest,
-        forked: Option<String>,
+        forked: Option<Forked>,
         branch: Option<Box<crate::session_history::branches::Branch>>,
         /// The contact the request asked for in place of a name of its own, chosen in this
         /// turn ([`ContactAsked`]).
@@ -138,7 +138,8 @@ pub(super) enum Ask {
         answer: Answer<Option<AgentRecord>>,
     },
     Issue {
-        agent_issued: bool,
+        /// The agent the code is made by, where it is not the owner.
+        issued_by: Option<String>,
         device_name: String,
         scope: Scope,
         ttl_seconds: i64,

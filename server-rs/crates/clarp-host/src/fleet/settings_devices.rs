@@ -406,11 +406,12 @@ impl Fleet {
         device_name: &str,
         scope: Scope,
         ttl_seconds: i64,
-        agent_issued: bool,
+        issued_by: Option<String>,
     ) -> Result<Issued, String> {
         let now = self.now_ms();
         let (issued, mut pending) = pairing::issue(device_name, scope, ttl_seconds, now)?;
-        pending.agent_issued = agent_issued;
+        pending.agent_issued = issued_by.is_some();
+        pending.issued_by = issued_by;
         // Codes that ran out are swept when the next one is made.
         for (digest, stored) in self.store.list(CODES).map_err(|error| error.to_string())? {
             let expired = serde_json::from_slice::<PendingCode>(&stored)

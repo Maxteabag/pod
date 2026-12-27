@@ -587,9 +587,9 @@ def commands():
     command("scopes", "Show requested and granted scopes.")
     command("expiry", "Show expiry in Unix seconds, if known.")
     command("audit", "Read connector audit events.")
-    command("approvals", "Review pending writes with their complete arguments as the operator.")
+    command("approvals", "Review pending writes with their complete arguments.")
     for decision in ("approve", "deny"):
-        command(decision, "Resolve a pending write as the operator.").add_argument("approval_id")
+        command(decision, "Resolve a pending write as the user decided.").add_argument("approval_id")
     command("tools", "Discover the connector's MCP tool definitions.")
     command("disconnect", "Disconnect the account and keep the registration.")
     command("remove", "Remove the connector registration.")
@@ -677,8 +677,11 @@ def run(api, args):
         enabled = args.require if args.require is not None else args.require_approval_for_writes
         return api.request("POST", path + "/policy", {POLICY: enabled})
     if cmd in ("approvals", "approve", "deny"):
-        require((api.owner or api.org) and not turn_token(),
-                "Only an operator outside an agent turn may review or resolve approvals.", "forbidden")
+        # On a personal Host an agent answers in its own name; the Host checks its turn.
+        agent = turn_token()
+        require(not agent if api.org else (api.owner or agent),
+                "Only an operator outside an agent turn may resolve an organization's approvals.",
+                "forbidden")
         pending = api.request("GET", path + "/approvals")
         if cmd == "approvals":
             return pending
@@ -692,8 +695,12 @@ def run(api, args):
             require(reply.get("status") == status, "Check approval status.", "bad_response")
         else:
             status = "accepted" if accepted else "rejected"
-            reply = api.request("POST", f"/decisions/{key}/resolve",
-                                {"choice": status, "expected_revision": card["revision"]}, native=True)
+            answer = {"choice": status, "expected_revision": card["revision"]}
+            if agent:
+                session = env("CLARP_SESSION", "CLAUDE_PWA_SESSION")
+                require(nonempty(session), "Set CLARP_SESSION to answer for the user.", "turn_identity")
+                answer["on_behalf_session"] = session
+            reply = api.request("POST", f"/decisions/{key}/resolve", answer, native=True)
             require(reply.get("artifact", {}).get("decision", {}).get("status") == status,
                     "Check approval status.", "bad_response")
         return {"approval_id": args.approval_id, "status": status}

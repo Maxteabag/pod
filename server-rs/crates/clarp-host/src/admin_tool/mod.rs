@@ -30,10 +30,14 @@
 //! 482): from its own running turn, known by the turn's token, also from a turn that answers
 //! another agent ([`crate::coordination::leave_note`]).
 //!
+//! What an agent does through a route the apps use too (branching a chat, renaming and muting,
+//! saved chats, Lockdown notes, settings) is in [`capabilities`].
+//!
 //! Everything else `pod-admin` does belongs to the Python installation: asked for here, it
 //! says that it is not on this Host, and does nothing.
 
 mod agent;
+mod capabilities;
 mod comms;
 mod janitor;
 mod messaging;
@@ -231,7 +235,8 @@ const OVERVIEW: &str = "usage: pod-admin COMMAND [ARGS...]   (pod-admin COMMAND 
 
 Getting started:
   doctor             check the Host and each agent CLI, and say what to run next (--fix: put right what Pod can)
-  agent              create, list, archive and change agents (agent create NAME --backend claude --cwd DIR)
+  agent              create, branch, list, rename, mute, snooze and archive agents, and see their cost and
+                     changes (agent create NAME --backend claude --cwd DIR)
   sessions           list the agents and what they are doing
   pair               connect a phone or another computer (pair create)
   url                print this Host's address
@@ -243,6 +248,7 @@ Talking to agents:
   model              show or change an agent's model and effort
   search             search past conversations, tool calls and files
   schedule           send messages later or on a schedule
+  chats              an agent's saved chats: list, start a fresh one, restore, delete
   request, reply     ask another agent for something, and answer such a request
   tell-user          send the user a message from an agent
 
@@ -250,6 +256,8 @@ Agents and automation:
   persona, portrait  an agent's identity, voice and picture
   janitor, trigger   background maintenance agents and what wakes them
   intention          the user's intentions found in messages and recordings
+  decision           snooze a question that waits for the user, or answer it when they said so
+  proactive          the settings and the audit of what agents do unasked
   controller-action  actions the voice controller may run
   skills             show the agent skills and repair their links
   front-desk         ask the front desk (organization Hosts)
@@ -261,28 +269,39 @@ Calls, voice and devices:
   voice, transcription  voice settings and speech-to-text models
   location, calendar ask the user's phone for its location, add a calendar event
   client-log         read what the apps logged
+  lockdown           start, extend or end a Lockdown; its presets, schedules and notes
+  notifications      which events alert the user, for all agents or one
+  recording, picture delete a recording or a picture
+  playback-history   what the user has listened to
+  playback-report    where in an audio artifact the listening stands
 
 The Host:
   update, rollback   install a newer Pod, or go back to the one before
   backup             back the Host's data up, check or restore a backup
   paths              print where the Host keeps its data
-  peers              list the other Hosts this one knows
+  modules            the Host's optional modules: list, turn on or off, set their janitors
+  peers              the other Hosts this one knows: list, add, remove, see their agents
+  audio-central      the shared voice service: status, claim, disconnect
+  bridge             the user's own computer, where they let this Host use it
+  host-activity      whether anything runs that keeps the machine awake
+  artifact-export    a form with its answer, for a move to another Host
   version            print this Host's version";
+
+/// The options of a command that take a value, and its usage line (`admin_usage.tsv`).
+fn usage_of(path: &str) -> Option<(&'static str, &'static str)> {
+    include_str!("../admin_usage.tsv").lines().find_map(|line| {
+        let (name, definition) = line.split_once('\t')?;
+        if name == path {
+            definition.split_once('\t')
+        } else {
+            None
+        }
+    })
+}
 
 /// Usage lines and value-taking flags from the Python argparse tree, with the
 /// Rust commands added. Reading help never dispatches the command.
 fn help(args: &[String]) -> Option<ToolAnswer> {
-    fn usage_of(path: &str) -> Option<(&'static str, &'static str)> {
-        include_str!("../admin_usage.tsv").lines().find_map(|line| {
-            let (name, definition) = line.split_once('\t')?;
-            if name == path {
-                definition.split_once('\t')
-            } else {
-                None
-            }
-        })
-    }
-
     // A value equal to --help (especially prompt --text) still belongs to its option.
     if !args
         .iter()
@@ -332,6 +351,9 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
     {
         return feature.run_admin_command(app, call, rest).await;
     }
+    if let Some(answer) = capabilities::run(app, call, owner_token).await {
+        return answer;
+    }
     match call.argv.split_first() {
         Some((command, [])) if command == "help" => ToolAnswer::printed(0, OVERVIEW),
         Some((command, [])) if matches!(command.as_str(), "version" | "--version" | "-V") => {
@@ -350,7 +372,7 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
             crate::experience_watch::command(app, rest).await
         }
         Some((command, rest)) if command == "pair" => {
-            crate::admin_pair::run(app, rest, owner_token).await
+            crate::admin_pair::run(app, call, rest, owner_token).await
         }
         Some((command, rest)) if command == "prompt" => prompt(app, call, rest, owner_token).await,
         Some((command, rest)) if command == "tell-user" => {
@@ -376,7 +398,9 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
             Ok(_) => misc::paths(&app.config.data_dir),
             Err(why) => ToolAnswer::said(2, why),
         },
-        Some((command, rest)) if command == "model" => messaging::model(app, call, rest).await,
+        Some((command, rest)) if command == "model" => {
+            messaging::model(app, call, rest, owner_token).await
+        }
         Some((command, [what, rest @ ..])) if command == "transcription" && what == "agent" => {
             crate::heard::hearing::agent(app, call, rest).await
         }
@@ -415,7 +439,7 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
             crate::admin_ops::doctor(app, rest).await
         }
         Some((command, rest)) if command == "backup" => {
-            crate::admin_ops::backup(app, rest, owner_token).await
+            crate::admin_ops::backup(app, call, rest, owner_token).await
         }
         Some((command, rest)) if command == "skills" => {
             crate::admin_ops::skills(app, call, rest, owner_token).await

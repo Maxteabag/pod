@@ -539,7 +539,7 @@ pub(super) async fn write(
     principal: &Principal,
     headers: &HeaderMap,
 ) -> Result<Value, ApiError> {
-    let member = playback::listened_by_user(app, id, principal, headers).await?;
+    let (member, device_id) = playback::listened_by_user(app, id, principal, headers).await?;
     let fields = object(body)?;
     let reported = fields
         .get("sessions")
@@ -558,7 +558,6 @@ pub(super) async fn write(
                 .map_err(|why| refused(StatusCode::BAD_REQUEST, format!("sessions[{at}].{why}")))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let device_id = principal.device_id().unwrap_or("administrator").to_owned();
     let client = match crate::client_events::telemetry_client(headers) {
         Ok(Some(client)) => client.platform.chars().take(32).collect(),
         _ => String::new(),

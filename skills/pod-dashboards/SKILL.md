@@ -71,8 +71,8 @@ The answer is `200` with `{"valid": true, "errors": []}`, or `"valid": false` an
 ### Bound-privacy note for `GET` reads
 
 - `PUT /dashboards/{id}`, `DELETE /dashboards/{id}`, and `POST /dashboards/{id}/action` work directly with `Authorization: Bearer $CLARP_AUTH_TOKEN`.
-- `GET /dashboards`, `GET /dashboards/{id}`, and `GET /dashboards/{id}/assets/*` are owner-only reads when the Host has any agent bound to a separate provider whose words are withheld from your turn, returning HTTP `403` (`bound_conversation`).
-- If `GET` returns `403` (or when inspecting/adding local helper scripts on the same Host), read existing dashboards straight from `${CLARP_SHARE_DIR:-$HOME/.local/share/clarp-host}/data/dashboards/` (`dashboard.json`, `index.html`, `<id>.json`, `<id>.html`), and still publish updates via `PUT /dashboards/{id}` (which returns the rendered dashboard JSON in its response body).
+- On a Host with `agent_expanded_capabilities` (contract 319) `GET /dashboards` always answers. A dashboard made by a private agent you may not read, or one whose maker the Host does not know while such an agent exists, is listed as `{"id": "...", "words_withheld": true}` and is `403` (`bound_conversation`) by itself. A dashboard you save is yours and reads in full, so send your turn's `X-Clarp-Turn: $CLARP_PROVIDER_TURN` with the `PUT`.
+- On an older Host all three `GET` routes answer `403` while any private agent exists that you may not read. Then read the dashboards you made from `${CLARP_SHARE_DIR:-$HOME/.local/share/clarp-host}/data/dashboards/`, and still publish with `PUT /dashboards/{id}`, which returns the rendered dashboard. Do not read files of a dashboard the Host withholds from you.
 
 ### Manifest Fields (`PUT /dashboards/{id}` & `dashboard.json`)
 
@@ -377,7 +377,7 @@ PY
 ## Editing, Testing, and Deleting Dashboards
 
 1. **Inspect before editing**:
-   - Try `GET /dashboards/{id}` with `$CLARP_AUTH_TOKEN`, or read `${CLARP_SHARE_DIR:-$HOME/.local/share/clarp-host}/data/dashboards/<id>/dashboard.json` (and `index.html` if HTML) when `GET` returns `403 bound_conversation`.
+   - Read `GET /dashboards/{id}` with `$CLARP_AUTH_TOKEN` (see the bound-privacy note above for a `403`).
    - Preserve the dashboard's `id` and any fields the user did not ask to change (`order`, `icon`, `command`, `action_command`, `refresh_interval_sec`).
 2. **Test live commands before publishing**:
    - Run your generator script directly (e.g. `python3 ./generate.py | jq .`) to verify exit code 0, valid JSON/HTML, fast runtime, and real data.

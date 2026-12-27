@@ -10,6 +10,7 @@ use clarp_kernel::python;
 use serde_json::{Value, json};
 
 use super::{CHANGED, Choice, ROSTER_KIND, Settings, Track, audit, ledger};
+use crate::bound_privacy::LeftOut;
 use crate::edge::{ApiError, App, Principal};
 
 fn told(app: &App, settings: &Settings) -> Value {
@@ -70,14 +71,9 @@ pub(crate) fn runtime_changed(app: &App) {
 pub(crate) async fn agent_set(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
-    caller: Option<Extension<crate::edge::ToolCaller>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    if principal.is_agent_request(&headers) {
-        let who = crate::edge::format_agent_caller(caller.as_deref());
-        eprintln!("clarp-host: agent request: POST /agent-proactive ({who})");
-    }
     let bad = |words: &str| ApiError::new(StatusCode::BAD_REQUEST, words);
     let asked = serde_json::from_slice::<Value>(&body)
         .ok()
@@ -99,6 +95,8 @@ pub(crate) async fn agent_set(
     if session.is_empty() || writes.is_empty() {
         return Err(bad("session and second_thought or lingering required"));
     }
+    let route = "POST /agent-proactive";
+    crate::controls::MutationCaller::changing(&app, &principal, &headers, &session, route).await?;
     let member = app
         .anyone(&session)
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such agent"))?;
@@ -127,13 +125,8 @@ pub(crate) async fn agent_set(
 /// How many entries `GET /proactive-audit` answers unless it is asked for another number.
 const AUDIT_PAGE: usize = 100;
 
-/// The trail tells what the user talked about with every agent: the owner's alone, never an
-/// agent's.
-fn owner(app: &App, principal: &Principal, headers: &HeaderMap) -> Result<(), ApiError> {
-    if principal.is_agent_request(headers) || !principal.connector_owner(app) {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "owner_only"));
-    }
-    Ok(())
+fn owner_only() -> ApiError {
+    ApiError::new(StatusCode::FORBIDDEN, "owner_only")
 }
 
 fn unavailable(why: &std::io::Error) -> ApiError {
@@ -145,33 +138,44 @@ fn unavailable(why: &std::io::Error) -> ApiError {
 }
 
 /// `GET /proactive-audit?limit=100`: whether checks are being kept, and those that were, newest
-/// first. What was kept stays readable after the owner turned it off, until it is cleared.
+/// first. What was kept stays readable after the owner turned it off, until it is cleared. An
+/// agent reads it too (feature `agent_expanded_capabilities`), without the checks of an agent it
+/// may not read.
 pub(crate) async fn audit_get(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
-    headers: HeaderMap,
+    Extension(out): Extension<LeftOut>,
     Query(asked): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
-    owner(&app, &principal, &headers)?;
+    if principal != Principal::Tools && !principal.connector_owner(&app) {
+        return Err(owner_only());
+    }
     let limit = asked
         .get("limit")
         .and_then(|word| word.trim().parse::<usize>().ok())
         .unwrap_or(AUDIT_PAGE)
         .clamp(1, audit::MOST_ENTRIES);
-    let entries = audit::newest(&app.config.data_dir, limit).map_err(|why| unavailable(&why))?;
+    let mut entries = audit::newest(&app.config.data_dir, audit::MOST_ENTRIES)
+        .map_err(|why| unavailable(&why))?;
+    // A sweep that tapped no chat names none, and its note may be about any of them.
+    entries.retain(|entry| out.reads(&entry.session));
+    entries.truncate(limit);
     Ok(Json(json!({
         "audit_log": Settings::of(&app.fleet.directory()).audit_log,
         "entries": entries,
     })))
 }
 
-/// `DELETE /proactive-audit`: forgets every entry; the switch stays as it is.
+/// `DELETE /proactive-audit`: the owner, or an agent in its own name, has every entry forgotten;
+/// the switch stays as it is.
 pub(crate) async fn audit_clear(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    owner(&app, &principal, &headers)?;
+    let owner = principal.connector_owner(&app);
+    let what = "DELETE /proactive-audit";
+    crate::controls::owner_or_agent(&app, &principal, &headers, what, owner, owner_only).await?;
     audit::clear(&app.config.data_dir).map_err(|why| unavailable(&why))?;
     Ok(Json(json!({ "ok": true })))
 }

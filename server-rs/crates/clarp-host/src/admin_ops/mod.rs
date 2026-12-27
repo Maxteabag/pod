@@ -452,8 +452,37 @@ fn same_directory(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// What a caller is told who is neither the owner nor an agent in its own name. A backup holds
+/// every agent's words, so one that may not read them all makes none.
+async fn not_allowed(
+    app: &App,
+    call: &crate::tools::ToolCall,
+    owner_token: bool,
+    verb: &str,
+) -> Option<ToolAnswer> {
+    let what = format!("pod-admin {verb}");
+    if let Err(why) = crate::controls::owner_or_agent_call(app, call, owner_token, &what).await {
+        return Some(ToolAnswer::said(1, format!("{what}: {}", why.message())));
+    }
+    if owner_token || verb != "backup create" {
+        return None;
+    }
+    let reader = crate::bound_privacy::reader_of_call(app, call, owner_token)
+        .await
+        .unwrap_or(crate::bound_privacy::Reader::Unknown);
+    crate::bound_privacy::withheld_of(app, &reader).map(|_| {
+        let why = "a private agent's conversation would be in it; ask the owner to make it";
+        ToolAnswer::said(1, format!("{what}: {why}"))
+    })
+}
+
 /// `pod-admin backup create|verify|restore`: consistent backups, verification, and offline restore.
-pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> ToolAnswer {
+pub(crate) async fn backup(
+    app: &App,
+    call: &crate::tools::ToolCall,
+    args: &[String],
+    owner_token: bool,
+) -> ToolAnswer {
     let Some((action, rest)) = args.split_first() else {
         return ToolAnswer::said(
             2,
@@ -462,11 +491,8 @@ pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> Too
     };
     match action.as_str() {
         "create" => {
-            if !owner_token {
-                return ToolAnswer::said(
-                    1,
-                    "pod-admin backup create: requires the Host's administrator token",
-                );
+            if let Some(refused) = not_allowed(app, call, owner_token, "backup create").await {
+                return refused;
             }
             let parsed = match parse(rest, &["--out"], &["--db-only"], &["[path]"]) {
                 Ok(parsed) => parsed,
@@ -514,11 +540,8 @@ pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> Too
             }
         }
         "verify" => {
-            if !owner_token {
-                return ToolAnswer::said(
-                    1,
-                    "pod-admin backup verify: requires the Host's administrator token",
-                );
+            if let Some(refused) = not_allowed(app, call, owner_token, "backup verify").await {
+                return refused;
             }
             let parsed = match parse(rest, &[], &[], &["path"]) {
                 Ok(parsed) => parsed,
@@ -554,11 +577,8 @@ pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> Too
             }
         }
         "restore" => {
-            if !owner_token {
-                return ToolAnswer::said(
-                    1,
-                    "pod-admin backup restore: requires the Host's administrator token",
-                );
+            if let Some(refused) = not_allowed(app, call, owner_token, "backup restore").await {
+                return refused;
             }
             let parsed = match parse(rest, &["--data"], &["--json"], &["path"]) {
                 Ok(parsed) => parsed,
@@ -639,11 +659,9 @@ pub(crate) async fn skills(
             app.org.show_skill(reader.ok(), rest)
         }
         Some((action, rest)) if action == "repair-links" => {
-            if !owner_token {
-                return ToolAnswer::said(
-                    1,
-                    "pod-admin skills repair-links: requires the Host's administrator token",
-                );
+            if let Some(refused) = not_allowed(app, call, owner_token, "skills repair-links").await
+            {
+                return refused;
             }
             if let Err(why) = parse(rest, &[], &[], &[]) {
                 return ToolAnswer::said(

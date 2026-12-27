@@ -59,6 +59,9 @@ impl Scope {
 pub struct PendingCode {
     #[serde(default)]
     pub(crate) agent_issued: bool,
+    /// The agent that made the code (`agent:<session>`), where one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) issued_by: Option<String>,
     pub device_name: String,
     pub scope: Scope,
     pub created_at: i64,
@@ -82,6 +85,9 @@ pub struct Device {
     // change or approve its own connector access through a new device.
     #[serde(default, skip_serializing_if = "owner_issued")]
     pub(crate) agent_issued: bool,
+    /// The agent whose code paired the device (`agent:<session>`), where one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) issued_by: Option<String>,
     pub device_id: String,
     pub name: String,
     /// The digest of the device's token. The token itself is not kept.
@@ -152,6 +158,7 @@ pub fn issue(
     }
     let pending = PendingCode {
         agent_issued: false,
+        issued_by: None,
         device_name: tidy(device_name),
         scope,
         created_at: now_ms,
@@ -195,6 +202,7 @@ pub fn redeem(
     let token = format!("{TOKEN_PREFIX}{}", ids::secret(36));
     let device = Device {
         agent_issued: pending.agent_issued,
+        issued_by: pending.issued_by.clone(),
         device_id: format!("device_{}", ids::hex(16)),
         name: tidy(named),
         token_hash: digest(&token),

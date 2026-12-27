@@ -92,4 +92,19 @@ another custom library, up to ten deep:
 - An agent's own library cannot hold libraries. Apps that do not draw the tree yet list every custom
   library side by side. The parts of one audiobook are chapters, not libraries: see `pod-audio`.
 
+On a Host with `agent_expanded_capabilities` (contract 319) the same has commands:
+
+```bash
+pod-agent-artifacts library list
+pod-agent-artifacts library create "Audiobooks" [--parent LIBRARY_ID] [--description D] [--icon I] [--color C]
+pod-agent-artifacts library rename LIBRARY_ID "New name"
+pod-agent-artifacts library edit LIBRARY_ID --description D     # or --icon, --color
+pod-agent-artifacts library move LIBRARY_ID --parent OTHER_ID   # or --top
+pod-agent-artifacts library delete LIBRARY_ID                   # keeps what was in it
+pod-agent-artifacts library add LIBRARY_ID ARTIFACT_ID          # "" as LIBRARY_ID takes it out again
+```
+
+`pod-admin playback-history [--artifact ID] [--search TEXT] [--limit N]` shows what the user has
+listened to.
+
 On earlier Hosts, publish using the agent's session and omit the library option.

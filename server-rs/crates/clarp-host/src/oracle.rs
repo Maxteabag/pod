@@ -471,12 +471,15 @@ async fn save_muse_key(
             "Sign in as the owner of this computer first.",
         ));
     }
-    if !principal.connector_owner(&app) || principal.is_agent_request(&headers) {
-        return Err(ApiError::new(
+    let refusal = || {
+        ApiError::new(
             StatusCode::FORBIDDEN,
             "Only the owner of this computer can do this.",
-        ));
-    }
+        )
+    };
+    let owner = principal.connector_owner(&app);
+    let what = "save the Oracle's Meta API key";
+    crate::controls::owner_or_agent(&app, &principal, &headers, what, owner, refusal).await?;
     let request = serde_json::from_slice::<Value>(&body).ok();
     let Some(key) = request
         .as_ref()

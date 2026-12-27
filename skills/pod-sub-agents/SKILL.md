@@ -126,7 +126,9 @@ same way (see Collect below).
 On the Rust Host, `POST /agents/{session}/fork` creates a helper with a
 text seed on every backend. It immediately delivers the task. A separate
 owner action, **Fork from here** (Host feature `conversation_branches`),
-creates an independent idle agent from a stored message. See `pod-sessions`.
+creates an independent idle agent from a stored message. On contract 319
+you can do that yourself with `pod-admin agent branch`: it makes an equal, not
+a helper, and gives it no task. See `pod-sessions`.
 
 How to interpret the `fork` field of each child row, including older Hosts:
 

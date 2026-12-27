@@ -368,6 +368,11 @@ before it left. `pod-admin skills repair-links` puts a link that reads as
 outdated right; the Host's next start does too. With `--accounts follow` the
 Host links no skills: whoever keeps the machine's tools does.
 
+Not every skill in a release is linked. The ones marked `"default_enabled": false` in
+`skills/manifest.json` (among them `pod-calendar`, `pod-email`, `pod-html-forms`, `pod-native-forms`,
+`pod-data`, `pod-location` and `pod-research`) are optional: they are linked once they are turned on for
+the Host. A skill folder with no line in the manifest is never linked.
+
 ## Codex chat turns on a lane (Rust Host)
 
 On a Rust Host built from issue 742 on, a Codex agent's chat turns can run on
@@ -478,8 +483,8 @@ It answers each tool's switch (`codex_chat_lane`, `claude_chat_lane`, `muse_chat
 `idle_minutes`, their `ranges`, and `held`: the lanes that run now, in total and per tool
 (`lanes`, `busy`, `memory_mb`), from each lane's own memory reading, with `unanswered` for lanes
 that did not answer within about two seconds. Reading it starts no lane.
-`POST /lane-settings` is refused to an agent's token (`403`) and to any request that carries a
-turn's `X-Pod-Turn`. The shapes are in the Host's `docs/protocol.md`, "The owner's settings of
+The Host takes `POST /lane-settings` from an agent too and logs which one, so the rule above is yours
+to keep. The shapes are in the Host's `docs/protocol.md`, "The owner's settings of
 lanes".
 
 ## Proactive thinking: Second Thought and Lingering (Rust Host contract 304, feature `proactive_thinking`)
@@ -536,9 +541,39 @@ turns a track or a chat off. The shapes are in the Host's `docs/protocol.md`, "P
 Where `features` lists `proactive_audit_log` (Rust Host contract 309), `PUT /proactive-settings`
 also takes `audit_log`, off by default: while it is on, the Host keeps the last 300 checks with the
 model's one-line reason for speaking or staying silent; `edited_unseen` is an answer corrected in
-place, `track: "deep_research"` the pass after a correction; `held: quiet hours` is a finding that
-waits. Turn it on only when he asks. Only the owner
-reads or clears the trail (`GET`/`DELETE /proactive-audit`); an agent's token gets `403`.
+place, `track: "deep_research"` the pass after a correction; `held: quiet hours` is a finding
+that waits. Turn it on only when he asks. Only the owner clears the trail
+(`DELETE /proactive-audit`). From contract 319 (`agent_expanded_capabilities`) an agent may read it,
+without the entries of private agents.
+
+From contract 319 there are commands for all of this:
+
+```bash
+pod-admin proactive settings                              # show; change with --set '{"quiet_hours_start": 22}'
+pod-admin proactive audit [--limit N]
+pod-admin agent proactive SESSION --second-thought off    # also --lingering; default, on, off
+pod-admin notifications show
+pod-admin notifications set EVENT on|off [--session S]    # "default" for one agent follows the rest again
+```
+
+## Lockdown (Rust Host contract 286, for agents from 319)
+
+A Lockdown holds back every push and refuses the user's own messages to agents until its time is up.
+**Nobody can end or shorten one, not even the user.** Start or extend it only when the user asked for
+that length of time in so many words.
+
+```bash
+pod-admin lockdown status
+pod-admin lockdown start --minutes 90 [--label "Writing"] [--allow SESSION,SESSION]
+pod-admin lockdown extend --minutes 30
+pod-admin lockdown notes                      # what the user wrote down meanwhile
+pod-admin lockdown note-add "Text"
+pod-admin lockdown note-edit NOTE_ID "Text"
+pod-admin lockdown note-done NOTE_ID          # tick it off once it is handled; --undo
+```
+
+`--allow` names the agents the user may still write to. Deleting notes, presets and recurring schedules
+stay with the user, in the app.
 
 ## Muse chat turns on a lane (Rust Host, not built into any release yet)
 
@@ -679,7 +714,7 @@ storage and attestation requirements.
 
 ## Optional modules
 
-A Host advertising `first_class_modules` at contract 257 serves `GET /modules` and `GET /modules/{id}` to its owner. These describe the native client surfaces, shipped skill files and their token counts, org policy, janitor settings, and recent usage even while the module is disabled.
+A Host advertising `first_class_modules` at contract 257 serves `GET /modules` and `GET /modules/{id}` to its owner, and from contract 319 to agents (`pod-admin modules list`, `pod-admin modules show MODULE_ID`). These describe the native client surfaces, shipped skill files and their token counts, org policy, janitor settings, and recent usage even while the module is disabled.
 
 The owner can set the desired installation with `POST /modules/{id}/enable` or `POST /modules/{id}/disable`. The Host reports whether a restart is pending. A required or blocked module follows its signed Organization policy. The owner can edit a module janitor through `PATCH /modules/{id}/janitors/{janitor_id}` and restore its effective defaults with `POST /modules/{id}/janitors/{janitor_id}/reset`. Agents can tell the owner where to review these settings. Support for a dedicated Modules settings view depends on the installed client.
 

@@ -180,12 +180,14 @@ pub(crate) fn words_refused(persona: &str) -> crate::edge::ApiError {
 }
 
 mod guard;
+mod left_out;
 mod policy;
 #[cfg(test)]
 mod tests;
 mod tools;
 
 pub use guard::{CLASSES, Class, Names, class_of, guard};
+pub(crate) use left_out::LeftOut;
 pub(crate) use policy::KEPT;
 pub use policy::{
     Asked, Binding, Change, ReadersChange, answered, ask_binding, asks, binding_of, change_readers,

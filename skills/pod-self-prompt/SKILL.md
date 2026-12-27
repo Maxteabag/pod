@@ -12,6 +12,9 @@ pod-admin prompt --to SESSION --text "Continue the task"
 pod-admin prompt --to SESSION --text "Check again" --delay 30m
 ```
 
+A recurring prompt is a schedule (`pod-admin schedule`, see `pod-agent-admin`). To change one, use
+`pod-admin schedule edit SCHEDULE_ID` (Host contract 319) instead of removing it and adding another.
+
 For a watcher, detached/systemd/nohup worker or other process that outlives this
 turn, use [pod-background-jobs](../pod-background-jobs/SKILL.md) for visible
 purpose, status, output and cancellation; a scheduled wake alone is not tracking.

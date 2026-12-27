@@ -312,13 +312,6 @@ pub(crate) async fn decide(
         return Err(ApiError::plain(StatusCode::NOT_FOUND, "not found"));
     };
     let decision_id = decision_id.trim_matches('/').to_string();
-    if action == "snooze" && (turn.is_some() || !principal.is_some_and(|p| p.connector_owner(app)))
-    {
-        return Err(refused(
-            StatusCode::FORBIDDEN,
-            "decision snooze requires the user",
-        ));
-    }
     let is_agent_token = principal == Some(&Principal::Tools);
     let tool_caller = if is_agent_token {
         let caller = crate::turn_identity::presented(app, turn).await?;
@@ -330,6 +323,16 @@ pub(crate) async fn decide(
     } else {
         None
     };
+    // Put off by the user, or by an agent that can prove whose turn it is (feature
+    // `agent_expanded_capabilities`): nothing is answered in the user's place.
+    let by_user = turn.is_none() && principal.is_some_and(|p| p.connector_owner(app));
+    let personal = !crate::features::package_control::managed(app);
+    if action == "snooze" && !by_user && tool_caller.is_none() {
+        return Err(refused(
+            StatusCode::FORBIDDEN,
+            "decision snooze requires the user or a verified agent turn",
+        ));
+    }
     let reader = is_agent_token.then(|| match &tool_caller {
         Some(caller) => crate::bound_privacy::Reader::agent(&caller.record),
         None => crate::bound_privacy::Reader::Unknown,
@@ -410,16 +413,21 @@ pub(crate) async fn decide(
                 None => (Vec::new(), String::new(), false),
                 Some(acting) => {
                     let owners = crate::owner::OwnerFile::new(app.config.speech_keys.clone());
-                    let designated = owners.read().as_ref().map(crate::owner::on_behalf_sessions);
+                    let mut designated = owners
+                        .read()
+                        .as_ref()
+                        .map(crate::owner::on_behalf_sessions)
+                        .unwrap_or_default();
                     let verified = caller.as_ref().map(|member| member.record.session.clone());
+                    // Where no organization manages the Host, every agent may answer for the
+                    // user, in its own name; what it was told to answer is in its skill.
+                    if personal && let Some(session) = &verified {
+                        designated.push(session.clone());
+                    }
                     let directory = app.fleet.directory();
                     let mut everyone = directory.members.iter().chain(directory.janitors.iter());
                     let known = everyone.any(|member| member.record.session == acting.trim());
-                    (
-                        designated.unwrap_or_default(),
-                        verified.unwrap_or_default(),
-                        known,
-                    )
+                    (designated, verified.unwrap_or_default(), known)
                 }
             };
             Want::Resolve {
@@ -470,8 +478,13 @@ pub(crate) async fn decide(
         .artifacts
         .of_decision(&decision_id)
         .is_some_and(|card| card.payload.contains_key("oauth_connector"));
-    // A goal override can only come from the owner. Free text keeps the
-    // ordinary delivery, delegation and undo rules.
+    // The user, or an agent that answers for them in its own name: the book holds it to that.
+    let in_the_users_place = match &on_behalf {
+        Some(_) => personal,
+        None => by_user,
+    };
+    // A goal override comes from the user or from whoever answers for them. Free text keeps
+    // the ordinary delivery, delegation and undo rules.
     if let Want::Resolve {
         answer: Some(answer),
         ..
@@ -482,9 +495,7 @@ pub(crate) async fn decide(
             .artifacts
             .of_decision(&decision_id)
             .is_some_and(crate::keeper::stale::is_card)
-        && (!principal.is_some_and(|p| p.connector_owner(app))
-            || turn.is_some()
-            || on_behalf.is_some())
+        && !in_the_users_place
     {
         return Err(refused(
             StatusCode::FORBIDDEN,
@@ -496,7 +507,7 @@ pub(crate) async fn decide(
             return Err(refused(StatusCode::CONFLICT, "too_late"));
         }
         if let Want::Resolve { hold_ms, .. } = &mut want {
-            if !principal.is_some_and(|p| p.connector_owner(app)) || turn.is_some() {
+            if !in_the_users_place {
                 return Err(refused(
                     StatusCode::FORBIDDEN,
                     "connector approval requires the user",
@@ -504,6 +515,17 @@ pub(crate) async fn decide(
             }
             *hold_ms = 0;
         }
+    }
+    // Whether an agent may read a private agent is the owner's own word, never one for them.
+    if let Want::Resolve {
+        choice: Some(choice),
+        ..
+    } = &want
+        && on_behalf.is_some()
+        && *choice == json!("accepted")
+        && crate::bound_privacy::asks(app, &decision_id).await
+    {
+        return Err(refused(StatusCode::FORBIDDEN, "owner_only"));
     }
     // The message the answer becomes is spoken only where something on this Host could speak
     // the agent, as a send is (issue 802).

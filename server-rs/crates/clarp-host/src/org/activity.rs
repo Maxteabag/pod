@@ -67,15 +67,18 @@ pub(crate) async fn get(
     Extension(presented): Extension<Presented>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    if presented != Presented::Header
-        || principal != Principal::Administrator
-        || principal.is_agent_request(&headers)
-    {
-        return Err(ApiError::new(
+    let refusal = || {
+        ApiError::new(
             StatusCode::FORBIDDEN,
             "Only the owner of this computer can see this.",
-        ));
+        )
+    };
+    if presented != Presented::Header {
+        return Err(refusal());
     }
+    let owner = principal == Principal::Administrator;
+    let what = "GET /host/activity";
+    crate::controls::owner_or_agent(&app, &principal, &headers, what, owner, refusal).await?;
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         axum::Json(snapshot(&app.fleet).await?),

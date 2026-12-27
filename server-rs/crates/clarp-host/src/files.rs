@@ -1,6 +1,6 @@
 //! File Explorer reads, atomic text saves and folder creation.
 //! Each path component is opened relative to its open parent without following links.
-//! The owner may choose a root by absolute path. Only paired full devices may write.
+//! The owner may choose a root by absolute path. Paired full devices and agents may write.
 
 mod edit;
 

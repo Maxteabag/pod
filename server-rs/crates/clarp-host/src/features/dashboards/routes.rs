@@ -11,11 +11,14 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use clarp_dashboards::payload::{self, Ran};
-use clarp_dashboards::{ActionRequest, INVALID_ID, UpsertRequest, discover, requested_id, store};
+use clarp_dashboards::{
+    ActionRequest, Dashboard, INVALID_ID, UpsertRequest, discover, requested_id, store,
+};
 use clarp_kernel::media::{self, Part};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 
+use crate::bound_privacy::LeftOut;
 use crate::edge::{ApiError, App, Presented};
 
 /// The refusal of a bad id on the routes that change or read beside a dashboard.
@@ -24,19 +27,26 @@ const INVALID_ID_SHORT: &str = "invalid dashboard id";
 /// Narrow SOLID port inverting the `/dashboards*` HTTP router from concrete Host storage
 /// and shell execution so routes can be tested in-memory with zero disk I/O.
 pub(crate) trait DashboardsPort: Clone + Send + Sync + 'static {
-    fn list_dashboards(&self) -> BoxFuture<'_, Result<Value, ApiError>>;
-    fn get_dashboard(&self, id: String) -> BoxFuture<'_, Result<Value, ApiError>>;
+    fn list_dashboards(&self, out: LeftOut) -> BoxFuture<'_, Result<Value, ApiError>>;
+    fn get_dashboard(&self, id: String, out: LeftOut) -> BoxFuture<'_, Result<Value, ApiError>>;
     fn put_dashboard(
         &self,
         id: String,
         req: UpsertRequest,
+        out: LeftOut,
     ) -> BoxFuture<'_, Result<Value, ApiError>>;
     fn delete_dashboard(&self, id: String) -> BoxFuture<'_, Result<(), ApiError>>;
-    fn run_action(&self, id: String, req: ActionRequest) -> BoxFuture<'_, Result<Value, ApiError>>;
+    fn run_action(
+        &self,
+        id: String,
+        req: ActionRequest,
+        out: LeftOut,
+    ) -> BoxFuture<'_, Result<Value, ApiError>>;
     fn read_asset(
         &self,
         id: String,
         rel_path: String,
+        out: LeftOut,
     ) -> BoxFuture<'_, Result<(Vec<u8>, &'static str), ApiError>>;
 }
 
@@ -55,6 +65,19 @@ pub(crate) fn routes_for<P: DashboardsPort>() -> Router<P> {
 
 pub(super) fn routes() -> Router<App> {
     routes_for::<App>()
+}
+
+/// Whether the answer has what this dashboard says: its maker is one this reader reads.
+fn reads(out: &LeftOut, found: &Dashboard) -> bool {
+    out.reads_made_by(found.manifest.maker.as_deref())
+}
+
+/// The refusal of a dashboard whose maker this reader may not read, or cannot be told.
+fn withheld() -> ApiError {
+    let message = "This dashboard was made by a private agent, or before the Host kept who made \
+                   it. Its owner can open it; saving it again keeps who made it.";
+    let body = json!({ "error": crate::bound_privacy::REFUSED, "message": message });
+    ApiError::custom(StatusCode::FORBIDDEN, message, body)
 }
 
 fn dashboards_root(app: &App) -> PathBuf {
@@ -121,11 +144,17 @@ async fn run_shell(
     })
 }
 
-async fn load_dashboard_host(app: &App, id: String) -> Result<Value, ApiError> {
+fn found(root: &Path, id: &str) -> Result<Dashboard, ApiError> {
+    clarp_dashboards::find_one(root, id)
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "dashboard not found"))
+}
+
+async fn load_dashboard_host(app: &App, id: String, out: &LeftOut) -> Result<Value, ApiError> {
     let root = dashboards_root(app);
-    let Some(found) = clarp_dashboards::find_one(&root, &id) else {
-        return Err(ApiError::new(StatusCode::NOT_FOUND, "dashboard not found"));
-    };
+    let found = found(&root, &id)?;
+    if !reads(out, &found) {
+        return Err(withheld());
+    }
     let ran = match found.manifest.command() {
         Some(cmd) => {
             let envs = [
@@ -143,25 +172,32 @@ async fn load_dashboard_host(app: &App, id: String) -> Result<Value, ApiError> {
 }
 
 impl DashboardsPort for App {
-    fn list_dashboards(&self) -> BoxFuture<'_, Result<Value, ApiError>> {
+    fn list_dashboards(&self, out: LeftOut) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async move {
             let root = dashboards_root(self);
-            Ok(payload::list(&root, &clarp_dashboards::discover_all(&root)))
+            let all = clarp_dashboards::discover_all(&root);
+            Ok(payload::list(&root, &all, |found| reads(&out, found)))
         })
     }
 
-    fn get_dashboard(&self, id: String) -> BoxFuture<'_, Result<Value, ApiError>> {
-        Box::pin(load_dashboard_host(self, id))
+    fn get_dashboard(&self, id: String, out: LeftOut) -> BoxFuture<'_, Result<Value, ApiError>> {
+        Box::pin(async move { load_dashboard_host(self, id, &out).await })
     }
 
     fn put_dashboard(
         &self,
         id: String,
         req: UpsertRequest,
+        out: LeftOut,
     ) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async move {
-            store::upsert(&dashboards_root(self), &id, req)?;
-            load_dashboard_host(self, id).await
+            let root = dashboards_root(self);
+            store::upsert(&root, &id, req, out.writer())?;
+            // Written, and something of a maker the writer may not read is still in it.
+            if !reads(&out, &found(&root, &id)?) {
+                return Ok(payload::withheld(&id));
+            }
+            load_dashboard_host(self, id, &out).await
         })
     }
 
@@ -172,12 +208,15 @@ impl DashboardsPort for App {
         })
     }
 
-    fn run_action(&self, id: String, req: ActionRequest) -> BoxFuture<'_, Result<Value, ApiError>> {
+    fn run_action(
+        &self,
+        id: String,
+        req: ActionRequest,
+        out: LeftOut,
+    ) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async move {
             let root = dashboards_root(self);
-            let Some(found) = clarp_dashboards::find_one(&root, &id) else {
-                return Err(ApiError::new(StatusCode::NOT_FOUND, "dashboard not found"));
-            };
+            let found = found(&root, &id)?;
             let Some(cmd) = found.manifest.action_command() else {
                 return Ok(payload::acknowledged(&req));
             };
@@ -200,6 +239,9 @@ impl DashboardsPort for App {
             )
             .await
             {
+                Ok(ran) if !reads(&out, &found) => Ok(json!({
+                    "ok": ran.ok, "action": req.action, "words_withheld": true,
+                })),
                 Ok(ran) => Ok(payload::action(&req, ran)),
                 Err(why) => Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, why)),
             }
@@ -210,8 +252,12 @@ impl DashboardsPort for App {
         &self,
         id: String,
         rel_path: String,
+        out: LeftOut,
     ) -> BoxFuture<'_, Result<(Vec<u8>, &'static str), ApiError>> {
         Box::pin(async move {
+            if out.anything() && !reads(&out, &found(&dashboards_root(self), &id)?) {
+                return Err(withheld());
+            }
             let file = store::asset(&dashboards_root(self), &id, &rel_path)?;
             let bytes = std::fs::read(&file).map_err(|_| {
                 ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "failed reading asset")
@@ -221,26 +267,30 @@ impl DashboardsPort for App {
     }
 }
 
-/// `GET /dashboards` — list all custom dashboards served by this Host.
+/// `GET /dashboards` — list all custom dashboards served by this Host; of one made by an agent
+/// the reader may not read, its id alone.
 async fn list_dashboards<P: DashboardsPort>(
     State(port): State<P>,
+    Extension(out): Extension<LeftOut>,
 ) -> Result<Json<Value>, ApiError> {
-    port.list_dashboards().await.map(Json)
+    port.list_dashboards(out).await.map(Json)
 }
 
 /// `GET /dashboards/{id}` — load a custom dashboard's live payload (`spec` or `html`).
 async fn get_dashboard<P: DashboardsPort>(
     State(port): State<P>,
+    Extension(out): Extension<LeftOut>,
     AxumPath(id): AxumPath<String>,
 ) -> Result<Json<Value>, ApiError> {
     let id = requested_id(&id, INVALID_ID)?;
-    port.get_dashboard(id).await.map(Json)
+    port.get_dashboard(id, out).await.map(Json)
 }
 
 /// `PUT /dashboards/{id}` — create or update a dashboard under `<data_dir>/dashboards/<id>/`;
 /// with `?validate_only=1` only check a native one's `spec`, and write and run nothing.
 async fn put_dashboard<P: DashboardsPort>(
     State(port): State<P>,
+    Extension(out): Extension<LeftOut>,
     AxumPath(id): AxumPath<String>,
     RawQuery(query): RawQuery,
     body: Bytes,
@@ -250,7 +300,7 @@ async fn put_dashboard<P: DashboardsPort>(
     if crate::render_spec::validate_only(query.as_deref()) {
         return Ok(Json(payload::validation(&req)?));
     }
-    port.put_dashboard(id, req).await.map(Json)
+    port.put_dashboard(id, req, out).await.map(Json)
 }
 
 /// `DELETE /dashboards/{id}` — delete a custom dashboard.
@@ -266,13 +316,14 @@ async fn delete_dashboard<P: DashboardsPort>(
 /// `POST /dashboards/{id}/action` — invoke a dashboard's `action_command`.
 async fn run_action<P: DashboardsPort>(
     State(port): State<P>,
+    Extension(out): Extension<LeftOut>,
     AxumPath(id): AxumPath<String>,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
     let id = requested_id(&id, INVALID_ID_SHORT)?;
     let req: ActionRequest = serde_json::from_slice(&body)
         .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, format!("invalid JSON: {e}")))?;
-    port.run_action(id, req).await.map(Json)
+    port.run_action(id, req, out).await.map(Json)
 }
 
 /// `GET /dashboards/{id}/assets/{*path}` — serve static files inside a directory dashboard
@@ -280,6 +331,7 @@ async fn run_action<P: DashboardsPort>(
 /// privileges.
 async fn get_asset<P: DashboardsPort>(
     State(port): State<P>,
+    Extension(out): Extension<LeftOut>,
     AxumPath((id, rel_path)): AxumPath<(String, String)>,
     presented: Option<Extension<Presented>>,
     req_headers: HeaderMap,
@@ -291,7 +343,7 @@ async fn get_asset<P: DashboardsPort>(
         ));
     }
     let id = requested_id(&id, INVALID_ID_SHORT)?;
-    let (bytes, content_type) = port.read_asset(id, rel_path).await?;
+    let (bytes, content_type) = port.read_asset(id, rel_path, out).await?;
     let total = bytes.len() as u64;
     let range = req_headers
         .get(header::RANGE)

@@ -643,6 +643,9 @@ pub fn summary(
     if let Some(source) = &record.branch_from {
         row["branch_from"] = source.public();
     }
+    if let Some(by) = &record.branched_by {
+        row["branched_by"] = json!(by);
+    }
     own_provider_fields(&mut row, record);
     // A chat that is or was a helper's says so, only there: a helper's own chat, and one whose
     // agent is a helper no more. An app can tell a helper's chat by this field alone, and an

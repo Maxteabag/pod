@@ -61,7 +61,7 @@ fn admin_gap_help_reports_the_selected_command_without_dispatching() {
         ("-h", "usage: pod-admin COMMAND [ARGS...]"),
         (
             "agent --help",
-            "usage: pod-admin agent [-h] {archive,create,fork,helper-state,list,provider,transit}",
+            "usage: pod-admin agent [-h] {archive,archived,branch,cost,create,diff,fork,helper-state,list,mute,proactive,provider,rename,snooze,tools,transit}",
         ),
         ("agent create -h", "usage: pod-admin agent create [-h]"),
         (

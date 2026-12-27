@@ -404,12 +404,20 @@ async fn post(
         "/controller-actions/mappings" => "mappings",
         _ => return ApiError::new(StatusCode::NOT_FOUND, "not found").into_response(),
     };
-    if op != "mappings" && principal != Principal::Administrator {
-        return ApiError::new(
-            StatusCode::FORBIDDEN,
-            "only a local administrator can define controller actions",
-        )
-        .into_response();
+    if op != "mappings" {
+        let refusal = || {
+            ApiError::new(
+                StatusCode::FORBIDDEN,
+                "only a local administrator can define controller actions",
+            )
+        };
+        let owner = principal == Principal::Administrator;
+        let what = format!("{op} controller action");
+        let asked =
+            crate::controls::owner_or_agent(&app, &principal, &headers, &what, owner, refusal);
+        if let Err(refused) = asked.await {
+            return refused.into_response();
+        }
     }
     response(
         if op == "create" {

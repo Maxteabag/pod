@@ -328,7 +328,7 @@ pub(super) async fn schedule(app: &App, args: &[String]) -> ToolAnswer {
     let desk = app.schedules.clone();
     let Some((command, rest)) = args.split_first() else {
         let why = "the following arguments are required: schedule_command";
-        return usage("", "{list,add,toggle,remove} ...", why);
+        return usage("", "{list,add,edit,toggle,remove} ...", why);
     };
     match command.as_str() {
         "list" => {
@@ -476,9 +476,9 @@ pub(super) async fn schedule(app: &App, args: &[String]) -> ToolAnswer {
             let said = python::text(other);
             let why = format!(
                 "argument schedule_command: invalid choice: {said} (choose from 'list', 'add', \
-                 'toggle', 'remove')"
+                 'edit', 'toggle', 'remove')"
             );
-            usage("", "{list,add,toggle,remove} ...", &why)
+            usage("", "{list,add,edit,toggle,remove} ...", &why)
         }
     }
 }

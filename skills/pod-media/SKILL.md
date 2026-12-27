@@ -20,6 +20,12 @@ are media, not artifacts. Do not copy files into Pod storage or write media
 database rows directly; the server owns storage. Preserve profile-gallery,
 preview, swipe, zoom, and native sharing behavior.
 
+## Delete a picture
+
+`pod-admin picture delete ASSET_ID` (Host contract 319) removes a published picture; `ASSET_ID` is the
+part after `/media/`. It cannot be undone and the chat then shows that the picture was removed, so do it
+only when the user asked, or for one you published by mistake.
+
 ## Receiving chat attachments
 
 On Host contract 276 with `chunked_uploads`, Desktop sends attachments over

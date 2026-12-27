@@ -24,6 +24,7 @@ use tower::ServiceExt as _;
 
 use super::dashboards::routes::{DashboardsPort, routes_for as dashboard_routes_for};
 use super::intentions::routes::{IntentionsPort, routes_for as intention_routes_for};
+use crate::bound_privacy::LeftOut;
 use crate::edge::{ApiError, Principal};
 use crate::oracle::handoffs::{OracleHandoffsPort, routes_for as oracle_handoff_routes_for};
 use crate::pairing::Scope;
@@ -83,7 +84,7 @@ struct MockDashboardsPort {
 }
 
 impl DashboardsPort for MockDashboardsPort {
-    fn list_dashboards(&self) -> BoxFuture<'_, Result<Value, ApiError>> {
+    fn list_dashboards(&self, _: LeftOut) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async move {
             let guard = self.items.lock().unwrap();
             let list: Vec<Value> = guard.values().cloned().collect();
@@ -91,7 +92,7 @@ impl DashboardsPort for MockDashboardsPort {
         })
     }
 
-    fn get_dashboard(&self, id: String) -> BoxFuture<'_, Result<Value, ApiError>> {
+    fn get_dashboard(&self, id: String, _: LeftOut) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async move {
             let guard = self.items.lock().unwrap();
             guard
@@ -105,6 +106,7 @@ impl DashboardsPort for MockDashboardsPort {
         &self,
         id: String,
         req: UpsertRequest,
+        _: LeftOut,
     ) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async move {
             let entry = json!({
@@ -127,7 +129,12 @@ impl DashboardsPort for MockDashboardsPort {
         })
     }
 
-    fn run_action(&self, id: String, req: ActionRequest) -> BoxFuture<'_, Result<Value, ApiError>> {
+    fn run_action(
+        &self,
+        id: String,
+        req: ActionRequest,
+        _: LeftOut,
+    ) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async move {
             if !self.items.lock().unwrap().contains_key(&id) {
                 return Err(ApiError::new(StatusCode::NOT_FOUND, "dashboard not found"));
@@ -145,6 +152,7 @@ impl DashboardsPort for MockDashboardsPort {
         &self,
         id: String,
         rel_path: String,
+        _: LeftOut,
     ) -> BoxFuture<'_, Result<(Vec<u8>, &'static str), ApiError>> {
         Box::pin(async move {
             self.assets
@@ -164,7 +172,9 @@ async fn dashboards_router_zero_disk_mock_port_contract() {
         ("ops".into(), "style.css".into()),
         (b"body { color: #fff; }".to_vec(), "text/css; charset=utf-8"),
     );
-    let router = dashboard_routes_for::<MockDashboardsPort>().with_state(port);
+    let router = dashboard_routes_for::<MockDashboardsPort>()
+        .layer(axum::Extension(LeftOut::nothing()))
+        .with_state(port);
 
     // Invalid id & malformed JSON return 400 before touching the port.
     let (status, _) = send_json(&router, Method::GET, "/dashboards/BAD!ID", None).await;

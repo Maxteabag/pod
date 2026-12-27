@@ -112,6 +112,7 @@ fn no_store(outcome: Start) -> Result<Response, ApiError> {
 
 pub(super) async fn prepare(
     State(app): State<App>,
+    _: ActingAgent,
     Extension(principal): Extension<Principal>,
     Json(raw): Json<Value>,
 ) -> Result<Response, ApiError> {
@@ -169,6 +170,7 @@ struct Refresh {
 
 pub(super) async fn refresh(
     State(app): State<App>,
+    _: ActingAgent,
     Extension(principal): Extension<Principal>,
     Json(raw): Json<Value>,
 ) -> Result<Response, ApiError> {
@@ -243,6 +245,7 @@ struct Attach {
 
 pub(super) async fn attach(
     State(app): State<App>,
+    _: ActingAgent,
     Extension(principal): Extension<Principal>,
     Json(raw): Json<Value>,
 ) -> Answered {
@@ -338,6 +341,7 @@ struct Fork {
 
 pub(super) async fn fork(
     State(app): State<App>,
+    _: ActingAgent,
     Extension(principal): Extension<Principal>,
     Json(raw): Json<Value>,
 ) -> Answered {

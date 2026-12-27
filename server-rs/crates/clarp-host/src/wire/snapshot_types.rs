@@ -151,6 +151,8 @@ pub(crate) struct WireAgentRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub branch_from: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub branched_by: Option<crate::session_history::branches::BranchedBy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub helper_state: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub child_count: Option<usize>,

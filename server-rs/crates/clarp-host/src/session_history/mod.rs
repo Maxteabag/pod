@@ -10,6 +10,7 @@
 
 mod active;
 pub(crate) mod branches;
+mod later;
 mod routes;
 
 pub use routes::routes;
@@ -247,6 +248,20 @@ fn cleanup_file(path: &Path) {
             path.display()
         );
     }
+}
+
+/// The names these agents' own tools have for what was said with them: the session that goes on
+/// and those of the saved chats.
+pub(crate) fn native_sessions(app: &App, agents: &[Arc<Member>]) -> HashSet<String> {
+    let mut named = HashSet::new();
+    for member in agents {
+        let record = &member.record;
+        named.insert(record.conversation_id.clone());
+        named.extend(member.agent.view().status.backend_session.clone());
+        let saved = load_index(&history_dir(app, &record.agent_id)).unwrap_or_default();
+        named.extend(saved.into_iter().filter_map(|entry| entry.backend_session));
+    }
+    named
 }
 
 fn load_index(dir: &Path) -> Result<Vec<SessionHistoryEntry>, String> {

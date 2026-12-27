@@ -3,6 +3,8 @@
 //! Who acts and why is the kernel's rule ([`clarp_kernel::control`]); this finds out whose turn a
 //! token is, asks the agent, and answers in the Python Host's shapes and words.
 
+use axum::extract::FromRequestParts;
+use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode};
 use clarp_kernel::control::{self, Control};
 use clarp_kernel::python;
@@ -52,12 +54,106 @@ impl MutationCaller {
         bound_privacy::may_read(&self.reader, record)
     }
 
+    /// Whether an agent asks, and not the owner.
+    pub(crate) fn is_agent(&self) -> bool {
+        self.reader != Reader::Owner
+    }
+
+    /// Who asks to change something about the agent `key` names (its session name or its id):
+    /// an agent changes only one it may read, and the Host's log says which agent did it.
+    /// Whom nobody is named after is the route's to refuse.
+    pub(crate) async fn changing(
+        app: &App,
+        principal: &Principal,
+        headers: &HeaderMap,
+        key: &str,
+        route: &str,
+    ) -> Result<Self, ApiError> {
+        let by = Self::from_request(app, principal, headers).await?;
+        if by.is_agent() {
+            if let Some(member) = app.fleet.directory().anyone(python::strip(key)) {
+                by.require_readable(&member.record)?;
+            }
+            eprintln!("clarp-host: agent request: {route} ({})", by.actor);
+        }
+        Ok(by)
+    }
+
     pub(crate) fn require_readable(&self, record: &AgentRecord) -> Result<(), ApiError> {
         if self.may_read(record) {
             Ok(())
         } else {
             Err(bound_privacy::words_refused(&record.persona))
         }
+    }
+}
+
+/// Who asks what the owner may do, by a route of the Host: the owner, where `owner` says it is
+/// they (`Ok("user")`), or an agent as [`acting`] lets one (`Ok("agent:<session>")`). Anybody
+/// else is told `refusal`. A paired device never asks as an agent.
+pub(crate) async fn owner_or_agent(
+    app: &App,
+    principal: &Principal,
+    headers: &HeaderMap,
+    route: &str,
+    owner: bool,
+    refusal: impl FnOnce() -> ApiError,
+) -> Result<String, ApiError> {
+    let agent = principal.is_agent_request(headers);
+    if agent && principal.device_id().is_none() {
+        return acting(app, turn_of(headers), route).await;
+    }
+    if owner && !agent {
+        return Ok(control::USER.to_owned());
+    }
+    Err(refusal())
+}
+
+/// The agent that does `what`, which the owner may do, in its own name (feature
+/// `agent_expanded_capabilities`): one that proves whose turn it is, on a Host that no
+/// organization manages. The Host's log names it.
+pub(crate) async fn acting(app: &App, turn: Option<&str>, what: &str) -> Result<String, ApiError> {
+    let forbidden = |why| ApiError::new(StatusCode::FORBIDDEN, why);
+    let turn = turn.map(str::trim).filter(|turn| !turn.is_empty());
+    let Some(member) = crate::turn_identity::presented(app, turn).await? else {
+        return Err(forbidden("verified_turn_required"));
+    };
+    if crate::features::package_control::managed(app) {
+        return Err(forbidden("organization_managed"));
+    }
+    let actor = format!("agent:{}", member.record.session);
+    eprintln!("clarp-host: agent request: {what} ({actor})");
+    Ok(actor)
+}
+
+/// The same for a command of `pod-admin`: `None` where the owner's token came with it.
+pub(crate) async fn owner_or_agent_call(
+    app: &App,
+    call: &crate::tools::ToolCall,
+    owner_token: bool,
+    what: &str,
+) -> Result<Option<String>, ApiError> {
+    if owner_token {
+        return Ok(None);
+    }
+    let turn = call.env.get(crate::turn_identity::TURN_ENV);
+    let turn = turn.map(String::as_str);
+    acting(app, turn, what).await.map(Some)
+}
+
+/// For a route that has its own rule for the owner and the devices: an agent's token passes
+/// where [`acting`] lets the agent.
+pub(crate) struct ActingAgent;
+
+impl FromRequestParts<App> for ActingAgent {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, ApiError> {
+        if parts.extensions.get::<Principal>() == Some(&Principal::Tools) {
+            let what = format!("{} {}", parts.method, parts.uri.path());
+            acting(app, turn_of(&parts.headers), &what).await?;
+        }
+        Ok(Self)
     }
 }
 

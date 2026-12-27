@@ -20,7 +20,9 @@ use crate::{ids, wire};
 
 use super::boot::{retire_goals, setup};
 use super::records::{bound_as, creation_picture, voice_or_contact};
-use super::{AgentRecord, ContactAsked, Fleet, Member, NotMade, Told, non_empty, picture_name};
+use super::{
+    AgentRecord, ContactAsked, Fleet, Forked, Member, NotMade, Told, non_empty, picture_name,
+};
 
 impl Fleet {
     fn routing(&self) -> crate::config::EffectiveGateway {

@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use tokio::sync::oneshot;
 
+use crate::controls::ActingAgent;
 use crate::edge::ApiError;
 type Answered = Result<Json<Value>, ApiError>;
 
@@ -82,6 +83,7 @@ pub(in crate::oracle) fn capability_fields(
 
 async fn capability(
     State(app): State<App>,
+    _: ActingAgent,
     Extension(principal): Extension<Principal>,
 ) -> Result<impl IntoResponse, ApiError> {
     let owner = owner(&principal)?;
@@ -92,13 +94,8 @@ async fn capability(
     ))
 }
 
+/// Whose call it is: an agent, which [`ActingAgent`] let in, holds the administrator's.
 fn owner(principal: &Principal) -> Result<String, ApiError> {
-    if matches!(principal, Principal::Tools) {
-        return Err(error((
-            StatusCode::FORBIDDEN,
-            "Oracle WebRTC requires full-device authentication",
-        )));
-    }
     caller(principal)
 }
 
@@ -157,6 +154,7 @@ impl Offer {
 
 async fn create(
     State(app): State<App>,
+    _: ActingAgent,
     Extension(principal): Extension<Principal>,
     Json(raw): Json<Value>,
 ) -> Answered {
@@ -376,6 +374,7 @@ struct Control {
 
 async fn status(
     State(app): State<App>,
+    _: ActingAgent,
     Extension(principal): Extension<Principal>,
     Query(query): Query<Lookup>,
 ) -> Answered {
@@ -390,6 +389,7 @@ async fn status(
 
 async fn control(
     State(app): State<App>,
+    _: ActingAgent,
     Extension(principal): Extension<Principal>,
     Json(request): Json<Control>,
 ) -> Answered {
@@ -407,6 +407,7 @@ async fn control(
 
 async fn close(
     State(app): State<App>,
+    _: ActingAgent,
     Extension(principal): Extension<Principal>,
     Json(request): Json<Lookup>,
 ) -> Answered {

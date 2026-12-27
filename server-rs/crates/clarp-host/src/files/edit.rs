@@ -2,11 +2,15 @@
 use std::io::Write;
 
 use axum::body::Bytes;
+use axum::extract::Extension;
+use axum::http::HeaderMap;
 use rustix::fs::{self, AtFlags, FileType, RenameFlags};
 use rustix::io::Errno;
 use serde::Deserialize;
 
 use super::*;
+use crate::controls::MutationCaller;
+use crate::edge::Principal;
 
 #[derive(Deserialize)]
 struct Target {
@@ -27,12 +31,35 @@ fn parse<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T, ApiError> {
     serde_json::from_slice(body).map_err(|_| refused(StatusCode::BAD_REQUEST, "bad json"))
 }
 
-pub(super) async fn save(State(app): State<App>, body: Bytes) -> Result<Json<Value>, ApiError> {
+/// An agent writes in its own name, and only beneath an agent it may read.
+async fn may_write(
+    app: &App,
+    principal: &Principal,
+    headers: &HeaderMap,
+    target: &Target,
+) -> Result<(), ApiError> {
+    if *principal != Principal::Tools {
+        return Ok(());
+    }
+    let what = format!("write {} of {}", target.path, target.session);
+    crate::controls::acting(app, crate::edge::turn_of(headers), &what).await?;
+    let session = &target.session;
+    MutationCaller::changing(app, principal, headers, session, "write a file").await?;
+    Ok(())
+}
+
+pub(super) async fn save(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
     let Save {
         target,
         content,
         create,
     } = parse(&body)?;
+    may_write(&app, &principal, &headers, &target).await?;
     change(&app, target, move |parent, name, reply| {
         let saved = write_file(parent, name, &content, create.unwrap_or(false))?;
         reply["size"] = json!(saved.len());
@@ -42,8 +69,15 @@ pub(super) async fn save(State(app): State<App>, body: Bytes) -> Result<Json<Val
     .await
 }
 
-pub(super) async fn mkdir(State(app): State<App>, body: Bytes) -> Result<Json<Value>, ApiError> {
-    change(&app, parse(&body)?, |parent, name, _| {
+pub(super) async fn mkdir(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
+    let target: Target = parse(&body)?;
+    may_write(&app, &principal, &headers, &target).await?;
+    change(&app, target, |parent, name, _| {
         fs::mkdirat(parent, name, Mode::RWXU).map_err(failure)
     })
     .await

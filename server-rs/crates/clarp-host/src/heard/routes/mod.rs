@@ -95,10 +95,8 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
         let owner = match parts.extensions.get::<Principal>() {
             Some(Principal::Device { device_id, .. }) => device_id.as_str(),
             Some(Principal::Administrator) if app.config.auth_token.is_empty() => "",
-            Some(Principal::Administrator) => clarp_kernel::calls::ADMINISTRATOR,
-            Some(Principal::Tools) => {
-                return Err(no_clip(refuse(StatusCode::FORBIDDEN, "not your call")));
-            }
+            // An agent takes part in a call as every call route has it: as the administrator.
+            Some(Principal::Administrator | Principal::Tools) => clarp_kernel::calls::ADMINISTRATOR,
             None => {
                 return Err(no_clip(refuse(
                     StatusCode::UNAUTHORIZED,

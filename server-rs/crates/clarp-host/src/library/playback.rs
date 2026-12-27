@@ -144,22 +144,30 @@ async fn audio_maker(
     Ok(member.clone())
 }
 
-/// The agent whose audio this is, for a report that the user listens to it: that comes from
-/// their own devices with full access, and never from an agent.
+/// The agent whose audio this is, for a report that it is listened to: from the user's own
+/// devices with full access, or from an agent in its own name, whose stretches are kept under
+/// that name and never under a device of the user's.
 pub(super) async fn listened_by_user(
     app: &App,
     id: &str,
     principal: &Principal,
     headers: &HeaderMap,
-) -> Result<Arc<Member>, ApiError> {
+) -> Result<(Arc<Member>, String), ApiError> {
     events::full(principal)?;
-    if *principal == Principal::Tools {
-        return Err(refused(
+    let refusal = || {
+        refused(
             StatusCode::FORBIDDEN,
             "playback progress comes from the user's own devices",
-        ));
-    }
-    audio_maker(app, id, principal, headers).await
+        )
+    };
+    let what = format!("report playback of {id}");
+    let by = crate::controls::owner_or_agent(app, principal, headers, &what, true, refusal).await?;
+    let from = match principal.device_id() {
+        Some(device) => device.to_owned(),
+        None if by == clarp_kernel::control::USER => "administrator".to_owned(),
+        None => by,
+    };
+    Ok((audio_maker(app, id, principal, headers).await?, from))
 }
 
 /// `GET /artifacts/<id>/playback-progress`.
@@ -182,7 +190,7 @@ pub(super) async fn write(
     principal: &Principal,
     headers: &HeaderMap,
 ) -> Result<Value, ApiError> {
-    let member = listened_by_user(app, id, principal, headers).await?;
+    let (member, _) = listened_by_user(app, id, principal, headers).await?;
     let report = PlaybackReport::parse(&object(body)?)
         .map_err(|why| refused(StatusCode::BAD_REQUEST, why))?;
     let (app, id) = (app.clone(), id.to_owned());

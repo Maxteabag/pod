@@ -36,8 +36,26 @@ marker and **Compare** opens the chosen chat or focuses its existing pane.
 If the new chat's first history read fails, **Retry** reads that same chat.
 Creating a second fork is a separate action.
 
-Only an owner or full device can create these branches. An agent delegating a
-task uses `pod-sub-agent fork`. For a one-off status question use
+### Branch a chat yourself
+
+On a Host with `agent_conversation_branch` (contract 319) you can make such a branch too, of your own
+chat or any other you may read, also in the middle of your turn:
+
+```bash
+pod-admin agent branch                                   # your own chat, up to its last message
+pod-admin agent branch lena-1a3f --name "Lena, plan B"   # another agent's
+pod-admin agent branch lena-1a3f --message MESSAGE_ID    # up to that message
+pod-admin agent branch --full-history                    # Claude Code only: the whole session, tools included
+```
+
+The new agent stands beside the others as nobody's helper, idle, in the same folder. Its row and the
+answer say `branched_by`. It reports to nobody, so write to it with `pod-admin prompt`. Without
+`--full-history` it gets the recent text only (200 rows, 60,000 characters). The whole history of a saved
+Claude Code session is also copied with `fork_session_id` in `POST /agents`. A private agent you may not
+read cannot be branched (`403 bound_conversation`). On an older Host only the owner or a full device can
+branch.
+
+An agent delegating a task uses `pod-sub-agent fork`. For a one-off status question use
 `pod-status-fork`. The Conversation and Session views show different amounts
 of detail in the same chat. Changing the view creates no new agent.
 
@@ -131,6 +149,34 @@ pod-admin search kontoret --session lena-1a3f --positions
 Apps call `GET /search?q=WORDS[&session=][&limit=][&before=][&positions=1]` with the same
 answer. A Python Host and Rust Hosts before contract 196 have no search: read
 `GET /log` of the likely agents instead.
+
+## Saved chats, names, mute and other settings of an agent
+
+On a Host with `agent_expanded_capabilities` (contract 319):
+
+```bash
+pod-admin chats list [--session S]             # the saved chats; yours without --session
+pod-admin chats show CHAT_ID [--session S]
+pod-admin chats new [--session S] [--compacted]    # a fresh chat, or one that opens with a summary
+pod-admin chats restore CHAT_ID [--session S]
+pod-admin chats delete CHAT_ID [--session S]       # cannot be undone
+pod-admin agent rename SESSION "New name"
+pod-admin agent mute SESSION on|off
+pod-admin agent snooze SESSION --minutes 60        # or --until-ms MS, --clear
+pod-admin agent archived [--limit N]               # agents that are put away
+pod-admin agent cost [SESSION]
+pod-admin agent diff [SESSION] [--base REF]        # what changed in its folder
+pod-admin agent tools SESSION --set a,b            # connected MCP servers; --none, --user-mcp on|off|default
+```
+
+A new or restored chat of your own waits for the end of your turn (`--when turn_end`): you finish this
+turn in the old chat and the next message lands in the new one. Your own memory of this chat ends there,
+so write down what you need first. A Host that restarts before then forgets the request. For another
+agent it happens at once (`--when now`) and is refused with `409` while that agent works.
+
+Rename, mute, snooze or change other agents, and delete saved chats, when the user asked for it or it
+follows from their request: a muted or snoozed agent does not reach their phone. A private agent you may
+not read answers `403 bound_conversation`.
 
 ## Show or switch a model
 

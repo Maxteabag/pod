@@ -20,6 +20,7 @@ mod events;
 mod guards;
 mod jobs;
 mod make_agent;
+mod own_ask;
 mod server_info;
 mod turn_queue;
 mod types;
@@ -33,6 +34,7 @@ pub(crate) use commands::*;
 use conversation::*;
 use events::*;
 pub use make_agent::*;
+pub(crate) use own_ask::{own_ask, path_segment};
 pub(crate) use server_info::*;
 
 pub(crate) use devices::{

@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::extract::{Extension, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::edge::{App, Principal};
+use crate::edge::{ApiError, App, Principal};
 use crate::line::{Heard, Socket, Told};
 use crate::pairing::Scope;
 use crate::privacy_e2e::ViaE2eTunnel;
@@ -275,32 +275,36 @@ pub(crate) fn routes() -> Router<App> {
         .route("/local-bridge/stream", get(stream_handler))
 }
 
-fn require_bridge_owner(app: &App, principal: &Principal) -> Result<String, Box<Response>> {
-    if !principal.connector_owner(app) {
-        return Err(Box::new(
-            (
-                StatusCode::FORBIDDEN,
-                Json(json!({
-                    "error": "bridge_owner_required",
-                    "message": "Local computer bridge control requires an owner or full-scope paired device"
-                })),
-            )
-                .into_response(),
-        ));
-    }
-    Ok(match principal {
-        Principal::Administrator => "administrator".to_owned(),
-        Principal::Device { device_id, .. } => device_id.clone(),
-        Principal::Tools => return Err(Box::new(StatusCode::FORBIDDEN.into_response())),
+/// Who has the bridge in hand: a device by its id, the administrator, or an agent in its own
+/// name.
+async fn require_bridge_owner(
+    app: &App,
+    principal: &Principal,
+    headers: &HeaderMap,
+    what: &str,
+) -> Result<String, ApiError> {
+    let refusal = || {
+        let why = "Local computer bridge control requires an owner or full-scope paired device";
+        let body = json!({ "error": "bridge_owner_required", "message": why });
+        ApiError::custom(StatusCode::FORBIDDEN, why, body)
+    };
+    let owner = principal.connector_owner(app);
+    let by = crate::controls::owner_or_agent(app, principal, headers, what, owner, refusal).await?;
+    Ok(match principal.device_id() {
+        Some(device) => device.to_owned(),
+        None if by == clarp_kernel::control::USER => "administrator".to_owned(),
+        None => by,
     })
 }
 
 async fn status_handler(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
 ) -> Response {
-    if let Err(resp) = require_bridge_owner(&app, &principal) {
-        return *resp;
+    let what = "read the local bridge";
+    if let Err(why) = require_bridge_owner(&app, &principal, &headers, what).await {
+        return why.into_response();
     }
     Json(app.local_bridge.status()).into_response()
 }
@@ -309,11 +313,13 @@ async fn register_handler(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
     via_tunnel: Option<Extension<ViaE2eTunnel>>,
+    headers: HeaderMap,
     Json(req): Json<RegisterRequest>,
 ) -> Response {
-    let device_id = match require_bridge_owner(&app, &principal) {
+    let what = "register the local bridge";
+    let device_id = match require_bridge_owner(&app, &principal, &headers, what).await {
         Ok(id) => id,
-        Err(resp) => return *resp,
+        Err(why) => return why.into_response(),
     };
     let e2e_encrypted = via_tunnel.is_some();
     if app.e2e_identity.is_some() && !e2e_encrypted {
@@ -342,9 +348,11 @@ async fn register_handler(
 async fn disconnect_handler(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
 ) -> Response {
-    if let Err(resp) = require_bridge_owner(&app, &principal) {
-        return *resp;
+    let what = "disconnect the local bridge";
+    if let Err(why) = require_bridge_owner(&app, &principal, &headers, what).await {
+        return why.into_response();
     }
     Json(app.local_bridge.disconnect()).into_response()
 }
@@ -420,10 +428,12 @@ async fn stream_handler(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
     Query(query): Query<StreamQuery>,
+    headers: HeaderMap,
     socket: Socket,
 ) -> Response {
-    if let Err(resp) = require_bridge_owner(&app, &principal) {
-        return *resp;
+    let what = "stream the local bridge";
+    if let Err(why) = require_bridge_owner(&app, &principal, &headers, what).await {
+        return why.into_response();
     }
     let rx = match app.local_bridge.attach_receiver(&query.bridge_id) {
         Ok(rx) => rx,

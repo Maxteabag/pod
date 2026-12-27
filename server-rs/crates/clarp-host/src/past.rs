@@ -22,16 +22,17 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use axum::extract::Query;
+use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::routing::get;
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use clarp_actor::ImportedRow;
 use clarp_backend::{history, past};
 use clarp_kernel::told;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::bound_privacy::{LeftOut, Reader};
 use crate::edge::App;
 use crate::{ids, wire};
 
@@ -58,7 +59,15 @@ pub(crate) fn codex_home(home: &Path) -> PathBuf {
 /// `GET /past-sessions?cwd=&backend=&scope=`: the sessions a tool kept in a directory
 /// (`scope=all`: in every directory), the newest first, for an app that offers to take one
 /// up. A tool whose sessions this Host does not read has none to offer.
-async fn listed(Query(query): Query<HashMap<String, String>>) -> Json<Value> {
+///
+/// An agent is not told the sessions of an agent it may not read, neither the one that goes on
+/// nor those of its saved chats; and of a tool whose own folder such an agent works in, none:
+/// whose they are cannot be told there.
+async fn listed(
+    State(app): State<App>,
+    Extension(out): Extension<LeftOut>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Json<Value> {
     let asked = |key: &str| query.get(key).map_or("", |said| said.trim());
     let home = crate::config::home();
     let cwd = crate::config::typed_path(asked("cwd"), &home)
@@ -73,6 +82,20 @@ async fn listed(Query(query): Query<HashMap<String, String>>) -> Json<Value> {
         OF_A_DIRECTORY
     };
     let (root, codex, of) = (projects(&home), codex_home(&home), cwd.clone());
+    let private = out.agents();
+    let backend = clarp_backend::canonical_id(&tool);
+    let shares_a_folder = private.iter().any(|member| {
+        let record = &member.record;
+        let agy = clarp_backend::own_provider::AgyOwnProvider::store_for_home(Path::new(
+            &record.agy_home,
+        ));
+        clarp_backend::canonical_id(&record.backend) == backend
+            && match backend {
+                CODEX => Path::new(&record.codex_home) == codex,
+                clarp_backend::agy_acp::ID => agy == clarp_backend::agy_acp::native_store(),
+                _ => true,
+            }
+    });
     let opencode = history::opencode::database(&home);
     let agy = clarp_backend::agy_acp::native_store();
     let read = move || match clarp_backend::canonical_id(&tool) {
@@ -96,7 +119,13 @@ async fn listed(Query(query): Query<HashMap<String, String>>) -> Json<Value> {
         clarp_backend::agy_acp::ID => past::agy_sessions(&agy, if all { "" } else { &of }, limit),
         _ => past::claude_sessions(&root, &of, all, limit),
     };
-    let sessions = tokio::task::spawn_blocking(read).await.unwrap_or_default();
+    let mut sessions = tokio::task::spawn_blocking(read).await.unwrap_or_default();
+    if shares_a_folder {
+        sessions.clear();
+    } else if !private.is_empty() {
+        let theirs = crate::session_history::native_sessions(&app, &private);
+        sessions.retain(|row| row["id"].as_str().is_some_and(|id| !theirs.contains(id)));
+    }
     Json(json!({
         "cwd": cwd, "scope": if all { "all" } else { "workspace" }, "sessions": sessions,
     }))
@@ -140,6 +169,32 @@ fn owner_of(app: &App, session: &str) -> Option<(String, String)> {
     };
     let owner = directory.members.iter().find(owns)?;
     Some((owner.record.agent_id.clone(), owner.record.session.clone()))
+}
+
+/// Refuses to an agent the session of one it may not read: neither the one that goes on nor
+/// one of its saved chats is taken up, copied or opened.
+fn may_take(app: &App, session: &str, reader: &Reader) -> Result<(), Refused> {
+    let directory = app.fleet.directory();
+    let everyone = directory.members.iter().chain(directory.janitors.iter());
+    let private: Vec<_> = everyone
+        .filter(|member| !crate::bound_privacy::may_read(reader, &member.record))
+        .cloned()
+        .collect();
+    let theirs = private.iter().find(|member| {
+        let one = std::slice::from_ref(*member);
+        crate::session_history::native_sessions(app, one).contains(session)
+    });
+    match theirs {
+        None => Ok(()),
+        Some(member) => {
+            let message = crate::bound_privacy::refusal_words(&member.record.persona);
+            Err(refused(
+                StatusCode::FORBIDDEN,
+                crate::bound_privacy::REFUSED,
+                &message,
+            ))
+        }
+    }
 }
 
 /// The turns of a transcript as rows of the conversation of the agent that begins with
@@ -289,6 +344,7 @@ pub(crate) async fn begins(
     app: &App,
     asked: &Map<String, Value>,
     cwd: &Path,
+    reader: &Reader,
 ) -> Result<Begins, Refused> {
     let said = |key: &str| {
         let text = asked
@@ -300,6 +356,9 @@ pub(crate) async fn begins(
     let (resume, fork) = (said("resume_session_id"), said("fork_session_id"));
     if resume.is_none() && fork.is_none() {
         return Ok(Begins::Afresh);
+    }
+    for session in [&resume, &fork].into_iter().flatten() {
+        may_take(app, session, reader)?;
     }
     let tool = said("backend").unwrap_or_else(|| CLAUDE.to_string());
     if tool.eq_ignore_ascii_case(CODEX) {

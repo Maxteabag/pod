@@ -30,6 +30,10 @@ pub struct Manifest {
     pub command: Option<String>,
     #[serde(default)]
     pub action_command: Option<String>,
+    /// Who wrote it: an agent's id, or the word the Host has for its owner. A dashboard dropped
+    /// in as a file, and one written before this was kept, names nobody.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maker: Option<String>,
 }
 
 impl Manifest {

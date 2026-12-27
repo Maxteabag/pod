@@ -32,7 +32,7 @@ fn the_pair_admin_tool_requires_owner_authority_and_lists_only_public_device_fie
         .ended();
     assert_eq!(refused.status.code(), Some(1));
     assert!(refused.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("owner token required"));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("verified_turn_required"));
 
     let (exit, stdout, stderr) = run(&["clarp-admin", "pair", "create", "--json"]);
     assert_eq!(exit, 0, "{stderr}");

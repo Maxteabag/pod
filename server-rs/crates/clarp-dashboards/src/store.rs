@@ -2,7 +2,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use crate::discover::prettify_id;
+use crate::discover::{find_one, prettify_id};
 use crate::error::{Error, ErrorKind};
 use crate::model::{Manifest, UpsertRequest};
 
@@ -12,9 +12,19 @@ pub fn parse_upsert(body: &[u8]) -> Result<UpsertRequest, Error> {
 }
 
 /// Writes the dashboard `id` as `<root>/<id>/` (`dashboard.json`, and `index.html` when it has
-/// HTML), and removes single-file shadows of the same id.
-pub fn upsert(root: &Path, id: &str, req: UpsertRequest) -> Result<(), Error> {
+/// HTML), and removes single-file shadows of the same id. `writer` is kept as its maker, unless
+/// something of what was there before stays in the folder: then so does who made that.
+pub fn upsert(
+    root: &Path,
+    id: &str,
+    req: UpsertRequest,
+    writer: Option<String>,
+) -> Result<(), Error> {
     let dir = root.join(id);
+    let maker = match find_one(root, id) {
+        Some(before) if something_stays(&dir, req.html.is_some()) => before.manifest.maker,
+        _ => writer,
+    };
     std::fs::create_dir_all(&dir).map_err(|e| Error::internal(format!("mkdir failed: {e}")))?;
 
     let kind = req.kept_kind();
@@ -40,6 +50,7 @@ pub fn upsert(root: &Path, id: &str, req: UpsertRequest) -> Result<(), Error> {
         spec: if kind == "native" { req.spec } else { None },
         command: req.command.filter(|c| !c.trim().is_empty()),
         action_command: req.action_command.filter(|c| !c.trim().is_empty()),
+        maker,
     };
 
     let manifest_bytes = serde_json::to_vec_pretty(&manifest)
@@ -51,6 +62,18 @@ pub fn upsert(root: &Path, id: &str, req: UpsertRequest) -> Result<(), Error> {
     let _ = std::fs::remove_file(root.join(format!("{id}.html")));
     let _ = std::fs::remove_file(root.join(format!("{id}.json")));
     Ok(())
+}
+
+/// Whether the folder holds more than what writing a dashboard replaces: `dashboard.json`, and
+/// `index.html` where the request has a page.
+fn something_stays(dir: &Path, page: bool) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let name = entry.file_name();
+        !(name == "dashboard.json" || (page && name == "index.html"))
+    })
 }
 
 /// Removes every form of the dashboard `id`; `NotFound` when there was none.

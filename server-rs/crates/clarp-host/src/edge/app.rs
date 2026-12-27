@@ -170,12 +170,12 @@ impl App {
     }
 }
 
-pub fn router(app: App) -> Router {
-    // Resume unfinished revocations even if the owner never opens Settings again.
-    if app.config.data_dir.join("connectors.sqlite").is_file() {
-        let _ = crate::oauth_connectors::broker(&app);
-    }
-    let inner = Router::new()
+/// Every route of this Host with the guards that hold whoever asks: the words of agents bound to
+/// a provider of their own, and what may be done to a janitor. The network's own layers (who
+/// asks, packing, tags) are [`router`]'s; an agent's tool asks these routes in the same process
+/// ([`super::own_ask`]).
+pub(super) fn served(app: &App) -> Router<App> {
+    Router::new()
         .route("/server-info", get(server_info))
         .merge(crate::features::package_control::routes())
         .route("/host/start", get(host_start))
@@ -306,6 +306,14 @@ pub fn router(app: App) -> Router {
         // Cached metadata responses (`/agent-model-options`, `/harness-providers`, `/backend-usage`)
         // with exact mutation/file/epoch invalidation and ETag 304 support.
         .layer(middleware::from_fn_with_state(app.clone(), hot_route_cache))
+}
+
+pub fn router(app: App) -> Router {
+    // Resume unfinished revocations even if the owner never opens Settings again.
+    if app.config.data_dir.join("connectors.sqlite").is_file() {
+        let _ = crate::oauth_connectors::broker(&app);
+    }
+    let inner = served(&app)
         // A request waits until the start has come as far as it needs (issue 935): liveness at
         // once, the agents' rows once every agent is open, the rest once the start is done.
         .layer(middleware::from_fn_with_state(

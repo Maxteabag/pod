@@ -71,7 +71,7 @@ pub(crate) use records::{
     non_empty,
 };
 pub use records::{
-    AgentBinding, AgentRecord, Amend, ArchivedBy, ContactAsked, JanitorSeed, Left, Member,
+    AgentBinding, AgentRecord, Amend, ArchivedBy, ContactAsked, Forked, JanitorSeed, Left, Member,
     NotAmended, NotMade, PersonaSaid, PushRegistration, Pushed, Told, picture_name, shelf,
 };
 pub(crate) use storage::KEPT;
@@ -404,18 +404,14 @@ impl Fleet {
                     let _ = answer.send(self.select(&session, announce));
                 }
                 Ask::Issue {
-                    agent_issued,
+                    issued_by,
                     device_name,
                     scope,
                     ttl_seconds,
                     answer,
                 } => {
-                    let _ = answer.send(Ok(self.issue(
-                        &device_name,
-                        scope,
-                        ttl_seconds,
-                        agent_issued,
-                    )));
+                    let _ =
+                        answer.send(Ok(self.issue(&device_name, scope, ttl_seconds, issued_by)));
                 }
                 Ask::Exchange {
                     code,

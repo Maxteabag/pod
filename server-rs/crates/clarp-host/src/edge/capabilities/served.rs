@@ -5,6 +5,12 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // `POST /agents/{session}/branch` from an agent's own turn, `branched_by` on a row.
+    ("agent_conversation_branch", 319),
+    // Lockdown start, extend and notes, a decision's snooze, `GET /modules` and
+    // `GET /proactive-audit` for agents; `"when": "turn_end"` for a saved chat; lists that leave
+    // out a private agent's rows instead of refusing.
+    ("agent_expanded_capabilities", 319),
     // An unanswered HTML form has `attention_bucket` `blocking` in `GET /attention/inbox`.
     ("html_form_attention", 318),
     ("audio_chapter_thumbnails", 317), // `thumbnail_url` on `chapters` and `chapter_sections`.

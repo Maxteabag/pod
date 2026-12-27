@@ -570,7 +570,8 @@ pub(super) async fn persona(app: &App, call: &ToolCall, args: &[String]) -> Tool
     };
     if verb != "create" {
         return usage(&format!(
-            "argument action: invalid choice: '{verb}' (choose from 'create')"
+            "argument action: invalid choice: '{verb}' (choose from 'create', 'delete', \
+             'edit', 'list')"
         ));
     }
     let valued = ["--voice-id", "--personality", "--avatar-symbol"];
@@ -731,9 +732,6 @@ pub(super) async fn agent(
             agent_provider(app, call, rest, owner_token).await
         }
         Some((command, _)) => not_here(&format!("agent {command}")),
-        None => ToolAnswer::said(
-            2,
-            "usage: pod-admin agent {archive,create,fork,helper-state,list,provider,transit} ...",
-        ),
+        None => ToolAnswer::said(2, super::usage_of("agent").map_or("", |(_, usage)| usage)),
     }
 }

@@ -132,7 +132,9 @@ fn fenced(call: &ToolCall) -> Option<ToolAnswer> {
         ("pod-agent-bg" | "clarp-agent-bg", [_, "job-upsert" | "job-restart", ..]) => {
             "register a background job"
         }
-        ("pod-admin" | "clarp-admin", ["agent", "create" | "fork", ..]) => "make or fork an agent",
+        ("pod-admin" | "clarp-admin", ["agent", "create" | "fork" | "branch", ..]) => {
+            "make or fork an agent"
+        }
         ("pod-admin" | "clarp-admin", ["agent", "archive", ..]) => "put an agent away",
         ("pod-admin" | "clarp-admin", ["persona" | "portrait", ..]) => {
             "make a contact or change a picture"

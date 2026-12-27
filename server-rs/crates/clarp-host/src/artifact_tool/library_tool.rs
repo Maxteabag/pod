@@ -1,0 +1,148 @@
+//! `library ...`: the artifact libraries, through the routes the apps use
+//! ([`crate::library::libraries`]), asked in the caller's own name.
+
+use axum::http::Method;
+
+use super::*;
+use crate::edge::{own_ask, path_segment};
+
+const USAGE: &str = "library {list | create NAME [--parent ID] [--id ID] [--description D] [--icon I] [--color C] | \
+rename ID NAME | edit ID [--description D] [--icon I] [--color C] | \
+move ID (--parent ID | --top) | delete ID | add LIBRARY_ID ARTIFACT_ID}";
+
+type Ask = (Method, String, Option<Value>);
+
+fn looks(parsed: &Parsed, body: &mut Value) {
+    for (option, key) in [
+        ("--description", "description"),
+        ("--icon", "icon"),
+        ("--color", "color"),
+    ] {
+        if let Some(said) = parsed.option(option) {
+            body[key] = json!(said);
+        }
+    }
+}
+
+/// What a command line asks of the Host.
+fn asked(args: &[String]) -> Result<Ask, String> {
+    let Some((verb, rest)) = args.split_first() else {
+        return Err(format!("usage: agent_artifacts.py {USAGE}"));
+    };
+    let at = |id: &str| format!("/artifact-libraries/{}", path_segment(id));
+    Ok(match verb.as_str() {
+        "list" => {
+            parse(rest, &[], &[], &[])?;
+            (Method::GET, "/artifact-libraries".to_owned(), None)
+        }
+        "create" => {
+            let valued = ["--parent", "--id", "--description", "--icon", "--color"];
+            let parsed = parse(rest, &valued, &[], &["name"])?;
+            let mut body = json!({ "name": parsed.positional[0] });
+            looks(&parsed, &mut body);
+            if let Some(parent) = parsed.option("--parent") {
+                body["parent_library_id"] = json!(parent);
+            }
+            if let Some(id) = parsed.option("--id") {
+                body["library_id"] = json!(id);
+            }
+            (Method::POST, "/artifact-libraries".to_owned(), Some(body))
+        }
+        "rename" => {
+            let parsed = parse(rest, &[], &[], &["library_id", "name"])?;
+            let body = json!({ "name": parsed.positional[1] });
+            (Method::PATCH, at(&parsed.positional[0]), Some(body))
+        }
+        "edit" => {
+            let valued = ["--description", "--icon", "--color"];
+            let parsed = parse(rest, &valued, &[], &["library_id"])?;
+            let mut body = json!({});
+            looks(&parsed, &mut body);
+            if body.as_object().is_some_and(Map::is_empty) {
+                return Err("one of --description, --icon, --color is required".to_owned());
+            }
+            (Method::PATCH, at(&parsed.positional[0]), Some(body))
+        }
+        "move" => {
+            let parsed = parse(rest, &["--parent"], &["--top"], &["library_id"])?;
+            let parent = match (parsed.option("--parent"), parsed.flags.contains("--top")) {
+                (Some(parent), false) if !parent.trim().is_empty() => json!(parent),
+                (None, true) => Value::Null,
+                _ => return Err("exactly one of --parent ID, --top is required".to_owned()),
+            };
+            let body = json!({ "parent_library_id": parent });
+            (Method::PATCH, at(&parsed.positional[0]), Some(body))
+        }
+        "delete" => {
+            let parsed = parse(rest, &[], &[], &["library_id"])?;
+            (Method::DELETE, at(&parsed.positional[0]), None)
+        }
+        "add" => {
+            let parsed = parse(rest, &[], &[], &["library_id", "artifact_id"])?;
+            let path = format!("/artifacts/{}/library", path_segment(&parsed.positional[1]));
+            let body = json!({ "library_id": parsed.positional[0] });
+            (Method::POST, path, Some(body))
+        }
+        other => {
+            return Err(format!(
+                "no such library command: '{other}'\nusage: agent_artifacts.py {USAGE}"
+            ));
+        }
+    })
+}
+
+pub(super) async fn run(
+    app: &App,
+    call: &ToolCall,
+    args: &[String],
+    owner: bool,
+) -> Result<Value, String> {
+    let (method, path, body) = asked(args)?;
+    let (status, answer) = own_ask(app, call, owner, method, &path, body).await;
+    if (200..300).contains(&status) {
+        return Ok(answer);
+    }
+    let why = ["message", "error"]
+        .iter()
+        .find_map(|key| answer[*key].as_str().map(str::to_owned))
+        .unwrap_or_else(|| answer.to_string());
+    Err(format!("HTTP Error {status}: {why}"))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    fn read(line: &[&str]) -> Result<Ask, String> {
+        asked(&line.iter().map(ToString::to_string).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn a_library_is_made_in_another_and_moved_out_again() {
+        let made = read(&["create", "Trips", "--parent", "lib-1"]).unwrap();
+        let body = json!({ "name": "Trips", "parent_library_id": "lib-1" });
+        assert_eq!(
+            made,
+            (Method::POST, "/artifact-libraries".into(), Some(body))
+        );
+        let (method, path, body) = read(&["move", "lib-2", "--top"]).unwrap();
+        assert_eq!(
+            (method, path.as_str()),
+            (Method::PATCH, "/artifact-libraries/lib-2")
+        );
+        assert_eq!(body.unwrap(), json!({ "parent_library_id": null }));
+        assert!(read(&["move", "lib-2"]).is_err());
+        assert!(read(&["move", "lib-2", "--top", "--parent", "lib-1"]).is_err());
+    }
+
+    #[test]
+    fn an_artifact_is_put_in_a_library_by_both_their_ids() {
+        let (method, path, body) = read(&["add", "lib-1", "art/1"]).unwrap();
+        assert_eq!(
+            (method, path.as_str()),
+            (Method::POST, "/artifacts/art%2F1/library")
+        );
+        assert_eq!(body.unwrap(), json!({ "library_id": "lib-1" }));
+    }
+}

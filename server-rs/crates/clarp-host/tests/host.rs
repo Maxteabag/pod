@@ -23,8 +23,12 @@ mod admin_ops;
 mod admin_pair;
 #[path = "host/agent_availability.rs"]
 mod agent_availability;
+#[path = "host/agent_capabilities.rs"]
+mod agent_capabilities;
 #[path = "host/agent_creation.rs"]
 mod agent_creation;
+#[path = "host/agent_in_charge.rs"]
+mod agent_in_charge;
 #[path = "host/agent_moved.rs"]
 mod agent_moved;
 #[path = "host/agent_portraits.rs"]

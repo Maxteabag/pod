@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 pub(super) use super::module_store::record;
 use super::module_store::{db, settled};
 use super::{CATALOG_DESCRIPTORS, goals::module_janitor};
+use crate::bound_privacy::LeftOut;
 use crate::config::{Config, HostMode};
 use crate::edge::{ApiError, App, Principal};
 use crate::modules::Module;
@@ -51,14 +52,24 @@ fn janitor(d: &FeatureDescriptor, id: &str) -> Result<JanitorSpec, ApiError> {
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Unknown module janitor"))
 }
 
-pub(super) fn owner(app: &App, by: Principal, headers: &HeaderMap) -> Result<(), ApiError> {
-    if by.is_agent_request(headers) || !by.connector_owner(app) {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "Module settings require the owner of this computer",
-        ));
-    }
+/// Who changes a module: the owner, or an agent in its own name on a Host that no organization
+/// manages.
+pub(super) async fn may_change(
+    app: &App,
+    by: &Principal,
+    headers: &HeaderMap,
+    what: &str,
+) -> Result<(), ApiError> {
+    let owner = by.connector_owner(app);
+    crate::controls::owner_or_agent(app, by, headers, what, owner, needs_the_owner).await?;
     Ok(())
+}
+
+fn needs_the_owner() -> ApiError {
+    ApiError::new(
+        StatusCode::FORBIDDEN,
+        "Module settings require the owner of this computer",
+    )
 }
 
 pub(super) fn internal(_: impl std::fmt::Display) -> ApiError {
@@ -311,7 +322,7 @@ fn manifest(
     Ok(manifest)
 }
 
-pub(super) fn managed(app: &App) -> bool {
+pub(crate) fn managed(app: &App) -> bool {
     app.config.org_url.is_some()
         || std::env::var("POD_HOST_MODE").as_deref() == Ok("managed")
         || app.org.gateway(&app.config.gateway).host_mode == HostMode::Managed
@@ -332,29 +343,53 @@ fn hook_description(hook: Hook) -> &'static str {
     }
 }
 
+/// Who reads the modules: the owner, and an agent (feature `agent_expanded_capabilities`).
+fn may_look(app: &App, by: &Principal) -> Result<(), ApiError> {
+    if *by == Principal::Tools || by.connector_owner(app) {
+        return Ok(());
+    }
+    Err(needs_the_owner())
+}
+
+/// Why a janitor of a module ran as it did can name what a chat said, and a run names no chat:
+/// left out where there is an agent this reader may not read.
+fn without_reasons(manifest: &mut Value, out: &LeftOut) {
+    if !out.anything() {
+        return;
+    }
+    for janitor in manifest["janitors"].as_array_mut().into_iter().flatten() {
+        for run in janitor["run_log"].as_array_mut().into_iter().flatten() {
+            run["reason"] = Value::Null;
+        }
+    }
+}
+
 async fn list(
     State(app): State<App>,
     Extension(by): Extension<Principal>,
-    headers: HeaderMap,
+    Extension(out): Extension<LeftOut>,
 ) -> Result<Json<Value>, ApiError> {
-    owner(&app, by, &headers)?;
+    may_look(&app, &by)?;
     let keeper = module_janitor::manifest(&app).await?;
     settled(&app).await;
     let db = db(&app.config.data_dir).map_err(internal)?;
-    let rows = CATALOG_DESCRIPTORS
+    let mut rows = CATALOG_DESCRIPTORS
         .iter()
         .map(|d| manifest(&app, &db, d, Some(&keeper)))
         .collect::<Result<Vec<_>, _>>()?;
+    for row in &mut rows {
+        without_reasons(row, &out);
+    }
     Ok(Json(json!({"modules":rows})))
 }
 
 async fn one(
     State(app): State<App>,
     Extension(by): Extension<Principal>,
-    headers: HeaderMap,
+    Extension(out): Extension<LeftOut>,
     RoutePath(id): RoutePath<String>,
 ) -> Result<Json<Value>, ApiError> {
-    owner(&app, by, &headers)?;
+    may_look(&app, &by)?;
     let d = descriptor(&id)?;
     let keeper = if d.module == Module::Goals {
         Some(module_janitor::manifest(&app).await?)
@@ -363,7 +398,9 @@ async fn one(
     };
     settled(&app).await;
     let db = db(&app.config.data_dir).map_err(internal)?;
-    manifest(&app, &db, d, keeper.as_ref()).map(Json)
+    let mut row = manifest(&app, &db, d, keeper.as_ref())?;
+    without_reasons(&mut row, &out);
+    Ok(Json(row))
 }
 
 async fn enable(
@@ -372,7 +409,7 @@ async fn enable(
     headers: HeaderMap,
     RoutePath(id): RoutePath<String>,
 ) -> Result<Json<Value>, ApiError> {
-    owner(&app, by, &headers)?;
+    may_change(&app, &by, &headers, &format!("enable module {id}")).await?;
     toggle(&app, &id, true).await
 }
 
@@ -382,7 +419,7 @@ async fn disable(
     headers: HeaderMap,
     RoutePath(id): RoutePath<String>,
 ) -> Result<Json<Value>, ApiError> {
-    owner(&app, by, &headers)?;
+    may_change(&app, &by, &headers, &format!("disable module {id}")).await?;
     toggle(&app, &id, false).await
 }
 
@@ -447,7 +484,13 @@ async fn edit(
     RoutePath((module, id)): RoutePath<(String, String)>,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
-    owner(&app, by, &headers)?;
+    may_change(
+        &app,
+        &by,
+        &headers,
+        &format!("module janitor {module}/{id}"),
+    )
+    .await?;
     if module == "goals" {
         return update_goal(&app, &id, Some(body)).await;
     }
@@ -462,7 +505,13 @@ async fn edit_goal(
     RoutePath((module, id)): RoutePath<(String, String)>,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
-    owner(&app, by, &headers)?;
+    may_change(
+        &app,
+        &by,
+        &headers,
+        &format!("module janitor {module}/{id}"),
+    )
+    .await?;
     if module != "goals" {
         return Err(ApiError::new(
             StatusCode::METHOD_NOT_ALLOWED,
@@ -492,7 +541,13 @@ async fn reset(
     headers: HeaderMap,
     RoutePath((module, id)): RoutePath<(String, String)>,
 ) -> Result<Json<Value>, ApiError> {
-    owner(&app, by, &headers)?;
+    may_change(
+        &app,
+        &by,
+        &headers,
+        &format!("module janitor {module}/{id}"),
+    )
+    .await?;
     if module == "goals" {
         return update_goal(&app, &id, None).await;
     }

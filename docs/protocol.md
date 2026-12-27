@@ -2605,9 +2605,11 @@ apply the broadcast, not re-post `/select`, or two clients loop.
     `session`, `/terminal/<session>`, `/clips/<n>/…` by the agent whose speech the clip is,
     `/media/<asset>` by the chat the image was shown in. Where the read names no agent the
     reader may read, or the route cannot say whose words it serves (`/dirs`,
-    `/past-sessions`, `/server-terminal`, `/audio/<name>`, `/media/`,
-    `/transcription-audio`, `/calls/ring/live`, `/oracle/v2`, `/vocab/*`, a clip still
-    being made), it is refused while the Host holds a bound agent this reader may not read.
+    `/server-terminal`, `/audio/<name>`, `/media/`, `/transcription-audio`,
+    `/calls/ring/live`, `/oracle/v2`, a clip still being made), it is refused while the Host
+    holds a bound agent this reader may not read. `/past-sessions`, `/vocab/*`,
+    `/dashboards*`, `/widgets*`, `/modules*` and `/proactive-audit` leave out that agent's
+    rows instead (`agent_expanded_capabilities`, Host 319; before, they were refused too).
     A read of words that names readable agents and answers other than JSON (an artifact's
     page) is given; one that names none is refused the same way. A route the Host has not
     classed is treated as one that cannot say whose words it serves.
@@ -3719,7 +3721,8 @@ conversation a check read. Turning it off keeps what was written until it is cle
   `agent_name` where it tapped none. The times Lingering wakes and asks no model are not entries.
 
 `DELETE /proactive-audit` removes every entry, answers `{"ok": true}` and leaves the switch as it
-is. Both are the owner's alone: `403` for an agent's token and for a limited device.
+is; it is the owner's alone. From Host 319 (`agent_expanded_capabilities`) an agent may read the trail,
+without the entries of private agents it may not read; before, and for a limited device, reading is `403`.
 
 ### Inspecting a background process: `GET /background-jobs/<job_id>`
 
@@ -4668,6 +4671,26 @@ its request across switches, so a retry after a fresh chat returns 409
 instead of creating another agent. After uncertain delivery, refresh the
 roster before attempting another action.
 
+### Branches made by an agent
+
+Feature `agent_conversation_branch` (Host 319): an agent calls the same route with the Host's tool
+token and the proof of its running turn (`X-Clarp-Turn`). Without that proof the answer is `403
+verified_turn_required`. It may branch every conversation it may read, its own included and while its
+own turn runs; a private agent it may not read is `403 bound_conversation`. A conversation fork and a
+delegate that may make no agents are refused as for `POST /agents`.
+
+Every field is optional for an agent. With no `message_id` the branch is cut at the last message of the
+chat; with one, the newest revision of that message is taken unless `message_revision` names it.
+`name` is what the new agent is called. `full_history: true` copies the whole session as Claude Code
+keeps it, tool calls included, instead of the quoted text: it works for `claude` agents only and takes
+no `message_id`.
+
+The answer and the new agent's row have `branched_by: {"agent_id", "session"}`, the agent that made the
+branch, and the Host's log names it. `POST /agents` with `fork_session_id` from an agent records the same,
+and refuses the session of an agent the caller may not read.
+
+`pod-admin agent branch [SESSION] [--message ID] [--name NAME] [--full-history]` does this.
+
 ### Switching conversations on the same agent
 
 When both `contact_session_history` and `guarded_session_switch` are offered,
@@ -4680,6 +4703,37 @@ keeps the original contract. A switch archives the current chat when it has
 messages. It changes the agent's active conversation across devices. Compare
 the returned conversation ID with a fresh snapshot of that agent before
 showing success. A failed read does not authorize another write.
+
+With `agent_expanded_capabilities` (Host 319) both take `"when": "turn_end"`: where a turn runs the Host
+answers `202` with `{"ok": true, "scheduled": true, "when": "turn_end", "session"}` and switches once the
+agent has nothing left to do, which is how an agent switches its own chat. The newest request of an agent
+counts, nothing happens if the chat became another one meanwhile, and the request is kept in memory only:
+a Host that restarts first has forgotten it. Without `when`, or with `"now"`, a busy agent answers `409`.
+
+## What agents may do (feature `agent_expanded_capabilities`)
+
+From Host 319. "An agent" is a request with the Host's tool token; "verified" means it also carries the
+proof of its running turn. Whatever names a private agent (`bound_privacy`) the caller may not read is
+`403 bound_conversation`, and the Host's log names the agent that made each change.
+
+- **Verified agents**: `POST /agents/{session}/branch`; `POST /lockdown/start`, `/lockdown/extend`,
+  `/lockdown/notes`, `/lockdown/notes/{id}/attachments` and `PATCH /lockdown/notes/{id}`;
+  `POST /decisions/{id}/snooze`.
+- **Agents**: `GET /modules`, `GET /modules/{id}`, `GET /proactive-audit`, and as before the name, mute,
+  snooze, model, tools (`/agent-mcp`), proactive and notification choices of an agent, its saved chats,
+  personas, schedules, artifact libraries, and deleting a recording or a picture.
+- **Rows left out instead of a refusal**: `GET /dashboards*`, `/widgets*`, `/past-sessions`, `/vocab/*`.
+  A dashboard whose maker is withheld is `{"id", "words_withheld": true}` in the list and `403` by itself;
+  one written before Host 319 has no known maker and reads so too, until it is saved again.
+  `/past-sessions` is empty while a private agent shares the tool's default folder.
+- **Closed to agents, as before**: ending a Lockdown (nobody can), its presets and schedules and deleting
+  a note; answering a decision for the user, except the designated front desk; connector approvals and
+  secrets; changing modules; clearing the audit.
+
+The commands are `pod-admin agent {branch,rename,mute,snooze,archived,cost,diff,tools,proactive}`,
+`chats`, `decision snooze`, `lockdown`, `modules`, `notifications`, `persona {list,edit,delete}`,
+`picture delete`, `playback-history`, `proactive`, `recording delete`, `schedule edit`, and
+`pod-agent-artifacts library`. Each asks its route in the caller's name; `-h` shows the options.
 
 ## Home Screen widgets
 
@@ -4809,6 +4863,7 @@ and driven strictly by Host server time (`until_ms`).
 ### Endpoints
 
 - `GET /lockdown`: returns `{active, until_ms, remaining_seconds, started_at_ms, active_schedule_id, label, schedules, notes}`. Readable by owner, full devices, and limited devices.
+- From Host 319 (`agent_expanded_capabilities`) an agent with a verified turn may start and extend a lock and add, edit and tick off notes; everything marked "owner or full device" beyond that, and deleting a note, stays closed to agents. A lock an agent starts cannot be ended early either.
 - `POST /lockdown/start`: owner or full device. Body: `{"duration_seconds": <positive int>}` or `{"until_ms": <epoch_ms>}`, optional `"label"`. Activates immediately; if already locked, requires strictly larger `until_ms` or returns `409`.
 - `POST /lockdown/extend`: owner or full device. Body: `{"add_seconds": <positive int>}`, `{"duration_seconds": <positive int>}`, or `{"until_ms": <epoch_ms>}`. Requires an active lock (`409 lockdown_not_active` otherwise) and strictly greater `until_ms` (`409 cannot_shorten_lockdown` otherwise).
 - `POST /lockdown/schedules`: owner or full device. Body: `{"name"?, "enabled"?, "days": [1..7], "start_time": "HH:MM", "end_time": "HH:MM", "timezone"?: "<IANA or empty>"}`. `days` uses ISO weekdays (`1`=Mon..`7`=Sun). Overnight windows (`end_time < start_time`) wrap into the following day.

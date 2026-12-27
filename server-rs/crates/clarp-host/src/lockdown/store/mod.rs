@@ -532,18 +532,33 @@ impl Store {
     pub(crate) fn clear_if_expired(&self, now_ms: i64) -> Result<bool, StoreError> {
         let current = self.read_state()?;
         if current.until_ms > 0 && current.until_ms <= now_ms {
-            self.conn.execute(
-                "UPDATE lockdown_state
-                 SET until_ms = 0, started_at_ms = 0, active_schedule_id = NULL, label = '',
-                     active_preset_id = NULL, active_preset_name = '', allowed_sessions_json = '[]',
-                     scope = 'all_devices', locked_device_id = NULL, locked_device_name = NULL,
-                     updated_at_ms = ?1
-                 WHERE id = 1",
-                params![now_ms],
-            )?;
+            self.clear(now_ms)?;
             return Ok(true);
         }
         Ok(false)
+    }
+
+    /// Ends an active lock before its time. A schedule whose window it was does not start it
+    /// again until its next window.
+    pub(crate) fn end(&self, now_ms: i64) -> Result<LockRow, StoreError> {
+        if self.read_state()?.until_ms <= now_ms {
+            return Err(StoreError::NotActive);
+        }
+        self.clear(now_ms)?;
+        self.read_state()
+    }
+
+    fn clear(&self, now_ms: i64) -> Result<(), StoreError> {
+        self.conn.execute(
+            "UPDATE lockdown_state
+             SET until_ms = 0, started_at_ms = 0, active_schedule_id = NULL, label = '',
+                 active_preset_id = NULL, active_preset_name = '', allowed_sessions_json = '[]',
+                 scope = 'all_devices', locked_device_id = NULL, locked_device_name = NULL,
+                 updated_at_ms = ?1
+             WHERE id = 1",
+            params![now_ms],
+        )?;
+        Ok(())
     }
 
     /// Whether any schedule is on.

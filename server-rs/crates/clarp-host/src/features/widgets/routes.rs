@@ -73,6 +73,17 @@ async fn writer(app: &App, by: &Principal, headers: &HeaderMap) -> Result<Reader
     Ok(reader)
 }
 
+/// Who reads: the owner, or an agent by its turn. What an agent reads is the caller's to leave
+/// out ([`may_read`]).
+async fn reader(app: &App, by: &Principal, headers: &HeaderMap) -> Result<Reader, ApiError> {
+    let reader = bound_privacy::reader_of(app, Some(by), headers).await?;
+    let of_an_agent = matches!(reader, Reader::Agent { .. } | Reader::Unknown);
+    if !of_an_agent || matches!(by, Principal::Device { .. }) {
+        owner(app, by, headers).await?;
+    }
+    Ok(reader)
+}
+
 fn member(app: &App, session: &str) -> Result<Arc<Member>, ApiError> {
     app.member(session)
         .filter(|member| member.record.archived_at_ms.is_none())
@@ -97,17 +108,19 @@ fn maker(app: &App, record: &Stored) -> Option<Arc<Member>> {
 }
 
 fn may_use(app: &App, reader: &Reader, record: &Stored) -> Result<(), ApiError> {
-    if *reader == Reader::Owner {
+    may_read(app, reader, record.maker.as_deref())
+}
+
+fn may_read(app: &App, reader: &Reader, maker: Option<&str>) -> Result<(), ApiError> {
+    let Some(maker) = maker.filter(|_| *reader != Reader::Owner) else {
         return Ok(());
+    };
+    let from = member_by_id(app, maker).ok_or_else(forbidden)?;
+    if bound_privacy::may_read(reader, &from.record) {
+        Ok(())
+    } else {
+        Err(bound_privacy::words_refused(&from.record.persona))
     }
-    if let Some(from) = maker(app, record) {
-        if !bound_privacy::may_read(reader, &from.record) {
-            return Err(bound_privacy::words_refused(&from.record.persona));
-        }
-    } else if record.maker.is_some() {
-        return Err(forbidden());
-    }
-    Ok(())
 }
 
 /// State and command results can include data supplied by the acting agent.
@@ -158,10 +171,12 @@ async fn list(
     Extension(by): Extension<Principal>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    owner(&app, &by, &headers).await?;
+    let reader = reader(&app, &by, &headers).await?;
     let widgets = widgets(&app)?;
+    let mut listed = widgets.store.list().await?;
+    listed.retain(|widget| may_read(&app, &reader, widget.maker.as_deref()).is_ok());
     Ok(Json(
-        json!({"widgets": widgets.store.list().await?, "dir": widgets.store.root()}),
+        json!({"widgets": listed, "dir": widgets.store.root()}),
     ))
 }
 
@@ -171,9 +186,10 @@ async fn detail(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<WidgetDetail>, ApiError> {
-    owner(&app, &by, &headers).await?;
+    let reader = reader(&app, &by, &headers).await?;
     let slot = widgets(&app)?.store.slot(id).await?;
     let mut record = slot.read().await?.ok_or(Error::Missing)?;
+    may_use(&app, &reader, &record)?;
     Ok(Json(slot.detail(&mut record, now(&app)).await?))
 }
 

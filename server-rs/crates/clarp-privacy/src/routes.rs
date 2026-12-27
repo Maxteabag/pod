@@ -9,6 +9,9 @@ pub enum Class {
     NoWords,
     /// Upload handlers enforce signed session ownership before selecting rows or serving bytes.
     Uploads,
+    /// A list of the whole Host whose handler leaves out the rows of withheld agents, and those
+    /// whose maker cannot be told.
+    Rows,
     /// Agents' words: refused when naming a withheld agent; otherwise JSON-redacted.
     Words(Names),
     /// SSE event stream: redacted frame by frame.
@@ -37,7 +40,7 @@ pub enum Names {
     Nobody,
 }
 
-use Class::{NoWords, OwnerOnly, Stream, Words};
+use Class::{NoWords, OwnerOnly, Rows, Stream, Words};
 use Names::{Artifact, Clip, Media, Nobody, Plan, Query, Segment};
 
 /// Every `GET` route declared by the Host and its privacy class.
@@ -53,7 +56,7 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/lockdown/notes", NoWords),
     ("/lockdown/presets", NoWords),
     ("/pulse-lab", NoWords),
-    ("/proactive-audit", OwnerOnly(Nobody)),
+    ("/proactive-audit", Rows),
     ("/proactive-settings", NoWords),
     ("/agent-conversations", Words(Query)),
     ("/agent-file", OwnerOnly(Query)),
@@ -128,9 +131,9 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/controller-actions/audit", Words(Query)),
     ("/controller-narration", NoWords),
     ("/coordination-settings", NoWords),
-    ("/dashboards", OwnerOnly(Nobody)),
-    ("/dashboards/{id}", OwnerOnly(Nobody)),
-    ("/dashboards/{id}/assets/{*path}", OwnerOnly(Nobody)),
+    ("/dashboards", Rows),
+    ("/dashboards/{id}", Rows),
+    ("/dashboards/{id}/assets/{*path}", Rows),
     ("/devices/push-tokens", NoWords),
     ("/diagnostics/health", NoWords),
     ("/diagnostics/settings", NoWords),
@@ -169,8 +172,8 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/notification-settings", NoWords),
     ("/send-settings", NoWords),
     ("/managed-skills", NoWords),
-    ("/modules", OwnerOnly(Nobody)),
-    ("/modules/{id}", OwnerOnly(Nobody)),
+    ("/modules", Rows),
+    ("/modules/{id}", Rows),
     ("/manifest.json", NoWords),
     ("/mcp/loaded", Words(Query)),
     ("/media", Words(Query)),
@@ -196,7 +199,7 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/orchestrator/settings", NoWords),
     ("/paired-devices", NoWords),
     ("/pairing/identity", NoWords),
-    ("/past-sessions", OwnerOnly(Nobody)),
+    ("/past-sessions", Rows),
     ("/peers", NoWords),
     ("/peers/snapshot", Words(Query)),
     ("/persona-avatars/{id}", NoWords),
@@ -237,24 +240,33 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/upload-file/{session}/{stored_name}", Class::Uploads),
     ("/upload-image/{session}/{name}", OwnerOnly(Nobody)),
     ("/viz", NoWords),
-    ("/vocab/assignments", OwnerOnly(Nobody)),
+    ("/vocab/assignments", Rows),
     ("/vocab/budgets", NoWords),
-    ("/vocab/packs", OwnerOnly(Nobody)),
-    ("/vocab/preview", OwnerOnly(Nobody)),
-    ("/vocab/profile", OwnerOnly(Nobody)),
-    ("/vocab/profiles", OwnerOnly(Nobody)),
-    ("/vocab/run", OwnerOnly(Nobody)),
-    ("/vocab/runs", OwnerOnly(Nobody)),
-    ("/vocab/terms", OwnerOnly(Nobody)),
+    ("/vocab/packs", Rows),
+    ("/vocab/preview", Rows),
+    ("/vocab/profile", Rows),
+    ("/vocab/profiles", Rows),
+    ("/vocab/run", Rows),
+    ("/vocab/runs", Rows),
+    ("/vocab/terms", Rows),
     ("/voice-catalog", NoWords),
     ("/voice-events", Words(Query)),
     ("/voice-events/utterances", Words(Query)),
     ("/voice-humanness", NoWords),
     ("/voice-preview", NoWords),
     ("/voices", NoWords),
-    ("/widgets", OwnerOnly(Nobody)),
-    ("/widgets/{id}", OwnerOnly(Nobody)),
+    ("/widgets", Rows),
+    ("/widgets/{id}", Rows),
 ];
+
+/// The routes that write one of a [`Class::Rows`] list and answer it, or run what it holds:
+/// their handlers are told who asks and what is left out, as those that read are.
+const ROW_WRITES: &[&str] = &["/dashboards/{id}", "/dashboards/{id}/action"];
+
+/// Whether a write of `route` is told what its answer leaves out.
+pub fn writes_rows(route: &str) -> bool {
+    ROW_WRITES.contains(&route)
+}
 
 /// Looks up the privacy class declared for `route`; `None` for undeclared routes.
 pub fn class_of(route: &str) -> Option<Class> {

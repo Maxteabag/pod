@@ -1,6 +1,12 @@
 //! HTTP route handlers and session-changed event helpers for session history.
 
+use axum::extract::Extension;
+use axum::http::HeaderMap;
+
+use super::later::{self, Switch};
 use super::*;
+use crate::controls::MutationCaller;
+use crate::edge::Principal;
 
 // ---- agent lookup, busy check, events -------------------------------------------------------
 
@@ -20,7 +26,7 @@ fn not_found_response(message: &str) -> Response {
         .into_response()
 }
 
-fn bad_request_response(message: &str) -> Response {
+pub(super) fn bad_request_response(message: &str) -> Response {
     (
         StatusCode::BAD_REQUEST,
         Json(json!({ "ok": false, "error": message })),
@@ -54,7 +60,7 @@ fn resolve_agent(app: &App, session: &str) -> Result<Arc<Member>, Box<Response>>
     Err(Box::new(not_found_response("no such agent")))
 }
 
-fn is_agent_busy(member: &Member) -> bool {
+pub(super) fn is_agent_busy(member: &Member) -> bool {
     if !crate::agent_transit::running_of(&member.record.agent_id).is_null() {
         return true;
     }
@@ -123,7 +129,7 @@ async fn persist_conversation_id(
 /// Clients that opened a history picker can bind the switch to the chat
 /// they saw. Check after taking the rotation lock, before reading or writing
 /// any archive. Older clients retain the original request shape.
-fn check_switch(app: &App, member: &Member, body: &Bytes) -> Result<(), Box<Response>> {
+pub(super) fn check_switch(app: &App, member: &Member, body: &Bytes) -> Result<(), Box<Response>> {
     if body.is_empty() || body.iter().all(u8::is_ascii_whitespace) {
         return Ok(());
     }
@@ -254,18 +260,48 @@ async fn get_session(
     .into_response()
 }
 
-/// `POST /agents/{session}/sessions/new`
+/// The agent whose saved chats a request changes: any for the user, one it may read for an agent.
+async fn changed_by(
+    app: &App,
+    session: &str,
+    principal: &Principal,
+    headers: &HeaderMap,
+    route: &str,
+) -> Result<Arc<Member>, Box<Response>> {
+    let member = resolve_agent(app, session)?;
+    MutationCaller::changing(app, principal, headers, session, route)
+        .await
+        .map_err(|refused| Box::new(refused.into_response()))?;
+    Ok(member)
+}
+
+/// `POST /agents/{session}/sessions/new`: a fresh chat, or one that begins with a summary of
+/// this one (`mode`). With `"when": "turn_end"` it is done when the turn that runs has ended
+/// ([`later`]).
 async fn new_session(
     State(app): State<App>,
     AxumPath(session): AxumPath<String>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let mode = match parse_new_session_mode(&body) {
-        Ok(mode) => mode,
+    let route = "POST /agents/{session}/sessions/new";
+    let member = match changed_by(&app, &session, &principal, &headers, route).await {
+        Ok(member) => member,
         Err(resp) => return *resp,
     };
-    let member = match resolve_agent(&app, &session) {
-        Ok(member) => member,
+    if let Err(resp) = parse_new_session_mode(&body) {
+        return *resp;
+    }
+    if let Some(answer) = later::kept(&app, &member, &body, &Switch::New) {
+        return answer;
+    }
+    begin_new(&app, &member, &body).await
+}
+
+pub(super) async fn begin_new(app: &App, member: &Arc<Member>, body: &Bytes) -> Response {
+    let mode = match parse_new_session_mode(body) {
+        Ok(mode) => mode,
         Err(resp) => return *resp,
     };
     if let Err(why) = member.agent.require_here() {
@@ -274,15 +310,15 @@ async fn new_session(
     let Some(_flight) = InFlightGuard::try_acquire(&member.record.agent_id) else {
         return busy_response();
     };
-    if is_agent_busy(&member) {
+    if is_agent_busy(member) {
         return busy_response();
     }
     let lock = agent_lock(&member.record.agent_id);
     let _guard = lock.lock().await;
-    if let Err(response) = check_switch(&app, &member, &body) {
+    if let Err(response) = check_switch(app, member, body) {
         return *response;
     }
-    if is_agent_busy(&member) {
+    if is_agent_busy(member) {
         return busy_response();
     }
 
@@ -292,17 +328,17 @@ async fn new_session(
     };
     let now_ms = app.clock.now_ms();
     let compacted_summary = if mode == NewSessionMode::Compacted && !messages.is_empty() {
-        Some(produce_compacted_summary(&app, &member, &messages).await)
+        Some(produce_compacted_summary(app, member, &messages).await)
     } else {
         None
     };
 
     // Re-check after async summarization in case a turn started meanwhile.
-    if is_agent_busy(&member) {
+    if is_agent_busy(member) {
         return busy_response();
     }
 
-    let dir = history_dir(&app, &member.record.agent_id);
+    let dir = history_dir(app, &member.record.agent_id);
     let backend_session = member.agent.view().status.backend_session.clone();
     let archived_snapshot = if !messages.is_empty() {
         let entry = build_entry(
@@ -372,15 +408,9 @@ async fn new_session(
         None
     };
 
-    persist_conversation_id(
-        &app,
-        &member.record.agent_id,
-        &rotated.conversation_id,
-        None,
-    )
-    .await;
+    persist_conversation_id(app, &member.record.agent_id, &rotated.conversation_id, None).await;
     publish_session_changed(
-        &app,
+        app,
         &member.record,
         &rotated.conversation_id,
         rotated.head_revision,
@@ -397,39 +427,57 @@ async fn new_session(
     .into_response()
 }
 
-/// `POST /agents/{session}/sessions/{history_id}/restore`
+/// `POST /agents/{session}/sessions/{history_id}/restore`: a saved chat goes on, and the one that
+/// was open is saved. With `"when": "turn_end"` as [`new_session`] has it.
 async fn restore_session(
     State(app): State<App>,
     AxumPath((session, history_id)): AxumPath<(String, String)>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let member = match resolve_agent(&app, &session) {
+    let route = "POST /agents/{session}/sessions/{history_id}/restore";
+    let member = match changed_by(&app, &session, &principal, &headers, route).await {
         Ok(member) => member,
         Err(resp) => return *resp,
     };
-    if !valid_history_id(&history_id) {
+    let saved = history_dir(&app, &member.record.agent_id);
+    if !valid_history_id(&history_id) || !snapshot_path(&saved, &history_id).is_file() {
         return not_found_response("session history entry not found");
     }
+    let switch = Switch::Restore(history_id.clone());
+    if let Some(answer) = later::kept(&app, &member, &body, &switch) {
+        return answer;
+    }
+    begin_restored(&app, &member, &history_id, &body).await
+}
+
+pub(super) async fn begin_restored(
+    app: &App,
+    member: &Arc<Member>,
+    history_id: &str,
+    body: &Bytes,
+) -> Response {
     if let Err(why) = member.agent.require_here() {
         return ApiError::from(why).into_response();
     }
     let Some(_flight) = InFlightGuard::try_acquire(&member.record.agent_id) else {
         return busy_response();
     };
-    if is_agent_busy(&member) {
+    if is_agent_busy(member) {
         return busy_response();
     }
     let lock = agent_lock(&member.record.agent_id);
     let _guard = lock.lock().await;
-    if let Err(response) = check_switch(&app, &member, &body) {
+    if let Err(response) = check_switch(app, member, body) {
         return *response;
     }
-    if is_agent_busy(&member) {
+    if is_agent_busy(member) {
         return busy_response();
     }
 
-    let dir = history_dir(&app, &member.record.agent_id);
-    let target = match load_snapshot(&dir, &history_id) {
+    let dir = history_dir(app, &member.record.agent_id);
+    let target = match load_snapshot(&dir, history_id) {
         Ok(Some(snapshot)) => snapshot,
         Ok(None) => return not_found_response("session history entry not found"),
         Err(why) => {
@@ -527,17 +575,17 @@ async fn restore_session(
     if let Err(why) = write_index(&dir, entries) {
         eprintln!("clarp-host: session history index write failed: {why}");
     }
-    cleanup_file(&snapshot_path(&dir, &history_id));
+    cleanup_file(&snapshot_path(&dir, history_id));
 
     persist_conversation_id(
-        &app,
+        app,
         &member.record.agent_id,
         &rotated.conversation_id,
         target.branch_from,
     )
     .await;
     publish_session_changed(
-        &app,
+        app,
         &member.record,
         &rotated.conversation_id,
         rotated.head_revision,
@@ -557,8 +605,11 @@ async fn restore_session(
 async fn delete_session(
     State(app): State<App>,
     AxumPath((session, history_id)): AxumPath<(String, String)>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
 ) -> Response {
-    let member = match resolve_agent(&app, &session) {
+    let route = "DELETE /agents/{session}/sessions/{history_id}";
+    let member = match changed_by(&app, &session, &principal, &headers, route).await {
         Ok(member) => member,
         Err(resp) => return *resp,
     };

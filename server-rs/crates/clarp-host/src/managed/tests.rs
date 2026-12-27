@@ -53,7 +53,7 @@ async fn pair_device(
 ) -> crate::pairing::Paired {
     let issued = if agent_issued {
         app.fleet
-            .issue_for(name.to_owned(), scope, 300, true)
+            .issue_for(name.to_owned(), scope, 300, Some("agent:maker".to_owned()))
             .await
             .unwrap()
             .unwrap()

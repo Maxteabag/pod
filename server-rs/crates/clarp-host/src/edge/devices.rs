@@ -1,6 +1,7 @@
 //! Devices: pairing (`/pairing/*`), the paired devices and revoking one.
 
 use super::*;
+use crate::controls::MutationCaller;
 
 /// The routes of this group, merged into the Host's router by `edge::router`.
 pub(super) fn routes() -> Router<App> {
@@ -89,16 +90,26 @@ async fn pairing_issue(
     Json(request): Json<IssueRequest>,
 ) -> Result<Json<Value>, ApiError> {
     // The issuer flag follows subsequent pairings made from this device.
-    let from_agent = principal.is_agent_request(&headers) || !principal.connector_owner(&app);
-    issue_for(&app, request, from_agent).await.map(Json)
+    let by = if principal.is_agent_request(&headers) {
+        let route = "POST /pairing/issue";
+        let by = MutationCaller::from_request(&app, &principal, &headers).await?;
+        eprintln!("clarp-host: agent request: {route} ({})", by.actor);
+        Some(by.actor)
+    } else if principal.connector_owner(&app) {
+        None
+    } else {
+        Some(format!("device:{}", principal.device_id().unwrap_or("?")))
+    };
+    issue_pairing(&app, request, by).await.map(Json)
 }
 
-/// The same issuance used by the owner tool and the pairing endpoint.
-pub(crate) async fn issue_pairing(app: &App, request: IssueRequest) -> Result<Value, ApiError> {
-    issue_for(app, request, false).await
-}
-
-async fn issue_for(app: &App, request: IssueRequest, from_agent: bool) -> Result<Value, ApiError> {
+/// The same issuance used by the command and the pairing endpoint. `by`: who makes the code,
+/// where it is not the owner. The device it pairs says so, and holds no say over connectors.
+pub(crate) async fn issue_pairing(
+    app: &App,
+    request: IssueRequest,
+    by: Option<String>,
+) -> Result<Value, ApiError> {
     let scope = Scope::parse(&request.scope)
         .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "scope must be full or limited"))?;
     let through_the_relay = if request.relay {
@@ -109,14 +120,11 @@ async fn issue_for(app: &App, request: IssueRequest, from_agent: bool) -> Result
         None
     };
     let ttl = request.ttl_seconds.unwrap_or(pairing::DEFAULT_TTL_SECONDS);
-    let issued = if from_agent {
-        app.fleet
-            .issue_for(request.device_name, scope, ttl, true)
-            .await?
-    } else {
-        app.fleet.issue(request.device_name, scope, ttl).await?
-    }
-    .map_err(|why| ApiError::new(StatusCode::BAD_REQUEST, why))?;
+    let issued = app
+        .fleet
+        .issue_for(request.device_name, scope, ttl, by.clone())
+        .await?
+        .map_err(|why| ApiError::new(StatusCode::BAD_REQUEST, why))?;
     let mut answer = json!({
         "code": issued.code,
         "device_name": issued.device_name,
@@ -124,6 +132,9 @@ async fn issue_for(app: &App, request: IssueRequest, from_agent: bool) -> Result
         "created_at": issued.created_at,
         "expires_at": issued.expires_at,
     });
+    if let Some(by) = by {
+        answer["issued_by"] = json!(by);
+    }
     let url = through_the_relay.or(request.url);
     if let Some(url) = url.filter(|url| !url.trim().is_empty()) {
         let uri = format!(
@@ -165,6 +176,7 @@ struct RevokeRequest {
 async fn revoke_device(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     Json(request): Json<RevokeRequest>,
 ) -> Result<Json<Value>, ApiError> {
     let limited_id = match &principal {
@@ -173,9 +185,10 @@ async fn revoke_device(
             scope: Scope::Limited,
         } => Some(device_id.as_str()),
         Principal::Tools => {
+            let by = MutationCaller::from_request(&app, &principal, &headers).await?;
             eprintln!(
-                "clarp-host: agent token requested device revocation for {:?}",
-                request.device_id
+                "clarp-host: agent request: revoke device {:?} ({})",
+                request.device_id, by.actor
             );
             None
         }

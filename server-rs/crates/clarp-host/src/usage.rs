@@ -248,6 +248,7 @@ async fn told(
     let accounts = matches!(
         principal,
         Principal::Administrator
+            | Principal::Tools
             | Principal::Device {
                 scope: Scope::Full,
                 ..

@@ -188,10 +188,10 @@ async fn publish_for<P: MediaPort>(
     );
     let named_only = !moved_id.is_empty() && header_text(headers, "x-named-only") == "1";
     if !moved_id.is_empty() {
-        if principal != Principal::Administrator {
+        if principal.device_id().is_some() {
             return Err(ApiError::new(
                 StatusCode::FORBIDDEN,
-                "only the administrator says which id a file has",
+                "no paired device says which id a file has",
             )
             .into());
         }

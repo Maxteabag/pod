@@ -25,6 +25,7 @@ use clarp_kernel::roster as rules;
 use clarp_kernel::told;
 use serde_json::{Map, Value, json};
 
+use crate::controls::MutationCaller;
 use crate::edge::{self, ApiError, App, Presented, Principal};
 use crate::fleet::{AgentRecord, Amend, ArchivedBy, NotAmended};
 
@@ -132,12 +133,18 @@ async fn amend(app: &App, key: &str, change: Amend) -> Result<AgentRecord, Refus
 
 /// `POST /agent-mute` with `{session, muted}`: whether what the agent says pages the user.
 /// Existing marks stay. A muted chat acquires no new ones.
-async fn mute(State(app): State<App>, body: Bytes) -> Answered {
+async fn mute(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Answered {
     let asked = object(&body)?;
     let session = edge::body_text(&asked, "session")?;
     if session.is_empty() {
         return Err(bad("session required"));
     }
+    MutationCaller::changing(&app, &principal, &headers, session, "POST /agent-mute").await?;
     let Some(muted) = asked.get("muted") else {
         return Err(bad("muted required"));
     };
@@ -170,12 +177,18 @@ async fn mute(State(app): State<App>, body: Bytes) -> Answered {
 
 /// `POST /agent-snooze` with `{session, snoozed_until}`: snooze a chat across every app until
 /// an epoch-ms timestamp, or clear the snooze with `null` (or a past timestamp).
-async fn snooze(State(app): State<App>, body: Bytes) -> Answered {
+async fn snooze(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Answered {
     let asked = object(&body)?;
     let session = edge::body_text(&asked, "session")?;
     if session.is_empty() {
         return Err(bad("session required"));
     }
+    MutationCaller::changing(&app, &principal, &headers, session, "POST /agent-snooze").await?;
     let Some(raw) = asked.get("snoozed_until") else {
         return Err(bad("snoozed_until required"));
     };
@@ -207,12 +220,18 @@ async fn snooze(State(app): State<App>, body: Bytes) -> Answered {
 
 /// `POST /agent-rename` with `{session, name}`: the name a person reads. The session name
 /// and the id stay, so everything that names the agent goes on naming it.
-async fn rename(State(app): State<App>, body: Bytes) -> Answered {
+async fn rename(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Answered {
     let asked = object(&body)?;
     let session = edge::body_text(&asked, "session")?;
     if session.is_empty() {
         return Err(bad("session required"));
     }
+    MutationCaller::changing(&app, &principal, &headers, session, "POST /agent-rename").await?;
     let said = match asked.get("name") {
         Some(Value::String(name)) => name.clone(),
         Some(Value::Number(name)) => name.to_string(),
@@ -295,12 +314,25 @@ pub(crate) async fn put_away(
 /// `POST /agent-voice-verbosity` with `{session, voice_verbosity}`: how much the agent says
 /// while it works, when its answer is read aloud. Its next turn is told the new level; no
 /// turn has to be started again for it.
-async fn narration(State(app): State<App>, body: Bytes) -> Answered {
+async fn narration(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Answered {
     let asked = object(&body)?;
     let session = edge::body_text(&asked, "session")?;
     if session.is_empty() {
         return Err(bad("session required"));
     }
+    MutationCaller::changing(
+        &app,
+        &principal,
+        &headers,
+        session,
+        "POST /agent-voice-verbosity",
+    )
+    .await?;
     let Some(level) = asked.get("voice_verbosity") else {
         return Err(bad("voice_verbosity required"));
     };
@@ -344,18 +376,32 @@ fn optional(asked: &Fields, key: &str, refused: &str) -> Result<Option<String>, 
 /// `POST /agent-llm` with `{session, model?, effort?}`: which model the agent's next turn
 /// runs with, and how much effort. Only what the request has is changed; an empty text is
 /// the tool's own choice. A turn that runs keeps what it was started with.
-async fn llm(State(app): State<App>, body: Bytes) -> Answered {
-    Ok(Json(tune(&app, &object(&body)?).await?))
+async fn llm(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Answered {
+    let asked = object(&body)?;
+    let session = edge::body_text(&asked, "session")?;
+    MutationCaller::changing(&app, &principal, &headers, session, "POST /agent-llm").await?;
+    Ok(Json(tune(&app, &asked).await?))
 }
 
 /// `POST /agent-mcp` selects the catalog servers (and/or optional `claude_allow_user_mcp`
 /// per-agent override) for the agent's next turn.
-async fn mcp(State(app): State<App>, body: Bytes) -> Answered {
+async fn mcp(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Answered {
     let asked = object(&body)?;
     let session = edge::body_text(&asked, "session")?;
     if session.is_empty() {
         return Err(bad("session required"));
     }
+    MutationCaller::changing(&app, &principal, &headers, session, "POST /agent-mcp").await?;
     let target = app
         .fleet
         .directory()

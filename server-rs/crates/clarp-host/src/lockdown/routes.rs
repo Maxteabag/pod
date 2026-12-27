@@ -2,28 +2,30 @@
 //! schedules CRUD, and notes + attachments CRUD.
 
 use axum::extract::{Extension, Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::controls::{MutationCaller, owner_or_agent};
 use crate::edge::{ApiError, App, Principal};
 use crate::pairing::Scope;
 
 use super::broadcast_changed;
+use super::ending::end_lockdown;
 use super::store::{LockdownAttachment, LockdownScope, StoreError};
 
 pub fn routes() -> Router<App> {
     Router::new()
-        .route("/lockdown", get(get_lockdown).delete(refuse_cancel))
+        .route("/lockdown", get(get_lockdown).delete(end_lockdown))
         .route("/lockdown/start", post(start_lockdown))
         .route("/lockdown/activate", post(start_lockdown))
         .route("/lockdown/extend", post(extend_lockdown))
-        .route("/lockdown/cancel", post(refuse_cancel))
-        .route("/lockdown/stop", post(refuse_cancel))
-        .route("/lockdown/unlock", post(refuse_cancel))
+        .route("/lockdown/cancel", post(end_lockdown))
+        .route("/lockdown/stop", post(end_lockdown))
+        .route("/lockdown/unlock", post(end_lockdown))
         .route("/lockdown/presets", get(list_presets).post(create_preset))
         .route(
             "/lockdown/presets/{id}",
@@ -60,18 +62,54 @@ fn require_owner_or_full_device(principal: &Principal) -> Result<(), ApiError> {
     }
 }
 
-fn map_store_error(err: StoreError, now_ms: i64) -> ApiError {
+/// Who starts or extends a lockdown, or writes a note: the owner, or an agent that can prove
+/// whose turn it is, which the Host's log names (feature `agent_expanded_capabilities`).
+/// The end of one, presets, schedules and deleting a note are for [`require_owner_or_acting`].
+async fn require_owner_or_agent(
+    app: &App,
+    principal: &Principal,
+    headers: &HeaderMap,
+    route: &str,
+) -> Result<(), ApiError> {
+    if *principal != Principal::Tools {
+        return require_owner_or_full_device(principal);
+    }
+    let by = MutationCaller::from_request(app, principal, headers).await?;
+    if by.agent_id().is_none() {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "verified_turn_required",
+        ));
+    }
+    eprintln!("clarp-host: agent request: {route} ({})", by.actor);
+    Ok(())
+}
+
+/// Who has the rest of a lockdown in hand: the owner, or an agent in its own name on a Host that
+/// no organization manages. Answers who it is.
+async fn require_owner_or_acting(
+    app: &App,
+    principal: &Principal,
+    headers: &HeaderMap,
+    what: &str,
+) -> Result<String, ApiError> {
+    let owner = require_owner_or_full_device(principal);
+    let refusal = || ApiError::new(StatusCode::FORBIDDEN, "full device access required");
+    owner_or_agent(app, principal, headers, what, owner.is_ok(), refusal).await
+}
+
+pub(super) fn map_store_error(err: StoreError, now_ms: i64) -> ApiError {
     match err {
         StoreError::BadInput(msg) => ApiError::new(StatusCode::BAD_REQUEST, msg),
         StoreError::CannotShorten { until_ms } => {
             let remaining_seconds = until_ms.saturating_sub(now_ms).saturating_add(999) / 1000;
             ApiError::custom(
                 StatusCode::CONFLICT,
-                "An active lockdown cannot be shortened or cancelled",
+                "An active lockdown cannot be shortened",
                 json!({
                     "ok": false,
                     "error": "cannot_shorten_lockdown",
-                    "message": "An active lockdown cannot be shortened or cancelled",
+                    "message": "An active lockdown cannot be shortened",
                     "until_ms": until_ms,
                     "remaining_seconds": remaining_seconds.max(0),
                 }),
@@ -124,28 +162,6 @@ async fn get_lockdown(
         .document_for_caller(now_ms, principal.device_id())
         .map_err(|e| map_store_error(e, now_ms))?;
     Ok(Json(json!(doc)))
-}
-
-/// Explicitly refuses any attempt to cancel, stop, or unlock an active (or any) lockdown.
-async fn refuse_cancel(
-    State(app): State<App>,
-    Extension(principal): Extension<Principal>,
-) -> Result<Response, ApiError> {
-    require_owner_or_full_device(&principal)?;
-    let now_ms = app.clock.now_ms();
-    let summary = app.lockdown.summary(now_ms);
-    Ok((
-        StatusCode::FORBIDDEN,
-        Json(json!({
-            "ok": false,
-            "error": "lockdown_cannot_be_cancelled",
-            "message": "Active lockdown cannot be cancelled, shortened, or bypassed",
-            "active": summary.active,
-            "until_ms": summary.until_ms,
-            "remaining_seconds": summary.remaining_seconds,
-        })),
-    )
-        .into_response())
 }
 
 #[derive(Debug, Deserialize)]
@@ -238,7 +254,7 @@ fn resolve_requested_scope(
                 device_name,
             })
         }
-        Principal::Administrator => {
+        Principal::Administrator | Principal::Tools => {
             let requested_id = req
                 .device_id
                 .as_deref()
@@ -247,7 +263,7 @@ fn resolve_requested_scope(
             if requested_scope == Some(LockdownScope::Device) && requested_id.is_none() {
                 return Err(ApiError::new(
                     StatusCode::BAD_REQUEST,
-                    "device_id is required when starting device-only lockdown with owner token",
+                    "device_id is required when starting device-only lockdown from no paired device",
                 ));
             }
             let device_name = requested_id.and_then(|id| device_name_for_id(app, id));
@@ -257,10 +273,6 @@ fn resolve_requested_scope(
                 device_name,
             })
         }
-        Principal::Tools => Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "full device access required",
-        )),
     }
 }
 
@@ -272,9 +284,10 @@ fn resolve_requested_scope(
 async fn start_lockdown(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     Json(req): Json<StartRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_owner_or_full_device(&principal)?;
+    require_owner_or_agent(&app, &principal, &headers, "POST /lockdown/start").await?;
     let resolved_scope = resolve_requested_scope(&app, &principal, &req)?;
     let now_ms = app.clock.now_ms();
     let duration_secs = match (req.duration_seconds, req.duration_minutes) {
@@ -343,9 +356,10 @@ struct ExtendRequest {
 async fn extend_lockdown(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     Json(req): Json<ExtendRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_owner_or_full_device(&principal)?;
+    require_owner_or_agent(&app, &principal, &headers, "POST /lockdown/extend").await?;
     let now_ms = app.clock.now_ms();
     let current = app.lockdown.summary(now_ms);
     let Some(current_until) = current.until_ms.filter(|_| current.active) else {
@@ -423,9 +437,10 @@ fn default_preset_duration() -> i64 {
 async fn create_preset(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     Json(req): Json<CreatePresetRequest>,
 ) -> Result<Response, ApiError> {
-    require_owner_or_full_device(&principal)?;
+    require_owner_or_acting(&app, &principal, &headers, "create lockdown preset").await?;
     let now_ms = app.clock.now_ms();
     let preset = app
         .lockdown
@@ -456,10 +471,11 @@ struct UpdatePresetRequest {
 async fn update_preset(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     Path(id): Path<String>,
     Json(req): Json<UpdatePresetRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_owner_or_full_device(&principal)?;
+    require_owner_or_acting(&app, &principal, &headers, "edit lockdown preset").await?;
     let now_ms = app.clock.now_ms();
     let preset = app
         .lockdown
@@ -479,9 +495,10 @@ async fn update_preset(
 async fn delete_preset(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_owner_or_full_device(&principal)?;
+    require_owner_or_acting(&app, &principal, &headers, "delete lockdown preset").await?;
     let now_ms = app.clock.now_ms();
     app.lockdown
         .delete_preset(&id)
@@ -512,9 +529,10 @@ fn default_true() -> bool {
 async fn create_schedule(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     Json(req): Json<CreateScheduleRequest>,
 ) -> Result<Response, ApiError> {
-    require_owner_or_full_device(&principal)?;
+    require_owner_or_acting(&app, &principal, &headers, "create lockdown schedule").await?;
     let now_ms = app.clock.now_ms();
     let schedule = app
         .lockdown
@@ -552,10 +570,11 @@ struct UpdateScheduleRequest {
 async fn update_schedule(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     Path(id): Path<String>,
     Json(req): Json<UpdateScheduleRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_owner_or_full_device(&principal)?;
+    require_owner_or_acting(&app, &principal, &headers, "edit lockdown schedule").await?;
     let now_ms = app.clock.now_ms();
     let schedule = app
         .lockdown
@@ -580,9 +599,10 @@ async fn update_schedule(
 async fn delete_schedule(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_owner_or_full_device(&principal)?;
+    require_owner_or_acting(&app, &principal, &headers, "delete lockdown schedule").await?;
     let now_ms = app.clock.now_ms();
     app.lockdown
         .delete_schedule(&id)
@@ -614,9 +634,10 @@ struct CreateNoteRequest {
 async fn create_note(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     Json(req): Json<CreateNoteRequest>,
 ) -> Result<Response, ApiError> {
-    require_owner_or_full_device(&principal)?;
+    require_owner_or_agent(&app, &principal, &headers, "POST /lockdown/notes").await?;
     let now_ms = app.clock.now_ms();
     let note = app
         .lockdown
@@ -640,10 +661,11 @@ struct UpdateNoteRequest {
 async fn update_note(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     Path(id): Path<String>,
     Json(req): Json<UpdateNoteRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_owner_or_full_device(&principal)?;
+    require_owner_or_agent(&app, &principal, &headers, "PATCH /lockdown/notes/{id}").await?;
     let now_ms = app.clock.now_ms();
     let note = app
         .lockdown
@@ -662,10 +684,17 @@ async fn update_note(
 async fn add_note_attachment(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     Path(id): Path<String>,
     Json(attachment): Json<LockdownAttachment>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_owner_or_full_device(&principal)?;
+    require_owner_or_agent(
+        &app,
+        &principal,
+        &headers,
+        "POST /lockdown/notes/{id}/attachments",
+    )
+    .await?;
     let now_ms = app.clock.now_ms();
     let note = app
         .lockdown
@@ -678,9 +707,10 @@ async fn add_note_attachment(
 async fn delete_note(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_owner_or_full_device(&principal)?;
+    require_owner_or_acting(&app, &principal, &headers, "delete lockdown note").await?;
     let now_ms = app.clock.now_ms();
     app.lockdown
         .delete_note(&id)

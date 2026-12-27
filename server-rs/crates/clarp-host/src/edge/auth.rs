@@ -186,10 +186,11 @@ pub(super) fn out_of_scope(principal: &Principal, method: &Method, path: &str) -
     if method == Method::POST && matches!(path, "/agent-file" | "/agent-files/mkdir") {
         return !matches!(
             principal,
-            Principal::Device {
-                scope: Scope::Full,
-                ..
-            }
+            Principal::Tools
+                | Principal::Device {
+                    scope: Scope::Full,
+                    ..
+                }
         );
     }
     if path == "/connectors"

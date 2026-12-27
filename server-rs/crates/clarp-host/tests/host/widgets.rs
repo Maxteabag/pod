@@ -437,7 +437,7 @@ fn widgets_auth_scope_and_bound_publication() {
     let limited = pair(&host, "limited");
     let full = pair(&host, "full");
     assert_eq!(host.ask_as("", "GET", "/widgets", None).0, 401);
-    assert_eq!(host.ask_as(&tools, "GET", "/widgets", None).0, 403);
+    assert_eq!(host.ask_as(&tools, "GET", "/widgets", None).0, 200);
     assert_eq!(host.ask_as(&full, "GET", "/widgets", None).0, 200);
     assert_eq!(
         host.ask_as(&tools, "PUT", "/widgets/score", Some(&template()))
@@ -500,6 +500,11 @@ fn widgets_auth_scope_and_bound_publication() {
         200
     );
     assert_eq!(host.ask_as(&full, "GET", "/widgets/private", None).0, 200);
+    let hidden = headers(&open_turn, Value::Null, "GET", "/widgets/private");
+    assert_eq!(hidden.status, 403);
+    let listed = headers(&open_turn, Value::Null, "GET", "/widgets");
+    assert_eq!(listed.status, 200);
+    assert!(!String::from_utf8_lossy(&listed.body).contains("\"private\""));
     assert_eq!(
         headers(
             &open_turn,

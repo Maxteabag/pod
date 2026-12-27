@@ -189,7 +189,9 @@ async fn vocabulary_port_router_crud_validation_ranges_and_errors() {
             b"<svg onload=alert(1)/>".to_vec(),
         ),
     );
-    let router = vocab_routes_for::<MockVocabularyPort>().with_state(mock.clone());
+    let router = vocab_routes_for::<MockVocabularyPort>()
+        .layer(axum::Extension(crate::bound_privacy::LeftOut::nothing()))
+        .with_state(mock.clone());
 
     // Create & list packs
     let (status, created) = send(
@@ -313,10 +315,12 @@ async fn vocabulary_port_router_crud_validation_ranges_and_errors() {
     assert_eq!(status, StatusCode::RANGE_NOT_SATISFIABLE);
 
     // 503 storage failure maps cleanly
-    let broken = vocab_routes_for::<MockVocabularyPort>().with_state(MockVocabularyPort {
-        fail: Some("fleet down".into()),
-        ..Default::default()
-    });
+    let broken = vocab_routes_for::<MockVocabularyPort>()
+        .layer(axum::Extension(crate::bound_privacy::LeftOut::nothing()))
+        .with_state(MockVocabularyPort {
+            fail: Some("fleet down".into()),
+            ..Default::default()
+        });
     let (status, _) = send(&broken, Method::GET, "/vocab/packs", None).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
 }

@@ -65,11 +65,15 @@ fn the_three_forms_are_found_in_order_and_a_folder_wins() {
     let found = discover_all(&root);
     let ids: Vec<&str> = found.iter().map(|d| d.id.as_str()).collect();
     assert_eq!(ids, ["a-spec", "b-page"]);
-    let listed = payload::list(&root, &found);
+    let listed = payload::list(&root, &found, |_| true);
     assert_eq!(listed["dashboards"][0]["title"], "Folder");
     assert_eq!(listed["dashboards"][0]["kind"], "html");
     assert_eq!(listed["dashboards"][1]["title"], "Bee");
     assert_eq!(listed["dashboards"][1]["icon"], "globe");
+    let listed = payload::list(&root, &found, |d| d.id == "b-page");
+    let hidden = serde_json::json!({ "id": "a-spec", "words_withheld": true });
+    assert_eq!(listed["dashboards"][0], hidden);
+    assert_eq!(listed["dashboards"][1]["title"], "Bee");
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -78,7 +82,7 @@ fn an_upsert_writes_a_folder_and_a_delete_removes_every_form() {
     let root = scratch();
     std::fs::write(root.join("ops.html"), "old").unwrap();
     let req = store::parse_upsert(br#"{"html": "<p>hi</p>", "command": "  "}"#).unwrap();
-    store::upsert(&root, "ops", req).unwrap();
+    store::upsert(&root, "ops", req, None).unwrap();
     assert!(!root.join("ops.html").exists());
     let found = find_one(&root, "ops").unwrap();
     assert_eq!(found.manifest.title.as_deref(), Some("Ops"));
@@ -104,7 +108,7 @@ fn an_upsert_writes_a_folder_and_a_delete_removes_every_form() {
 fn a_command_s_output_becomes_the_spec_or_the_error() {
     let root = scratch();
     let req = store::parse_upsert(br#"{"spec": {"blocks": []}, "command": "gen"}"#).unwrap();
-    store::upsert(&root, "live", req).unwrap();
+    store::upsert(&root, "live", req, None).unwrap();
     let found = || find_one(&root, "live").unwrap();
     let ran = |stdout: &str, stderr: &str, ok| {
         Some(Ok(Ran {
@@ -127,7 +131,7 @@ fn a_command_s_output_becomes_the_spec_or_the_error() {
     assert_eq!(body["error"], "timed out");
     // A page its command draws, and no file: what went wrong is the command.
     let req = store::parse_upsert(br#"{"kind": "html", "command": "gen"}"#).unwrap();
-    store::upsert(&root, "page", req).unwrap();
+    store::upsert(&root, "page", req, None).unwrap();
     let page = find_one(&root, "page").unwrap();
     let body = payload::dashboard(&root, page, Some(Err("timed out".into())));
     assert_eq!(body["error"], "timed out");

@@ -1,4 +1,4 @@
-//! The owner CLI for one-time device pairing.
+//! The command for one-time device pairing: the owner's, and an agent's in its own name.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
@@ -9,7 +9,7 @@ use crate::artifact_tool::{Parsed, parse};
 use crate::edge::{self, ApiError, App, IssueRequest};
 use crate::owner::{OwnerFile, text_at};
 use crate::pairing::DEFAULT_TTL_SECONDS;
-use crate::tools::ToolAnswer;
+use crate::tools::{ToolAnswer, ToolCall};
 
 const CREATE: &str = "usage: pod-admin pair create [-h] [--url URL] [--relay] [--name NAME] \
     [--scope {full,limited}] [--ttl TTL] [--allow-local] [--allow-loopback] [--json]";
@@ -81,12 +81,20 @@ pub(crate) fn render_qr(text: &str) -> String {
     )
 }
 
-pub(crate) async fn run(app: &App, args: &[String], owner_token: bool) -> ToolAnswer {
-    if !owner_token {
-        return ToolAnswer::said(1, "pod-admin pair: owner token required");
-    }
+pub(crate) async fn run(
+    app: &App,
+    call: &ToolCall,
+    args: &[String],
+    owner_token: bool,
+) -> ToolAnswer {
+    let verb = args.first().map_or("", String::as_str);
+    let what = format!("pod-admin pair {verb}");
+    let by = match crate::controls::owner_or_agent_call(app, call, owner_token, &what).await {
+        Ok(by) => by,
+        Err(why) => return refused(&why),
+    };
     match args.split_first() {
-        Some((command, rest)) if command == "create" => create(app, rest).await,
+        Some((command, rest)) if command == "create" => create(app, rest, by).await,
         Some((command, rest)) if command == "list" => {
             let parsed = match parse(rest, &[], &["--all"], &[]) {
                 Ok(parsed) => parsed,
@@ -132,7 +140,7 @@ fn printed_json(value: &Value) -> ToolAnswer {
     }
 }
 
-async fn create(app: &App, args: &[String]) -> ToolAnswer {
+async fn create(app: &App, args: &[String], by: Option<String>) -> ToolAnswer {
     let parsed = match parse(
         args,
         &["--url", "--name", "--scope", "--ttl"],
@@ -164,7 +172,7 @@ async fn create(app: &App, args: &[String]) -> ToolAnswer {
         url: Some(url.clone()),
         relay: false,
     };
-    let answer = match edge::issue_pairing(app, request).await {
+    let answer = match edge::issue_pairing(app, request, by).await {
         Ok(answer) => answer,
         Err(why) => return refused(&why),
     };
@@ -173,14 +181,18 @@ async fn create(app: &App, args: &[String]) -> ToolAnswer {
     };
     if parsed.flags.contains("--json") {
         // The one-time code appears only in the URI. TUI reads this URI and expires_at.
-        return printed_json(&json!({
+        let mut told = json!({
             "device_name": answer["device_name"],
             "scope": answer["scope"],
             "created_at": answer["created_at"],
             "expires_at": answer["expires_at"],
             "url": answer["url"],
             "uri": uri,
-        }));
+        });
+        if let Some(by) = answer.get("issued_by") {
+            told["issued_by"] = by.clone();
+        }
+        return printed_json(&told);
     }
     let qr = render_qr(uri);
     let mut output = format!("{qr}{uri}\nExpires in {ttl} seconds; one use only.");

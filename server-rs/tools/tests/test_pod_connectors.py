@@ -61,6 +61,10 @@ class Fixture(BaseHTTPRequestHandler):
             return self.server.override
         if self.path.endswith("/connectors"):
             return 200, {"connectors": [] if self.server.removed else [ROW], "can_manage": True}
+        if self.path.endswith("/notes/approvals"):
+            return 200, {"approvals": [{"approval_id": "red-1", "revision": 2}]}
+        if self.path.endswith("/resolve"):
+            return 200, {"artifact": {"decision": {"status": body["choice"]}}}
         if self.path.endswith("/audit"):
             return 200, {"events": [{"tool": "save", "token": "private", "code": "private"}]}
         if self.path.endswith("/connect"):
@@ -180,8 +184,18 @@ class Connectors(unittest.TestCase):
         self.assertEqual(headers["X-Clarp-Turn"], "turn-one")
         self.assertEqual(headers["Authorization"], "Bearer tool-credential")
         self.assertEqual(self.command("inspect", "approvals"), DETAIL)
-        self.command("approve", "notes", "red", fails=True)
+        self.command("--org", "approve", "notes", "red-1", fails=True)
         self.assertEqual(len(self.api.calls), 2)
+
+    def test_an_agent_resolves_an_approval_in_its_own_name(self):
+        env = {**self.env, "CLARP_SESSION": "iris"}
+        self.command("approve", "notes", "unknown", env=env, fails=True)
+        told = self.command("approve", "notes", "red-1", env=env)
+        self.assertEqual(told, {"approval_id": "red-1", "status": "accepted"})
+        method, path, body, headers = self.api.calls[-1]
+        self.assertEqual((method, path), ("POST", "/decisions/red-1/resolve"))
+        self.assertEqual(body, {"choice": "accepted", "expected_revision": 2, "on_behalf_session": "iris"})
+        self.assertEqual(headers["X-Clarp-Turn"], "turn-one")
 
     def test_admin_and_org_remain_separate(self):
         admin = {**self.clean, "CLARP_SERVER_URL": "http://" + self.address + "/",

@@ -12,7 +12,7 @@
 
 use axum::body::Bytes;
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::{Extension, Json};
 use clarp_kernel::notify_events::{CHANGED, Event, KEY, Settings};
 use serde_json::{Value, json};
@@ -111,8 +111,16 @@ fn object(body: &Bytes) -> Result<Value, ApiError> {
 /// bool | null}}` for one agent (by its session or its id; `null` follows the global choice
 /// again). An unknown event or agent is refused and nothing changes. The owner's apps and the
 /// agents' own tools may change it alike. Answers the document, as `GET` does.
-pub(crate) async fn set(State(app): State<App>, body: Bytes) -> Result<Json<Value>, ApiError> {
+pub(crate) async fn set(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
     let asked = object(&body)?;
+    let of = asked["agent"].as_str().unwrap_or_default();
+    let route = "POST /notification-settings";
+    crate::controls::MutationCaller::changing(&app, &principal, &headers, of, route).await?;
     // One change at a time, through every route that changes the choices: each is whole or
     // not at all, and has a version of its own.
     let _writing = app.notification_writer.lock().await;

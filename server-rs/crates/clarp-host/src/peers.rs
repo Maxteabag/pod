@@ -15,6 +15,7 @@ use axum::routing::{delete, get};
 use axum::{Json, Router};
 use serde_json::{Map, Value, json};
 
+use crate::controls::ActingAgent;
 use crate::edge::{ApiError, App, Principal};
 use crate::fleet::Peer;
 use crate::pairing::Scope;
@@ -333,16 +334,16 @@ impl SnapshotCache {
 
 async fn snapshot(
     State(app): State<App>,
+    _: ActingAgent,
     Extension(principal): Extension<Principal>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    if !matches!(
+    if matches!(
         principal,
-        Principal::Administrator
-            | Principal::Device {
-                scope: Scope::Full,
-                ..
-            }
+        Principal::Device {
+            scope: Scope::Limited,
+            ..
+        }
     ) {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "full scope required"));
     }

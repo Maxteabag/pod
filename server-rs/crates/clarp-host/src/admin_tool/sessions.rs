@@ -37,7 +37,12 @@ pub(super) fn sessions(app: &App) -> ToolAnswer {
 /// agent's model and effort; with no session, those of the agent that calls. `default`
 /// clears one back to the tool's own choice. A change holds from the agent's next turn:
 /// the turn that runs the command keeps what it was started with.
-pub(super) async fn model(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
+pub(super) async fn model(
+    app: &App,
+    call: &ToolCall,
+    args: &[String],
+    owner_token: bool,
+) -> ToolAnswer {
     let parsed = match parse(args, &["--effort", "--session"], &[], &["[model]"]) {
         Ok(parsed) => parsed,
         Err(why) => {
@@ -87,6 +92,23 @@ pub(super) async fn model(app: &App, call: &ToolCall, args: &[String]) -> ToolAn
             "available": [],
         }));
     }
+    let reader = crate::bound_privacy::reader_of_call(app, call, owner_token).await;
+    let reader = reader.unwrap_or(crate::bound_privacy::Reader::Unknown);
+    if !crate::bound_privacy::may_read(&reader, &member.record) {
+        let refused = crate::bound_privacy::words_refused(&member.record.persona);
+        return ToolAnswer::said(
+            1,
+            format!(
+                "model change refused (HTTP {}): {}",
+                refused.status().as_u16(),
+                refused.message()
+            ),
+        );
+    }
+    eprintln!(
+        "clarp-host: agent tool ({}): pod-admin model {session}",
+        reader.agent_id().unwrap_or("no verified turn")
+    );
     match roster::tune(app, &asked).await {
         Ok(mut result) => {
             result["session"] = json!(session);

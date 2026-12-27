@@ -6,7 +6,7 @@ impl Fleet {
     pub(in crate::fleet) fn create(
         &mut self,
         mut request: CreateAgentRequest,
-        forked: Option<String>,
+        forked: Option<Forked>,
         contact: Option<ContactAsked>,
         catalogue: &VoiceCatalogue,
         branch: Option<&crate::session_history::branches::Branch>,
@@ -309,6 +309,10 @@ impl Fleet {
                 .and_then(|persona| persona["id"].as_str())
                 .and_then(|id| self.book.picture_of(&owner, id)),
         };
+        let (conversation_id, branched_by) = match forked {
+            Some(forked) => (forked.conversation, forked.by),
+            None => (ids::uuid(), branch.and_then(|b| b.by.clone())),
+        };
         let record = AgentRecord {
             agent_id: ids::hex(8),
             session,
@@ -324,7 +328,8 @@ impl Fleet {
             agy_provider,
             cloud_speech,
             is_test: request.test.unwrap_or_default(),
-            conversation_id: forked.unwrap_or_else(ids::uuid),
+            conversation_id,
+            branched_by,
             branch_from: branch.map(|b| b.source.clone()),
             branch_request_id: branch.map(|b| b.source.request_id.clone()),
             created_at_ms: self.now_ms(),

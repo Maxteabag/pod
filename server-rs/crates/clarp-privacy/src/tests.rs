@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use serde_json::json;
 
+use crate::routes::writes_rows;
 use crate::{
     About, AgentPrivacy, Asked, Binding, CLASSES, Change, Class, Names, Reader, Withheld,
     apply_reader_list, binding_card, class_of, effective_class, evaluate_named, may_read, must_ask,
@@ -160,6 +161,22 @@ fn route_classes_are_unique_and_fail_closed_on_unknown_routes() {
         effective_class("/never-declared-route"),
         Class::OwnerOnly(Names::Nobody)
     );
+}
+
+#[test]
+fn lists_of_the_whole_host_leave_out_rows_instead_of_refusing() {
+    for route in [
+        "/dashboards",
+        "/widgets/{id}",
+        "/past-sessions",
+        "/vocab/runs",
+        "/modules",
+        "/proactive-audit",
+    ] {
+        assert_eq!(class_of(route), Some(Class::Rows), "{route}");
+    }
+    assert!(writes_rows("/dashboards/{id}"));
+    assert!(!writes_rows("/widgets/{id}"));
 }
 
 #[test]

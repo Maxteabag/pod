@@ -372,7 +372,11 @@ pub(crate) fn resolve(
         if let Some(plan) = current(actor.goals(), &card.payload[KEY], &card.reference_id)
             && plan.agent_id == record.agent_id
         {
-            let reason = format!("User chose {action} via Goal keeper stale-goal decision");
+            let who = match d.resolved_by.as_str() {
+                agent if agent.starts_with("agent:") => agent,
+                _ => "User",
+            };
+            let reason = format!("{who} chose {action} via Goal keeper stale-goal decision");
             let result = with_goals(actor, now, |book, world| {
                 if action == "complete" {
                     book.complete_by_user(&plan.plan_id, plan.revision, &reason, now)

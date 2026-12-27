@@ -17,13 +17,29 @@ pub struct Ran {
     pub ok: bool,
 }
 
-/// `GET /dashboards`.
-pub fn list(root: &Path, dashboards: &[Dashboard]) -> Value {
-    let items: Vec<Value> = dashboards.iter().map(summary).collect();
+/// `GET /dashboards`. One whose maker the reader may not read (`reads`) is listed as
+/// [`withheld`] says.
+pub fn list(root: &Path, dashboards: &[Dashboard], reads: impl Fn(&Dashboard) -> bool) -> Value {
+    let items: Vec<Value> = dashboards
+        .iter()
+        .map(|d| {
+            if reads(d) {
+                summary(d)
+            } else {
+                withheld(&d.id)
+            }
+        })
+        .collect();
     json!({
         "dashboards": items,
         "dir": root.to_string_lossy(),
     })
+}
+
+/// A dashboard to a reader who may not read its maker: that there is one of this id, so that
+/// it writes no other over it, and nothing of what it says.
+pub fn withheld(id: &str) -> Value {
+    json!({ "id": id, "words_withheld": true })
 }
 
 /// One dashboard as it is listed.

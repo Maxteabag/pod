@@ -15,9 +15,9 @@ use crate::pairing::{Device, Issued, Paired, Scope};
 
 use super::computer_jobs::{ComputerJob, ComputerJobRefusal, JobOwner};
 use super::{
-    Adopted, AgentRecord, Amend, Amended, Ask, ContactAsked, Directory, FleetEpochs, JanitorSeed,
-    Left, NotAmended, NotMade, PersonaRemoval, PersonaSaid, PushRegistration, Pushed, Told,
-    VoiceMigration, delegations, portrait_jobs, shelf,
+    Adopted, AgentRecord, Amend, Amended, Ask, ContactAsked, Directory, FleetEpochs, Forked,
+    JanitorSeed, Left, NotAmended, NotMade, PersonaRemoval, PersonaSaid, PushRegistration, Pushed,
+    Told, VoiceMigration, delegations, portrait_jobs, shelf,
 };
 
 /// The way to the fleet's thread, and the fleet as anyone may read it.
@@ -121,7 +121,7 @@ impl FleetHandle {
     pub async fn create_as(
         &self,
         request: CreateAgentRequest,
-        forked: Option<String>,
+        forked: Option<Forked>,
     ) -> Result<Result<AgentRecord, NotMade>, Unavailable> {
         self.create_contacted(request, forked, None, VoiceCatalogue::default())
             .await
@@ -135,7 +135,7 @@ impl FleetHandle {
     pub async fn create_contacted(
         &self,
         request: CreateAgentRequest,
-        forked: Option<String>,
+        forked: Option<Forked>,
         contact: Option<ContactAsked>,
         catalogue: VoiceCatalogue,
     ) -> Result<Result<AgentRecord, NotMade>, Unavailable> {
@@ -366,7 +366,7 @@ impl FleetHandle {
         scope: Scope,
         ttl_seconds: i64,
     ) -> Result<Result<Issued, String>, Unavailable> {
-        self.issue_for(device_name, scope, ttl_seconds, false).await
+        self.issue_for(device_name, scope, ttl_seconds, None).await
     }
 
     pub(crate) async fn issue_for(
@@ -374,10 +374,10 @@ impl FleetHandle {
         device_name: String,
         scope: Scope,
         ttl_seconds: i64,
-        agent_issued: bool,
+        issued_by: Option<String>,
     ) -> Result<Result<Issued, String>, Unavailable> {
         self.ask(|answer| Ask::Issue {
-            agent_issued,
+            issued_by,
             device_name,
             scope,
             ttl_seconds,

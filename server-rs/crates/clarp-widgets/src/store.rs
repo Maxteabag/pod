@@ -127,6 +127,7 @@ impl Widgets {
             summaries.push(WidgetSummary {
                 identity: record.identity(&id),
                 theme,
+                maker: record.maker.clone(),
             });
         }
         summaries.sort_by(|a, b| {

@@ -386,7 +386,12 @@ pub(super) async fn get_artifact(
         return revisions(&app, artifact_id.trim_matches('/'), &query).await;
     }
     if let Some(artifact_id) = rest.strip_suffix("/export") {
-        return export(&app, artifact_id.trim_matches('/'), &principal, presented);
+        let id = artifact_id.trim_matches('/');
+        let refusal = || refused(StatusCode::FORBIDDEN, "administrator only");
+        let owner = principal == Principal::Administrator;
+        let what = format!("export artifact {id}");
+        crate::controls::owner_or_agent(&app, &principal, &headers, &what, owner, refusal).await?;
+        return export(&app, id, presented);
     }
     // Only this one representation is known here; any other is the artifact as it is.
     let flat = query
@@ -467,20 +472,19 @@ pub(super) async fn get_artifact(
 
 /// `GET /artifacts/<id>/export` (R137, the Python Host's PR 474): what a move to another Host
 /// needs of a render spec, whatever the caller's display negotiation, for the administrator
-/// only: any device is refused, limited or full. `{kind: "render_spec", render_spec: {artifact,
+/// and for an agent in its own name: any device is refused, limited or full. `{kind: "render_spec", render_spec: {artifact,
 /// stored, submission}}`: the row as it is listed, the payload as it is kept, and the answer
 /// that was accepted with what became of it, or none (`render_spec_store.export`). Another kind
 /// is refused in words, its kind beside them, so that a kind can be added later.
 pub(super) fn export(
     app: &App,
     artifact_id: &str,
-    principal: &Principal,
     presented: Presented,
 ) -> Result<Response, ApiError> {
-    // The administrator's token from the Authorization header only: never one an address
+    // The token from the Authorization header only: never one an address
     // carries, nor a browser's cookie, for a route that hands out a user's answers.
     let by_header = matches!(presented, Presented::Header | Presented::Nowhere);
-    if *principal != Principal::Administrator || !by_header {
+    if !by_header {
         return Err(refused(StatusCode::FORBIDDEN, "administrator only"));
     }
     let Some(row) = find(app, artifact_id) else {

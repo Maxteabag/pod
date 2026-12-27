@@ -1,8 +1,9 @@
 //! Vocabulary administration publishes the complete kernel book through the fleet.
 //! Compiled clip and stream runs are separate records in the kept store.
+use crate::bound_privacy::LeftOut;
 use crate::edge::{ApiError, App};
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     body::Bytes,
     extract::{Query, State},
     http::{HeaderMap, StatusCode, Uri},
@@ -22,25 +23,60 @@ pub(crate) use compile::{compile, stream_run};
 pub use port::VocabularyPort;
 pub(crate) use store::Desk;
 
+/// What an agent is told of a read: without the runs and assignments of an agent it may not
+/// read, and nothing of a run that is such an agent's. The words the user wrote down are of the
+/// whole Host.
+fn without_private(action: &str, mut told: Value, out: &LeftOut) -> Result<Value, ApiError> {
+    if !out.anything() {
+        return Ok(told);
+    }
+    let said = |row: &Value, key: &str| row[key].as_str().unwrap_or_default().to_owned();
+    match action {
+        "run" | "preview" => {
+            let session = said(&told, "session");
+            // A preview for no agent is made of the Host's own words.
+            let of_nobody = action == "preview" && session.is_empty();
+            if !of_nobody && !out.reads(&session) {
+                return Err(ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    crate::bound_privacy::REFUSED,
+                ));
+            }
+        }
+        "runs" => {
+            if let Some(rows) = told["runs"].as_array_mut() {
+                rows.retain(|row| out.reads(&said(row, "session")));
+            }
+        }
+        "assignments" | "profile" => {
+            if let Some(rows) = told["assignments"].as_array_mut() {
+                rows.retain(|row| {
+                    let agent = said(row, "agent_id");
+                    agent.is_empty() || out.reads(&agent)
+                });
+            }
+        }
+        _ => {}
+    }
+    Ok(told)
+}
+
 async fn view<P: VocabularyPort>(
     State(port): State<P>,
+    Extension(out): Extension<LeftOut>,
     uri: Uri,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
     if uri.path() == "/vocab/preview" {
         let word = |k: &str| query.get(k).map_or("", String::as_str);
-        return port
+        let told = port
             .preview(word("session").into(), word("model").into())
-            .await
-            .map(Json);
+            .await?;
+        return without_private("preview", told, &out).map(Json);
     }
-    port.perform(
-        uri.path().trim_start_matches("/vocab/").into(),
-        json!(query),
-        false,
-    )
-    .await
-    .map(Json)
+    let action = uri.path().trim_start_matches("/vocab/");
+    let told = port.perform(action.into(), json!(query), false).await?;
+    without_private(action, told, &out).map(Json)
 }
 
 async fn edit<P: VocabularyPort>(

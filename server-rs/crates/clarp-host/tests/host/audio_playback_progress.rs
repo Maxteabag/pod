@@ -208,7 +208,7 @@ fn a_malformed_report_and_a_missing_or_silent_artifact_are_refused() {
 }
 
 #[test]
-fn only_the_users_own_full_devices_move_the_place() {
+fn neither_a_guest_nor_an_unnamed_agent_moves_the_place() {
     let place = Place::new("audio-progress-who");
     let host = place.start_with_token(TOKEN);
     let author = host.new_agent("Audiobook publisher");

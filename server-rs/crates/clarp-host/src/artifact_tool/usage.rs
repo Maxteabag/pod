@@ -18,7 +18,8 @@ input SESSION TITLE PROMPT [--hint one_time_code] [--expires-in S] [OPTIONS] | \
 wait ARTIFACT_ID [--timeout S] | \
 attention [--session SESSION] [--include-archived] | withdraw SESSION DECISION_ID | \
 answer-on-behalf SESSION DECISION_ID EXPECTED_REVISION JSON_BODY | \
-update ARTIFACT_ID STATUS [JSON_PAYLOAD] | chapters ARTIFACT_ID CHAPTERS_FILE | progress ARTIFACT_ID VALUE [CONTENT] | list SESSION";
+update ARTIFACT_ID STATUS [JSON_PAYLOAD] | chapters ARTIFACT_ID CHAPTERS_FILE | progress ARTIFACT_ID VALUE [CONTENT] | list SESSION | \
+library {list,create,rename,edit,move,delete,add} ...";
 
 /// A refusal of the Host as the tool says it: the status as the Python tool prints it, and
 /// why.

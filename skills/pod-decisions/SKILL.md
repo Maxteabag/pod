@@ -70,6 +70,11 @@ Desktop Updates and inline decision cards offer **24 hours**, **1 week** and
 **Unsnooze** on Hosts that advertise `decision_snooze` (contract 255). The
 owner can find snoozed decisions in the Snoozed group in Updates.
 
+On a Host with `agent_expanded_capabilities` (contract 319) you can snooze one
+from your own turn: `pod-admin decision snooze DECISION_ID --minutes 60` (or
+`--until-ms MS`, `--clear`). Snooze your own question when the answer can wait,
+or another's when the user asked. It answers nothing: only the user does that.
+
 The owner or a full owner-paired device can call `POST /decisions/{id}/snooze`
 with `{"duration_secs":86400}`, `{"until_ms":<future epoch milliseconds>}`, or
 `{"clear":true}` to restore attention early. An explicit `{"until_ms":null}`

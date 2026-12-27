@@ -1,6 +1,7 @@
 //! An independent, idle conversation, seeded at a committed text row. No native
 //! thread, queue, helper ownership, calls or jobs move with the quoted history.
 use super::*;
+use crate::controls::MutationCaller;
 use crate::edge::{self, Principal};
 use crate::pairing::Scope;
 use axum::extract::Extension;
@@ -42,9 +43,35 @@ impl Source {
     }
 }
 
+/// The agent that made a branch, where an agent asked for it and not the user. Kept with the new
+/// agent, apart from where its conversation comes from ([`Source`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BranchedBy {
+    pub agent_id: String,
+    pub session: String,
+}
+
+/// `POST /agents/{session}/branch`. The apps name the exact row their reader chose, and a
+/// request id. An agent may leave them out: the cut is then the last thing said in the chat.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub(super) struct Asked {
+    agent_id: Option<String>,
+    conversation_id: Option<String>,
+    message_id: Option<String>,
+    message_revision: Option<u64>,
+    request_id: Option<String>,
+    /// What the new agent is called, instead of the source's name and a number.
+    name: Option<String>,
+    /// The whole history, as the tool itself keeps it, instead of the quoted text.
+    full_history: bool,
+}
+
 pub(crate) struct Branch {
     pub original: AgentRecord,
     pub source: Source,
+    pub by: Option<BranchedBy>,
+    name: Option<String>,
     messages: Vec<SessionMessage>,
     truncated: bool,
 }
@@ -53,11 +80,7 @@ impl Branch {
     pub(crate) fn request(&self) -> CreateAgentRequest {
         let r = &self.original;
         CreateAgentRequest {
-            name: format!(
-                "{} · Fork {}",
-                clarp_kernel::python::first(&r.persona, 48),
-                crate::ids::hex(3)
-            ),
+            name: self.name.clone().unwrap_or_else(|| fork_name(&r.persona)),
             backend: Some(r.backend.clone()),
             cwd: Some(r.cwd.clone()),
             model: Some(r.model.clone()),
@@ -121,6 +144,14 @@ impl Branch {
     }
 }
 
+fn fork_name(persona: &str) -> String {
+    format!(
+        "{} · Fork {}",
+        clarp_kernel::python::first(persona, 48),
+        crate::ids::hex(3)
+    )
+}
+
 fn text_row(row: &Versioned) -> Option<SessionMessage> {
     // The anchor comes from an unfiltered keyed read. Apply the same
     // exclusions before re-keying either the cut or an earlier row.
@@ -169,38 +200,128 @@ fn excerpt(
     Ok((messages, truncated))
 }
 
+/// Who may branch: the user, or an agent that can prove whose turn it is.
+async fn allowed(
+    app: &App,
+    principal: &Principal,
+    headers: &HeaderMap,
+) -> Result<MutationCaller, ApiError> {
+    let limited = matches!(
+        principal,
+        Principal::Device {
+            scope: Scope::Limited,
+            ..
+        }
+    );
+    let by = MutationCaller::from_request(app, principal, headers).await?;
+    let agent = by.agent_id().is_some();
+    let owner = edge::is_owner_reader(principal, headers) && !principal.is_agent_request(headers);
+    if limited || !(agent || owner) {
+        let why = if *principal == Principal::Tools {
+            "verified_turn_required"
+        } else {
+            "owner_required"
+        };
+        return Err(ApiError::new(StatusCode::FORBIDDEN, why));
+    }
+    Ok(by)
+}
+
+/// The last thing said in the chat that a branch can begin after.
+async fn last_said(member: &Member) -> Result<(String, u64), ApiError> {
+    let page = member
+        .agent
+        .tail(EXTRACT_PAGE_SIZE, Which::chat(false).hide_coordination())
+        .await?;
+    let last = page
+        .entries
+        .iter()
+        .rev()
+        .find(|row| text_row(row).is_some());
+    last.map(|row| (row.entry.id().to_string(), row.revision))
+        .ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "nothing_to_branch"))
+}
+
+/// The exact place an agent's request means: what it leaves out is the chat as it is now.
+async fn resolved(member: &Member, asked: &Asked) -> Result<Source, ApiError> {
+    let record = &member.record;
+    let (message_id, message_revision) = match (&asked.message_id, asked.message_revision) {
+        (Some(id), Some(revision)) => (id.clone(), revision),
+        (Some(id), None) => {
+            let row = member.agent.row(id.clone()).await?;
+            let row = row.filter(|row| row.entry.id() == id);
+            let missing = || ApiError::new(StatusCode::CONFLICT, "message_unavailable");
+            (id.clone(), row.ok_or_else(missing)?.revision)
+        }
+        (None, _) => last_said(member).await?,
+    };
+    let or = |said: &Option<String>, own: &str| said.clone().unwrap_or_else(|| own.to_owned());
+    Ok(Source {
+        agent_id: or(&asked.agent_id, &record.agent_id),
+        conversation_id: or(&asked.conversation_id, &record.conversation_id),
+        message_id,
+        message_revision,
+        request_id: asked.request_id.clone().unwrap_or_else(crate::ids::uuid),
+    })
+}
+
+/// `POST /agents/{session}/branch`: an agent of its own, at the top of the roster and idle, that
+/// begins with what was said in this chat. The user branches from an app; an agent branches any
+/// chat it may read, its own included while its turn runs (feature `agent_conversation_branch`).
 pub(super) async fn create(
     State(app): State<App>,
     AxumPath(session): AxumPath<String>,
     Extension(principal): Extension<Principal>,
     headers: HeaderMap,
-    Json(source): Json<Source>,
+    Json(asked): Json<Asked>,
 ) -> Result<Response, ApiError> {
-    if !edge::is_owner_reader(&principal, &headers)
-        || principal.is_agent_request(&headers)
-        || matches!(
-            principal,
-            Principal::Device {
-                scope: Scope::Limited,
-                ..
-            }
-        )
-    {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "owner_required"));
-    }
+    let caller = allowed(&app, &principal, &headers).await?;
+    let changed = || ApiError::new(StatusCode::CONFLICT, "source_changed");
+    let mut branched_by = None;
+    let source = if caller.is_agent() {
+        crate::fleet::delegations::lineage(&app, &session, edge::turn_of(&headers)).await?;
+        let member = app
+            .fleet
+            .directory()
+            .named(&session)
+            .cloned()
+            .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such agent"))?;
+        caller.require_readable(&member.record)?;
+        eprintln!(
+            "clarp-host: agent request: POST /agents/{}/branch ({})",
+            member.record.session, caller.actor
+        );
+        branched_by = by_agent(&app, &caller);
+        if asked.full_history {
+            return whole(&app, &member, asked.name, branched_by).await;
+        }
+        resolved(&member, &asked).await?
+    } else {
+        if asked.full_history {
+            let member = app.member(&session).ok_or_else(changed)?;
+            return whole(&app, &member, asked.name, None).await;
+        }
+        Source {
+            agent_id: asked.agent_id.unwrap_or_default(),
+            conversation_id: asked.conversation_id.unwrap_or_default(),
+            message_id: asked.message_id.unwrap_or_default(),
+            message_revision: asked.message_revision.unwrap_or_default(),
+            request_id: asked.request_id.unwrap_or_default(),
+        }
+    };
     if !source.valid() {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid_branch"));
     }
     let find = || {
         app.fleet
             .directory()
-            .by_session(&session)
+            .named(&session)
             .cloned()
             .filter(|m| {
                 m.record.agent_id == source.agent_id
                     && m.record.conversation_id == source.conversation_id
             })
-            .ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "source_changed"))
+            .ok_or_else(changed)
     };
     let lock = agent_lock(&find()?.record.agent_id);
     let _guard = lock.lock().await;
@@ -249,6 +370,8 @@ pub(super) async fn create(
     let branch = Branch {
         original: member.record.clone(),
         source,
+        by: branched_by,
+        name: asked.name.filter(|name| !name.trim().is_empty()),
         messages,
         truncated,
     };
@@ -289,9 +412,65 @@ pub(super) async fn create(
         "agent_id": record.agent_id,
         "conversation_id": record.conversation_id,
         "branch_from": record.branch_from.as_ref().map(Source::public),
+        "branched_by": record.branched_by,
         "truncated": truncated
     }))
     .into_response())
+}
+
+pub(crate) fn by_agent(app: &App, caller: &MutationCaller) -> Option<BranchedBy> {
+    let directory = app.fleet.directory();
+    let record = &directory.anyone(caller.agent_id()?)?.record;
+    Some(BranchedBy {
+        agent_id: record.agent_id.clone(),
+        session: record.session.clone(),
+    })
+}
+
+/// A branch with the whole history: a copy of the session the source's own tool keeps, made as
+/// `fork_session_id` of `POST /agents` makes one, and nobody's helper. Claude Code alone can.
+async fn whole(
+    app: &App,
+    member: &Member,
+    name: Option<String>,
+    by: Option<BranchedBy>,
+) -> Result<Response, ApiError> {
+    member.agent.accepting_work()?;
+    member.agent.require_here()?;
+    let record = &member.record;
+    let native = member.agent.view().status.backend_session.clone();
+    let native = native.ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "nothing_to_branch"))?;
+    let name = name.filter(|name| !name.trim().is_empty());
+    let asked = json!({
+        "name": name.unwrap_or_else(|| fork_name(&record.persona)),
+        "backend": record.backend, "cwd": record.cwd, "model": record.model,
+        "effort": record.effort, "personality": record.personality,
+        "cloud_speech": record.cloud_speech, "test": record.is_test,
+        "fork_session_id": native,
+    });
+    let mut asked = asked.as_object().cloned().unwrap_or_default();
+    if let Some(servers) = &record.mcp_servers {
+        asked.insert("mcp_servers".into(), json!(servers));
+    }
+    let making = edge::Making {
+        // The caller may read this chat: that was asked before.
+        reader: crate::bound_privacy::Reader::Owner,
+        branched_by: by,
+        on_top: true,
+    };
+    let mut made = match edge::make_agent_as(app, &asked, &making).await {
+        Ok(made) => made,
+        Err((status, why)) => return Ok((status, Json(why)).into_response()),
+    };
+    let session = made["session"].as_str().unwrap_or_default();
+    if let Some(child) = app.member(session) {
+        made["agent_id"] = json!(child.record.agent_id);
+        made["conversation_id"] = json!(child.record.conversation_id);
+        made["branched_by"] = json!(child.record.branched_by);
+    }
+    made["full_history"] = json!(true);
+    made["truncated"] = json!(false);
+    Ok(Json(made).into_response())
 }
 
 #[cfg(test)]

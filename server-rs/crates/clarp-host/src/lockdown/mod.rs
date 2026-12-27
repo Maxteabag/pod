@@ -1,4 +1,4 @@
-//! Host-enforced, un-bypassable Lockdown Mode (features `lockdown_mode`, `lockdown_mode_v2`).
+//! Host-enforced Lockdown Mode (features `lockdown_mode`, `lockdown_mode_v2`).
 //!
 //! While Lockdown is active on Host server time (`until_ms > now_ms`):
 //! - Background agents keep running quietly without being killed or paused.
@@ -9,10 +9,9 @@
 //!   message non-whitelisted agents while Lockdown is active.
 //! - Recordings (`/recordings*`), Uploads (`/upload*`, `/uploads*`), and Lockdown Notes
 //!   (`/lockdown/notes`, with image/file attachments) stay 100% open.
-//! - An active lock can ONLY be extended (`until_ms > current until_ms`), never cancelled,
-//!   shortened, or have its active whitelist expanded via any API route.
-//! - Future recurring schedules and presets are freely editable without ever weakening or
-//!   cancelling an already active lock.
+//! - An active lock is only extended, never shortened or its whitelist expanded. The owner's apps
+//!   cannot end it before its time; an agent can, in its own name (`ending.rs`).
+//! - Schedules and presets are freely editable without weakening or ending an active lock.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
@@ -28,6 +27,7 @@ use tokio::sync::Notify;
 
 use crate::edge::{ApiError, App};
 
+mod ending;
 mod routes;
 pub mod schedule;
 mod store;

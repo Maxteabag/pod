@@ -8,10 +8,12 @@ use axum::response::{IntoResponse, Response};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
 
-use clarp_privacy::routes::{About, UNKNOWN_AGENT, effective_class, evaluate_named, path_segments};
+use clarp_privacy::routes::{
+    About, UNKNOWN_AGENT, effective_class, evaluate_named, path_segments, writes_rows,
+};
 pub use clarp_privacy::routes::{CLASSES, Class, Names, class_of};
 
-use super::{Judged, REFUSED, Reader, Withheld, reader_of, refused, withheld_of};
+use super::{Judged, LeftOut, REFUSED, Reader, Withheld, reader_of, refused, withheld_of};
 use crate::edge::{App, Principal};
 use crate::fleet::Member;
 
@@ -21,19 +23,44 @@ use Names::{Artifact, Clip, Media, Nobody, Plan, Query, Segment};
 /// The guard: every request that reaches a route passes it. The owner passes untouched, as
 /// does whatever reaches a route that answers no words, and every other method than a read.
 pub async fn guard(State(app): State<App>, request: Request, next: Next) -> Response {
-    if request.method() != axum::http::Method::GET && request.method() != axum::http::Method::HEAD {
-        return next.run(request).await;
-    }
     let route = request
         .extensions()
         .get::<MatchedPath>()
         .map(|path| path.as_str().to_string())
         .unwrap_or_default();
+    if request.method() != axum::http::Method::GET && request.method() != axum::http::Method::HEAD {
+        if !writes_rows(&route) {
+            return next.run(request).await;
+        }
+        return match with_left_out(&app, request).await {
+            Ok((request, _)) => next.run(request).await,
+            Err(refused) => refused.into_response(),
+        };
+    }
     let class = effective_class(&route);
     if class == NoWords {
         return next.run(request).await;
     }
     let principal = request.extensions().get::<Principal>().cloned();
+    let limited = matches!(
+        principal,
+        Some(Principal::Device {
+            scope: crate::pairing::Scope::Limited,
+            ..
+        })
+    );
+    // A list of the whole Host leaves out the rows itself: the handler knows whose they are.
+    if class == Class::Rows {
+        let (request, reader) = match with_left_out(&app, request).await {
+            Ok(both) => both,
+            Err(refused) => return refused.into_response(),
+        };
+        let mut response = next.run(request).await;
+        response
+            .extensions_mut()
+            .insert(crate::tagged::Caller { reader, limited });
+        return response;
+    }
     let reader = match reader_of(&app, principal.as_ref(), request.headers()).await {
         Ok(reader) => reader,
         Err(refused) => return refused.into_response(),
@@ -50,17 +77,23 @@ pub async fn guard(State(app): State<App>, request: Request, next: Next) -> Resp
         return next.run(request).await;
     }
     let mut response = judged(&app, request, next, class, &reader).await;
-    let limited = matches!(
-        principal,
-        Some(Principal::Device {
-            scope: crate::pairing::Scope::Limited,
-            ..
-        })
-    );
     response
         .extensions_mut()
         .insert(crate::tagged::Caller { reader, limited });
     response
+}
+
+/// The request with what its reader's answer leaves out ([`LeftOut`]), and the reader.
+async fn with_left_out(
+    app: &App,
+    mut request: Request,
+) -> Result<(Request, Reader), crate::edge::ApiError> {
+    let principal = request.extensions().get::<Principal>().cloned();
+    let reader = reader_of(app, principal.as_ref(), request.headers()).await?;
+    request
+        .extensions_mut()
+        .insert(LeftOut::of(app, reader.clone()));
+    Ok((request, reader))
 }
 
 async fn judged(
@@ -84,7 +117,7 @@ async fn judged(
     let uri = request.uri().clone();
     match class {
         NoWords => next.run(request).await,
-        Class::Uploads => owner_only(),
+        Class::Uploads | Class::Rows => owner_only(),
         OwnerOnly(names) => {
             if named(app, &uri, names, &withheld).await == About::Readable {
                 return next.run(request).await;

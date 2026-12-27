@@ -33,7 +33,9 @@ curl --fail-with-body -sS -X PUT \
 ```
 
 The response is the rendered detail. The owner or a full-access paired device
-can use `GET /widgets` and `GET /widgets/{id}`. A Pod agent can update, delete,
+can use `GET /widgets` and `GET /widgets/{id}`, and from contract 319
+(`agent_expanded_capabilities`) a Pod agent too, without the widgets of private
+agents it may not read. A Pod agent can update, delete,
 run actions or publish a preview with its tool credential and turn identity.
 To post an existing widget, send `{"session":"…","caption":"…"}` to
 `POST /widgets/{id}/publish`. To remove it, use `DELETE /widgets/{id}`.

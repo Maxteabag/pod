@@ -1,6 +1,9 @@
 //! Making, removing and importing an agent.
 
 use super::*;
+use crate::bound_privacy::Reader;
+use crate::controls::MutationCaller;
+use crate::session_history::branches::{BranchedBy, by_agent};
 
 /// What the answer to making an agent says of it: the fields of its row that the Python
 /// Host answers with.
@@ -158,16 +161,37 @@ pub(crate) async fn make_agent(
     app: &App,
     asked: &serde_json::Map<String, Value>,
 ) -> Result<Value, (StatusCode, Value)> {
-    make_agent_as(app, asked, false).await
+    make_agent_as(app, asked, &Making::default()).await
 }
 
-/// [`make_agent`], where `owner` says the owner asks: only he starts an agent bound to a
-/// provider of its own again with another binding (`bound_privacy`).
+/// Who asks for an agent, and what the request itself does not say.
+pub(crate) struct Making {
+    /// Only the owner starts an agent bound to a provider of its own again with another binding
+    /// (`bound_privacy`), and an agent takes up or copies no session of one it may not read.
+    pub reader: Reader,
+    /// The agent that copies a conversation (`fork_session_id`), where one does.
+    pub branched_by: Option<BranchedBy>,
+    /// A copy that is nobody's child, whoever has the session it is copied from.
+    pub on_top: bool,
+}
+
+impl Default for Making {
+    fn default() -> Self {
+        Self {
+            reader: Reader::Unknown,
+            branched_by: None,
+            on_top: false,
+        }
+    }
+}
+
+/// [`make_agent`], for whoever `making` says asks.
 pub(crate) async fn make_agent_as(
     app: &App,
     asked: &serde_json::Map<String, Value>,
-    owner: bool,
+    making: &Making,
 ) -> Result<Value, (StatusCode, Value)> {
+    let owner = making.reader == Reader::Owner;
     let refused = |status: StatusCode, code: &str, message: &str| {
         (status, json!({ "error": code, "message": message }))
     };
@@ -384,7 +408,7 @@ pub(crate) async fn make_agent_as(
                 .map_err(|error| unavailable(Unavailable::new(error.to_string())))?
                 .map_err(|why| not_made(why.into()))?;
             }
-            let begins = crate::past::begins(app, asked, &cwd).await?;
+            let begins = crate::past::begins(app, asked, &cwd, &making.reader).await?;
             let taken = match begins {
                 crate::past::Begins::Afresh => {
                     if request
@@ -421,7 +445,7 @@ pub(crate) async fn make_agent_as(
                     };
                     // Forked from an agent's session, it is that agent's unless the request
                     // names another.
-                    if !named(&request.parent) {
+                    if !named(&request.parent) && !making.on_top {
                         request.parent = parent;
                     }
                     // It runs on the model the session last ran on, unless the request
@@ -452,10 +476,14 @@ pub(crate) async fn make_agent_as(
             // of its own: the session may have been another agent's conversation before, and
             // whoever read that one counts from another place. A fork's conversation goes
             // by the name of its copy, which nobody had.
-            let forked = taken
-                .as_ref()
-                .filter(|_| forks)
-                .map(|(session, _, _)| session.clone());
+            let forked =
+                taken
+                    .as_ref()
+                    .filter(|_| forks)
+                    .map(|(session, _, _)| crate::fleet::Forked {
+                        conversation: session.clone(),
+                        by: making.branched_by.clone(),
+                    });
             let made = app
                 .fleet
                 .create_contacted(request, forked, contact, app.mouth.cached_voice_names().0)
@@ -595,12 +623,33 @@ pub(super) async fn create_agent(
     {
         return why.into_response();
     }
-    let reader = crate::bound_privacy::reader_of(&app, Some(&principal), &headers).await;
-    let owner = match reader {
-        Ok(reader) => reader == crate::bound_privacy::Reader::Owner,
+    let reader = match crate::bound_privacy::reader_of(&app, Some(&principal), &headers).await {
+        Ok(reader) => reader,
         Err(refused) => return refused.into_response(),
     };
-    match make_agent_as(&app, asked, owner).await {
+    let copies = asked
+        .get("fork_session_id")
+        .and_then(Value::as_str)
+        .is_some_and(|session| !session.trim().is_empty());
+    let mut branched_by = None;
+    if copies && reader != Reader::Owner {
+        let caller = MutationCaller::from_request(&app, &principal, &headers).await;
+        let caller = match caller {
+            Ok(caller) => caller,
+            Err(refused) => return refused.into_response(),
+        };
+        eprintln!(
+            "clarp-host: agent request: POST /agents with fork_session_id ({})",
+            caller.actor
+        );
+        branched_by = by_agent(&app, &caller);
+    }
+    let making = Making {
+        reader,
+        branched_by,
+        on_top: false,
+    };
+    match make_agent_as(&app, asked, &making).await {
         Ok(made) => {
             let directory = app.fleet.directory();
             crate::process::warn_nofile_pressure_once(

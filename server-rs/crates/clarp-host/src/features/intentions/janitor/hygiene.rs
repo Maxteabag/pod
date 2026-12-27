@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use super::super::root;
 use super::{agent, open, shown, trigger_prompt};
 use crate::edge::{ApiError, App, Principal};
-use crate::features::package_control::{owner, record, runtime_config};
+use crate::features::package_control::{may_change, record, runtime_config};
 use crate::fleet::Member;
 
 const ID: &str = "hygiene";
@@ -66,7 +66,7 @@ impl Worker {
                 move |State(app): State<App>,
                       Extension(by): Extension<Principal>,
                       headers: HeaderMap| async move {
-                    owner(&app, by, &headers)?;
+                    may_change(&app, &by, &headers, "run intentions/hygiene").await?;
                     if runtime_config(&app, "intentions", ID).is_none() {
                         return Err(ApiError::new(StatusCode::CONFLICT, "Hygiene disabled"));
                     }

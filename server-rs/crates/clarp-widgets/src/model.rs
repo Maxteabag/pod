@@ -98,6 +98,9 @@ pub struct WidgetSummary {
     #[serde(flatten)]
     pub identity: WidgetIdentity,
     pub theme: Option<WidgetTheme>,
+    /// The agent whose words are in it, for the Host alone: it says who may read them.
+    #[serde(skip)]
+    pub maker: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
