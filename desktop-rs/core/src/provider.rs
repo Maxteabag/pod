@@ -555,6 +555,10 @@ fn is_valid_hex_measurement(raw: &str) -> bool {
 
 /// Evaluates live `/e2e/device-key` + optional hardware attestation measurement
 /// against the manifest's advertised mode and optional pinned measurement.
+///
+/// `Verified` needs hardware proof: a measurement that matches the pinned one.
+/// An unlocked device key, or a measurement the Host reports with nothing pinned
+/// to hold it against, proves nothing about the hardware and stays `Unverified`.
 pub fn evaluate_privacy(
     manifest: Option<&PodProviderManifest>,
     device_key: Option<DeviceKeyStatus>,
@@ -588,14 +592,12 @@ pub fn evaluate_privacy(
         if !is_valid_hex_measurement(actual) {
             // i18n: Privacy and connectors page, why the privacy check failed
             VerificationStatus::Tampered(crate::tr!("Invalid hardware attestation measurement format"))
-        } else if let Some(ref expected) = clean_expected
-            && actual != expected
-        {
+        } else if clean_expected.as_ref().is_some_and(|expected| actual != expected) {
             VerificationStatus::Tampered(
                 // i18n: Privacy and connectors page, why the privacy check failed: the hardware is not the one that was approved
                 crate::tr!("Hardware attestation measurement does not match pinned policy"),
             )
-        } else if device_key.as_ref().is_some_and(|k| k.managed && k.unlocked) {
+        } else if clean_expected.is_some() && device_key.as_ref().is_some_and(|k| k.managed && k.unlocked) {
             VerificationStatus::Verified
         } else {
             VerificationStatus::Unverified
@@ -603,8 +605,6 @@ pub fn evaluate_privacy(
     } else if clean_expected.is_some() {
         // i18n: Privacy and connectors page, why the privacy check failed
         VerificationStatus::Tampered(crate::tr!("Expected hardware attestation proof was missing"))
-    } else if device_key.as_ref().is_some_and(|k| k.managed && k.unlocked) {
-        VerificationStatus::Verified
     } else {
         VerificationStatus::Unverified
     };
@@ -727,9 +727,28 @@ mod tests {
         assert!(matches!(tampered.status, VerificationStatus::Tampered(_)));
         assert_eq!(tampered.verified_at_ms, None);
 
-        let local_dev = evaluate_privacy(Some(&manifest), Some(unlocked), None, None, 1_700_000_000_000);
-        assert_eq!(local_dev.status, VerificationStatus::Verified);
-        assert_eq!(local_dev.tee_mode, TeeMode::LocalDockerDev);
+        // An unlocked key without hardware proof is not a verified computer.
+        let no_hardware = evaluate_privacy(
+            Some(&manifest),
+            Some(unlocked.clone()),
+            None,
+            None,
+            1_700_000_000_000,
+        );
+        assert_eq!(no_hardware.status, VerificationStatus::Unverified);
+        assert_eq!(no_hardware.tee_mode, TeeMode::LocalDockerDev);
+        assert_eq!(no_hardware.verified_at_ms, None);
+
+        // Neither is a measurement with nothing pinned to hold it against.
+        let unpinned = evaluate_privacy(
+            Some(&manifest),
+            Some(unlocked),
+            Some("a".repeat(64)),
+            None,
+            1_700_000_000_000,
+        );
+        assert_eq!(unpinned.status, VerificationStatus::Unverified);
+        assert_eq!(unpinned.verified_at_ms, None);
 
         let locked = evaluate_privacy(
             Some(&manifest),

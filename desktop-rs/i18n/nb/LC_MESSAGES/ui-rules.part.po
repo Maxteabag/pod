@@ -925,7 +925,7 @@ msgstr "Ingen delte ferdigheter ennå."
 msgid "No skills match these filters."
 msgstr "Ingen ferdigheter samsvarer med filtrene."
 
-#. Privacy and connectors page, the check has not been made
+#. Privacy and connectors page, the check has not been made, or the computer gave no proof of protected hardware
 msgid "Not verified"
 msgstr "Ikke bekreftet"
 

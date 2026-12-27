@@ -170,7 +170,7 @@ pub fn project(state: &ProviderState, host_name: &str) -> ProviderViewModel {
         ),
         VerificationStatus::Unverified => (
             "unverified".to_owned(),
-            // i18n: Privacy and connectors page, the check has not been made
+            // i18n: Privacy and connectors page, the check has not been made, or the computer gave no proof of protected hardware
             tr!("Not verified"),
                 state.privacy_error.clone(),
         ),
@@ -305,10 +305,22 @@ mod tests {
         );
         let verified_vm = project(&verified_state, "Host");
         assert_eq!(verified_vm.privacy_status, "verified");
+        assert_eq!(verified_vm.privacy_badge, "Verified private");
         assert!(verified_vm.privacy_detail.is_empty());
         let proof = verification_details(&verified_state);
         assert!(proof.contains("AMD SEV-SNP") && proof.contains("pod-user-vault v4"));
         assert!(proof.contains(&good) && proof.contains("https://log.provider.example"));
+
+        // The same unlocked key without hardware proof.
+        let mut unproven_state = ProviderState::default();
+        unproven_state.offered = true;
+        unproven_state.manifest = Some(manifest.clone());
+        unproven_state.privacy =
+            evaluate_privacy(Some(&manifest), Some(key.clone()), None, None, 1_700_000_000_000);
+        let unproven_vm = project(&unproven_state, "Host");
+        assert_eq!(unproven_vm.privacy_status, "unverified");
+        assert_eq!(unproven_vm.privacy_badge, "Not verified");
+        assert!(!verification_details(&unproven_state).contains("Verified at"));
 
         let mut tampered_state = ProviderState::default();
         tampered_state.offered = true;
