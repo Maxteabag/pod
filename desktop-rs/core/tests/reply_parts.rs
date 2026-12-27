@@ -82,3 +82,13 @@ fn voice_tags_shown_as_code_are_part_of_the_answer() {
     // Code inside speech stays, and the tags around it still go.
     assert_eq!(parts("<speak>Run `a<break/>b` <break/>now.</speak>", false).1, "Run `a<break/>b` now.");
 }
+
+#[test]
+fn a_very_long_spoken_reply_with_code_is_read_whole() {
+    let block = format!("```log\n{}```", "a line of a build log, `x` and <speak>\n".repeat(40_000));
+    let prose = "Words without any code in them. ".repeat(40_000);
+    let text = format!("<speak>Done <break/> now.</speak>\n{block}\n{prose}and <break/> `one` more.");
+    let (spoken, written) = parts(&text, false);
+    assert_eq!(spoken, "Done, now.");
+    assert_eq!(written, format!("{block}\n{prose}and `one` more."));
+}

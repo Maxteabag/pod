@@ -257,9 +257,13 @@ fn write_clip(
 }
 
 /// Finishes the recordings an app that ended while recording left behind.
-/// Never called while this app records. True when there was one.
-pub(super) fn recover(dir: &Path) -> bool {
-    let Ok(entries) = fs::read_dir(dir) else { return false };
+/// True when there was one, none while the microphone is in use: another copy
+/// of the app may be writing into this folder, and its file is not ours to end.
+pub(super) fn recover(dir: &Path, mut microphone: RecordingLease) -> Option<bool> {
+    if !microphone.acquire("recordings") {
+        return None;
+    }
+    let Ok(entries) = fs::read_dir(dir) else { return Some(false) };
     let mut found = false;
     for path in entries.filter_map(|entry| entry.ok().map(|e| e.path())) {
         if path.extension().is_some_and(|e| e == "part") {
@@ -269,7 +273,7 @@ pub(super) fn recover(dir: &Path) -> bool {
             }
         }
     }
-    found
+    Some(found)
 }
 
 fn recover_clip(path: &Path) -> io::Result<bool> {
@@ -353,12 +357,18 @@ mod tests {
         fs::write(dir.join(format!("{id}.part")), part).unwrap();
         // One without a format cannot be played and is left as it is.
         fs::write(dir.join(format!("{}.part", uuid::Uuid::new_v4())), [0; 100]).unwrap();
-        assert!(recover(&dir));
+        let lease = || RecordingLease::new(Some(dir.join("microphone.lock")));
+        let mut other = lease();
+        assert!(other.acquire("recordings"));
+        assert_eq!(recover(&dir, lease()), None, "another copy of the app may be writing it");
+        assert!(dir.join(format!("{id}.part")).exists());
+        other.release();
+        assert_eq!(recover(&dir, lease()), Some(true));
         let bytes = fs::read(dir.join(format!("{id}_100.wav"))).unwrap();
         assert_eq!(bytes[..HEADER], wav_header(3200, FORMAT));
         assert_eq!(bytes.len(), HEADER + 3200);
-        assert!(!recover(&dir));
-        assert_eq!(files(&dir).len(), 2);
+        assert_eq!(recover(&dir, lease()), Some(false));
+        assert_eq!(files(&dir).len(), 3, "the clip, the one left as it is, and the lock");
         fs::remove_dir_all(dir).unwrap();
     }
 }

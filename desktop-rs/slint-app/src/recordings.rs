@@ -51,7 +51,7 @@ fn recover(app: &App) {
     if RECOVERED.with_borrow(|done| *done == dir) || MIC.with_borrow(Option::is_some) {
         return;
     }
-    let found = capture::recover(&dir);
+    let Some(found) = capture::recover(&dir, clarp_core::audio::RecordingLease::new(None)) else { return };
     RECOVERED.set(dir);
     if found {
         app.engine.borrow_mut().recordings_saved();

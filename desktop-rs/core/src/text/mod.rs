@@ -5,6 +5,8 @@ use std::sync::LazyLock;
 
 use fancy_regex::{Captures, Regex};
 
+mod code_spans;
+
 fn re(pattern: &str) -> Regex {
     Regex::new(pattern).expect("static pattern compiles")
 }
@@ -308,6 +310,26 @@ fn drop_vox_for_display(text: &str) -> String {
     s.into_iter().collect()
 }
 
+/// Writes a spoken pause as a comma between two words and as a space between
+/// other text; one beside a space or before punctuation leaves nothing.
+fn close_pauses(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.chars().peekable();
+    while let Some(c) = rest.next() {
+        if c != PAUSE {
+            out.extend((c != FILLER).then_some(c));
+            continue;
+        }
+        while rest.next_if_eq(&PAUSE).is_some() {}
+        let (Some(before), Some(&after)) = (out.chars().next_back(), rest.peek()) else { continue };
+        if before.is_whitespace() || after.is_whitespace() || ",.;:!?)".contains(after) {
+            continue;
+        }
+        out.push_str(if before.is_alphanumeric() && after.is_alphanumeric() { ", " } else { " " });
+    }
+    out
+}
+
 /// Stands for one piece of code while voice markup is read: this mark, the
 /// piece's number, this mark.
 const CODE: char = '\u{E002}';
@@ -316,20 +338,15 @@ const CODE: char = '\u{E002}';
 /// code (`<speak>` in an example) is never read as voice markup. A fence that
 /// is still open runs to the end, as it is drawn.
 fn set_code_aside(text: &str) -> (String, Vec<String>) {
-    static CODE_SPAN: LazyLock<Regex> = LazyLock::new(|| {
-        re(r"(?ms)^[ \t>]*(`{3,}(?=[^`\n]*\n)|~{3,})[^\n]*\n(?:.*?^[ \t>]*\1[`~]*[ \t]*$|.*\z)|(?<!`)(`+)(?!`)[^\n]+?(?<!`)\2(?!`)")
-    });
     let mut code = Vec::new();
     // Already set aside by the caller, or text with the mark of its own.
     if text.contains(CODE) || !(text.contains('`') || text.contains("~~~")) {
         return (text.to_owned(), code);
     }
-    let kept = CODE_SPAN
-        .replace_all(text, |caps: &Captures| {
-            code.push(caps[0].to_owned());
-            format!("{CODE}{}{CODE}", code.len() - 1)
-        })
-        .into_owned();
+    let kept = code_spans::replace(text, |piece| {
+        code.push(piece.to_owned());
+        format!("{CODE}{}{CODE}", code.len() - 1)
+    });
     (kept, code)
 }
 
@@ -406,11 +423,6 @@ pub fn cleaned_display_text(text: &str, streaming: bool) -> String {
     // mark where it was, then close the gap there only; spacing elsewhere
     // (code, tables) stays.
     static PAUSE_TAG: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)[ \t]*<break\b[^>]*/?>[ \t]*"));
-    static BEFORE_MARK: LazyLock<Regex> = LazyLock::new(|| re(r"(?<=\S)\x{E001}+(?=[,.;:!?)])"));
-    static WORD_PAUSE: LazyLock<Regex> =
-        LazyLock::new(|| re(r"(?<=[\p{L}\p{N}])\x{E001}+(?=[\p{L}\p{N}])"));
-    static BETWEEN: LazyLock<Regex> = LazyLock::new(|| re(r"(?<=\S)\x{E001}+(?=\S)"));
-    static LEFTOVER: LazyLock<Regex> = LazyLock::new(|| re(r"[\x{E000}\x{E001}]+"));
 
     // Most text has no voice markup: skip the regex passes (previews, code
     // generics, a streaming reply every frame).
@@ -454,10 +466,7 @@ pub fn cleaned_display_text(text: &str, streaming: bool) -> String {
     text = replace_all(&SPEAK_TAG, &text, "");
     text = replace_all(&AUDIO_TAG, &text, "");
     text = drop_vox_for_display(&text);
-    text = replace_all(&BEFORE_MARK, &text, "");
-    text = replace_all(&WORD_PAUSE, &text, ", ");
-    text = replace_all(&BETWEEN, &text, " ");
-    text = replace_all(&LEFTOVER, &text, "");
+    text = close_pauses(&text);
     put_code_back(text.trim().to_owned(), &code)
 }
 
