@@ -321,6 +321,7 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
             app,
             &mut accounts,
             &repair::Reconcile {
+                janitor_id: id,
                 payload: body,
                 requested_model: &default_model,
                 read_started_ms,

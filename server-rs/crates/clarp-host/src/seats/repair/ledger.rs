@@ -1,8 +1,13 @@
 //! Durable ledger state machine for saved Claude profile authentication repair.
 //!
 //! Persisted inside `Kept.repair` (`fleet.db`). Enforces host-wide and per-profile daily caps,
-//! exponential failure backoff (6h -> 24h), `needs_user` stop, fail-closed uncertain cleanup and
-//! crash recovery, clock-rollback / salt-rotation refusal, and quarantine/independent verification.
+//! exponential failure backoff (6h -> 24h), `needs_user` stop, clock-rollback / salt-rotation
+//! refusal, and quarantine/independent verification.
+//!
+//! An attempt that ended without proof of what it left behind (its cleanup unconfirmed, or its
+//! Host gone while it ran) pauses automatic repair of that account alone: it gives the one
+//! repair slot back, so the other accounts are repaired as before. The pause is told to the
+//! owner once, and ends when a fresh reading shows the account signed in and usable.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -90,6 +95,26 @@ pub struct ProfileRecord {
     pub updated_at: i64,
     pub nonce: String,
     pub unverified: bool,
+    /// Since when automatic repair of this account is paused, after an attempt whose outcome is
+    /// not known. A Host from before it ignores it and still holds the account by `unverified`.
+    #[serde(default)]
+    pub paused_at: Option<i64>,
+    /// Whether the owner was told of this pause.
+    #[serde(default)]
+    pub pause_told: bool,
+}
+
+impl ProfileRecord {
+    fn pause_untold(&self) -> bool {
+        self.paused_at.is_some() && !self.pause_told
+    }
+}
+
+/// A pause the owner is to be told of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PauseNotice {
+    pub alias: String,
+    pub paused_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -183,6 +208,79 @@ impl RepairLedger {
         row.next_retry_at = now.saturating_add(delay);
     }
 
+    /// Stops automatic repair of this account alone. One that already waits for its owner
+    /// (`needs_user`) was told of as that, and is not paused on top of it.
+    fn pause(row: &mut ProfileRecord, now: i64) {
+        row.unverified = true;
+        if row.status != RepairStatus::NeedsUser && row.paused_at.is_none() {
+            row.paused_at = Some(now);
+            row.pause_told = false;
+        }
+    }
+
+    /// Gives the one repair slot back where the attempt that holds it is over: its controller
+    /// ended, or it was settled as uncertain by a Host that kept the slot for such an attempt.
+    /// Where a child may have run, its account is paused. Returns `true` if the ledger changed.
+    pub fn release_ended(
+        &mut self,
+        seats: &Seats,
+        controller_ended: impl Fn(&ControllerId) -> bool,
+        now: i64,
+    ) -> Result<bool, &'static str> {
+        if self.active.is_none() {
+            return Ok(false);
+        }
+        self.check_state(seats, now)?;
+        let Some(active) = self.active.as_ref() else {
+            return Ok(false);
+        };
+        let row = self.profiles.get_mut(&active.key);
+        let settled = active.phase == RepairPhase::Uncertain
+            && row
+                .as_ref()
+                .is_none_or(|row| row.status != RepairStatus::Repairing);
+        if !settled && !controller_ended(&active.controller) {
+            return Ok(false);
+        }
+        if let Some(row) = row {
+            if row.status == RepairStatus::Repairing {
+                Self::apply_failure(row, RepairCode::Interrupted, now);
+            }
+            if !matches!(active.phase, RepairPhase::Reserved | RepairPhase::Cleaned) {
+                Self::pause(row, now);
+            }
+        }
+        self.active = None;
+        self.clock = now;
+        Ok(true)
+    }
+
+    /// The pauses the owner was not told of yet, of the accounts named here. Each is given out
+    /// once: it counts as told from then on.
+    pub fn take_untold_pauses(&mut self, seats: &Seats, aliases: &[String]) -> Vec<PauseNotice> {
+        if !self.profiles.values().any(ProfileRecord::pause_untold) {
+            return Vec::new();
+        }
+        let mut notices = Vec::new();
+        for alias in aliases {
+            let alias_key = Self::alias_key(seats, alias);
+            let mut latest = None;
+            for row in self.profiles.values_mut() {
+                if row.alias_key == alias_key && row.pause_untold() {
+                    row.pause_told = true;
+                    latest = latest.max(row.paused_at);
+                }
+            }
+            if let Some(paused_at) = latest {
+                notices.push(PauseNotice {
+                    alias: alias.clone(),
+                    paused_at,
+                });
+            }
+        }
+        notices
+    }
+
     fn matches_claim(active: &ActiveRepair, claim: &RepairClaim) -> bool {
         active.key == claim.key
             && active.nonce == claim.nonce
@@ -191,8 +289,8 @@ impl RepairLedger {
             && active.run_id == claim.run_id
     }
 
-    /// Atomically reserves a single repair attempt for `profile`, enforcing crash fail-closed
-    /// semantics, per-profile backoff/daily cap, host-wide daily cap, and one attempt per run.
+    /// Atomically reserves a single repair attempt for `profile`, enforcing one attempt at a
+    /// time, per-profile pause/backoff/daily cap, host-wide daily cap, and one attempt per run.
     #[allow(clippy::too_many_arguments)]
     pub fn reserve(
         &mut self,
@@ -210,24 +308,9 @@ impl RepairLedger {
         if !seats.has_salt() {
             return Err("invalid_identity_binding");
         }
-        if let Some(active) = self.active.as_mut() {
-            if !controller_ended(&active.controller) {
-                return Ok(None);
-            }
-            if let Some(row) = self.profiles.get_mut(&active.key)
-                && row.status == RepairStatus::Repairing
-            {
-                Self::apply_failure(row, RepairCode::Interrupted, now);
-            }
-            if !matches!(active.phase, RepairPhase::Reserved | RepairPhase::Cleaned) {
-                active.phase = RepairPhase::Uncertain;
-                if let Some(row) = self.profiles.get_mut(&active.key) {
-                    row.unverified = true;
-                }
-                self.clock = now;
-                return Ok(None);
-            }
-            self.active = None;
+        self.release_ended(seats, controller_ended, now)?;
+        if self.active.is_some() {
+            return Ok(None);
         }
 
         let today = now / DAY_MS;
@@ -244,6 +327,7 @@ impl RepairLedger {
             && (row.next_retry_at > now
                 || row.status == RepairStatus::NeedsUser
                 || row.unverified
+                || row.paused_at.is_some()
                 || (row.day == today && row.day_count >= PER_PROFILE_DAILY_CAP))
         {
             return Ok(None);
@@ -267,6 +351,8 @@ impl RepairLedger {
                     updated_at: now,
                     nonce: nonce.clone(),
                     unverified: false,
+                    paused_at: None,
+                    pause_told: false,
                 },
             );
             self.identity_binding = Some(seats.salt_binding());
@@ -349,7 +435,8 @@ impl RepairLedger {
         Ok(true)
     }
 
-    /// Settles an active repair attempt with its closed primitive outcome.
+    /// Settles an active repair attempt with its closed primitive outcome. Without a confirmed
+    /// cleanup its account is paused; the slot is free for the others either way.
     #[allow(clippy::too_many_arguments)]
     pub fn finish(
         &mut self,
@@ -365,7 +452,7 @@ impl RepairLedger {
             return Err("invalid_outcome");
         }
         self.check_state(seats, now)?;
-        let Some(active) = self.active.as_mut() else {
+        let Some(active) = self.active.as_ref() else {
             return Ok(false);
         };
         if !Self::matches_claim(active, claim) || &active.controller != controller {
@@ -375,13 +462,7 @@ impl RepairLedger {
             return Err("invalid_state");
         };
         if row.status != RepairStatus::Repairing {
-            if active.phase != RepairPhase::Uncertain || !cleanup_confirmed {
-                return Ok(false);
-            }
-            self.active = None;
-            row.updated_at = now;
-            self.clock = now;
-            return Ok(true);
+            return Ok(false);
         }
         let effective = if owner_current {
             code
@@ -401,11 +482,10 @@ impl RepairLedger {
         } else if effective == RepairCode::Cooldown {
             row.status = RepairStatus::Cooldown;
         }
-        if cleanup_confirmed {
-            self.active = None;
-        } else {
-            active.phase = RepairPhase::Uncertain;
+        if !cleanup_confirmed {
+            Self::pause(row, now);
         }
+        self.active = None;
         self.clock = now;
         Ok(true)
     }
@@ -439,6 +519,8 @@ impl RepairLedger {
 
     /// Verifies unverified (and recovers manually-fixed `needs_user`) profiles against a fresh
     /// `hotseat list --json` read, and quarantines any still-unverified inactive aliases.
+    /// A paused account that is signed in again is verified here, which ends its pause and the
+    /// wait that came with it.
     /// Returns `true` if the ledger changed and should be persisted.
     pub fn verify_and_quarantine(
         &mut self,
@@ -501,6 +583,10 @@ impl RepairLedger {
                 row.unverified = false;
                 row.failures = 0;
                 row.updated_at = now;
+                if row.paused_at.take().is_some() {
+                    row.pause_told = false;
+                    row.next_retry_at = 0;
+                }
             }
         }
         if changed {
@@ -543,10 +629,12 @@ impl RepairLedger {
 
     /// Closed status counts for the janitor run summary; never includes raw identities.
     pub fn preview(&self) -> String {
-        let mut counts: BTreeMap<RepairStatus, usize> = BTreeMap::new();
+        let mut counts: BTreeMap<&'static str, usize> = BTreeMap::new();
         for row in self.profiles.values() {
-            if row.status != RepairStatus::Repaired {
-                *counts.entry(row.status).or_insert(0) += 1;
+            if row.paused_at.is_some() {
+                *counts.entry("paused").or_insert(0) += 1;
+            } else if row.status != RepairStatus::Repaired {
+                *counts.entry(row.status.as_str()).or_insert(0) += 1;
             }
         }
         if counts.is_empty() {
@@ -554,7 +642,7 @@ impl RepairLedger {
         }
         let parts: Vec<String> = counts
             .into_iter()
-            .map(|(status, count)| format!("{}: {count}", status.as_str()))
+            .map(|(status, count)| format!("{status}: {count}"))
             .collect();
         format!("Auth repair: {}", parts.join(", "))
     }

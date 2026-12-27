@@ -320,3 +320,194 @@ printf '%s\n' '{{"schema":"clarp.claude-login-repair/1","code":"needs_user","det
         )]
     );
 }
+
+/// The two saved accounts of the test below, each signed in or not, as Hotseat lists them.
+fn list_accounts(file: &std::path::Path, unclear_signed_in: bool) {
+    let saved = |alias: &str, org: &str, signed_in: bool| {
+        let mut row = json!({
+            "alias": alias, "email": format!("{alias}@example.invalid"), "org_uuid": org,
+            "is_active": false,
+        });
+        if signed_in {
+            row["usage"] = json!({
+                "status": "allowed", "available": true, "limited": false,
+                "used_5h": 0.1, "used_7d": 0.1, "blocked_models": [], "scoped": [],
+            });
+        } else {
+            row["error_code"] = json!("auth_error");
+            row["error"] = json!("Access token expired");
+        }
+        row
+    };
+    let listed = json!({ "accounts": [
+        {
+            "alias": "active-seat", "email": "active@example.invalid", "org_uuid": ORG_ACTIVE,
+            "is_active": true,
+            "usage": {
+                "status": "allowed", "available": true, "limited": false,
+                "used_5h": 0.1, "used_7d": 0.1,
+            },
+        },
+        saved("a-unclear", ORG_SAVED, unclear_signed_in),
+        saved("b-other", ORG_DUE, false),
+    ]});
+    let next = file.with_extension("next");
+    std::fs::write(&next, listed.to_string()).unwrap();
+    std::fs::rename(&next, file).unwrap();
+}
+
+#[test]
+fn an_unclear_repair_pauses_that_account_alone_and_tells_the_owner_once() {
+    let relay = StandInRelay::start();
+    let place = Place::new("hotseat-auto-repair-pause");
+    setup_default_profiles_dir(&place);
+
+    let calls_log = place.root.join("claude-login-calls.log");
+    let accounts = place.root.join("accounts.json");
+    let hotseat = place.root.join("hotseat");
+    let claude_login = place.root.join("claude-login");
+    list_accounts(&accounts, false);
+    program(
+        &hotseat,
+        &format!(
+            r#"#!/bin/sh
+case "$1" in
+list) cat "{accounts}" ;;
+codex) printf '%s\n' '{{"accounts":[]}}' ;;
+*) exit 2 ;;
+esac
+"#,
+            accounts = accounts.display(),
+        ),
+    );
+    program(
+        &claude_login,
+        &format!(
+            r#"#!/bin/sh
+printf '%s\n' "$2" >> "{calls}"
+case "$2" in
+a-unclear) printf '%s\n' '{{"schema":"clarp.claude-login-repair/1","code":"transient_failure","detail_code":"cleanup_uncertain","cleanup_confirmed":false}}' ;;
+*) printf '%s\n' '{{"schema":"clarp.claude-login-repair/1","code":"repaired","detail_code":"identity_verified","cleanup_confirmed":true}}' ;;
+esac
+"#,
+            calls = calls_log.display(),
+        ),
+    );
+
+    let relay_at = format!("http://{}", relay.address);
+    let host = place.start_in(
+        "the-administrators-token",
+        &[
+            "--push-relay",
+            &relay_at,
+            "--accounts",
+            "select",
+            "--seats-tool",
+            hotseat.to_str().unwrap(),
+            "--janitors-checked-every-ms",
+            "100",
+        ],
+        &[
+            ("CLARP_CLAUDE_LOGIN_PROGRAM", claude_login.to_str().unwrap()),
+            ("CLARP_CODEX_PROGRAM", "/bin/false"),
+        ],
+    );
+    let (phone, _) = pair(&host, "Phone", "full");
+    let grant = format!(
+        "pg1.{}.{}.{}",
+        "1".repeat(64),
+        "2".repeat(16),
+        "3".repeat(64)
+    );
+    let registered = host.ask_as(
+        &phone,
+        "POST",
+        "/devices",
+        Some(&json!({ "token": "c3".repeat(32), "push_grant": grant })),
+    );
+    assert_eq!(registered, (200, json!({ "ok": true })));
+
+    let scanner = host.post("/agents", json!({"name": "Scanner", "backend": "codex"}))["session"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    host.post(
+        "/janitors",
+        json!({
+            "session": scanner,
+            "template_id": "account-hotseat",
+            "options": { "auto_repair_auth": true }
+        }),
+    );
+    let enable = |on: bool| {
+        let revision = host.get(&format!("/janitors/{scanner}"))["janitor"]["revision"].clone();
+        let set = host.post(
+            &format!("/janitors/{scanner}/enabled"),
+            json!({"enabled": on, "expected_revision": revision}),
+        );
+        assert_eq!(set["janitor"]["enabled"], on, "{set}");
+    };
+    let repairs_of = |alias: &str| {
+        let calls = std::fs::read_to_string(&calls_log).unwrap_or_default();
+        calls.lines().filter(|line| *line == alias).count()
+    };
+    let notices = || -> Vec<String> {
+        relay
+            .taken()
+            .into_iter()
+            .map(|(_, _, body)| body["notifications"][0]["payload"].clone())
+            .filter(|payload| payload["event"] == "account")
+            .map(|payload| payload["aps"]["alert"]["body"].to_string())
+            .collect()
+    };
+    // How many accounts are paused, once no repair is under way.
+    let paused = || {
+        let kept = kept_records(&place, "seats");
+        let repair = kept.get("desk").map(|desk| desk["repair"].clone())?;
+        let rows = repair["profiles"].as_object()?;
+        let paused = rows.values().filter(|row| row["paused_at"].is_i64());
+        repair["active"].is_null().then(|| paused.count())
+    };
+    // The next check is minutes away: turning the Janitor off and on makes one now.
+    let check_until = |what: &str, ready: &dyn Fn() -> bool| {
+        for _ in 0..6 {
+            enable(false);
+            enable(true);
+            let until = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < until {
+                if ready() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+        panic!("timed out waiting for {what}{}", what_the_hosts_said());
+    };
+
+    enable(true);
+    wait_for("the unclear repair to pause its account", || {
+        paused() == Some(1)
+    });
+    wait_for("the owner to be told of it", || !notices().is_empty());
+    let first = notices().remove(0);
+    assert!(first.contains("a-unclear"), "{first}");
+    assert!(!first.contains("example.invalid"), "{first}");
+
+    // The other account is repaired by a later check, which leaves the paused one alone.
+    check_until("the other account to be repaired", &|| {
+        repairs_of("b-other") == 1 && paused() == Some(1)
+    });
+    assert_eq!(repairs_of("a-unclear"), 1);
+
+    // The owner signs in to it again: a check sees that, and the pause is over.
+    list_accounts(&accounts, true);
+    check_until("the pause to end", &|| paused() == Some(0));
+    assert_eq!(notices().len(), 1, "told once: {:?}", notices());
+
+    // Its login expires again later: it is repaired as any account is.
+    list_accounts(&accounts, false);
+    check_until("it to be repaired again", &|| repairs_of("a-unclear") == 2);
+    wait_for("the owner to be told of the new pause", || {
+        notices().len() == 2
+    });
+}

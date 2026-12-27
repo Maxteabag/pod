@@ -6,6 +6,7 @@
 //! and triggers a fresh `hotseat list --json` refresh after a confirmed repair.
 
 pub(crate) mod ledger;
+mod notices;
 pub(crate) mod policy;
 #[cfg(test)]
 mod tests;
@@ -326,6 +327,7 @@ async fn persist_kept(app: &App, kept: &crate::seats::Kept) {
 
 /// Context for reconciling and quarantining Claude seats during a scheduled switcher check.
 pub(super) struct Reconcile<'a> {
+    pub janitor_id: &'a str,
     pub payload: &'a Value,
     pub requested_model: &'a str,
     pub read_started_ms: i64,
@@ -334,7 +336,8 @@ pub(super) struct Reconcile<'a> {
     pub pre_in_flight: &'a [String],
 }
 
-/// Applies repair verification and quarantine during a scheduled Claude check.
+/// Applies repair verification and quarantine during a scheduled Claude check, and tells the
+/// owner of a pause they have not heard of (a repair its Host did not live to settle).
 /// Returns closed-count preview text when `enabled` is true.
 pub(super) async fn reconcile_accounts(
     app: &App,
@@ -346,14 +349,26 @@ pub(super) async fn reconcile_accounts(
     let mut state = app.seats.state.lock().await;
     if let Some(kept) = state.kept(app).await {
         if ctx.enabled {
-            match kept.repair.verify_and_quarantine(
-                &kept.seats,
-                accounts,
-                ctx.payload,
-                ctx.requested_model,
-                ctx.read_started_ms,
-                now,
-            ) {
+            // A worker holds the slot from before it reserves until it has settled. While the
+            // slot is free, an attempt under this Host's own name has no worker any more.
+            let idle = app.seats.repair.in_flight().is_empty();
+            let ended = |held: &ControllerId| {
+                controller_ended(held)
+                    || (idle && controller_identity().is_ok_and(|own| own == *held))
+            };
+            let released = kept.repair.release_ended(&kept.seats, ended, now);
+            let checked = released.and_then(|released| {
+                let verified = kept.repair.verify_and_quarantine(
+                    &kept.seats,
+                    accounts,
+                    ctx.payload,
+                    ctx.requested_model,
+                    ctx.read_started_ms,
+                    now,
+                )?;
+                Ok(released || verified)
+            });
+            match checked {
                 Ok(changed) => {
                     if changed {
                         persist_kept(app, kept).await;
@@ -384,6 +399,10 @@ pub(super) async fn reconcile_accounts(
         }
     }
     drop(state);
+    if ctx.enabled {
+        let aliases: Vec<String> = accounts.iter().map(|seat| seat.alias.clone()).collect();
+        notices::tell_pauses(app, ctx.janitor_id, &aliases).await;
+    }
     if ctx.automatic_mode {
         RepairLedger::withhold_aliases(accounts, ctx.pre_in_flight);
         let current_in_flight = app.seats.repair.in_flight();
@@ -451,7 +470,8 @@ async fn run_worker(
                 &run_id,
                 nonce,
                 controller.clone(),
-                controller_ended,
+                // This worker has the slot: an earlier attempt of this same Host has none.
+                |held| *held == controller || controller_ended(held),
                 now,
             ) {
                 Ok(Some(claim)) => {
@@ -569,9 +589,10 @@ async fn run_worker(
     if !owner_current {
         return;
     }
+    notices::tell_pauses(&app, &janitor_id, std::slice::from_ref(&profile.alias)).await;
     match receipt.code {
         RepairCode::NeedsUser | RepairCode::IdentityMismatch => {
-            notify_attention(&app, &janitor_id, receipt.code, app.clock.now_ms());
+            notices::notify_attention(&app, &janitor_id, receipt.code, app.clock.now_ms());
         }
         RepairCode::Repaired if receipt.cleanup_confirmed => {
             refresh_after_repair(&app, &janitor_id, generation).await;
@@ -609,32 +630,6 @@ async fn settle(
             }
         }
     }
-}
-
-fn notify_attention(app: &App, janitor_id: &str, code: RepairCode, now: i64) {
-    let text = match code {
-        RepairCode::NeedsUser => "Claude auth repair requires manual sign-in (needs_user).",
-        RepairCode::IdentityMismatch => {
-            "Claude auth repair stopped: saved profile identity mismatch (identity_mismatch)."
-        }
-        _ => return,
-    };
-    if let Some(member) = app.fleet.directory().janitor(janitor_id) {
-        app.pusher.turn_done(crate::pusher::TurnDone {
-            order: crate::pusher::observe_order(app.clock.as_ref()),
-            badge: false,
-            unread: false,
-            session: member.record.session.clone(),
-            persona: member.record.persona.clone(),
-            agent_id: member.record.agent_id.clone(),
-            notification_id: format!("hotseat-auth-repair-{}-{now}", code.as_str()),
-            preview: text.to_string(),
-            needs_response: false,
-            event: clarp_kernel::notify_events::Event::Account,
-            ..crate::pusher::TurnDone::default()
-        });
-    }
-    crate::janitors::changed(app);
 }
 
 async fn refresh_after_repair(app: &App, janitor_id: &str, generation: u64) {
