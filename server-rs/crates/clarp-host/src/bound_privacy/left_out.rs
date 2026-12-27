@@ -28,7 +28,7 @@ struct Known {
 }
 
 impl LeftOut {
-    pub(super) fn of(app: &App, reader: Reader) -> Self {
+    pub(crate) fn of(app: &App, reader: Reader) -> Self {
         let directory = app.fleet.directory();
         let withheld = withheld_in(&directory, &reader).map(|withheld| {
             Arc::new(Known {

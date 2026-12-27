@@ -3,6 +3,7 @@ mod audio;
 mod cli;
 mod discard;
 mod finalize;
+mod live_agent;
 mod sessions;
 mod store;
 
@@ -30,6 +31,7 @@ pub const CAPABILITIES: &[&str] = &[
     "recordings_audio_only",
     "recordings_chunked",
     "recording_session_discard",
+    live_agent::CAPABILITY,
 ];
 pub const EVENT_KINDS: EventKinds = EventKinds {
     exact: &[],
@@ -81,6 +83,7 @@ impl PodHostFeature for Recordings {
             )
             .route("/recordings/{id}", get(one).patch(edit).delete(remove))
             .route("/recordings/{id}/audio", get(audio::play))
+            .merge(live_agent::routes())
     }
     fn service(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
         Some(self.0.clone())

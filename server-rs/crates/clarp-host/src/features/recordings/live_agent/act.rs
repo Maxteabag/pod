@@ -1,0 +1,391 @@
+//! Doing what the model decided, unchanged, inside the limits that are not the model's to move.
+//!
+//! What can be taken back is done at once and leaves its way back in the receipt. Everything
+//! else waits for the user's tap, whatever the model says; the model can ask for a tap where the
+//! Host needs none, never the other way round. A command the Host does not know waits too,
+//! unless the app that has it says in its catalogue that it is `reversible`.
+use super::book::{Action, Status, Undo};
+use crate::edge::App;
+use crate::fleet::AgentRecord;
+use clarp_actor::TurnFate;
+use clarp_kernel::control::{Control, USER};
+use clarp_kernel::conversation::Message;
+use clarp_protocol::requests::SendRequest;
+use serde_json::{Value, json};
+
+/// How long a phone is waited for before its command counts as queued.
+const PHONE_ANSWERS_WITHIN_MS: u64 = 5_000;
+const ACTOR: &str = "live-agent";
+
+pub(super) const MESSAGE: &str = "agent.message";
+pub(super) const NOTE: &str = "lockdown.note_add";
+pub(super) const NOTE_EDIT: &str = "lockdown.note_edit";
+const MESSAGE_BACK: &str = "agent.message_withdraw";
+const NOTE_BACK: &str = "lockdown.note_delete";
+/// What the Host does itself. Each can be taken back.
+pub(super) const OWN: [&str; 3] = [MESSAGE, NOTE, NOTE_EDIT];
+
+pub(super) const CANNOT_BE_UNDONE: &str = "cannot_be_undone";
+
+/// Commands that wait for a tap whatever anybody says of them: what deletes, what changes which
+/// computers the app knows, and what starts or changes a Lockdown.
+fn always_asks(action: &str) -> bool {
+    let (family, verb) = action.split_once('.').unwrap_or(("", action));
+    matches!(family, "lockdown" | "host")
+        || verb.split('_').any(|word| {
+            matches!(
+                word,
+                "delete" | "remove" | "discard" | "erase" | "reset" | "pay" | "purchase" | "buy"
+            )
+        })
+}
+
+fn declared_reversible(action: &str, phone: &Value) -> bool {
+    phone["commands"].as_array().is_some_and(|commands| {
+        commands
+            .iter()
+            .any(|command| command["id"] == action && command["reversible"] == true)
+    })
+}
+
+/// A setting as the phone reports it now, by its dotted path.
+fn setting<'a>(phone: &'a Value, key: &str) -> Option<&'a Value> {
+    let settings = &phone["settings"];
+    settings
+        .get(key)
+        .or_else(|| key.split('.').try_fold(settings, |at, part| at.get(part)))
+        .filter(|value| !value.is_null())
+}
+
+/// How a phone's command is taken back, as the phone is now. `None`: it cannot be, or nobody has
+/// said how. `Some(None)`: there is nothing to take back.
+fn way_back(action: &str, params: &Value, phone: &Value) -> Option<Option<Undo>> {
+    let to = |what: &str, params: Value| {
+        Some(Some(Undo {
+            what: what.to_owned(),
+            params,
+        }))
+    };
+    let playing = &phone["ui"]["audio_playback"];
+    match action {
+        "setting.set" => {
+            let key = params["key"].as_str()?;
+            if always_asks(key) {
+                return None;
+            }
+            to(
+                "setting.set",
+                json!({"key": key, "value": setting(phone, key)?}),
+            )
+        }
+        "open.video" | "open.artifact" | "open.dashboard" | "open.story" | "open.media"
+        | "open.decision" | "open.goal" => to("sheet.dismiss", json!({})),
+        "nav.open" | "chat.open" => {
+            let before = [&phone["ui"]["route"], &phone["active_route"]];
+            match before.into_iter().find_map(Value::as_str) {
+                Some(route) => to("nav.open", json!({"route": route})),
+                None => Some(None),
+            }
+        }
+        "theme_studio.open" | "theme_studio.preview" => to("theme_studio.close", json!({})),
+        "audio.play_artifact" => to("audio.stop", json!({})),
+        "audio.pause" => to("audio.resume", json!({})),
+        "audio.resume" => to("audio.pause", json!({})),
+        "audio.mute" => to("audio.unmute", json!({})),
+        "audio.unmute" => to("audio.mute", json!({})),
+        "audio.seek" | "audio.chapter" => match playing["position_sec"].as_f64() {
+            Some(at) => to("audio.seek", json!({"position_sec": at})),
+            None => Some(None),
+        },
+        "audio.stop" => match playing["artifact_id"].as_str() {
+            Some(id) => {
+                let mut again = json!({"id": id});
+                if playing["position_sec"].is_number() {
+                    again["position_sec"] = playing["position_sec"].clone();
+                }
+                to("audio.play_artifact", again)
+            }
+            None => Some(None),
+        },
+        "chat.pin" => to("chat.unpin", params.clone()),
+        "chat.unpin" => to("chat.pin", params.clone()),
+        "chat.mute" => to("chat.unmute", params.clone()),
+        "chat.unmute" => to("chat.mute", params.clone()),
+        "chat.snooze" => to("chat.unsnooze", json!({"session": params["session"]})),
+        "recording.pause" => to("recording.resume", json!({})),
+        "sheet.dismiss" | "state.refresh" | "audio.status" | "call.status" => Some(None),
+        _ => declared_reversible(action, phone).then_some(None),
+    }
+}
+
+/// Why this has to wait for the user's tap, `None` where it may be done at once.
+pub(super) fn asks(action: &str, params: &Value, phone: &Value) -> Option<&'static str> {
+    let at_once = OWN.contains(&action)
+        || (!always_asks(action) && way_back(action, params, phone).is_some());
+    (!at_once).then_some(CANNOT_BE_UNDONE)
+}
+
+/// Whether the model is told that a command waits for a tap: judged without its parameters.
+pub(super) fn usually_asks(action: &str, phone: &Value) -> bool {
+    action != "setting.set" && asks(action, &json!({}), phone).is_some()
+}
+
+/// Why an agent is sent nothing of what is said here, `None` where it can be.
+pub(super) fn closed(app: &App, record: &AgentRecord, device: &str) -> Option<&'static str> {
+    if record.bound() || !record.speaks_to_cloud() {
+        return Some("what is said to it stays off cloud services");
+    }
+    let now = app.clock.now_ms();
+    let locked = app
+        .lockdown
+        .blocked_for_session_for_caller(now, &record.session, Some(device));
+    locked.map(|_| "closed during Lockdown")
+}
+
+pub(super) struct Done {
+    pub status: Status,
+    pub undo: Option<Undo>,
+    pub receipt: Value,
+    pub error: Option<String>,
+}
+
+impl Done {
+    fn applied(receipt: Value, undo: Option<Undo>) -> Self {
+        Self {
+            status: Status::Applied,
+            undo,
+            receipt,
+            error: None,
+        }
+    }
+    fn failed(why: impl Into<String>) -> Self {
+        Self {
+            status: Status::Failed,
+            undo: None,
+            receipt: Value::Null,
+            error: Some(why.into()),
+        }
+    }
+}
+
+fn text<'a>(params: &'a Value, key: &str) -> Result<&'a str, String> {
+    params[key]
+        .as_str()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| format!("missing {key}"))
+}
+
+/// Does an action of the recording `recording` on `device`. `phone` is what the app last said of
+/// itself: where it was before.
+pub(super) async fn run(
+    app: &App,
+    recording: &str,
+    device: &str,
+    action: &Action,
+    phone: &Value,
+) -> Done {
+    let done = match action.what.as_str() {
+        MESSAGE => message(app, recording, device, action).await,
+        NOTE => note(app, &action.params),
+        NOTE_EDIT => edit_note(app, &action.params),
+        what => {
+            let undo = way_back(what, &action.params, phone).flatten();
+            command(app, device, what, &action.params, undo).await
+        }
+    };
+    done.unwrap_or_else(Done::failed)
+}
+
+async fn message(
+    app: &App,
+    recording: &str,
+    device: &str,
+    action: &Action,
+) -> Result<Done, String> {
+    let session = text(&action.params, "session")?;
+    let words = text(&action.params, "text")?;
+    let member = app
+        .member(session)
+        .filter(|member| {
+            let record = &member.record;
+            record.archived_at_ms.is_none() && !record.is_janitor && !record.is_oracle_internal
+        })
+        .ok_or_else(|| format!("no agent {session:?}"))?;
+    if let Some(why) = closed(app, &member.record, device) {
+        return Err(why.to_owned());
+    }
+    // The agent did not hear the rest, and a passing remark approves nothing.
+    let words = format!(
+        "{words}\n\n[Said in passing while recording {recording}: \u{201c}{}\u{201d}. This does \
+         not approve spending, deleting anything, or sending anything to other people: ask me \
+         first, with the exact text.]",
+        action.because
+    );
+    let client_id = format!("live-{}", action.id);
+    let request = SendRequest {
+        session: member.record.session.clone(),
+        text: words,
+        client_msg_id: Some(client_id.clone()),
+        force_session: Some(true),
+        queue_if_busy: Some(true),
+        ..SendRequest::default()
+    };
+    let made = crate::coordination::Made {
+        caller_device_id: Some(device.to_owned()),
+        ..Default::default()
+    };
+    let sent = crate::edge::send_from(app, request, &made)
+        .await
+        .map_err(|why| why.message().to_owned())?;
+    let back = json!({"session": sent.session, "client_msg_id": client_id});
+    let undo = Undo {
+        what: MESSAGE_BACK.to_owned(),
+        params: back,
+    };
+    let receipt = json!({
+        "session": sent.session, "name": member.record.persona,
+        "client_msg_id": client_id, "queued": sent.queued,
+    });
+    Ok(Done::applied(receipt, Some(undo)))
+}
+
+fn note(app: &App, params: &Value) -> Result<Done, String> {
+    let words = text(params, "text")?;
+    let note = app
+        .lockdown
+        .create_note(app.clock.now_ms(), words, Vec::new())
+        .map_err(|why| format!("the note was not saved: {why:?}"))?;
+    let undo = Undo {
+        what: NOTE_BACK.to_owned(),
+        params: json!({"id": note.id}),
+    };
+    Ok(Done::applied(json!({"note_id": note.id}), Some(undo)))
+}
+
+fn edit_note(app: &App, params: &Value) -> Result<Done, String> {
+    let (id, words) = (text(params, "id")?, text(params, "text")?);
+    let failed = |why| format!("the note was not changed: {why:?}");
+    let notes = app.lockdown.list_notes().map_err(failed)?;
+    let before = notes
+        .into_iter()
+        .find(|note| note.id == id)
+        .ok_or_else(|| format!("no note {id:?}"))?;
+    app.lockdown
+        .update_note(app.clock.now_ms(), id, Some(words), None, None)
+        .map_err(failed)?;
+    let undo = Undo {
+        what: NOTE_EDIT.to_owned(),
+        params: json!({"id": id, "text": before.text}),
+    };
+    Ok(Done::applied(json!({"note_id": id}), Some(undo)))
+}
+
+async fn command(
+    app: &App,
+    device: &str,
+    what: &str,
+    params: &Value,
+    undo: Option<Undo>,
+) -> Result<Done, String> {
+    let sent = crate::client_control::run(
+        app,
+        device,
+        (what, params.clone()),
+        ACTOR,
+        PHONE_ANSWERS_WITHIN_MS,
+    )
+    .await
+    .map_err(|why| why.message().to_owned())?;
+    Ok(answered(&sent, undo))
+}
+
+/// What a phone's answer to a command means. An app that knows its own way back says it in
+/// `result.undo`, and that is taken before the Host's.
+pub(super) fn answered(command: &Value, undo: Option<Undo>) -> Done {
+    let own = &command["result"]["undo"];
+    let own = own["action"].as_str().map(|what| Undo {
+        what: what.to_owned(),
+        params: match &own["params"] {
+            Value::Object(params) => json!(params),
+            _ => json!({}),
+        },
+    });
+    let undo = own.or(undo);
+    let receipt = json!({"command_id": command["command_id"], "result": command["result"]});
+    match command["status"].as_str() {
+        Some("applied") => Done::applied(receipt, undo),
+        // The way back is kept for when it is done.
+        Some("pending") => Done {
+            status: Status::Queued,
+            ..Done::applied(receipt, undo)
+        },
+        _ => {
+            let why = command["error"].as_str().unwrap_or("the app refused it");
+            Done {
+                receipt,
+                ..Done::failed(why)
+            }
+        }
+    }
+}
+
+/// Takes an action back.
+pub(super) async fn undo(app: &App, device: &str, undo: &Undo) -> Result<(), String> {
+    match undo.what.as_str() {
+        MESSAGE_BACK => withdraw(app, &undo.params).await,
+        NOTE_BACK => app
+            .lockdown
+            .delete_note(text(&undo.params, "id")?)
+            .map_err(|why| format!("the note was not deleted: {why:?}")),
+        NOTE_EDIT => edit_note(app, &undo.params).map(|_| ()),
+        what => {
+            let done = command(app, device, what, &undo.params, None).await?;
+            match done.status {
+                Status::Applied => Ok(()),
+                Status::Queued => Err("the app has not answered yet".to_owned()),
+                _ => Err(done.error.unwrap_or_default()),
+            }
+        }
+    }
+}
+
+/// A message that waits never runs; one that the agent is at is stopped, and what waits behind
+/// it goes on. One that was answered stands.
+async fn withdraw(app: &App, params: &Value) -> Result<(), String> {
+    let (session, client_id) = (text(params, "session")?, text(params, "client_msg_id")?);
+    let member = app
+        .member(session)
+        .ok_or_else(|| "the agent is gone".to_owned())?;
+    let agent = &member.agent;
+    let (waiting, _) = agent.queue().await.map_err(|why| why.0)?;
+    if let Some(item) = waiting.iter().find(|item| item.client_id == client_id) {
+        let (waited, _) = agent
+            .withdraw(item.turn, USER.to_owned())
+            .await
+            .map_err(|why| why.0)?;
+        if waited {
+            return Ok(());
+        }
+    }
+    let (message_id, _) = Message::filed(client_id);
+    match agent.fate(message_id).await.map_err(|why| why.0)? {
+        TurnFate::Gone => Ok(()),
+        TurnFate::Runs => {
+            let stopped = agent
+                .stop_as(Control::by(USER), false)
+                .await
+                .map_err(|why| why.0)?;
+            if stopped.paused {
+                agent.resume(USER.to_owned()).await.map_err(|why| why.0)?;
+            }
+            Ok(())
+        }
+        _ => Err("the agent has already answered it".to_owned()),
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+#[path = "act_tests.rs"]
+mod tests;

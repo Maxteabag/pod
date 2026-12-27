@@ -133,3 +133,19 @@ signed-in `claude` and takes under a minute.
 python3 evals/janitors/vocabulary_curator/run_cases.py --model <the Deep Janitor Default> --out /var/tmp/loop1.jsonl
 python3 evals/janitors/run_eval.py --janitor vocabulary_curator --predictions /var/tmp/loop1.jsonl
 ```
+
+## Live Agent of a recording
+
+Not a janitor, but it is judged the same way: at a pause in what somebody thinks aloud, is there
+something they want done (`act`), or not (`silent`)? A case is the stream up to that pause, with what
+was done before (`done`) and what plays (`now`) where it matters. `live_agent/world.json` is the phone
+and the agents of all cases, invented. `expected.wanted` names every action, and `waits` whether it has
+to wait for the user's tap, by the Host's rule or the model's own wish; any other action is wrong.
+
+```bash
+python3 evals/janitors/live_agent/run_cases.py --model <the Deep Janitor Default> --out /var/tmp/loop1.jsonl
+python3 evals/janitors/run_eval.py --janitor live_agent --predictions /var/tmp/loop1.jsonl
+```
+
+With `claude-opus-5-6` on 27 Dec 2026, two runs: 37 of 37 and 37 of 37, with a median answer of
+2.6 seconds. The cases were written together with the prompt, and no real recording is among them.

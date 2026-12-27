@@ -52,6 +52,8 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/recordings/{id}/audio", NoWords),
     ("/recordings/sessions", NoWords),
     ("/recordings/sessions/{id}", NoWords),
+    ("/recordings/{id}/live-agent", NoWords),
+    ("/recordings/sessions/{id}/live-agent", NoWords),
     ("/lockdown", NoWords),
     ("/lockdown/notes", NoWords),
     ("/lockdown/presets", NoWords),

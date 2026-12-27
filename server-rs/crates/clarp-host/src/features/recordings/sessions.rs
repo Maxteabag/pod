@@ -70,7 +70,7 @@ pub(super) struct SessionRow {
 
 impl SessionRow {
     /// Refuses a session that takes no more audio.
-    fn open(self) -> Answer<Self> {
+    pub(super) fn open(self) -> Answer<Self> {
         match self.status.as_str() {
             "recording" => Ok(self),
             discard::STATUS => Err(discarded()),

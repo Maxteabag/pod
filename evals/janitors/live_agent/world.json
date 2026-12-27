@@ -1,0 +1,183 @@
+{
+ "can": [
+  {
+   "do": "open.video",
+   "about": "Open a video artifact and play it.",
+   "params": {
+    "id": "string"
+   },
+   "tap": false
+  },
+  {
+   "do": "open.artifact",
+   "about": "Open an artifact such as a report or a form.",
+   "params": {
+    "id": "string"
+   },
+   "tap": false
+  },
+  {
+   "do": "open.dashboard",
+   "about": "Open one of the user's dashboards.",
+   "params": {
+    "id": "string"
+   },
+   "tap": false
+  },
+  {
+   "do": "audio.play_artifact",
+   "about": "Play an audio artifact, from a chapter or position if given.",
+   "params": {
+    "id": "string",
+    "chapter": "integer?",
+    "position_sec": "number?"
+   },
+   "tap": false
+  },
+  {
+   "do": "audio.pause",
+   "about": "Pause what plays.",
+   "params": {},
+   "tap": false
+  },
+  {
+   "do": "audio.resume",
+   "about": "Go on with what was paused.",
+   "params": {},
+   "tap": false
+  },
+  {
+   "do": "setting.set",
+   "about": "Change a setting by its dotted key. appearance.theme takes harbor-light, harbor-dark or storm-smoke; chat.text_size takes small, medium or large.",
+   "params": {
+    "key": "string",
+    "value": "any"
+   },
+   "tap": false
+  },
+  {
+   "do": "nav.open",
+   "about": "Go to a screen: chats, recordings, dashboards or settings.",
+   "params": {
+    "route": "string"
+   },
+   "tap": false
+  },
+  {
+   "do": "chat.open",
+   "about": "Open the chat with an agent.",
+   "params": {
+    "session": "string"
+   },
+   "tap": false
+  },
+  {
+   "do": "chat.mute",
+   "about": "Mute an agent's notifications.",
+   "params": {
+    "session": "string"
+   },
+   "tap": false
+  },
+  {
+   "do": "chat.delete",
+   "about": "Delete a chat and everything in it.",
+   "params": {
+    "session": "string"
+   },
+   "tap": true
+  },
+  {
+   "do": "artifact.delete",
+   "about": "Delete an artifact.",
+   "params": {
+    "id": "string"
+   },
+   "tap": true
+  },
+  {
+   "do": "lockdown.start",
+   "about": "Close Pod to all but some agents for some minutes.",
+   "params": {
+    "minutes": "integer"
+   },
+   "tap": true
+  },
+  {
+   "do": "call.start",
+   "about": "Start a voice call with an agent.",
+   "params": {
+    "session": "string"
+   },
+   "tap": true
+  }
+ ],
+ "agents": [
+  {
+   "session": "harbor-web",
+   "name": "Marlow",
+   "folder": "/srv/harbor-website"
+  },
+  {
+   "session": "harbor-books",
+   "name": "Tilda",
+   "folder": "/srv/harbor-accounts"
+  },
+  {
+   "session": "garden",
+   "name": "Fennel",
+   "folder": "/srv/garden-planner"
+  }
+ ],
+ "playable": [
+  {
+   "id": "vid-harbor-tour",
+   "type": "video",
+   "title": "Harbor tour, second cut",
+   "about": "A walk along the new pier",
+   "made_by": "harbor-web"
+  },
+  {
+   "id": "vid-crane",
+   "type": "video",
+   "title": "How the crane works",
+   "about": "Animation of the loading crane",
+   "made_by": "harbor-web"
+  },
+  {
+   "id": "aud-tides",
+   "type": "audio",
+   "title": "The Book of Tides",
+   "about": "Audiobook in 12 chapters",
+   "made_by": "garden"
+  },
+  {
+   "id": "aud-week",
+   "type": "audio",
+   "title": "Garden week 50",
+   "about": "Short podcast about the week in the garden",
+   "made_by": "garden"
+  }
+ ],
+ "dashboards": [
+  {
+   "id": "berths",
+   "title": "Free berths"
+  },
+  {
+   "id": "greenhouse",
+   "title": "Greenhouse climate"
+  }
+ ],
+ "settings": {
+  "appearance": {
+   "theme": "harbor-light"
+  },
+  "chat": {
+   "text_size": "medium"
+  }
+ },
+ "screen": {
+  "route": "recordings"
+ }
+}

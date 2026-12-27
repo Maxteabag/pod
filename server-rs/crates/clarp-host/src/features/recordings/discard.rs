@@ -67,6 +67,7 @@ pub(super) async fn discard(
         // The row first: a stop after it has the files removed at the next start.
         let tx = db.unchecked_transaction()?;
         tx.execute("DELETE FROM recording_chunks WHERE session_id=?", [&id])?;
+        live_agent::book::forget(&tx, &id)?;
         tx.execute(
             "UPDATE recording_sessions SET status=?, title='', updated_at_ms=? WHERE id=?",
             params![STATUS, app.clock.now_ms(), id],

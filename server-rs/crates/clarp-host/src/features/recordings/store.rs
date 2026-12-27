@@ -6,6 +6,7 @@ use std::{fs, sync::Mutex};
 
 pub(super) struct Library {
     db: Mutex<Option<Connection>>,
+    pub(super) turns: live_agent::Turns,
 }
 
 impl Library {
@@ -20,7 +21,10 @@ impl Library {
                     .map_err(|e| eprintln!("clarp-host: opening recordings: {}", e.message()))
                     .ok()
             });
-        Self { db: Mutex::new(db) }
+        Self {
+            db: Mutex::new(db),
+            turns: live_agent::Turns::default(),
+        }
     }
 }
 
@@ -72,6 +76,8 @@ fn open(dir: &std::path::Path) -> Answer<Connection> {
             PRIMARY KEY (session_id, seq),
             FOREIGN KEY (session_id) REFERENCES recording_sessions(id) ON DELETE CASCADE);",
     )?;
+    db.execute_batch(live_agent::book::TABLES)?;
+    live_agent::book::after_a_stop(&db)?;
     // Contract 277 cached extra words in searchable. Decode through Recording to
     // discard obsolete keys and rebuild the index without changing edit times.
     let legacy: bool = db.query_row(
@@ -294,6 +300,7 @@ pub(super) async fn remove(app: &App, id: String) -> Answer<Value> {
         let r = find(db, &id)?;
         let tx = db.unchecked_transaction()?;
         tx.execute("DELETE FROM recordings WHERE id=?", [&id])?;
+        live_agent::book::forget(&tx, &id)?;
         let path = r
             .file_path
             .to_str()

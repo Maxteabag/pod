@@ -361,6 +361,8 @@ mod stop_resume;
 mod stop_text;
 #[path = "host/story_tool.rs"]
 mod story_tool;
+#[path = "host/stream_of_thought.rs"]
+mod stream_of_thought;
 #[path = "host/takeover_b.rs"]
 mod takeover_b;
 #[path = "host/terminal_turn.rs"]

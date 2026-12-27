@@ -1,0 +1,116 @@
+use super::*;
+
+fn segment(seq: u32, text: &str) -> Segment {
+    Segment {
+        seq,
+        text: text.into(),
+        start_ms: None,
+        end_ms: None,
+        speaker: None,
+    }
+}
+
+fn action(id: &str, segment: Option<u32>, status: Status) -> Action {
+    Action {
+        id: id.into(),
+        what: "open.video".into(),
+        params: json!({}),
+        segment,
+        because: String::new(),
+        chip: String::new(),
+        status,
+        asks: None,
+        undo: None,
+        receipt: Value::Null,
+        error: None,
+        decided_at_ms: 1,
+        changed_at_ms: 1,
+    }
+}
+
+/// A recording that runs, with its Live Agent on.
+fn recording() -> Connection {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "CREATE TABLE recording_sessions(id TEXT, client_id TEXT, title TEXT, mime TEXT,
+            status TEXT, recording_id TEXT, created_at_ms INTEGER, updated_at_ms INTEGER);
+         INSERT INTO recording_sessions VALUES('r', 'c', '', '', 'recording', NULL, 0, 0);",
+    )
+    .unwrap();
+    db.execute_batch(TABLES).unwrap();
+    switch(&db, "r", true, "phone").unwrap();
+    db
+}
+
+#[test]
+fn only_new_or_corrected_words_ask_for_another_reading() {
+    let db = recording();
+    let hear = |segments: &[Segment]| hear(&db, "r", segments).unwrap().revision;
+    assert_eq!(hear(&[segment(0, "One"), segment(1, "Too")]), 1);
+    assert_eq!(hear(&[segment(1, "Too")]), 1, "sent again");
+    assert_eq!(hear(&[]), 1);
+    assert_eq!(hear(&[segment(1, "Two")]), 2, "corrected");
+    let kept = segments(&db, "r").unwrap();
+    assert_eq!(kept, [segment(0, "One"), segment(1, "Two")]);
+}
+
+#[test]
+fn nothing_decided_is_done_once_the_user_stopped_it() {
+    let db = recording();
+    let revision = hear(&db, "r", &[segment(0, "One")]).unwrap().revision;
+    switch(&db, "r", false, "phone").unwrap();
+    assert!(hear(&db, "r", &[segment(1, "Two")]).is_err());
+    assert!(!decided(&db, "r", revision, &[action("a", Some(0), Status::Doing)]).unwrap());
+    assert!(actions(&db, "r").unwrap().is_empty());
+
+    switch(&db, "r", true, "phone").unwrap();
+    assert!(decided(&db, "r", revision, &[action("a", Some(0), Status::Doing)]).unwrap());
+    assert_eq!(live(&db, "r").unwrap().judged, revision);
+}
+
+#[test]
+fn what_was_being_done_at_a_stop_is_unknown_and_what_waited_still_waits() {
+    let db = recording();
+    let at = [
+        action("a", None, Status::Doing),
+        action("b", None, Status::Undoing),
+        action("c", None, Status::Waiting),
+    ];
+    decided(&db, "r", 0, &at).unwrap();
+    after_a_stop(&db).unwrap();
+    let now: Vec<Status> = actions(&db, "r")
+        .unwrap()
+        .iter()
+        .map(|a| a.status)
+        .collect();
+    assert_eq!(now, [Status::Unknown, Status::Unknown, Status::Waiting]);
+}
+
+#[test]
+fn each_action_stands_after_the_words_that_asked_for_it() {
+    let segments = [segment(0, "One"), segment(1, "Two")];
+    let actions = [
+        action("b", Some(1), Status::Applied),
+        action("a", Some(0), Status::Applied),
+        action("lost", Some(7), Status::Applied),
+    ];
+    let rows = timeline(&segments, &actions);
+    let read: Vec<String> = rows
+        .iter()
+        .map(|row| match row["kind"].as_str() {
+            Some("words") => row["text"].as_str().unwrap().to_owned(),
+            _ => row["id"].as_str().unwrap().to_owned(),
+        })
+        .collect();
+    assert_eq!(read, ["One", "a", "Two", "b", "lost"]);
+}
+
+#[test]
+fn a_recording_thrown_away_leaves_no_words() {
+    let db = recording();
+    hear(&db, "r", &[segment(0, "One")]).unwrap();
+    decided(&db, "r", 1, &[action("a", None, Status::Waiting)]).unwrap();
+    forget(&db, "r").unwrap();
+    assert!(live(&db, "r").is_err());
+    assert!(segments(&db, "r").unwrap().is_empty() && actions(&db, "r").unwrap().is_empty());
+}

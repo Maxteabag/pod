@@ -1,0 +1,79 @@
+use super::*;
+
+#[test]
+fn an_answer_is_taken_whole_or_not_at_all() {
+    assert_eq!(verdict(r#"{"actions":[]}"#), Ok(Vec::new()));
+    let one = r#"{"do":"open.video","params_json":"{\"id\":\"v\"}","segment":4,"because":"put it on","chip":"Playing it","ask_first":false}"#;
+    let wanted = verdict(&format!(r#"{{"actions":[{one}]}}"#)).unwrap();
+    assert_eq!(
+        wanted,
+        vec![Wanted {
+            what: "open.video".into(),
+            params: json!({"id": "v"}),
+            segment: Some(4),
+            because: "put it on".into(),
+            chip: "Playing it".into(),
+            ask_first: false,
+        }]
+    );
+    let broken = one.replace(r#""{\"id\":\"v\"}""#, r#""the video""#);
+    let refused = verdict(&format!(r#"{{"actions":[{one},{broken}]}}"#)).unwrap_err();
+    assert!(refused.contains("no object"), "{refused}");
+    assert!(verdict("They seem to be thinking.").is_err());
+    assert!(verdict(r#"{"actions":[{"do":"open.video"}]}"#).is_err());
+}
+
+#[test]
+fn every_field_of_the_schema_is_required_and_closed() {
+    let schema: Value = serde_json::from_str(SCHEMA).unwrap();
+    for object in [&schema, &schema["properties"]["actions"]["items"]] {
+        let fields = object["properties"].as_object().unwrap();
+        let required = object["required"].as_array().unwrap();
+        assert_eq!(fields.len(), required.len());
+        assert!(fields.keys().all(|field| required.contains(&json!(field))));
+        assert_eq!(object["additionalProperties"], false);
+    }
+}
+
+#[test]
+fn the_model_is_told_everything_the_phone_can_do_and_what_waits_for_a_tap() {
+    let phone = json!({
+        "commands": [
+            {"id": "open.video", "description": "Play a video", "params_schema": {"type": "object"},
+             "available": true, "disabled_reason": null},
+            {"id": "lockdown.note_add", "description": "The phone's own", "params_schema": true,
+             "available": true},
+            {"id": "lamp.sell", "description": "Sell it", "params_schema": true,
+             "available": false, "disabled_reason": "No lamp"}
+        ],
+        "supported_actions": ["open.video", "old.trick"]
+    });
+    let can = can(&phone);
+    let told = |what: &str| -> Vec<&Value> { can.iter().filter(|row| row["do"] == what).collect() };
+    for what in act::OWN {
+        assert_eq!(told(what).len(), 1, "{what}");
+    }
+    assert_eq!(told("open.video").len(), 1);
+    assert_eq!(told("open.video")[0]["tap"], false);
+    assert_eq!(told("lamp.sell")[0]["tap"], true);
+    assert_eq!(told("lamp.sell")[0]["not_now"], "No lamp");
+    assert_eq!(told("old.trick")[0]["tap"], true);
+}
+
+#[test]
+fn a_private_agents_chat_on_the_screen_is_shown_to_no_other_model() {
+    let private = BTreeSet::from(["vault"]);
+    let ui = |chat: &str| json!({"active_chat": chat, "composer_text": "a draft"});
+    assert_eq!(screen(&ui("wren"), &private), ui("wren"));
+    let shown = screen(&ui("vault"), &private).to_string();
+    assert!(
+        !shown.contains("draft") && !shown.contains("vault"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_moment_reads_as_a_player_shows_it() {
+    assert_eq!(at(Some(61_200)).as_deref(), Some("1:01"));
+    assert_eq!(at(None), None);
+}

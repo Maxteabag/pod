@@ -1,0 +1,307 @@
+//! What the user wants done, read by a model at each pause.
+//!
+//! The model is given the whole stream and everything it could act on, and its answer is taken as
+//! it is or not at all. Nothing here looks at the words. It is the owner's Deep Janitor Default:
+//! what it gets wrong happens on their phone while they think of something else.
+use super::act;
+use super::book::{Action, Segment};
+use crate::bound_privacy::{LeftOut, Reader};
+use crate::edge::App;
+use crate::features::janitor_defaults::{self, Tier};
+use crate::voice::barge_in_arbiter::resolve_arbiter_runtime;
+use clarp_backend::Reading;
+use clarp_kernel::artifacts::Artifact;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::time::Duration;
+
+/// How long an answer is waited for. The words are judged again with those of the next pause.
+const WITHIN: Duration = Duration::from_secs(45);
+
+const INSTRUCTIONS: &str = include_str!("prompt.txt");
+const SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["actions"],"properties":{"actions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["do","params_json","segment","because","chip","ask_first"],"properties":{"do":{"type":"string"},"params_json":{"type":"string"},"segment":{"type":["integer","null"]},"because":{"type":"string"},"chip":{"type":"string"},"ask_first":{"type":"boolean"}}}}}}"#;
+
+/// What the phone says with a pause, beside its words.
+#[derive(Default)]
+pub(super) struct Moment {
+    pub unsettled: String,
+    pub now: Value,
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+struct Said {
+    #[serde(rename = "do")]
+    what: String,
+    params_json: String,
+    segment: Option<u32>,
+    because: String,
+    chip: String,
+    ask_first: bool,
+}
+
+#[derive(Deserialize)]
+struct Verdict {
+    actions: Vec<Said>,
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) struct Wanted {
+    pub what: String,
+    pub params: Value,
+    pub segment: Option<u32>,
+    pub because: String,
+    pub chip: String,
+    pub ask_first: bool,
+}
+
+/// The model's answer, whole or not at all.
+fn verdict(raw: &str) -> Result<Vec<Wanted>, String> {
+    let object = clarp_kernel::router::extract_json(raw)?;
+    let verdict: Verdict = serde_json::from_value(Value::Object(object))
+        .map_err(|why| format!("not the answer that was asked for: {why}"))?;
+    let wanted = verdict.actions.into_iter().map(|said| {
+        let params: Value = serde_json::from_str(&said.params_json)
+            .ok()
+            .filter(Value::is_object)
+            .ok_or_else(|| format!("the parameters of {:?} are no object", said.what))?;
+        Ok(Wanted {
+            what: said.what,
+            params,
+            segment: said.segment,
+            because: said.because,
+            chip: said.chip,
+            ask_first: said.ask_first,
+        })
+    });
+    wanted.collect()
+}
+
+pub(super) async fn read(
+    app: &App,
+    device: &str,
+    phone: &Value,
+    (segments, actions): (&[Segment], &[Action]),
+    moment: &Moment,
+) -> Result<Vec<Wanted>, String> {
+    let set = janitor_defaults::read(app, Tier::Deep);
+    let resolved = janitor_defaults::resolve(app, Tier::Deep, "", "", "");
+    let runtime = resolve_arbiter_runtime(None, &set, &resolved)
+        .map_err(|_| "no tool on this computer can read it".to_owned())?;
+    let shown = shown(app, device, phone, (segments, actions), moment).await?;
+    let reading = Reading {
+        instructions: INSTRUCTIONS.to_owned(),
+        asked: format!("INPUT:\n{shown}"),
+        schema: SCHEMA.to_owned(),
+        model: runtime.model,
+        effort: runtime.effort,
+        read_dir: None,
+    };
+    let raw = crate::once::read_on(app, &runtime.backend, &reading, WITHIN)
+        .await
+        .map_err(|why| why.words())?;
+    verdict(&raw)
+}
+
+/// Minutes and seconds into the recording.
+fn at(ms: Option<u64>) -> Option<String> {
+    ms.map(|ms| format!("{}:{:02}", ms / 60_000, ms / 1000 % 60))
+}
+
+async fn shown(
+    app: &App,
+    device: &str,
+    phone: &Value,
+    (segments, actions): (&[Segment], &[Action]),
+    moment: &Moment,
+) -> Result<Value, String> {
+    let now = app.clock.now_ms();
+    let directory = app.fleet.directory();
+    let open: Vec<_> = directory
+        .members
+        .iter()
+        .filter(|member| {
+            let record = &member.record;
+            record.archived_at_ms.is_none()
+                && !record.is_janitor
+                && !record.is_oracle_internal
+                && member.agent.view().status.moved.is_none()
+        })
+        .collect();
+    let agents: Vec<Value> = open
+        .iter()
+        .map(|member| {
+            let record = &member.record;
+            let mut agent = json!({
+                "session": record.session, "name": record.persona, "folder": record.cwd,
+            });
+            if record.is_helper() {
+                agent["helper"] = json!(true);
+            }
+            if let Some(why) = act::closed(app, record, device) {
+                agent["cannot_be_messaged"] = json!(why);
+            }
+            agent
+        })
+        .collect();
+    // What such an agent made, and what is typed to it, goes to no model but its own.
+    let private: BTreeSet<&str> = directory
+        .members
+        .iter()
+        .chain(directory.janitors.iter())
+        .map(|member| &member.record)
+        .filter(|record| record.bound() || !record.speaks_to_cloud())
+        .map(|record| record.session.as_str())
+        .collect();
+    let playable: Vec<Value> = crate::library::search_readable(
+        app,
+        &Reader::Unknown,
+        "",
+        usize::MAX,
+        |artifact| {
+            matches!(artifact.kind.as_str(), "video" | "audio")
+                && !private.contains(artifact.session.as_str())
+        },
+        playable,
+    );
+    let stream: Vec<Value> = segments
+        .iter()
+        .map(|segment| {
+            json!({
+                "segment": segment.seq, "at": at(segment.start_ms),
+                "speaker": segment.speaker, "text": segment.text,
+            })
+        })
+        .collect();
+    let done: Vec<Value> = actions
+        .iter()
+        .map(|action| {
+            json!({
+                "do": action.what, "params": action.params, "because": action.because,
+                "segment": action.segment, "status": action.status, "error": action.error,
+                "result": action.receipt, "seconds_ago": (now - action.decided_at_ms).max(0) / 1000,
+            })
+        })
+        .collect();
+    let lockdown = app
+        .lockdown
+        .active_status_for_caller(now, Some(device))
+        .map(|lock| json!({"minutes_left": lock.remaining_seconds / 60}));
+    let local = jiff::Timestamp::from_millisecond(now)
+        .map(|at| at.to_zoned(jiff::tz::TimeZone::system()))
+        .map(|at| at.strftime("%A %Y-%m-%d %H:%M").to_string())
+        .ok();
+    let dashboards = dashboards(app).await?;
+    Ok(json!({
+        "local_time": local,
+        "stream": stream,
+        "unsettled": moment.unsettled,
+        "phone": {
+            "now": moment.now,
+            "screen": screen(&phone["ui"], &private),
+            "settings": phone["settings"],
+        },
+        "done": done,
+        "can": can(phone),
+        "agents": agents,
+        "playable": playable,
+        "dashboards": dashboards,
+        "lockdown": lockdown,
+    }))
+}
+
+fn playable(artifact: &Artifact) -> Value {
+    json!({
+        "id": artifact.artifact_id, "type": artifact.kind, "title": artifact.title,
+        "about": artifact.summary, "made_by": artifact.session,
+    })
+}
+
+async fn dashboards(app: &App) -> Result<Vec<Value>, String> {
+    if !app.features.has("dashboards") {
+        return Ok(Vec::new());
+    }
+    let left_out = LeftOut::of(app, Reader::Unknown);
+    let root = app.config.data_dir.join("dashboards");
+    tokio::task::spawn_blocking(move || {
+        clarp_dashboards::discover_all(&root)
+            .iter()
+            .filter(|found| left_out.reads_made_by(found.manifest.maker.as_deref()))
+            .map(|found| {
+                let told = clarp_dashboards::payload::summary(found);
+                json!({"id": told["id"], "title": told["title"]})
+            })
+            .collect()
+    })
+    .await
+    .map_err(|why| why.to_string())
+}
+
+/// The phone's screen as it reports it. Where the chat of a private agent is open, only that:
+/// what stands in it, a draft too, is that agent's.
+fn screen(ui: &Value, private: &BTreeSet<&str>) -> Value {
+    fn names(value: &Value, private: &BTreeSet<&str>) -> bool {
+        match value {
+            Value::String(text) => private.contains(text.as_str()),
+            Value::Array(items) => items.iter().any(|item| names(item, private)),
+            Value::Object(fields) => fields.values().any(|item| names(item, private)),
+            _ => false,
+        }
+    }
+    if names(ui, private) {
+        json!({"withheld": "a private agent's chat is on the screen"})
+    } else {
+        ui.clone()
+    }
+}
+
+/// Everything that can be done now: what the Host does itself, then what the phone says it can.
+fn can(phone: &Value) -> Vec<Value> {
+    let own = |what: &str, about: &str, params: Value| json!({"do": what, "about": about, "params": params, "tap": false});
+    let mut can = vec![
+        own(
+            act::MESSAGE,
+            "Send a message to one of the agents. It is read when the agent is free.",
+            json!({"session": "string", "text": "string"}),
+        ),
+        own(
+            act::NOTE,
+            "Write a note for the person to read later. Works during Lockdown too.",
+            json!({"text": "string"}),
+        ),
+        own(
+            act::NOTE_EDIT,
+            "Replace the whole text of a note, such as one that was written before the thought was finished. Its id is the note_id in the result of the action that made it.",
+            json!({"id": "string", "text": "string"}),
+        ),
+    ];
+    let mut known: BTreeSet<&str> = act::OWN.into();
+    for command in phone["commands"].as_array().into_iter().flatten() {
+        let Some(what) = command["id"].as_str() else {
+            continue;
+        };
+        if !known.insert(what) {
+            continue;
+        }
+        let mut row = json!({
+            "do": what, "about": command["description"], "params": command["params_schema"],
+            "tap": act::usually_asks(what, phone),
+        });
+        if command["available"] == false {
+            row["not_now"] = command["disabled_reason"].clone();
+        }
+        can.push(row);
+    }
+    // An app from before the catalogue says only the names.
+    for what in phone["supported_actions"].as_array().into_iter().flatten() {
+        if let Some(what) = what.as_str().filter(|what| known.insert(what)) {
+            can.push(json!({"do": what, "tap": act::usually_asks(what, phone)}));
+        }
+    }
+    can
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+#[path = "judge_tests.rs"]
+mod tests;

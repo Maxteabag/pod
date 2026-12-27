@@ -104,9 +104,7 @@ impl Device {
 }
 
 async fn state_row(app: &App, id: &str, state: Value) -> Result<(u64, Row)> {
-    if id.trim().is_empty()
-        || id == "all"
-        || PLATFORMS.contains(&id)
+    if !names_a_device(id)
         || state["device_id"] != id
         || !state["platform"]
             .as_str()
@@ -147,6 +145,51 @@ async fn device(app: &App, id: &str) -> Result<Device> {
     read(app, DEVICES, id)
         .await?
         .ok_or_else(|| missing("unknown_device"))
+}
+
+/// Whether this is the name of one device, and not of several.
+pub(crate) fn names_a_device(id: &str) -> bool {
+    !id.trim().is_empty() && id != "all" && !PLATFORMS.contains(&id)
+}
+
+/// What the app on a device last said of itself, `None` where it never did.
+pub(crate) async fn reported(app: &App, id: &str) -> Result<Option<Value>> {
+    let device = read::<Device>(app, DEVICES, id).await?;
+    Ok(device.map(|device| device.view(app.clock.now_ms())))
+}
+
+/// Keeps what the app on a device says of itself now.
+pub(crate) async fn report(app: &App, id: &str, state: Value) -> Result<u64> {
+    let _guard = app.client_control.writer.lock().await;
+    let (revision, row) = state_row(app, id, state).await?;
+    app.fleet.keep_together(vec![row]).await.map_err(storage)?;
+    Ok(revision)
+}
+
+/// Has one device do something, and waits for its receipt for `wait_ms` at most. Answers the
+/// command as it then stands.
+pub(crate) async fn run(
+    app: &App,
+    device: &str,
+    (action, params): (&str, Value),
+    actor: &str,
+    wait_ms: u64,
+) -> Result<Value> {
+    let request = queue::Dispatch {
+        target: device.to_owned(),
+        action: action.to_owned(),
+        params,
+        actor: actor.to_owned(),
+        wait_ms,
+        force: false,
+    };
+    let mut sent = queue::dispatch(app.clone(), request, false).await?;
+    Ok(sent["commands"][0].take())
+}
+
+/// A command as it stands now.
+pub(crate) async fn became(app: &App, command: &str) -> Result<Value> {
+    queue::command(app, command).await
 }
 
 async fn presets(app: &App) -> Result<Value> {

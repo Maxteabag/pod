@@ -5,6 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // `/recordings/sessions/{id}/live-agent`: what is asked for in passing while a recording runs.
+    ("stream_of_thought", 320),
     // `POST /agents/{session}/branch` from an agent's own turn, `branched_by` on a row.
     ("agent_conversation_branch", 319),
     // What the owner may do, an agent does in its own name (`controls::owner_or_agent`), unless an

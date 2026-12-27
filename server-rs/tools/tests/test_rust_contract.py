@@ -123,6 +123,7 @@ def test_optional_features_keep_their_introduction_contract():
         309: {"proactive_audit_log"},
         310: {"fluid_call_mode"},
         311: {"oracle_agent_mind"},
+        320: {"stream_of_thought"},
         319: {"agent_conversation_branch", "agent_expanded_capabilities"},
         317: {"audio_chapter_thumbnails"},
         316: {"nested_audio_chapters", "nested_artifact_libraries"},

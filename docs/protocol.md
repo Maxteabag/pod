@@ -4913,6 +4913,62 @@ An app sends the `DELETE` when the user discards a take, and only then: a take c
 lost connection stays, to be recovered. An app that is offline keeps the discard and sends it when the
 Host is back, and does not offer the session for recovery in the meantime.
 
+## Stream of Thought: the Live Agent of a recording (feature `stream_of_thought`, Rust Host contract 320)
+
+The user thinks aloud into a recording. At each pause a model reads everything said so far and mostly does
+nothing; what the user asked for in passing is done while they go on. No app draws this yet.
+
+The session of [Recording sessions](#recording-sessions-features-recordings_chunked-and-recording_session_discard)
+carries it, and the finished recording, which has the same `id`, keeps it. Only the user's own app writes
+here: a request of an agent or a peer is `403`.
+
+- `PUT /recordings/sessions/{id}/live-agent` with `{"enabled", "device_id"?}` switches it on or off.
+  `device_id` is the phone that acts, by default the paired device that asks. Answers the timeline.
+- `POST /recordings/sessions/{id}/live-agent/pauses` at each natural pause:
+  - `segments`: `[{"seq", "text", "start_ms"?, "end_ms"?, "speaker"?}]`, the words that settled since the last
+    pause. One sent again under its `seq` replaces the one before, so a retry is harmless.
+  - `unsettled`: words the speech engine may still change. They are shown to the model and not kept.
+  - `context`: anything the model should know of this moment, such as what plays and where in it.
+  - `phone_state`: the body of `PUT /client-control/devices/{device_id}/state`. It is kept as that is. Its
+    `ui`, `settings` and `commands` are what the model sees and can use.
+- `GET /recordings/sessions/{id}/live-agent` and `GET /recordings/{id}/live-agent` answer
+  `{"id", "enabled", "device_id", "timeline"}`. The timeline has the segments (`"kind": "words"`) in order,
+  each followed by the actions asked for in it (`"kind": "action"`).
+- `POST /recordings/sessions/{id}/live-agent/actions/{action_id}/{confirm|dismiss|undo}` is the user's tap and
+  answers the action. The same tap twice acts once. A tap the action is past is `409` with `error` and `action`.
+
+A pause is answered when the model has decided and its actions are done, which takes as long as the owner's
+Deep Janitor Default takes to read (45 seconds at most) and up to 5 seconds for each command to the phone.
+Send it in the background and go on recording. The answer is `{"id", "judged", "decided", "actions", "error"?}`:
+`decided` has the ids of this pause's actions and `actions` all of the recording's. `judged` is `false` where
+no word was new. With an `error` the model did not answer: the words are kept and read with the next pause.
+`409`: the Live Agent is off. `410`: the recording was discarded. After the recording is saved, late words are
+kept and nothing is done about them.
+
+An action:
+
+- `id`, `do` (a command of the phone, or `agent.message`, `lockdown.note_add`, `lockdown.note_edit`, which the
+  Host does itself), `params`, `segment`, `because` (the user's own words) and `chip` (a few words to show).
+- `status`: `waiting` for a tap, `doing`, `applied`, `queued` (the phone has not answered yet), `failed` with
+  `error`, `dismissed`, `undoing`, `undone`, or `unknown`: the Host stopped in the middle, and it is not tried
+  again.
+- `asks`: why it waits. `cannot_be_undone` is the Host's rule and `judged` the model's own wish.
+- `receipt`: what came of it. `undo`: `{"do", "params"}`, what takes it back, or `null`. An app only sends the
+  `undo` tap; the Host does the rest.
+- `decided_at_ms`, `changed_at_ms`.
+
+What is done at once is only what the Host knows how to take back, or what an app's own command catalogue marks
+`"reversible": true`. Everything else waits for a tap whatever the model says, and so does, whatever the
+catalogue says, every command that deletes, resets or pays, changes the saved Hosts, or starts or changes a
+Lockdown. A command's receipt may have `result.undo`, `{"action", "params"}`, which then takes the place of the
+Host's own way back. The Host never sends an e-mail or a message to a person from here. A message to an agent
+says that it was said in passing and approves no spending, deleting or sending; it can be taken back until the
+agent has answered it. Agents that Lockdown closes, and agents whose words stay off cloud services, get none,
+and the model is not shown the screen while the chat of such an agent is open.
+
+The event `recording.live_agent` (`{"id", "recording_id"}`) says that the timeline changed. It carries no words.
+Discarding the session or deleting the recording deletes the words and the actions.
+
 ## Lockdown Mode (feature `lockdown_mode`, Rust Host contract 286)
 
 Host-enforced focus shield persisted in `<data_dir>/lockdown.sqlite`

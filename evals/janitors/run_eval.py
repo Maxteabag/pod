@@ -16,7 +16,7 @@ from pathlib import Path
 
 EVAL_ROOT = Path(__file__).resolve().parent
 JANITORS = ("decision_catcher", "storyteller", "goal_keeper", "intentions", "vocabulary_curator",
-            "attention_arbiter")
+            "attention_arbiter", "live_agent")
 FINISHED = ("done", "verified_done", "closed")
 SHIP_GATE_ACCURACY = 0.95
 
@@ -161,6 +161,24 @@ def wrong_list(case: dict, pred: dict) -> list[str]:
     return wrong
 
 
+def wrong_wants(exp: dict, pred: dict) -> list[str]:
+    """What a recording's `live_agent` wants done otherwise than expected: every action the case names,
+    once, no other, and waiting for a tap exactly where it has to."""
+    wrong, left = [], list(pred["wanted"])
+    for want in exp.get("wanted", []):
+        match = next((one for one in left if one["do"] in want["do"]
+                      and all(one["params"].get(key) == value for key, value in want.get("params", {}).items())
+                      and any(word in json.dumps(one["params"], ensure_ascii=False).lower()
+                              for word in want.get("says", [""]))), None)
+        if match is None:
+            wrong.append(f"not wanted: {want}")
+            continue
+        left.remove(match)
+        if match["waits"] != want["waits"]:
+            wrong.append(f"{match['do']} {'waits' if match['waits'] else 'does not wait'} for a tap")
+    return wrong + [f"also wants {one['do']} {one['params']}" for one in left]
+
+
 def score(cases: list[dict], predictions: list[dict], janitor: str = "") -> dict:
     by_id = {p["id"]: p for p in predictions if "id" in p}
     passed = 0
@@ -205,6 +223,8 @@ def score(cases: list[dict], predictions: list[dict], janitor: str = "") -> dict
             wrong = pred.get("misfit", [])
         if action_ok and janitor == "vocabulary_curator":
             wrong = wrong_list(case, pred)
+        if action_ok and janitor == "live_agent":
+            wrong = wrong_wants(exp, pred)
         if janitor == "goal_keeper":
             action_ok = got_action in (exp_action, *exp.get("accept", []))
             wrong = wrong_steps(exp, pred)

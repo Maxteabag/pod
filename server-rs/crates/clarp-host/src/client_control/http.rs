@@ -69,9 +69,7 @@ async fn ui(State(app): State<App>, Path(id): Path<String>) -> Reply {
 }
 
 async fn sync(State(app): State<App>, Path(id): Path<String>, Json(body): Json<Value>) -> Reply {
-    let _guard = app.client_control.writer.lock().await;
-    let (revision, row) = state_row(&app, &id, body).await?;
-    app.fleet.keep_together(vec![row]).await.map_err(storage)?;
+    let revision = report(&app, &id, body).await?;
     Ok(Json(json!({"ok":true,"revision":revision})))
 }
 
