@@ -65,7 +65,7 @@ export PATH="$HOME/.opencode/bin:$PATH"
 opencode models | grep -E 'free|big-pickle'   # the free models
 ```
 
-The free models have a usage limit. OpenCode 1.x also stalls now and then: Pod ends such a turn after 90 seconds and says so. Send the message again.
+The free models have a usage limit. OpenCode 1.x also often stalls in the middle of a turn, and then uses a full CPU core and many gigabytes of memory. Pod ends such a turn after 90 seconds of silence and says so; send the message again. On a small server, use Claude Code or Codex instead.
 
 Run `pod-admin doctor` again. It lists each backend as installed, its version and whether it is signed in, with the exact command that fixes anything missing. It ends with `Ready` once an agent can answer. If you skip the sign-in, the apps can do it for you: on a Host with one user, the **Sign in** button in Desktop or iOS starts the CLI’s own sign-in.
 
