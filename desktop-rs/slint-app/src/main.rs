@@ -164,6 +164,10 @@ pub struct App {
     /// `chats` sync so `tick_turn_stamps` and `motion::sync` avoid cloning every `ChatRow`.
     pub(crate) has_busy_chat: std::cell::Cell<bool>,
     pub(crate) busy_chat_indices: RefCell<Vec<usize>>,
+    /// Lists that changed while the window showed nothing (chats, rooms,
+    /// archive), and whether `catch_up` is building them now.
+    pub(crate) lists_behind: std::cell::Cell<[bool; 3]>,
+    pub(crate) catching_up: std::cell::Cell<bool>,
     pub(crate) sidebar: RefCell<clarp_core::sidebar::Sidebar>,
     pub(crate) workspaces: RefCell<clarp_core::workspace::WorkspaceContext>,
     /// Messages whose tool calls the reader opened (not groups).

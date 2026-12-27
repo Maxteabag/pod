@@ -180,10 +180,28 @@ fn ensure_gtk() -> Result<(), String> {
     Ok(())
 }
 
+/// GTK's events are taken from the window's own loop: once a frame, and now
+/// and then while no frame shows.
+#[cfg(target_os = "linux")]
+fn pump_every() -> std::time::Duration {
+    let shown = crate::window().is_none_or(|w| w.global::<crate::ChatLook>().get_window_shown());
+    std::time::Duration::from_millis(if shown { 16 } else { 250 })
+}
+
+/// The window shows again, or no longer does.
+pub fn window_shown(_shown: bool) {
+    #[cfg(target_os = "linux")]
+    LIVE.with_borrow(|live| {
+        if let Some(pump) = live.as_ref().and_then(|live| live.gtk_pump.as_ref()) {
+            pump.set_interval(pump_every());
+        }
+    });
+}
+
 #[cfg(target_os = "linux")]
 fn start_gtk_pump() -> slint::Timer {
     let timer = slint::Timer::default();
-    timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(16), || {
+    timer.start(slint::TimerMode::Repeated, pump_every(), || {
         while gtk::events_pending() {
             gtk::main_iteration_do(false);
         }

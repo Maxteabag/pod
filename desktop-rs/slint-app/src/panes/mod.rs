@@ -219,6 +219,9 @@ pub struct PaneState {
     pub has_shimmer: bool,
     pub has_clock_artifact: bool,
     pub has_images: bool,
+    /// Whether J and K have anything to reach (`artifacts_view::has_cards`),
+    /// once asked; unknown again when a row changes.
+    pub has_cards: std::cell::Cell<Option<bool>>,
     /// Deferred refresh flags for panes in hidden workspace tabs (`!view.shown`),
     /// flushed immediately when the user switches back to that workspace.
     dirty_messages: bool,
@@ -310,6 +313,7 @@ impl PaneState {
             has_shimmer: false,
             has_clock_artifact: false,
             has_images: false,
+            has_cards: std::cell::Cell::new(None),
             dirty_messages: false,
             dirty_chrome: true,
             last_live_shape: None,

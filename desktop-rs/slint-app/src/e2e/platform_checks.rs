@@ -471,7 +471,7 @@ pub(super) fn diagnostics_check(_out: String) {
             std::thread::sleep(Duration::from_millis(600));
             true
         })),
-        ("caught", Box::new(|_, _window, elapsed| {
+        ("caught", Box::new(|app, _window, elapsed| {
             let log = std::env::var_os("CLARP_STALL_LOG").and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
             if !log.contains("-- stall ended") {
                 return elapsed < Duration::from_secs(5) || {
@@ -481,17 +481,20 @@ pub(super) fn diagnostics_check(_out: String) {
             }
             check(log.contains("== stall at") && log.contains("diagnostics_check"), "a blocked UI thread is logged with the stack that blocked it");
             crate::platform::diagnostics::log_memory();
+            // Nor a blinking caret or a moving row.
+            app.focus_transcript();
+            live_checks::set_reduced_motion(true);
             quiet(true);
             true
         })),
-        watchdog_wakes("a quiet window", 30.0),
+        watchdog_wakes("a quiet window", 15.0),
         ("the window is hidden", Box::new(|_, window, _| {
-            window.global::<crate::ChatLook>().set_window_shown(false);
+            crate::platform::desktop::set_shown(window, false);
             true
         })),
-        watchdog_wakes("a hidden window", 30.0),
+        watchdog_wakes("a hidden window", 2.0),
     ];
-    run_stages(stages);
+    run_with_timeout(stages, Duration::from_secs(30));
 }
 
 /// How often the watchdog's thread woke so far (Linux; elsewhere 0).

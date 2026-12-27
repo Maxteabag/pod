@@ -36,9 +36,14 @@ pub const GPU_TICK: Duration = Duration::from_millis(16);
 /// still drops to `Cadence::Occluded` = 0 Hz if the compositor stops redrawing).
 const GPU_UNFOCUSED_TICK: Duration = Duration::from_millis(33);
 
-/// Slow guard poll used only while an animation is active in state, but the
-/// window is hidden or reduced-motion is enabled (so external toggles like
-/// `ChatLook.set_window_shown(true)` resume promptly without high-rate wakeups).
+/// The same two on battery (`platform::power`): each frame composites the
+/// whole window, so half the frames cost about half as much.
+const GPU_BATTERY_TICK: Duration = Duration::from_millis(33);
+const GPU_UNFOCUSED_BATTERY_TICK: Duration = Duration::from_millis(66);
+
+/// Headless checks only, which set `ChatLook.window-shown` and
+/// `reduced-motion` themselves: a slow look at whether the clock may go on.
+/// On the desktop both are followed by a `sync`, and the clock stops.
 const PAUSED_CHECK: Duration = Duration::from_millis(250);
 
 /// Software-renderer interval when only `spin` is active (~12.5 Hz).
@@ -55,7 +60,7 @@ const HELD_TICK: Duration = Duration::from_millis(250);
 /// hands every 125 ms (4 Hz per hand) instead of 1 Hz.
 const UNFOCUSED_TICK: Duration = Duration::from_millis(125);
 
-/// Consecutive desktop ticks with zero `WindowEvent::RedrawRequested` before
+/// Consecutive desktop ticks without a frame drawn before
 /// assuming the surface is compositor-occluded (e.g. inactive Wayland
 /// workspace) or all active spinners are scrolled off-screen, stopping the
 /// timer completely until the next redraw or focus gain.
@@ -111,11 +116,13 @@ enum Cadence {
     Paused,
     Unfocused,
     GpuUnfocused,
+    GpuUnfocusedBattery,
     Held,
     SpinOnly,
     GlowOnly,
     Both,
     GpuSmooth,
+    GpuBattery,
 }
 
 impl Cadence {
@@ -125,13 +132,29 @@ impl Cadence {
             Cadence::Paused => Some(PAUSED_CHECK),
             Cadence::Unfocused => Some(UNFOCUSED_TICK),
             Cadence::GpuUnfocused => Some(GPU_UNFOCUSED_TICK),
+            Cadence::GpuUnfocusedBattery => Some(GPU_UNFOCUSED_BATTERY_TICK),
             Cadence::Held => Some(HELD_TICK),
             Cadence::SpinOnly => Some(SPIN_ONLY_TICK),
             Cadence::GlowOnly => Some(GLOW_ONLY_TICK),
             Cadence::Both => Some(TICK),
             Cadence::GpuSmooth => Some(GPU_TICK),
+            Cadence::GpuBattery => Some(GPU_BATTERY_TICK),
         }
     }
+
+    /// The cadence to keep while the machine runs on its battery.
+    fn on_battery(self) -> Self {
+        match self {
+            Cadence::GpuSmooth => Cadence::GpuBattery,
+            Cadence::GpuUnfocused => Cadence::GpuUnfocusedBattery,
+            other => other,
+        }
+    }
+}
+
+/// Asks about the battery only for a clock that turns.
+fn powered(target: Cadence) -> Cadence {
+    if target.on_battery() != target && crate::platform::power::on_battery() { target.on_battery() } else { target }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -148,7 +171,7 @@ fn target_cadence(
     if !demand.any() {
         Cadence::Stopped
     } else if !window_shown || reduced_motion {
-        Cadence::Paused
+        if headless { Cadence::Paused } else { Cadence::Stopped }
     } else if held {
         Cadence::Held
     } else if use_redraw_watchdog(demand, headless) && unconfirmed >= OCCLUDE_AFTER {
@@ -211,8 +234,8 @@ pub fn start(headless: bool) {
     sync_now();
 }
 
-/// Called from `WindowEvent::RedrawRequested` on the real desktop window:
-/// confirms the compositor is drawing frames and wakes an occluded clock.
+/// Called once the real desktop window drew a frame it was given: confirms
+/// the compositor is drawing frames and wakes an occluded clock.
 pub fn note_redraw() {
     UNCONFIRMED_TICKS.with(|u| u.set(0));
     if CADENCE.with(Cell::get) == Cadence::Occluded && !WAKE_QUEUED.with(|w| w.replace(true)) {
@@ -399,7 +422,7 @@ pub fn sync(app: &crate::App, window: &crate::AppWindow) {
         motion.get_held(),
         UNCONFIRMED_TICKS.with(Cell::get),
     );
-    set_cadence(target);
+    set_cadence(powered(target));
 }
 
 /// Convenience wrapper for callbacks without `(app, window)` in hand.
@@ -476,12 +499,15 @@ fn tick() {
         motion.get_held(),
         UNCONFIRMED_TICKS.with(Cell::get),
     );
+    let target = powered(target);
     if target != CADENCE.with(Cell::get) {
         set_cadence(target);
     }
     let (advance_spin, advance_glow) = match target {
         Cadence::Stopped | Cadence::Occluded | Cadence::Paused | Cadence::Held => return,
-        Cadence::GpuSmooth | Cadence::GpuUnfocused => (demand.spin, demand.glow),
+        Cadence::GpuSmooth | Cadence::GpuUnfocused | Cadence::GpuBattery | Cadence::GpuUnfocusedBattery => {
+            (demand.spin, demand.glow)
+        }
         Cadence::SpinOnly => (demand.spin, false),
         Cadence::GlowOnly => (false, demand.glow),
         Cadence::Unfocused => {
@@ -623,14 +649,28 @@ mod tests {
     }
 
     #[test]
+    fn a_battery_halves_the_gpu_frames_and_leaves_the_rest() {
+        for (plugged, battery) in [(Cadence::GpuSmooth, Cadence::GpuBattery), (Cadence::GpuUnfocused, Cadence::GpuUnfocusedBattery)] {
+            assert_eq!(plugged.on_battery(), battery);
+            assert_eq!(battery.on_battery(), battery);
+            let (every, slower) = (plugged.interval().unwrap(), battery.interval().unwrap());
+            assert!(slower >= every * 2 - Duration::from_millis(1) && slower <= every * 2 + Duration::from_millis(1));
+        }
+        for same in [Cadence::Stopped, Cadence::Occluded, Cadence::Held, Cadence::Both, Cadence::SpinOnly, Cadence::GlowOnly, Cadence::Unfocused] {
+            assert_eq!(same.on_battery(), same);
+        }
+    }
+
+    #[test]
     fn cadence_matches_demand_focus_scroll_occlusion_and_gpu() {
         let idle = Demand::default();
         let spin = Demand { spin: true, glow: false };
         let glow = Demand { spin: false, glow: true };
         let both = Demand { spin: true, glow: true };
         assert_eq!(target_cadence(idle, true, false, false, false, true, false, 0), Cadence::Stopped);
-        assert_eq!(target_cadence(both, false, false, false, true, true, false, 0), Cadence::Paused);
-        assert_eq!(target_cadence(both, true, true, false, true, true, false, 0), Cadence::Paused);
+        assert_eq!(target_cadence(both, false, false, false, true, true, false, 0), Cadence::Stopped);
+        assert_eq!(target_cadence(both, true, true, false, true, true, false, 0), Cadence::Stopped);
+        assert_eq!(target_cadence(both, false, false, true, false, true, false, 0), Cadence::Paused);
         assert_eq!(target_cadence(spin, true, false, false, true, true, false, OCCLUDE_AFTER), Cadence::Occluded);
         assert_eq!(target_cadence(spin, true, false, false, false, false, false, 0), Cadence::Unfocused);
         assert_eq!(target_cadence(spin, true, false, false, true, false, false, 0), Cadence::GpuUnfocused);

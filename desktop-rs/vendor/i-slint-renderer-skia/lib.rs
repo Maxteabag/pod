@@ -69,6 +69,18 @@ pub use wgpu_renderer::{SkiaWGPU30Renderer, SkiaWGPU30RendererExt};
 use itemrenderer::to_skia_rect;
 pub use skia_safe;
 
+/// See `wgpu_30_surface::frame_withheld`. The other surfaces do not tell.
+pub fn frame_withheld(_window: &Window) -> bool {
+    #[cfg(feature = "wgpu-30")]
+    {
+        wgpu_30_surface::frame_withheld(_window)
+    }
+    #[cfg(not(feature = "wgpu-30"))]
+    {
+        false
+    }
+}
+
 /// Returns the color space for Slint colors, decoded image pixels and raster buffers.
 ///
 /// The components of a `slint::Color` are gamma encoded sRGB, not linear.

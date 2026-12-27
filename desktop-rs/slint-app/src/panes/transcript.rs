@@ -408,6 +408,7 @@ impl App {
             let nested_changed = crate::view::reuse_message_row_models(&prev_row, &mut row);
             if prev_row != row {
                 pane.messages.set_row_data(at, row);
+                pane.has_cards.set(None);
             } else if nested_changed {
                 pane.book.invalidate(row.id.as_str());
             }
@@ -770,6 +771,7 @@ impl App {
         let (removed, inserted, updated) = sync_rows(
             &pane.messages, &mut pane.shown, fresh, rows, reformat, |id| pane.book.invalidate(id),
         );
+        pane.has_cards.set(None);
         pane.record_tail();
         if removed + inserted + updated > 0 {
             // Scalar changes (including stamps) are visible in the book's

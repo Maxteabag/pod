@@ -179,6 +179,8 @@ mod imp {
 
     pub fn teardown() {}
 
+    pub fn window_shown(_shown: bool) {}
+
     pub fn set_bounds(_window: &AppWindow, _bounds: PreviewBounds) {}
 
     pub fn set_zoom(_window: &AppWindow, _zoom: f64) {}
@@ -208,7 +210,7 @@ pub(crate) use imp::{VideoChild, supports_window};
 pub(crate) use imp::{prepare_test_child, test_blank_ready, test_visit};
 
 pub(crate) use imp::{prepare_when, release_blank};
-pub use imp::{displays, is_alive, is_supported, reclaim_host_focus, set_bounds, set_zoom, sync, teardown};
+pub use imp::{displays, is_alive, is_supported, reclaim_host_focus, set_bounds, set_zoom, sync, teardown, window_shown};
 
 /// Pure decision helper for whether an overlay/surface is covering the side
 /// panel and must hide any native child WebView.

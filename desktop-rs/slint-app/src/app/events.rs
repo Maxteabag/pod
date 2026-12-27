@@ -284,6 +284,7 @@ pub fn pump() {
     let Some(app) = crate::app() else { return };
     let started = std::time::Instant::now();
     let changes = app.engine.borrow_mut().pump();
+    crate::control::revision_seen(app.engine.borrow().control_revision());
     if !changes.is_empty() {
         let engine = started.elapsed();
         app.refresh(&changes);
@@ -310,14 +311,30 @@ pub(crate) fn with_window(act: impl FnOnce(&Rc<App>, &AppWindow)) {
 /// Commands change state synchronously (an optimistic row, a selection):
 /// show it without waiting for the next wake.
 pub fn pump_now(app: &Rc<App>) {
-    let started = std::time::Instant::now();
-    let mut changes = app.engine.borrow_mut().pump();
-    let sessions: Vec<String> = app
+    let sessions = app
         .pane_state
         .borrow()
         .iter()
         .map(|p| p.session.clone())
         .collect();
+    pump_showing(app, sessions);
+}
+
+/// A chat was opened: only its transcript is built. The chats in the panes
+/// beside it show what they did, unless the engine says that one changed.
+pub fn pump_opened(app: &Rc<App>, session: &str) {
+    pump_showing(app, vec![session.to_owned()]);
+}
+
+/// The keyboard moved, from one pane or region to another: no transcript
+/// is built for it.
+pub fn pump_pending(app: &Rc<App>) {
+    pump_showing(app, Vec::new());
+}
+
+fn pump_showing(app: &Rc<App>, sessions: Vec<String>) {
+    let started = std::time::Instant::now();
+    let mut changes = app.engine.borrow_mut().pump();
     changes.extend(sessions.into_iter().map(Change::Conversation));
     app.refresh(&changes);
     perf::woke(started, || format!("command: {}", change_names(&changes)));

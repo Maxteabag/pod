@@ -15,3 +15,5 @@ out (the display is off, the window is not composited) is awaited on a thread
 of its own. Acquiring blocks for a second, and drawing again after every
 timeout kept the UI thread blocked for as long as the display was off. The
 surface is configured only after `LateFrame::stop`.
+`frame_withheld` in lib.rs tells the application so: a window whose frames do
+not come is not shown, and its animations can stop.

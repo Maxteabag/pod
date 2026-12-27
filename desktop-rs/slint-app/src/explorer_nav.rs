@@ -80,7 +80,7 @@ fn fire_preview(generation: u64) {
     }
     app.previewing.set(true);
     app.engine.borrow_mut().preview_chat(&target);
-    pump_now(&app);
+    crate::app::events::pump_opened(&app, &target);
     app.previewing.set(false);
     window.set_sidebar_cursor(target.as_str().into());
 }

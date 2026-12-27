@@ -162,7 +162,7 @@ pub(super) fn updates_check(out: String) {
             let (fps, cpu, over) = live_checks::since_mark();
             check(fps <= live_checks::NO_SHIMMER_FPS, &format!("and draw no frames for it: {fps:.1} frames/s, CPU {cpu:.0}% over {over:.1?}"));
             live_checks::set_reduced_motion(false);
-            crate::window().expect("window").global::<crate::ChatLook>().set_window_shown(false);
+            crate::platform::desktop::set_shown(&crate::window().expect("window"), false);
             true
         })),
         ("spinner hidden", Box::new(move |_, _window, elapsed| {
@@ -179,7 +179,7 @@ pub(super) fn updates_check(out: String) {
             }
             let (fps, cpu, over) = live_checks::since_mark();
             check(fps <= live_checks::NO_SHIMMER_FPS, &format!("nor draws frames for it: {fps:.1} frames/s, CPU {cpu:.0}% over {over:.1?}"));
-            crate::window().expect("window").global::<crate::ChatLook>().set_window_shown(true);
+            crate::platform::desktop::set_shown(&crate::window().expect("window"), true);
             true
         })),
         ("spinner back", Box::new(move |_, _window, elapsed| {

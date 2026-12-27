@@ -145,7 +145,7 @@ fn wire_sidebar(window: &AppWindow) {
                 }
             }
             app.engine.borrow_mut().select(&session);
-            pump_now(&app);
+            super::events::pump_opened(&app, &session);
             if app.engine.borrow().conversation(&session).is_some_and(|chat| !chat.is_empty()) {
                 defer_wake_one_tick();
             }
@@ -281,7 +281,7 @@ fn wire_workspace_and_composer(window: &AppWindow) {
             let active = app.engine.borrow().panes().active_pane_id().to_owned();
             if active != pane.as_str() {
                 app.engine.borrow_mut().with_panes(|p| p.focus_pane(&pane));
-                pump_now(&app);
+                super::events::pump_pending(&app);
             }
         }
     });

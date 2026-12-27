@@ -100,7 +100,7 @@ pub(super) fn run(out: String) {
         "hide window with motion enabled",
         Box::new(|_, window, _| {
             live_checks::set_reduced_motion(false);
-            window.global::<ChatLook>().set_window_shown(false);
+            crate::platform::desktop::set_shown(window, false);
             true
         }),
     ));
@@ -116,7 +116,7 @@ pub(super) fn run(out: String) {
                 !window.global::<ChatLook>().get_reduced_motion() && !moved,
                 "hidden backdrop pauses",
             );
-            window.global::<ChatLook>().set_window_shown(true);
+            crate::platform::desktop::set_shown(window, true);
             true
         }),
     ));

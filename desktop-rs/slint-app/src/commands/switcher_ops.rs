@@ -362,7 +362,7 @@ pub fn switcher_chosen(app: &Rc<App>, window: &AppWindow, index: i32) {
                 crate::launch_view::close_instant(app, window);
             }
             app.engine.borrow_mut().select(&item.target);
-            pump_now(app);
+            crate::app::events::pump_opened(app, &item.target);
             restore = true;
         }
         // ---- launch dialogs: a contact row starts that contact.

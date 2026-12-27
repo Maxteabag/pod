@@ -96,7 +96,37 @@ fn snapshot(app: &App, w: &AppWindow, device: &str) -> Value {
         "ui":ui,"supported_actions":registry::legacy_ids()})
 }
 
-// Keep the large, mostly static catalog out of the 180 ms change detector.
+/// How often the window's state is compared with what the Host was told.
+/// Every comparison describes the whole window, so it is quick only while
+/// someone uses the window or a call is on. In the background it changes
+/// little, and a command from the Host does not wait for it (`wake`).
+const ATTENDED: Duration = Duration::from_millis(180);
+const UNATTENDED: Duration = Duration::from_secs(1);
+
+fn pace(focused: bool, call: bool, underway: bool) -> Duration {
+    if focused || call || underway { ATTENDED } else { UNATTENDED }
+}
+
+thread_local! {
+    static CLOCK: RefCell<std::rc::Weak<slint::Timer>> = const { RefCell::new(std::rc::Weak::new()) };
+    static REVISION: Cell<Option<(u64, u64)>> = const { Cell::new(None) };
+}
+
+/// Compares now: the window got the keyboard, or a command waits.
+pub(crate) fn wake() {
+    if let Some(clock) = CLOCK.with_borrow(std::rc::Weak::upgrade) {
+        clock.set_interval(Duration::from_millis(1));
+    }
+}
+
+/// The engine took in what the Host sent: `revision` moves with a command.
+pub(crate) fn revision_seen(revision: Option<(u64, u64)>) {
+    if REVISION.with(|seen| seen.replace(revision)) != revision {
+        wake();
+    }
+}
+
+// Keep the large, mostly static catalog out of the change detector.
 fn attach_catalog(value: &mut Value) {
     value["commands"] = DesktopCommandRegistry::catalog(
         !value["active_chat"].as_str().unwrap_or_default().is_empty(),
@@ -116,18 +146,27 @@ struct Sync {
     retry: Option<Instant>,
 }
 
-pub(super) fn start(app: &Rc<App>, w: &AppWindow) -> slint::Timer {
+pub(super) fn start(app: &Rc<App>, w: &AppWindow) -> Rc<slint::Timer> {
     voice::stage::wire(w);
     settings::audio(app);
     menu::sync(app, w);
-    let timer = slint::Timer::default();
+    let timer = Rc::new(slint::Timer::default());
+    CLOCK.set(Rc::downgrade(&timer));
     let state = Rc::new(RefCell::new(Sync::default()));
     let busy = Rc::new(Cell::new(false));
     let app = app.clone();
     timer.start(
         slint::TimerMode::Repeated,
-        Duration::from_millis(180),
-        move || tick(&app, &state, &busy),
+        ATTENDED,
+        move || {
+            tick(&app, &state, &busy);
+            let next = pace(crate::platform::desktop::window_focused(), voice::active().is_some(), busy.get());
+            if let Some(clock) = CLOCK.with_borrow(std::rc::Weak::upgrade)
+                && clock.interval() != next
+            {
+                clock.set_interval(next);
+            }
+        },
     );
     timer
 }
@@ -248,6 +287,10 @@ impl Batch {
             })
             .await
             .map_err(|_| "control sync interrupted")??;
+        // A hidden window's lists wait; a command may read them.
+        if !commands.is_empty() {
+            app.catch_up();
+        }
         for command in commands {
             if !current(app, self.generation) {
                 break;

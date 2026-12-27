@@ -349,6 +349,7 @@ impl Platform for Headless {
                         // buffer age of one.
                         renderer.set_repaint_buffer_type(if full { RepaintBufferType::NewBuffer } else { RepaintBufferType::ReusedBuffer });
                         let started = std::time::Instant::now();
+                        crate::platform::diagnostics::awake();
                         let region = renderer.render(&mut frame.2, stride);
                         let rects: Vec<[u32; 4]> = region.iter().map(|(at, size)| [at.x.max(0) as u32, at.y.max(0) as u32, size.width, size.height]).collect();
                         let painted: u64 = rects.iter().map(|r| u64::from(r[2]) * u64::from(r[3])).sum();

@@ -10,7 +10,7 @@
 //! (1536), `CLARP_STALL_LOG` and `CLARP_MEMORY_LOG_SECONDS` (60; 0
 //! disables). Headless checks keep the watchdog off unless asked: it must
 //! not signal the UI thread mid-check. Slint has no event-dispatcher wake
-//! hook: the engine's wakes stand in for it (`awake`).
+//! hook: the engine's wakes and the window's events stand in for it (`awake`).
 
 use std::cell::RefCell;
 use std::time::Duration;
@@ -76,12 +76,21 @@ pub fn stop() {
     MONITOR.take();
 }
 
-/// The UI thread woke to work (an engine wake): a block is measured from
+/// The UI thread woke to work (an engine wake, an input, a redraw): a block is measured from
 /// here rather than from the last heartbeat.
 pub fn awake() {
     MONITOR.with(|slot| {
         if let Some(monitor) = slot.borrow().as_ref() {
             monitor.shared().awake();
+        }
+    });
+}
+
+/// A window that shows nothing is watched less closely.
+pub fn window_shown(shown: bool) {
+    MONITOR.with(|slot| {
+        if let Some(monitor) = slot.borrow().as_ref() {
+            monitor.shared().set_hidden(!shown);
         }
     });
 }

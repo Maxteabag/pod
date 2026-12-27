@@ -48,6 +48,28 @@ thread_local! {
     static NEXT_AWAITING: Cell<u64> = const { Cell::new(0) };
 }
 
+/// Whether the window system still owes `window` a frame that was asked for more than its
+/// timeout ago: the display is off, or the window is not composited. Nothing drawn meanwhile
+/// shows. Tells the state after the last draw.
+pub fn frame_withheld(window: &Window) -> bool {
+    AWAITING.with_borrow(|awaiting| {
+        !awaiting.is_empty() && {
+            let adapter = Rc::downgrade(&WindowInner::from_pub(window).window_adapter());
+            awaiting.iter().any(|(_, known)| Weak::ptr_eq(known, &adapter))
+        }
+    })
+}
+
+/// A frame came to `window` by the usual way, after a wait that was stopped.
+fn frame_came(window: &Window) {
+    AWAITING.with_borrow_mut(|awaiting| {
+        if !awaiting.is_empty() {
+            let adapter = Rc::downgrade(&WindowInner::from_pub(window).window_adapter());
+            awaiting.retain(|(_, known)| !Weak::ptr_eq(known, &adapter));
+        }
+    });
+}
+
 /// Skia rendering surface backed by WGPU. Supports both on-screen rendering (with a
 /// window surface) and offscreen rendering into caller-provided textures.
 pub struct WGPUSurface {
@@ -516,6 +538,8 @@ impl crate::Surface for WGPUSurface {
                 }
             }
         };
+
+        frame_came(window);
 
         // Skia renders through the raw backend queue, invisible to wgpu's usage
         // tracking, so `Queue::present` would treat the frame as never written

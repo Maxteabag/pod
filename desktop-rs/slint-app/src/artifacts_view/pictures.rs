@@ -200,6 +200,12 @@ pub(crate) fn give_back_freed_memory() {
     }
 }
 
+/// Away for longer than a visit to another workspace: only then are mounted
+/// pixels given back, as each must be read and decoded again.
+fn hidden(window: &AppWindow) -> bool {
+    !window.global::<crate::ChatLook>().get_window_shown() && !crate::platform::desktop::frames_withheld()
+}
+
 /// A queued callback must not repopulate a trimmed cache.
 pub(crate) fn trim_caches() {
     posters::trim();
@@ -208,13 +214,13 @@ pub(crate) fn trim_caches() {
     if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
         // Unfocused windows can still be visible. Keep their bounded
         // mounted pixels instead of blanking and refetching the viewer.
-        if window.global::<crate::ChatLook>().get_window_shown() { return; }
+        if !hidden(&window) { return; }
         // Occlusion can be reported inside a property or focus callback.
         // Do not re-enter a borrowed engine or pane model during trim.
         if app.engine.try_borrow_mut().is_err() || app.pane_state.try_borrow().is_err() {
             slint::Timer::single_shot(Duration::ZERO, || {
                 crate::with_window(|app, window| {
-                    if !window.global::<crate::ChatLook>().get_window_shown() {
+                    if hidden(window) {
                         app.release_picture_pixels(window);
                     }
                 });
@@ -235,7 +241,7 @@ fn resume_when_shown() {
         }
         let timer = slint::Timer::default();
         timer.start(slint::TimerMode::Repeated, Duration::from_millis(150), || {
-            if crate::window().is_some_and(|w| !w.global::<crate::ChatLook>().get_window_shown()) {
+            if crate::window().is_some_and(|w| hidden(&w)) {
                 return;
             }
             RESUME.take();
@@ -373,7 +379,7 @@ fn picture_landed(key: PictureKey, sizes: Arc<AtomicU8>, original: Original, dec
         return;
     }
     let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
-    if !window.global::<crate::ChatLook>().get_window_shown() {
+    if hidden(&window) {
         app.release_picture_pixels(&window);
         return;
     }
@@ -611,7 +617,7 @@ impl App {
     /// The ordinary download drain can run inside a transcript rebuild.
     pub(crate) fn settle_inline_pictures(&self, window: &AppWindow) {
         settle_pictures(self);
-        if !window.global::<crate::ChatLook>().get_window_shown() {
+        if hidden(window) {
             self.release_picture_pixels(window);
             return;
         }
@@ -645,7 +651,7 @@ impl App {
     pub(crate) fn sync_pictures(&self, window: &AppWindow) {
         settle_pictures(self);
         SETTLED.take();
-        if !window.global::<crate::ChatLook>().get_window_shown() {
+        if hidden(window) {
             self.release_picture_pixels(window);
             return;
         }

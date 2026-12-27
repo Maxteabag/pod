@@ -40,6 +40,11 @@ impl PaneState {
 
 impl App {
     pub fn tick_live(&self) {
+        // The panes start it again when they catch up.
+        if self.window.upgrade().is_some_and(|window| self.rests(&window)) {
+            crate::live_view::keep_ticking(false);
+            return;
+        }
         let mut running = false;
         let mut motion_changed = false;
         let mut stop_key_cache: Option<String> = None;
@@ -94,6 +99,7 @@ impl App {
                     let same_height = !nested_changed && same_height_live_tick(&prev_row, &row);
                     let book_kept = same_height && pane.book.refresh_row_same_height(&row);
                     pane.messages.set_row_data(at, row);
+                    pane.has_cards.set(None);
                     let had_shimmer = pane.has_shimmer;
                     if next_shimmer {
                         pane.has_shimmer = true;
@@ -214,6 +220,7 @@ impl App {
                     pane.cards.clear();
                     pane.slots.clear();
                     pane.messages.set_vec(Vec::new());
+                    pane.has_cards.set(None);
                     pane.has_shimmer = false;
                     pane.has_clock_artifact = false;
                     pane.has_images = false;
@@ -280,6 +287,7 @@ impl App {
         // pure pane focus or selection switches only rebuild panes whose
         // session actually changed (`fresh`) or had deferred chrome updates.
         let everything = changes.iter().any(|c| matches!(c, Change::Preferences | Change::Roster | Change::Profile | Change::ServerInfo | Change::LoadedSkills));
+        let resting = self.rests(window);
         let mut panes = std::mem::take(&mut *self.pane_state.borrow_mut());
         let mut sync_pictures = layout_changed || changes.iter().any(|c| matches!(c, Change::Roster | Change::Connection | Change::Updates));
         for pane in &mut panes {
@@ -332,7 +340,10 @@ impl App {
                 pane.view = self.pane_view(pane);
                 continue;
             }
-            if full_conv || (live_only && !self.try_fast_live_update(pane)) {
+            // No one sees the rows: they are built once, in `catch_up`.
+            if resting && (full_conv || live_only) && !(fresh || identity_changed || rebound_images) {
+                pane.dirty_messages = true;
+            } else if full_conv || (live_only && !self.try_fast_live_update(pane)) {
                 let had_images = pane.has_images;
                 // Slint and the height cache can still hold a reference to
                 // the old rows after replacement. Strip their images while
@@ -388,7 +399,7 @@ impl App {
             pane.view = self.pane_view(pane);
         }
         let running = panes.iter().any(|p| p.view.shown && crate::live_view::ticking(&self.engine.borrow(), &p.session));
-        crate::live_view::keep_ticking(running);
+        crate::live_view::keep_ticking(running && !resting);
         let views: Vec<PaneView> = panes.iter().map(|p| p.view.clone()).collect();
         *self.pane_state.borrow_mut() = panes;
         // Survivors stay in order and new panes follow them. Remove only

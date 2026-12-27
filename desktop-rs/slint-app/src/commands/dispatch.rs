@@ -4,6 +4,7 @@ use clarp_core::tr;
 use clarp_engine::Change;
 use slint::{ComponentHandle, Model};
 
+use crate::app::events::{pump_opened, pump_pending};
 use crate::{App, AppWindow, pump_now};
 use super::switcher_ops::{apply_setting, close_picker};
 use super::{
@@ -293,7 +294,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             };
             let (composer, sidebar) = (app.active_report().composer_focused, window.get_sidebar_focused());
             app.engine.borrow_mut().select(&next);
-            pump_now(app);
+            pump_opened(app, &next);
             if sidebar {
                 window.set_sidebar_cursor(next.as_str().into());
             } else if composer {
@@ -301,6 +302,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             } else {
                 app.focus_transcript();
             }
+            return true;
         }
         "agent-next" | "agent-previous" => {
             let delta = if action == "agent-next" { 1 } else { -1 };
@@ -322,9 +324,10 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             let cursor = window.get_sidebar_cursor().to_string();
             if !cursor.is_empty() {
                 app.engine.borrow_mut().select(&cursor);
-                pump_now(app);
+                pump_opened(app, &cursor);
                 app.focus_composer();
             }
+            return true;
         }
         "agent-search" => window.invoke_focus_search(),
         "workspace-menu" => return window.invoke_toggle_workspace_menu(),
@@ -658,7 +661,11 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         }
         _ => return false,
     }
-    pump_now(app);
+    if matches!(action, "focus-pane" | "focus-composer" | "toggle-focus") {
+        pump_pending(app);
+    } else {
+        pump_now(app);
+    }
     if layout_changed {
         app.refresh(&[Change::Panes]);
         if app.engine.borrow().panes().active_is_artifact() {

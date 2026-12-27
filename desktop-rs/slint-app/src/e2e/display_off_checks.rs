@@ -61,15 +61,9 @@ fn answers(flag: String, name: &'static str, settle: Duration) -> Stage {
 /// An agent works, so its row shimmers, in a window that shows nothing: what
 /// the app draws and spends by itself.
 fn at_rest(flag: String) -> Stage {
-    let mut asked = false;
     let mut from: Option<(Duration, usize)> = None;
     ("an agent works in the hidden window", Box::new(move |app, _, elapsed| {
-        if !std::mem::replace(&mut asked, true) {
-            let set = control("/__control/agent", &json!({"session": "mike", "set": {"busy": true, "latest_state": "tool", "status_text": "Running the tests"}}));
-            check(set.is_ok(), &format!("an agent starts to work: {set:?}"));
-            quiet(true);
-            return false;
-        }
+        quiet(true);
         if !app.has_busy_chat.get() || elapsed < Duration::from_secs(2) {
             return false;
         }
@@ -102,8 +96,13 @@ pub fn display_off_check(_out: String) {
     let stages: Vec<Stage> = vec![
         ("the window draws", Box::new({
             let flag = flag.clone();
-            move |_, _, elapsed| {
-                if elapsed < Duration::from_secs(2) || noted(&flag, "presented") < 3 {
+            let mut asked = false;
+            move |app, _, elapsed| {
+                if !std::mem::replace(&mut asked, true) {
+                    let set = control("/__control/agent", &json!({"session": "mike", "set": {"busy": true, "latest_state": "tool", "status_text": "Running the tests"}}));
+                    check(set.is_ok(), &format!("an agent works: {set:?}"));
+                }
+                if elapsed < Duration::from_secs(2) || noted(&flag, "presented") < 3 || !app.has_busy_chat.get() {
                     return false;
                 }
                 check(std::fs::write(&flag, "").is_ok(), "the display goes off");

@@ -10,6 +10,11 @@
 //! release keeps its symbol table (desktop.yml strips debug info only), and
 //! each frame also says its file and offset, so one left unnamed can be
 //! named later from the same build.
+//!
+//! Each heartbeat wakes the GUI thread, so it is asked for only as often as
+//! it can tell something: at the full rate while the GUI thread works and for
+//! a second after, twice a second while nothing happens, and in a window that
+//! shows nothing, where no one feels a stall, every two seconds.
 
 #[cfg(unix)]
 use std::collections::HashMap;
@@ -18,13 +23,18 @@ use std::ffi::c_void;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use clarp_core::diagnostics::{MemoryWatch, StallDetector, StallEvent};
 
 
 const ROTATE_BYTES: u64 = 4 * 1024 * 1024;
+/// How long after the GUI thread last worked the heartbeat keeps its full rate.
+const ACTIVE_FOR_MS: i64 = 1000;
+const QUIET_REST: Duration = Duration::from_millis(500);
+const HIDDEN_REST: Duration = Duration::from_secs(2);
+const MEMORY_EVERY: Duration = Duration::from_millis(500);
 /// More frames than any run was seen to meet (about fifty); past it the names start anew.
 #[cfg(unix)]
 const NAMES_KEPT: usize = 4096;
@@ -56,7 +66,23 @@ pub struct Shared {
     last_beat_ms: AtomicI64,
     last_awake_ms: AtomicI64,
     running: AtomicBool,
+    /// The window shows nothing.
+    hidden: AtomicBool,
+    /// The watchdog rests until its time is up or the GUI thread works.
+    resting: AtomicBool,
+    watchdog: OnceLock<std::thread::Thread>,
     detector: Mutex<StallDetector>,
+}
+
+/// How long the watchdog may rest after the GUI thread answered.
+fn rest(now_ms: i64, last_awake_ms: i64, hidden: bool) -> Option<Duration> {
+    if hidden {
+        Some(HIDDEN_REST)
+    } else if now_ms - last_awake_ms >= ACTIVE_FOR_MS {
+        Some(QUIET_REST)
+    } else {
+        None
+    }
 }
 
 impl Shared {
@@ -73,6 +99,36 @@ impl Shared {
     /// on the GUI thread: a block is measured from here.
     pub fn awake(&self) {
         self.last_awake_ms.store(self.now_ms(), Ordering::SeqCst);
+        // Work in a hidden window is looked at when the rest is over.
+        if !self.hidden.load(Ordering::SeqCst) {
+            self.end_rest();
+        }
+    }
+
+    pub fn set_hidden(&self, hidden: bool) {
+        self.hidden.store(hidden, Ordering::SeqCst);
+        self.awake();
+    }
+
+    fn end_rest(&self) {
+        if self.resting.swap(false, Ordering::SeqCst)
+            && let Some(watchdog) = self.watchdog.get()
+        {
+            watchdog.unpark();
+        }
+    }
+
+    /// Rests on the watchdog's thread; the time a block may be measured from
+    /// afterwards, as no one looked before it.
+    fn rest(&self, time: Duration) -> i64 {
+        self.resting.store(true, Ordering::SeqCst);
+        // Work that began just before `resting` was set did not end it.
+        let last_awake = self.last_awake_ms.load(Ordering::SeqCst);
+        if self.running() && rest(self.now_ms(), last_awake, self.hidden.load(Ordering::SeqCst)).is_some() {
+            std::thread::park_timeout(time);
+        }
+        self.resting.store(false, Ordering::SeqCst);
+        self.now_ms()
     }
 
     pub fn running(&self) -> bool {
@@ -107,6 +163,9 @@ impl StallMonitor {
             last_beat_ms: AtomicI64::new(0),
             last_awake_ms: AtomicI64::new(0),
             running: AtomicBool::new(threshold_ms > 0),
+            hidden: AtomicBool::new(false),
+            resting: AtomicBool::new(false),
+            watchdog: OnceLock::new(),
             detector: Mutex::new(StallDetector::new(threshold_ms)),
         });
         if threshold_ms <= 0 {
@@ -123,7 +182,10 @@ impl StallMonitor {
             .name("stall-watchdog".into())
             .spawn(move || watch(watched, threshold_ms, memory_mb, log, gui_thread, request_beat));
         match watchdog {
-            Ok(handle) => Self { shared, watchdog: Some(handle) },
+            Ok(handle) => {
+                let _ = shared.watchdog.set(handle.thread().clone());
+                Self { shared, watchdog: Some(handle) }
+            }
             Err(error) => {
                 eprintln!("StallMonitor: cannot start the watchdog: {error}");
                 Self { shared, watchdog: None }
@@ -139,6 +201,7 @@ impl StallMonitor {
 impl Drop for StallMonitor {
     fn drop(&mut self) {
         self.shared.running.store(false, Ordering::SeqCst);
+        self.shared.end_rest();
         if let Some(watchdog) = self.watchdog.take()
             && watchdog.join().is_err()
         {
@@ -149,18 +212,20 @@ impl Drop for StallMonitor {
 
 fn watch(shared: Arc<Shared>, threshold_ms: i64, memory_mb: i64, log: PathBuf, gui_thread: stack::Thread, request_beat: impl Fn(Arc<Shared>) -> bool) {
     let poll = clarp_core::diagnostics::poll_interval_ms(threshold_ms);
-    let memory_ticks = (500 / poll).max(1);
     let mut memory = MemoryWatch::new(memory_mb);
+    let mut memory_read = Instant::now();
     let mut names = Names::default();
-    let mut tick = 0;
+    let mut watched_from = 0;
+    let mut stalled = false;
     shared.beat();
     while shared.running() {
+        let asked = shared.now_ms();
         if !request_beat(shared.clone()) {
             return;
         }
         std::thread::sleep(Duration::from_millis(poll as u64));
-        tick += 1;
-        if memory_mb > 0 && tick % memory_ticks == 0 {
+        if memory_mb > 0 && memory_read.elapsed() >= MEMORY_EVERY {
+            memory_read = Instant::now();
             #[cfg(windows)]
             let resident = super::diagnostics::resident_kb() / 1024;
             #[cfg(unix)]
@@ -173,7 +238,10 @@ fn watch(shared: Arc<Shared>, threshold_ms: i64, memory_mb: i64, log: PathBuf, g
             }
         }
         let event = match shared.detector.lock() {
-            Ok(mut detector) => detector.tick(shared.last_beat_ms.load(Ordering::SeqCst), shared.last_awake_ms.load(Ordering::SeqCst), shared.now_ms()),
+            Ok(mut detector) => {
+                let awake = shared.last_awake_ms.load(Ordering::SeqCst).max(watched_from);
+                detector.tick(shared.last_beat_ms.load(Ordering::SeqCst), awake, shared.now_ms())
+            }
             Err(error) => {
                 eprintln!("StallMonitor: stopped: {error}");
                 return;
@@ -181,11 +249,23 @@ fn watch(shared: Arc<Shared>, threshold_ms: i64, memory_mb: i64, log: PathBuf, g
         };
         match event {
             Some(StallEvent::Began { gap_ms }) => {
+                stalled = true;
                 let frames = stack::capture_gui_stack(&gui_thread);
                 write_capture(&log, "stall", &format!("blocked>={gap_ms}ms"), &frames, &mut names);
             }
-            Some(StallEvent::Ended { total_ms }) => append(&log, &format!("-- stall ended after {total_ms} ms\n")),
+            Some(StallEvent::Ended { total_ms }) => {
+                stalled = false;
+                append(&log, &format!("-- stall ended after {total_ms} ms\n"));
+            }
             None => {}
+        }
+        let answered = shared.last_beat_ms.load(Ordering::SeqCst) >= asked;
+        let last_awake = shared.last_awake_ms.load(Ordering::SeqCst);
+        if !stalled
+            && answered
+            && let Some(time) = rest(shared.now_ms(), last_awake, shared.hidden.load(Ordering::SeqCst))
+        {
+            watched_from = shared.rest(time);
         }
     }
 }
@@ -288,7 +368,58 @@ fn append(log: &Path, text: &str) {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::{Names, module_offset, symbolize};
+    use super::{ACTIVE_FOR_MS, HIDDEN_REST, Names, QUIET_REST, Shared, StallMonitor, module_offset, rest, symbolize};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, mpsc::channel};
+    use std::time::Duration;
+
+    #[test]
+    fn the_watchdog_rests_only_while_nothing_works_or_shows() {
+        assert_eq!(rest(5000, 5000 - ACTIVE_FOR_MS + 1, false), None);
+        assert_eq!(rest(5000, 5000 - ACTIVE_FOR_MS, false), Some(QUIET_REST));
+        assert_eq!(rest(5000, 5000, true), Some(HIDDEN_REST));
+    }
+
+    /// A stand-in for the event loop: answers beats until told to block.
+    #[test]
+    fn a_block_after_a_rest_is_caught_from_the_wake_that_began_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let log = folder.path().join("stalls.log");
+        let (beats, asked) = channel::<Arc<Shared>>();
+        let count = Arc::new(AtomicUsize::new(0));
+        let counted = count.clone();
+        let monitor = StallMonitor::start(150, 0, log.clone(), move |shared| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            beats.send(shared).is_ok()
+        });
+        let answer = |time: Duration| {
+            let until = std::time::Instant::now() + time;
+            while let Ok(shared) = asked.recv_timeout(until.saturating_duration_since(std::time::Instant::now())) {
+                shared.beat();
+            }
+        };
+        monitor.shared().set_hidden(true);
+        answer(Duration::from_millis(500));
+        let before = count.load(Ordering::SeqCst);
+        answer(Duration::from_secs(3));
+        let quiet = count.load(Ordering::SeqCst) - before;
+        assert!(quiet <= 3, "{quiet} beats in three hidden seconds");
+        // Shown again and at work: the rest ends at once.
+        monitor.shared().set_hidden(false);
+        monitor.shared().awake();
+        std::thread::sleep(Duration::from_millis(600));
+        // Naming the frames of a debug build takes the watchdog a while.
+        let written = || std::fs::read_to_string(&log).unwrap_or_default();
+        for _ in 0..600 {
+            if written().contains("-- stall ended after") {
+                break;
+            }
+            answer(Duration::from_millis(100));
+        }
+        drop(monitor);
+        let log = written();
+        assert!(log.contains("== stall at") && log.contains("-- stall ended after"), "{log}");
+    }
 
     #[test]
     fn a_frame_is_named_and_placed_in_its_file() {

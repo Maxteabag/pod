@@ -358,7 +358,7 @@ pub fn open_chat(app: &Rc<App>, window: &AppWindow, session: &str) {
     crate::artifacts_library_view::clear_if_hidden(window);
     crate::intentions_view::clear_if_hidden(window);
     crate::dashboards_view::clear_if_hidden(window);
-    pump_now(app);
+    crate::app::events::pump_opened(app, session);
     app.focus_composer();
     commands::show_hints(app, window);
     crate::motion::sync(app, window);

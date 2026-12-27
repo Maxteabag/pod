@@ -497,8 +497,25 @@ pub fn selected_hints(app: &App) -> Option<Vec<(String, String)>> {
     Some(card.hints.iter().filter(|h| !h.key.is_empty()).map(|h| (h.key.to_string(), h.label.to_string())).collect())
 }
 
+/// Whether `selectables` has any. The shortcut bar asks on every scroll
+/// report and streamed word, so the answer is kept until a row changes, and
+/// looked for from the end, where a chat's cards mostly are.
 pub fn has_cards(app: &App) -> bool {
-    !selectables(app).is_empty()
+    let Some(index) = app.active_index() else { return false };
+    let panes = app.pane_state.borrow();
+    let pane = &panes[index];
+    pane.has_cards.get().unwrap_or_else(|| {
+        let rows = &pane.messages;
+        let any = (0..rows.row_count()).rev().any(|at| rows.row_data(at).is_some_and(|row| {
+            !row.receipt.key.is_empty()
+                || row.artifacts.row_count() > 0
+                || (row.live.expandable && !row.live.key.is_empty())
+                || !row.prompt.key.is_empty()
+                || row.blocks.iter().any(|block| !block.key.is_empty())
+        }));
+        pane.has_cards.set(Some(any));
+        any
+    })
 }
 
 /// The card the keyboard is on, while it is on screen in the open chat.

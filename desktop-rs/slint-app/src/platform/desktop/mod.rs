@@ -18,6 +18,7 @@ mod caret;
 mod login;
 mod notifications;
 mod scale;
+mod shown;
 
 #[cfg(test)]
 mod tests;
@@ -164,6 +165,9 @@ pub use notifications::{CHOICE, FAILURE, Note, act_on, action_invoked, close_rea
 pub use scale::{last_pointer_pos, mark_xwayland, set_ui_scale, sync_monitor_scale};
 #[allow(unused_imports)]
 pub(crate) use scale::{monitor_scale_changed, rescale};
+pub use shown::frames_withheld;
+#[allow(unused_imports)]
+pub(crate) use shown::set_shown;
 
 use login::{LoginState, watch_login_session};
 use scale::{CTRL_HELD, LAST_POINTER_POS, USING_XWAYLAND, effective_monitor_scale};
@@ -223,6 +227,7 @@ fn watch_window() {
     }
     let mut caret = caret::Caret::default();
     window.window().on_winit_window_event(move |native, event| {
+        super::diagnostics::awake();
         if matches!(event, WindowEvent::RedrawRequested) {
             crate::perf::redraw_started();
         }
@@ -256,11 +261,13 @@ fn watch_window() {
             // A frame: Slint draws it as soon as this returns; the first
             // thing the loop runs after it ends the frame's clock.
             WindowEvent::RedrawRequested => {
-                crate::motion::note_redraw();
                 // The dashcam keeps what this frame shows: Slint settles the
                 // lists and their change handlers (as it would first thing
                 // in the draw) and the draw shows exactly that.
-                if let Some(window) = crate::window() {
+                // Without a frame to draw into, there is nothing to settle.
+                if let Some(window) = crate::window()
+                    && shown::frame_due(&window)
+                {
                     let inner = i_slint_core::window::WindowInner::from_pub(window.window());
                     i_slint_core::properties::evaluate_no_tracking(|| inner.ensure_tree_instantiated());
                     crate::scroll_journal::frame_drawn();
@@ -269,6 +276,9 @@ fn watch_window() {
                 if let Err(error) = slint::invoke_from_event_loop(move || {
                     crate::perf::redraw_finished();
                     finish_palette();
+                    if let Some(window) = crate::window() {
+                        shown::frame_done(&window);
+                    }
                 }) {
                     eprintln!("clarp-slint: dropped a frame's clock: {error}");
                 }
@@ -306,6 +316,7 @@ fn watch_window() {
                         schedule_unfocused_trim();
                     }
                     crate::motion::on_focus_changed(focused);
+                    crate::control::wake();
                     presence_sync();
                 });
                 // After Slint has handed the focus back to what had it.
@@ -324,21 +335,8 @@ fn watch_window() {
             // Covered or minimised (X11; on Wayland the compositor stops
             // asking for frames instead): the chats stop animating and caches trim.
             WindowEvent::Occluded(occluded) => {
-                let shown = !*occluded;
-                later(move || {
-                    if let Some(window) = crate::window() {
-                        window.global::<crate::ChatLook>().set_window_shown(shown);
-                        crate::motion::sync_now();
-                    }
-                    if shown {
-                        crate::app::events::check_visible_read();
-                        cancel_unfocused_trim();
-                        crate::note_window_active();
-                    } else {
-                        cancel_unfocused_trim();
-                        crate::trim_memory_if_needed();
-                    }
-                });
+                let occluded = *occluded;
+                later(move || shown::covered(occluded));
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 let state = modifiers.state();

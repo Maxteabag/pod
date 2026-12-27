@@ -108,10 +108,20 @@ impl App {
                 || self.engine.borrow().archived().find(&selected).is_some();
             plan.needs_archived_rebuild(changes, any_archived_selected, selected_is_archived)
         });
+        // No list shows in a hidden window: each is built once, in `catch_up`.
+        let behind = self.lists_behind.take();
+        chats_changed |= behind[0];
+        rooms_changed |= behind[1];
+        archived_changed |= behind[2];
+        if self.rests(&window) && !plan.selection {
+            self.lists_behind.set([chats_changed, rooms_changed, archived_changed]);
+            (chats_changed, rooms_changed, archived_changed) = (false, false, false);
+        }
+        let caught_up = behind.contains(&true);
         // New portraits alone: the list changes once they are decoded, at most every 100 ms.
         // A Preferences-only change can be coalesced with a portrait or
         // selection update. Neither fast path writes the rendered stamp.
-        let portraits_only = plan.portraits_only && !clock_changed;
+        let portraits_only = plan.portraits_only && !clock_changed && !caught_up;
         if (chats_changed || rooms_changed || archived_changed)
             && portraits_only
             && !avatar_view::portraits_due(self, window.get_explorer_compact())
@@ -137,6 +147,7 @@ impl App {
             } else {
                 if chats_changed {
                     let patched_in_place = !clock_changed
+                        && !caught_up
                         && plan.selection_only_chats(changes)
                         && self.patch_selected_chat(&selected);
                     if !patched_in_place {
@@ -511,6 +522,22 @@ impl App {
         if self.active_messages().is_some_and(|m| m.row_count() > 0) {
             perf::reached(|s| &mut s.first_chat, "first chat");
         }
+    }
+
+    /// Whether nothing the window holds can be seen, so lists and transcripts
+    /// wait with their changes.
+    pub(crate) fn rests(&self, window: &AppWindow) -> bool {
+        !window.global::<crate::ChatLook>().get_window_shown() && !self.catching_up.get()
+    }
+
+    /// Builds what waited while the window was hidden: before its next frame
+    /// shows, or before a command from another device reads it.
+    pub(crate) fn catch_up(&self) {
+        self.catching_up.set(true);
+        self.refresh(&[]);
+        self.tick_turn_stamps();
+        self.tick_availability();
+        self.catching_up.set(false);
     }
 
     /// The `perf` milestones the chat list reached: the roster, every agent

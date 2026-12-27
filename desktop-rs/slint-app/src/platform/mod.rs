@@ -19,6 +19,7 @@ pub mod stall_monitor;
 pub mod mpris;
 pub mod mpv;
 pub mod opener;
+pub mod power;
 pub mod runtime;
 #[cfg(windows)]
 pub mod windows_capture;
