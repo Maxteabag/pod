@@ -159,6 +159,14 @@ fn a_goals_wake_is_filed_as_the_hosts_own_whatever_its_origin() {
         "a person's message is never a wake, whatever its id"
     );
     assert_eq!(message_automation_kind("automation", "u-1"), "");
+    let afterthought = format!("u-{AFTERTHOUGHT_WAKE_PREFIX}7");
+    assert_eq!(
+        message_automation_kind("automation", &afterthought),
+        AFTERTHOUGHT_WAKE
+    );
+    assert_eq!(message_automation_kind("user", &afterthought), "");
+    assert!(is_wake_kind(GOAL_WAKE) && is_wake_kind(AFTERTHOUGHT_WAKE));
+    assert!(!is_wake_kind("") && !is_wake_kind("heartbeat"));
     assert!(names_a_goal_wake("task-goal-0123"));
     assert!(names_a_goal_wake("u-task-goal-0123"));
     assert!(!names_a_goal_wake("m2"));

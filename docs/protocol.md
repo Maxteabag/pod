@@ -706,6 +706,10 @@ Rules:
   among its newest rows that were written before its Host showed them so are sent once more,
   at a newer revision, so a delta gives an app that holds one the row as it is now, to replace
   where it stands; one the app does not hold belongs where its timestamp puts it.
+- **A turn for an afterthought is the Host's own too.** Where a check of
+  [proactive thinking](#proactive-thinking-proactive-settings-and-agent-proactive-feature-proactive_thinking-rust-host-contract-304)
+  has the agent act on what it found at once, the message that wakes it is an automated row as a
+  goal's check-in is, with `automation_kind` `afterthought` and the text "Acting on an afterthought".
 - **A turn on another model provider than its agent's is a failure of its own (Rust Host
   contract 170, feature `codex_own_provider`).** The kind `provider_mismatch`: see
   [Agent lifecycle](#8-agent-lifecycle). It is never tried again.
@@ -3539,6 +3543,39 @@ lets it go, or leaves it for another day. One held finding is said at a time. Wh
 because the day's taps were spent is judged the same way, as soon as it is not quiet. Turning the
 track off drops what is held. Lingering does not sweep in quiet hours, and holds nothing.
 
+What is said of an earlier turn never goes ahead of an answer that is on its way. While the agent
+answers a newer message (a turn of the user's runs or waits for its next attempt, their message
+waits behind another turn, or a fork answers them), a Second Thought and its deep research are held
+in the same way. Nothing is asked of the model until that answer is in the chat; then it judges the
+finding with the answer before it. A turn that works for another agent, hidden from the user's chat,
+holds nothing up, and Lingering, which is about no one turn, does not wait.
+
+The checks run outside the agent's session, so the agent is told what they said. Every delivered tap,
+and every answer corrected in place, is written down as untold in the agent's own log, in the same
+append as the row. The agent's next turn, whoever starts it (the user in text or in a call, a
+decision, another agent, a schedule), has them all in one block at the head of its own prompt:
+
+```
+<clarp-afterthoughts>
+Since your last turn, checks that ran outside this session followed up on this chat in your name. ...
+
+[2 h ago] Message to the user (second thought):
+On second thought: ...
+</clarp-afterthoughts>
+```
+
+They count as told once that turn's tool has started, and are not told again; a restart changes
+nothing of that. Only the new turn's prompt grows: the standing instruction and everything said
+before stay byte for byte as they were, so what the provider has cached of the session stays good,
+on every tool. The block is no part of the user's message in the chat and is not spoken. The opening
+of a call and a command of the tool's own (`/compact`) go without it, and the turn after them has it.
+
+A tap costs no turn of the agent's. The model may ask for one (`wake_agent` in its answer) where it
+finds that the agent itself has to act before the user writes again. The Host then starts a turn at
+once, behind whatever runs, and the block tells it what was said as in any other turn. That is the
+model's judgement; the Host's own limit is that nobody is woken in quiet hours. A woken turn is not
+checked, so it wakes nobody again.
+
 `provider` and `model` are the Deep tier of the
 [Janitor Defaults](#host-janitor-defaults-get-janitorsdefaults-and-patch-janitorsdefaults), which the
 Goal Keeper and the speech vocabulary curator run on too (Rust Host contract 313). `model` is empty where
@@ -3704,7 +3741,7 @@ conversation a check read. Turning it off keeps what was written until it is cle
 - `track`: `second_thought`, `lingering` or `deep_research` (contract 314).
 - `outcome`: `spoke`, `silent`, `edited_unseen` (contract 314: the answer was corrected in place,
   and nobody was notified), or `held`, `skipped`, `dropped` or `error` followed by a colon and the
-  reason (`held: quiet hours`, `held: not written`, `held: for another day`, `dropped: turned off`,
+  reason (`held: quiet hours`, `held: the agent is answering`, `held: not written`, `held: for another day`, `dropped: turned off`,
   `error: no answer`; for Lingering also `dropped: quiet hours`). Entries an older Host kept can
   also say `held: daily budget spent`, `dropped: daily budget spent` and `skipped: no taps allowed`.
   A Second Thought whose finding the model judged moot because the chat went on, or by the time it
@@ -3713,7 +3750,8 @@ conversation a check read. Turning it off keeps what was written until it is cle
 - `private_note`: the model's own line on why, up to 500 characters; empty where no model answered.
   Where the chat went on while a Second Thought looked, or its finding was held, it has two lines:
   what the model found, then why that still matters or no longer does. Of an edit the second is the
-  reason in its `edit_history`. `message_preview`: up to the
+  reason in its `edit_history`. Where the model asked for the agent to act at once, a last line says
+  whether it was woken. `message_preview`: up to the
   first 160 characters of what it said, or would have said where it was held or dropped; else
   empty. What is plainly a secret is taken out of both.
 - A Second Thought has one entry for each turn it looked at, with `turn_id`, and the deep research

@@ -7,7 +7,7 @@ fn restricted_origin(row: &Versioned) -> Option<&str> {
     let origin = row.entry.origin_name();
     // A watcher can address another agent. Its kind still determines the
     // placeholder. The separate audience determines who may see the row.
-    if row.entry.is_goal_wake()
+    if row.entry.is_wake()
         || !row.entry.automation_kind().is_empty()
         || clarp_kernel::turn::left_out_of_chats(origin)
     {

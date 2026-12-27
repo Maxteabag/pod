@@ -545,6 +545,7 @@ impl Worker {
                 answered(reworded, answer)?
             }
             Ask::Note { id, text, answer } => answered(actor.note(&id, &text, now), answer)?,
+            Ask::Tap { tap, answer } => answered(actor.tap(&tap, now), answer)?,
             Ask::EditReply {
                 turn,
                 correction,

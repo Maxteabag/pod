@@ -115,6 +115,7 @@ impl Worker {
             | Ask::TakeOver { .. }
             | Ask::Reword { .. }
             | Ask::Note { .. }
+            | Ask::Tap { .. }
             | Ask::EditReply { .. }
             | Ask::AdmitCasualMessage { .. }
             | Ask::CasualReply { .. }
@@ -144,6 +145,7 @@ impl Worker {
             | Ask::OpeningRow { .. }
             | Ask::Fate { .. }
             | Ask::Correctable { .. }
+            | Ask::AnswersTheUser { .. }
             | Ask::Became { .. }
             | Ask::UnrunRequest { .. }
             | Ask::Standing { .. }

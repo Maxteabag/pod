@@ -21,6 +21,14 @@
 //! and the time a run may take ([`WITHIN`]). No number of taps a day is too many: the model is told
 //! what the user heard today ([`ledger`]) and judges whether this is worth another.
 //!
+//! What a check says goes into the chat after the answer it is about, never ahead of a newer one
+//! that is on its way: while the agent answers the user, a Second Thought and its deep research
+//! wait ([`held`]) and are judged once more when the answer is there.
+//!
+//! The checks run outside the agent's session, so the agent is told of what reached the user at
+//! the head of its next turn's prompt (`clarp_actor::Actor::tap`). Where the model finds that the
+//! agent itself has to act on it now, the Host starts that turn at once ([`wake`]).
+//!
 //! Quiet hours limit what reaches the user (enforced in [`deliver`]). A Second Thought thinks
 //! whatever the hour; what it finds then is held ([`held`]) and judged once more when it may be
 //! said. Lingering sweeps outside quiet hours only.
@@ -37,11 +45,13 @@ mod release;
 mod routes;
 mod second_thought;
 mod unseen;
+mod wake;
 
 pub(crate) use routes::{agent_set, audit_clear, audit_get, get, runtime_changed, set};
 
 use std::time::Duration;
 
+use clarp_actor::{Tap, Tapped};
 use clarp_kernel::python;
 use serde_json::{Value, json};
 
@@ -498,6 +508,12 @@ fn quiet_now(app: &App, settings: &Settings) -> bool {
     settings.quiet_at(hour_of(&local_now(app)))
 }
 
+/// Whether the agent answers the user now, so that what is about an earlier turn waits.
+async fn answering(member: &Member) -> bool {
+    // One that cannot be asked cannot be written to either, and that is seen as it is tried.
+    member.agent.answers_the_user().await.unwrap_or(false)
+}
+
 /// What became of a tap handed to [`deliver`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Delivery {
@@ -505,6 +521,8 @@ enum Delivery {
     Said,
     /// Not now: these are the user's quiet hours.
     Quiet,
+    /// Not now: the agent answers a newer message of the user's.
+    Answering,
     /// The track is off for this agent, or the agent is not here any more.
     Off,
     /// The chat could not be written to.
@@ -524,7 +542,8 @@ fn still_on(app: &App, member: &Member, track: Track) -> bool {
 
 /// Writes a tap into the agent's chat as a quiet row of the Host's, once under `name`, after the
 /// last checks of the hard boundaries, any of which may have changed since the run began: the
-/// track is still on for this agent and the agent still here, and it is not quiet hours.
+/// track is still on for this agent and the agent still here, it is not quiet hours, and what is
+/// about an earlier turn does not go ahead of an answer that is on its way.
 async fn deliver(app: &App, member: &Member, track: Track, name: &str, text: &str) -> Delivery {
     if !still_on(app, member, track) {
         return Delivery::Off;
@@ -536,8 +555,15 @@ async fn deliver(app: &App, member: &Member, track: Track, name: &str, text: &st
     }
     let row_id = format!("{ROW_PREFIX}{}-{agent_id}-{name}", track.word());
     let text = text.trim();
-    match member.agent.note(row_id.clone(), text.to_owned()).await {
-        Ok(true) => {
+    let tap = Tap {
+        id: row_id.clone(),
+        by: track.word().to_owned(),
+        text: text.to_owned(),
+        // A sweep of Lingering is about no one turn, and what it says now is not kept for later.
+        waits_for_the_answer: track != Track::Lingering,
+    };
+    match member.agent.tap(tap).await {
+        Ok(Tapped::Written) => {
             tell(app, &member.record, &row_id, text);
             let said = ledger::Said {
                 at_ms: app.clock.now_ms(),
@@ -548,7 +574,8 @@ async fn deliver(app: &App, member: &Member, track: Track, name: &str, text: &st
             Delivery::Said
         }
         // It was said before the Host went away: nobody hears it twice.
-        Ok(false) => Delivery::Said,
+        Ok(Tapped::Again) => Delivery::Said,
+        Ok(Tapped::Answering) => Delivery::Answering,
         Err(why) => {
             eprintln!(
                 "clarp-host: proactive tap for {} was not written: {}",

@@ -188,6 +188,8 @@ pub(super) fn refuse_for(
             Ok(Ask::Steer { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::Reword { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::Note { answer, .. }) => drop(answer.send(Err(refusal()))),
+            Ok(Ask::Tap { answer, .. }) => drop(answer.send(Err(refusal()))),
+            Ok(Ask::AnswersTheUser { answer }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::Correctable { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::EditReply { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::AdmitCasualMessage { answer, .. }) => drop(answer.send(Err(refusal()))),

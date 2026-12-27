@@ -224,6 +224,16 @@ pub(super) enum Ask {
         text: String,
         answer: Answer<bool>,
     },
+    /// A tap of the Host's checks goes into the conversation, and the agent is told of it in its
+    /// next turn.
+    Tap {
+        tap: clarp_actor::Tap,
+        answer: Answer<clarp_actor::Tapped>,
+    },
+    /// Whether an answer to the user is on its way.
+    AnswersTheUser {
+        answer: Answer<bool>,
+    },
     /// The reply this turn ended with, while the agent's log says nothing of its user knowing it.
     Correctable {
         turn: TurnId,
@@ -550,6 +560,8 @@ impl Ask {
             Self::Steer { .. } => "Steer",
             Self::Reword { .. } => "Reword",
             Self::Note { .. } => "Note",
+            Self::Tap { .. } => "Tap",
+            Self::AnswersTheUser { .. } => "AnswersTheUser",
             Self::Correctable { .. } => "Correctable",
             Self::EditReply { .. } => "EditReply",
             Self::AdmitCasualMessage { .. } => "AdmitCasualMessage",
@@ -627,6 +639,7 @@ impl Ask {
                 | Self::OpeningRow { .. }
                 | Self::Fate { .. }
                 | Self::Correctable { .. }
+                | Self::AnswersTheUser { .. }
                 | Self::Became { .. }
                 | Self::UnrunRequest { .. }
                 | Self::Standing { .. }

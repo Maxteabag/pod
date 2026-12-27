@@ -40,6 +40,7 @@ use clarp_kernel::conversation::{
     ToolCall, ToolStatus, Total, TurnEnd,
 };
 use clarp_kernel::failures;
+mod afterthoughts;
 pub mod bookkeeping;
 use clarp_kernel::launch_refused;
 pub mod delegation;
@@ -114,6 +115,7 @@ mod turn_failures;
 mod turn_run;
 mod types;
 
+pub use afterthoughts::{Tap, Tapped};
 pub use commands::casual::{AsSeen, Progress, TakesOver, TookBack};
 pub use commands::edits::{Correctable, Correction};
 pub use open::{
@@ -432,6 +434,8 @@ pub struct Actor {
     turn_notes: (u64, u32),
     /// The agent's conversation fork, where it has one ([`fork`]).
     fork: fork::Lane,
+    /// What the Host's checks told the user in this chat and the agent's tool was not told yet.
+    afterthoughts: afterthoughts::Unseen,
     /// The process of the turn that ended before it, while it runs: no turn is launched until
     /// it is gone.
     lingering: Option<lingering::Lingering>,

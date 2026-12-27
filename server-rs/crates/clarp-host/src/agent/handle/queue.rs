@@ -256,6 +256,20 @@ impl AgentHandle {
         self.ask(|answer| Ask::Note { id, text, answer }).await
     }
 
+    /// Writes a tap of the Host's checks into the conversation, once under its id, unless it is
+    /// to wait for an answer that is on its way. The agent is told of it in its next turn.
+    pub(crate) async fn tap(
+        &self,
+        tap: clarp_actor::Tap,
+    ) -> Result<clarp_actor::Tapped, Unavailable> {
+        self.ask(|answer| Ask::Tap { tap, answer }).await
+    }
+
+    /// Whether an answer to the user is on its way ([`clarp_actor::Actor::answers_the_user`]).
+    pub(crate) async fn answers_the_user(&self) -> Result<bool, Unavailable> {
+        self.ask(|answer| Ask::AnswersTheUser { answer }).await
+    }
+
     /// The reply this turn ended with, while the agent's log says nothing of its user knowing
     /// it. What was opened on a screen is not known here.
     pub(crate) async fn correctable(

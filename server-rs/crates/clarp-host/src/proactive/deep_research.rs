@@ -11,7 +11,8 @@ use std::time::Instant;
 
 use super::audit::{self, Entry, Verdict};
 use super::held::Held;
-use super::second_thought::{Looked, SCHEMA, Thought, limits, say_or_hold, to_say, workspace};
+use super::second_thought::{Found, Looked, SCHEMA, Thought, conclude, limits, workspace};
+use super::wake::WAKE;
 use super::{Settings, Track, ledger};
 use crate::config::EffectiveGateway;
 use crate::edge::App;
@@ -34,6 +35,8 @@ Stay silent if the correction already covered everything accurately; only messag
 research uncovers genuinely important nuance, caveats, or further corrections they should know. If \
 you do, write the exact message they would get: short, in the language they were using, with what is \
 new and where you found it. {delivered}
+
+{wake}
 
 <conversation>
 {transcript}
@@ -71,6 +74,7 @@ pub(super) fn prompt(corrected: &Corrected, limits: &str) -> String {
         .replace("{reach}", super::REACH)
         .replace("{limits}", limits)
         .replace("{delivered}", delivered)
+        .replace("{wake}", WAKE)
         .replace("{correction}", &corrected.correction)
         .replace("{transcript}", &corrected.checked)
 }
@@ -161,32 +165,19 @@ async fn run(
         checked: &corrected.checked,
         found: &answer,
     };
-    let said = to_say(
-        app,
-        settings,
-        member,
-        &looked,
-        thought.message,
-        &mut verdict.note,
-    );
-    let message = match said.await {
-        Ok(message) => message,
-        Err(outcome) => {
-            verdict.outcome = outcome;
-            return verdict;
-        }
-    };
     let finding = Held {
         agent_id: member.record.agent_id.clone(),
         conversation_id: corrected.conversation_id.clone(),
         turn: corrected.turn,
         ended_at_ms: corrected.ended_at_ms,
-        message: message.clone(),
-        note: verdict.note.clone(),
         deep_research: true,
         ..Held::default()
     };
-    verdict.outcome = say_or_hold(app, member, finding).await;
-    verdict.message = message;
+    let found = Found {
+        message: thought.message,
+        rewritten: None,
+        wake: thought.wake,
+    };
+    conclude(app, settings, member, &looked, found, finding, &mut verdict).await;
     verdict
 }

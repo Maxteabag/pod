@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Asks whether held Second Thoughts are still worth saying, one question a case of `cases.jsonl`.
+"""Asks whether held Second Thoughts are still worth saying, one question a case of `cases.jsonl`,
+and whether the agent itself has to act on them at once.
 
 The instructions, the schema, the prompt's shape and the default model are the Host's own
-(`proactive/second_thought.rs`, `proactive/mod.rs`, `claude/mod.rs`), and Claude Code is started as for any reading,
-with no tools. `expected` holds the answers that are right: `speak`, `silent` or `later`.
+(`proactive/release.rs`, `proactive/wake.rs`, `proactive/mod.rs`, `claude/mod.rs`), and Claude Code is started as for
+any reading, with no tools. `expected` holds the answers that are right: `speak`, `silent` or `later`. `wake`, where a
+case has it, is whether the agent is to be woken. Every case is made up.
 
     python3 evals/second_thought/run_cases.py --out /var/tmp/held.jsonl
 
@@ -24,14 +26,20 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 HOST = HERE.parents[1] / "server-rs/crates/clarp-host/src/proactive"
-SOURCE = (HOST / "second_thought.rs").read_text(encoding="utf-8")
+SOURCE = (HOST / "release.rs").read_text(encoding="utf-8")
+WAKE_SOURCE = (HOST / "wake.rs").read_text(encoding="utf-8")
 
 
 def rust_text(source: str) -> str:
     return json.loads('"' + re.sub(r"\\\n\s*", "", source) + '"')
 
 
-INSTRUCTIONS = rust_text(re.search(r'const RELEASED: &str = "((?:[^"\\]|\\.)*)"', SOURCE, re.S)[1].replace("\n\n", "\\n\\n"))
+def constant(source: str, name: str) -> str:
+    text = re.search(rf'const {name}: &str\s*=\s*"((?:[^"\\]|\\.)*)"', source, re.S)[1]
+    return rust_text(text.replace("\n\n", "\\n\\n"))
+
+
+INSTRUCTIONS = f"{constant(SOURCE, 'RELEASED')}\n\n{constant(WAKE_SOURCE, 'WAKE')}"
 SCHEMA = re.search(r'const RELEASED_SCHEMA: &str = r#"(.*?)"#;', SOURCE, re.S)[1]
 CLAUDE = (HERE.parents[1] / "server-rs/crates/clarp-backend/src/claude/mod.rs").read_text(encoding="utf-8")
 SYSTEM = rust_text(re.search(r'const READ_SYSTEM_PROMPT: &str =\s*"((?:[^"\\]|\\.)*)"', CLAUDE, re.S)[1])
@@ -61,7 +69,9 @@ def ask(case: dict, model: str) -> dict:
         action = "speak"
     elif answer.get("later") is True:
         action = "later"
-    return {"id": case["id"], "action": action, "right": action in case["expected"], "answer": answer,
+    wake = action == "speak" and answer.get("wake_agent") is True
+    right = action in case["expected"] and case.get("wake", wake) == wake
+    return {"id": case["id"], "action": action, "wake": wake, "right": right, "answer": answer,
             "latency_ms": round((time.monotonic() - began) * 1000),
             **({} if answer else {"raw": (ran.stdout + ran.stderr)[-400:]})}
 
@@ -78,7 +88,7 @@ def main() -> int:
     args.out.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
     for row in rows:
         said = row["answer"].get("message") or row["answer"].get("private_note") or row.get("raw", "")
-        print("ok   " if row["right"] else "WRONG", row["id"], row["action"], f"{row['latency_ms'] / 1000:.0f}s", said)
+        print("ok   " if row["right"] else "WRONG", row["id"], row["action"], "+wake" if row["wake"] else "", f"{row['latency_ms'] / 1000:.0f}s", said)
     right = sum(row["right"] for row in rows)
     print(f"{right} of {len(rows)} right on {args.model}")
     return 0 if right == len(rows) else 1

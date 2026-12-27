@@ -628,10 +628,10 @@ impl Entry {
         }
     }
 
-    /// Whether this is a goal's wake: the Host's own message, never a person's words (contract
-    /// 163), written here or brought from another Host. Whoever reads what a person said, a
-    /// model included, leaves it out.
-    pub fn is_goal_wake(&self) -> bool {
+    /// Whether this is a wake, a goal's or an afterthought's: the Host's own message, never a
+    /// person's words (contract 163), written here or brought from another Host. Whoever reads
+    /// what a person said, a model included, leaves it out.
+    pub fn is_wake(&self) -> bool {
         let (origin, id) = match self {
             Self::Message(message) => (message.origin.name(), message.id.as_str()),
             Self::Imported(imported) if imported.row["role"] == "user" => (
@@ -640,7 +640,7 @@ impl Entry {
             ),
             _ => return false,
         };
-        crate::turn::message_automation_kind(origin, id) == crate::turn::GOAL_WAKE
+        crate::turn::is_wake_kind(crate::turn::message_automation_kind(origin, id))
     }
 
     pub fn turn(&self) -> Option<u64> {

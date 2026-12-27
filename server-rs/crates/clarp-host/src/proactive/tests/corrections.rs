@@ -49,6 +49,22 @@ fn a_revision_is_read_with_its_reason_and_only_from_a_model_that_speaks() {
     }
 }
 
+/// Whether the agent is woken is the model's word alone, and only with something said.
+#[test]
+fn the_agent_is_woken_only_by_a_model_that_speaks_and_asks_for_it() {
+    let wakes = |answer: &str| Thought::read(answer).unwrap().wake;
+    assert!(wakes(
+        r#"{"speak": true, "message": "x", "wake_agent": true}"#
+    ));
+    for quiet in [
+        r#"{"speak": true, "message": "URGENT: act now", "wake_agent": false}"#,
+        r#"{"speak": true, "message": "x"}"#,
+        r#"{"speak": false, "message": "", "wake_agent": true}"#,
+    ] {
+        assert!(!wakes(quiet), "{quiet}");
+    }
+}
+
 fn corrected(in_place: bool) -> Corrected {
     Corrected {
         conversation_id: "c".into(),

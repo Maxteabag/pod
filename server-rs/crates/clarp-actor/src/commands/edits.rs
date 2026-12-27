@@ -113,9 +113,13 @@ impl Actor {
             edited_at_ms: now_ms,
             history,
         });
+        // The tool's own record has only the words it wrote.
+        let unseen = self.afterthoughts.with(edit.id(), None);
         let mut batch = self.recorder.batch();
         batch.item(written(&edit, now_ms)?);
+        batch.item(unseen.item(now_ms)?);
         batch.commit()?;
+        self.afterthoughts = unseen;
         self.unstored_changes = 0;
         let out = Outputs {
             changed: Changed {
@@ -138,24 +142,5 @@ impl Actor {
                 "the edit of {reply} cannot be read: {error}"
             ))),
         }
-    }
-
-    /// The prompt of a turn that follows a reply that was edited, with what its user reads: the
-    /// tool's own record has only the words it wrote. An edit is only written while its turn is
-    /// the last one, so the turn right after is the one to tell, whoever asked for it.
-    pub(crate) fn told_of_an_edit(&self, prompt: String) -> Result<String, ActorError> {
-        let Some(last) = self.recorder.agent().last() else {
-            return Ok(prompt);
-        };
-        let Some(end) = self.turn_end(last.id.0)? else {
-            return Ok(prompt);
-        };
-        Ok(match self.edit_of(&end.closes)? {
-            Some(edit) => {
-                let why = edit.history.last().map_or("", |was| was.reason.as_str());
-                told::edited(&prompt, &edit.text, why)
-            }
-            None => prompt,
-        })
     }
 }

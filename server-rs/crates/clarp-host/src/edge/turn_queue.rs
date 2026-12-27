@@ -187,10 +187,10 @@ async fn reword(
     let Some((member, waiting)) = waiting_named(&app, &id, &by).await? else {
         return Err(not_waiting());
     };
-    // A goal's wake is the Host's own: its queue item shows a check-in, not its words, and
+    // A wake is the Host's own: its queue item shows a check-in, not its words, and
     // saving that over the prompt would wake the agent with nothing to go on. Told by what
     // waits, not by the id alone: a person's message keeps its words whatever id it has.
-    if wire::is_goal_wake(&waiting) {
+    if wire::is_wake(&waiting) {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             "a goal's check-in is Pod's own and cannot be edited",

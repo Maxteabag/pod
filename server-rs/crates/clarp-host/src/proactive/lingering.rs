@@ -268,6 +268,8 @@ async fn sweep(app: &App) -> Option<String> {
                 "spoke"
             }
             Delivery::Quiet => "dropped: quiet hours",
+            // A sweep waits for no answer.
+            Delivery::Answering => "dropped: the agent is answering",
             Delivery::Off => "dropped: turned off",
             Delivery::Failed => "error: not written",
         };

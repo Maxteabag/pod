@@ -22,7 +22,7 @@ use crate::fleet::AgentRecord;
 
 pub use events::{
     QueueIdentity, QueueUpdate, RESPONDING, WorkingWith, activity, delivery_updated, dispatched,
-    focus, is_goal_wake, mirrored_helper, queue_item, queue_joined, queue_updated, removed, roster,
+    focus, is_wake, mirrored_helper, queue_item, queue_joined, queue_updated, removed, roster,
     roster_archived, roster_contact_assigned, roster_created, roster_forked,
     roster_persona_updated, roster_personas, roster_renamed, roster_snoozed, roster_started_again,
     server_version, state, transcript_updated,

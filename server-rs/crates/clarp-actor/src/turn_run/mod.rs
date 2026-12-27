@@ -360,7 +360,7 @@ impl Actor {
         let prompt = if bare || opening.is_some() {
             prompt
         } else {
-            self.told_of_an_edit(prompt)?
+            self.with_the_afterthoughts(turn, prompt, now_ms)?
         };
         let fork_note = self.fork_note(turn, bare || opening.is_some(), out, now_ms)?;
         let told = self.profile.told.as_ref().filter(|_| !bare);

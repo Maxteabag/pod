@@ -152,6 +152,10 @@ impl Actor {
                         if let Some(told) = self.fork.ran(turn, t)? {
                             batch.item(told);
                         }
+                        // And so are the afterthoughts its prompt held.
+                        if let Some(told) = self.afterthoughts.ran(turn, t)? {
+                            batch.item(told);
+                        }
                     }
                     Line::Shim(ShimEvent::SpawnFailed { error }) => {
                         if refused::spawn_failed(

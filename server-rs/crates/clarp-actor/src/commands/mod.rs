@@ -391,6 +391,17 @@ impl Actor {
         text: &str,
         now_ms: i64,
     ) -> Result<(bool, Outputs), ActorError> {
+        self.note_with(id, text, None, now_ms)
+    }
+
+    /// [`Actor::note`], with another item in the same append.
+    pub(super) fn note_with(
+        &mut self,
+        id: &str,
+        text: &str,
+        with: Option<NewItem>,
+        now_ms: i64,
+    ) -> Result<(bool, Outputs), ActorError> {
         if id.is_empty() || text.trim().is_empty() || self.row(id)?.is_some() {
             return Ok((false, Outputs::default()));
         }
@@ -410,6 +421,9 @@ impl Actor {
         });
         let mut batch = self.recorder.batch();
         batch.item(written(&notice, now_ms)?);
+        if let Some(with) = with {
+            batch.item(with);
+        }
         batch.commit()?;
         let out = Outputs {
             changed: Changed {

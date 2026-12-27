@@ -21,12 +21,13 @@ fn a_goals_wake_is_told_by_origin_and_id_wherever_it_was_written() {
             row: serde_json::json!({"id": id, "role": role, "origin": origin}),
         })
     };
-    assert!(message(automation(), "u-task-goal-1").is_goal_wake());
-    assert!(!message(crate::turn::Origin::User, "u-task-goal-1").is_goal_wake());
-    assert!(!message(automation(), "u-scheduled").is_goal_wake());
-    assert!(imported("user", "automation", "u-task-goal-2").is_goal_wake());
-    assert!(!imported("user", "user", "u-task-goal-2").is_goal_wake());
-    assert!(!imported("assistant", "automation", "u-task-goal-2").is_goal_wake());
+    assert!(message(automation(), "u-task-goal-1").is_wake());
+    assert!(!message(crate::turn::Origin::User, "u-task-goal-1").is_wake());
+    assert!(!message(automation(), "u-scheduled").is_wake());
+    assert!(message(automation(), "u-afterthought-wake-1").is_wake());
+    assert!(imported("user", "automation", "u-task-goal-2").is_wake());
+    assert!(!imported("user", "user", "u-task-goal-2").is_wake());
+    assert!(!imported("assistant", "automation", "u-task-goal-2").is_wake());
 }
 
 /// Issue 729: every end that did not complete says why, in the Host's words; one that

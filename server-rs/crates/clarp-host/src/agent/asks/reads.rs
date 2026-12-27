@@ -43,6 +43,10 @@ impl Worker {
                 read(actor.opening_row(&id), answer)?;
                 return Ok(None);
             }
+            Ask::AnswersTheUser { answer } => {
+                read(actor.answers_the_user(), answer)?;
+                return Ok(None);
+            }
             Ask::Correctable { turn, answer } => {
                 read(actor.correctable(turn), answer)?;
                 return Ok(None);

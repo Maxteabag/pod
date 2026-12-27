@@ -677,7 +677,7 @@ mod queue;
 pub(super) use queue::queue_provenance;
 pub(crate) use queue::queue_sender_name;
 pub use queue::{
-    QueueIdentity, QueueUpdate, delivery_updated, focus, is_goal_wake, mirrored_helper, queue_item,
+    QueueIdentity, QueueUpdate, delivery_updated, focus, is_wake, mirrored_helper, queue_item,
     queue_joined, queue_updated, roster, roster_archived, roster_contact_assigned, roster_created,
     roster_forked, roster_persona_updated, roster_personas, roster_renamed, roster_snoozed,
     roster_started_again,

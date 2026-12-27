@@ -237,6 +237,7 @@ impl Actor {
         // The process of the turn that ended last may still run: no turn is launched before
         // it is gone, the fork's held turn and the live turn included.
         actor.take_up_lingering(&mut out, now_ms);
+        actor.read_afterthoughts()?;
         // The fork is taken up before the agent's own turn is rejoined: a turn of the user's
         // that was held for the fork's turn (never launched) is held again, not started
         // beside it.
@@ -619,6 +620,7 @@ impl Actor {
             remembered: Remembered::default(),
             turn_notes: (0, 0),
             fork: fork::Lane::default(),
+            afterthoughts: afterthoughts::Unseen::default(),
             lingering: None,
             primed: None,
         }

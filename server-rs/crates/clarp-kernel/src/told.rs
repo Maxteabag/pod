@@ -27,7 +27,9 @@ use std::sync::LazyLock;
 use clarp_speech::listen::strip;
 use serde_json::{Map, Value, json};
 
+mod afterthoughts;
 mod restored;
+pub use afterthoughts::{Afterthought, afterthoughts};
 pub use restored::*;
 
 fn texts() -> &'static Value {
@@ -303,18 +305,6 @@ pub const UNHEARD: &str = concat!(
 /// A prompt for a turn whose user has not heard what the agent last said aloud.
 pub fn unheard(prompt: &str) -> String {
     format!("{UNHEARD}{prompt}")
-}
-
-/// A prompt for the first turn after the agent's last reply was corrected in place: the tool's
-/// own record still has the words it wrote, and its user reads others.
-pub fn edited(prompt: &str, now: &str, reason: &str) -> String {
-    format!(
-        "<clarp-edited-reply>\n\
-         A check of your last reply found a mistake, and the reply was corrected in place before \
-         the user opened it. The user reads this in its stead, and can open your first version as \
-         its edit history. Why it was corrected: {reason}\n\n{now}\n\
-         </clarp-edited-reply>\n\n{prompt}"
-    )
 }
 
 /// What opens a prompt that holds several of the user's messages: they waited while the agent

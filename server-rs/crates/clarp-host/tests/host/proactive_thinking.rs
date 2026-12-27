@@ -2,6 +2,7 @@ use super::*;
 
 mod proactive_audit;
 mod proactive_lingering;
+mod proactive_piggyback;
 mod proactive_self_edit;
 
 /// Answers an agent's turn (one file, after an `ls`) and a check, which it tells apart by the
@@ -10,7 +11,9 @@ mod proactive_self_edit;
 /// beside it, a check answers only once a file `go` does too. Where it may correct the reply and a
 /// file `revised` lies beside it, it answers with that text too. Asked whether a finding still
 /// matters, it says so unless a file `moot` lies beside it. The deep research after a correction
-/// is kept apart (`research.jsonl`), and says only what a file `deeper` has.
+/// is kept apart (`research.jsonl`), and says only what a file `deeper` has. While a file `urgent`
+/// lies there, what a check says is for the agent to act on now. What a turn was sent is kept
+/// (`prompts.jsonl`), and while a file `busy` lies there it does not get to its answer.
 pub(crate) const CLAUDE: &str = r##"#!/usr/bin/env python3
 import json
 import os
@@ -39,7 +42,8 @@ if "--no-session-persistence" in sys.argv:
         raise SystemExit(0)
     if "<since>" in prompt:
         speak = not (root / "moot").exists()
-        print(json.dumps({"speak": speak, "private_note": "still open" if speak else "already settled",
+        print(json.dumps({"speak": speak, "wake_agent": speak and (root / "urgent").exists(),
+                          "private_note": "still open" if speak else "already settled",
                           "message": "Circling back to earlier: ask first." if speak else ""}))
         raise SystemExit(0)
     while (root / "hold").exists() and not (root / "go").exists():
@@ -52,7 +56,7 @@ if "--no-session-persistence" in sys.argv:
         print(json.dumps({"speak": False, "message": "", "private_note": "nothing new"}))
     else:
         answer = {"speak": True, "message": "On second thought: ask for the statement first.",
-                  "private_note": "a new fact"}
+                  "wake_agent": (root / "urgent").exists(), "private_note": "a new fact"}
         if "<reply_to_revise>" in prompt and (root / "revised").exists():
             answer.update(revised_message=(root / "revised").read_text(), edit_reason="counted again")
         print(json.dumps(answer))
@@ -61,6 +65,8 @@ if "--no-session-persistence" in sys.argv:
 incoming = json.loads(sys.stdin.readline())
 with (root / "turns.jsonl").open("a") as lines:
     lines.write(json.dumps(sys.argv[1:]) + "\n")
+with (root / "prompts.jsonl").open("a") as lines:
+    lines.write(json.dumps(incoming) + "\n")
 turn = uuid.uuid4().hex
 
 def send(kind, **fields):
@@ -73,6 +79,8 @@ send("assistant", message={"id": "msg_work_" + turn, "role": "assistant", "conte
 send("user", message={"role": "user", "content": [
     {"type": "tool_result", "tool_use_id": "toolu_ls_" + turn, "content": "a.txt"}
 ]})
+while (root / "busy").exists():
+    time.sleep(0.1)
 send("assistant", message={"id": "msg_final_" + turn, "role": "assistant", "content": [
     {"type": "text", "text": "One file."}
 ]})

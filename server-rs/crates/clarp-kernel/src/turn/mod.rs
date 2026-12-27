@@ -104,20 +104,30 @@ pub fn automation_kind(origin: &str) -> &str {
 /// "should not appear in chat"). What the agent answers in that turn is shown as ever.
 pub const GOAL_WAKE: &str = "goal";
 
+/// What a chat files the prompt under that wakes an agent for an afterthought it is to act on now:
+/// the Host's own business, as [`GOAL_WAKE`] is. What the agent answers is shown as ever.
+pub const AFTERTHOUGHT_WAKE: &str = "afterthought";
+/// What the id of such a prompt begins with.
+pub const AFTERTHOUGHT_WAKE_PREFIX: &str = "afterthought-wake-";
+
 /// The automation kind of a message by its origin and its id: a goal's wake, which the Host
 /// files under origin `automation` with the id `u-` and the wake's own id (before this rule
-/// too, and on the other Host), is [`GOAL_WAKE`]; any other message is its origin's
-/// ([`automation_kind`]). A person's message is never a wake, whatever id it was sent under.
+/// too, and on the other Host), is [`GOAL_WAKE`], and an afterthought's [`AFTERTHOUGHT_WAKE`];
+/// any other message is its origin's ([`automation_kind`]). A person's message is never a wake,
+/// whatever id it was sent under.
 pub fn message_automation_kind<'a>(origin: &'a str, id: &str) -> &'a str {
-    let wake = origin == "automation"
-        && id
-            .strip_prefix("u-")
-            .is_some_and(|rest| rest.starts_with(crate::goals::WAKE_PREFIX));
-    if wake {
-        GOAL_WAKE
-    } else {
-        automation_kind(origin)
+    let wake = id.strip_prefix("u-").filter(|_| origin == "automation");
+    match wake {
+        Some(id) if id.starts_with(crate::goals::WAKE_PREFIX) => GOAL_WAKE,
+        Some(id) if id.starts_with(AFTERTHOUGHT_WAKE_PREFIX) => AFTERTHOUGHT_WAKE,
+        _ => automation_kind(origin),
     }
+}
+
+/// Whether a message of this automation kind is a prompt the Host wakes an agent with, whose words
+/// only the agent's tool reads.
+pub fn is_wake_kind(kind: &str) -> bool {
+    matches!(kind, GOAL_WAKE | AFTERTHOUGHT_WAKE)
 }
 
 /// Whether this id (a row's, or a queue item's, which comes without `u-`) is one a goal's wake

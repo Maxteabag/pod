@@ -63,24 +63,27 @@ pub(crate) fn automated_prompt(kind: &str) -> Option<&'static str> {
         "leader_tick" => Some("Automated leader check"),
         "watcher" => Some("Automated watcher event"),
         clarp_kernel::turn::GOAL_WAKE => Some("Goal check-in"),
+        clarp_kernel::turn::AFTERTHOUGHT_WAKE => Some("Acting on an afterthought"),
         _ => None,
     }
 }
 
-/// Whether a row the other Host served is a goal's wake: by its id, as this Host files one.
-fn imported_goal_wake(row: &Value) -> bool {
-    let origin = row["origin"].as_str().unwrap_or("");
-    row["role"] == "user"
-        && row["id"].as_str().is_some_and(|id| {
-            clarp_kernel::turn::message_automation_kind(origin, id) == clarp_kernel::turn::GOAL_WAKE
-        })
+/// The kind of wake a row the other Host served is, where it is one: by its id, as this Host files
+/// them.
+fn imported_wake(row: &Value) -> Option<&'static str> {
+    use clarp_kernel::turn::{AFTERTHOUGHT_WAKE, GOAL_WAKE, message_automation_kind};
+    let id = row["id"].as_str().filter(|_| row["role"] == "user")?;
+    let kind = message_automation_kind(row["origin"].as_str().unwrap_or(""), id);
+    [GOAL_WAKE, AFTERTHOUGHT_WAKE]
+        .into_iter()
+        .find(|wake| *wake == kind)
 }
 
-/// A goal's wake as a chat shows it: automated, filed as one, the prompt left out.
-fn quiet_goal_wake(row: &mut Value) {
+/// A wake as a chat shows it: automated, filed as one, the prompt left out.
+fn quiet_wake(row: &mut Value, kind: &str) {
     row["automated"] = json!(true);
-    row["automation_kind"] = json!(clarp_kernel::turn::GOAL_WAKE);
-    row["text"] = json!(automated_prompt(clarp_kernel::turn::GOAL_WAKE).unwrap_or_default());
+    row["automation_kind"] = json!(kind);
+    row["text"] = json!(automated_prompt(kind).unwrap_or_default());
 }
 
 /// What a chat shows in place of an automated turn's reply that only says there was nothing
@@ -108,7 +111,7 @@ pub(crate) fn previewed_entry(entry: &Entry) -> bool {
         Entry::Note(note) => !note.text.is_empty(),
         Entry::Imported(imported) => {
             let row = &imported.row;
-            if imported_goal_wake(row) {
+            if imported_wake(row).is_some() {
                 return false;
             }
             let said = row["text"].as_str().is_some_and(|text| !text.is_empty());
@@ -178,9 +181,9 @@ pub fn row(version: &Versioned) -> Value {
         let mut row = imported.row.clone();
         if row.is_object() {
             row["revision"] = json!(version.revision);
-            // A goal's wake the other Host showed as typed is the Host's own business here too.
-            if imported_goal_wake(&row) {
-                quiet_goal_wake(&mut row);
+            // A wake the other Host showed as typed is the Host's own business here too.
+            if let Some(kind) = imported_wake(&row) {
+                quiet_wake(&mut row, kind);
             }
         }
         return row;

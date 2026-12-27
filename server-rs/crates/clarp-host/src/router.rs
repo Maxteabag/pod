@@ -309,7 +309,7 @@ async fn recent_messages(member: &Fellow) -> Vec<String> {
     };
     let mut out = Vec::new();
     for version in page.entries.iter().rev() {
-        if version.entry.is_goal_wake() {
+        if version.entry.is_wake() {
             continue;
         }
         let (role, text) = match &version.entry {

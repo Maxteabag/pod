@@ -87,6 +87,9 @@ recorded_kinds! {
     /// Proof that a particular helper handoff was accepted with its message.
     /// The fleet consumes the proof after a crash between the two stores.
     const HELPER_RECEIPT= 909;
+    /// Which of the Host's afterthoughts in this chat the agent itself has not been told yet, keyed
+    /// by [`AFTERTHOUGHTS_KEY`]. The newest is the one that counts.
+    const AFTERTHOUGHTS= 910;
 
     /// A [`JobRecord`](crate::jobs::JobRecord): a background job as a change left it.
     const JOB= 300;
@@ -128,3 +131,5 @@ pub const ROWS: Kinds = Kinds::range(MESSAGE, AGENT_NOTE);
 pub const FORK_LANE: &str = "fork-lane";
 /// The key of the mark that the agent's chat is a helper's ([`HELPER_CHAT`]).
 pub const HELPER_CHAT_KEY: &str = "helper-chat";
+/// The key of what the agent has not been told of its own afterthoughts ([`AFTERTHOUGHTS`]).
+pub const AFTERTHOUGHTS_KEY: &str = "afterthoughts";

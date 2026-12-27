@@ -44,11 +44,15 @@ pub(in crate::wire) fn queue_provenance(
     ]
 }
 
-/// Whether a waiting message is a goal's wake: the Host's own, a message of origin
-/// `automation` under a wake's id, and never a person's message whatever id it was sent under.
-pub fn is_goal_wake(message: &Waiting) -> bool {
+fn kind_of(message: &Waiting) -> &str {
     clarp_kernel::turn::message_automation_kind(message.origin.name(), &message.message_id)
-        == clarp_kernel::turn::GOAL_WAKE
+}
+
+/// Whether a waiting message is a wake, a goal's or an afterthought's: the Host's own, a message of
+/// origin `automation` under a wake's id, and never a person's message whatever id it was sent
+/// under.
+pub fn is_wake(message: &Waiting) -> bool {
+    clarp_kernel::turn::is_wake_kind(kind_of(message))
 }
 
 /// One item from `GET /turn-queue`, including the original fields for older clients.
@@ -58,9 +62,9 @@ pub fn queue_item(message: &Waiting, directory: &Directory) -> Value {
     } else {
         "waiting"
     };
-    // A goal's wake waits as the Host's own business, not as the long prompt it is.
-    let text = automated_prompt(clarp_kernel::turn::GOAL_WAKE)
-        .filter(|_| is_goal_wake(message))
+    // A wake waits as the Host's own business, not as the long prompt it is.
+    let text = automated_prompt(kind_of(message))
+        .filter(|_| is_wake(message))
         .unwrap_or(message.text.as_str());
     let mut item = Map::from_iter([
         ("client_msg_id".into(), json!(message.told_id)),

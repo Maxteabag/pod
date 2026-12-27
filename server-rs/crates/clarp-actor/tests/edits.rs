@@ -18,6 +18,9 @@ use clarp_spool::{Entry as Line, Record, ShimEvent, SpoolWriter};
 use clarp_store_mem::MemEngine;
 use serde_json::{Value, json};
 
+#[path = "edits/afterthoughts.rs"]
+mod afterthoughts;
+
 static CHATS: AtomicU64 = AtomicU64::new(0);
 
 /// A chat of the user's with one agent.
@@ -28,6 +31,8 @@ struct Chat {
     actor: Actor,
     shim: Option<SpoolWriter>,
     prompts: Vec<String>,
+    /// The arguments of each launch.
+    launched: Vec<Vec<String>>,
     now_ms: i64,
 }
 
@@ -62,6 +67,7 @@ impl Chat {
             actor,
             shim: None,
             prompts: Vec::new(),
+            launched: Vec::new(),
             now_ms: 1_000,
         }
     }
@@ -76,6 +82,7 @@ impl Chat {
             if let Action::Launch(order) = action {
                 self.prompts
                     .push(std::fs::read_to_string(&order.stdin_file).unwrap());
+                self.launched.push(order.args.clone());
                 self.shim = Some(SpoolWriter::create(&order.spool).unwrap());
                 self.writes(Line::Shim(ShimEvent::Spawned { pid: 4_242 }));
                 self.says(json!({"type": "system", "subtype": "init", "session_id": "s-1"}));
@@ -299,7 +306,7 @@ fn the_agent_is_told_in_its_next_turn_how_its_reply_reads_now() {
     let told: Vec<bool> = chat
         .prompts
         .iter()
-        .map(|prompt| prompt.contains("clarp-edited-reply"))
+        .map(|prompt| prompt.contains("<clarp-afterthoughts>"))
         .collect();
     assert_eq!(told, [false, true, false], "{:?}", chat.prompts);
     for said in ["Two files, a and b.", "counted again", "Which is newer?"] {
