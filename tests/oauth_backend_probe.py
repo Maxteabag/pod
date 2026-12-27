@@ -71,9 +71,10 @@ try:
         assert now() == (True, trusted)
         command("apply", "-", body={"connectors": [wider]})
         assert now() == (True, trusted + ["write"])
-        # Without the proof of a turn the same token manages nothing.
+        # Without the proof of a turn the command asks the Host nothing.
         unproved = {k: v for k, v in os.environ.items() if not k.startswith("CLARP_PROVIDER_TURN")}
-        assert command("policy", "demo", "off", env=unproved)["status"] == 403
+        assert command("policy", "demo", "off", env=unproved)["error"] == "turn_identity"
+        assert now() == (True, trusted + ["write"])
         command("apply", "-", body={"connectors": [config]})
         assert now() == (True, trusted)
     receipt = "ok"

@@ -507,6 +507,8 @@ fn an_agent_deletes_a_recording_and_keeps_libraries_in_order() {
             &at.open,
             "document",
             "Findings",
+            "What was found",
+            r#"{"content": "Nothing."}"#,
         ],
     );
     let artifact = made["artifact_id"].as_str().unwrap();
