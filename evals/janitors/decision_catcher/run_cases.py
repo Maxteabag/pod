@@ -5,9 +5,9 @@ Every case is sent as the Host sends it: the prompt and trigger files are the Ho
 payload has the fields `decision_catcher.rs` gives it. The verdicts are written as predictions for
 `run_eval.py`. The model gets no permission to use tools, so nothing reaches the Host of this machine.
 
-    python3 evals/janitors/decision_catcher/run_cases.py --model <Janitor Defaults model> --out loop1.jsonl
+    python3 evals/janitors/decision_catcher/run_cases.py --model <the Janitor Default it follows> --out loop1.jsonl
 
-It needs a signed-in `agy`.
+It needs a signed-in `claude`, or `agy` with `--tool agy`.
 """
 
 from __future__ import annotations
@@ -21,13 +21,14 @@ import subprocess
 import sys
 import tempfile
 import time
+from functools import partial
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PROMPTS = HERE.parents[2] / "server-rs/crates/clarp-host/src/features/intentions"
 
 
-def prompt_of(given: dict) -> str:
+def prompt_of(given: dict, instructions: Path = PROMPTS / "decision-catcher-prompt.txt") -> str:
     """The Host's message for a case: the replies after the user's last words are the new ones."""
     rows = [dict(row) for row in given["conversation"]]
     last_user = max((n for n, row in enumerate(rows) if row["role"] == "user"), default=-1)
@@ -38,8 +39,7 @@ def prompt_of(given: dict) -> str:
     payload = json.dumps(said, indent=2, ensure_ascii=False)
     trigger = (PROMPTS / "decision-catcher-trigger.txt").read_text(encoding="utf-8").rstrip()
     trigger = trigger.replace("{session}", "harbor").replace("{cwd}", "/srv/harbor")
-    instructions = (PROMPTS / "decision-catcher-prompt.txt").read_text(encoding="utf-8")
-    return f"{instructions}\n\n{trigger.replace('{payload}', payload)}"
+    return f"{instructions.read_text(encoding='utf-8')}\n\n{trigger.replace('{payload}', payload)}"
 
 
 def verdict_of(text: str) -> dict:
@@ -51,11 +51,31 @@ def verdict_of(text: str) -> dict:
     return found if isinstance(found, dict) else {"action": "error:not_an_object"}
 
 
-def run(case: dict, model: str, seconds: int, prompt_for=prompt_of) -> dict:
+def command_of(tool: str, model: str, prompt: str) -> list[str]:
+    if tool == "agy":
+        return ["agy", "-p", prompt, "--model", model, "--output-format", "json", "--no-server"]
+    return ["claude", "-p", prompt, "--model", model, "--output-format", "json", "--no-session-persistence",
+            "--strict-mcp-config", "--tools", "", "--disable-slash-commands", "--setting-sources", ""]
+
+
+def answer_of(tool: str, said: dict) -> tuple[str, str, int]:
+    """How a run ended, what it answered, and the tokens it read and wrote."""
+    usage = said.get("usage") or {}
+    if tool == "agy":
+        counted = ("input_tokens", "cache_read_tokens", "output_tokens")
+        status, text = said.get("status"), said.get("response", "")
+    else:
+        counted = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
+        status = said.get("status") or ("ERROR" if said.get("is_error", True) else "SUCCESS")
+        text = said.get("result") or ""
+    return status, text, sum(usage.get(kind) or 0 for kind in counted)
+
+
+def run(case: dict, model: str, seconds: int, prompt_for=prompt_of, tool: str = "agy") -> dict:
     env = {k: v for k, v in os.environ.items() if not k.startswith(("CLARP_", "POD_", "CLAUDE"))}
     start = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="harbor-", dir="/var/tmp") as cwd:
-        command = ["agy", "-p", prompt_for(case["input"]), "--model", model, "--output-format", "json", "--no-server"]
+        command = command_of(tool, model, prompt_for(case["input"]))
         ran = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, text=True, start_new_session=True)
         try:
@@ -66,9 +86,8 @@ def run(case: dict, model: str, seconds: int, prompt_for=prompt_of) -> dict:
             said = {"status": "TIMEOUT"}
         except json.JSONDecodeError:
             said = {"status": "ERROR"}
-    text = said.get("response", "")
-    verdict = verdict_of(text) if said.get("status") == "SUCCESS" else {"action": f"error:{said.get('status')}"}
-    usage = said.get("usage", {})
+    status, text, tokens = answer_of(tool, said)
+    verdict = verdict_of(text) if status == "SUCCESS" else {"action": f"error:{status}"}
     return {
         "id": case["id"],
         "action": verdict.get("action"),
@@ -79,14 +98,17 @@ def run(case: dict, model: str, seconds: int, prompt_for=prompt_of) -> dict:
         "question": verdict.get("question", ""),
         "options": [option.get("label", "") for option in verdict.get("options") or []],
         "latency_ms": round((time.monotonic() - start) * 1000),
-        "tokens": usage.get("input_tokens", 0) + usage.get("cache_read_tokens", 0) + usage.get("output_tokens", 0),
+        "tokens": tokens,
         "raw": text,
     }
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--model", required=True, help="the model of the Host's Janitor Defaults")
+    parser.add_argument("--model", required=True, help="the model of the Janitor Default it follows")
+    parser.add_argument("--tool", choices=("claude", "agy"), default="claude", help="the CLI that runs the model")
+    parser.add_argument("--instructions", type=Path, default=PROMPTS / "decision-catcher-prompt.txt",
+                        help="the prompt to run, to compare another version of it")
     parser.add_argument("--out", type=Path, required=True, help="predictions JSONL to write")
     parser.add_argument("--only", nargs="*", help="case ids")
     parser.add_argument("--parallel", type=int, default=6)
@@ -94,8 +116,10 @@ def main() -> int:
     args = parser.parse_args()
     lines = (HERE / "cases.jsonl").read_text(encoding="utf-8").splitlines()
     cases = [c for c in map(json.loads, filter(None, lines)) if not args.only or c["id"] in args.only]
+    ask = partial(run, model=args.model, seconds=args.timeout, tool=args.tool,
+                  prompt_for=partial(prompt_of, instructions=args.instructions))
     with concurrent.futures.ThreadPoolExecutor(args.parallel) as pool, args.out.open("w", encoding="utf-8") as out:
-        for got in pool.map(lambda case: run(case, args.model, args.timeout), cases):
+        for got in pool.map(ask, cases):
             print(got["id"], got["action"], got["response_type"] or "", f"{got['latency_ms'] / 1000:.1f}s",
                   file=sys.stderr, flush=True)
             out.write(json.dumps(got, ensure_ascii=False) + "\n")

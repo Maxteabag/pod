@@ -43,16 +43,22 @@ sends it the way the Host does: the Host's own prompt and trigger files, with th
 user's last words marked `new`. `expected` may also hold `accept_types` (either type of card is
 right), `message_id` (the reply that asks), `mentions` (one of these is in the title or the
 question), `form_id` (the form the card is for) and `options` (each is in a label, and there are no
-others). It needs a signed-in `agy` and takes about a minute.
+others). It needs a signed-in `claude`, or `agy` with `--tool agy`, and takes about a minute.
+`--instructions` runs another version of the prompt on the same cases.
 
 ```bash
-python3 evals/janitors/decision_catcher/run_cases.py --model <the Janitor Defaults model> --out /var/tmp/loop1.jsonl
+python3 evals/janitors/decision_catcher/run_cases.py --model <the Janitor Default it follows> --out /var/tmp/loop1.jsonl
 python3 evals/janitors/run_eval.py --janitor decision_catcher --predictions /var/tmp/loop1.jsonl
 ```
 
-With `gemini-helium-medium` on 27 Dec 2026, two runs each: 50 of 50 and 50 of 50. The prompt before
-it, which was not shown what the agent made, took the right action in 14 of the 23 cases about
-forms and notes (`dc-28` to `dc-50`): it raised none of the nine forms that wait on the user.
+`dc-51` to `dc-70` are about what is worth a card: offers of routine work, courtesies and decisions
+the user has put off stay in the chat; money, what cannot be undone, what goes out in the user's
+name, shared rules and real trade-offs do not.
+
+With `claude-opus-5-6` on 27 Dec 2026, two runs: 68 of 70 and 68 of 70, with no card too many. The
+prompt before it, on the same model: 62 of 70, with eight cards too many. With `gemini-helium-medium`,
+one run each: 68 of 70, and 61 of 70 before. The misses are `dc-10` and `dc-11` each time: the user has said how something should work, and the agent asks whether to build it now.
+Those cases want a card, and the prompt leaves the question in the chat.
 
 ## Storyteller
 
