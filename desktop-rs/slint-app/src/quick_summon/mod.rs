@@ -383,7 +383,7 @@ fn complete_dispatch_ui(
             window.set_surface("chats".into());
         }
         app.engine.borrow_mut().select(session);
-        pump_now(app);
+        crate::app::events::pump_opened(app, session);
         app.focus_composer();
     } else {
         // i18n: Quick chat confirmation toast after sending a prompt in the background; {} is the agent's name

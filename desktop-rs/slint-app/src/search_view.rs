@@ -468,7 +468,7 @@ pub fn open_message(app: &Rc<App>, session: &str, id: &str) {
     if let Some(window) = window.filter(|w| w.get_surface() != "chats") {
         crate::commands::run(app, &window, "chats");
     } else {
-        pump_now(app);
+        crate::app::events::pump_opened(app, session);
     }
     if !id.is_empty() {
         start_reveal(app, session, id, None, direct);

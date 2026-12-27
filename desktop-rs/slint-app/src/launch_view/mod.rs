@@ -373,7 +373,7 @@ fn confirm(app: &Rc<App>, window: &AppWindow) {
     };
     if row.in_chat {
         app.engine.borrow_mut().select(&row.session);
-        pump_now(app);
+        crate::app::events::pump_opened(app, &row.session);
         close_hub(app, window);
         return;
     }

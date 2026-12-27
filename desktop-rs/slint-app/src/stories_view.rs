@@ -433,7 +433,7 @@ fn open_active_chat(app: &Rc<App>, window: &AppWindow) {
         window.set_surface("chats".into());
     }
     app.engine.borrow_mut().select(&slide.session);
-    pump_now(app);
+    crate::app::events::pump_opened(app, &slide.session);
 }
 
 fn send_reply(app: &Rc<App>, window: &AppWindow, text: &str) {
