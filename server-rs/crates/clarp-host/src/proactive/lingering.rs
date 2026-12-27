@@ -14,7 +14,7 @@ use clarp_actor::conversation::{Versioned, Which};
 use serde_json::Value;
 
 use super::audit::{self, Entry, Verdict};
-use super::{Delivery, Limit, Settings, Track, exchanges, ledger};
+use super::{Delivery, Settings, Track, exchanges, ledger};
 use crate::config::EffectiveGateway;
 use crate::edge::App;
 use crate::fleet::Member;
@@ -129,18 +129,10 @@ async fn sweep(app: &App) -> Option<String> {
     if settings.quiet_at(super::hour_of(&local)) {
         return None;
     }
-    let day = super::day_of(&local);
-    let (cursors, last_sweep, taps) = ledger::with(app, |ledger| {
-        (
-            (
-                ledger.cursors.clone(),
-                ledger.last_sweep_ms,
-                ledger.taps_on(&day),
-            ),
-            false,
-        )
+    let (cursors, last_sweep) = ledger::with(app, |ledger| {
+        ((ledger.cursors.clone(), ledger.last_sweep_ms), false)
     });
-    if now_ms - last_sweep < SWEEP_EVERY_MS || taps >= settings.daily_budget {
+    if now_ms - last_sweep < SWEEP_EVERY_MS {
         return None;
     }
     let chats = new_exchanges(&candidates, &cursors, now_ms).await;
@@ -275,8 +267,7 @@ async fn sweep(app: &App) -> Option<String> {
                 spoke += 1;
                 "spoke"
             }
-            Delivery::Limited(Limit::QuietHours) => "dropped: quiet hours",
-            Delivery::Limited(Limit::BudgetSpent) => "dropped: daily budget spent",
+            Delivery::Quiet => "dropped: quiet hours",
             Delivery::Off => "dropped: turned off",
             Delivery::Failed => "error: not written",
         };

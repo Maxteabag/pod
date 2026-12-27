@@ -1,6 +1,6 @@
 //! What proactive thinking keeps between runs, in files of the Host's data folder: the taps
-//! delivered today and what they said (the fleet-wide cap), where Lingering stopped reading each
-//! chat, when it last thought, and its notebook.
+//! delivered today and what they said, where Lingering stopped reading each chat, when it last
+//! thought, and its notebook.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write as _;
@@ -56,26 +56,15 @@ impl Ledger {
         if self.day == day { self.taps } else { 0 }
     }
 
-    /// Takes one tap of `day` if fewer than `budget` were delivered on it; a new day starts at
-    /// none.
-    pub(crate) fn take(&mut self, day: &str, budget: u32) -> bool {
+    /// Counts a tap delivered on `day` and keeps what it said; a new day starts at none.
+    pub(crate) fn tapped(&mut self, day: &str, said: Said) {
         if self.day != day {
             self.day = day.to_owned();
             self.taps = 0;
             self.said.clear();
         }
-        if self.taps >= budget {
-            return false;
-        }
         self.taps += 1;
-        true
-    }
-
-    /// Gives back a tap taken on `day` that reached nobody.
-    pub(crate) fn give_back(&mut self, day: &str) {
-        if self.day == day {
-            self.taps = self.taps.saturating_sub(1);
-        }
+        self.said.push(said);
     }
 
     /// Whether deep research was begun for this turn now, and not before.
@@ -131,14 +120,6 @@ pub(crate) fn taps_today(app: &App, day: &str) -> u32 {
     with(app, |ledger| (ledger.taps_on(day), false))
 }
 
-/// Takes one of today's taps, if the budget has one left.
-pub(crate) fn take(app: &App, day: &str, budget: u32) -> bool {
-    with(app, |ledger| {
-        let taken = ledger.take(day, budget);
-        (taken, true)
-    })
-}
-
 /// Marks a corrected turn as having its deep research; false where it had it already.
 pub(crate) fn first_research(app: &App, turn: &str) -> bool {
     with(app, |ledger| {
@@ -147,19 +128,9 @@ pub(crate) fn first_research(app: &App, turn: &str) -> bool {
     })
 }
 
-/// Gives back a tap of `day` that reached nobody.
-pub(crate) fn give_back(app: &App, day: &str) {
-    with(app, |ledger| (ledger.give_back(day), true));
-}
-
-/// Writes down what a delivered tap of `day` said.
+/// Counts a tap delivered on `day` and writes down what it said.
 pub(crate) fn said(app: &App, day: &str, said: Said) {
-    with(app, |ledger| {
-        if ledger.day == day {
-            ledger.said.push(said);
-        }
-        ((), true)
-    });
+    with(app, |ledger| (ledger.tapped(day, said), true));
 }
 
 /// Writes `bytes` to `path` so that a reader finds either the old file or the new one whole.

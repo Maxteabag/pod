@@ -8,10 +8,11 @@
 //! judges whether its finding still matters ([`still_matters`]), as a colleague who comes back to
 //! something would.
 //!
-//! It looks whatever the hour and however many taps the day has had: quiet hours and the daily
-//! budget are limits on what reaches the user, and are told to the model as facts. What it finds
-//! while one of them stands is held ([`super::held`]). Once it may be said, the same model is asked
-//! what it is worth by then ([`super::release`]), and the limits are checked again as it is written.
+//! It looks whatever the hour: quiet hours limit what reaches the user. The model is told of them,
+//! and of what the user heard today, as facts, and judges itself whether this is worth another
+//! message. What it finds in quiet hours is held ([`super::held`]). Once it may be said, the same
+//! model is asked what it is worth by then ([`super::release`]), and the hour is checked again as it
+//! is written.
 //!
 //! An answer it corrects before anybody saw it is corrected in place ([`super::unseen`]); one that
 //! was seen, or may have been, gets a message after it. Either way deep research follows
@@ -34,7 +35,7 @@ use super::held::{self, Held};
 use super::ledger::{self, Said};
 use super::release;
 use super::unseen::{self, Revision};
-use super::{Delivery, Limit, Settings, Track, exchanges};
+use super::{Delivery, Settings, Track, exchanges};
 use crate::config::EffectiveGateway;
 use crate::edge::App;
 use crate::fleet::Member;
@@ -72,7 +73,7 @@ nothing of a second thought or of having been corrected.
 with the first version, in the message's edit history.
 - `message`: the follow-up to send instead, should they open the chat before you are done.
 Leave `revised_message` empty if a message of its own serves them better than an edit. An edit \
-notifies nobody, so it takes none of the day's messages and quiet hours do not hold it.
+notifies nobody, so quiet hours do not hold it.
 
 <reply_to_revise>
 {reply}
@@ -230,10 +231,6 @@ async fn run(app: &App, settings: &Settings, member: &Arc<Member>, turn: &Settle
     }
     if EffectiveGateway::for_app(app).profiles_only() {
         return "skipped: managed gateway".into();
-    }
-    // An owner who allows no taps at all has nothing to wait for.
-    if settings.daily_budget == 0 {
-        return "skipped: no taps allowed".into();
     }
     let Ok(page) = member
         .agent
@@ -437,9 +434,9 @@ pub(super) async fn say_or_hold(app: &App, member: &Member, finding: Held) -> &'
     };
     match delivery {
         Delivery::Said => SPOKE,
-        Delivery::Limited(limit) => {
-            hold(limit.words(), 0);
-            held_by(limit)
+        Delivery::Quiet => {
+            hold("quiet hours", 0);
+            "held: quiet hours"
         }
         Delivery::Failed => {
             hold("the chat could not be written to", now_ms + AGAIN_AFTER_MS);
@@ -449,15 +446,8 @@ pub(super) async fn say_or_hold(app: &App, member: &Member, finding: Held) -> &'
     }
 }
 
-fn held_by(limit: Limit) -> &'static str {
-    match limit {
-        Limit::QuietHours => "held: quiet hours",
-        Limit::BudgetSpent => "held: daily budget spent",
-    }
-}
-
-/// The owner's limits on what reaches the user, as they stand now, for the model to weigh: how
-/// many messages a day, what was said today, and whether it is quiet.
+/// What bears on whether to speak now, for the model to weigh: what the user was told today, and
+/// whether it is quiet.
 pub(super) fn limits(app: &App, settings: &Settings) -> String {
     let local = super::local_now(app);
     let day = super::day_of(&local);
@@ -468,28 +458,20 @@ pub(super) fn limits(app: &App, settings: &Settings) -> String {
 }
 
 pub(super) fn limits_told(settings: &Settings, hour: u8, taps: u32, said: &[Said]) -> String {
-    let budget = settings.daily_budget;
-    let left = budget.saturating_sub(taps);
     let mut told = format!(
-        "The user gets at most {budget} messages like yours a day, over all their chats together. \
-         Today they got {taps}; {left} left."
+        "Messages like yours the user got today, over all their chats together: {taps}. No number \
+         is set for a day; whether this is worth another is your call."
     );
     for tap in said {
         let (at, session) = (super::written(tap.at_ms), &tap.session);
         told.push_str(&format!("\n- [{at}] #{session}: {}", tap.text));
     }
-    let quiet = settings.quiet_at(hour);
-    if quiet {
+    if settings.quiet_at(hour) {
         let end = settings.quiet_end;
         told.push_str(&format!(
-            "\nThese are the user's quiet hours, until {end:02}:00."
+            "\nThese are the user's quiet hours, until {end:02}:00.\nWhat you find now is kept, and \
+             you are asked again whether to say it once it may be said."
         ));
-    }
-    if quiet || left == 0 {
-        told.push_str(
-            "\nWhat you find now is kept, and you are asked again whether to say it once it may \
-             be said.",
-        );
     }
     told
 }

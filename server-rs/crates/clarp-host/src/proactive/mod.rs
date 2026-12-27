@@ -17,12 +17,13 @@
 //! All have all a turn of an agent may use ([`REACH`]), outside every agent's conversation. What
 //! to say, whether to say anything, whether it still matters once the chat went on, and how deep to
 //! look are the model's judgement under a short prompt. The Host holds only plumbing and the hard
-//! boundaries: who may be read at all ([`eligible`]) and where it is on, the owner's quiet hours, a
-//! fleet-wide cap on taps a day ([`ledger`]), and the time a run may take ([`WITHIN`]).
+//! boundaries: who may be read at all ([`eligible`]) and where it is on, the owner's quiet hours,
+//! and the time a run may take ([`WITHIN`]). No number of taps a day is too many: the model is told
+//! what the user heard today ([`ledger`]) and judges whether this is worth another.
 //!
-//! Quiet hours and the cap are limits on what reaches the user ([`Limit`], enforced in
-//! [`deliver`]). A Second Thought thinks whatever the hour; what it finds then is held ([`held`])
-//! and judged once more when it may be said. Lingering sweeps outside quiet hours only.
+//! Quiet hours limit what reaches the user (enforced in [`deliver`]). A Second Thought thinks
+//! whatever the hour; what it finds then is held ([`held`]) and judged once more when it may be
+//! said. Lingering sweeps outside quiet hours only.
 //!
 //! Where the owner asks for it, why each check spoke or stayed silent is kept ([`audit`]).
 
@@ -84,8 +85,10 @@ message to other people, spend money, force-push, delete or overwrite the user's
 change files a running agent is working on. The user's agents may be at work right now in the same \
 folders, so make any change in a worktree or folder of your own. When one of these is the right next \
 step, or anything else crosses a real-world boundary, say so in your message instead of doing it.";
-/// The most taps a day the owner may allow.
-pub(crate) const MAX_DAILY_BUDGET: u32 = 50;
+/// What the wire tells as `daily_budget`, always. There was a cap on taps a day once, and apps
+/// from then show the field as a number from 0 to 50 and take a missing one for 4. The highest
+/// they know is the nearest to none; what they send is ignored.
+const LEGACY_DAILY_BUDGET: u32 = 50;
 
 const KEY_SECOND_THOUGHT: &str = "proactive.second_thought_enabled";
 const KEY_LINGERING: &str = "proactive.lingering_enabled";
@@ -94,7 +97,6 @@ const KEY_MODEL: &str = "proactive.model";
 const KEY_EFFORT: &str = "proactive.effort";
 const KEY_QUIET_START: &str = "proactive.quiet_hours_start";
 const KEY_QUIET_END: &str = "proactive.quiet_hours_end";
-const KEY_BUDGET: &str = "proactive.daily_budget";
 const KEY_AUDIT: &str = "proactive.audit_log";
 
 /// One of the ways of thinking on.
@@ -175,8 +177,6 @@ pub(crate) struct Settings {
     /// The local hour quiet begins and the hour it ends; the same hour twice: never quiet.
     pub quiet_start: u8,
     pub quiet_end: u8,
-    /// How many taps, of both tracks together, the whole fleet may deliver in a local day.
-    pub daily_budget: u32,
     /// Whether each check's reasoning is kept for the owner's Diagnostics ([`audit`]).
     pub audit_log: bool,
 }
@@ -191,7 +191,6 @@ impl Default for Settings {
             effort: String::new(),
             quiet_start: 22,
             quiet_end: 8,
-            daily_budget: 4,
             audit_log: false,
         }
     }
@@ -227,9 +226,6 @@ impl Settings {
             provider,
             quiet_start: hour(KEY_QUIET_START, base.quiet_start),
             quiet_end: hour(KEY_QUIET_END, base.quiet_end),
-            daily_budget: stored(KEY_BUDGET)
-                .and_then(|word| word.trim().parse::<u32>().ok())
-                .map_or(base.daily_budget, |budget| budget.min(MAX_DAILY_BUDGET)),
             audit_log: flag(KEY_AUDIT).unwrap_or(base.audit_log),
         }
     }
@@ -292,7 +288,6 @@ impl Settings {
             (KEY_EFFORT, self.effort.clone()),
             (KEY_QUIET_START, self.quiet_start.to_string()),
             (KEY_QUIET_END, self.quiet_end.to_string()),
-            (KEY_BUDGET, self.daily_budget.to_string()),
             (KEY_AUDIT, self.audit_log.to_string()),
         ]
         .into_iter()
@@ -350,17 +345,8 @@ impl Settings {
                         self.quiet_end = hour;
                     }
                 }
-                "daily_budget" => {
-                    self.daily_budget = value
-                        .as_u64()
-                        .filter(|budget| *budget <= u64::from(MAX_DAILY_BUDGET))
-                        .and_then(|budget| u32::try_from(budget).ok())
-                        .ok_or_else(|| {
-                            format!("daily_budget must be a number from 0 to {MAX_DAILY_BUDGET}")
-                        })?;
-                }
-                // What the Host says and is not set (`taps_today`) is ignored, so an app can
-                // send back what it read.
+                // What the Host says and is not set (`taps_today`, `daily_budget`) is ignored,
+                // so an app can send back what it read.
                 _ => {}
             }
         }
@@ -388,7 +374,7 @@ impl Settings {
             "model": self.model,
             "quiet_hours_start": self.quiet_start,
             "quiet_hours_end": self.quiet_end,
-            "daily_budget": self.daily_budget,
+            "daily_budget": LEGACY_DAILY_BUDGET,
             "audit_log": self.audit_log,
             "taps_today": taps_today,
         })
@@ -507,38 +493,9 @@ fn written(ms: i64) -> String {
         .unwrap_or_default()
 }
 
-/// What stands between a tap and the user now, though the tap may be said later.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Limit {
-    QuietHours,
-    BudgetSpent,
-}
-
-impl Limit {
-    /// The limit at the local `hour` with `taps` delivered today, if there is one.
-    pub(crate) fn now(settings: &Settings, hour: u8, taps: u32) -> Option<Self> {
-        if settings.quiet_at(hour) {
-            Some(Self::QuietHours)
-        } else if taps >= settings.daily_budget {
-            Some(Self::BudgetSpent)
-        } else {
-            None
-        }
-    }
-
-    /// The limit on this Host now.
-    fn of(app: &App, settings: &Settings) -> Option<Self> {
-        let local = local_now(app);
-        let taps = ledger::taps_today(app, &day_of(&local));
-        Self::now(settings, hour_of(&local), taps)
-    }
-
-    fn words(self) -> &'static str {
-        match self {
-            Self::QuietHours => "quiet hours",
-            Self::BudgetSpent => "daily budget spent",
-        }
-    }
+/// Whether it is quiet on this Host now, so that no tap may reach the user yet.
+fn quiet_now(app: &App, settings: &Settings) -> bool {
+    settings.quiet_at(hour_of(&local_now(app)))
 }
 
 /// What became of a tap handed to [`deliver`].
@@ -546,8 +503,8 @@ impl Limit {
 enum Delivery {
     /// It is in the chat.
     Said,
-    /// Not now.
-    Limited(Limit),
+    /// Not now: these are the user's quiet hours.
+    Quiet,
     /// The track is off for this agent, or the agent is not here any more.
     Off,
     /// The chat could not be written to.
@@ -567,23 +524,17 @@ fn still_on(app: &App, member: &Member, track: Track) -> bool {
 
 /// Writes a tap into the agent's chat as a quiet row of the Host's, once under `name`, after the
 /// last checks of the hard boundaries, any of which may have changed since the run began: the
-/// track is still on for this agent and the agent still here, not in quiet hours, and the fleet's
-/// taps of today not spent.
+/// track is still on for this agent and the agent still here, and it is not quiet hours.
 async fn deliver(app: &App, member: &Member, track: Track, name: &str, text: &str) -> Delivery {
     if !still_on(app, member, track) {
         return Delivery::Off;
     }
     let agent_id = &member.record.agent_id;
     let settings = Settings::of(&app.fleet.directory());
-    let now = local_now(app);
-    if settings.quiet_at(hour_of(&now)) {
-        return Delivery::Limited(Limit::QuietHours);
+    if quiet_now(app, &settings) {
+        return Delivery::Quiet;
     }
     let row_id = format!("{ROW_PREFIX}{}-{agent_id}-{name}", track.word());
-    let day = day_of(&now);
-    if !ledger::take(app, &day, settings.daily_budget) {
-        return Delivery::Limited(Limit::BudgetSpent);
-    }
     let text = text.trim();
     match member.agent.note(row_id.clone(), text.to_owned()).await {
         Ok(true) => {
@@ -593,22 +544,16 @@ async fn deliver(app: &App, member: &Member, track: Track, name: &str, text: &st
                 session: member.record.session.clone(),
                 text: text.to_owned(),
             };
-            ledger::said(app, &day, said);
+            ledger::said(app, &day_of(&local_now(app)), said);
             Delivery::Said
         }
-        // It was said before the Host went away: nobody hears it twice, and it costs one tap.
-        Ok(false) => {
-            ledger::give_back(app, &day);
-            Delivery::Said
-        }
+        // It was said before the Host went away: nobody hears it twice.
+        Ok(false) => Delivery::Said,
         Err(why) => {
             eprintln!(
                 "clarp-host: proactive tap for {} was not written: {}",
                 member.record.session, why.0
             );
-            // It reached nobody. A held finding comes back every ten minutes, and each time would
-            // have cost the user one of the day's taps.
-            ledger::give_back(app, &day);
             Delivery::Failed
         }
     }

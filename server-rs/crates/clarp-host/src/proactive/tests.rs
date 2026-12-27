@@ -5,13 +5,14 @@ use serde_json::json;
 
 use super::exchanges::{self, Exchange};
 use super::held::{self, Held};
-use super::ledger::{self, Ledger, Said};
+use super::ledger::{self, Ledger};
 use super::lingering::{self, Answer};
 use super::release::released;
-use super::second_thought::{Thought, limits_told};
+use super::second_thought::Thought;
 use super::*;
 
 mod corrections;
+mod limits;
 mod trail;
 
 #[test]
@@ -23,7 +24,6 @@ fn both_tracks_are_off_and_on_a_frontier_model_until_the_owner_says_otherwise() 
     assert_eq!(settings.provider, "claude");
     assert_eq!(settings.model, "claude-opus-5-6");
     assert_eq!((settings.quiet_start, settings.quiet_end), (22, 8));
-    assert_eq!(settings.daily_budget, 4);
     // On a computer without that tool the one there is runs them, on its own model.
     let other = Settings::read(|_| None, || "codex");
     assert_eq!(
@@ -59,7 +59,6 @@ fn a_change_takes_what_it_names_keeps_the_rest_and_refuses_what_is_no_value() {
     for bad in [
         json!({"second_thought_enabled": "yes"}),
         json!({"quiet_hours_start": 24}),
-        json!({"daily_budget": 51}),
         json!({"provider": "grok"}),
         json!({"model": ""}),
         json!([1]),
@@ -140,53 +139,6 @@ fn quiet_hours_run_across_midnight_and_the_same_hour_twice_is_never_quiet() {
     assert!((0..24).all(|hour| !quiet(hour, 5, 5)));
 }
 
-#[test]
-fn the_fleet_gets_no_more_taps_a_day_than_the_budget_and_a_new_day_starts_at_none() {
-    let mut ledger = Ledger::default();
-    assert!((0..4).all(|_| ledger.take("2026-12-25", 4)));
-    assert!(!ledger.take("2026-12-25", 4));
-    assert_eq!(ledger.taps_on("2026-12-25"), 4);
-    assert_eq!(ledger.taps_on("2026-12-26"), 0);
-    assert!(ledger.take("2026-12-26", 4));
-    assert_eq!(ledger.taps, 1);
-    assert!(!Ledger::default().take("2026-12-26", 0));
-}
-
-#[test]
-fn a_tap_that_reached_nobody_is_given_back_on_its_own_day_only_and_the_day_keeps_what_was_said() {
-    let mut ledger = Ledger::default();
-    assert!(ledger.take("2026-12-25", 1));
-    ledger.give_back("2026-12-24");
-    assert!(!ledger.take("2026-12-25", 1));
-    ledger.give_back("2026-12-25");
-    assert!(ledger.take("2026-12-25", 1));
-    ledger.said.push(Said {
-        text: "Ask first.".into(),
-        ..Said::default()
-    });
-    assert_eq!(ledger.said_on("2026-12-25").len(), 1);
-    assert!(ledger.said_on("2026-12-26").is_empty());
-    assert!(ledger.take("2026-12-26", 1));
-    assert!(ledger.said.is_empty());
-}
-
-#[test]
-fn a_tap_is_limited_in_quiet_hours_and_once_the_budget_is_spent_and_at_no_other_time() {
-    let settings = Settings::default();
-    for hour in 0..24 {
-        for taps in 0..6 {
-            let expected = if settings.quiet_at(hour) {
-                Some(Limit::QuietHours)
-            } else if taps >= 4 {
-                Some(Limit::BudgetSpent)
-            } else {
-                None
-            };
-            assert_eq!(Limit::now(&settings, hour, taps), expected, "{hour} {taps}");
-        }
-    }
-}
-
 fn finding(turn: u64, message: &str) -> Held {
     Held {
         agent_id: "a".into(),
@@ -229,28 +181,6 @@ fn held_findings_lie_in_a_private_file_one_a_turn_until_they_are_let_go() {
     held::let_go(&dir, &finding(1, ""));
     assert_eq!(held::read_file(&path), [finding(2, "two"), elsewhere]);
     std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn the_model_is_told_the_limits_as_they_stand() {
-    let settings = Settings::default();
-    let said = [Said {
-        at_ms: 1_000,
-        session: "aquaria".into(),
-        text: "Ask first.".into(),
-    }];
-    let open = limits_told(&settings, 12, 1, &said);
-    assert!(open.contains("at most 4 messages"), "{open}");
-    assert!(open.contains("Today they got 1; 3 left."), "{open}");
-    assert!(open.contains("#aquaria: Ask first."), "{open}");
-    assert!(!open.contains("quiet hours"), "{open}");
-    assert!(!open.contains("is kept"), "{open}");
-    let quiet = limits_told(&settings, 23, 0, &[]);
-    assert!(quiet.contains("quiet hours, until 08:00."), "{quiet}");
-    assert!(quiet.contains("What you find now is kept"), "{quiet}");
-    let spent = limits_told(&settings, 12, 4, &[]);
-    assert!(spent.contains("0 left."), "{spent}");
-    assert!(spent.contains("What you find now is kept"), "{spent}");
 }
 
 #[test]

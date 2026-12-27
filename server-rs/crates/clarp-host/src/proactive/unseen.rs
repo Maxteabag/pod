@@ -72,8 +72,8 @@ pub(super) async fn reply(app: &App, member: &Member, turn: TurnId) -> Option<Co
 }
 
 /// Lets the reply read as the model wrote it anew, if it is still certain that nobody saw it and
-/// Second Thought is still on here. It takes none of the day's taps and waits for no quiet hours
-/// to end: nobody is told of it. Answers whether it was done.
+/// Second Thought is still on here. It is no tap and waits for no quiet hours to end: nobody is
+/// told of it. Answers whether it was done.
 pub(super) async fn edit(
     app: &App,
     member: &Member,

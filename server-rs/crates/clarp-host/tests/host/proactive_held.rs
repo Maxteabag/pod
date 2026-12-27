@@ -1,5 +1,5 @@
-//! Quiet hours and the daily budget are limits on what a Second Thought says, not on what it
-//! thinks: what it finds while one stands is held, and judged once more when it may be said.
+//! Quiet hours limit what a Second Thought says, not what it thinks: what it finds then is held,
+//! and judged once more when it may be said. No number of taps a day holds anything back.
 
 use super::proactive_thinking::{CLAUDE, checks, phone, tap_pushes, taps};
 use super::*;
@@ -77,7 +77,7 @@ fn what_is_found_in_quiet_hours_is_held_over_a_restart_and_said_once_when_they_e
     let start = hour();
     set(
         &host,
-        &json!({"second_thought_enabled": true, "audit_log": true, "daily_budget": 4,
+        &json!({"second_thought_enabled": true, "audit_log": true,
                 "quiet_hours_start": start, "quiet_hours_end": (start + 2) % 24}),
     );
 
@@ -140,7 +140,7 @@ fn what_is_found_in_quiet_hours_is_held_over_a_restart_and_said_once_when_they_e
         FOUND,
         "Your note: a new fact",
         "User: What is here?",
-        "Today they got 0; 4 left.",
+        "over all their chats together: 0.",
         "(Nothing was said in the chat since.)",
     ] {
         assert!(judged[0].contains(said), "{said}: {}", judged[0]);
@@ -152,11 +152,59 @@ fn what_is_found_in_quiet_hours_is_held_over_a_restart_and_said_once_when_they_e
     assert_eq!(spoke[0]["turn_id"], entry["turn_id"]);
 }
 
-/// Once the day's taps are spent a turn is still checked, and what was found waits for a tap.
-/// The day never gets more than its budget; what no longer matters by then, or was turned off,
-/// is let go of and costs none.
+/// A chat gets a tap for every turn that earned one, however many the day has had and whatever cap
+/// an older app sends; Lingering taps after them. Each check is told what the user heard today.
 #[test]
-fn what_is_found_with_the_budget_spent_waits_for_a_tap_and_the_day_never_gets_one_too_many() {
+fn no_number_of_taps_in_a_day_holds_back_a_second_thought_or_lingering() {
+    let place = Place::new("proactive-many");
+    let claude = place.root.join("claude");
+    program(&claude, CLAUDE);
+    let world = [("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())];
+    let host = place.start_in("", &[], &world);
+    let made = host.post("/agents", json!({"name": "Reader", "backend": "claude"}));
+    let session = made["session"].as_str().unwrap().to_owned();
+    // Written out whole, as an older app sends back what it read, with a cap of one.
+    set(
+        &host,
+        &json!({"second_thought_enabled": true, "lingering_enabled": false, "audit_log": true,
+                "quiet_hours_start": 0, "quiet_hours_end": 0, "daily_budget": 1, "taps_today": 0}),
+    );
+    for turn in 1..=6_i64 {
+        host.send(&session, "What is here?", &format!("many-{turn}"));
+        wait_for("the turn's tap", || {
+            host.get("/proactive-settings")["taps_today"] == turn
+        });
+    }
+    assert_eq!(spoken(&host, &session), [FOUND; 6]);
+    assert_eq!(kept(&host, "spoke").len(), 6);
+    assert!(held(&place).is_empty());
+    let last = checks(&place).pop().unwrap();
+    let prompt = last["prompt"].as_str().unwrap();
+    assert!(
+        prompt.contains("over all their chats together: 5."),
+        "{prompt}"
+    );
+    assert!(prompt.contains(&format!("#{session}: {FOUND}")), "{prompt}");
+
+    // Lingering looks when the Host starts.
+    set(
+        &host,
+        &json!({"second_thought_enabled": false, "lingering_enabled": true, "daily_budget": 0}),
+    );
+    host.kill();
+    let host = place.start_in("", &[], &world);
+    wait_for("Lingering's tap", || {
+        taps(&host, &session, "lingering").len() == 1
+    });
+    wait_for("its count", || {
+        host.get("/proactive-settings")["taps_today"] == 7
+    });
+}
+
+/// What an older Host held because the day's taps were spent is judged and said once this one
+/// runs, though that Host stored a cap and the day has had as many.
+#[test]
+fn a_finding_held_for_a_spent_budget_before_the_update_is_said_after_it() {
     let place = Place::new("proactive-spent");
     let claude = place.root.join("claude");
     program(&claude, CLAUDE);
@@ -164,62 +212,80 @@ fn what_is_found_with_the_budget_spent_waits_for_a_tap_and_the_day_never_gets_on
     let host = place.start_in("", &[], &world);
     let made = host.post("/agents", json!({"name": "Reader", "backend": "claude"}));
     let session = made["session"].as_str().unwrap().to_owned();
-    let taps_today = || host.get("/proactive-settings")["taps_today"].clone();
-    let spent = || kept(&host, "held: daily budget spent").len();
+    let start = hour();
     set(
         &host,
-        &json!({"second_thought_enabled": true, "audit_log": true, "daily_budget": 1,
-                "quiet_hours_start": 0, "quiet_hours_end": 0}),
+        &json!({"second_thought_enabled": true, "audit_log": true,
+                "quiet_hours_start": start, "quiet_hours_end": (start + 2) % 24}),
     );
     host.send(&session, "What is here?", "spent-1");
-    wait_for("the day's one tap", || spoken(&host, &session) == [FOUND]);
+    wait_for("the finding that waits", || held(&place).len() == 1);
+    host.kill();
+    let mut waits = held(&place);
+    waits[0]["because"] = json!("daily budget spent");
+    let data = place.root.join("data");
+    std::fs::write(
+        data.join("proactive-held.json"),
+        serde_json::to_vec(&waits).unwrap(),
+    )
+    .unwrap();
 
-    // Spent: it thinks, knows what the user heard today, and holds what it found.
-    host.send(&session, "And now?", "spent-2");
-    wait_for("the finding that waits for a tap", || spent() == 1);
-    let prompt = checks(&place)[1]["prompt"].as_str().unwrap().to_owned();
-    assert!(prompt.contains("Today they got 1; 0 left."), "{prompt}");
-    assert!(prompt.contains(&format!("#{session}: {FOUND}")), "{prompt}");
+    // In quiet hours it waits on.
+    let host = place.start_in("", &[], &world);
     std::thread::sleep(A_LOOK);
-    assert_eq!(spoken(&host, &session), [FOUND]);
-    assert_eq!(taps_today(), 1);
-    assert!(released(&place).is_empty());
-
-    // The owner allows one more: it is said, and the day is spent again.
-    set(&host, &json!({"daily_budget": 2}));
-    wait_a_minute("the held finding in the chat", || {
-        spoken(&host, &session) == [FOUND, ANEW]
+    assert!(spoken(&host, &session).is_empty());
+    assert_eq!(held(&place), waits);
+    set(
+        &host,
+        &json!({"quiet_hours_start": 0, "quiet_hours_end": 0}),
+    );
+    wait_a_minute("the finding in the chat", || {
+        spoken(&host, &session) == [ANEW]
     });
-    assert_eq!(taps_today(), 2);
     wait_for("the end of its wait", || held(&place).is_empty());
+    let judged = released(&place);
+    assert_eq!(judged.len(), 1, "{judged:?}");
+    assert!(judged[0].contains("held_because=\"daily budget spent\""));
+}
 
-    // Moot by the time it may be said: let go of, and no tap is spent on it.
-    host.send(&session, "And this?", "spent-3");
-    wait_for("the next finding that waits", || spent() == 2);
+/// What no longer matters once it may be said, or was turned off while it waited, is let go of and
+/// is no tap.
+#[test]
+fn a_held_finding_that_is_moot_or_turned_off_is_let_go_and_never_said() {
+    let place = Place::new("proactive-moot");
+    let claude = place.root.join("claude");
+    program(&claude, CLAUDE);
+    let world = [("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())];
+    let host = place.start_in("", &[], &world);
+    let made = host.post("/agents", json!({"name": "Reader", "backend": "claude"}));
+    let session = made["session"].as_str().unwrap().to_owned();
+    let start = hour();
+    let quiet = json!({"second_thought_enabled": true, "audit_log": true,
+                       "quiet_hours_start": start, "quiet_hours_end": (start + 2) % 24});
+    set(&host, &quiet);
+    host.send(&session, "What is here?", "moot-1");
+    wait_for("the finding that waits", || held(&place).len() == 1);
     std::fs::write(place.root.join("moot"), "").unwrap();
-    set(&host, &json!({"daily_budget": 3}));
+    set(
+        &host,
+        &json!({"quiet_hours_start": 0, "quiet_hours_end": 0}),
+    );
     wait_a_minute("the judgement", || {
         kept(&host, "silent: no longer matters").len() == 1
     });
     assert!(held(&place).is_empty());
-    assert_eq!(taps_today(), 2);
-    std::fs::remove_file(place.root.join("moot")).unwrap();
 
-    // Turned off while it waits: dropped, and the trail says so.
-    set(&host, &json!({"daily_budget": 2}));
-    host.send(&session, "One more?", "spent-4");
-    wait_for("the last finding that waits", || spent() == 3);
-    set(
-        &host,
-        &json!({"second_thought_enabled": false, "daily_budget": 9}),
-    );
+    set(&host, &quiet);
+    host.send(&session, "And this?", "moot-2");
+    wait_for("the next finding that waits", || held(&place).len() == 1);
+    set(&host, &json!({"second_thought_enabled": false}));
     wait_a_minute("the finding to be dropped", || {
         kept(&host, "dropped: turned off").len() == 1
     });
     assert!(held(&place).is_empty());
-    assert_eq!(released(&place).len(), 2);
-    assert_eq!(spoken(&host, &session), [FOUND, ANEW]);
-    assert_eq!(taps_today(), 2);
+    assert_eq!(released(&place).len(), 1);
+    assert!(spoken(&host, &session).is_empty());
+    assert_eq!(host.get("/proactive-settings")["taps_today"], 0);
 }
 
 /// An answer that is no answer teaches nothing of what was read: the exchanges are read again

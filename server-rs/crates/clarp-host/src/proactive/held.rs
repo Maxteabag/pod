@@ -1,6 +1,5 @@
-//! What a Second Thought, or the deep research after it, found and could not say yet: it was
-//! quiet hours, or the day's taps were spent. Quiet hours and the budget hold back what is said,
-//! never what is thought. A finding waits here, in one private file of the Host's data folder,
+//! What a Second Thought, or the deep research after it, found and could not say yet, because it
+//! was quiet hours. They hold back what is said, never what is thought. A finding waits here, in one private file of the Host's data folder,
 //! until it may be said; then its model judges it once more ([`super::release`]).
 //!
 //! The finding is kept, not the conversation it is about: that is read again from the chat.

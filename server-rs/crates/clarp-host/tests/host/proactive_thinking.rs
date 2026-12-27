@@ -281,7 +281,8 @@ fn a_second_thought_runs_only_where_it_is_on_and_speaks_into_that_chat_with_the_
     assert_eq!(settings["second_thought_enabled"], false);
     assert_eq!(settings["lingering_enabled"], false);
     assert_eq!(settings["model"], "claude-opus-5-6");
-    assert_eq!(settings["daily_budget"], 4);
+    // There is no cap on taps a day; an app that knows one reads the highest it can show.
+    assert_eq!(settings["daily_budget"], 50);
     assert_eq!(settings["taps_today"], 0);
     assert_eq!(settings["audit_log"], false);
 
@@ -297,7 +298,7 @@ fn a_second_thought_runs_only_where_it_is_on_and_speaks_into_that_chat_with_the_
     assert_eq!(agent["lingering"], "default");
     assert_eq!(agent["proactive_eligible"], true);
 
-    // Never quiet in this test, whatever the hour; one tap a day.
+    // Never quiet in this test, whatever the hour. An older app's cap is taken and ignored.
     let (status, changed) = host.ask(
         "PUT",
         "/proactive-settings",
@@ -305,7 +306,7 @@ fn a_second_thought_runs_only_where_it_is_on_and_speaks_into_that_chat_with_the_
     );
     assert_eq!(status, 200, "{changed}");
     assert_eq!(changed["second_thought_enabled"], false);
-    assert_eq!(changed["daily_budget"], 1);
+    assert_eq!(changed["daily_budget"], 50);
     let (status, _) = host.ask(
         "PUT",
         "/proactive-settings",
@@ -392,7 +393,7 @@ fn a_second_thought_runs_only_where_it_is_on_and_speaks_into_that_chat_with_the_
     assert_ne!(told["CLARP_PROVIDER_TURN"], "");
     assert_eq!(host.get("/proactive-settings")["taps_today"], 1);
 
-    // The day's one tap is spent: the next turn is checked, and what it found is held.
+    // The next turn is checked too, and speaks: no number of taps is too many.
     host.send(&session, "One more?", "proactive-3");
     wait_for("the third turn", || {
         host.turns(&session)
@@ -402,9 +403,10 @@ fn a_second_thought_runs_only_where_it_is_on_and_speaks_into_that_chat_with_the_
             == 3
     });
     wait_for("the check of the third turn", || checks(&place).len() == 2);
-    let held = place.root.join("data/proactive-held.json");
-    wait_for("the finding that is held", || held.exists());
-    assert_eq!(host.get("/proactive-settings")["taps_today"], 1);
+    wait_for("the second tap", || {
+        host.get("/proactive-settings")["taps_today"] == 2
+    });
+    assert!(!place.root.join("data/proactive-held.json").exists());
     // The agent's conversation goes on in its own session, which the check never touched.
     let turns = std::fs::read_to_string(place.root.join("turns.jsonl")).unwrap();
     let resumed: Vec<String> = turns
@@ -424,7 +426,7 @@ fn a_second_thought_runs_only_where_it_is_on_and_speaks_into_that_chat_with_the_
             .iter()
             .filter(|row| row["proactive"] == "second_thought")
             .count(),
-        1
+        2
     );
 
     // A helper is never read.
@@ -445,7 +447,7 @@ fn a_second_thought_runs_only_where_it_is_on_and_speaks_into_that_chat_with_the_
     host.kill();
     let restarted = place.start_in("", &[], &world);
     assert_eq!(row(&restarted, &session)["second_thought"], "on");
-    assert_eq!(restarted.get("/proactive-settings")["daily_budget"], 1);
+    assert_eq!(restarted.get("/proactive-settings")["quiet_hours_start"], 0);
 }
 
 /// A check goes on when the user writes on, beside the agent's

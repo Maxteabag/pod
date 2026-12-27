@@ -3522,18 +3522,18 @@ Host does not enforce them. Neither continues nor holds an agent's session, and 
 theirs is kept.
 
 Never read: helpers (and chats that were a helper's), janitors, internal agents, archived agents,
-and agents bound to a model provider of their own (`codex_provider`, `agy_provider`). Hard limits
-the Host keeps: quiet hours in the Host's local time, and a fleet-wide number of taps a day shared
-by both tracks. They limit what reaches the user, and are checked again as each tap is written.
+and agents bound to a model provider of their own (`codex_provider`, `agy_provider`). The hard limit
+the Host keeps on what reaches the user is quiet hours, in the Host's local time, checked again as
+each tap is written. There is no cap on taps a day: whether a finding is worth a tap is the model's
+own judgement.
 
-Second Thought checks a turn whatever the hour and however many taps the day has had. The model is
-told the limits as facts: how many taps are left, what today's taps said, and whether it is quiet.
-A finding that may not be said yet is held on the Host's disk (`proactive-held.json` in its data
-folder, mode `0600`), and a restart keeps it. Once the quiet hours are over and the day has a tap
-left, the same model reads the finding, what else waits and what was said since, and rewords it,
-lets it go, or leaves it for another day. One held finding is said at a time, each for one tap.
-Turning the track off drops what is held. With `daily_budget` 0 nothing is checked. Lingering does
-not sweep in quiet hours or once the day's taps are spent, and holds nothing.
+Second Thought checks a turn whatever the hour. The model is told as facts how many taps the user got
+today, what they said, and whether it is quiet. A finding of the quiet hours is held on the Host's
+disk (`proactive-held.json` in its data folder, mode `0600`), and a restart keeps it. Once they are
+over, the same model reads the finding, what else waits and what was said since, and rewords it,
+lets it go, or leaves it for another day. One held finding is said at a time. What an older Host held
+because the day's taps were spent is judged the same way, as soon as it is not quiet. Turning the
+track off drops what is held. Lingering does not sweep in quiet hours, and holds nothing.
 
 `provider` and `model` are the Deep tier of the
 [Janitor Defaults](#host-janitor-defaults-get-janitorsdefaults-and-patch-janitorsdefaults), which the
@@ -3550,7 +3550,7 @@ the tool's own is used.
   "model": "claude-opus-5-6",
   "quiet_hours_start": 22,
   "quiet_hours_end": 8,
-  "daily_budget": 4,
+  "daily_budget": 50,
   "audit_log": false,
   "taps_today": 0
 }
@@ -3562,7 +3562,10 @@ the tool's own is used.
   none of the times it spoke and harmful in most, the frontier model in 13 of 15.
 - `quiet_hours_start`, `quiet_hours_end`: local hours 0-23; quiet runs from start up to end, across
   midnight when start is later. The same hour twice: never quiet.
-- `daily_budget`: 0-50 taps a day for the whole fleet. `taps_today`: taps delivered today (read only).
+- `taps_today`: taps delivered today by both tracks, across the fleet (read only).
+- `daily_budget`: deprecated and without effect. An older Host capped the taps of a day at it. It is
+  always `50`, the highest number the apps from then can show, and what a `PUT` gives for it, of
+  whatever type or size, is ignored. Do not show it in a new app.
 - `audit_log` (contract 309): whether the Host keeps why each check spoke or stayed silent
   ([the audit trail](#the-audit-trail-proactive-audit)).
 
@@ -3696,13 +3699,13 @@ conversation a check read. Turning it off keeps what was written until it is cle
 
 - `track`: `second_thought`, `lingering` or `deep_research` (contract 314).
 - `outcome`: `spoke`, `silent`, `edited_unseen` (contract 314: the answer was corrected in place,
-  and nobody was notified), or `held`, `skipped`, `dropped` or `error` followed by a colon and
-  the reason (`held: quiet hours`, `held: daily budget spent`, `held: not written`,
-  `held: for another day`, `skipped: no taps allowed`, `dropped: turned off`, `error: no answer`;
-  for Lingering also `dropped: quiet hours` and `dropped: daily budget spent`). A Second Thought
-  whose finding the model judged moot because the chat went on, or by the time it could be said, is
-  `silent: no longer matters`. An app reads the word before the colon and shows an unknown one as
-  it is.
+  and nobody was notified), or `held`, `skipped`, `dropped` or `error` followed by a colon and the
+  reason (`held: quiet hours`, `held: not written`, `held: for another day`, `dropped: turned off`,
+  `error: no answer`; for Lingering also `dropped: quiet hours`). Entries an older Host kept can
+  also say `held: daily budget spent`, `dropped: daily budget spent` and `skipped: no taps allowed`.
+  A Second Thought whose finding the model judged moot because the chat went on, or by the time it
+  could be said, is `silent: no longer matters`. An app reads the word before the colon and shows an
+  unknown one as it is.
 - `private_note`: the model's own line on why, up to 500 characters; empty where no model answered.
   Where the chat went on while a Second Thought looked, or its finding was held, it has two lines:
   what the model found, then why that still matters or no longer does. Of an edit the second is the
