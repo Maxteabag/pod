@@ -61,9 +61,11 @@ async fn an_agent_wakes_the_runner_by_what_the_runner_looks_at_and_by_nothing_el
     assert!(!looks(&|_| ()));
     assert!(!looks(&|next| next.last_activity_ms += 1));
     assert!(looks(&|next| next.speech = std::sync::Arc::default()));
-    assert!(looks(&|next| next
-        .provider_bindings
-        .push(("native".into(), None, None))));
+    assert!(looks(&|next| next.provider_bindings.push((
+        "native".into(),
+        None,
+        None
+    ))));
 }
 
 #[test]

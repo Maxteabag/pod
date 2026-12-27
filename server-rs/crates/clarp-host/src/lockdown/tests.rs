@@ -188,7 +188,10 @@ fn the_ticker_sleeps_until_something_can_happen() {
         .create_schedule(now, "Night".into(), true, &days, "02:00", "03:00", "UTC")
         .unwrap();
     assert_eq!(desk.next_sleep(now), Some(Duration::from_secs(50)));
-    assert_eq!(desk.next_sleep(now + 49_999), Some(Duration::from_millis(1)));
+    assert_eq!(
+        desk.next_sleep(now + 49_999),
+        Some(Duration::from_millis(1))
+    );
     let off = Some(false);
     desk.update_schedule(now, &made.id, None, off, None, None, None, None)
         .unwrap();

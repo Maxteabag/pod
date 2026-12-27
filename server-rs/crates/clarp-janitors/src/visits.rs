@@ -82,12 +82,7 @@ impl Visits {
 
     /// How long until the next session's time comes, at least the runner's own cadence; `None`
     /// where there is no session to look at. Forgets the sessions that are no longer named.
-    pub fn next_ms(
-        &mut self,
-        sessions: &[IdleSession],
-        now_ms: i64,
-        every_ms: u64,
-    ) -> Option<u64> {
+    pub fn next_ms(&mut self, sessions: &[IdleSession], now_ms: i64, every_ms: u64) -> Option<u64> {
         self.looked
             .retain(|id, _| sessions.iter().any(|session| session.id == *id));
         let next = sessions

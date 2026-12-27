@@ -272,11 +272,7 @@ fn idle_sessions(directory: &Directory, now: i64) -> Vec<IdleSession> {
 
 /// Looks at the sessions whose time has come, a few at a time in turn, and answers how long
 /// until the next one's comes. Idle hints are delivered by mailbox.
-fn visit_idle_sessions(
-    app: &App,
-    visits: &mut Visits,
-    after: &mut SessionId,
-) -> Option<Duration> {
+fn visit_idle_sessions(app: &App, visits: &mut Visits, after: &mut SessionId) -> Option<Duration> {
     let every_ms = app.config.janitors_checked_every_ms;
     let directory = app.fleet.directory();
     let now = app.clock.now_ms();
