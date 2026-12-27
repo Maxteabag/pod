@@ -113,7 +113,7 @@ async fn told(app: &App, id: String) -> Answer<Value> {
     .await?;
     let actions = actions_of(app, &id).await?;
     Ok(json!({
-        "id": id, "enabled": live.enabled && live.recording, "device_id": live.device_id,
+        "id": id, "enabled": live.enabled && live.saved_at_ms.is_none(), "device_id": live.device_id,
         "timeline": book::timeline(&segments, &actions),
     }))
 }
@@ -197,12 +197,12 @@ async fn judged(app: &App, id: &str, moment: &judge::Moment) -> Answer<Judged> {
         Ok((book::live(db, &key)?, book::segments(db, &key)?))
     })
     .await?;
-    if !live.enabled || !live.recording || live.revision == live.judged {
+    if !live.enabled || live.revision == live.judged {
         return Ok(Judged::Nothing);
     }
     let before = actions_of(app, id).await?;
     let phone = phone_of(app, &live.device_id).await?;
-    let read = judge::read(app, &live.device_id, &phone, (&segments, &before), moment);
+    let read = judge::read(app, &live, &phone, (&segments, &before), moment);
     let wanted = match read.await {
         Ok(wanted) => wanted,
         Err(why) => {

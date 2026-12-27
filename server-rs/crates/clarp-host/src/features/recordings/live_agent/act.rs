@@ -78,8 +78,10 @@ fn way_back(action: &str, params: &Value, phone: &Value) -> Option<Option<Undo>>
                 json!({"key": key, "value": setting(phone, key)?}),
             )
         }
-        "open.video" | "open.artifact" | "open.dashboard" | "open.story" | "open.media"
-        | "open.decision" | "open.goal" => to("sheet.dismiss", json!({})),
+        // Closing its sheet would leave the video playing.
+        "open.video" => to("audio.stop", json!({})),
+        "open.artifact" | "open.dashboard" | "open.story" | "open.media" | "open.decision"
+        | "open.goal" => to("sheet.dismiss", json!({})),
         "nav.open" | "chat.open" => {
             let before = [&phone["ui"]["route"], &phone["active_route"]];
             match before.into_iter().find_map(Value::as_str) {

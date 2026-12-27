@@ -4942,8 +4942,10 @@ Deep Janitor Default takes to read (45 seconds at most) and up to 5 seconds for 
 Send it in the background and go on recording. The answer is `{"id", "judged", "decided", "actions", "error"?}`:
 `decided` has the ids of this pause's actions and `actions` all of the recording's. `judged` is `false` where
 no word was new. With an `error` the model did not answer: the words are kept and read with the next pause.
-`409`: the Live Agent is off. `410`: the recording was discarded. After the recording is saved, late words are
-kept and nothing is done about them.
+`409`: the Live Agent is off. `410`: the recording was discarded. Words that arrive after the recording
+was saved, and those that were being read when it was, are judged as any others. The model is told how long ago
+it was saved, so that words a phone sends hours later need not start a video. An app that wants nothing more
+done switches the Live Agent off before it saves.
 
 An action:
 

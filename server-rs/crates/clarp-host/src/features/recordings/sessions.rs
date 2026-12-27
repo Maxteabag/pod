@@ -65,7 +65,7 @@ pub(super) struct SessionRow {
     pub(super) status: String,
     pub(super) recording_id: Option<String>,
     pub(super) created_at_ms: i64,
-    updated_at_ms: i64,
+    pub(super) updated_at_ms: i64,
 }
 
 impl SessionRow {

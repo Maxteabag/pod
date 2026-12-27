@@ -56,6 +56,7 @@ def shown(given: dict) -> dict:
         "local_time": "Tuesday 2026-12-15 10:20",
         "stream": stream,
         "unsettled": given.get("unsettled", ""),
+        "saved_seconds_ago": given.get("saved_seconds_ago"),
         "phone": {"now": given.get("now"), "screen": given.get("screen", WORLD["screen"]),
                   "settings": WORLD["settings"]},
         "done": given.get("done", []),

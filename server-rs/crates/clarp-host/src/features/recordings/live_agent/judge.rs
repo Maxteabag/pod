@@ -4,7 +4,7 @@
 //! it is or not at all. Nothing here looks at the words. It is the owner's Deep Janitor Default:
 //! what it gets wrong happens on their phone while they think of something else.
 use super::act;
-use super::book::{Action, Segment};
+use super::book::{Action, Live, Segment};
 use crate::bound_privacy::{LeftOut, Reader};
 use crate::edge::App;
 use crate::features::janitor_defaults::{self, Tier};
@@ -79,7 +79,7 @@ fn verdict(raw: &str) -> Result<Vec<Wanted>, String> {
 
 pub(super) async fn read(
     app: &App,
-    device: &str,
+    live: &Live,
     phone: &Value,
     (segments, actions): (&[Segment], &[Action]),
     moment: &Moment,
@@ -88,7 +88,7 @@ pub(super) async fn read(
     let resolved = janitor_defaults::resolve(app, Tier::Deep, "", "", "");
     let runtime = resolve_arbiter_runtime(None, &set, &resolved)
         .map_err(|_| "no tool on this computer can read it".to_owned())?;
-    let shown = shown(app, device, phone, (segments, actions), moment).await?;
+    let shown = shown(app, live, phone, (segments, actions), moment).await?;
     let reading = Reading {
         instructions: INSTRUCTIONS.to_owned(),
         asked: format!("INPUT:\n{shown}"),
@@ -110,7 +110,7 @@ fn at(ms: Option<u64>) -> Option<String> {
 
 async fn shown(
     app: &App,
-    device: &str,
+    live: &Live,
     phone: &Value,
     (segments, actions): (&[Segment], &[Action]),
     moment: &Moment,
@@ -138,7 +138,7 @@ async fn shown(
             if record.is_helper() {
                 agent["helper"] = json!(true);
             }
-            if let Some(why) = act::closed(app, record, device) {
+            if let Some(why) = act::closed(app, record, &live.device_id) {
                 agent["cannot_be_messaged"] = json!(why);
             }
             agent
@@ -185,7 +185,7 @@ async fn shown(
         .collect();
     let lockdown = app
         .lockdown
-        .active_status_for_caller(now, Some(device))
+        .active_status_for_caller(now, Some(&live.device_id))
         .map(|lock| json!({"minutes_left": lock.remaining_seconds / 60}));
     let local = jiff::Timestamp::from_millisecond(now)
         .map(|at| at.to_zoned(jiff::tz::TimeZone::system()))
@@ -196,6 +196,7 @@ async fn shown(
         "local_time": local,
         "stream": stream,
         "unsettled": moment.unsettled,
+        "saved_seconds_ago": live.saved_at_ms.map(|at| (now - at).max(0) / 1000),
         "phone": {
             "now": moment.now,
             "screen": screen(&phone["ui"], &private),

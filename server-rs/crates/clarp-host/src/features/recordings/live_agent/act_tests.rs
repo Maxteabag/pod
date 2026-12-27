@@ -27,7 +27,7 @@ fn what_can_be_taken_back_goes_at_once_and_knows_the_way() {
         (
             "open.video",
             json!({"id": "vid-1"}),
-            ("sheet.dismiss", json!({})),
+            ("audio.stop", json!({})),
         ),
         (
             "setting.set",

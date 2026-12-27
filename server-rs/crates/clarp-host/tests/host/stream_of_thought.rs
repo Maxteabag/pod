@@ -203,6 +203,7 @@ fn musing_is_left_alone_and_a_request_happens_with_a_way_back() {
         r#"{"actions": []}"#,
         &wants("setting.set", &theme, 1, false),
         &wants("open.video", &video, 2, false),
+        &wants("lockdown.note_add", &json!({"text": "Buy paint"}), 3, false),
     ]);
     let sent = with_phone(&host, || {
         let quiet = pause(&host, &id, 0, "The harbor is calm in the morning.");
@@ -229,7 +230,7 @@ fn musing_is_left_alone_and_a_request_happens_with_a_way_back() {
 
         let played = pause(&host, &id, 2, "And show me the harbor tour.");
         assert_eq!(played["actions"][1]["status"], "applied", "{played}");
-        assert_eq!(played["actions"][1]["undo"]["do"], "sheet.dismiss");
+        assert_eq!(played["actions"][1]["undo"]["do"], "audio.stop");
 
         // A tap that comes twice takes it back once.
         for _ in 0..2 {
@@ -277,10 +278,13 @@ fn musing_is_left_alone_and_a_request_happens_with_a_way_back() {
         .collect();
     assert_eq!(kinds, ["words", "words", "action", "words", "action"]);
     assert_eq!(kept["enabled"], false, "{kept}");
-    // Words that were still on their way are kept, and nothing is done about them.
-    let late = pause(&host, &id, 3, "Make it light again.");
-    assert_eq!(late["judged"], false, "{late}");
-    assert_eq!(stage.asked().len(), 3);
+    // Words that were still on their way when the user saved it count as any others.
+    let late = pause(&host, &id, 3, "And note that I need paint.");
+    assert_eq!(late["judged"], true, "{late}");
+    assert_eq!(late["actions"][2]["status"], "applied", "{late}");
+    let asked = stage.asked();
+    assert_eq!(asked[2]["saved_seconds_ago"], Value::Null);
+    assert!(asked[3]["saved_seconds_ago"].is_number(), "{}", asked[3]);
 
     assert_eq!(
         host.ask("DELETE", &format!("/recordings/{id}"), None).0,

@@ -88,8 +88,8 @@ pub(super) struct Live {
     /// Rises with every change of the words, and `judged` is where the model last read them.
     pub revision: i64,
     pub judged: i64,
-    /// Whether the recording still runs.
-    pub recording: bool,
+    /// When the recording was saved, `None` while it runs.
+    pub saved_at_ms: Option<i64>,
 }
 
 fn decode<T: serde::de::DeserializeOwned>(body: &str) -> Answer<T> {
@@ -131,7 +131,7 @@ pub(super) fn live(db: &Connection, id: &str) -> Answer<Live> {
                 device_id: row.get(1)?,
                 revision: row.get(2)?,
                 judged: row.get(3)?,
-                recording: session.status == "recording",
+                saved_at_ms: (session.status != "recording").then_some(session.updated_at_ms),
             })
         },
     )
@@ -196,7 +196,8 @@ pub(super) fn actions(db: &Connection, id: &str) -> Answer<Vec<Action>> {
 }
 
 /// Keeps what the model decided about the words up to `revision`, before any of it is done.
-/// `false` where the user stopped it or ended the recording meanwhile: then nothing is done.
+/// `false` where the user switched it off meanwhile: then nothing is done. Saving the recording
+/// is not that: what they asked for just before still counts.
 pub(super) fn decided(
     db: &Connection,
     id: &str,
@@ -204,7 +205,7 @@ pub(super) fn decided(
     actions: &[Action],
 ) -> Answer<bool> {
     let live = live(db, id)?;
-    if !live.enabled || !live.recording {
+    if !live.enabled {
         return Ok(false);
     }
     let tx = db.unchecked_transaction()?;

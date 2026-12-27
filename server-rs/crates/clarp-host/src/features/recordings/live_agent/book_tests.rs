@@ -69,6 +69,23 @@ fn nothing_decided_is_done_once_the_user_stopped_it() {
 }
 
 #[test]
+fn what_was_asked_right_before_saving_is_still_done() {
+    let db = recording();
+    let heard = hear(&db, "r", &[segment(0, "One")]).unwrap();
+    assert_eq!(heard.saved_at_ms, None);
+    db.execute(
+        "UPDATE recording_sessions SET status='finalized', updated_at_ms=7",
+        [],
+    )
+    .unwrap();
+    let during = [action("a", Some(0), Status::Doing)];
+    assert!(decided(&db, "r", heard.revision, &during).unwrap());
+    let late = hear(&db, "r", &[segment(1, "Two")]).unwrap();
+    assert_eq!((late.saved_at_ms, late.revision), (Some(7), 2));
+    assert!(decided(&db, "r", 2, &[action("b", Some(1), Status::Doing)]).unwrap());
+}
+
+#[test]
 fn what_was_being_done_at_a_stop_is_unknown_and_what_waited_still_waits() {
     let db = recording();
     let at = [

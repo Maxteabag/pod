@@ -147,5 +147,7 @@ python3 evals/janitors/live_agent/run_cases.py --model <the Deep Janitor Default
 python3 evals/janitors/run_eval.py --janitor live_agent --predictions /var/tmp/loop1.jsonl
 ```
 
-With `claude-opus-5-6` on 27 Dec 2026, two runs: 37 of 37 and 37 of 37, with a median answer of
+`saved_seconds_ago` marks words that came after the recording was saved.
+
+With `claude-opus-5-6` on 27 Dec 2026, two runs: 43 of 43 and 43 of 43, with a median answer of
 2.6 seconds. The cases were written together with the prompt, and no real recording is among them.
