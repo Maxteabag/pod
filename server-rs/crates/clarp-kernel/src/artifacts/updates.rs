@@ -45,8 +45,8 @@ pub const INDEX_VERSION: u64 = 1;
 /// The most a page holds.
 const MOST: i64 = 200;
 
-/// Where an artifact stands for its user: `blocking` when it failed or is an unanswered
-/// native form, `review` when it is ready to look at or done, `working` while it is being made.
+/// Where an artifact stands for its user: `blocking` when it failed or is a form that waits
+/// for their answers, `review` when it is ready to look at or done, `working` while it is being made.
 /// A kind with its own list, a draft, a cancelled or expired artifact, or a deleted one is omitted.
 pub fn bucket(artifact: &Artifact, now: i64) -> Option<&'static str> {
     if !TYPES.contains(&artifact.kind.as_str()) || artifact.deleted_at.is_some() {
@@ -68,7 +68,9 @@ pub fn bucket(artifact: &Artifact, now: i64) -> Option<&'static str> {
         "failed" => Some("blocking"),
         "active" => Some("working"),
         // Opening the chat must leave the form waiting for an answer.
-        "ready" if artifact.kind == "render_spec" => Some("blocking"),
+        "ready" if artifact.kind == "render_spec" || super::forms::unanswered(artifact) => {
+            Some("blocking")
+        }
         "ready" | "completed" => Some("review"),
         _ => None,
     }

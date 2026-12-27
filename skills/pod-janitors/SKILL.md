@@ -107,9 +107,9 @@ Available `pod-admin intention` commands for agents and the Intentions Janitor:
 
 With `decision_catcher_janitor` (Host contract 272), **Intentions → Decision
 catcher** is on by default when Intentions is installed. Once a chat has been
-quiet for six seconds after a turn, it reads every reply since the user last
-spoke, whatever began the turn (a message, the answer to a card, a goal's wake),
-and makes a card of a question or approval that waits on the user. A status
+quiet for six seconds after a turn, it reads every reply and every `tell-user`
+note since the user last spoke, whatever began the turn (a message, the answer to
+a card, a goal's wake, another agent), and makes a card of a question or approval that waits on the user. A status
 line after the question does not hide it. It is shown the chat's cards, so it
 does not ask again what a card asks or the user has answered. It skips helpers
 and what other agents are told, makes no card once the user has replied, and at

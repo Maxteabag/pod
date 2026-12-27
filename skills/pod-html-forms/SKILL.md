@@ -114,6 +114,12 @@ with the immutable submission into the normal voice preamble and configured
 reply synthesis. The native wrapper owns this flag; HTML answer data must not
 choose a recipient, audio provider or delivery policy. Retries keep the original
 preference. Previously delivered answers are not replayed to obtain speech.
+From Host contract 318 (`html_form_attention`) an unanswered `ready` form waits
+under **Needs your response** in Updates on iOS and Android until it is answered,
+and opening its chat does not archive it. It is not a decision card: it is not
+in `GET /attention` or on the Decisions screen, so ask a single question that
+must be answered there with `pod-decisions`. A page the user need not answer is
+a report; publish it with `create-report`.
 Archiving a form hides it from the inbox; ready/active forms remain open
 for answers. Closing/cancelling or discarding the form stops new submissions.
 

@@ -24,7 +24,7 @@ const OBSERVER_SEEN_MAX: usize = 2_048;
 struct ObserverCursor {
     revision: u64,
     begins_after: u64,
-    /// The turns with a reply the Decision Catcher is still to be told of.
+    /// The turns with a reply or a note the Decision Catcher is still to be told of.
     unsettled: HashSet<u64>,
     conversation: String,
 }
@@ -314,6 +314,7 @@ impl Observer {
                     if version.ts_ms >= self.started_ms
                         && self.seen.insert(format!("{agent}:note:{}", note.id))
                     {
+                        cursor.unsettled.insert(note.turn);
                         self.queue(agent, Row::note(note, &cursor.conversation, version.ts_ms));
                     }
                 }

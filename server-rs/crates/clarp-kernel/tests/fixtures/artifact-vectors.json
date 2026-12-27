@@ -19418,6 +19418,37 @@
         "attention_bucket": "blocking"
        },
        {
+        "artifact_id": "form-1",
+        "agent_id": "0b01aaaabbbbcccc",
+        "session": "vera11",
+        "type": "html_form",
+        "title": "A form",
+        "summary": "",
+        "status": "ready",
+        "reference_id": "",
+        "payload_version": 1,
+        "source_message_id": "",
+        "source_trace_id": "",
+        "created_at": 1804304012000,
+        "updated_at": 1804304012000,
+        "completed_at": null,
+        "deleted_at": null,
+        "archived_at": null,
+        "pinned_at": null,
+        "agent_name": "Vera",
+        "pinned": false,
+        "payload": {
+         "content": "<form></form>",
+         "version": "1",
+         "answer_schema": {
+          "type": "object"
+         }
+        },
+        "content": "<form></form>",
+        "version": "1",
+        "attention_bucket": "blocking"
+       },
+       {
         "artifact_id": "artifact-000000000000000000000001",
         "agent_id": "0b01aaaabbbbcccc",
         "session": "vera11",
@@ -19543,37 +19574,6 @@
         "attention_bucket": "review"
        },
        {
-        "artifact_id": "form-1",
-        "agent_id": "0b01aaaabbbbcccc",
-        "session": "vera11",
-        "type": "html_form",
-        "title": "A form",
-        "summary": "",
-        "status": "ready",
-        "reference_id": "",
-        "payload_version": 1,
-        "source_message_id": "",
-        "source_trace_id": "",
-        "created_at": 1804304012000,
-        "updated_at": 1804304012000,
-        "completed_at": null,
-        "deleted_at": null,
-        "archived_at": null,
-        "pinned_at": null,
-        "agent_name": "Vera",
-        "pinned": false,
-        "payload": {
-         "content": "<form></form>",
-         "version": "1",
-         "answer_schema": {
-          "type": "object"
-         }
-        },
-        "content": "<form></form>",
-        "version": "1",
-        "attention_bucket": "review"
-       },
-       {
         "artifact_id": "artifact-00000000000000000000000b",
         "agent_id": "0b02aaaabbbbcccc",
         "session": "omar11",
@@ -19646,7 +19646,7 @@
       "index_version": 1
      },
      "ids": 0,
-     "note": "what failed, what is ready, what is in the making; each oldest first"
+     "note": "a form nobody has answered blocks; the Python Host filed it under review"
     },
     {
      "call": "inbox",
@@ -19677,6 +19677,36 @@
         "agent_name": "Vera",
         "pinned": false,
         "repository": "owner/repo",
+        "attention_bucket": "blocking"
+       },
+       {
+        "artifact_id": "form-1",
+        "agent_id": "0b01aaaabbbbcccc",
+        "session": "vera11",
+        "type": "html_form",
+        "title": "A form",
+        "summary": "",
+        "status": "ready",
+        "reference_id": "",
+        "payload_version": 1,
+        "source_message_id": "",
+        "source_trace_id": "",
+        "created_at": 1804304012000,
+        "updated_at": 1804304012000,
+        "completed_at": null,
+        "deleted_at": null,
+        "archived_at": null,
+        "pinned_at": null,
+        "agent_name": "Vera",
+        "pinned": false,
+        "version": "1",
+        "content_omitted": {
+         "reason": "summary",
+         "bytes": 13,
+         "sha256": "c1:46f23df52252563e36e3f2f30f7f67a199ab8a2574883c343106b1db5754ae8f",
+         "version": "1",
+         "updated_at": 1804304012000
+        },
         "attention_bucket": "blocking"
        },
        {
@@ -19786,36 +19816,6 @@
         "attention_bucket": "review"
        },
        {
-        "artifact_id": "form-1",
-        "agent_id": "0b01aaaabbbbcccc",
-        "session": "vera11",
-        "type": "html_form",
-        "title": "A form",
-        "summary": "",
-        "status": "ready",
-        "reference_id": "",
-        "payload_version": 1,
-        "source_message_id": "",
-        "source_trace_id": "",
-        "created_at": 1804304012000,
-        "updated_at": 1804304012000,
-        "completed_at": null,
-        "deleted_at": null,
-        "archived_at": null,
-        "pinned_at": null,
-        "agent_name": "Vera",
-        "pinned": false,
-        "version": "1",
-        "content_omitted": {
-         "reason": "summary",
-         "bytes": 13,
-         "sha256": "c1:46f23df52252563e36e3f2f30f7f67a199ab8a2574883c343106b1db5754ae8f",
-         "version": "1",
-         "updated_at": 1804304012000
-        },
-        "attention_bucket": "review"
-       },
-       {
         "artifact_id": "artifact-00000000000000000000000b",
         "agent_id": "0b02aaaabbbbcccc",
         "session": "omar11",
@@ -19905,6 +19905,30 @@
         "agent_name": "Vera",
         "pinned": false,
         "repository": "owner/repo",
+        "attention_bucket": "blocking"
+       },
+       {
+        "artifact_id": "form-1",
+        "agent_id": "0b01aaaabbbbcccc",
+        "session": "vera11",
+        "type": "html_form",
+        "title": "A form",
+        "summary": "",
+        "status": "ready",
+        "reference_id": "",
+        "payload_version": 1,
+        "source_message_id": "",
+        "source_trace_id": "",
+        "created_at": 1804304012000,
+        "updated_at": 1804304012000,
+        "completed_at": null,
+        "deleted_at": null,
+        "archived_at": null,
+        "pinned_at": null,
+        "agent_name": "Vera",
+        "pinned": false,
+        "content": "<form></form>",
+        "version": "1",
         "attention_bucket": "blocking"
        },
        {
@@ -20005,30 +20029,6 @@
         "content": "<p>Read me.</p>",
         "version": "1",
         "read_only": true,
-        "attention_bucket": "review"
-       },
-       {
-        "artifact_id": "form-1",
-        "agent_id": "0b01aaaabbbbcccc",
-        "session": "vera11",
-        "type": "html_form",
-        "title": "A form",
-        "summary": "",
-        "status": "ready",
-        "reference_id": "",
-        "payload_version": 1,
-        "source_message_id": "",
-        "source_trace_id": "",
-        "created_at": 1804304012000,
-        "updated_at": 1804304012000,
-        "completed_at": null,
-        "deleted_at": null,
-        "archived_at": null,
-        "pinned_at": null,
-        "agent_name": "Vera",
-        "pinned": false,
-        "content": "<form></form>",
-        "version": "1",
         "attention_bucket": "review"
        },
        {
@@ -20140,6 +20140,37 @@
         "attention_bucket": "blocking"
        },
        {
+        "artifact_id": "form-1",
+        "agent_id": "0b01aaaabbbbcccc",
+        "session": "vera11",
+        "type": "html_form",
+        "title": "A form",
+        "summary": "",
+        "status": "ready",
+        "reference_id": "",
+        "payload_version": 1,
+        "source_message_id": "",
+        "source_trace_id": "",
+        "created_at": 1804304012000,
+        "updated_at": 1804304012000,
+        "completed_at": null,
+        "deleted_at": null,
+        "archived_at": null,
+        "pinned_at": null,
+        "agent_name": "Vera",
+        "pinned": false,
+        "payload": {
+         "content": "<form></form>",
+         "version": "1",
+         "answer_schema": {
+          "type": "object"
+         }
+        },
+        "content": "<form></form>",
+        "version": "1",
+        "attention_bucket": "blocking"
+       },
+       {
         "artifact_id": "artifact-000000000000000000000001",
         "agent_id": "0b01aaaabbbbcccc",
         "session": "vera11",
@@ -20164,7 +20195,25 @@
         },
         "content": "# Notes",
         "attention_bucket": "review"
-       },
+       }
+      ],
+      "next_cursor": true,
+      "snapshot_revision": "<revision>",
+      "total": 8,
+      "index_version": 1
+     },
+     "ids": 0
+    },
+    {
+     "call": "inbox",
+     "args": {
+      "limit": 3,
+      "after": "first",
+      "keep": "second"
+     },
+     "at": 1804304021000,
+     "result": {
+      "artifacts": [
        {
         "artifact_id": "artifact-000000000000000000000002",
         "agent_id": "0b01aaaabbbbcccc",
@@ -20202,25 +20251,7 @@
          }
         ],
         "attention_bucket": "review"
-       }
-      ],
-      "next_cursor": true,
-      "snapshot_revision": "<revision>",
-      "total": 8,
-      "index_version": 1
-     },
-     "ids": 0
-    },
-    {
-     "call": "inbox",
-     "args": {
-      "limit": 3,
-      "after": "first",
-      "keep": "second"
-     },
-     "at": 1804304021000,
-     "result": {
-      "artifacts": [
+       },
        {
         "artifact_id": "artifact-000000000000000000000008",
         "agent_id": "0b02aaaabbbbcccc",
@@ -20280,37 +20311,6 @@
         "content": "<p>Read me.</p>",
         "version": "1",
         "read_only": true,
-        "attention_bucket": "review"
-       },
-       {
-        "artifact_id": "form-1",
-        "agent_id": "0b01aaaabbbbcccc",
-        "session": "vera11",
-        "type": "html_form",
-        "title": "A form",
-        "summary": "",
-        "status": "ready",
-        "reference_id": "",
-        "payload_version": 1,
-        "source_message_id": "",
-        "source_trace_id": "",
-        "created_at": 1804304012000,
-        "updated_at": 1804304012000,
-        "completed_at": null,
-        "deleted_at": null,
-        "archived_at": null,
-        "pinned_at": null,
-        "agent_name": "Vera",
-        "pinned": false,
-        "payload": {
-         "content": "<form></form>",
-         "version": "1",
-         "answer_schema": {
-          "type": "object"
-         }
-        },
-        "content": "<form></form>",
-        "version": "1",
         "attention_bucket": "review"
        }
       ],
@@ -20484,6 +20484,37 @@
         "attention_bucket": "blocking"
        },
        {
+        "artifact_id": "form-1",
+        "agent_id": "0b01aaaabbbbcccc",
+        "session": "vera11",
+        "type": "html_form",
+        "title": "A form",
+        "summary": "",
+        "status": "ready",
+        "reference_id": "",
+        "payload_version": 1,
+        "source_message_id": "",
+        "source_trace_id": "",
+        "created_at": 1804304012000,
+        "updated_at": 1804304012000,
+        "completed_at": null,
+        "deleted_at": null,
+        "archived_at": null,
+        "pinned_at": null,
+        "agent_name": "Vera",
+        "pinned": false,
+        "payload": {
+         "content": "<form></form>",
+         "version": "1",
+         "answer_schema": {
+          "type": "object"
+         }
+        },
+        "content": "<form></form>",
+        "version": "1",
+        "attention_bucket": "blocking"
+       },
+       {
         "artifact_id": "artifact-000000000000000000000001",
         "agent_id": "0b01aaaabbbbcccc",
         "session": "vera11",
@@ -20606,37 +20637,6 @@
         "content": "<p>Read me.</p>",
         "version": "1",
         "read_only": true,
-        "attention_bucket": "review"
-       },
-       {
-        "artifact_id": "form-1",
-        "agent_id": "0b01aaaabbbbcccc",
-        "session": "vera11",
-        "type": "html_form",
-        "title": "A form",
-        "summary": "",
-        "status": "ready",
-        "reference_id": "",
-        "payload_version": 1,
-        "source_message_id": "",
-        "source_trace_id": "",
-        "created_at": 1804304012000,
-        "updated_at": 1804304012000,
-        "completed_at": null,
-        "deleted_at": null,
-        "archived_at": null,
-        "pinned_at": null,
-        "agent_name": "Vera",
-        "pinned": false,
-        "payload": {
-         "content": "<form></form>",
-         "version": "1",
-         "answer_schema": {
-          "type": "object"
-         }
-        },
-        "content": "<form></form>",
-        "version": "1",
         "attention_bucket": "review"
        },
        {
@@ -20894,19 +20894,19 @@
         "attention_bucket": "blocking"
        },
        {
-        "artifact_id": "artifact-000000000000000000000001",
+        "artifact_id": "form-1",
         "agent_id": "0b01aaaabbbbcccc",
         "session": "vera11",
-        "type": "document",
-        "title": "Notes",
+        "type": "html_form",
+        "title": "A form",
         "summary": "",
         "status": "ready",
         "reference_id": "",
         "payload_version": 1,
         "source_message_id": "",
         "source_trace_id": "",
-        "created_at": 1804304002000,
-        "updated_at": 1804304002000,
+        "created_at": 1804304012000,
+        "updated_at": 1804304012000,
         "completed_at": null,
         "deleted_at": null,
         "archived_at": null,
@@ -20914,10 +20914,15 @@
         "agent_name": "Vera",
         "pinned": false,
         "payload": {
-         "content": "# Notes"
+         "content": "<form></form>",
+         "version": "1",
+         "answer_schema": {
+          "type": "object"
+         }
         },
-        "content": "# Notes",
-        "attention_bucket": "review"
+        "content": "<form></form>",
+        "version": "1",
+        "attention_bucket": "blocking"
        }
       ],
       "next_cursor": true,
@@ -21018,6 +21023,37 @@
          "repository": "owner/repo"
         },
         "repository": "owner/repo",
+        "attention_bucket": "blocking"
+       },
+       {
+        "artifact_id": "form-1",
+        "agent_id": "0b01aaaabbbbcccc",
+        "session": "vera11",
+        "type": "html_form",
+        "title": "A form",
+        "summary": "",
+        "status": "ready",
+        "reference_id": "",
+        "payload_version": 1,
+        "source_message_id": "",
+        "source_trace_id": "",
+        "created_at": 1804304012000,
+        "updated_at": 1804304012000,
+        "completed_at": null,
+        "deleted_at": null,
+        "archived_at": null,
+        "pinned_at": null,
+        "agent_name": "Vera",
+        "pinned": false,
+        "payload": {
+         "content": "<form></form>",
+         "version": "1",
+         "answer_schema": {
+          "type": "object"
+         }
+        },
+        "content": "<form></form>",
+        "version": "1",
         "attention_bucket": "blocking"
        },
        {
@@ -21146,37 +21182,6 @@
         "attention_bucket": "review"
        },
        {
-        "artifact_id": "form-1",
-        "agent_id": "0b01aaaabbbbcccc",
-        "session": "vera11",
-        "type": "html_form",
-        "title": "A form",
-        "summary": "",
-        "status": "ready",
-        "reference_id": "",
-        "payload_version": 1,
-        "source_message_id": "",
-        "source_trace_id": "",
-        "created_at": 1804304012000,
-        "updated_at": 1804304012000,
-        "completed_at": null,
-        "deleted_at": null,
-        "archived_at": null,
-        "pinned_at": null,
-        "agent_name": "Vera",
-        "pinned": false,
-        "payload": {
-         "content": "<form></form>",
-         "version": "1",
-         "answer_schema": {
-          "type": "object"
-         }
-        },
-        "content": "<form></form>",
-        "version": "1",
-        "attention_bucket": "review"
-       },
-       {
         "artifact_id": "artifact-00000000000000000000000b",
         "agent_id": "0b02aaaabbbbcccc",
         "session": "omar11",
@@ -21287,19 +21292,19 @@
         "attention_bucket": "blocking"
        },
        {
-        "artifact_id": "artifact-000000000000000000000001",
+        "artifact_id": "form-1",
         "agent_id": "0b01aaaabbbbcccc",
         "session": "vera11",
-        "type": "document",
-        "title": "Notes",
+        "type": "html_form",
+        "title": "A form",
         "summary": "",
         "status": "ready",
         "reference_id": "",
         "payload_version": 1,
         "source_message_id": "",
         "source_trace_id": "",
-        "created_at": 1804304002000,
-        "updated_at": 1804304002000,
+        "created_at": 1804304012000,
+        "updated_at": 1804304012000,
         "completed_at": null,
         "deleted_at": null,
         "archived_at": null,
@@ -21307,10 +21312,15 @@
         "agent_name": "Vera",
         "pinned": false,
         "payload": {
-         "content": "# Notes"
+         "content": "<form></form>",
+         "version": "1",
+         "answer_schema": {
+          "type": "object"
+         }
         },
-        "content": "# Notes",
-        "attention_bucket": "review"
+        "content": "<form></form>",
+        "version": "1",
+        "attention_bucket": "blocking"
        }
       ],
       "next_cursor": true,
@@ -21412,30 +21422,35 @@
         "attention_bucket": "blocking"
        },
        {
-        "artifact_id": "artifact-000000000000000000000001",
+        "artifact_id": "form-1",
         "agent_id": "0b01aaaabbbbcccc",
         "session": "vera11",
-        "type": "document",
-        "title": "Notes",
+        "type": "html_form",
+        "title": "A form",
         "summary": "",
         "status": "ready",
         "reference_id": "",
         "payload_version": 1,
         "source_message_id": "",
         "source_trace_id": "",
-        "created_at": 1804304002000,
-        "updated_at": 1804304002000,
+        "created_at": 1804304012000,
+        "updated_at": 1804304012000,
         "completed_at": null,
         "deleted_at": null,
         "archived_at": null,
-        "pinned_at": null,
+        "pinned_at": 1804304039000,
         "agent_name": "Vera",
-        "pinned": false,
+        "pinned": true,
         "payload": {
-         "content": "# Notes"
+         "content": "<form></form>",
+         "version": "1",
+         "answer_schema": {
+          "type": "object"
+         }
         },
-        "content": "# Notes",
-        "attention_bucket": "review"
+        "content": "<form></form>",
+        "version": "1",
+        "attention_bucket": "blocking"
        }
       ],
       "next_cursor": true,
@@ -21536,6 +21551,54 @@
         "attention_bucket": "blocking"
        },
        {
+        "artifact_id": "form-1",
+        "agent_id": "0b01aaaabbbbcccc",
+        "session": "vera11",
+        "type": "html_form",
+        "title": "A form",
+        "summary": "Said of it",
+        "status": "ready",
+        "reference_id": "",
+        "payload_version": 1,
+        "source_message_id": "",
+        "source_trace_id": "",
+        "created_at": 1804304012000,
+        "updated_at": 1804304042000,
+        "completed_at": null,
+        "deleted_at": null,
+        "archived_at": null,
+        "pinned_at": 1804304039000,
+        "agent_name": "Vera",
+        "pinned": true,
+        "payload": {
+         "content": "<form></form>",
+         "version": "1",
+         "answer_schema": {
+          "type": "object"
+         }
+        },
+        "content": "<form></form>",
+        "version": "1",
+        "attention_bucket": "blocking"
+       }
+      ],
+      "next_cursor": true,
+      "snapshot_revision": "<revision>",
+      "total": 8,
+      "index_version": 1
+     },
+     "ids": 0
+    },
+    {
+     "call": "inbox",
+     "args": {
+      "limit": 2,
+      "after": "before"
+     },
+     "at": 1804304045000,
+     "result": {
+      "artifacts": [
+       {
         "artifact_id": "artifact-000000000000000000000001",
         "agent_id": "0b01aaaabbbbcccc",
         "session": "vera11",
@@ -21560,24 +21623,7 @@
         },
         "content": "# Notes",
         "attention_bucket": "review"
-       }
-      ],
-      "next_cursor": true,
-      "snapshot_revision": "<revision>",
-      "total": 8,
-      "index_version": 1
-     },
-     "ids": 0
-    },
-    {
-     "call": "inbox",
-     "args": {
-      "limit": 2,
-      "after": "before"
-     },
-     "at": 1804304045000,
-     "result": {
-      "artifacts": [
+       },
        {
         "artifact_id": "artifact-000000000000000000000002",
         "agent_id": "0b01aaaabbbbcccc",
@@ -21614,32 +21660,6 @@
           "url": "https://example.org/a"
          }
         ],
-        "attention_bucket": "review"
-       },
-       {
-        "artifact_id": "artifact-000000000000000000000008",
-        "agent_id": "0b02aaaabbbbcccc",
-        "session": "omar11",
-        "type": "document",
-        "title": "Omar's notes",
-        "summary": "",
-        "status": "ready",
-        "reference_id": "",
-        "payload_version": 1,
-        "source_message_id": "",
-        "source_trace_id": "",
-        "created_at": 1804304009000,
-        "updated_at": 1804304009000,
-        "completed_at": null,
-        "deleted_at": null,
-        "archived_at": null,
-        "pinned_at": null,
-        "agent_name": "Omar",
-        "pinned": false,
-        "payload": {
-         "content": "y"
-        },
-        "content": "y",
         "attention_bucket": "review"
        }
       ],
@@ -21781,6 +21801,37 @@
          "repository": "owner/repo"
         },
         "repository": "owner/repo",
+        "attention_bucket": "blocking"
+       },
+       {
+        "artifact_id": "form-1",
+        "agent_id": "0b01aaaabbbbcccc",
+        "session": "vera11",
+        "type": "html_form",
+        "title": "A form",
+        "summary": "Said of it",
+        "status": "ready",
+        "reference_id": "",
+        "payload_version": 1,
+        "source_message_id": "",
+        "source_trace_id": "",
+        "created_at": 1804304012000,
+        "updated_at": 1804304042000,
+        "completed_at": null,
+        "deleted_at": null,
+        "archived_at": null,
+        "pinned_at": 1804304039000,
+        "agent_name": "Vera",
+        "pinned": true,
+        "payload": {
+         "content": "<form></form>",
+         "version": "1",
+         "answer_schema": {
+          "type": "object"
+         }
+        },
+        "content": "<form></form>",
+        "version": "1",
         "attention_bucket": "blocking"
        },
        {
@@ -21949,37 +22000,6 @@
         "attention_bucket": "review"
        },
        {
-        "artifact_id": "form-1",
-        "agent_id": "0b01aaaabbbbcccc",
-        "session": "vera11",
-        "type": "html_form",
-        "title": "A form",
-        "summary": "Said of it",
-        "status": "ready",
-        "reference_id": "",
-        "payload_version": 1,
-        "source_message_id": "",
-        "source_trace_id": "",
-        "created_at": 1804304012000,
-        "updated_at": 1804304042000,
-        "completed_at": null,
-        "deleted_at": null,
-        "archived_at": null,
-        "pinned_at": 1804304039000,
-        "agent_name": "Vera",
-        "pinned": true,
-        "payload": {
-         "content": "<form></form>",
-         "version": "1",
-         "answer_schema": {
-          "type": "object"
-         }
-        },
-        "content": "<form></form>",
-        "version": "1",
-        "attention_bucket": "review"
-       },
-       {
         "artifact_id": "artifact-00000000000000000000000b",
         "agent_id": "0b02aaaabbbbcccc",
         "session": "omar11",
@@ -22136,6 +22156,37 @@
         "attention_bucket": "blocking"
        },
        {
+        "artifact_id": "form-1",
+        "agent_id": "0b01aaaabbbbcccc",
+        "session": "vera11",
+        "type": "html_form",
+        "title": "A form",
+        "summary": "Said of it",
+        "status": "ready",
+        "reference_id": "",
+        "payload_version": 1,
+        "source_message_id": "",
+        "source_trace_id": "",
+        "created_at": 1804304012000,
+        "updated_at": 1804304042000,
+        "completed_at": null,
+        "deleted_at": null,
+        "archived_at": null,
+        "pinned_at": 1804304039000,
+        "agent_name": "Vera",
+        "pinned": true,
+        "payload": {
+         "content": "<form></form>",
+         "version": "1",
+         "answer_schema": {
+          "type": "object"
+         }
+        },
+        "content": "<form></form>",
+        "version": "1",
+        "attention_bucket": "blocking"
+       },
+       {
         "artifact_id": "artifact-000000000000000000000001",
         "agent_id": "0b01aaaabbbbcccc",
         "session": "vera11",
@@ -22258,37 +22309,6 @@
         "content": "<p>Read me.</p>",
         "version": "1",
         "read_only": true,
-        "attention_bucket": "review"
-       },
-       {
-        "artifact_id": "form-1",
-        "agent_id": "0b01aaaabbbbcccc",
-        "session": "vera11",
-        "type": "html_form",
-        "title": "A form",
-        "summary": "Said of it",
-        "status": "ready",
-        "reference_id": "",
-        "payload_version": 1,
-        "source_message_id": "",
-        "source_trace_id": "",
-        "created_at": 1804304012000,
-        "updated_at": 1804304042000,
-        "completed_at": null,
-        "deleted_at": null,
-        "archived_at": null,
-        "pinned_at": 1804304039000,
-        "agent_name": "Vera",
-        "pinned": true,
-        "payload": {
-         "content": "<form></form>",
-         "version": "1",
-         "answer_schema": {
-          "type": "object"
-         }
-        },
-        "content": "<form></form>",
-        "version": "1",
         "attention_bucket": "review"
        },
        {
@@ -22408,6 +22428,37 @@
         "attention_bucket": "blocking"
        },
        {
+        "artifact_id": "form-1",
+        "agent_id": "0b01aaaabbbbcccc",
+        "session": "vera11",
+        "type": "html_form",
+        "title": "A form",
+        "summary": "Said of it",
+        "status": "ready",
+        "reference_id": "",
+        "payload_version": 1,
+        "source_message_id": "",
+        "source_trace_id": "",
+        "created_at": 1804304012000,
+        "updated_at": 1804304042000,
+        "completed_at": null,
+        "deleted_at": null,
+        "archived_at": null,
+        "pinned_at": 1804304039000,
+        "agent_name": "Vera",
+        "pinned": true,
+        "payload": {
+         "content": "<form></form>",
+         "version": "1",
+         "answer_schema": {
+          "type": "object"
+         }
+        },
+        "content": "<form></form>",
+        "version": "1",
+        "attention_bucket": "blocking"
+       },
+       {
         "artifact_id": "artifact-000000000000000000000001",
         "agent_id": "0b01aaaabbbbcccc",
         "session": "vera11",
@@ -22533,37 +22584,6 @@
         "attention_bucket": "review"
        },
        {
-        "artifact_id": "form-1",
-        "agent_id": "0b01aaaabbbbcccc",
-        "session": "vera11",
-        "type": "html_form",
-        "title": "A form",
-        "summary": "Said of it",
-        "status": "ready",
-        "reference_id": "",
-        "payload_version": 1,
-        "source_message_id": "",
-        "source_trace_id": "",
-        "created_at": 1804304012000,
-        "updated_at": 1804304042000,
-        "completed_at": null,
-        "deleted_at": null,
-        "archived_at": null,
-        "pinned_at": 1804304039000,
-        "agent_name": "Vera",
-        "pinned": true,
-        "payload": {
-         "content": "<form></form>",
-         "version": "1",
-         "answer_schema": {
-          "type": "object"
-         }
-        },
-        "content": "<form></form>",
-        "version": "1",
-        "attention_bucket": "review"
-       },
-       {
         "artifact_id": "artifact-00000000000000000000000b",
         "agent_id": "0b02aaaabbbbcccc",
         "session": "omar11",
@@ -22676,6 +22696,37 @@
         "attention_bucket": "blocking"
        },
        {
+        "artifact_id": "form-1",
+        "agent_id": "0b01aaaabbbbcccc",
+        "session": "vera11",
+        "type": "html_form",
+        "title": "A form",
+        "summary": "Said of it",
+        "status": "ready",
+        "reference_id": "",
+        "payload_version": 1,
+        "source_message_id": "",
+        "source_trace_id": "",
+        "created_at": 1804304012000,
+        "updated_at": 1804304042000,
+        "completed_at": null,
+        "deleted_at": null,
+        "archived_at": null,
+        "pinned_at": 1804304039000,
+        "agent_name": "Vera",
+        "pinned": true,
+        "payload": {
+         "content": "<form></form>",
+         "version": "1",
+         "answer_schema": {
+          "type": "object"
+         }
+        },
+        "content": "<form></form>",
+        "version": "1",
+        "attention_bucket": "blocking"
+       },
+       {
         "artifact_id": "artifact-000000000000000000000001",
         "agent_id": "0b01aaaabbbbcccc",
         "session": "vera11",
@@ -22763,37 +22814,6 @@
          "content": "y"
         },
         "content": "y",
-        "attention_bucket": "review"
-       },
-       {
-        "artifact_id": "form-1",
-        "agent_id": "0b01aaaabbbbcccc",
-        "session": "vera11",
-        "type": "html_form",
-        "title": "A form",
-        "summary": "Said of it",
-        "status": "ready",
-        "reference_id": "",
-        "payload_version": 1,
-        "source_message_id": "",
-        "source_trace_id": "",
-        "created_at": 1804304012000,
-        "updated_at": 1804304042000,
-        "completed_at": null,
-        "deleted_at": null,
-        "archived_at": null,
-        "pinned_at": 1804304039000,
-        "agent_name": "Vera",
-        "pinned": true,
-        "payload": {
-         "content": "<form></form>",
-         "version": "1",
-         "answer_schema": {
-          "type": "object"
-         }
-        },
-        "content": "<form></form>",
-        "version": "1",
         "attention_bucket": "review"
        },
        {

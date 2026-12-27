@@ -5,6 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // An unanswered HTML form has `attention_bucket` `blocking` in `GET /attention/inbox`.
+    ("html_form_attention", 318),
     ("audio_chapter_thumbnails", 317), // `thumbnail_url` on `chapters` and `chapter_sections`.
     // `level`, `parent_index` and `chapter_sections` on an audio artifact's chapters.
     ("nested_audio_chapters", 316),

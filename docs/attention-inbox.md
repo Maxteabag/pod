@@ -41,6 +41,9 @@ shows a readable error. Archived items can be restored.
   chat must not silently discard a waiting decision.
 - **CI is not attention.** `workflow_run` artifacts are excluded from
   `GET /attention/inbox`; an agent blocked by a failure asks a question.
+- **A form waits until it is answered.** An unanswered `ready` form (`render_spec`,
+  and `html_form` from contract 318) is `blocking` in `GET /attention/inbox`, so
+  opening its chat does not archive it. Reports are `review`.
 - **Interruptions are earned.** Turn-done pushes are always `active`. A new
   decision push is `time-sensitive` only when it blocks progress *and* has
   `urgency: time_sensitive`.

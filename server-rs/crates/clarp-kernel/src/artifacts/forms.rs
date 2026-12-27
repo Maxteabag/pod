@@ -219,6 +219,15 @@ pub fn sent(artifact_id: &str, data: &Map<String, Value>) -> Result<Sent, Refuse
     })
 }
 
+/// Whether an open HTML form still waits for its user's answers. One that was answered stays
+/// open for more, and waits for none; a page that takes no answers is a report.
+pub fn unanswered(form: &Artifact) -> bool {
+    form.kind == "html_form"
+        && form.submissions.is_empty()
+        && form.payload.get("read_only") != Some(&Value::Bool(true))
+        && form.payload.get("answer_schema") != Some(&super::reports::read_only_schema())
+}
+
 /// A form is made: its page is kept beside the log, like a report's, and the artifact
 /// names it. Nothing of it is ever changed.
 pub(crate) fn made(

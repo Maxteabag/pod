@@ -2,8 +2,9 @@
 //!
 //! Whether something waits on the user is for the janitor to judge: a real Pod agent
 //! (`clarp-decision-catcher-janitor`, `is_janitor: true`) on the Fast Janitor Default. This
-//! module gives it every reply since the user last spoke, and holds what must be exact: one run
-//! of a chat at a time, one card for a reply, and no card once the user or the chat has moved on.
+//! module gives it every reply and note since the user last spoke, and holds what must be exact:
+//! one run of a chat at a time, one card for a reply, and no card once the user or the chat has
+//! moved on.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -74,7 +75,7 @@ fn eligible(agent: &AgentRecord) -> bool {
 #[derive(Debug, PartialEq)]
 struct Window {
     conversation: Vec<Value>,
-    /// The replies to judge, oldest first.
+    /// The replies and notes to judge, oldest first.
     new: Vec<String>,
     /// When the first message shown was written.
     begins_ms: i64,
@@ -98,8 +99,9 @@ fn by_user(row: &Versioned) -> bool {
         if row.coordination.is_none() && !m.unminted && m.sender.is_none() && m.origin.is_user_send())
 }
 
-/// Every reply the user was shown counts, whatever began its turn: the answer to a card and a
-/// goal's wake begin turns too. `running`: the turn that is not over, whose words may change.
+/// Every reply and every note the user was shown counts, whatever began its turn: the answer
+/// to a card, a goal's wake and another agent's message begin turns too. `running`: the turn
+/// that is not over, which may still settle what it asked.
 fn window(rows: &[Versioned], running: Option<u64>, since: &Since<'_>) -> Check<Window> {
     let mut said = Vec::new();
     let mut from = 0;
@@ -107,15 +109,15 @@ fn window(rows: &[Versioned], running: Option<u64>, since: &Since<'_>) -> Check<
         if row.live || row.coordination.is_some() {
             continue;
         }
-        let (role, reply, text) = match &row.entry {
-            Entry::Message(m) if by_user(row) => ("user", false, &m.text),
-            Entry::Reply(r) if running != Some(r.turn) => ("assistant", true, &r.text),
-            Entry::Note(n) => ("assistant", false, &n.text),
+        let (role, text) = match &row.entry {
+            Entry::Message(m) if by_user(row) => ("user", &m.text),
+            Entry::Reply(r) if running != Some(r.turn) => ("assistant", &r.text),
+            Entry::Note(n) if running != Some(n.turn) => ("assistant", &n.text),
             _ => continue,
         };
         let text = clean_for_display(text, false);
         if !text.is_empty() {
-            said.push((row.entry.id(), role, reply, text, row.ts_ms));
+            said.push((row.entry.id(), role, text, row.ts_ms));
         }
         if since.begins_after(row) {
             from = said.len();
@@ -123,7 +125,7 @@ fn window(rows: &[Versioned], running: Option<u64>, since: &Since<'_>) -> Check<
     }
     let new: Vec<String> = said[from..]
         .iter()
-        .filter(|(_, _, reply, ..)| *reply)
+        .filter(|(_, role, ..)| *role == "assistant")
         .map(|(id, ..)| (*id).to_owned())
         .collect();
     if new.is_empty() {
@@ -132,11 +134,11 @@ fn window(rows: &[Versioned], running: Option<u64>, since: &Since<'_>) -> Check<
     let shown = &said[from.saturating_sub(EARLIER)..];
     let earlier = from.min(EARLIER);
     Ok(Window {
-        begins_ms: shown[0].4,
+        begins_ms: shown[0].3,
         conversation: shown
             .iter()
             .enumerate()
-            .map(|(at, (id, role, _, text, _))| {
+            .map(|(at, (id, role, text, _))| {
                 if at < earlier {
                     return json!({"id": id, "role": role, "text": janitor::shown(text, 4000)});
                 }
@@ -616,21 +618,33 @@ mod tests {
     }
 
     #[test]
-    fn a_note_is_shown_and_not_judged() {
-        let note = Entry::Note(Note {
-            id: "note".into(),
-            turn: 2,
-            text: "The build is green.".into(),
-            trace_id: None,
-        });
-        let rows = [
-            asks("ask", 10),
-            Versioned::of(note, 1, 15),
-            says("q", 2, 20),
-        ];
-        let window = window(&rows, None, &START).unwrap();
-        assert_eq!(window.new, ["q"]);
-        assert_eq!(window.conversation[1]["text"], "The build is green.");
+    fn a_note_is_judged_as_a_reply_is() {
+        let note = |id: &str, turn, at| {
+            let text = format!("text of {id}");
+            let trace_id = None;
+            let id = id.into();
+            Versioned::of(
+                Entry::Note(Note {
+                    id,
+                    turn,
+                    text,
+                    trace_id,
+                }),
+                1,
+                at,
+            )
+        };
+        // The turn answered another agent: the note is all the user was shown of it.
+        let rows = [asks("ask", 10), note("note", 2, 15)];
+        assert_eq!(new_of(&rows, None, &START), ["note"]);
+        assert_eq!(new_of(&rows, Some(2), &START), [""; 0]);
+        let rows = [note("a", 1, 5), says("b", 2, 20), note("c", 3, 30)];
+        assert_eq!(new_of(&rows, None, &START), ["a", "b", "c"]);
+        let since = Since {
+            judged: Some("b"),
+            ms: 0,
+        };
+        assert_eq!(new_of(&rows, None, &since), ["c"]);
     }
 
     #[test]

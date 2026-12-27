@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// What an agent of the stand-in Claude tells its user, from a turn that answers another agent.
+const TOLD: &str = "The audit is done. Want me to delete the old backups now?";
+
 fn catcher_host(place: &Place) -> (Host, TcpListener) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
@@ -18,14 +21,21 @@ if "--version" in sys.argv:
 incoming = json.loads(sys.stdin.readline())
 text = "\n".join(b["text"] for b in incoming["message"]["content"] if b.get("type") == "text")
 session = os.environ.get("CLARP_SESSION", "default")
-req = urllib.request.Request(
-    {url:?},
-    data=json.dumps({{"session": session, "prompt": text}}).encode(),
-    headers={{"Content-Type": "application/json", "X-Pod-Janitor-Id": "decision_catcher"}},
-    method="POST",
-)
-with urllib.request.urlopen(req, timeout=30) as resp:
-    verdict = resp.read().decode()
+def asked(url, body, **headers):
+    req = urllib.request.Request(
+        url, data=json.dumps(body).encode(), headers={{"Content-Type": "application/json", **headers}}, method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return resp.read().decode()
+if session == "clarp-decision-catcher-janitor":
+    verdict = asked({url:?}, {{"session": session, "prompt": text}}, **{{"X-Pod-Janitor-Id": "decision_catcher"}})
+else:
+    ran = json.loads(asked(os.environ["CLARP_SERVER_URL"].rstrip("/") + "/tools/run", {{
+        "tool": "clarp-admin", "argv": ["tell-user", "--from", session, "--text", {TOLD:?}],
+        "env": {{"CLARP_PROVIDER_TURN": os.environ["CLARP_PROVIDER_TURN"]}},
+    }}, Authorization="Bearer " + os.environ["CLARP_TOOL_TOKEN"]))
+    assert ran["exit"] == 0, ran
+    verdict = "Told the user."
 def send(kind, **fields):
     print(json.dumps({{"type": kind, "session_id": "dc-" + session, **fields}}), flush=True)
 send("system", subtype="init")
@@ -214,6 +224,37 @@ fn a_question_is_caught_behind_a_later_line_of_a_turn_no_message_began() {
         .collect();
     assert_eq!(made.len(), 1);
     assert_eq!(made[0]["payload"]["source_message_id"], new[0]["id"]);
+}
+
+/// A question the agent told its user from a turn that answers another agent. The turn's own
+/// reply is the agents', so the note is all the user is shown and all there is to judge.
+#[test]
+fn a_question_told_from_a_turn_for_another_agent_becomes_a_card() {
+    let place = Place::new("decision-note");
+    let (host, listener) = catcher_host(&place);
+    let helper = host.new_agent("Helper");
+    let oak = json!({"name":"Oak","session":"oak","backend":"claude"});
+    host.post("/agents", oak);
+    host.post(
+        "/send",
+        json!({"session":"oak","text":"The audit is finished.","client_msg_id":"report",
+               "origin":"agent","sender":helper}),
+    );
+    let (socket, prompt) = janitor_content(&listener, "decision_catcher");
+    let given = payload(&prompt);
+    let said = given["conversation"].as_array().unwrap();
+    assert_eq!(said.len(), 1, "{given}");
+    assert_eq!(
+        (&said[0]["text"], &said[0]["new"]),
+        (&json!(TOLD), &json!(true))
+    );
+    let mut verdict = deploy_card();
+    verdict["message_id"] = said[0]["id"].clone();
+    classify(socket, verdict);
+    wait_for("the card", || host.get("/attention")["count"] == 1);
+    let made = cards(&host, "oak", "decision");
+    assert_eq!(made.len(), 1);
+    assert_eq!(made[0]["payload"]["source_message_id"], said[0]["id"]);
 }
 
 #[test]
