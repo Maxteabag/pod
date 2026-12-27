@@ -194,7 +194,7 @@ pub async fn keep(fleet: FleetHandle, mut told: mpsc::UnboundedReceiver<Told>, w
         };
         works.helpers.writing();
         // A turn told twice is kept once, and counted once.
-        let had = fleet.kept(KIND, name.clone()).await;
+        let had = fleet.kept_book(KIND, name.clone()).await;
         let known = matches!(&had, Ok(Some(had)) if *had == written);
         let kept = fleet.keep(KIND, name, Some(written)).await;
         works.helpers.wrote(match (&had, &kept) {
