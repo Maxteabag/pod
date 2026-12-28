@@ -419,7 +419,7 @@ fn oracle_gemini_that_answered_and_handed_on_is_not_told_to_answer_again() {
             .told()
             .iter()
             .filter(|v| v["clientContent"]["turnComplete"] == true)
-            .map(|v| said_to_gemini(v))
+            .map(said_to_gemini)
             .collect()
     };
     for (n, question, answer) in [
