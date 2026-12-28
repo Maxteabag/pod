@@ -388,8 +388,7 @@ impl Actor {
             Some(Turn::Parked(live)) if live.id.0 == turn && !live.wait.is_for_an_account() => {
                 live.message_seq
             }
-            // The turn of the agent's fork runs as well, beside the agent's own.
-            _ => return Ok(self.fork_trace(turn)),
+            _ => return Ok(None),
         };
         let message = self.message_at(message_seq)?;
         Ok(Some(message.trace_id.unwrap_or_default()))
@@ -515,6 +514,7 @@ impl Actor {
             paused: agent.is_paused(),
             revision: agent.queue_revision(),
             steerable: self.steerable && agent.live().is_some(),
+            cuttable: agent.live_cuttable(),
         }
     }
 

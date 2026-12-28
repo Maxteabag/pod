@@ -782,49 +782,32 @@ Rules:
   Apps draw the fork when the feature is listed in `/server-info` and the agent's row
   in `/agents/snapshot` has `conversation_fork: true`. The Host enables eligible agents
   by default. The owner can disable forks or limit them with `[conversation_forks]`.
-  From contract 322 (`conversation_fork_own_turns`), `own_turns = false` there keeps forks
-  beside every turn that is not the user's own (another agent's message, a schedule, an
-  automation, a goal's wake) and gives what the user writes during a turn of their own to
-  that turn, as where no fork is available. A turn that was given the user's words counts as
-  theirs until it has answered them. The agent's row still says `conversation_fork: true`.
-  From contract 263 (`conversation_fork_all_turns`), a default send in Conversation view
-  can go straight to a read-only fork beside a running main turn with either `user` or
-  `agents` audience. Claude, Codex, OpenCode, DeepSeek and Grok copy the main provider
-  session. Antigravity ACP and Muse open a separate session with bounded recent journal
-  context. The fork resumes its own provider session on subsequent messages. Session
-  view keeps one session.
-  - `/log?session=X` returns the fork's rows in the main chat's order, as ordinary rows
-    with `audience: "user"`; their `session_id` is the fork's, for every row of a turn the
-    fork answered (the user's message included). The fork never appears as a chat or
-    roster entry of its own.
-  - `/live?session=X` while a fork's turn runs: `turn` and `items` are the fork's turn,
-    which is what the user talks to. The agent's own turn is told beside it in
-    `main_turn`: `{turn_id, audience, status, started_at_ms, tool_count, activity}`, where
-    `activity` has only `state` and, for a tool, `tool.name` (no headline); `null` when the
-    agent's own turn is not running. Without a fork's turn, `main_turn` is absent.
-  - On the live event stream, changes of the agent's own turn go out as the op
-    `{op: "main_turn", conv, main_turn}` (the same object, or `null` when it is no longer
-    running or the fork's turn has ended); a reducer that does not know the op leaves it
-    alone. The fork's turn and the agent's own are shown from two numberings of events: when
-    one takes over from the other, the next event is numbered past what a client holds, so
-    it fetches `/live` again. Neither turn is ended for the other.
-  - `POST /stop` for the session stops the fork's turn when one runs, in one step, and
-    leaves the agent's own turn and its queue as they are (`queue_paused: false`). To stop
-    the agent's own turn then, send `target: "main"` in the body. A fork's turn the user
-    stopped ends as `interrupted`. `clarp-admin stop` always stops the agent's own turn.
-  - Further messages of the user's before the merge go to the same fork. The merge note,
-    which tells the agent's own session what the fork was asked, said and did when its next
-    turn begins, is the Host's alone: apps show nothing for it.
-  - A fork that cannot start, or fails before it answers, loses no row: the user's message
-    stays a normal queued message and runs as it would have without a fork. A Stop of a
-    fork that has not begun to answer settles its message as stopped; it does not run later.
-  - Never two sessions answer the user at once: a message of the user's that arrives while
-    the fork's turn runs and the agent's own session is free waits, and the agent's own turn
-    for it begins when the fork's turn ends, opening with the note.
-  - Known limit: the fork takes the user's message when its first reply or tool call is read.
-    If the agent's own turn ends in the moment between the fork's first action and that read
-    (or while the Host is away), the message is given back and answered once by the agent's
-    own session; the fork's first action (a relay, a note) may then have gone out as well.
+  Another key there, such as `own_turns` of contract 322, changes nothing.
+  From contract 326 (`conversation_fork_front_desk`), a default send in Conversation view that
+  comes while a turn runs goes to the front desk that answers in `casual` view (see
+  [Conversation and Session views](#conversation-and-session-views)). It is a copy of the agent's
+  session that can only read, or, for a tool whose sessions cannot be copied, a session that is
+  given the chat and the running turn. It chooses one of:
+  - it answers, and the turn goes on. The answer is an ordinary assistant row with
+    `audience: "user"`, no turn and the trace of the message. It is written only while that turn
+    still runs and the user has written nothing newer; otherwise the message is judged again, or is
+    the agent's own where it is idle.
+  - it hands the message to the agent: into the running turn where that takes words, or to run
+    by itself when the turn ends. It may say so in the chat, or leave the answer to the agent.
+  - it stops the turn, and the agent goes on with the message. What it says of that is written
+    once the turn is gone.
+
+  The send is answered at once (`queued: false`, and `while_busy: "steer"` where it asked for
+  that). Messages sent before anything is chosen are judged together, as one, and get one answer.
+  A message that is not answered there reaches the agent word for word and in the order it was sent,
+  also where the front desk's model fails, or the Host restarts before it has chosen.
+  Something the user sends past the front desk meanwhile (with `after_turn` or `take_over`, in
+  Session view, in a call) first gives those messages to the agent. Where the agent cannot take
+  them within 10 seconds, the send is `503` and nothing of it is kept: send it again.
+  `/live`, `POST /stop` and the queue are the agent's own turn's, as without forks.
+  An older Host ran a second, read-only turn beside the agent's own: its rows have a `session_id`
+  of their own, `/live` and the live event stream had `main_turn`, and `POST /stop` took
+  `target: "main"`. Such rows stay as they were written.
 - **`missing: true`** with an empty `turns` means the agent has no
   conversation yet. Render it as empty, not as an error.
 - **Where a turn's working line goes (feature `live_read_rows`, Rust Host contract 185).** After
@@ -1121,7 +1104,7 @@ comes next they stay `commentary`. A plan counts as work from contract
 the first words as an answer too. Each message the turn answers keeps
 its answer, also one given before a follow-up was read into the turn; two replies with no work
 between them are both answers. The first words after a message of the user's own that was read
-into the running turn, also where the front desk of a `casual` chat handed it over, are its answer
+into the running turn, also where the front desk handed it over, are its answer
 whatever comes next, work included (feature
 `steer_answered`, contract 296): the row enters as soon as it is written, with `phase` `final`.
 Words after another agent's message, and the turn's later words, are decided as above. When the
@@ -1912,10 +1895,10 @@ Rules:
   A turn that carries the user's own words (the user's turn, a front desk's
   relay) is not cut: there the rules below hold. Where the owner lets the
   agent answer through a conversation fork (feature `conversation_fork`), the
-  fork answers beside the running turn as before. A Host from contract 187
+  front desk decides what the send does to the turn. A Host from contract 187
   before 192 cuts the turn whatever its tool; an older Host still lets the
   send wait or steers it as below.
-- When a Conversation fork is unavailable, a user's send is steered into the
+- Where no front desk decides (conversation forks off, or Session view), a user's send is steered into the
   running turn if its backend can take it. A Codex turn takes it at once, and its `/log` row
   follows at once. An OpenCode or DeepSeek turn on its chat lane (issue 784) takes it at once
   too, and its `/log` row follows when OpenCode reads it, at its next step after the running
@@ -2230,10 +2213,9 @@ A turn that cannot be cut (a Codex native goal's own turn, the tool's compaction
 a move, where `POST /turn-queue/<id>/take-over` refuses `turn_not_cuttable`) and cannot take the
 send now is waited for, whatever was asked: `steer` or `take_over` answer `while_busy:
 "after_turn"` with reason `turn_not_cuttable`. Where such a turn takes words now, `steer` reads
-the send in as usual. Where a conversation fork answers the user beside
-the agent's own turn (feature `conversation_fork_all_turns`, contract 263), `steer` and
-an omitted `while_busy` prefer the fork to steering or waiting on the main turn, except beside
-the user's own turn where the owner set `own_turns = false` (contract 322). An explicit
+the send in as usual. Where the agent's `conversation_fork` is on, `steer` and an omitted
+`while_busy` give a send in Conversation view to the front desk (feature
+`conversation_fork_front_desk`, contract 326), which decides what it does to the turn. An explicit
 `after_turn` or `take_over` acts on the main turn. Session view keeps its usual busy-send
 behavior.
 
@@ -3552,7 +3534,7 @@ track off drops what is held. Lingering does not sweep in quiet hours, and holds
 
 What is said of an earlier turn never goes ahead of an answer that is on its way. While the agent
 answers a newer message (a turn of the user's runs or waits for its next attempt, their message
-waits behind another turn, or a fork answers them), a Second Thought and its deep research are held
+waits behind another turn, or the front desk has it), a Second Thought and its deep research are held
 in the same way. Nothing is asked of the model until that answer is in the chat; then it judges the
 finding with the answer before it. A turn that works for another agent, hidden from the user's chat,
 holds nothing up, and Lingering, which is about no one turn, does not wait.

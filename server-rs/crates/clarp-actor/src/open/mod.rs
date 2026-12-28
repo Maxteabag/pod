@@ -127,7 +127,7 @@ impl Actor {
     pub fn dormant_log_meta(&self) -> DormantLogMeta {
         DormantLogMeta {
             floor: self.recorder.floor(),
-            has_fork: self.fork.has_record(),
+            has_fork: self.had_fork,
             helper_chat_marked: self.helper_chat_marked(),
             turn_sessions: self.recorder.turn_session_runs().clone(),
         }
@@ -235,17 +235,16 @@ impl Actor {
         out.changed.speech = actor.speech.next().is_some();
         actor.read_turn_notes()?;
         // The process of the turn that ended last may still run: no turn is launched before
-        // it is gone, the fork's held turn and the live turn included.
+        // it is gone, the live turn included.
         actor.take_up_lingering(&mut out, now_ms);
         actor.read_afterthoughts()?;
-        // The fork is taken up before the agent's own turn is rejoined: a turn of the user's
-        // that was held for the fork's turn (never launched) is held again, not started
-        // beside it.
-        actor.fork_take_up(&mut out, now_ms)?;
+        let unanswered = actor.take_up_an_old_fork()?;
         if let Some(mut recovered) = actor.recover_takeover(now_ms)? {
             recovered.changed.speech |= out.changed.speech;
             recovered.actions.splice(0..0, out.actions);
-            actor.fork_restore(&mut recovered, now_ms)?;
+            actor.resume_deferred(&mut recovered, now_ms)?;
+            actor.take_up_undecided(&mut recovered, now_ms)?;
+            recovered.absorb(actor.queue_together(&unanswered, now_ms)?);
             return Ok((self, recovered));
         }
         let live = match actor.recorder.agent().live() {
@@ -267,8 +266,9 @@ impl Actor {
             out.changed.queue |= settled.changed.queue;
             out.changed.conversation |= settled.changed.conversation;
         }
-        // What the fork had waiting goes on, now that the agent's own turn is where it was.
-        actor.fork_restore(&mut out, now_ms)?;
+        actor.resume_deferred(&mut out, now_ms)?;
+        actor.take_up_undecided(&mut out, now_ms)?;
+        out.absorb(actor.queue_together(&unanswered, now_ms)?);
         Ok((self, out))
     }
 
@@ -619,7 +619,10 @@ impl Actor {
             shown_revision: 0,
             remembered: Remembered::default(),
             turn_notes: (0, 0),
-            fork: fork::Lane::default(),
+            had_fork: false,
+            untold_forks: std::collections::BTreeMap::new(),
+            undecided: Vec::new(),
+            deferred: None,
             afterthoughts: afterthoughts::Unseen::default(),
             lingering: None,
             primed: None,

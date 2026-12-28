@@ -4,7 +4,7 @@ impl Worker {
     /// Carries out an action that neither a terminal nor the account pool holds back.
     pub(in crate::agent) fn carry_out_now(&mut self, action: Action) {
         // Recheck at launch, including older agents, retries and queued work after revocation.
-        if let Action::Launch(order) | Action::Fork(order) = &action
+        if let Action::Launch(order) = &action
             && self.setup.record.backend != clarp_backend::gateway::ID
             && self.setup.org.gateway(&self.setup.gateway).profiles_only()
         {
@@ -16,7 +16,7 @@ impl Worker {
             );
             return;
         }
-        if matches!(action, Action::Launch(_) | Action::Fork(_)) {
+        if matches!(action, Action::Launch(_)) {
             self.opencode_store();
         }
         // A turn the owner sent, by himself or through the Oracle, makes this agent's lanes his
@@ -545,7 +545,6 @@ impl Worker {
                 self.write_followup(socket, input);
                 return;
             }
-            Action::Fork(order) => self.launch_fork(*order, tx),
             // The check can take seconds: it runs on a thread of its own, and its answer
             // comes back as any other. One runs at a time: a check asked for meanwhile is
             // made when it is over, the newest of them only.
@@ -576,20 +575,6 @@ impl Worker {
                     checks.not_started();
                 }
                 spawned
-            }
-            Action::ForkFollow {
-                turn,
-                attempt,
-                socket,
-            } => {
-                let starting = self.shim_may_be_starting(turn, Some(attempt));
-                std::thread::Builder::new()
-                    .name(format!("fork-{}", turn.0))
-                    .spawn(move || {
-                        launcher::follow_rejoined(&socket, starting, &|told| {
-                            tell(&tx, turn, attempt, told)
-                        })
-                    })
             }
         };
         if let Err(error) = spawned {

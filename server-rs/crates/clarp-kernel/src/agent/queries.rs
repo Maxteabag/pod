@@ -421,15 +421,6 @@ impl Agent {
             && !native_goal
     }
 
-    /// Whether the live turn began for the user: with a message of theirs, or with one that
-    /// carries their word (a front desk's relay). Every other turn, another agent's, a
-    /// schedule's, an automation's or a goal's wake, is work the user may not know of.
-    pub fn live_began_for_the_user(&self) -> bool {
-        self.live
-            .as_ref()
-            .is_some_and(|live| self.live_user_word || live.origin().is_user_send())
-    }
-
     /// Whether the live turn may be cut for a message of the owner's that takes it over: not a
     /// Codex native goal's own turn, nor the tool's compaction or summary for a move. No live
     /// turn is cuttable too: there is nothing to cut.

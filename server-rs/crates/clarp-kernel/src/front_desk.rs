@@ -1,21 +1,24 @@
 //! What a worker is told of the words said while it worked.
 //!
-//! In a casual chat a front desk answers the user in the agent's name while the agent's tool
-//! works. To the user the two are one, so the tool is told, when it takes the user's words up
+//! In Casual view, and in Conversation view with conversation forks on, a front desk answers the
+//! user in the agent's name while the agent's tool works. To the user the two are one, so the tool is told, when it takes the user's words up
 //! again, what was said in its name, what the user wrote meanwhile, and what became of it. It
 //! is read from the log each time: nothing has to remember that it is still to be told.
 
-use std::fmt::Write as _;
-
 use serde::Serialize;
+
+use crate::conversation::Message;
+use crate::turn::{FRONT_DESK, Origin};
 
 const REPLY: &str = "director-";
 const WORK: &str = "director-work-";
 
 /// The longest text of a line that only points at a text the worker has.
 const POINTER_MOST: usize = 240;
-/// The most the lines come to together. The newest are kept, each of them whole.
-const ALL_MOST: usize = 48_000;
+/// The most the lines come to together, in bytes: past what any conversation comes to, and
+/// within what a tool reads. The newest are whole. An older one that does not fit says how long
+/// it is and under which id it stands in the chat, so nothing is left out unsaid.
+const ALL_MOST: usize = 1_000_000;
 
 /// The id of the front desk's reply to the message with this id.
 pub fn reply_id(message: &str) -> String {
@@ -25,6 +28,20 @@ pub fn reply_id(message: &str) -> String {
 /// The id under which the message with this id is handed to the worker.
 pub fn work_id(message: &str) -> String {
     format!("{WORK}{message}")
+}
+
+/// The user's message as the worker is handed it: word for word, under an id of its own. The
+/// user's own row shows these words already, so no chat view shows them a second time.
+pub fn handover(message: &Message) -> Message {
+    Message {
+        id: work_id(&message.id),
+        marked: false,
+        unminted: true,
+        origin: Origin::Trigger {
+            name: FRONT_DESK.to_owned(),
+        },
+        ..message.clone()
+    }
 }
 
 /// Whether the row with this id is something the front desk said.
@@ -70,6 +87,8 @@ pub enum Said {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
+    /// The id of the row it is of.
+    pub id: String,
     pub at_ms: i64,
     pub said: Said,
     pub text: String,
@@ -83,6 +102,18 @@ impl Line {
                 Became::StoppedBeforeAnAnswer | Became::FailedBeforeAnAnswer
             ))
         )
+    }
+
+    /// The same line with where its words stand instead of them.
+    fn referred_to(&self) -> Self {
+        let long = self.text.trim().len();
+        Self {
+            text: format!(
+                "({long} bytes, too long to repeat: row {} of this chat)",
+                self.id
+            ),
+            ..self.clone()
+        }
     }
 
     fn written(&self, now_ms: i64) -> String {
@@ -119,7 +150,14 @@ impl Line {
 
 /// The note, from the lines in any order. `None` where the worker's own session holds all there
 /// is to know: nobody spoke in its name, and (`tells_of_stops`) no work of its was cut short.
-pub fn note(mut lines: Vec<Line>, tells_of_stops: bool, now_ms: i64) -> Option<String> {
+/// `most`: the bytes there is room for, where the tool takes its prompt on its command line.
+pub fn note(
+    mut lines: Vec<Line>,
+    tells_of_stops: bool,
+    most: Option<usize>,
+    now_ms: i64,
+) -> Option<String> {
+    let most = most.map_or(ALL_MOST, |most| most.min(ALL_MOST));
     let spoken_for = lines.iter().any(|line| line.said == Said::FrontDesk);
     let cut_short = lines.iter().any(Line::is_cut_short);
     if !spoken_for && !(tells_of_stops && cut_short) {
@@ -129,24 +167,17 @@ pub fn note(mut lines: Vec<Line>, tells_of_stops: bool, now_ms: i64) -> Option<S
     let mut kept = Vec::new();
     let mut size = 0;
     for line in lines.iter().rev() {
-        let line = line.written(now_ms);
-        size += line.len();
-        if size > ALL_MOST && !kept.is_empty() {
-            break;
+        let mut written = line.written(now_ms);
+        if size + written.len() > most {
+            written = line.referred_to().written(now_ms);
         }
-        kept.push(line);
+        size += written.len();
+        kept.push(written);
     }
-    let left_out = lines.len() - kept.len();
     let mut note = String::from(
         "What was said in this chat since your last finished turn, oldest first. To the user, \
          whoever answers here is you.\n",
     );
-    if left_out > 0 {
-        let _ = writeln!(
-            note,
-            "({left_out} earlier lines left out; they stand in this chat)"
-        );
-    }
     for line in kept.iter().rev() {
         note.push_str(line);
         note.push('\n');
@@ -192,6 +223,7 @@ mod tests {
 
     fn line(at_s: i64, said: Said, text: &str) -> Line {
         Line {
+            id: format!("u-{at_s}"),
             at_ms: at_s * 1_000,
             said,
             text: text.into(),
@@ -213,6 +245,7 @@ mod tests {
                 line(70, Said::User(None), "Hi"),
             ],
             false,
+            None,
             362_000,
         )
         .unwrap();
@@ -234,25 +267,46 @@ mod tests {
     fn nothing_is_told_that_the_worker_knows_itself() {
         let asked = || line(1, Said::AskedNow, "Tidy up");
         let stopped = || line(0, Said::User(Some(Became::StoppedBeforeAnAnswer)), "Report");
-        assert_eq!(note(vec![asked()], true, 2_000), None);
-        assert_eq!(note(vec![stopped(), asked()], false, 2_000), None);
-        let told = note(vec![stopped(), asked()], true, 2_000).unwrap();
+        assert_eq!(note(vec![asked()], true, None, 2_000), None);
+        assert_eq!(note(vec![stopped(), asked()], false, None, 2_000), None);
+        let told = note(vec![stopped(), asked()], true, None, 2_000).unwrap();
         assert!(!told.contains("in your name"), "nobody spoke for it");
     }
 
     #[test]
-    fn a_long_thread_keeps_its_newest_lines_and_says_how_many_it_left_out() {
-        let lines = (0..30)
-            .map(|n| {
-                let text = format!("N{n}. {} END{n}.", "å".repeat(2_000));
-                line(n, Said::FrontDesk, &text)
-            })
-            .collect();
-        let told = note(lines, false, 30_000).unwrap();
-        assert!(told.contains("N29. ") && !told.contains("N0. "));
-        assert!(told.contains("END29."), "a line that is kept is kept whole");
-        assert!(told.contains("earlier lines left out"));
-        assert!(told.len() < ALL_MOST + 2_000, "{}", told.len());
+    fn long_words_are_told_whole_and_only_an_extreme_one_by_where_it_stands() {
+        let long = |mark: &str| format!("{mark} {} END-{mark}", "å".repeat(30_000));
+        let told = note(
+            vec![
+                line(1, Said::User(None), &long("ASKED")),
+                line(2, Said::FrontDesk, &long("SAID")),
+            ],
+            false,
+            None,
+            3_000,
+        )
+        .unwrap();
+        for words in [long("ASKED"), long("SAID")] {
+            assert!(told.contains(&words), "every sign of it is told");
+        }
+
+        let extreme = "x".repeat(ALL_MOST);
+        let told = note(
+            vec![
+                line(1, Said::User(None), "EARLIER"),
+                line(2, Said::User(None), &extreme),
+                line(3, Said::FrontDesk, "SAID"),
+            ],
+            false,
+            None,
+            4_000,
+        )
+        .unwrap();
+        assert!(told.contains("the user: EARLIER") && told.contains("SAID"));
+        assert!(
+            told.contains("(1000000 bytes, too long to repeat: row u-2 of this chat)"),
+            "{told}"
+        );
     }
 
     #[test]

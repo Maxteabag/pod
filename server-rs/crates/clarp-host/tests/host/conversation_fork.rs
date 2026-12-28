@@ -1,809 +1,440 @@
-//! The conversation fork through the edge (issue 718, clarp-ios#139): what the apps read of it.
-//! A stand-in of Claude Code holds the agent's own turn (for another agent) and the fork's
-//! turn open, so that `/live` and `/stop` are asked while both run.
+//! What the user writes in Conversation view while the agent works, where the owner has
+//! conversation forks on (issue 718): the front desk judges it, so the user gets one answer, what
+//! they correct is acted on without another word of theirs, and nothing they sent is lost.
 
+use super::casual_front_desk::{Desk, SESSION, hands_on, replies, steerable, stops, with};
 use super::*;
 
-/// A stand-in of Claude Code. The session it says is the one it was named or resumed. A turn
-/// of the fork (its prompt carries the fork's brief) answers at once unless the user's words
-/// say `QUIET`; every turn notes its launch in `launches` (whose it is, and the user's words)
-/// and holds until `finish-<whose>` or `finish` is there, or until it is stopped, when it
-/// leaves `<whose>-gone`.
-const CLAUDE: &str = r#"#!/usr/bin/env python3
-import json
-import pathlib
-import signal
-import sys
-import time
+const QUIET: &str = "600000";
 
-if "--version" in sys.argv:
-    print("2.1.320 (Claude Code)")
-    raise SystemExit(0)
-
-def after(flag):
-    return sys.argv[sys.argv.index(flag) + 1] if flag in sys.argv else None
-
-sid = after("--session-id") or after("--resume") or "stand-in"
-root = pathlib.Path(__file__).resolve().parent
-incoming = json.loads(sys.stdin.readline())
-prompt = incoming["message"]["content"][0]["text"]
-whose = "fork" if "You are a short-lived fork" in prompt else "main"
-said = next((line for line in prompt.splitlines() if line.startswith("U:")), "")
-with (root / "launches").open("a") as lines:
-    lines.write(json.dumps({"whose": whose, "said": said, "session": sid}) + "\n")
-
-def stopped(*_):
-    (root / f"{whose}-gone").write_text("stopped")
-    raise SystemExit(0)
-
-signal.signal(signal.SIGTERM, stopped)
-# Claude Code is asked to stop with an interrupt first.
-signal.signal(signal.SIGINT, stopped)
-
-def send(kind, **fields):
-    print(json.dumps({"type": kind, "session_id": sid, **fields}), flush=True)
-
-send("system", subtype="init")
-denied = whose == "fork" and "DENIED" in said
-if denied:
-    send("assistant", message={"id":"msg_tool","content":[
-        {"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"rg -n test"}}]})
-    send("user", message={"content":[
-        {"type":"tool_result","tool_use_id":"toolu_1","is_error":True,"content":"Denied"}]})
-elif whose == "main" and "MUST answer the user now" in prompt:
-    send("assistant", message={"id":"msg_main","content":[{"type":"text","text":"Recovered."}]})
-elif whose == "fork" and "QUIET" not in prompt:
-    # Streamed, as Claude Code streams: the reply is whole at its message_stop.
-    def event(body):
-        send("stream_event", event=body)
-    source = root / "fork-answer"
-    answer = source.read_text() if source.exists() else "Here, from the fork."
-    event({"type": "message_start", "message": {"id": "msg_fork_" + str(time.time_ns()) if source.exists() else "msg_fork"}})
-    event({"type": "content_block_start", "index": 0,
-           "content_block": {"type": "text", "text": answer}})
-    event({"type": "message_stop"})
-(root / f"{whose}-running").write_text(sid)
-for _ in range(3000):
-    if (root / "finish").exists() or (root / f"finish-{whose}").exists():
-        break
-    time.sleep(0.02)
-send("result", subtype="success", is_error=False, result="" if denied else "done")
-(root / f"{whose}-gone").write_text("finished")
-"#;
-
-const OWNER: &str = "fixture-owner-token";
-
-fn row(host: &Host, session: &str) -> Value {
-    host.get("/agents/snapshot")["agents"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["session"] == session)
-        .unwrap()
-        .clone()
+/// The agent at work on the user's first message, `ask`, in Conversation view.
+fn at_work(name: &str, plan: Value, decisions: Value) -> Desk {
+    let desk = Desk::new(name, plan, decisions, QUIET);
+    desk.is_read_in("conversation");
+    desk.host.send(SESSION, "Why did the export fail?", "ask");
+    desk.began(1);
+    desk
 }
 
-fn live(host: &Host, session: &str) -> Value {
-    host.get(&format!("/live?session={session}"))
+/// Handed over without a word.
+fn silent(when: &str) -> Value {
+    with(hands_on(when, ""), "say", Value::Null)
 }
 
-fn log_row(host: &Host, session: &str, id: &str) -> Option<Value> {
-    host.get(&format!("/log?session={session}&limit=100"))["turns"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["id"] == id)
-        .cloned()
+/// What the user reads: who said it, and what.
+fn read(host: &Host) -> Vec<(String, String)> {
+    let chat = host.get(&format!(
+        "/log?session={SESSION}&view=conversation&limit=200"
+    ));
+    let of = |row: &Value, name: &str| row[name].as_str().unwrap_or_default().to_owned();
+    let rows = chat["turns"].as_array().unwrap().iter();
+    rows.map(|row| (of(row, "role"), of(row, "text"))).collect()
 }
 
-/// Follows the Host's events as an app with the chat open does, presenting the owner's token
-/// (`Host::listen_at` presents none).
-fn follow(host: &Host, path: &str) -> Arc<Mutex<Vec<Value>>> {
-    use std::io::{BufRead, Write};
-    let heard = Arc::new(Mutex::new(Vec::new()));
-    let mut stream = std::net::TcpStream::connect(&host.address).unwrap();
-    let asked = format!(
-        "GET {path} HTTP/1.1\r\nHost: test\r\nAuthorization: Bearer {}\r\n\
-         Accept: text/event-stream\r\n\r\n",
-        host.token
-    );
-    stream.write_all(asked.as_bytes()).unwrap();
-    let collected = heard.clone();
-    std::thread::spawn(move || {
-        for line in std::io::BufReader::new(stream).lines() {
-            let Ok(line) = line else { break };
-            if let Some(event) = line
-                .strip_prefix("data:")
-                .and_then(|data| serde_json::from_str::<Value>(data.trim_start()).ok())
-            {
-                collected.lock().unwrap().push(event);
-            }
-        }
-    });
-    heard
-}
-
-/// The operations of the agent's `live` events heard so far, in order.
-fn live_ops(heard: &Arc<Mutex<Vec<Value>>>, session: &str) -> Vec<Value> {
-    heard
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|event| event["type"] == "live" && event["session"] == session)
-        .flat_map(|event| event["ops"].as_array().cloned().unwrap_or_default())
+fn answers(host: &Host) -> Vec<String> {
+    let said = read(host).into_iter();
+    said.filter(|(role, text)| role == "assistant" && !text.is_empty())
+        .map(|(_, text)| text)
         .collect()
 }
 
-/// A Host with the stand-in, whose owner lets `oak` answer through a fork, and `oak` in
-/// Conversation view; the stand-ins end however the test ends.
-pub(super) struct Forking {
-    place: Place,
-    pub(super) host: Host,
-    _finish: Finish,
+fn waiting(host: &Host) -> Vec<String> {
+    let queue = host.get(&format!("/turn-queue?session={SESSION}"));
+    let items = queue["items"].as_array().unwrap().iter();
+    items
+        .map(|item| item["text"].as_str().unwrap_or_default().to_owned())
+        .collect()
 }
 
-/// Lets the stand-ins end however the test ends, so that none outlives it.
-struct Finish(std::path::PathBuf);
-
-impl Drop for Finish {
-    fn drop(&mut self) {
-        let _ = std::fs::write(&self.0, "");
-    }
-}
-
-impl Forking {
-    fn new(name: &str) -> Self {
-        Self::with_config(name, Some("[conversation_forks]\nagents = [\"oak\"]\n"))
-    }
-
-    fn with_config(name: &str, config_toml: Option<&str>) -> Self {
-        Self::with_env(name, config_toml, &[])
-    }
-
-    pub(super) fn with_env(name: &str, config_toml: Option<&str>, extra: &[(&str, &str)]) -> Self {
-        let place = Place::new(name);
-        let claude = place.root.join("claude");
-        program(&claude, CLAUDE);
-        let xdg = place.root.join("xdg");
-        std::fs::create_dir_all(xdg.join("clarp-host")).unwrap();
-        if let Some(config_toml) = config_toml {
-            std::fs::write(xdg.join("clarp-host/config.toml"), config_toml).unwrap();
-        }
-        let mut world = vec![
-            ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
-            ("XDG_CONFIG_HOME", xdg.to_str().unwrap()),
-        ];
-        world.extend_from_slice(extra);
-        let finish = Finish(place.root.join("finish"));
-        let host = place.start_in(OWNER, &[], &world);
-        host.post(
-            "/agents",
-            json!({"name": "Oak", "session": "oak", "backend": "claude"}),
-        );
-        host.post(
-            "/agent-chat-view",
-            json!({"session": "oak", "chat_view": "conversation"}),
-        );
-        Self {
-            place,
-            host,
-            _finish: finish,
-        }
-    }
-
-    pub(super) fn at(&self, name: &str) -> std::path::PathBuf {
-        self.place.root.join(name)
-    }
-
-    /// The agent works for another agent, its own session known: what `/live` shows of it.
-    pub(super) fn busy_for_an_agent(&self) -> Value {
-        self.host.post(
-            "/send",
-            json!({
-                "session": "oak", "text": "U: work on the build.", "client_msg_id": "work-1",
-                "sender": "remote-helper", "origin": "user",
-            }),
-        );
-        let running = self.at("main-running");
-        wait_for("the agent's own turn", || running.exists());
-        wait_for("the agent's own session to be known", || {
-            !row(&self.host, "oak")["backend_session_id"]
-                .as_str()
-                .unwrap_or("")
-                .is_empty()
-        });
-        let shown = live(&self.host, "oak");
-        assert_eq!(shown["turn"]["audience"], "agents", "{shown:#}");
-        shown
-    }
-
-    /// The launches the stand-in saw: whose each was, and the user's words it was given.
-    fn launches(&self) -> Vec<(String, String)> {
-        std::fs::read_to_string(self.at("launches"))
-            .unwrap_or_default()
-            .lines()
-            .map(|line| {
-                let told: Value = serde_json::from_str(line).unwrap();
-                (
-                    told["whose"].as_str().unwrap().to_string(),
-                    told["said"].as_str().unwrap().to_string(),
-                )
-            })
-            .collect()
-    }
-
-    /// Waits out the Stop's grace: a stopped turn's shim keeps its tool's group to its end
-    /// (D26, the Host's five seconds) before it leaves, so nothing outlives the test.
-    fn grace(&self) {
-        std::thread::sleep(Duration::from_millis(5_500));
-    }
-}
-
-/// Waits for `ready`; when it does not come, says what the agent's chat, its live view, its
-/// row and its queue were.
-fn waited(host: &Host, what: &str, mut ready: impl FnMut() -> bool) {
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    while !ready() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "timed out waiting for {what}:\nlog {:#}\nlive {:#}\nrow {:#}\nqueue {:#}",
-            host.get("/log?session=oak&limit=100")["turns"],
-            live(host, "oak"),
-            row(host, "oak"),
-            host.get("/turn-queue?session=oak"),
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
+/// Each is found in `text`, one after the other.
+fn in_order(text: &str, words: &[&str]) {
+    let at: Vec<_> = words.iter().map(|word| text.rfind(word)).collect();
+    assert!(
+        at.iter().all(Option::is_some) && at.is_sorted(),
+        "{words:?} in {text}"
+    );
 }
 
 #[test]
-fn the_users_message_during_an_agents_turn_is_answered_by_a_fork_that_a_stop_ends_alone() {
-    let forking = Forking::new("conversation-fork");
-    let host = &forking.host;
-    host.post(
-        "/agents",
-        json!({"name": "Elm", "session": "elm", "backend": "claude"}),
+fn the_second_half_of_a_question_gets_no_answer_beside_the_one_that_is_coming() {
+    let (place, host) = steerable(
+        "fork-one-answer",
+        "conversation",
+        json!({"half": silent("now")}),
     );
+    let sent = json!({"session": SESSION, "text": "Read-only?", "client_msg_id": "half",
+                      "while_busy": "steer"});
+    let receipt = host.post("/send", sent);
+    assert_eq!(receipt["while_busy"], "steer", "{receipt:#}");
+    assert!(receipt.get("fallback").is_none(), "{receipt:#}");
+    wait_for("the words in the running turn", || {
+        place.root.join("steered").exists()
+    });
+    wait_for("the turn to end", || host.state(SESSION) == "done");
+    // The first is what the turn had said before.
+    assert_eq!(answers(&host), ["Working.", "Both done."]);
+}
 
-    // The gates the apps read: the feature, and the flag on the agent the setting names.
+#[test]
+fn a_correction_runs_by_itself_when_the_turn_ends_and_is_promised_only_then() {
+    let desk = at_work(
+        "fork-wakes",
+        json!([
+            [["until", "finish"], ["say", "Used option A."]],
+            [["say", "Used option B."]]
+        ]),
+        json!({"b": hands_on("after_the_turn", "Option B is next.")}),
+    );
+    desk.host
+        .send(SESSION, "Actually use option B instead", "b");
+    assert_eq!(desk.reply("b"), "Option B is next.");
+    assert_eq!(waiting(&desk.host), ["Actually use option B instead"]);
+    desk.touch("finish");
+    desk.began(2);
+    desk.settled();
+    assert!(desk.prompts()[1].ends_with("Actually use option B instead"));
     assert_eq!(
-        host.get("/server-info")["contract"]["features"]["conversation_fork"],
-        153
+        answers(&desk.host),
+        ["Option B is next.", "Used option A.", "Used option B."]
     );
-    assert_eq!(row(host, "oak")["conversation_fork"], true);
-    assert_eq!(row(host, "elm")["conversation_fork"], false);
+}
 
-    let main_id = forking.busy_for_an_agent()["turn"]["turn_id"].clone();
-    let main_session = std::fs::read_to_string(forking.at("main-running")).unwrap();
-
-    // An app with the chat open follows the agent's live events.
-    let heard = follow(host, "/events?live=oak");
-    wait_for("the live subscription to open", || {
-        !heard.lock().unwrap().is_empty()
-    });
-    let main_turns = || -> Vec<Value> {
-        live_ops(&heard, "oak")
-            .into_iter()
-            .filter(|op| op["op"] == "main_turn")
-            .map(|op| op["main_turn"].clone())
-            .collect()
-    };
-
-    // The user writes: the fork answers at once, in the same chat.
-    host.send("oak", "U: are you there?", "u-1");
-    let fork_running = forking.at("fork-running");
-    waited(host, "the fork's turn", || fork_running.exists());
-    let fork_session = std::fs::read_to_string(&fork_running).unwrap();
-    assert_ne!(fork_session, main_session);
-    let reply = || {
-        host.get("/log?session=oak&limit=100")["turns"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|row| row["text"] == "Here, from the fork.")
-            .cloned()
-    };
-    waited(host, "the fork's reply in the chat", || reply().is_some());
-    let reply = reply().unwrap();
-    assert_eq!(reply["session_id"], fork_session.as_str());
-    assert_eq!(reply["conversation_id"], main_session.as_str());
-    assert_eq!(reply["audience"], "user");
-
-    // `/live` shows the fork's turn, with the agent's own beside it.
-    let mut shown = Value::Null;
-    wait_for("the fork's turn to be shown", || {
-        shown = live(host, "oak");
-        shown["turn"]["audience"] == "user"
-    });
-    let main = &shown["main_turn"];
-    assert_eq!(main["turn_id"], main_id, "{shown:#}");
-    assert_eq!(main["audience"], "agents");
-    assert_eq!(main["status"], "running");
-    assert!(main["activity"]["state"].is_string());
-    assert!(main.get("headline").is_none());
-
-    // The events told the same: the agent's own turn beside the fork's, as the app applies it.
-    wait_for("main_turn on the live events", || {
-        main_turns().iter().any(|told| told["turn_id"] == main_id)
-    });
-    let told = main_turns().last().cloned().unwrap();
-    assert_eq!(told["audience"], "agents", "{told:#}");
-    assert_eq!(told["status"], "running");
-    assert!(told["activity"]["state"].is_string());
-    assert!(told.get("headline").is_none());
-
-    // A Stop without a target ends the fork's turn, and nothing of the agent's own.
-    let stopped = host.post("/stop", json!({"session": "oak"}));
-    assert_eq!(stopped["terminated"], 1, "{stopped}");
-    assert_eq!(stopped["queue_paused"], false, "{stopped}");
-    wait_for("the fork's turn to end", || {
-        live(host, "oak").get("main_turn").is_none()
-    });
-    let shown = live(host, "oak");
-    assert_eq!(shown["turn"]["turn_id"], main_id, "{shown:#}");
-    wait_for("main_turn null on the live events", || {
-        main_turns().last().is_some_and(Value::is_null)
-    });
-    assert_eq!(
-        row(host, "oak")["busy"],
-        true,
-        "the agent's own turn runs on"
+#[test]
+fn a_stop_ends_the_work_before_it_lands_and_is_said_after() {
+    let desk = at_work(
+        "fork-stops",
+        json!([[["until", "land"], ["edit", ""], ["say", "Pushed."]]]),
+        json!({"stop": stops("Stopped. Nothing went out.")}),
     );
+    desk.touch("slow-to-stop");
+    desk.host.send(SESSION, "Oops, stop!", "stop");
+    wait_for("the stop to be asked for", || {
+        waiting(&desk.host) == ["Oops, stop!"]
+    });
+    assert!(answers(&desk.host).is_empty(), "it is not gone yet");
+    desk.touch("let-go");
+    assert_eq!(desk.reply("stop"), "Stopped. Nothing went out.");
+    assert!(desk.worker_did(0, "stopped"));
+    desk.touch("land");
+    desk.settled();
+    assert!(!desk.worker_did(0, "edited"));
+    assert!(!answers(&desk.host).contains(&"Pushed.".to_owned()));
+}
 
-    // A Stop that names the agent's own turn ends it.
-    let stopped = host.post("/stop", json!({"session": "oak", "target": "main"}));
-    assert_eq!(stopped["terminated"], 1, "{stopped}");
-    assert_eq!(stopped["queue_paused"], true, "{stopped}");
-    wait_for("the agent to be free", || row(host, "oak")["busy"] == false);
-    // Both tools were stopped, not let go.
-    for (tool, gone) in [
-        ("the fork's", "fork-gone"),
-        ("the agent's own", "main-gone"),
+#[test]
+fn messages_sent_in_one_go_are_judged_together_and_answered_once() {
+    let held = with(replies("Half an answer."), "until", json!("never"));
+    let desk = at_work(
+        "fork-burst",
+        json!([[["until", "finish"], ["say", "It was full."]]]),
+        json!({"one": held.clone(), "two": held, "three": replies("The disk, on Monday.")}),
+    );
+    for (text, id) in [
+        ("The nightly one broke", "one"),
+        ("on the sales server", "two"),
+        ("what happened?", "three"),
     ] {
-        let gone = forking.at(gone);
-        wait_for(&format!("{tool} tool to end"), || gone.exists());
-        assert_eq!(std::fs::read_to_string(&gone).unwrap(), "stopped");
+        desk.host.send(SESSION, text, id);
     }
-    forking.grace();
+    assert_eq!(desk.reply("three"), "The disk, on Monday.");
+    let judged = desk.lines("given.jsonl").pop().unwrap()["incoming"].clone();
+    assert_eq!(judged["text"], "what happened?");
+    let before = json!([
+        {"client_msg_id": "u-one", "text": "The nightly one broke"},
+        {"client_msg_id": "u-two", "text": "on the sales server"},
+    ]);
+    assert_eq!(judged["sent_just_before"], before);
+    desk.touch("finish");
+    desk.settled();
+    assert_eq!(
+        answers(&desk.host),
+        ["The disk, on Monday.", "It was full."]
+    );
+    assert_eq!(desk.prompts().len(), 1, "they are dealt with");
 }
 
 #[test]
-fn a_users_turn_held_behind_the_forks_turn_ends_at_once_on_a_stop_of_the_agents_own() {
-    let forking = Forking::new("fork-held-turn");
-    let host = &forking.host;
-    forking.busy_for_an_agent();
-    host.send("oak", "U: are you there?", "u-1");
-    waited(host, "the fork's reply in the chat", || {
-        log_row(host, "oak", "u-1").is_some()
-    });
-
-    // The agent's own turn ends while the fork still answers; the user writes again. That
-    // turn waits for the fork's: no second session answers the user beside it.
-    std::fs::write(forking.at("finish-main"), "").unwrap();
-    waited(host, "the agent's own turn to end", || {
-        forking.at("main-gone").exists()
-    });
-    host.send("oak", "U: and the plan?", "u-2");
-    waited(host, "the user's turn to wait for the fork's", || {
-        row(host, "oak")["busy"] == true
-    });
-    let launched_for = |said: &str| {
-        forking
-            .launches()
-            .iter()
-            .filter(|(whose, told)| whose == "main" && told == said)
+fn a_front_desk_that_fails_leaves_every_message_to_the_worker_in_order() {
+    // It has no decision for any of them, and fails.
+    let desk = at_work(
+        "fork-fails",
+        json!([[["until", "finish"], ["say", "It was full."]]]),
+        json!({}),
+    );
+    let burst = ["ALPHA broke", "BRAVO is why", "CHARLIE: what happened?"];
+    for (n, text) in burst.into_iter().enumerate() {
+        desk.host.send(SESSION, text, &format!("burst-{n}"));
+    }
+    wait_for("all of them to wait", || waiting(&desk.host) == burst);
+    let acks = |desk: &Desk| {
+        let said = answers(&desk.host).into_iter();
+        said.filter(|text| text.starts_with("Got your message"))
             .count()
     };
+    wait_for("the user to be told", || acks(&desk) > 0);
+    desk.touch("finish");
+    desk.began(2);
+    desk.settled();
+    assert_eq!(desk.prompts().len(), 2, "one turn reads them all");
+    in_order(&desk.prompts()[1], &burst);
+    assert_eq!(acks(&desk), 1, "once is enough");
+}
+
+#[test]
+fn a_host_that_goes_away_in_the_middle_of_a_judgement_leaves_nothing_behind() {
+    let held = with(replies("Never said."), "until", json!("never"));
+    let desk = at_work(
+        "fork-restart",
+        json!([[["until", "finish"], ["say", "It was full."]]]),
+        json!({"one": held.clone(), "two": held}),
+    );
+    desk.host.send(SESSION, "ALPHA broke", "one");
+    desk.host.send(SESSION, "BRAVO: what happened?", "two");
+    let desk = desk.restarted();
+    desk.touch("finish");
+    // Nobody writes again.
+    desk.began(2);
+    desk.settled();
+    in_order(
+        &desk.prompts()[1],
+        &["ALPHA broke", "BRAVO: what happened?"],
+    );
+    assert!(!answers(&desk.host).contains(&"Never said.".to_owned()));
+}
+
+#[test]
+fn an_answer_that_comes_after_the_turn_is_the_workers_to_give() {
+    let desk = at_work(
+        "fork-late",
+        json!([
+            [["until", "finish"], ["say", "It was full."]],
+            [["say", "Yes, since Monday."]]
+        ]),
+        json!({"late": with(replies("Maybe."), "until", json!("decide"))}),
+    );
+    desk.host.send(SESSION, "Since when?", "late");
+    wait_for("the front desk to read it", || {
+        !desk.lines("given.jsonl").is_empty()
+    });
+    desk.touch("finish");
+    desk.settled();
+    desk.touch("decide");
+    desk.began(2);
+    desk.settled();
     assert_eq!(
-        launched_for("U: and the plan?"),
-        0,
-        "{:?}",
-        forking.launches()
+        answers(&desk.host),
+        ["It was full.", "Yes, since Monday."],
+        "two answers that cross are one too many"
     );
-
-    // A Stop of the agent's own turn ends the waiting turn at once: it never ran, and the
-    // fork answers on.
-    let stopped = host.post("/stop", json!({"session": "oak", "target": "main"}));
-    assert_eq!(stopped["queue_paused"], true, "{stopped}");
-    waited(host, "the waiting turn to end", || {
-        row(host, "oak")["busy"] == false
-    });
-    assert!(!forking.at("fork-gone").exists(), "the fork answers on");
-    assert_eq!(live(host, "oak")["turn"]["audience"], "user");
-
-    // The fork's turn ends: the stopped turn does not run after it.
-    std::fs::write(forking.at("finish-fork"), "").unwrap();
-    waited(host, "the fork's turn to end", || {
-        forking.at("fork-gone").exists() && live(host, "oak").get("main_turn").is_none()
-    });
-    std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(
-        launched_for("U: and the plan?"),
-        0,
-        "{:?}",
-        forking.launches()
-    );
-    assert_eq!(row(host, "oak")["busy"], false);
 }
 
 #[test]
-fn a_stopped_fork_that_had_not_answered_settles_its_message_as_stopped_in_what_apps_read() {
-    let forking = Forking::new("fork-stopped-unread");
-    let host = &forking.host;
-    let main_id = forking.busy_for_an_agent()["turn"]["turn_id"].clone();
-    let heard = follow(host, "/events?live=oak");
-    wait_for("the live subscription to open", || {
-        !heard.lock().unwrap().is_empty()
-    });
-
-    // The fork takes the message and says nothing yet; the user stops it.
-    host.send("oak", "U: QUIET, never mind", "u-1");
-    waited(host, "the fork's turn", || {
-        forking.at("fork-running").exists()
-    });
-    let mut fork_id = Value::Null;
-    waited(host, "the fork's turn to be shown", || {
-        let shown = live(host, "oak");
-        fork_id = shown["turn"]["turn_id"].clone();
-        shown["turn"]["audience"] == "user"
-    });
-    let stopped = host.post("/stop", json!({"session": "oak"}));
-    assert_eq!(stopped["terminated"], 1, "{stopped}");
-    assert_eq!(stopped["queue_paused"], false, "{stopped}");
-
-    // The chat has the message, settled as stopped; it no longer waits.
-    waited(host, "the stopped message in the chat", || {
-        log_row(host, "oak", "u-1").is_some_and(|row| row["turn"]["status"] == "stopped")
-    });
-    let queue = host.get("/turn-queue?session=oak");
-    assert!(queue["items"].as_array().unwrap().is_empty(), "{queue:#}");
-
-    // `/live` ended the fork's turn as interrupted and shows the agent's own turn again.
-    waited(host, "the agent's own turn to be shown again", || {
-        live(host, "oak")["turn"]["turn_id"] == main_id
-    });
-    assert!(live(host, "oak").get("main_turn").is_none());
-    let ops = live_ops(&heard, "oak");
-    assert!(
-        ops.iter().any(|op| op["op"] == "turn"
-            && op["turn"]["turn_id"] == fork_id
-            && op["turn"]["status"] == "interrupted"),
-        "{ops:#?}"
+fn long_words_reach_the_front_desk_and_the_worker_whole() {
+    let long = |what: &str| -> String { (0..4_000).map(|n| format!("{what}{n} ")).collect() };
+    let (asked, answer) = (long("ask"), long("say"));
+    assert!(asked.len() > 25_000 && answer.len() > 25_000);
+    let desk = at_work(
+        "fork-long",
+        json!([[["until", "finish"], ["say", "It was full."]]]),
+        json!({"long": replies(&answer)}),
     );
-
-    // The agent's own turn ends: the stopped message does not run then either.
-    std::fs::write(forking.at("finish-main"), "").unwrap();
-    waited(host, "the agent to be free", || {
-        row(host, "oak")["busy"] == false
-    });
-    std::thread::sleep(Duration::from_millis(500));
-    let runs = forking
-        .launches()
-        .iter()
-        .filter(|(_, said)| said == "U: QUIET, never mind")
-        .count();
-    assert_eq!(runs, 1, "only the fork's: {:?}", forking.launches());
-    assert!(log_row(host, "oak", "u-1").is_some());
-    forking.grace();
+    desk.host.send(SESSION, &asked, "long");
+    assert_eq!(desk.reply("long"), answer.trim());
+    let judged = desk.lines("given.jsonl").pop().unwrap();
+    assert_eq!(judged["incoming"]["text"], asked.trim());
+    desk.touch("finish");
+    desk.settled();
+    desk.host.send(SESSION, "And now?", "next");
+    desk.began(2);
+    let told = &desk.prompts()[1];
+    assert!(told.contains(asked.trim()) && told.contains(answer.trim()));
 }
 
 #[test]
-fn conversation_forks_are_enabled_by_default_and_honor_opt_out_and_allowlist_configs() {
-    // 1. Absent [conversation_forks]: enabled by default for compatible backends in Conversation
-    // view, off for unsupported backends, and never forks in Session view.
-    {
-        let forking = Forking::with_config("fork-default-on", None);
-        let host = &forking.host;
-        host.post(
-            "/agents",
-            json!({"name": "Birch", "session": "birch", "backend": "claude"}),
+fn what_goes_to_the_worker_itself_goes_behind_words_nobody_has_judged_yet() {
+    let held = with(replies("Never said."), "until", json!("never"));
+    for (view, from) in [
+        ("conversation", "user"),
+        ("session", "user"),
+        ("conversation", "oracle"),
+    ] {
+        let desk = at_work(
+            &format!("fork-behind-{view}-{from}"),
+            json!([[["until", "finish"], ["say", "It was full."]]]),
+            json!({"one": held.clone()}),
         );
-        host.post(
-            "/agent-chat-view",
-            json!({"session": "birch", "chat_view": "session"}),
-        );
-        host.post(
-            "/agents",
-            json!({"name": "MuseOne", "session": "muse-one", "backend": "muse"}),
-        );
-        assert_eq!(row(host, "oak")["conversation_fork"], true);
-        assert_eq!(row(host, "birch")["conversation_fork"], true);
-        assert_eq!(row(host, "muse-one")["conversation_fork"], true);
-
-        // Oak (Conversation view) actually forks without any config.toml entry.
-        forking.busy_for_an_agent();
-        host.send("oak", "U: default fork check", "u-def-1");
-        waited(host, "default-on fork reply", || {
-            host.get("/log?session=oak&limit=100")["turns"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|turn| turn["text"] == "Here, from the fork.")
-        });
-        assert!(forking.at("fork-running").exists());
-        std::fs::write(forking.at("finish"), "").unwrap();
-        waited(host, "default-on turns to finish", || {
-            forking.at("main-gone").exists() && forking.at("fork-gone").exists()
-        });
-    }
-
-    // Session view STILL never forks even with absent [conversation_forks].
-    {
-        let forking = Forking::with_config("fork-default-session-view", None);
-        let host = &forking.host;
-        host.post(
-            "/agent-chat-view",
-            json!({"session": "oak", "chat_view": "session"}),
-        );
-        forking.busy_for_an_agent();
-        host.send("oak", "U: session view stays direct", "u-sess-1");
-        std::thread::sleep(Duration::from_millis(600));
-        assert!(
-            !forking.at("fork-running").exists(),
-            "Session view must never launch a fork: {:?}",
-            forking.launches()
-        );
-        std::fs::write(forking.at("finish"), "").unwrap();
-    }
-
-    // 2. enabled = false -> disabled for all.
-    {
-        let forking = Forking::with_config(
-            "fork-disabled",
-            Some("[conversation_forks]\nenabled = false\n"),
-        );
-        let host = &forking.host;
-        host.post(
-            "/agents",
-            json!({"name": "Birch", "session": "birch", "backend": "claude"}),
-        );
-        assert_eq!(row(host, "oak")["conversation_fork"], false);
-        assert_eq!(row(host, "birch")["conversation_fork"], false);
-    }
-
-    // 3. agents = ["*"] -> enabled for all compatible backends.
-    {
-        let forking = Forking::with_config(
-            "fork-wildcard",
-            Some("[conversation_forks]\nagents = [\"*\"]\n"),
-        );
-        let host = &forking.host;
-        host.post(
-            "/agents",
-            json!({"name": "Birch", "session": "birch", "backend": "claude"}),
-        );
-        host.post(
-            "/agents",
-            json!({"name": "MuseOne", "session": "muse-one", "backend": "muse"}),
-        );
-        assert_eq!(row(host, "oak")["conversation_fork"], true);
-        assert_eq!(row(host, "birch")["conversation_fork"], true);
-        assert_eq!(row(host, "muse-one")["conversation_fork"], true);
-    }
-
-    // 4. agents = ["oak"] -> only "oak" enabled; "birch" disabled.
-    {
-        let forking = Forking::with_config(
-            "fork-narrow",
-            Some("[conversation_forks]\nagents = [\"oak\"]\n"),
-        );
-        let host = &forking.host;
-        host.post(
-            "/agents",
-            json!({"name": "Birch", "session": "birch", "backend": "claude"}),
-        );
-        assert_eq!(row(host, "oak")["conversation_fork"], true);
-        assert_eq!(row(host, "birch")["conversation_fork"], false);
-    }
-
-    // 5. agents = [] -> disabled for all.
-    {
-        let forking = Forking::with_config(
-            "fork-empty-list",
-            Some("[conversation_forks]\nagents = []\n"),
-        );
-        let host = &forking.host;
-        host.post(
-            "/agents",
-            json!({"name": "Birch", "session": "birch", "backend": "claude"}),
-        );
-        assert_eq!(row(host, "oak")["conversation_fork"], false);
-        assert_eq!(row(host, "birch")["conversation_fork"], false);
-    }
-}
-
-#[test]
-fn default_user_sends_fork_beside_a_user_turn_in_conversation_view() {
-    for mode in [None, Some("steer")] {
-        let forking = Forking::new(mode.unwrap_or("implicit-user-fork"));
-        let host = &forking.host;
+        desk.host.send(SESSION, "ALPHA broke", "one");
+        desk.is_read_in(view);
+        let sent = json!({"session": SESSION, "text": "BRAVO: what happened?",
+                          "client_msg_id": "two", "while_busy": "after_turn",
+                          "origin": from});
+        desk.host.post("/send", sent);
         assert_eq!(
-            host.get("/server-info")["contract"]["features"]["conversation_fork_all_turns"],
-            263
+            waiting(&desk.host),
+            ["ALPHA broke", "BRAVO: what happened?"]
         );
-        host.send("oak", "U: main user task", "main");
-        waited(host, "main session to be bound", || {
-            log_row(host, "oak", "u-main").is_some_and(|row| row["session_id"].is_string())
-        });
-        let before = live(host, "oak");
-        assert_eq!(before["turn"]["audience"], "user");
-        assert_eq!(row(host, "oak")["availability"]["state"], "ok");
-        let heard = follow(host, "/events?live=oak");
-        wait_for("the live subscription to open", || {
-            !heard.lock().unwrap().is_empty()
-        });
-        let mut send =
-            json!({"session":"oak","text":"U: question while busy","client_msg_id":"question"});
-        if let Some(mode) = mode {
-            send["while_busy"] = json!(mode);
-        }
-        let receipt = host.post("/send", send);
-        assert_eq!(receipt["ok"], true, "{receipt:#}");
-        assert!(receipt.get("fallback").is_none(), "{receipt:#}");
-        waited(host, "fork beside the user turn", || {
-            live(host, "oak")["main_turn"]["audience"] == "user"
-        });
-        assert_eq!(
-            live(host, "oak")["main_turn"]["turn_id"],
-            before["turn"]["turn_id"]
-        );
-        waited(host, "main_turn op for the user turn", || {
-            live_ops(&heard, "oak")
-                .iter()
-                .any(|op| op["op"] == "main_turn" && op["main_turn"]["audience"] == "user")
-        });
-        waited(host, "the fork process and its answer", || {
-            forking.at("fork-running").exists()
-                && host.get("/log?session=oak&limit=30")["turns"]
-                    .as_array()
-                    .is_some_and(|rows| {
-                        rows.iter().any(|row| row["text"] == "Here, from the fork.")
-                    })
-        });
-        if mode.is_some() {
-            let stopped = host.post("/stop", json!({"session":"oak","target":"main"}));
-            assert_eq!(stopped["terminated"], 1, "{stopped:#}");
-            waited(host, "main process stopped", || {
-                forking.at("main-gone").exists()
-            });
-            assert!(!forking.at("fork-gone").exists());
-        } else {
-            let stopped = host.post("/stop", json!({"session":"oak"}));
-            assert_eq!(stopped["terminated"], 1, "{stopped:#}");
-            waited(host, "fork process stopped", || {
-                forking.at("fork-gone").exists()
-            });
-            assert!(!forking.at("main-gone").exists());
-        }
+        desk.touch("finish");
+        desk.began(2);
+        desk.settled();
+        assert!(!answers(&desk.host).contains(&"Never said.".to_owned()));
     }
 }
 
 #[test]
-fn explicit_busy_choices_and_session_view_keep_the_main_lane() {
-    for (view, mode) in [
+fn a_phone_that_hangs_up_or_sends_again_leaves_no_message_unjudged() {
+    let desk = at_work(
+        "fork-hangs-up",
+        json!([
+            [["until", "finish"], ["say", "It was full."]],
+            [["say", "All eight."]]
+        ]),
+        json!({}),
+    );
+    for n in 0..8 {
+        let body = json!({"session": SESSION, "text": format!("word {n}"),
+                          "client_msg_id": format!("w{n}")})
+        .to_string();
+        let mut phone = std::net::TcpStream::connect(&desk.host.address).unwrap();
+        let head = format!(
+            "POST /send HTTP/1.1\r\nHost: h\r\nAuthorization: Bearer {}\r\n\
+             Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            desk.host.token,
+            body.len()
+        );
+        std::io::Write::write_all(&mut phone, head.as_bytes()).unwrap();
+        drop(phone);
+        desk.host
+            .send(SESSION, &format!("word {n}"), &format!("w{n}"));
+    }
+    let all: Vec<String> = (0..8).map(|n| format!("word {n}")).collect();
+    wait_for("all of them to wait", || waiting(&desk.host) == all);
+    desk.touch("finish");
+    desk.began(2);
+    desk.settled();
+    in_order(&desk.prompts()[1], &["word 0", "word 3", "word 7"]);
+}
+
+#[test]
+fn an_answer_the_log_never_took_leaves_the_message_to_the_worker() {
+    let desk = Desk::patient(
+        "fork-log-fails",
+        json!([
+            [["until", "finish"], ["say", "It was full."]],
+            [["say", "Yes, only for reading."]]
+        ]),
+        json!({"q": replies("From the front desk.")}),
+        QUIET,
+        "300",
+    );
+    desk.is_read_in("conversation");
+    desk.host.send(SESSION, "Why did the export fail?", "ask");
+    desk.began(1);
+    // Neither what the front desk says nor what it hands over can be written.
+    let log = desk.log();
+    log.execute_batch(
+        "CREATE TRIGGER refused BEFORE INSERT ON item WHEN NEW.key LIKE 'director-%'
+         BEGIN SELECT RAISE(FAIL, 'no space left'); END",
+    )
+    .unwrap();
+    desk.host.send(SESSION, "Read-only?", "q");
+    wait_for("the front desk to have chosen in vain", || {
+        desk.lines("given.jsonl").len() >= 3
+    });
+    std::thread::sleep(std::time::Duration::from_millis(1_500));
+    // What would overtake it is refused, soon and whole, and can be sent again.
+    desk.is_read_in("session");
+    let more = json!({"session": SESSION, "text": "Then tidy up", "client_msg_id": "more",
+                      "while_busy": "after_turn"});
+    let refused = desk.host.ask("POST", "/send", Some(&more));
+    assert_eq!(refused.0, 503, "{refused:?}");
+    log.execute_batch("DROP TRIGGER refused").unwrap();
+    wait_for("the next word to be taken", || {
+        desk.host.ask("POST", "/send", Some(&more)).0 == 200
+    });
+    wait_for("the question to wait", || {
+        let queue = format!("/turn-queue?session={SESSION}");
+        let (_, queue) = desk.host.ask("GET", &queue, None);
+        queue["items"]
+            .as_array()
+            .is_some_and(|items| items.len() == 2)
+    });
+    desk.touch("finish");
+    desk.began(2);
+    desk.settled();
+    in_order(&desk.prompts()[1], &["Read-only?", "Then tidy up"]);
+}
+
+#[test]
+fn a_send_that_says_what_it_does_and_session_view_have_no_front_desk() {
+    for (view, asked) in [
         ("conversation", "after_turn"),
         ("conversation", "take_over"),
         ("session", "after_turn"),
         ("session", "take_over"),
         ("session", "steer"),
     ] {
-        let forking = Forking::new(&format!("{view}-{mode}"));
-        let host = &forking.host;
-        host.post(
-            "/agent-chat-view",
-            json!({"session":"oak","chat_view":view}),
+        let desk = at_work(
+            &format!("fork-{view}-{asked}"),
+            json!([[["until", "finish"], ["say", "It was full."]]]),
+            json!({"second": replies("From the front desk.")}),
         );
-        host.send("oak", "U: main user task", "main");
-        waited(host, "main session to be bound", || {
-            log_row(host, "oak", "u-main").is_some_and(|row| row["session_id"].is_string())
-        });
-        let receipt = host.post("/send", json!({
-            "session":"oak","text":"U: second user task","client_msg_id":"second","while_busy":mode
-        }));
-        assert_eq!(receipt["while_busy"], mode, "{view}: {receipt:#}");
-        if mode == "take_over" {
-            waited(host, "takeover starts the second main turn", || {
-                forking
-                    .launches()
-                    .contains(&("main".into(), "U: second user task".into()))
-            });
-        } else {
-            assert!(!forking.at("main-gone").exists());
+        desk.is_read_in(view);
+        let sent = json!({"session": SESSION, "text": "And the second?",
+                          "client_msg_id": "second", "while_busy": asked});
+        let receipt = desk.host.post("/send", sent);
+        let done = receipt["while_busy"].as_str().unwrap();
+        assert!(done == asked || receipt["fallback"]["from"] == asked);
+        if done == "take_over" {
+            desk.began(2);
+            assert!(desk.worker_did(0, "stopped"), "{view} {asked}");
         }
-        assert!(!forking.at("fork-running").exists(), "{view} {mode}");
+        desk.touch("finish");
+        desk.settled();
+        assert_eq!(desk.prompts().len(), 2, "{view} {asked}");
+        assert!(desk.lines("given.jsonl").is_empty(), "{view} {asked}");
     }
 }
 
 #[test]
-fn a_default_send_forks_a_backend_that_cannot_steer_instead_of_cutting_main() {
-    const CODEX: &str = r#"#!/usr/bin/env python3
-import json
-import pathlib
-import sys
-import time
-
-root = pathlib.Path(__file__).resolve().parent
-if "--version" in sys.argv:
-    print("codex-cli 0.100.0")
-    raise SystemExit(0)
-fork = "fork" in sys.argv
-sid = "22222222-2222-4222-8222-222222222222" if fork else "11111111-1111-4111-8111-111111111111"
-
-def emit(event):
-    print(json.dumps(event), flush=True)
-
-emit({"type":"thread.started","thread_id":sid})
-if fork:
-    emit({"type":"item.completed","item":{"id":"answer","type":"agent_message","text":"From Codex fork"}})
-else:
-    while root.is_dir() and not (root / "finish").exists():
-        time.sleep(0.02)
-emit({"type":"turn.completed"})
-"#;
-    let place = Place::new("codex-fork-before-takeover");
-    let codex = place.root.join("codex");
-    program(&codex, CODEX);
-    let _finish = Finish(place.root.join("finish"));
-    let host = place.start_in(
-        OWNER,
-        &[],
-        &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())],
-    );
-    host.post(
-        "/agents",
-        json!({"name":"Oak","session":"oak","backend":"codex"}),
-    );
-    host.post(
-        "/agent-chat-view",
-        json!({"session":"oak","chat_view":"conversation"}),
-    );
-    host.send("oak", "Main Codex task", "main");
-    waited(&host, "Codex main session to bind", || {
-        row(&host, "oak")["backend_session_id"] == "11111111-1111-4111-8111-111111111111"
-    });
-    let main = live(&host, "oak")["turn"]["turn_id"].clone();
-    assert_eq!(host.get("/turn-queue?session=oak")["steerable"], false);
-    let receipt = host.post("/send", json!({
-        "session":"oak","text":"Question during main","client_msg_id":"question","while_busy":"steer"
-    }));
-    assert_eq!(receipt["while_busy"], "steer", "{receipt:#}");
-    assert!(receipt.get("fallback").is_none(), "{receipt:#}");
-    waited(&host, "the fork reply appears", || {
-        host.get("/log?session=oak&limit=30")["turns"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|row| row["text"] == "From Codex fork")
-    });
-    waited(&host, "main is foregrounded after fork exit", || {
-        live(&host, "oak")["turn"]["turn_id"] == main
-    });
-}
-
-#[test]
-fn tool_only_completion_runs_the_original_prompt_on_main_without_another_bubble() {
-    let forking = Forking::new("fork-denied");
-    let host = &forking.host;
-    forking.busy_for_an_agent();
-    host.send("oak", "U: DENIED", "u-1");
-    waited(host, "the tool and user row", || {
-        log_row(host, "oak", "u-1").is_some()
-    });
-    std::fs::write(forking.at("finish-fork"), "").unwrap();
-    waited(host, "the main turn to be shown again", || {
-        live(host, "oak")["turn"]["audience"] == "agents"
-    });
-    std::fs::write(forking.at("finish-main"), "").unwrap();
-    waited(host, "the main reply in the chat", || {
-        host.get("/log?session=oak&limit=100")["turns"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|row| row["text"] == "Recovered." && row["audience"] == "user")
-    });
-    let log = host.get("/log?session=oak&limit=100");
-    let rows = log["turns"].as_array().unwrap();
-    assert_eq!(rows.iter().filter(|row| row["id"] == "u-1").count(), 1);
-    assert_eq!(forking.launches().len(), 3);
-    assert_eq!(forking.launches()[2], ("main".into(), "U: DENIED".into()));
+fn the_setting_is_on_unless_the_owner_says_otherwise() {
+    let forks = |name: &str, config: Option<&str>| {
+        let place = Place::new(name);
+        let xdg = place.root.join("xdg");
+        std::fs::create_dir_all(xdg.join("clarp-host")).unwrap();
+        if let Some(config) = config {
+            std::fs::write(xdg.join("clarp-host/config.toml"), config).unwrap();
+        }
+        let host = place.start_in("", &[], &[("XDG_CONFIG_HOME", xdg.to_str().unwrap())]);
+        for (name, session, backend) in [
+            ("Oak", "oak", "claude"),
+            ("Birch", "birch", "codex"),
+            ("Muse One", "muse-one", "muse"),
+        ] {
+            let agent = json!({"name": name, "session": session, "backend": backend});
+            host.post("/agents", agent);
+        }
+        let info = host.get("/server-info");
+        let features = &info["contract"]["features"];
+        assert_eq!(features["conversation_fork_front_desk"], 326);
+        assert!(features.get("conversation_fork_own_turns").is_none());
+        let rows = host.get("/agents/snapshot")["agents"].clone();
+        let allowed = |session: &str| {
+            let mut rows = rows.as_array().unwrap().iter();
+            rows.find(|row| row["session"] == session).unwrap()["conversation_fork"] == true
+        };
+        ["oak", "birch", "muse-one"].map(allowed)
+    };
+    let section = "[conversation_forks]\n";
+    for (name, line, allowed) in [
+        ("fork-off", "enabled = false\n", [false; 3]),
+        ("fork-all", "agents = [\"*\"]\n", [true; 3]),
+        ("fork-one", "agents = [\"oak\"]\n", [true, false, false]),
+        ("fork-none", "agents = []\n", [false; 3]),
+        // What an older Host read is no error, and changes nothing.
+        ("fork-old-key", "own_turns = false\n", [true; 3]),
+    ] {
+        let config = format!("{section}{line}");
+        assert_eq!(forks(name, Some(&config)), allowed, "{line}");
+    }
+    assert_eq!(forks("fork-absent", None), [true; 3]);
 }

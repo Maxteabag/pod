@@ -8,7 +8,7 @@ use crate::agent::Unavailable;
 
 const PATIENCE_MS: u64 = 60_000;
 const FIRST_WAIT: Duration = Duration::from_millis(100);
-const LONGEST_WAIT: Duration = Duration::from_secs(5);
+pub(super) const LONGEST_WAIT: Duration = Duration::from_secs(5);
 
 /// How long an agent that cannot answer is asked again.
 pub(super) fn patience() -> Duration {

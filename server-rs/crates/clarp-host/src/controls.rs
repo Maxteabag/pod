@@ -222,9 +222,7 @@ pub(crate) async fn control_of(
 
 /// `POST /stop`: end the turn and pause the queue. A user's Stop lets their waiting sends run.
 /// The agent's goals and its helpers are left as they are.
-/// `main`: the agent's own turn whatever runs. Otherwise, while the agent's conversation fork
-/// runs a turn (issue 718), that turn is stopped instead, alone: the agent's own turn and its
-/// queue go on.
+/// `main`: the agent's turn alone, and not the helper it is.
 pub(crate) async fn stop(
     app: &App,
     session: &str,
@@ -243,7 +241,7 @@ pub(crate) async fn stop(
         // Nothing runs under a name the Host does not have: nothing was ended, and that is all.
         return Ok(answer);
     };
-    let stopped = member.agent.stop_as(by, !main).await?;
+    let stopped = member.agent.stop_as(by).await?;
     if !main
         && member.record.is_helper()
         && member.record.helper_state.as_deref() == Some("running")
@@ -256,8 +254,7 @@ pub(crate) async fn stop(
     Ok(StopResponse {
         terminated: u64::from(stopped.told),
         // The queue as the Stop left it, read in the same step: what `GET /turn-queue` says
-        // after it until the user sends again or resumes it. A fork's Stop holds nothing and
-        // leaves the queue as it was.
+        // after it until the user sends again or resumes it.
         queue_paused: Some(stopped.paused),
         // A Stop pauses no goal. The field stays for the apps that read it.
         goals_paused: Some(0),

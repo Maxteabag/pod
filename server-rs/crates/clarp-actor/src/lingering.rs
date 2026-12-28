@@ -5,8 +5,7 @@
 //! counted before it exits, for up to a few seconds. The turn ends for the user at that line,
 //! when nothing else of it is owed ([`ends_at_answer`]). Its process lingers until its exit is
 //! in its spool, and no turn of the agent is launched before: two processes never work in one
-//! conversation. A turn that waits for it is started in the log and launched at the exit, as a
-//! turn that waits for the agent's fork is.
+//! conversation. A turn that waits for it is started in the log and launched at the exit.
 //!
 //! The exit no longer changes the turn. One that fails after the tool said its answer was
 //! whole leaves the answer as it is, told: the user has it whole, and trying the turn again
@@ -101,6 +100,29 @@ impl Actor {
     /// Whether a process of a turn that is over still runs.
     pub(super) fn lingers(&self) -> bool {
         self.lingering.is_some()
+    }
+
+    /// Nothing holds the launch any more (the process of the turn before is gone): the turn that
+    /// waited starts, if it still holds the agent.
+    pub(super) fn resume_deferred(
+        &mut self,
+        out: &mut Outputs,
+        now_ms: i64,
+    ) -> Result<(), ActorError> {
+        if self.lingers() {
+            return Ok(());
+        }
+        let Some((turn, message_seq, attempt)) = self.deferred.take() else {
+            return Ok(());
+        };
+        let still = matches!(
+            self.recorder.agent().live(),
+            Some(Turn::Starting(starting)) if starting.id == turn && starting.attempt == attempt
+        );
+        if still {
+            self.start(turn, message_seq, attempt, out, now_ms)?;
+        }
+        Ok(())
     }
 
     /// Which turn's process is still lingering after the turn ended, if any.

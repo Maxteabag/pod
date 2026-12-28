@@ -168,16 +168,6 @@ pub(super) fn apply_record_to_setup(
     (reopen, model, effort, told)
 }
 
-/// The view the owner reads this agent's chat in, by the setting kept with the queue.
-pub(super) fn chat_view(setup: &Setup) -> clarp_kernel::chat_view::View {
-    setup
-        .hub
-        .queue_directory()
-        .as_deref()
-        .map(|directory| crate::chat_view::preference(directory, &setup.record.agent_id))
-        .unwrap_or_default()
-}
-
 /// The id of the message a goal's owner is woken with, from the wake's own id: it is a
 /// message to the agent like any other.
 pub(super) fn wake_message_id(request_id: &str) -> String {

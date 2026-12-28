@@ -2,7 +2,6 @@
 //! read against the agent's state on its own thread, before the send is committed, so that what
 //! is decided and what is done are the same step.
 
-use clarp_actor::{Actor, ActorError};
 use clarp_kernel::conversation::Message;
 use clarp_kernel::turn::Admission;
 use clarp_kernel::while_busy::{Done, Reason, WhileBusy};
@@ -46,19 +45,11 @@ impl Worker {
         message: &Message,
         admission: Admission,
         coordination: bool,
-    ) -> Result<Plan, ActorError> {
+    ) -> Plan {
         let owners =
             admission == Admission::Queue && message.origin.is_user_send() && !coordination;
         if !owners {
-            return Ok(Plan::AsAlways);
-        }
-        if asked == WhileBusy::Steer
-            && Actor::fork_answers(message)
-            && let Some(actor) = self.actor.as_ref()
-            && actor.fork_beside()?.is_some()
-            && self.fork_allowed()?
-        {
-            return Ok(Plan::Steer);
+            return Plan::AsAlways;
         }
         let text = message.text.trim();
         // A send the tool would not take mid-turn (a `/` command, or a file on backends that
@@ -66,22 +57,7 @@ impl Worker {
         let words = !text.starts_with('/')
             && (self.setup.backend.steers_attachments()
                 || clarp_backend::agy_acp::attached(text).is_empty());
-        Ok(self.plan_for(asked, words))
-    }
-
-    /// Whether the owner lets a fork answer beside the turn that runs now.
-    pub(super) fn fork_allowed(&self) -> Result<bool, ActorError> {
-        let own_turn = match self.actor.as_ref() {
-            Some(actor) => actor.runs_for_the_user()?,
-            None => false,
-        };
-        Ok(crate::conversation_forks::may_fork(
-            &self.setup.record.backend,
-            super::chat_view(&self.setup),
-            &self.setup.record.agent_id,
-            &self.setup.record.session,
-            own_turn,
-        ))
+        self.plan_for(asked, words)
     }
 
     /// What an owner's own send said to the agent now does while a turn runs, by what it asks
@@ -138,7 +114,7 @@ impl Worker {
     /// take the one the Host has when it is made. It waits where a backend move holds the queue, or
     /// where the running turn can neither take it now nor be cut (`turn_not_cuttable`: the
     /// tool's compaction, a summary for a move, a native goal's own turn). It does not wait
-    /// where a Conversation fork can answer, it is read into the turn, or the turn makes way
+    /// where the front desk can answer, it is read into the turn, or the turn makes way
     /// for it (a turn that takes no words,
     /// his own included, is stopped for it under `steer` and `take_over`). Under `after_turn` it
     /// waits for the turn because he chose that order: ordinary work, which the chat's preview

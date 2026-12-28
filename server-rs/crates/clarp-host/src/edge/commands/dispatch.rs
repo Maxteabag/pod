@@ -423,15 +423,6 @@ pub(in crate::edge) async fn send_as_with(
         lockdown_gate,
         afresh_above: None,
     };
-    let guard = if binding.is_some() {
-        Some(app.mouth.binding_admission.write().await)
-    } else {
-        None
-    };
-    let proof = binding
-        .map(|(ring, _, epoch)| json!({"ring_id":ring,"kind":"greeting_reply","epoch":epoch}));
-    // A plain send of the owner's in a chat, to an agent that is still being opened, is kept on
-    // disk and answered at once; the agent takes it when it is open (issue 935).
     let plain = binding.is_none()
         && !in_a_call
         && !own
@@ -441,6 +432,18 @@ pub(in crate::edge) async fn send_as_with(
         && !made.peer
         && !made.housekeeping
         && !user_word;
+    if !plain && message.origin.is_users_words() && message.sender.is_none() {
+        crate::casual_director::on_words_past_it(app, &member).await?;
+    }
+    let guard = if binding.is_some() {
+        Some(app.mouth.binding_admission.write().await)
+    } else {
+        None
+    };
+    let proof = binding
+        .map(|(ring, _, epoch)| json!({"ring_id":ring,"kind":"greeting_reply","epoch":epoch}));
+    // A plain send of the owner's in a chat, to an agent that is still being opened, is kept on
+    // disk and answered at once; the agent takes it when it is open (issue 935).
     if plain
         && guard.is_none()
         && member.agent.view().broken.as_deref() == Some(crate::agent::OPENING)
@@ -564,8 +567,14 @@ pub(in crate::edge) async fn send_as_with(
     }
     if plain
         && guard.is_none()
-        && let Some(handled) =
-            crate::casual_director::on_user_message(app, &member, &message, made.trace_named).await
+        && let Some(handled) = crate::casual_director::on_user_message(
+            app,
+            &member,
+            &message,
+            made.trace_named,
+            while_busy,
+        )
+        .await
     {
         let response = handled?;
         if by_a_person

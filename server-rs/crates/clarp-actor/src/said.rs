@@ -2,15 +2,13 @@
 //! answer or was said along the way. The live turn and the replay of its spool after a Host
 //! restart apply these same rules, record by record, so that a restart changes nothing of which
 //! replies are answers, neither in the log nor for those who watch the turn. The replay only
-//! does not write again what the log holds already. The agent's fork follows its own turns by
-//! the same rules, and keeps their state in its record in the log.
+//! does not write again what the log holds already.
 
 use clarp_kernel::conversation::{Commentary, Entry};
 use clarp_kernel::journal::{SpoolCursor, kind};
 use clarp_kernel::live::Hub;
 use clarp_kernel::turn::TurnId;
 use clarp_ports::log::{AgentLog, Kinds, Seq};
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::ActorError;
@@ -23,20 +21,15 @@ pub(super) struct Shown<'a> {
     pub(super) events: &'a mut Vec<Value>,
 }
 
-/// Kept in a fork's record under the names that record has always given the first two
-/// (`open`, `open_worked`), so that a record written before loads as it was.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct Unfollowed {
     /// The replies of this turn that said something and that no tool work has followed yet,
     /// oldest first. Tool work that comes makes them commentary.
-    #[serde(rename = "open", default)]
     replies: Vec<String>,
     /// The newest of `replies` carried tool calls: it announced work, and is no answer.
-    #[serde(rename = "open_worked", default)]
     worked: bool,
     /// The steps of the plan the tool last told in this turn. A plan told again unchanged (Codex
     /// closes its list so when the task is complete, after its last words) is no work.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     plan: Option<Value>,
 }
 

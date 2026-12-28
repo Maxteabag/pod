@@ -39,7 +39,8 @@ pub(super) struct Decision {
     pub(super) when: When,
     /// The waiting requests the user no longer wants, by their ids.
     pub(super) take_back: Vec<String>,
-    pub(super) say: String,
+    /// `None`: the worker is handed the message, and its answer is the only one.
+    pub(super) say: Option<String>,
     /// What the model took the message to mean, for whoever reads the trace.
     pub(super) means: String,
 }
@@ -66,7 +67,7 @@ pub(super) struct Update {
     pub(super) news: String,
 }
 
-pub(super) const MESSAGE_SCHEMA: &str = r#"{"type":"object","required":["means","do","when","take_back","say"],"properties":{"means":{"type":"string","description":"What the user wants now. Then what the running turn goes on to do if it is left alone, and whether the user still wants exactly that."},"do":{"type":"string","enum":["reply","hand_over","stop"]},"when":{"type":["string","null"],"enum":["now","after_the_turn",null],"description":"Only with hand_over."},"take_back":{"type":"array","items":{"type":"string"}},"say":{"type":"string"}},"additionalProperties":false}"#;
+pub(super) const MESSAGE_SCHEMA: &str = r#"{"type":"object","required":["means","do","when","take_back","say"],"properties":{"means":{"type":"string","description":"What the user wants now, by each message of theirs you were given. Then what the running turn goes on to do if it is left alone, and whether the user still wants exactly that."},"do":{"type":"string","enum":["reply","hand_over","stop"]},"when":{"type":["string","null"],"enum":["now","after_the_turn",null],"description":"Only with hand_over."},"take_back":{"type":"array","items":{"type":"string"}},"say":{"type":["string","null"],"description":"null only with hand_over: your main session's answer is then the only one."}},"additionalProperties":false}"#;
 
 pub(super) const PROGRESS_SCHEMA: &str = r#"{"type":"object","required":["news","do","say","look_again_in_secs"],"properties":{"news":{"type":"string","description":"What has come true in this turn that the user cares about and has not been told in the chat. Nothing, if there is nothing."},"do":{"type":"string","enum":["tell","silent"]},"say":{"type":["string","null"],"description":"Only with tell."},"look_again_in_secs":{"type":"integer"}},"additionalProperties":false}"#;
 
@@ -118,7 +119,10 @@ fn words(say: Option<String>) -> Option<String> {
 /// `Err`: why it is no decision, in words the model can act on.
 pub(super) fn decision(raw: &str) -> Result<Decision, String> {
     let chosen: Chosen = read(raw)?;
-    let say = words(chosen.say).ok_or("`say` was empty: the user has to hear something.")?;
+    let say = words(chosen.say);
+    if say.is_none() && chosen.act != Act::HandOver {
+        return Err("`say` was empty: the user has to hear something.".to_owned());
+    }
     let when = match (chosen.act, chosen.when) {
         (Act::HandOver, None) => {
             return Err("`hand_over` needs a `when`: \"now\" or \"after_the_turn\".".to_owned());
@@ -172,7 +176,7 @@ mod tests {
         let plain = decision(
             r#"{"means":"Thanks.","do":"reply","when":null,"take_back":[],"say":" Any time! "}"#,
         );
-        assert_eq!(plain.unwrap().say, "Any time!");
+        assert_eq!(plain.unwrap().say.as_deref(), Some("Any time!"));
         let fenced = decision(
             "Here:\n```json\n{\"do\":\"hand_over\",\"when\":\"after_the_turn\",\"take_back\":[\"u-1\"],\"say\":\"Next.\"}\n```",
         )
@@ -182,6 +186,8 @@ mod tests {
             ("steer_or_pivot", Some("wait_then_switch"))
         );
         assert_eq!(fenced.take_back, ["u-1"]);
+        let silent = r#"{"do":"hand_over","when":"now","take_back":[],"say":null}"#;
+        assert_eq!(decision(silent).unwrap().say, None);
         let stop = decision(r#"{"do":"stop","say":"Stopped."}"#).unwrap();
         assert_eq!(stop.traced().1, Some("hard_cancel_and_restart"));
     }
@@ -191,6 +197,7 @@ mod tests {
         for (raw, why) in [
             ("I would stop it.", "not the JSON object"),
             (r#"{"do":"reply","say":"  "}"#, "`say` was empty"),
+            (r#"{"do":"stop","say":null}"#, "`say` was empty"),
             (r#"{"do":"hand_over","say":"Next."}"#, "needs a `when`"),
             (r#"{"do":"hold_silent","say":"-"}"#, "not the JSON object"),
         ] {

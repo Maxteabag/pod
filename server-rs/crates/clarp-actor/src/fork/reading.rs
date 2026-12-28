@@ -1,7 +1,7 @@
 //! One question to a copy of the agent's own session, which leaves nothing behind.
 //!
-//! The front desk of a casual chat decides what a message of the user's means for the work that
-//! runs. It asks the agent itself: its session is copied as a conversation fork's is, on its own
+//! The front desk decides what a message of the user's means for the work that
+//! runs. It asks the agent itself: its session is copied, on its own
 //! model, effort and provider, so that all the agent knows is known and the provider's cache of
 //! it is read. Such a copy may only read, keeps no session of its own, and is no turn of the
 //! agent's: nothing of it is in the log but what the Host then says or does.
@@ -14,7 +14,7 @@ use serde_json::json;
 use super::{Actor, FORK_ENV};
 use crate::attempt_of;
 
-/// The attempt a question is asked as: never one of a turn's, nor its fork's.
+/// The attempt a question is asked as: never one of a turn's.
 const READING_ATTEMPT: u32 = 1_002;
 
 /// All a copy that is only asked may use of Claude Code's tools. A hook refuses the others, for

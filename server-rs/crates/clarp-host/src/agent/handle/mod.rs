@@ -481,20 +481,16 @@ impl AgentHandle {
         self.ask(|answer| Ask::Stop {
             by: Control::by(by),
             start_waiting: false,
-            fork_first: false,
             answer,
         })
         .await
     }
 
-    /// The non-deferred Stop requested through the API or admin tool. `fork_first`: while the
-    /// agent's conversation fork runs a turn, that turn is what is stopped, alone, in the same
-    /// step (clarp-ios#139); `false` stops the agent's own turn.
-    pub async fn stop_as(&self, by: Control, fork_first: bool) -> Result<Stopped, Unavailable> {
+    /// The non-deferred Stop requested through the API or admin tool.
+    pub async fn stop_as(&self, by: Control) -> Result<Stopped, Unavailable> {
         self.ask(|answer| Ask::Stop {
             by,
             start_waiting: true,
-            fork_first,
             answer,
         })
         .await

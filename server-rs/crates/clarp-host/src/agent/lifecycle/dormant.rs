@@ -38,7 +38,7 @@ impl Worker {
             && actor.retry_at().is_none()
             && actor.linger_due_at().is_none()
             && actor.selected_takeover().is_none()
-            && !actor.fork_runs()
+            && actor.undecided().is_empty()
             && (is_archived || !actor.speech().has_active())
     }
 

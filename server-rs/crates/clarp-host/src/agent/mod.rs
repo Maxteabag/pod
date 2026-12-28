@@ -145,8 +145,7 @@ pub struct RotatedSession {
 pub struct Stopped {
     /// How many turns were told to end.
     pub told: u32,
-    /// Whether the agent's queue is held as the Stop left it, read in the same step. A Stop
-    /// of the conversation fork's turn leaves the agent's own turn and its queue as they were.
+    /// Whether the agent's queue is held as the Stop left it, read in the same step.
     pub paused: bool,
     /// The messages that still wait, as the apps list them, read in the same step.
     pub waiting: usize,
@@ -234,8 +233,8 @@ mod services;
 mod services_books;
 mod setup;
 use setup::{
-    CARRIED, SpeaksGuard, Stall, ToldArtifact, apply_record_to_setup, chat_view, keep_goal,
-    kept_goal, seen_end, told_artifact, unavailable, wake_message_id,
+    CARRIED, SpeaksGuard, Stall, ToldArtifact, apply_record_to_setup, keep_goal, kept_goal,
+    seen_end, told_artifact, unavailable, wake_message_id,
 };
 pub(crate) use setup::{plan_shown, with_goals};
 mod turns;

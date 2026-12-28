@@ -359,11 +359,6 @@ pub trait Backend: Send + Sync {
         true
     }
 
-    /// Whether the backend can name a fork's new session before its process starts.
-    fn names_fork_session(&self) -> bool {
-        false
-    }
-
     /// Transforms a normal [`Launch`] into a read-only conversation fork launch.
     fn apply_conversation_fork(
         &self,

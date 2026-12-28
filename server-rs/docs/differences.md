@@ -792,8 +792,8 @@ Rust Host (contract 162, feature `turn_end_reason`, issue 729): the Host's sente
 ended (the failure as its user is told it, who stopped it and why, what interrupted it). The
 retired Python reference says why only in a row of its own, and not for a Stop or for an
 automated turn that failed. `conformance/intended.txt` registers the addition on the turn.
-The agent-row flag `conversation_fork` is true for an eligible agent named in
-`[conversation_forks]` in the Host's `config.toml` and false otherwise. The retired
+The agent-row flag `conversation_fork` is true for an agent on a compatible tool unless
+`[conversation_forks]` in the Host's `config.toml` turns it off or leaves it out. The retired
 Python reference has no such flag. The conformance register covers its boolean addition
 in the snapshot, archived roster and made-agent response.
 A Stop is told in one sentence for people on the Rust Host (contract 184, feature
@@ -806,22 +806,16 @@ Host (contract 197, feature `queue_steer`, issue 867): `POST /turn-queue/<id>/st
 `POST /turn-queue/<id>/take-over`, and `steerable` on the live turn and on the answer to
 `GET /turn-queue`. The retired Python reference has none of them.
 
-Conversation forks (issue 718, contract 153, feature `conversation_fork`) are available
-on the Rust Host only, for the agents its owner names in `[conversation_forks] agents` of the
-Host's `config.toml` (read anew at each message and each snapshot; the snapshot says so per
-agent as `conversation_fork`; with `own_turns = false`, contract 322, only beside turns that are
-not the user's own). In Conversation view, a message of the user's to such a Claude
-Code agent while its own turn works for other agents is answered at once by a fork of the
-agent's session (`--resume <session> --fork-session --session-id <fork>`), in the same
-conversation; the next message goes to the same fork, and the agent's own next turn opens with
-a note of what the fork was asked, said and did. `/live` shows the fork's turn, with the agent's
-own as `main_turn`; `POST /stop` stops the fork's turn first (`target: "main"` for the agent's
-own). A fork's tools run with `CLARP_FORK=1`: `clarp-agent-bg job-upsert|job-restart`,
-`clarp-admin agent create|fork` and `clarp-sub-agent start|fork` refuse it (exit 77), and
-a hook of its own refuses Claude Code's file edits (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`). Known limit, accepted
-for issue 718: a fork's first action can repeat in the window between that action and the
-read of it, when the agent's own turn ends in that window or the Host is away; the message is
-then answered once, by the agent's own session.
+Conversation forks (issue 718, contract 153, feature `conversation_fork`; as described here from
+contract 326, feature `conversation_fork_front_desk`) are on the Rust Host only, for the agents
+that `[conversation_forks]` of the Host's `config.toml` allows (read anew at each message and each
+snapshot; the snapshot says so per agent as `conversation_fork`). In Conversation view, a message
+of the user's to such an agent while a turn of its runs is judged by a front desk that speaks as
+the agent: it answers, hands the message over, or stops the turn for it
+([protocol](../../docs/protocol.md)). A turn that only reads runs with `CLARP_FORK=1`:
+`clarp-agent-bg job-upsert|job-restart`, `clarp-admin agent create|fork` and
+`clarp-sub-agent start|fork` refuse it (exit 77), and a hook of its own refuses Claude Code's file
+edits (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`).
 
 Proactive thinking (contract 304, feature `proactive_thinking`) is on the Rust Host only. Every
 agent row carries `second_thought` and `lingering` (`default`, `on`, `off`: the agent's own choice)

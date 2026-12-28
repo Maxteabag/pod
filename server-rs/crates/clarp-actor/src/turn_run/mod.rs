@@ -59,10 +59,12 @@ impl Actor {
                     out.changed.status = true;
                     self.start(turn, message_seq, attempt, out, now_ms)?;
                 }
-                // A turn that waits for the agent's fork has no shim: it is gone at once.
-                Effect::StopTurn { turn } if self.launch_deferred(turn) => {
+                // A turn whose launch waits has no shim: it is gone at once.
+                Effect::StopTurn { turn }
+                    if self.deferred.is_some_and(|(deferred, ..)| deferred == turn) =>
+                {
                     let attempt = self.attempt_of_live(turn);
-                    self.undefer_launch();
+                    self.deferred = None;
                     let gone = self.shim_gone(turn, attempt, now_ms)?;
                     out.actions.extend(gone.actions);
                     out.changed.status |= gone.changed.status;
@@ -244,7 +246,7 @@ impl Actor {
         let gather = attempt <= 1 && takeover.is_none() && !self.lingers() && {
             let mark = self.mark(turn.0)?;
             if origin_is_user {
-                message.can_be_read_together() && !self.fork_runs() && mark.is_none()
+                message.can_be_read_together() && mark.is_none()
             } else {
                 together::plain_from_agent(&message, mark.as_deref()).is_some()
             }
@@ -362,7 +364,6 @@ impl Actor {
         } else {
             self.with_the_afterthoughts(turn, prompt, now_ms)?
         };
-        let fork_note = self.fork_note(turn, bare || opening.is_some(), out, now_ms)?;
         let told = self.profile.told.as_ref().filter(|_| !bare);
         let fresh_context = takeover.is_some() || lost || afresh || carried_from.is_some();
         let chat_view = self
@@ -415,11 +416,6 @@ impl Actor {
             clarp_kernel::fluid::told(prompt, &asked)
         } else {
             prompt
-        };
-        // What the agent's fork said and did while this session was busy opens its next turn.
-        let prompt = match fork_note {
-            Some(note) => format!("{note}\n\n{prompt}"),
-            None => prompt,
         };
         let named_session = self
             .backend
@@ -588,13 +584,10 @@ impl Actor {
             primed_with,
             casual_primed,
         });
-        // Never two sessions answer the user at once: a turn of the user's waits while the
-        // agent's fork answers, and begins once the fork's turn is over, told what it said.
         // Never two processes work in one conversation: any turn waits while the process of
         // the turn before it, over for the user, is not gone yet.
-        let defer = (attempt <= 1 && origin_is_user && self.fork_runs()) || self.lingers();
-        if defer {
-            self.defer_launch(turn, message_seq, attempt);
+        if self.lingers() {
+            self.deferred = Some((turn, message_seq, attempt));
             return Ok(());
         }
         out.actions.push(Action::Launch(Box::new(ShimOrder {

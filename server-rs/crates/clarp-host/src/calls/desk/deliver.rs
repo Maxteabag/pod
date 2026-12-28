@@ -469,8 +469,8 @@ pub(in crate::calls) fn said_in_the_call(
                         said.push((row.ts_ms, true, message.text.as_str()));
                     }
                 }
-                // A reply the agents' turn wrote for another agent while the conversation fork
-                // answered the user is the agents', whatever the fork read: never said in the call.
+                // A reply the agents' turn wrote for another agent, while the user was answered
+                // beside it, is the agents': never said in the call.
                 Entry::Reply(reply)
                     if !row.commentary
                         && ((answering && row.coordination.is_none())

@@ -19,11 +19,9 @@ were generated from the Python Host, now retired; those generators were removed 
 fixtures stay as the Rust tests read them.
 
 
-Contract 263's Conversation view behavior is covered by the Rust Host HTTP tests in
-[conversation_fork.rs](../crates/clarp-host/tests/host/conversation_fork.rs). They
-cover both main-turn audiences, busy-send choices, Session view, and the live and Stop
-projections. [The actor fixtures](../crates/clarp-actor/tests/forks.rs) exercise
-provider-session identity and merge notes.
+What a send in Conversation view does while a turn runs is covered by the Rust Host HTTP tests in
+[conversation_fork.rs](../crates/clarp-host/tests/host/conversation_fork.rs), and what the front
+desk does with it by those beginning with `casual_` in the same folder.
 
 Contract 264's GPT-Live model selection and WebSocket capabilities use the
 [Host loopbacks](../crates/clarp-host/tests/host/live_model.rs) and the

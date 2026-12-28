@@ -1,9 +1,10 @@
-//! What the front desk of a casual chat does at the agent in one step: it says how the work
+//! What the front desk does at the agent in one step: it says how the work
 //! goes only while that is still true, and it takes the user's requests back only while they
 //! wait. What either depends on is read where it is written, so nothing comes in between.
 
 use clarp_kernel::front_desk::{self, Became};
 
+use super::super::front_desk as front_desk_book;
 use super::super::*;
 
 const ROWS_AT_A_TIME: usize = 64;
@@ -30,6 +31,22 @@ pub enum Progress {
     IdTaken,
 }
 
+/// What the front desk says to the user in the agent's name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeskReply {
+    pub id: String,
+    pub text: String,
+    pub trace_id: Option<String>,
+    /// It is read aloud, as the user listens to this chat.
+    pub speak: bool,
+    /// The user's messages that are dealt with once this is said.
+    pub decides: Vec<String>,
+    /// It is an answer beside this turn: said only while the turn runs and the user has written
+    /// nothing after the messages it decides. Else it would cross the turn's own answer, or
+    /// answer half of what they said.
+    pub beside: Option<TurnId>,
+}
+
 /// What became of requests the user took back.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TookBack {
@@ -52,6 +69,76 @@ pub enum TakesOver {
 }
 
 impl Actor {
+    /// Writes what the front desk says as a reply of the agent's, of no turn (`turn: 0`), so
+    /// that every reader of the chat has it as the agent's word. What it decides is settled in
+    /// the same append.
+    pub fn desk_reply(
+        &mut self,
+        said: &DeskReply,
+        now_ms: i64,
+    ) -> Result<(Progress, Outputs), ActorError> {
+        let quiet = |progress| Ok((progress, Outputs::default()));
+        if let Some(turn) = said.beside {
+            if self.live_turn() != Some(turn) || self.lingering_turn() == Some(turn) {
+                return quiet(Progress::Stale("turn_ended"));
+            }
+            let decided = |id: &String| said.decides.contains(id);
+            match self.undecided.iter().rposition(decided) {
+                Some(at) if at + 1 < self.undecided.len() => {
+                    return quiet(Progress::Stale("newer_visible_message"));
+                }
+                None if !said.decides.is_empty() => {
+                    return quiet(Progress::Stale("handed_over_meanwhile"));
+                }
+                _ => {}
+            }
+        }
+        if said.id.is_empty() || said.text.trim().is_empty() || self.row(&said.id)?.is_some() {
+            self.now_undecided(self.undecided_without(&said.decides), now_ms)?;
+            return quiet(Progress::IdTaken);
+        }
+        let trace_id = said.trace_id.clone().filter(|trace| !trace.is_empty());
+        let lines = if said.speak {
+            lines_of_written(&said.id, 0, &said.text, trace_id.as_deref(), now_ms)
+        } else {
+            Vec::new()
+        };
+        let reply = Entry::Reply(Reply {
+            id: said.id.clone(),
+            turn: 0,
+            text: said.text.clone(),
+            trace_id,
+            origin: Origin::User,
+            tools: Vec::new(),
+            backend_session: None,
+        });
+        let left = self.undecided_without(&said.decides);
+        let mut batch = self.recorder.batch();
+        batch.item(written(&reply, now_ms)?);
+        for line in &lines {
+            batch.item(record_item(kind::LINE, line.id.clone(), line, now_ms)?);
+        }
+        if left.len() != self.undecided.len() {
+            let epoch = &self.profile.epoch;
+            batch.item(front_desk_book::undecided_item(epoch, &left, now_ms)?);
+        }
+        batch.commit()?;
+        self.undecided = left;
+        self.unstored_changes = 0;
+        for line in &lines {
+            self.speech.apply(line);
+        }
+        let out = Outputs {
+            changed: Changed {
+                conversation: true,
+                speech: !lines.is_empty(),
+                ..Changed::default()
+            },
+            ..Outputs::default()
+        };
+        Ok((Progress::Said, out))
+    }
+
     /// Writes an update on the running work into the chat, unless the work or the chat has
     /// moved on since it was composed.
     pub fn casual_progress(
@@ -65,15 +152,13 @@ impl Actor {
         if let Some(why) = self.moved_on(seen)? {
             return Ok((Progress::Stale(why), Outputs::default()));
         }
-        let (written, out) = self.casual_reply(id, text, trace_id, now_ms)?;
-        Ok((
-            if written {
-                Progress::Said
-            } else {
-                Progress::IdTaken
-            },
-            out,
-        ))
+        let said = DeskReply {
+            id: id.to_owned(),
+            text: text.to_owned(),
+            trace_id: trace_id.map(str::to_owned),
+            ..DeskReply::default()
+        };
+        self.desk_reply(&said, now_ms)
     }
 
     fn moved_on(&self, seen: &AsSeen) -> Result<Option<&'static str>, ActorError> {

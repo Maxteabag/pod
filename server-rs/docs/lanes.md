@@ -233,7 +233,7 @@ of them is not done.
     - Every exec turn retires the agent's lane and waits for its release first, then holds the
       lock shared.
     - Transit writes the new tool's session from the Host's record and never opens the old one.
-    - Helper forks are words. Conversation forks are Claude's only, and no Claude lane exists yet.
+    - Helper forks are words. A front desk reads a copy of the session and never opens the session itself.
     - Status forks are a Clarp skill, not a route of this Host.
     - The agent terminal (`GET /terminal/<session>`): when the agent is idle, its lane is
       retired and waited for until its tool has exited, and the terminal then opens as before

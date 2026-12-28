@@ -148,26 +148,26 @@ newer message, as above, and their message runs next. Those are the user's actio
 from the app; do not call them for the user, and do not use them for your own
 messages, which they refuse.
 
-On a Host advertising `conversation_fork_all_turns` (contract 263), in Conversation
-view the user's default Send can reach a read-only conversation fork while the main
-session works on their own turn or on another agent's turn. This works on Claude,
-Codex, OpenCode, DeepSeek, Grok, Antigravity ACP and Muse when the agent's
-`conversation_fork` is enabled. The fork answers in the same chat. The main session
-receives a merge note at its next turn. Session view keeps its single-session behavior.
-Explicit `after_turn` and `take_over` act on the main turn.
+On a Host advertising `conversation_fork_front_desk` (contract 326), what the user sends in
+Conversation view while an agent works goes to a front desk: a copy of that agent's session that
+can only read and speaks as the agent. It answers a question at once and leaves the work alone,
+hands the message to the agent (into the running turn, or to run by itself when that ends), or
+stops the turn for it. So your turn can end as stopped for a message of the user's, and your next
+prompt opens with what was said in your name: stand by it, and do not answer again what the user
+already has an answer to. It serves Claude, Codex, OpenCode, DeepSeek, Grok, Antigravity ACP and
+Muse where the agent's `conversation_fork` is true. Session view has no front desk, and an explicit
+`after_turn` or `take_over` acts on the turn itself.
 
-The owner sets this in `[conversation_forks]` of the Host's `config.toml`, which the Host reads
-anew at each message. `enabled = false` also removes the fork beside turns the user cannot see
-(another agent's message, a schedule), so the user waits in silence until the running tool
-lets the turn read them. To have corrections reach the user's own turn, keep `enabled = true`
-and set `own_turns = false`: forks then answer only beside turns that are not the user's. This
-needs a Host advertising `conversation_fork_own_turns` (contract 322); an older Host ignores
-the key and forks beside every turn. Change it only when the user asked for it.
+The owner turns it off with `enabled = false`, or limits it with `agents`, in
+`[conversation_forks]` of the Host's `config.toml`, which is read anew at each message. Without
+it, what the user writes is read into the running turn, or waits for it in silence. Change it
+only when the user asked for it. A Host from contract 263 up to 325 had a read-only fork instead,
+which could answer but not act on a correction.
 
 What the user's Send does while an agent works is one owner setting on a Rust Host
 from contract 208 (feature `send_while_busy`): `GET /send-settings` says `while_busy`,
 `steer` (the default), `after_turn` or `take_over`; the apps send it with the user's
-messages. When a fork is unavailable, with `steer`, a user message the running turn's tool
+messages. Where no front desk answers, with `steer`, a user message the running turn's tool
 cannot take at all
 (no steering for that backend, a turn running beside its lane, a terminal open on the
 tool, a turn whose input already ended) stops that turn and runs next, just like a take-over,

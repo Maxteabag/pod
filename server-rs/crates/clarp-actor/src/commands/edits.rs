@@ -42,7 +42,7 @@ impl Actor {
             return Ok(None);
         }
         let busy = agent.live().is_some() || agent.waiting().next().is_some();
-        if busy || self.fork_runs() || self.lingers() || self.require_here().is_err() {
+        if busy || self.lingers() || self.require_here().is_err() {
             return Ok(None);
         }
         if self.message_of(last)?.in_call() {

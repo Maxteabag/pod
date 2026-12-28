@@ -202,15 +202,6 @@ pub enum Action {
     },
     /// Give this accepted follow-up to the turn's shim once.
     Steer { socket: PathBuf, input: Steering },
-    /// Start a shim for a turn of the agent's conversation fork ([`fork`]), and then follow
-    /// it as [`Action::Launch`] says. Its tool is the agent's own, under the fork's session.
-    Fork(Box<ShimOrder>),
-    /// Follow the shim of a turn of the fork that ran on while the Host was away.
-    ForkFollow {
-        turn: TurnId,
-        attempt: u32,
-        socket: PathBuf,
-    },
     /// Check whether this machine reaches the provider of the agent's tool, for this turn
     /// that waits for the network after this many attempts, and say what was found, with
     /// both: [`Actor::network_checked`]. The check is the Host's, never the turn's tool's.
@@ -429,6 +420,9 @@ pub struct QueueState {
     /// A message of the owner's sent now would be read into the running turn, rather than
     /// wait until it is done (issue 867): as the live turn last said.
     pub steerable: bool,
+    /// The running turn can be stopped for a message of the owner's
+    /// ([`clarp_kernel::agent::Agent::live_cuttable`]).
+    pub cuttable: bool,
 }
 
 /// How the id of the Host's row on a change of the agent's backend begins

@@ -137,7 +137,6 @@ impl World {
                     },
                     Action::Stop { turn, .. } => self.stopped.push(turn.0),
                     Action::Follow { .. } | Action::FollowExit { .. } => {}
-                    Action::Fork(_) | Action::ForkFollow { .. } => panic!("agy-acp has no fork"),
                     Action::CheckNetwork { .. } => panic!("no connection fails here"),
                 }
             }
@@ -576,10 +575,7 @@ fn a_message_of_the_users_tells_a_hidden_turn_that_it_is_shown_from_there() {
 
     let note = clarp_kernel::hidden_coordination::joined("nova");
     let told = |words: &str| clarp_kernel::chat_view::prompt_with_reminder(words, &note);
-    // The turn is another agent's until it is given words of the user's.
-    assert!(!actor.runs_for_the_user().unwrap());
     world.send_while_running(&mut actor, "2", "is it done?");
-    assert!(actor.runs_for_the_user().unwrap());
     assert_eq!(last_words(&world), told("is it done?"));
     let second = takeover::prompt_uuid("trace-2").unwrap();
     world.says(1, &echo(&second));

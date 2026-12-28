@@ -347,7 +347,6 @@ impl Worker {
         if status.live.is_some()
             || status.queue_depth > 0
             || !status.waiting.is_empty()
-            || actor.fork_runs()
             || self.native.owns()
             || self.terminals > 0
             || self.muse.is_busy()

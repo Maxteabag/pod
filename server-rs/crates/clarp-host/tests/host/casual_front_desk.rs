@@ -113,11 +113,24 @@ impl Desk {
         patience_ms: &str,
     ) -> Self {
         let place = Place::new(name);
-        let codex = place.root.join("codex");
-        program(&codex, CODEX);
+        program(&place.root.join("codex"), CODEX);
         std::fs::write(place.root.join("plan.json"), plan.to_string()).unwrap();
         std::fs::write(place.root.join("decisions.json"), decisions.to_string()).unwrap();
-        let host = place.start_in(
+        let host = Self::host(&place, progress_ms, patience_ms);
+        for (name, session) in [("Shop", SESSION), ("Boss", "boss")] {
+            host.post(
+                "/agents",
+                json!({"name": name, "session": session, "backend": "codex"}),
+            );
+        }
+        let desk = Self { place, host };
+        desk.is_read_in("casual");
+        desk
+    }
+
+    fn host(place: &Place, progress_ms: &str, patience_ms: &str) -> Host {
+        let codex = place.root.join("codex");
+        place.start_in(
             "",
             &[],
             &[
@@ -125,18 +138,22 @@ impl Desk {
                 ("CLARP_CASUAL_PROGRESS_INTERVAL_MS", progress_ms),
                 ("CLARP_CASUAL_AGENT_PATIENCE_MS", patience_ms),
             ],
-        );
-        for (name, session) in [("Shop", SESSION), ("Boss", "boss")] {
-            host.post(
-                "/agents",
-                json!({"name": name, "session": session, "backend": "codex"}),
-            );
-        }
-        host.post(
-            "/agent-chat-view",
-            json!({"session": SESSION, "chat_view": "casual"}),
-        );
+        )
+    }
+
+    /// The Host is gone at once, and another starts in its place.
+    pub(super) fn restarted(self) -> Self {
+        let Self { place, host } = self;
+        host.kill();
+        let host = Self::host(&place, "600000", "60000");
         Self { place, host }
+    }
+
+    pub(super) fn is_read_in(&self, view: &str) {
+        self.host.post(
+            "/agent-chat-view",
+            json!({"session": SESSION, "chat_view": view}),
+        );
     }
 
     pub(super) fn lines(&self, name: &str) -> Vec<Value> {
@@ -344,7 +361,8 @@ fn a_question_handed_over_is_the_workers_and_a_silent_front_desk_loses_nothing()
     assert_eq!(desk.reply("thanks"), "Any time!");
     // A front desk that fails says so too, and the message waits for the worker.
     desk.host.send(SESSION, "WHAT IS GOING ON", "broken");
-    assert!(desk.reply("broken").starts_with("Got your message."));
+    let told = desk.reply_under("director-received-1");
+    assert!(told.starts_with("Got your message."), "{told}");
     assert!(!desk.worker_did(0, "stopped"));
     desk.touch("finish");
     wait_for("the question at the worker", || {
@@ -658,8 +676,8 @@ say("result", subtype="success", is_error=False, result="Both done.",
     user_message_uuids=[uid, steered])
 "#;
 
-/// A casual chat whose worker takes words while it runs, at work on its first message.
-fn steerable(name: &str, decisions: Value) -> (Place, Host) {
+/// A chat whose worker takes words while it runs, at work on its first message.
+pub(super) fn steerable(name: &str, view: &str, decisions: Value) -> (Place, Host) {
     let place = Place::new(name);
     let claude = place.root.join("claude");
     program(&claude, &with_front_desk(CLAUDE));
@@ -679,7 +697,7 @@ fn steerable(name: &str, decisions: Value) -> (Place, Host) {
     );
     host.post(
         "/agent-chat-view",
-        json!({"session": SESSION, "chat_view": "casual"}),
+        json!({"session": SESSION, "chat_view": view}),
     );
     host.send(SESSION, "Tidy the header", "ask");
     wait_for("the worker at work", || place.root.join("working").exists());
@@ -694,7 +712,7 @@ fn steerable(name: &str, decisions: Value) -> (Place, Host) {
 #[test]
 fn a_steer_is_read_into_the_running_turn_with_what_was_said_in_its_name() {
     let decisions = json!({"too": hands_on("now", LATER)});
-    let (place, host) = steerable("casual-steer", decisions);
+    let (place, host) = steerable("casual-steer", "casual", decisions);
     host.send(SESSION, "and the README", "too");
     wait_for("the message read into the turn", || {
         place.root.join("steered").exists()
@@ -729,7 +747,7 @@ fn a_front_desk_that_wants_what_cannot_be_is_told_why_and_chooses_again() {
         "too": [hands_on("now", "Adding it right now."),
                 hands_on("after_the_turn", "Next, after the changelog.")],
     });
-    let (place, host) = steerable("casual-steer-behind", decisions);
+    let (place, host) = steerable("casual-steer-behind", "casual", decisions);
     let reply = |to: &str| {
         let id = format!("director-u-{to}");
         let mut said = String::new();

@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct TurnId(pub u64);
 
-/// What a casual chat's front desk files the work under that it hands the agent for the user. Only
+/// What a chat's front desk files the work under that it hands the agent for the user. Only
 /// the Host names it: a client that sends under this name is taken as the user.
 pub const FRONT_DESK: &str = "casual-director";
 
@@ -45,7 +45,7 @@ impl Origin {
     }
 
     /// A fresh instruction from the user, including one carried by the Oracle, and one the
-    /// front desk of a casual chat handed on: it is the user's own request, so it keeps its
+    /// front desk of a chat handed on: it is the user's own request, so it keeps its
     /// place among theirs, their Stop lets it run as it does those, and it waits behind no
     /// other agent's turn.
     pub fn is_user_send(&self) -> bool {

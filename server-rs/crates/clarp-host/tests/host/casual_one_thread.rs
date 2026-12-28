@@ -48,7 +48,7 @@ fn work_reaches_the_worker_in_the_order_it_was_sent_however_it_was_judged() {
         "casual-tickets",
         json!([[["until", "finish"], ["say", "First."]]]),
         json!({
-            "slow": with(later(), "until", json!("judged")),
+            "slow": with(later(), "until", json!("never")),
             "fast": later(),
         }),
         "600000",
@@ -58,8 +58,6 @@ fn work_reaches_the_worker_in_the_order_it_was_sent_however_it_was_judged() {
     desk.host.send(SESSION, "ALPHA: add a summary", "slow");
     desk.host.send(SESSION, "BRAVO: then mail it", "fast");
     desk.reply("fast");
-    desk.touch("judged");
-    desk.reply("slow");
     let waiting = || {
         let queue = desk.host.get(&format!("/turn-queue?session={SESSION}"));
         queue["items"].as_array().unwrap().len()
@@ -83,7 +81,7 @@ fn a_correction_takes_along_what_was_sent_before_it_and_not_yet_judged() {
         "casual-undecided",
         json!([[["until", "never"], ["say", "First."]]]),
         json!({
-            "slow": with(later(), "until", json!("judged")),
+            "slow": with(later(), "until", json!("never")),
             "oops": stops("Stopped."),
         }),
         "600000",
@@ -93,9 +91,6 @@ fn a_correction_takes_along_what_was_sent_before_it_and_not_yet_judged() {
     desk.host.send(SESSION, "ALPHA: add a summary", "slow");
     desk.host.send(SESSION, "Oops, BRAVO is wrong", "oops");
     desk.began(2);
-    desk.settled();
-    desk.touch("judged");
-    desk.reply("slow");
     desk.settled();
     let prompts = desk.prompts();
     assert_eq!(prompts.len(), 2, "handed over once: {prompts:?}");

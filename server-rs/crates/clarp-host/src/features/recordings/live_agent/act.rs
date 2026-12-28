@@ -376,7 +376,7 @@ async fn withdraw(app: &App, params: &Value) -> Result<(), String> {
         TurnFate::Gone => Ok(()),
         TurnFate::Runs => {
             let stopped = agent
-                .stop_as(Control::by(USER), false)
+                .stop_as(Control::by(USER))
                 .await
                 .map_err(|why| why.0)?;
             if stopped.paused {

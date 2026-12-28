@@ -126,10 +126,10 @@ impl Actor {
     }
 
     /// Whether an answer to the user is on its way: a turn that is theirs runs or waits for its next
-    /// attempt, their message waits behind another's turn, or a fork answers them. A turn that works
+    /// attempt, their message waits behind another's turn, or the front desk is about to answer them. A turn that works
     /// for another agent, unseen in the chat, is none.
     pub fn answers_the_user(&self) -> Result<bool, ActorError> {
-        if self.fork_runs() {
+        if !self.undecided.is_empty() {
             return Ok(true);
         }
         let agent = self.recorder.agent();

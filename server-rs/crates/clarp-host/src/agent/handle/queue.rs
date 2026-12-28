@@ -20,6 +20,7 @@ impl AgentHandle {
                             paused: view.status.paused,
                             revision: view.status.queue_revision,
                             steerable: false,
+                            cuttable: true,
                         },
                     )
                 })
@@ -293,8 +294,8 @@ impl AgentHandle {
         .await
     }
 
-    /// Admits a plain user message directly into the conversation log for a busy `View::Casual`
-    /// turn, preserving its canonical `trace_id` and idempotency without disturbing the worker.
+    /// Admits a plain user message into the conversation log for the front desk to decide about,
+    /// preserving its canonical `trace_id` and idempotency without disturbing the worker.
     pub async fn admit_casual_message(
         &self,
         message: Message,
@@ -323,20 +324,28 @@ impl AgentHandle {
         .await
     }
 
-    /// Emits an assistant-attributed casual reply row carrying the user's canonical `trace_id`.
-    pub async fn casual_reply(
+    /// Says something to the user in the agent's name, in one step with what it decides.
+    pub async fn desk_reply(
         &self,
-        id: String,
-        text: String,
-        trace_id: Option<String>,
-    ) -> Result<bool, Unavailable> {
-        self.ask(|answer| Ask::CasualReply {
-            id,
-            text,
-            trace_id,
+        said: clarp_actor::DeskReply,
+    ) -> Result<clarp_actor::Progress, Unavailable> {
+        self.ask(|answer| Ask::DeskReply {
+            said: Box::new(said),
             answer,
         })
         .await
+    }
+
+    /// The user's messages that the front desk has not decided about, oldest first.
+    pub async fn undecided(&self) -> Result<Vec<String>, Unavailable> {
+        self.ask(|answer| Ask::Undecided { answer }).await
+    }
+
+    /// Hands the agent these messages of the user's for one turn, in one step. `false`: a turn
+    /// runs, and nothing was done.
+    pub async fn hand_over_together(&self, messages: Vec<Message>) -> Result<bool, Unavailable> {
+        self.ask(|answer| Ask::HandOverTogether { messages, answer })
+            .await
     }
 
     /// Says how the running work goes, unless the work or the chat moved on since `seen`: read

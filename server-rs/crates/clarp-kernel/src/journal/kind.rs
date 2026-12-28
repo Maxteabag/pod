@@ -76,9 +76,8 @@ recorded_kinds! {
     const NATIVE_GOAL= 905;
     /// An internal turn reservation, without a synthetic row in the conversation.
     const NATIVE_GOAL_ATTEMPT= 906;
-    /// The agent's conversation fork (issue 718): the short-lived copy of its tool's
-    /// session that answers the user while the agent works for other agents, keyed by
-    /// [`FORK_LANE`]. The newest is the one that counts.
+    /// The conversation fork of Hosts up to contract 325 (issue 718), keyed by [`FORK_LANE`],
+    /// and the session of each turn it answered.
     const FORK= 907;
     /// The agent's chat is a helper's, keyed by [`HELPER_CHAT_KEY`], written once when it was
     /// first read as one: the turns other agents gave it are its conversation from then on,
@@ -90,6 +89,10 @@ recorded_kinds! {
     /// Which of the Host's afterthoughts in this chat the agent itself has not been told yet, keyed
     /// by [`AFTERTHOUGHTS_KEY`]. The newest is the one that counts.
     const AFTERTHOUGHTS= 910;
+
+    /// Which of the user's messages the front desk has not decided about yet, keyed by
+    /// [`UNDECIDED_KEY`]. The newest is the one that counts.
+    const UNDECIDED= 911;
 
     /// A [`JobRecord`](crate::jobs::JobRecord): a background job as a change left it.
     const JOB= 300;
@@ -127,9 +130,11 @@ pub const CONVERSATION: Kinds = Kinds::range(100, 199);
 /// these kinds is where its row stands. What changes a row afterwards is an item of
 /// another kind that names the row: its tools' uses, what followed it, how its turn ended.
 pub const ROWS: Kinds = Kinds::range(MESSAGE, AGENT_NOTE);
-/// The key of the agent's conversation fork, as it stands now.
+/// The key an older Host kept the agent's conversation fork under.
 pub const FORK_LANE: &str = "fork-lane";
 /// The key of the mark that the agent's chat is a helper's ([`HELPER_CHAT`]).
 pub const HELPER_CHAT_KEY: &str = "helper-chat";
 /// The key of what the agent has not been told of its own afterthoughts ([`AFTERTHOUGHTS`]).
 pub const AFTERTHOUGHTS_KEY: &str = "afterthoughts";
+/// The key of the messages the front desk has not decided about ([`UNDECIDED`]).
+pub const UNDECIDED_KEY: &str = "front-desk-undecided";

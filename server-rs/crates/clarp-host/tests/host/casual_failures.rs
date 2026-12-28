@@ -68,9 +68,14 @@ fn a_message_the_log_refuses_for_a_moment_still_reaches_the_worker_once() {
     let log = desk.log();
     refuse(&log, "NEW.key = 'director-work-u-later'");
     desk.host.send(SESSION, "then the CHANGELOG", "later");
-    desk.reply("later");
+    wait_for("the front desk to read it", || {
+        !desk.lines("given.jsonl").is_empty()
+    });
     let_it_fail();
+    let promised = |desk: &Desk| desk.chat().iter().any(|(id, _)| id == "director-u-later");
+    assert!(!promised(&desk), "nothing is promised that is not queued");
     accept(&log);
+    desk.reply("later");
     wait_for("the changelog to wait", || {
         let queue = desk.host.get(&format!("/turn-queue?session={SESSION}"));
         queue["items"].as_array().unwrap().len() == 1
@@ -165,7 +170,7 @@ fn a_take_back_the_agent_never_answered_stops_nothing_whatever_was_decided_with_
             "back": [
                 with(with(stops("Stopped, and dropped it."), "take_back", json!(["u-wish"])),
                      "until", json!("decide")),
-                hands_on("after_the_turn", "I can't drop that one just now. I'll skip it."),
+                replies("I can't drop that one just now."),
             ],
         }),
         "600000",
@@ -187,7 +192,7 @@ fn a_take_back_the_agent_never_answered_stops_nothing_whatever_was_decided_with_
     let told = said(&desk, "director-u-back");
     accept(&log);
     assert!(told.starts_with("I can't drop that one"), "{told}");
-    waits(&desk, 2);
+    waits(&desk, 1);
     assert!(!desk.worker_did(0, "stopped"));
     desk.touch("finish");
     desk.began(2);
@@ -218,7 +223,9 @@ fn a_message_that_is_tried_again_holds_up_no_other_message_that_need_not_wait_fo
     let log = desk.log();
     refuse(&log, "NEW.key = 'director-work-u-stuck'");
     desk.host.send(SESSION, "then the CHANGELOG", "stuck");
-    said(&desk, "director-u-stuck");
+    wait_for("the front desk to read it", || {
+        desk.lines("given.jsonl").len() == 2
+    });
     let_it_fail();
     // The agent may be opening its log again just then, and refuse the send itself.
     wait_for("the message to be taken", || {
@@ -284,7 +291,7 @@ fn news_the_log_refused_is_told_by_the_next_check() {
         "casual-news-refused",
         json!([[["tools", 2], ["until", "finish"], ["say", "Done."]]]),
         json!({"progress": {"do": "tell", "say": news, "look_again_in_secs": 0}}),
-        "100",
+        "1000",
     );
     // Before the first check can have its answer: every update is refused.
     desk.host.send(SESSION, "Run the batches", "ask");
@@ -320,14 +327,13 @@ fn another_agents_turn_is_not_stopped_and_makes_way() {
     desk.boss_says("HIDDEN: release your lock.");
     desk.began(1);
     desk.host.send(SESSION, "why was a row lost?", "why");
-    assert_eq!(desk.reply("why"), "Looking.");
-    let refused = desk.lines("given.jsonl")[1]["not_carried_out"].to_string();
-    assert!(refused.contains("another agent's"), "{refused}");
     wait_for("the answer in the chat", || {
         desk.chat()
             .iter()
             .any(|(_, text)| text == "It lost the last row.")
     });
+    let refused = desk.lines("given.jsonl")[1]["not_carried_out"].to_string();
+    assert!(refused.contains("another agent's"), "{refused}");
     desk.touch("finish");
     desk.settled();
 }

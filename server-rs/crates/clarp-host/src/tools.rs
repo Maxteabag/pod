@@ -115,8 +115,8 @@ pub const NOT_HERE: i32 = 69;
 /// The exit code of a tool a conversation fork may not use (`EX_NOPERM`).
 pub const NOT_IN_A_FORK: i32 = 77;
 
-/// What an agent's conversation fork (issue 718) is refused: it answers its user and relays,
-/// and leaves helpers, background jobs and new agents to the agent's own session. Its turn's
+/// What a copy of an agent's session that may only read is refused: helpers, background jobs and
+/// new agents are for the agent's own session. The copy's
 /// tools are started with [`clarp_actor::fork::FORK_ENV`].
 fn fenced(call: &ToolCall) -> Option<ToolAnswer> {
     let in_a_fork = [clarp_actor::fork::FORK_ENV, "POD_FORK"].iter().any(|key| {
@@ -145,7 +145,7 @@ fn fenced(call: &ToolCall) -> Option<ToolAnswer> {
         NOT_IN_A_FORK,
         format!(
             "{}: a conversation fork may not {what}. Nothing was done. Say what is needed in \
-             your answer: the agent's own session is told before its next turn.",
+             your answer.",
             call.tool
         ),
     ))

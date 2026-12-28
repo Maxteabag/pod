@@ -1,6 +1,6 @@
-//! The front desk of a casual chat at the agent: an update on the running work is written only
-//! while it is true, and what the user takes back leaves the queue in one step, with a plain
-//! answer about what could not.
+//! The front desk of a chat at the agent: what it says of the running work is written only while
+//! it is true, what the user takes back leaves the queue in one step, with a plain answer about
+//! what could not, and no word of the user's is lost, also when the Host goes away.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::PathBuf;
@@ -8,13 +8,17 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use clarp_actor::conversation::Which;
-use clarp_actor::{Action, Actor, AsSeen, Outputs, Profile, Progress, TakenOver, TookBack};
+use clarp_actor::fork::FORK_ENV;
+use clarp_actor::{
+    Action, Actor, AsSeen, DeskReply, Marks, Outputs, Profile, Progress, TakenOver, TookBack,
+};
 use clarp_backend::claude::Claude;
 use clarp_codec::standard_set;
 use clarp_kernel::conversation::{Entry, Message};
 use clarp_kernel::front_desk::{reply_id, work_id};
+use clarp_kernel::journal::kind;
 use clarp_kernel::turn::{Admission, FRONT_DESK, Origin, TurnId};
-use clarp_ports::log::LogEngine;
+use clarp_ports::log::{LogEngine, NewItem};
 use clarp_spool::{Entry as Line, Record, ShimEvent, SpoolWriter};
 use clarp_store_mem::MemEngine;
 use serde_json::{Value, json};
@@ -24,8 +28,12 @@ static DESKS: AtomicU64 = AtomicU64::new(0);
 /// An agent of the user's, and the shim that runs its newest turn.
 struct Desk {
     root: PathBuf,
+    engine: MemEngine,
+    profile: Profile,
     actor: Actor,
     shim: Option<SpoolWriter>,
+    /// What the newest turn was asked.
+    prompt: String,
     now_ms: i64,
 }
 
@@ -42,8 +50,8 @@ impl Desk {
             dir: root.join("agents/a1"),
             run_dir: root.join("run"),
             cwd: root.join("work"),
-            model: None,
-            effort: None,
+            model: Some("synthetic-model".to_string()),
+            effort: Some("medium".to_string()),
             told: None,
             tool_env: Vec::new(),
             stop_grace_ms: 3_000,
@@ -52,14 +60,19 @@ impl Desk {
             epoch: "epoch-test".to_string(),
             hides_coordination: false,
         };
-        let log = MemEngine::new()
+        let engine = MemEngine::new();
+        let log = engine
             .open(&profile.dir, standard_set("zstd").unwrap())
             .unwrap();
-        let (actor, _) = Actor::open(profile, Arc::new(Claude::new()), log, 1_000).unwrap();
+        let claude = Arc::new(Claude::new());
+        let (actor, _) = Actor::open(profile.clone(), claude, log, 1_000).unwrap();
         let mut desk = Self {
             root,
+            engine,
+            profile,
             actor,
             shim: None,
+            prompt: String::new(),
             now_ms: 1_000,
         };
         desk.hands_over("first");
@@ -75,6 +88,7 @@ impl Desk {
     fn carry_out(&mut self, out: Outputs) {
         for action in out.actions {
             if let Action::Launch(order) = action {
+                self.prompt = std::fs::read_to_string(&order.stdin_file).unwrap();
                 self.shim = Some(SpoolWriter::create(&order.spool).unwrap());
                 self.writes(Line::Shim(ShimEvent::Spawned { pid: 4_242 }));
                 self.writes(Line::Shim(ShimEvent::InputOpen {
@@ -131,6 +145,48 @@ impl Desk {
         }));
     }
 
+    /// The agent is opened again, by the Host whose run has this name.
+    fn reopens(&mut self, epoch: &str) {
+        self.profile.epoch = epoch.to_string();
+        let codecs = standard_set("zstd").unwrap();
+        let log = self.engine.open(&self.profile.dir, codecs).unwrap();
+        let claude = Arc::new(Claude::new());
+        let now = self.tick();
+        let (actor, out) = Actor::open(self.profile.clone(), claude, log, now).unwrap();
+        self.actor = actor;
+        self.carry_out(out);
+    }
+
+    /// The user writes while the front desk serves the chat.
+    fn user_writes(&mut self, id: &str, text: &str) {
+        let words = Message {
+            id: id.into(),
+            text: text.into(),
+            ..Message::default()
+        };
+        let now = self.tick();
+        let admitted = self.actor.admit_casual_message(&words, false, now).unwrap();
+        assert!(admitted.unwrap().0);
+    }
+
+    fn answers(&mut self, id: &str, text: &str, decides: &[&str], beside: Option<u64>) -> Progress {
+        let said = DeskReply {
+            id: reply_id(id),
+            text: text.into(),
+            decides: decides.iter().map(|id| (*id).to_owned()).collect(),
+            beside: beside.map(TurnId),
+            ..DeskReply::default()
+        };
+        let now = self.tick();
+        self.actor.desk_reply(&said, now).unwrap().0
+    }
+
+    fn waiting(&self) -> Vec<(String, String)> {
+        let queue = self.actor.queue().unwrap();
+        let of = |item: clarp_actor::Waiting| (item.message_id, item.text);
+        queue.into_iter().map(of).collect()
+    }
+
     /// The front desk hands the worker the user's message with this id.
     fn hands_over(&mut self, id: &str) {
         let message = Message {
@@ -142,9 +198,16 @@ impl Desk {
             },
             ..Message::default()
         };
+        let marks = Marks {
+            user_word: true,
+            wait_for_turn: true,
+            ..Marks::default()
+        };
         let now = self.tick();
-        let (_, out) = self.actor.send(&message, Admission::Queue, now).unwrap();
-        self.carry_out(out);
+        let sent = self
+            .actor
+            .send_marked(&message, Admission::Queue, None, &marks, now);
+        self.carry_out(sent.unwrap().unwrap().1);
     }
 
     fn as_seen(&self) -> AsSeen {
@@ -211,22 +274,13 @@ fn an_update_is_written_only_while_the_work_and_the_chat_stand_as_it_saw_them() 
     );
 
     let seen = desk.as_seen();
-    let now = desk.tick();
-    let words = Message {
-        id: "u-stop".into(),
-        text: "stop that".into(),
-        ..Message::default()
-    };
-    let admitted = desk.actor.admit_casual_message(&words, false, now).unwrap();
-    assert!(admitted.unwrap().0);
+    desk.user_writes("u-stop", "stop that");
     assert_eq!(
         desk.update("director-progress-1-c", &seen),
         Progress::Stale("newer_visible_message")
     );
     let seen = desk.as_seen();
-    let now = desk.tick();
-    let answer = reply_id("u-stop");
-    desk.actor.casual_reply(&answer, "Ok.", None, now).unwrap();
+    assert_eq!(desk.answers("u-stop", "Ok.", &[], None), Progress::Said);
     assert_eq!(
         desk.update("director-progress-1-d", &seen),
         Progress::Stale("newer_visible_message")
@@ -317,4 +371,228 @@ fn the_running_turn_is_stopped_only_if_it_is_the_one_that_was_meant() {
         desk.update("director-progress-2-a", &seen),
         Progress::Stale("turn_stopping")
     );
+}
+
+#[test]
+fn an_answer_beside_a_turn_is_said_only_while_it_runs_and_to_the_users_last_words() {
+    let mut desk = Desk::at_work();
+    desk.user_writes("u-1", "is it read-only?");
+    desk.user_writes("u-2", "the export I mean");
+    let stale = |why| Progress::Stale(why);
+    assert_eq!(
+        desk.answers("u-1", "Yes.", &["u-1"], Some(1)),
+        stale("newer_visible_message"),
+        "it knows nothing of what they said last"
+    );
+    let both = ["u-1", "u-2"];
+    assert_eq!(desk.answers("u-2", "Yes.", &both, Some(1)), Progress::Said);
+
+    desk.user_writes("u-3", "and the import?");
+    desk.finishes();
+    let late = desk.answers("u-3", "That too.", &["u-3"], Some(1));
+    assert_eq!(late, stale("turn_ended"), "the worker is free to answer");
+    // It was not said, so it is not dealt with.
+    desk.reopens("epoch-next");
+    assert_eq!(desk.actor.live_turn(), Some(TurnId(2)));
+    assert!(desk.prompt.contains("and the import?"), "{}", desk.prompt);
+}
+
+#[test]
+fn what_nobody_had_decided_about_when_the_host_went_is_the_workers_in_the_order_it_was_sent() {
+    let mut desk = Desk::at_work();
+    for (id, text) in [("u-1", "why?"), ("u-2", "no: blue"), ("u-3", "and larger")] {
+        desk.user_writes(id, text);
+    }
+    assert_eq!(
+        desk.answers("u-1", "The sale.", &["u-1"], None),
+        Progress::Said
+    );
+    desk.reopens("epoch-test");
+    assert_eq!(desk.waiting(), [], "its front desk still has them");
+    desk.hands_over("u-2");
+    assert_eq!(desk.actor.undecided(), ["u-3"], "that settles it");
+    desk.reopens("epoch-next");
+    let ids =
+        |desk: &Desk| -> Vec<String> { desk.waiting().into_iter().map(|(id, _)| id).collect() };
+    assert_eq!(ids(&desk), [work_id("u-2"), work_id("u-3")]);
+    desk.reopens("epoch-after-that");
+    assert_eq!(ids(&desk), [work_id("u-2"), work_id("u-3")], "once");
+
+    desk.finishes();
+    assert_eq!(desk.waiting(), [], "one turn reads both");
+    assert!(desk.prompt.contains("and larger"), "{}", desk.prompt);
+}
+
+#[test]
+fn messages_for_a_worker_that_does_nothing_are_one_turns() {
+    let mut desk = Desk::at_work();
+    desk.user_writes("u-1", "the job broke");
+    desk.user_writes("u-2", "what happened?");
+    desk.finishes();
+    assert_eq!(desk.actor.live_turn(), None);
+    desk.reopens("epoch-next");
+    assert_eq!(desk.waiting(), []);
+    let at = |desk: &Desk, words: &str| desk.prompt.rfind(words).unwrap();
+    assert!(at(&desk, "the job broke") < at(&desk, "what happened?"));
+    desk.finishes();
+
+    let words = [
+        ("u-3", "how large?"),
+        ("u-4", "make it blue"),
+        ("u-5", "and larger"),
+    ];
+    let messages = words.map(|(id, text)| {
+        desk.user_writes(id, text);
+        Message {
+            id: id.into(),
+            text: text.into(),
+            ..Message::default()
+        }
+    });
+    desk.answers("u-3", "Two metres.", &["u-3"], None);
+    let now = desk.tick();
+    let (done, out) = desk.actor.hand_over_together(&messages, now).unwrap();
+    desk.carry_out(out);
+    assert!(done && at(&desk, "make it blue") < at(&desk, "and larger"));
+    let answered = desk.actor.became_of("u-3").unwrap();
+    assert_eq!(answered, None, "it was answered, and is not asked again");
+    let again = desk.actor.hand_over_together(&messages, now).unwrap();
+    assert!(!again.0, "a turn runs");
+}
+
+#[test]
+fn undecided_messages_go_with_the_queue_when_the_agent_moves_or_starts_again() {
+    let mut desk = Desk::at_work();
+    desk.user_writes("u-1", "make it blue");
+    let to = clarp_kernel::agent_moves::Target {
+        host: "another".into(),
+        id: "a2".into(),
+    };
+    let now = desk.tick();
+    desk.actor.set_move(Some(to), None, now).unwrap();
+    assert!(desk.actor.undecided().is_empty());
+    assert_eq!(desk.waiting()[0].0, work_id("u-1"));
+    // An answer that was on its way is not said as well.
+    let late = desk.answers("u-1", "Blue it is.", &["u-1"], Some(1));
+    assert_eq!(late, Progress::Stale("handed_over_meanwhile"));
+
+    let mut desk = Desk::at_work();
+    desk.user_writes("u-1", "make it blue");
+    desk.finishes();
+    let now = desk.tick();
+    let (begun, out) = desk.actor.start_again(now).unwrap();
+    desk.carry_out(out);
+    assert!(begun && desk.prompt.contains("make it blue"));
+    let page = desk.actor.tail(10).unwrap();
+    let ids: Vec<&str> = page.entries.iter().map(|row| row.entry.id()).collect();
+    assert!(ids.contains(&"u-1"), "their own words are in it: {ids:?}");
+}
+
+/// The record an older Host kept of a fork that answered beside the agent's own turn.
+#[test]
+fn what_an_older_hosts_fork_left_is_told_and_what_it_did_not_answer_is_the_agents() {
+    let mut desk = Desk::at_work();
+    let mut log = desk
+        .engine
+        .open(&desk.profile.dir, standard_set("zstd").unwrap())
+        .unwrap();
+    let (mut asked, mut rows) = (Vec::new(), Vec::new());
+    for (turn, id, text, stage, replied) in [
+        (
+            7,
+            "u-1",
+            "is it read-only?",
+            "answered",
+            "Yes, only for reading.",
+        ),
+        (8, "u-2", "then use option B", "running", ""),
+    ] {
+        let words = Message {
+            id: id.into(),
+            text: text.into(),
+            ..Message::default()
+        };
+        let waited = serde_json::to_vec(&words).unwrap();
+        let waited = NewItem::new(kind::WAITING, 1_400, waited).in_turn(turn);
+        let row = Entry::Message(words).to_item(1_500).unwrap().in_turn(turn);
+        let session = NewItem::new(kind::FORK, 1_500, b"null".to_vec());
+        // The record has where it waited; it entered the chat when the fork read it.
+        let seq = log.append(&[waited]).unwrap();
+        rows.extend([row, session.keyed(format!("fork-turn-{turn}"))]);
+        asked.push(
+            json!({"turn": turn, "message_seq": seq, "stage": stage, "read": true,
+                          "replied": replied}),
+        );
+    }
+    log.append(&rows).unwrap();
+    let record = json!({"from": 1, "session": null, "asked": asked, "state": "open"});
+    let record = NewItem::new(kind::FORK, 1_500, record.to_string().into_bytes());
+    log.append(&[record.keyed(kind::FORK_LANE.to_owned())])
+        .unwrap();
+    drop(log);
+    desk.reopens("epoch-next");
+    let waits = || vec![(work_id("u-2"), "then use option B".to_owned())];
+    assert_eq!(desk.waiting(), waits());
+    desk.reopens("epoch-after-that");
+    assert_eq!(desk.waiting(), waits(), "once");
+    // An agent that is on another computer is still opened, and moves back.
+    let to = clarp_kernel::agent_moves::Target {
+        host: "another".into(),
+        id: "a2".into(),
+    };
+    for to in [Some(to), None] {
+        let now = desk.tick();
+        desk.actor.set_move(to, None, now).unwrap();
+        desk.reopens("epoch-moved");
+    }
+    assert_eq!(desk.waiting(), waits());
+    desk.finishes();
+    for words in [
+        "is it read-only?",
+        "in your name: Yes, only for reading.",
+        "then use option B",
+    ] {
+        assert!(desk.prompt.contains(words), "{words} in {}", desk.prompt);
+    }
+}
+
+#[test]
+fn the_worker_is_told_long_words_whole() {
+    let mut desk = Desk::at_work();
+    let long = |what: &str| -> String { (0..4_000).map(|n| format!("{what}{n} ")).collect() };
+    let (asked, answer) = (long("ask"), long("say"));
+    assert!(asked.len() > 25_000 && answer.len() > 25_000);
+    desk.user_writes("u-long", &asked);
+    desk.answers("u-long", &answer, &["u-long"], Some(1));
+    desk.finishes();
+    desk.hands_over("next");
+    assert!(desk.prompt.contains(asked.trim()));
+    assert!(desk.prompt.contains(answer.trim()));
+}
+
+#[test]
+fn a_question_is_asked_of_a_copy_of_the_session_that_can_only_read_and_keeps_nothing() {
+    let desk = Desk::at_work();
+    let asked = desk.actor.reading("what now?".to_string(), true).unwrap();
+    let args = &asked.launch.args;
+    let after = |flag: &str| {
+        let at = args.iter().position(|arg| arg == flag)?;
+        args.get(at + 1).map(String::as_str)
+    };
+    assert!(asked.of_session);
+    assert_eq!(after("--resume"), Some("s-1"));
+    assert!(args.iter().any(|arg| arg == "--fork-session"), "{args:?}");
+    assert!(args.iter().any(|arg| arg == "--no-session-persistence"));
+    let settings = args.iter().find(|arg| arg.contains("PreToolUse")).unwrap();
+    assert!(settings.contains("^(?!(Read|Glob|Grep)$)"), "{settings}");
+    assert_eq!(after("--model"), Some("synthetic-model"));
+    assert_eq!(after("--effort"), Some("medium"));
+    let env = &asked.launch.env;
+    assert!(env.contains(&(FORK_ENV.to_string(), "1".to_string())));
+
+    // It is no turn of the agent's: the one that runs is untouched.
+    assert_eq!(desk.actor.live_turn(), Some(TurnId(1)));
+    let fresh = desk.actor.reading("what now?".to_string(), false).unwrap();
+    assert!(!fresh.of_session);
+    assert!(!fresh.launch.args.iter().any(|arg| arg == "--resume"));
 }

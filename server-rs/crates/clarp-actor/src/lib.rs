@@ -58,7 +58,7 @@ use clarp_kernel::goals::ledger::{self, Author, Event as LedgerEvent};
 use clarp_kernel::goals::{Change as GoalChange, GoalBook, GoalRecord, GoalReplay};
 use clarp_kernel::jobs::{JobBook, JobChange, JobCommand, JobRecord, JobRefusal};
 use clarp_kernel::journal::{
-    Batch, Incoming, JournalError, Recorder, RecorderState, Reworded, kind, trace_key,
+    Accepted, Batch, Incoming, JournalError, Recorder, RecorderState, Reworded, kind, trace_key,
 };
 use clarp_kernel::live::{self, Hub};
 use clarp_kernel::media::{Asset, MediaBook};
@@ -116,7 +116,7 @@ mod turn_run;
 mod types;
 
 pub use afterthoughts::{Tap, Tapped};
-pub use commands::casual::{AsSeen, Progress, TakesOver, TookBack};
+pub use commands::casual::{AsSeen, DeskReply, Progress, TakesOver, TookBack};
 pub use commands::edits::{Correctable, Correction};
 pub use open::{
     BooksSnapshot, CommittedReads, DormantLogMeta, dormant_after, dormant_before, dormant_delivery,
@@ -254,7 +254,7 @@ struct LiveTurn {
     /// The Unix signal that ended the attempt's tool process (`ShimEvent::Exited { signal }`),
     /// used to tell a forced kill after an unanswered Stop or an external kill (issue #889).
     exit_signal: Option<i32>,
-    /// How many tools the attempt has begun, for what is shown of it beside a fork's turn.
+    /// How many tools the attempt has begun, for what is shown of it.
     tool_count: u32,
     /// The calls of the attempt counted in `tool_count`, by id.
     counted: HashSet<String>,
@@ -432,8 +432,17 @@ pub struct Actor {
     /// How many notes for the user the newest turn that left one has left: its number and the
     /// count, kept as they are written, for its end ([`TurnEnd::note_count`]).
     turn_notes: (u64, u32),
-    /// The agent's conversation fork, where it has one ([`fork`]).
-    fork: fork::Lane,
+    /// Whether a fork of an older Host's ever answered in this chat ([`fork`]).
+    had_fork: bool,
+    /// What such a fork answered to the user's words in these turns, and the agent's own session
+    /// was never told. Empty: it gave no answer.
+    untold_forks: std::collections::BTreeMap<u64, String>,
+    /// The user's messages the front desk has not decided about yet ([`front_desk`]), oldest
+    /// first.
+    undecided: Vec<String>,
+    /// The turn whose launch waits for the process of the turn before it to be gone
+    /// ([`lingering`]): its number, its message and its attempt. Its tool is started then.
+    deferred: Option<(TurnId, u64, u32)>,
     /// What the Host's checks told the user in this chat and the agent's tool was not told yet.
     afterthoughts: afterthoughts::Unseen,
     /// The process of the turn that ended before it, while it runs: no turn is launched until

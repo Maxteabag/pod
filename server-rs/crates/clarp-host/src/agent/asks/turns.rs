@@ -6,9 +6,8 @@ use super::{AskOutcome, MadeWay};
 impl Worker {
     pub(super) fn prepare_send_while_busy(&mut self, ask: &mut Ask) -> Result<(), ActorError> {
         // What the owner's send does while the agent works is read against the turn as its
-        // spool says it is now. This also catches a provider binding or exit before a send
-        // that could fork without a `while_busy` setting. A take-over is said direct from
-        // here on, so that what holds the turn for the tool's own takeover lets it go first.
+        // spool says it is now. A take-over is said direct from here on, so that what holds the
+        // turn for the tool's own takeover lets it go first.
         if let Ask::Send {
             message,
             admission,
@@ -17,17 +16,7 @@ impl Worker {
             while_busy,
             ..
         } = ask
-            && (matches!(*while_busy, Busy::Asked(_))
-                || (*while_busy == Busy::Unasked
-                    && *admission == Admission::Queue
-                    && marks.coordination.is_none()
-                    && message.origin.is_user_send()
-                    && Actor::fork_answers(message)
-                    && self
-                        .actor
-                        .as_ref()
-                        .is_some_and(|actor| actor.live_turn().is_some())
-                    && self.fork_allowed()?))
+            && let Busy::Asked(asked) = *while_busy
         {
             loop {
                 let (read, more) = self.spool_step()?;
@@ -37,17 +26,15 @@ impl Worker {
                     break;
                 }
             }
-            if let Busy::Asked(asked) = *while_busy {
-                let plan =
-                    self.plan_while_busy(asked, message, *admission, marks.coordination.is_some())?;
-                if matches!(plan, Plan::Direct(_)) {
-                    *admission = Admission::Direct;
-                    if let Some(actor) = self.actor.as_ref() {
-                        actor.stops_for(message)?;
-                    }
+            let plan =
+                self.plan_while_busy(asked, message, *admission, marks.coordination.is_some());
+            if matches!(plan, Plan::Direct(_)) {
+                *admission = Admission::Direct;
+                if let Some(actor) = self.actor.as_ref() {
+                    actor.stops_for(message)?;
                 }
-                *while_busy = Busy::Planned(plan);
             }
+            *while_busy = Busy::Planned(plan);
         }
         Ok(())
     }
@@ -56,7 +43,7 @@ impl Worker {
         &mut self,
         ask: &mut Ask,
         thread: &str,
-    ) -> Result<(bool, bool, MadeWay), ActorError> {
+    ) -> Result<(bool, MadeWay), ActorError> {
         // A tool whose running turn takes another message on its input (Claude Code, agy-acp)
         // is offered the user's. A Codex, Muse or OpenCode turn takes steered words only on its
         // lane, and only while the owner's setting runs chat turns there: with it off, a goal
@@ -110,9 +97,8 @@ impl Worker {
         // The owner's message never waits behind a turn that is not a person's (issue 839):
         // another agent's, a trigger's, a goal's wake. Where that turn takes it on its input
         // now, it is steered in and nothing is cut: from its reading on, the turn is his and
-        // its words are shown in his chat (rule FU). Where it cannot be steered and no
-        // conversation fork answers it beside that turn, it is said direct: the turn makes way
-        // at once and the owner's starts, and the agent is left a note behind it to take the
+        // its words are shown in his chat (rule FU). Where it cannot be steered, it is said
+        // direct: the turn makes way at once and the owner's starts, and the agent is left a note behind it to take the
         // cut work up again.
         let mut made_way = None;
         if let Ask::Send {
@@ -130,9 +116,6 @@ impl Worker {
             && !matches!(while_busy, Busy::Planned(Plan::Wait(_) | Plan::Steer))
             && let Some(actor) = self.actor.as_ref()
             && let Some(goes) = actor.owner_goes_first(&message.origin)?
-            && !(Actor::fork_answers(message)
-                && self.fork_allowed()?
-                && actor.fork_beside()?.is_some())
             && !(can_offer_steering && actor.can_steer(message))
         {
             *admission = Admission::Direct;
@@ -151,7 +134,7 @@ impl Worker {
             // same note to take its work up again, as `POST /turn-queue/<id>/take-over` does.
             made_way = goes.note.map(|note| (note, goes.coordination));
         }
-        Ok((transit_holds_queue, can_offer_steering, made_way))
+        Ok((can_offer_steering, made_way))
     }
 
     pub(super) fn handle_turn_ask(
@@ -159,11 +142,9 @@ impl Worker {
         ask: Ask,
         now: i64,
         thread: &str,
-        transit_holds_queue: bool,
         can_offer_steering: bool,
         made_way: &mut MadeWay,
     ) -> Result<AskOutcome, ActorError> {
-        let forks_allowed = matches!(&ask, Ask::Send { .. }) && self.fork_allowed()?;
         let Some(actor) = self.actor.as_mut() else {
             return Ok(None);
         };
@@ -264,31 +245,7 @@ impl Worker {
                     if message.fluid.is_some() {
                         out.changed.speech |= actor.drop_lines(now)? > 0;
                     }
-                    // A Conversation fork gets the user's send before steering or waiting
-                    // behind the main turn.
-                    let direct_user = admission == Admission::Queue
-                        && message.origin.is_user_send()
-                        && marks.coordination.is_none();
-                    // One the owner asked to wait for the running turn waits for it.
-                    let forked = if sent.queued
-                        && !transit_holds_queue
-                        && direct_user
-                        && !waits
-                        && forks_allowed
-                    {
-                        let (taken, fork) = actor.fork_take(turn, now)?;
-                        if taken {
-                            out.actions.extend(fork.actions);
-                            out.changed.status |= fork.changed.status;
-                            out.changed.queue |= fork.changed.queue;
-                        }
-                        taken
-                    } else {
-                        false
-                    };
-                    let steer = if forked {
-                        None
-                    } else if sent.queued
+                    let steer = if sent.queued
                         && can_offer_steering
                         && let Some(uuid) = message
                             .trace_id
@@ -305,9 +262,8 @@ impl Worker {
                     // `send_while_busy`). One the turn could not take yet waits, and is read in
                     // once the turn can take it.
                     sent.while_busy = match while_busy {
-                        Busy::Planned(Plan::Steer) if sent.queued || forked => {
+                        Busy::Planned(Plan::Steer) if sent.queued => {
                             if steer.is_none()
-                                && !forked
                                 && let Some(live) = live
                             {
                                 self.steer_pending.push((live, turn));
@@ -320,7 +276,6 @@ impl Worker {
                     };
                     if let Some(action) = steer {
                         out.actions.push(action);
-                    } else if forked {
                     } else if sent.queued
                         && !waits
                         && matches!(self.setup.record.backend.as_str(), "claude" | "agy")
@@ -405,23 +360,6 @@ impl Worker {
                     self.setup.hub.chat_events.send(told, push);
                 }
                 answered(left, answer)?
-            }
-            // While the agent's conversation fork runs a turn, a Stop is the fork's: the user
-            // stops what they talk to, never the agent's own turn by mistake. That one takes a
-            // Stop that names it (`target: main`). One step, so the fork cannot end in between.
-            Ask::Stop {
-                fork_first: true,
-                answer,
-                ..
-            } if actor.fork_runs() => {
-                let (_, out) = actor.fork_halt();
-                let queue = actor.queue_state();
-                let stopped = Stopped {
-                    told: 1,
-                    paused: queue.paused,
-                    waiting: queue.listed,
-                };
-                answered(Ok((stopped, out)), answer)?
             }
             Ask::Stop {
                 by,
@@ -565,15 +503,24 @@ impl Worker {
                         });
                 answered(admitted, answer)?
             }
-            Ask::CasualReply {
-                id,
-                text,
-                trace_id,
-                answer,
-            } => answered(
-                actor.casual_reply(&id, &text, trace_id.as_deref(), now),
-                answer,
-            )?,
+            Ask::DeskReply { said, answer } => {
+                if let Err(why) = actor.require_here() {
+                    let _ = answer.send(Err(unavailable(&why)));
+                    return Ok(None);
+                }
+                answered(actor.desk_reply(&said, now), answer)?
+            }
+            Ask::Undecided { answer } => {
+                let _ = answer.send(Ok(actor.undecided().to_vec()));
+                return Ok(None);
+            }
+            Ask::HandOverTogether { messages, answer } => {
+                if let Err(why) = actor.require_here() {
+                    let _ = answer.send(Err(unavailable(&why)));
+                    return Ok(None);
+                }
+                answered(actor.hand_over_together(&messages, now), answer)?
+            }
             Ask::CasualProgress {
                 id,
                 text,

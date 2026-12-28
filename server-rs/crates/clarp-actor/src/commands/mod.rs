@@ -159,8 +159,10 @@ impl Actor {
         Ok((sent, out))
     }
 
-    /// Takes a message, and writes `with` with it.
-    pub(super) fn take(
+    /// Queues a message, and writes `with` with it. What the queue then asks for is still to
+    /// be carried out. One of the user's that the front desk hands over is decided about in the
+    /// same append.
+    pub(super) fn accept(
         &mut self,
         message: &Message,
         admission: Admission,
@@ -168,7 +170,7 @@ impl Actor {
         reservation: Option<serde_json::Value>,
         marks: &Marks,
         now_ms: i64,
-    ) -> Result<(Sent, Outputs), ActorError> {
+    ) -> Result<Accepted, ActorError> {
         self.require_here()?;
         // The first message of a trace owns it: a send that names it later is found by key.
         if let Some(trace) = message
@@ -199,6 +201,14 @@ impl Actor {
         let body = encoded.map_err(|error| {
             ActorError::Corrupt(format!("a message could not be written: {error}"))
         })?;
+        let left = clarp_kernel::front_desk::handed_over(&message.id)
+            .filter(|_| message.origin.is_front_desk())
+            .map(|id| self.undecided_without(&[id.to_owned()]))
+            .filter(|left| left.len() != self.undecided.len());
+        if let Some(left) = &left {
+            let epoch = &self.profile.epoch;
+            with.push(front_desk::undecided_item(epoch, left, now_ms)?);
+        }
         let accepted = self.recorder.accept_message_with(
             Incoming {
                 key: Some(message.id.clone()),
@@ -211,6 +221,27 @@ impl Actor {
             with,
             now_ms,
         )?;
+        if let Some(left) = left {
+            if accepted.duplicate {
+                self.now_undecided(left, now_ms)?;
+            } else {
+                self.undecided = left;
+            }
+        }
+        Ok(accepted)
+    }
+
+    /// Takes a message, and writes `with` with it.
+    pub(super) fn take(
+        &mut self,
+        message: &Message,
+        admission: Admission,
+        with: Vec<NewItem>,
+        reservation: Option<serde_json::Value>,
+        marks: &Marks,
+        now_ms: i64,
+    ) -> Result<(Sent, Outputs), ActorError> {
+        let accepted = self.accept(message, admission, with, reservation, marks, now_ms)?;
         let mut out = Outputs::default();
         if accepted.duplicate {
             let sent = Sent {
@@ -435,8 +466,8 @@ impl Actor {
         Ok((true, out))
     }
 
-    /// Admits a plain user message directly into the conversation log for a busy `View::Casual`
-    /// turn without interrupting or queueing against the active worker turn. Enforces the same
+    /// Admits a plain user message into the conversation log for the front desk to decide about,
+    /// without interrupting or queueing against the active worker turn. Enforces the same
     /// `trace_named` ownership and idempotent message-id checks as [`Actor::send_marked`].
     pub fn admit_casual_message(
         &mut self,
@@ -472,7 +503,15 @@ impl Actor {
         if let Some(item) = trace_item {
             batch.item(item);
         }
+        let mut undecided = self.undecided.clone();
+        undecided.push(message.id.clone());
+        batch.item(front_desk::undecided_item(
+            &self.profile.epoch,
+            &undecided,
+            now_ms,
+        )?);
         batch.commit()?;
+        self.undecided = undecided;
         self.unstored_changes = 0;
         let out = Outputs {
             changed: Changed {
@@ -482,44 +521,6 @@ impl Actor {
             ..Outputs::default()
         };
         Ok(Ok((true, out)))
-    }
-
-    /// Writes a canonical assistant-attributed casual reply row carrying the admitted user
-    /// message's `trace_id` (serialized as `Entry::Reply` with `turn: 0`, so both
-    /// `/log?view=casual` and standard transcript/dialogue extractors preserve it cleanly).
-    pub fn casual_reply(
-        &mut self,
-        id: &str,
-        text: &str,
-        trace_id: Option<&str>,
-        now_ms: i64,
-    ) -> Result<(bool, Outputs), ActorError> {
-        if id.is_empty() || text.trim().is_empty() || self.row(id)?.is_some() {
-            return Ok((false, Outputs::default()));
-        }
-        let reply = Entry::Reply(Reply {
-            id: id.to_string(),
-            turn: 0,
-            text: text.to_string(),
-            trace_id: trace_id
-                .filter(|trace| !trace.is_empty())
-                .map(str::to_owned),
-            origin: Origin::User,
-            tools: Vec::new(),
-            backend_session: None,
-        });
-        let mut batch = self.recorder.batch();
-        batch.item(written(&reply, now_ms)?);
-        batch.commit()?;
-        self.unstored_changes = 0;
-        let out = Outputs {
-            changed: Changed {
-                conversation: true,
-                ..Changed::default()
-            },
-            ..Outputs::default()
-        };
-        Ok((true, out))
     }
 
     /// Leaves a note for the user from the turn `turn` of the agent, under the row id `id`
@@ -555,23 +556,17 @@ impl Actor {
             text: text.to_string(),
             trace_id: Some(trace.clone()).filter(|trace| !trace.is_empty()),
         });
-        let mut out = Outputs {
+        let out = Outputs {
             changed: Changed {
                 conversation: true,
                 ..Changed::default()
             },
             ..Outputs::default()
         };
-        if self.fork_trace(turn).is_some() {
-            if !self.write_fork_note(turn, &note, &mut out, now_ms)? {
-                return Ok((Noted::NotRunning, Outputs::default()));
-            }
-        } else {
-            let mut batch = self.recorder.batch();
-            batch.item(written(&note, now_ms)?);
-            batch.commit()?;
-            self.turn_notes = (turn, notes_of(self.turn_notes, TurnId(turn)) + 1);
-        }
+        let mut batch = self.recorder.batch();
+        batch.item(written(&note, now_ms)?);
+        batch.commit()?;
+        self.turn_notes = (turn, notes_of(self.turn_notes, TurnId(turn)) + 1);
         self.unstored_changes = 0;
         // A turn for another agent that the user wrote into is the user's until a note answers
         // them: what it says after is the agents' again, shown neither in the conversation nor

@@ -7,9 +7,7 @@ mod refused;
 mod settle;
 
 impl Actor {
-    /// Reads on in the spools of the agent's turn and of its fork's, the fork's first: a
-    /// fork that has begun to answer has read its message before the agent's own turn,
-    /// ending, could give the message back.
+    /// Reads on in the spool of the agent's turn.
     pub(super) fn pump(&mut self, out: &mut Outputs, now_ms: i64) -> Result<(), ActorError> {
         self.pump_as(out, now_ms, Reading::All).map(|_| ())
     }
@@ -26,7 +24,6 @@ impl Actor {
             self.carry_out(effects, out, now_ms)?;
         }
         self.pump_lingering(out, now_ms)?;
-        self.pump_fork(out, now_ms)?;
         let stepped = self.pump_main(out, now_ms, reading)?;
         if stepped == Stepped::Wrote {
             return Ok(stepped);
@@ -39,7 +36,6 @@ impl Actor {
     pub(super) fn after_main(&mut self, out: &mut Outputs, now_ms: i64) -> Result<(), ActorError> {
         // A turn that ended before its process may have its exit in what was read already.
         self.pump_lingering(out, now_ms)?;
-        self.fork_reconcile(out, now_ms)?;
         self.resume_deferred(out, now_ms)
     }
 
@@ -148,11 +144,7 @@ impl Actor {
                         // A launch that went through ends the count of its refusals.
                         self.refused = None;
                         let _ = batch.command(Command::TurnStarted { turn }, t);
-                        // The note of the agent's fork this turn was given is told now.
-                        if let Some(told) = self.fork.ran(turn, t)? {
-                            batch.item(told);
-                        }
-                        // And so are the afterthoughts its prompt held.
+                        // The afterthoughts its prompt held are told now.
                         if let Some(told) = self.afterthoughts.ran(turn, t)? {
                             batch.item(told);
                         }

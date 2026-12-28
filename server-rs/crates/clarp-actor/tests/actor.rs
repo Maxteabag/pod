@@ -142,9 +142,6 @@ impl World {
                     Action::FollowExit { turn, .. } => self.followed.push(turn.0),
                     Action::Stop { turn, .. } => self.stopped.push(turn.0),
                     Action::Steer { .. } => panic!("the scripted tool cannot be steered"),
-                    Action::Fork(_) | Action::ForkFollow { .. } => {
-                        panic!("these agents have no fork")
-                    }
                     Action::CheckNetwork { turn, attempts } => {
                         self.network_checks += 1;
                         let now = self.tick();

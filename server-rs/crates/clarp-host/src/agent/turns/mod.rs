@@ -1,4 +1,4 @@
-//! Turns: what the actor decided is carried out (launches, forks, follow-ups, retries).
+//! Turns: what the actor decided is carried out (launches, follow-ups, retries).
 
 use super::*;
 
@@ -396,75 +396,6 @@ impl Worker {
                 .unwrap_or_default(),
         };
         launcher::may_be_starting(&spools)
-    }
-
-    /// Starts a turn of the agent's conversation fork: with the agent's own tool settings, so
-    /// that it reads what the provider cached for the agent's session, and as one of the
-    /// agent's turns for its tools. Nothing waits for an account, a terminal or a permit: the
-    /// fork's message is the agent's own again if it cannot start.
-    pub(super) fn launch_fork(
-        &mut self,
-        mut order: clarp_actor::ShimOrder,
-        tx: mpsc::Sender<Ask>,
-    ) -> std::io::Result<std::thread::JoinHandle<()>> {
-        let claude = self.setup.record.backend == "claude";
-        if claude
-            && let Some(settings) = self
-                .setup
-                .launcher
-                .claude_settings(&self.setup.record.agent_id)
-        {
-            // Into the fork's own settings, which carry its edit guard: one `--settings`.
-            crate::conversation_forks::add_settings(&mut order.args, &settings);
-        }
-        if let Some(token) = self
-            .setup
-            .turns
-            .token(&self.setup.record.agent_id, order.turn.0)
-        {
-            order
-                .env
-                .push((crate::turn_identity::TURN_ENV.to_string(), token));
-        }
-        let launcher = self.setup.launcher.clone();
-        let pool = self.setup.pool().cloned();
-        let (strict, servers) = (
-            self.setup.effective_mcp_mode().is_strict(),
-            self.setup.turn_mcp_servers(),
-        );
-        let (turn, attempt) = (order.turn, order.attempt);
-        let starting = self.launches.begin(turn, &order.socket);
-        let binding = self.setup.record.binding();
-        let backend = self.setup.record.backend.clone();
-        std::thread::Builder::new()
-            .name(format!("fork-{}", turn.0))
-            .spawn(move || {
-                // The agent's fork runs on the agent's provider, or not at all.
-                if let Err(why) = crate::fleet::admitted(&binding) {
-                    tell(&tx, turn, attempt, Told::Failed(why));
-                    return;
-                }
-                // Nor in a folder that is gone.
-                if let Some(why) = clarp_spool::folder_gone(&order.cwd) {
-                    tell(&tx, turn, attempt, Told::Failed(why));
-                    return;
-                }
-                // Nor with a CLI that is not on this computer.
-                if let Some(why) = crate::tool_check::missing(&backend) {
-                    tell(&tx, turn, attempt, Told::Failed(why));
-                    return;
-                }
-                if let Some(pool) = pool {
-                    pool.guard_turn(&mut order, launcher.shim());
-                }
-                let _mcp = if claude {
-                    crate::mcp::configure(&mut order, strict, servers.as_deref())
-                } else {
-                    None
-                };
-                launcher
-                    .launch_and_follow(&order, &starting, &|told| tell(&tx, turn, attempt, told));
-            })
     }
 
     pub(super) fn write_followup(&mut self, socket: PathBuf, input: clarp_actor::Steering) {

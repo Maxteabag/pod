@@ -325,14 +325,11 @@ whose chat the user hid gets the line like any other agent.
   leaked test children, match on the executable (`pgrep -x bash` plus
   `/proc/PID/cmdline` starting with the script path) and skip your own
   process tree.
-- **Not from a conversation fork.** On a Rust Host at contract 153 or later
-  (feature `conversation_fork`), an agent its owner named may answer the user
-  through a short-lived fork of its session while its own session works for
-  other agents. Such a turn runs with `CLARP_FORK=1`, and `start` and `fork`
-  refuse it (exit 77), as do `pod-agent-bg job-upsert` and `pod-admin
-  agent create|fork`; file edits (Edit, Write, MultiEdit, NotebookEdit) are
-  refused by a hook. Answer, read, relay with `pod-admin prompt`, and say
-  what needs a helper: the agent's own session is told before its next turn.
+- **Not from a turn that only reads.** Such a turn runs with `CLARP_FORK=1` (on a Host
+  before contract 326 also the fork that answered the user beside your own turn), and
+  `start` and `fork` refuse it (exit 77), as do `pod-agent-bg job-upsert` and `pod-admin
+  agent create|fork`; file edits (Edit, Write, MultiEdit, NotebookEdit) are refused by a
+  hook. Answer, read, relay with `pod-admin prompt`, and say what needs a helper.
 - Systemd mode is Linux only. On macOS `start` exits with status 3; use
   `launchctl submit` with the same command until a launchd path exists.
   `--clarp-agent` works on macOS too, but without systemd no background job

@@ -26,17 +26,7 @@ impl Worker {
             ControlFlow::Continue(ask) => ask,
         };
         self.prepare_send_while_busy(&mut ask)?;
-        // A Stop of the fork's turn touches nothing of the agent's own: its goals, its
-        // takeover, its pool.
-        let fork_stop = matches!(
-            &ask,
-            Ask::Stop {
-                fork_first: true,
-                ..
-            }
-        ) && self.actor.as_ref().is_some_and(Actor::fork_runs);
         if matches!(&ask, Ask::Stop { .. })
-            && !fork_stop
             && self
                 .actor
                 .as_ref()
@@ -47,7 +37,7 @@ impl Worker {
         if matches!(&ask, Ask::AccountStop) {
             self.hold_native_for_account()?;
         }
-        let ask = match self.release_selected_takeover(ask, fork_stop)? {
+        let ask = match self.release_selected_takeover(ask)? {
             ControlFlow::Break(()) => return Ok(()),
             ControlFlow::Continue(ask) => ask,
         };
@@ -58,14 +48,14 @@ impl Worker {
         let now = self.now_ms();
         // How the journal names this thread when a part of this request holds it long.
         let thread = self.thread_name();
-        let (transit_holds_queue, can_offer_steering, mut made_way) =
+        let (can_offer_steering, mut made_way) =
             self.prepare_steering_and_made_way(&mut ask, &thread)?;
         if self.actor.is_none() {
             return Ok(());
         }
         // A message may start a turn, and a turn's tool is told what holds when it starts:
         // the owner's settings and file are read now.
-        if matches!(ask, Ask::Send { .. }) {
+        if matches!(ask, Ask::Send { .. } | Ask::HandOverTogether { .. }) {
             self.retell_for_send();
         }
         let outcome = match ask {
@@ -118,7 +108,9 @@ impl Worker {
             | Ask::Tap { .. }
             | Ask::EditReply { .. }
             | Ask::AdmitCasualMessage { .. }
-            | Ask::CasualReply { .. }
+            | Ask::DeskReply { .. }
+            | Ask::Undecided { .. }
+            | Ask::HandOverTogether { .. }
             | Ask::CasualProgress { .. }
             | Ask::TakeBack { .. }
             | Ask::TransitCheckpointHeld { .. }
@@ -131,14 +123,9 @@ impl Worker {
             | Ask::AccountEnd
             | Ask::AccountHeld
             | Ask::ShimGone { .. }
-            | Ask::LaunchFailed { .. }) => self.handle_turn_ask(
-                ask,
-                now,
-                &thread,
-                transit_holds_queue,
-                can_offer_steering,
-                &mut made_way,
-            )?,
+            | Ask::LaunchFailed { .. }) => {
+                self.handle_turn_ask(ask, now, &thread, can_offer_steering, &mut made_way)?
+            }
             // Conversation reads, helper/provider reads, labels, imports, terminal facts (`asks/reads.rs`).
             ask @ (Ask::Queue { .. }
             | Ask::Experience { .. }
@@ -246,31 +233,25 @@ impl Worker {
         }
     }
 
-    fn release_selected_takeover(
-        &mut self,
-        ask: Ask,
-        fork_stop: bool,
-    ) -> Result<ControlFlow<(), Ask>, ActorError> {
-        if !fork_stop
-            && matches!(
-                &ask,
-                Ask::Stop { .. }
-                    | Ask::Hold { .. }
-                    | Ask::SetMove { to: Some(_), .. }
-                    | Ask::Withdraw { .. }
-                    | Ask::TakeBack { .. }
-                    | Ask::Reword { .. }
-                    | Ask::SendNow { .. }
-                    | Ask::TakeOver { .. }
-                    | Ask::Send {
-                        admission: Admission::Direct,
-                        ..
-                    }
-            )
-            && let Some((from, socket)) = self
-                .actor
-                .as_ref()
-                .and_then(Actor::selected_takeover_socket)
+    fn release_selected_takeover(&mut self, ask: Ask) -> Result<ControlFlow<(), Ask>, ActorError> {
+        if matches!(
+            &ask,
+            Ask::Stop { .. }
+                | Ask::Hold { .. }
+                | Ask::SetMove { to: Some(_), .. }
+                | Ask::Withdraw { .. }
+                | Ask::TakeBack { .. }
+                | Ask::Reword { .. }
+                | Ask::SendNow { .. }
+                | Ask::TakeOver { .. }
+                | Ask::Send {
+                    admission: Admission::Direct,
+                    ..
+                }
+        ) && let Some((from, socket)) = self
+            .actor
+            .as_ref()
+            .and_then(Actor::selected_takeover_socket)
         {
             // Release is ordered against the consume in the shim. Once it replies, a
             // missing marker means the old tool was never committed for takeover. If

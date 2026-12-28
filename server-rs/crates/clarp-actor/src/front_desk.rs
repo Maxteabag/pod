@@ -10,7 +10,9 @@ use clarp_kernel::journal::kind;
 use clarp_kernel::turn::TurnId;
 use clarp_ports::log::{Item, Kinds, Seq};
 
-use super::{Actor, ActorError, conversation};
+use serde::{Deserialize, Serialize};
+
+use super::{Actor, ActorError, Admission, Marks, NewItem, Outputs, conversation, record_item};
 
 const ROWS_AT_A_TIME: usize = 64;
 /// How far back the thread is read when no turn of the user's ever finished.
@@ -25,7 +27,158 @@ pub(super) enum Told {
     MidTurn,
 }
 
+/// The user's messages the front desk has not decided about, oldest first, and the run of the
+/// Host whose front desk has them.
+#[derive(Debug, Serialize, Deserialize)]
+struct Undecided {
+    epoch: String,
+    messages: Vec<String>,
+}
+
+pub(super) fn undecided_item(
+    epoch: &str,
+    messages: &[String],
+    now_ms: i64,
+) -> Result<NewItem, ActorError> {
+    let record = Undecided {
+        epoch: epoch.to_owned(),
+        messages: messages.to_vec(),
+    };
+    record_item(
+        kind::UNDECIDED,
+        kind::UNDECIDED_KEY.to_owned(),
+        &record,
+        now_ms,
+    )
+}
+
 impl Actor {
+    /// What is still undecided once these messages are dealt with.
+    pub(super) fn undecided_without(&self, decided: &[String]) -> Vec<String> {
+        let mut left = self.undecided.clone();
+        left.retain(|id| !decided.contains(id));
+        left
+    }
+
+    /// The user's messages the front desk has not decided about, oldest first.
+    pub fn undecided(&self) -> &[String] {
+        &self.undecided
+    }
+
+    pub(super) fn now_undecided(
+        &mut self,
+        left: Vec<String>,
+        now_ms: i64,
+    ) -> Result<(), ActorError> {
+        if left == self.undecided {
+            return Ok(());
+        }
+        let mut batch = self.recorder.batch();
+        batch.item(undecided_item(&self.profile.epoch, &left, now_ms)?);
+        batch.commit()?;
+        self.undecided = left;
+        Ok(())
+    }
+
+    /// The messages a front desk went away from, with the Host it ran in, are the worker's. What
+    /// the front desk had said of them stands in the note they come with.
+    pub(super) fn take_up_undecided(
+        &mut self,
+        out: &mut Outputs,
+        now_ms: i64,
+    ) -> Result<(), ActorError> {
+        let Some(item) = self.recorder.log().find(kind::UNDECIDED_KEY)? else {
+            return Ok(());
+        };
+        let record: Undecided = serde_json::from_slice(&item.body)
+            .map_err(|error| ActorError::Corrupt(format!("log item {}: {error}", item.seq)))?;
+        self.undecided = record.messages;
+        // The agent was opened again under a Host whose front desk still has them.
+        if record.epoch == self.profile.epoch || self.require_here().is_err() {
+            return Ok(());
+        }
+        out.absorb(self.hand_over_undecided(now_ms)?);
+        Ok(())
+    }
+
+    /// Nobody decides about the messages that are undecided: the worker gets all of them.
+    pub(super) fn hand_over_undecided(&mut self, now_ms: i64) -> Result<Outputs, ActorError> {
+        let mut messages = Vec::new();
+        for id in &self.undecided {
+            if let Some(row) = self.recorder.log().find(id)?
+                && let Some(Entry::Message(message)) = entry_of(&row)?
+            {
+                messages.push(message);
+            }
+        }
+        let out = self.queue_together(&messages, now_ms)?;
+        self.now_undecided(Vec::new(), now_ms)?;
+        Ok(out)
+    }
+
+    /// Hands the worker, which does nothing, those of these messages of the user's that are still
+    /// undecided: one turn reads them all. `false`: a turn runs, and nothing was done.
+    pub fn hand_over_together(
+        &mut self,
+        messages: &[Message],
+        now_ms: i64,
+    ) -> Result<(bool, Outputs), ActorError> {
+        if self.recorder.agent().live().is_some() {
+            return Ok((false, Outputs::default()));
+        }
+        let mut left = messages.to_vec();
+        left.retain(|message| self.undecided.contains(&message.id));
+        Ok((true, self.queue_together(&left, now_ms)?))
+    }
+
+    /// Queues messages of the user's word for word, in the order they were sent, before a turn
+    /// starts on the first of them. One that was handed over before is one message.
+    pub(super) fn queue_together(
+        &mut self,
+        messages: &[Message],
+        now_ms: i64,
+    ) -> Result<Outputs, ActorError> {
+        let marks = Marks {
+            user_word: true,
+            wait_for_turn: true,
+            ..Marks::default()
+        };
+        let mut out = Outputs::default();
+        let mut effects = Vec::new();
+        for message in messages {
+            let work = front_desk::handover(message);
+            let taken = self.accept(&work, Admission::Queue, Vec::new(), None, &marks, now_ms)?;
+            if !taken.duplicate {
+                out.changed.conversation |= taken.entered;
+                out.changed.status |= !taken.effects.is_empty();
+                out.changed.queue = true;
+                effects.extend(taken.effects);
+            }
+        }
+        self.unstored_changes = 0;
+        self.carry_out(effects, &mut out, now_ms)?;
+        Ok(out)
+    }
+
+    /// The user's messages that are still undecided belong to the conversation that begins now.
+    pub(super) fn keep_undecided_rows(&mut self) -> Result<(), ActorError> {
+        let mut rows = Vec::new();
+        for id in &self.undecided {
+            rows.extend(self.recorder.log().find(id)?);
+        }
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let mut batch = self.recorder.batch();
+        for row in rows {
+            let mut item = NewItem::new(row.kind, row.ts_ms, row.body);
+            item.key = row.key;
+            batch.item(item);
+        }
+        batch.commit()?;
+        Ok(())
+    }
+
     /// The prompt for these messages of the user's, after what was said in the chat since the
     /// tool last knew all of it.
     pub(super) fn with_the_thread(
@@ -35,12 +188,14 @@ impl Actor {
         told: Told,
         now_ms: i64,
     ) -> Result<String, ActorError> {
+        let most = self.backend.message_most();
+        let most = most.map(|most| most.saturating_sub(prompt.len()));
         let casual = self
             .turn_settings
             .as_ref()
             .is_some_and(|settings| settings().chat_view == View::Casual);
         let lines = self.thread_since_known(asked, told)?;
-        Ok(match front_desk::note(lines, casual, now_ms) {
+        Ok(match front_desk::note(lines, casual, most, now_ms) {
             Some(note) => prompt_with_reminder(&prompt, &note),
             None => prompt,
         })
@@ -70,6 +225,7 @@ impl Actor {
                         if reply.turn == 0 && front_desk::is_reply(&reply.id) =>
                     {
                         lines.push(Line {
+                            id: reply.id.clone(),
                             at_ms: row.ts_ms,
                             said: Said::FrontDesk,
                             text: reply.text,
@@ -79,15 +235,27 @@ impl Actor {
                     Some(Entry::Message(message))
                         if message.origin.is_user_send() && message.sender.is_none() =>
                     {
-                        // What a fork answered, its own note tells; the session has not heard of
-                        // what was said before it for that.
+                        // What an older Host's fork answered, the session was told, or is now.
                         if self.a_fork_read(row)? {
+                            let told = row.turn.and_then(|turn| self.untold_forks.get(&turn));
+                            if let Some(answered) = told {
+                                if !answered.is_empty() {
+                                    lines.push(Line {
+                                        id: message.id.clone(),
+                                        at_ms: row.ts_ms,
+                                        said: Said::FrontDesk,
+                                        text: answered.clone(),
+                                    });
+                                }
+                                lines.push(self.users_line(row, message, asked)?);
+                            }
                             continue;
                         }
                         let turn = self.turn_that_read(row)?;
                         let end = turn.map(|turn| self.turn_end(turn)).transpose()?.flatten();
                         if let Some(end) = end.filter(|end| end.status == "completed") {
                             lines.push(Line {
+                                id: message.id,
                                 at_ms: end.ended_at_ms,
                                 said: Said::Finished,
                                 text: message.text,
@@ -137,6 +305,7 @@ impl Actor {
             Said::User(self.became_of(&message.id)?)
         };
         Ok(Line {
+            id: message.id,
             at_ms: message.sent_at_ms.unwrap_or(row.ts_ms),
             said,
             text: message.text,

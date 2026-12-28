@@ -124,6 +124,7 @@ impl Actor {
         let Some(moved) = self.recorder.start_again(now_ms)? else {
             return Ok((false, Outputs::default()));
         };
+        self.keep_undecided_rows()?;
         // Nothing of the conversation that ended is shown any more. What the agent last
         // said stays what a list of chats shows of it, until it says something new. How
         // full its tool's conversation was and which model answered in it were said of the
@@ -131,7 +132,7 @@ impl Actor {
         self.shown_revision = 0;
         self.remembered.context_tokens = None;
         self.remembered.answered_by = None;
-        let out = Outputs {
+        let mut out = Outputs {
             changed: Changed {
                 status: true,
                 queue: moved > 0,
@@ -139,6 +140,7 @@ impl Actor {
             },
             ..Outputs::default()
         };
+        out.absorb(self.hand_over_undecided(now_ms)?);
         Ok((true, out))
     }
 

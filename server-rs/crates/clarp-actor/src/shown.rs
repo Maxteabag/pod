@@ -7,32 +7,24 @@ impl Actor {
     /// has taken yet, each a `live` event as `docs/live-items.md` has it.
     pub fn take_shown(&mut self, now_ms: i64) -> Vec<serde_json::Value> {
         self.show_turn(now_ms);
-        self.fork_show(now_ms);
-        self.shown_taken()
+        std::mem::take(&mut self.shown_events)
     }
 
     /// When growth that is held back for a moment is to be sent at the latest: say
     /// [`Actor::shown_due`] then.
     pub fn shown_due_ms(&self) -> Option<i64> {
-        match (self.shown.due_ms(), self.fork_due_ms()) {
-            (Some(own), Some(fork)) => Some(own.min(fork)),
-            (own, fork) => own.or(fork),
-        }
+        self.shown.due_ms()
     }
 
     /// The moment [`Actor::shown_due_ms`] named has come.
     pub fn shown_due(&mut self, now_ms: i64) {
         let events = self.shown.fire(now_ms);
         self.shown_events.extend(events);
-        self.fork_due(now_ms);
     }
 
     /// Puts fields on an item of what is shown: the explanation of a tool's use on its row.
     /// An item that is shown no longer is left alone.
     pub fn shown_patch(&mut self, item: &str, fields: &serde_json::Value, now_ms: i64) {
-        if self.fork_patch(item, fields, now_ms) {
-            return;
-        }
         let events = self.shown.patch(item, fields, None, now_ms);
         self.shown_events.extend(events);
     }
@@ -41,12 +33,6 @@ impl Actor {
     /// that has run no turn since the Host started shows an idle, empty view.
     pub fn shown_whole(&mut self, now_ms: i64) -> serde_json::Value {
         self.show_turn(now_ms);
-        self.fork_show(now_ms);
-        // While the agent's conversation fork answers, the user is shown the fork's turn,
-        // with the agent's own beside it (`main_turn`).
-        if let Some(whole) = self.fork_whole(now_ms) {
-            return whole;
-        }
         match self.shown.snapshot(now_ms) {
             Some((snapshot, events)) => {
                 self.shown_events.extend(events);
@@ -413,6 +399,12 @@ impl Actor {
     ) -> Result<(clarp_kernel::agent_moves::Receipt, Outputs), ActorError> {
         let previous = self.moved().cloned();
         let setting = to.is_some();
+        // They go with the queue: here, nobody would decide about them any more.
+        let undecided = if setting && previous.is_none() {
+            self.hand_over_undecided(now_ms)?
+        } else {
+            Outputs::default()
+        };
         let mut batch = self.recorder.batch();
         batch
             .command(Command::SetMoved { to }, now_ms)
@@ -481,6 +473,8 @@ impl Actor {
             out.changed.status |= waited.changed.status;
             out.changed.queue |= waited.changed.queue;
         }
+        out.changed.absorb(undecided.changed);
+        out.actions.splice(0..0, undecided.actions);
         let moved = self.moved().cloned();
         Ok((clarp_kernel::agent_moves::Receipt { changed, moved }, out))
     }

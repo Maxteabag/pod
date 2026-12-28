@@ -2,17 +2,18 @@
 //! worker, or stops the worker for it. What cannot be done is not done, and is said back in
 //! words the front desk can choose again by.
 //!
-//! The worker is handed the user's own words and nothing else. What waits is read together, in
+//! Whatever it says will happen is in the worker's queue, or kept as undecided in the agent's log
+//! until it is. The worker is handed the user's own words and nothing else. What waits is read together, in
 //! the order it was sent, by the next turn that starts, so no turn is ever about older words
 //! than the turn before it.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use clarp_actor::{TakenOver, TookBack};
+use clarp_actor::{DeskReply, Progress, TakenOver, TookBack};
 use clarp_kernel::conversation::{Entry, Message};
 use clarp_kernel::front_desk::{self, Became};
-use clarp_kernel::turn::{Admission, FRONT_DESK, Origin, TurnId};
+use clarp_kernel::turn::{Admission, FRONT_DESK, TurnId};
 use clarp_kernel::while_busy::WhileBusy;
 
 use crate::agent::{Busy, Unavailable};
@@ -21,7 +22,7 @@ use crate::fleet::Member;
 
 use super::decision::{Act, Decision, OUTCOME_SCHEMA, When, outcome_words};
 use super::flights::Flight;
-use super::patience::{patience, until_it_answers};
+use super::patience::{LONGEST_WAIT, patience, until_it_answers};
 use super::reader::{Question, Reader};
 use super::snapshot::{WorkerSnapshot, for_the_chat, published};
 use super::{Trace, emit_trace, is_casual};
@@ -42,11 +43,14 @@ pub(super) enum Work {
     AfterTheTurn,
 }
 
-/// The user's message a decision was made about, and how things stood as it was made.
+/// What a decision was made about, and how things stood as it was made.
 pub(super) struct About<'a> {
     pub(super) flight: &'a Flight,
+    /// What the user wrote, the oldest first, and the newest of it, which the answer is under.
+    pub(super) messages: &'a [Message],
+    pub(super) newest: &'a Message,
     pub(super) reader: &'a Reader,
-    pub(super) live_turn: u64,
+    pub(super) live_turn: TurnId,
     pub(super) live_message_id: String,
     pub(super) live_trace_id: Option<String>,
     pub(super) worker: WorkerSnapshot,
@@ -63,12 +67,18 @@ pub(super) async fn carry_out(
     about: About<'_>,
     decision: Decision,
 ) -> Result<(), String> {
-    let incoming = &about.flight.message;
     let worker = &about.worker;
     if decision.act == Act::Stop && !worker.for_the_chat {
         return Err(
             "The running turn is another agent's, and no message of the user's stops it. Handed \
              over, this message goes ahead of it."
+                .to_owned(),
+        );
+    }
+    if decision.act == Act::Stop && !can_be_stopped(member).await {
+        return Err(
+            "The running turn is one no message of the user's can stop: a goal they set, or \
+             upkeep of your session. It goes on, and a message handed over is read after it."
                 .to_owned(),
         );
     }
@@ -90,34 +100,57 @@ pub(super) async fn carry_out(
         )
     };
     let trace = Trace {
-        turn_id: Some(about.live_turn),
+        turn_id: Some(about.live_turn.0),
         worker_steerable: worker.takes_words_now,
         decision: name,
         mode,
         detail: Some(&detail),
         elapsed_ms: about.started.elapsed().as_millis() as u64,
     };
-    emit_trace(app, member, about.reader, incoming, trace);
-    if decision.act == Act::Stop {
-        stop_and_take_up(app, member, &about, decision.say).await;
-        return Ok(());
-    }
-    say(
-        app,
-        member,
-        incoming,
-        decision.say,
-        incoming.trace_id.clone(),
-    )
-    .await;
-    if decision.act == Act::HandOver {
-        let when = match decision.when {
-            When::Now => Work::WhenItCan,
-            When::AfterTheTurn => Work::AfterTheTurn,
-        };
-        hand_over_in_order(app, member, about.flight, when).await;
+    emit_trace(app, member, about.reader, about.newest, trace);
+    let reply = decision.say.map(|say| DeskReply {
+        beside: Some(about.live_turn),
+        ..reply_to(app, member, about.newest, say)
+    });
+    match (decision.act, decision.when) {
+        (Act::Stop, _) => {
+            stop_and_take_up(app, member, &about, reply.unwrap_or_default()).await;
+        }
+        (Act::Reply, _) => {
+            let mut reply = reply.unwrap_or_default();
+            reply.decides = ids(about.messages);
+            if !say(app, member, reply).await {
+                return Err(
+                    "It was not said: the running turn came to its end meanwhile, the user wrote \
+                     more, or the chat could not be written to. What you took back stays out of \
+                     the queue."
+                        .to_owned(),
+                );
+            }
+        }
+        // Said first, so that the turn is told of it with the message, which the log keeps as
+        // undecided until the worker has it.
+        (Act::HandOver, When::Now) => {
+            if let Some(reply) = reply {
+                say(app, member, reply).await;
+            }
+            hand_over_in_order(app, member, about.flight, about.messages, Work::WhenItCan).await;
+        }
+        // Said once it is in the queue. A turn that ended meanwhile has the worker on it.
+        (Act::HandOver, When::AfterTheTurn) => {
+            let work = Work::AfterTheTurn;
+            if hand_over_in_order(app, member, about.flight, about.messages, work).await
+                && let Some(reply) = reply
+            {
+                say(app, member, reply).await;
+            }
+        }
     }
     Ok(())
+}
+
+fn ids(messages: &[Message]) -> Vec<String> {
+    messages.iter().map(|message| message.id.clone()).collect()
 }
 
 /// Whether the running turn reads a message now, ahead of nothing the user asked for before.
@@ -125,6 +158,12 @@ async fn takes_words(member: &Member) -> bool {
     member.agent.queue().await.is_ok_and(|(waiting, state)| {
         state.steerable && !waiting.iter().any(|item| item.origin.is_user_send())
     })
+}
+
+async fn can_be_stopped(member: &Member) -> bool {
+    // One that does not answer is asked to stop, and what came of that is told.
+    let queue = member.agent.queue().await;
+    !queue.is_ok_and(|(_, state)| !state.cuttable)
 }
 
 /// Takes the requests the user no longer wants out of the queue. `Err`: one of them could not be.
@@ -213,36 +252,32 @@ async fn withdraw(member: &Member, ids: &[String]) -> TakenBack {
     TakenBack::of(took)
 }
 
-pub(super) async fn say(
-    app: &App,
-    member: &Member,
-    incoming: &Message,
-    text: String,
-    trace_id: Option<String>,
-) {
-    say_as(
-        app,
-        member,
-        front_desk::reply_id(&incoming.id),
+/// The front desk's answer to this message.
+pub(super) fn reply_to(app: &App, member: &Member, message: &Message, text: String) -> DeskReply {
+    DeskReply {
+        id: front_desk::reply_id(&message.id),
         text,
-        trace_id,
-    )
-    .await;
+        trace_id: message.trace_id.clone(),
+        speak: message.speak && !is_casual(app, member),
+        ..DeskReply::default()
+    }
 }
 
-async fn say_as(app: &App, member: &Member, id: String, text: String, trace_id: Option<String>) {
-    let said = until_it_answers(patience(), || {
-        member
-            .agent
-            .casual_reply(id.clone(), text.clone(), trace_id.clone())
-    })
-    .await;
-    match said {
-        Ok(_) => app.casual_director.note_visible(&member.record.agent_id),
-        Err(why) => eprintln!(
-            "clarp-host: casual-director could not write its reply {id} to session {}: {}",
-            member.record.session, why.0
-        ),
+/// Says it, unless it is out of date. `false`: it is not in the chat.
+pub(super) async fn say(app: &App, member: &Member, reply: DeskReply) -> bool {
+    match until_it_answers(patience(), || member.agent.desk_reply(reply.clone())).await {
+        Ok(Progress::Stale(_)) => false,
+        Ok(Progress::Said | Progress::IdTaken) => {
+            app.casual_director.note_visible(&member.record.agent_id);
+            true
+        }
+        Err(why) => {
+            eprintln!(
+                "clarp-host: the front desk could not write its reply {} to session {}: {}",
+                reply.id, member.record.session, why.0
+            );
+            false
+        }
     }
 }
 
@@ -253,15 +288,12 @@ async fn stop_and_take_up(
     app: &App,
     member: &Arc<Member>,
     about: &About<'_>,
-    say_when_stopped: String,
+    mut say_when_stopped: DeskReply,
 ) {
-    let incoming = &about.flight.message;
-    let runs = |turn: u64| {
+    let runs = |turn: TurnId| {
         let view = member.agent.view();
-        view.status
-            .live
-            .as_ref()
-            .is_some_and(|live| live.turn.0 == turn)
+        let live = view.status.live.as_ref();
+        live.is_some_and(|live| live.turn == turn)
     };
     // Another turn than the one the message was about is not stopped for it, and nothing is
     // said to have been stopped.
@@ -270,21 +302,37 @@ async fn stop_and_take_up(
     } else {
         Work::WhenItCan
     };
-    let mut handed = Ok(());
+    let mut all = Vec::new();
     for earlier in about.flight.earlier() {
-        // Dealt with by its own flight meanwhile, it is not handed over behind that one's back.
-        let still_open = || about.flight.waits_for(&earlier.id);
-        handed = hand_over(app, member, &earlier, when, still_open).await;
-        if handed.is_err() {
-            break;
+        if !is_settled(member, std::slice::from_ref(&earlier)).await {
+            all.push(earlier);
         }
     }
-    if handed.is_ok() {
-        handed = hand_over(app, member, incoming, when, || true).await;
-    }
+    let before = all.len();
+    all.extend_from_slice(about.messages);
+    let handed = match start_on(app, member, &all).await {
+        Ok(true) => Ok(()),
+        Err(why) => Err(why),
+        Ok(false) => {
+            let mut handed = Ok(());
+            for earlier in &all[..before] {
+                // Dealt with by its own flight meanwhile, it is not handed over behind that
+                // one's back.
+                let still_open = || about.flight.waits_for(&earlier.id);
+                handed = hand_over(app, member, earlier, when, still_open).await;
+                if handed.is_err() {
+                    break;
+                }
+            }
+            match handed {
+                Ok(()) => hand_over_each(app, member, about.messages, when).await,
+                failed => failed,
+            }
+        }
+    };
     // The work is stopped for words the worker has, never for words that were lost. What comes
     // after them need not wait until it is.
-    if !landed(app, member, about.flight, handed).await {
+    if !landed(app, member, about.flight, about.messages, when, handed).await {
         return;
     }
     let outcome = match when {
@@ -296,11 +344,11 @@ async fn stop_and_take_up(
             Ok(TakenOver::NotWaiting) if !runs(about.live_turn) => {
                 how_it_ended(member, &about.live_message_id).await
             }
-            _ => Stop::NotGone,
+            _ => Stop::NotAsked,
         },
         Work::WhenItCan => how_it_ended(member, &about.live_message_id).await,
     };
-    let trace_id = incoming.trace_id.clone();
+    let trace_id = say_when_stopped.trace_id.take();
     let orig_trace = about
         .live_trace_id
         .as_deref()
@@ -309,18 +357,18 @@ async fn stop_and_take_up(
         Some(orig) => !trace_has_visible_reply(member, orig).await,
         None => false,
     };
-    let ack_trace = if orig_needs_closure {
+    say_when_stopped.trace_id = if orig_needs_closure {
         orig_trace.map(str::to_owned)
     } else {
         trace_id
     };
-    let words = match outcome {
-        Stop::Gone => say_when_stopped,
-        Stop::EndedByItself | Stop::NotGone => {
-            words_for(app, member, about, outcome, &say_when_stopped).await
-        }
-    };
-    say(app, member, incoming, words, ack_trace).await;
+    if outcome != Stop::Gone {
+        let unsaid = &say_when_stopped.text;
+        say_when_stopped.text = words_for(app, member, about, outcome, unsaid).await;
+    }
+    // The turn it was beside is gone, and it is true from now on.
+    say_when_stopped.beside = None;
+    say(app, member, say_when_stopped).await;
 }
 
 /// How stopping a turn went.
@@ -328,7 +376,10 @@ async fn stop_and_take_up(
 enum Stop {
     Gone,
     EndedByItself,
+    /// It was told to stop, and still runs.
     NotGone,
+    /// It could not be told to stop, and goes on.
+    NotAsked,
 }
 
 /// What the user hears where a stop went otherwise than the front desk wrote: it is told how, and
@@ -346,18 +397,23 @@ async fn words_for(
              and nothing has begun on it.",
             "I'm still waiting for the running work to stop. What you sent comes right after it.",
         ),
+        Stop::NotAsked => (
+            "The running turn could not be told to stop, and goes on. This message is with your \
+             main session, and is taken up by that turn or right after it.",
+            "I couldn't stop the running work. What you sent is next.",
+        ),
         Stop::Gone | Stop::EndedByItself => (
             "The turn had come to its own end before it could be stopped. Nothing was stopped, \
              and what it did stands. This message is being taken up now.",
             "That work had already finished when I got to this. I'm on what you sent now.",
         ),
     };
-    let message = &about.flight.message;
+    let mut incoming = super::incoming(about.messages);
+    incoming["event"] = "stop_outcome".into();
+    incoming["what_happened"] = what_happened.into();
+    incoming["you_wrote_and_it_was_not_said"] = unsaid.into();
     let question = Question {
-        incoming: serde_json::json!({
-            "event": "stop_outcome", "client_msg_id": message.id, "text": message.text,
-            "what_happened": what_happened, "you_wrote_and_it_was_not_said": unsaid,
-        }),
+        incoming,
         not_carried_out: &[],
         schema: OUTCOME_SCHEMA,
         about_files: false,
@@ -378,11 +434,9 @@ async fn words_for(
 /// The oldest of the user's waiting messages takes this turn's place, in one step at the agent:
 /// a turn that ended meanwhile is not stopped, nor is the one that took these words up. The
 /// messages behind it are read with it.
-async fn take_over(member: &Member, turn: u64) -> Result<TakenOver, Unavailable> {
+async fn take_over(member: &Member, turn: TurnId) -> Result<TakenOver, Unavailable> {
     until_it_answers(patience(), || {
-        member
-            .agent
-            .take_over_first(TurnId(turn), FRONT_DESK.to_owned())
+        member.agent.take_over_first(turn, FRONT_DESK.to_owned())
     })
     .await
 }
@@ -415,12 +469,12 @@ async fn trace_has_visible_reply(member: &Member, trace: &str) -> bool {
     })
 }
 
-async fn is_gone_within(member: &Member, turn_id: u64, timeout: Duration) -> Stop {
+async fn is_gone_within(member: &Member, turn: TurnId, timeout: Duration) -> Stop {
     let deadline = Instant::now() + timeout;
     loop {
         let view = member.agent.view();
         let live = view.status.live.as_ref();
-        if live.is_none_or(|live| live.turn.0 != turn_id) {
+        if live.is_none_or(|live| live.turn != turn) {
             return Stop::Gone;
         }
         if Instant::now() >= deadline {
@@ -430,66 +484,142 @@ async fn is_gone_within(member: &Member, turn_id: u64, timeout: Duration) -> Sto
     }
 }
 
-/// Hands the message over once everything the user sent before it has been dealt with: two
-/// messages may be judged at once, and the later judgement may come first.
+/// Hands these messages over once everything the user sent before them has been dealt with: what
+/// was chosen for those may take longer. Returns whether the worker has them.
 pub(super) async fn hand_over_in_order(
     app: &App,
     member: &Arc<Member>,
     flight: &Flight,
+    messages: &[Message],
     work: Work,
-) {
+) -> bool {
     flight.earlier_landed().await;
-    let handed = hand_over(app, member, &flight.message, work, || true).await;
-    landed(app, member, flight, handed).await;
+    let handed = hand_over_each(app, member, messages, work).await;
+    landed(app, member, flight, messages, work, handed).await
 }
 
-/// The message is dealt with: the worker has it, or the user is told that it does not. Returns
-/// whether it has. A later message's flight may have been handing it over too, so the agent is
-/// asked once more, and from then on nobody hands it over: what the user is told stays true.
-async fn landed(app: &App, member: &Member, flight: &Flight, handed: Result<(), String>) -> bool {
-    let Err(why) = handed else {
-        flight.land();
+async fn hand_over_each(
+    app: &App,
+    member: &Arc<Member>,
+    messages: &[Message],
+    work: Work,
+) -> Result<(), String> {
+    for (at, message) in messages.iter().enumerate() {
+        if start_on(app, member, &messages[at..]).await? {
+            return Ok(());
+        }
+        hand_over(app, member, message, work, || true).await?;
+    }
+    Ok(())
+}
+
+/// Gives a worker that does nothing these messages for one turn. `false`: it is at work. Sent one
+/// after the other, the first would begin a turn that knows nothing of those behind it.
+async fn start_on(app: &App, member: &Arc<Member>, messages: &[Message]) -> Result<bool, String> {
+    let desk = &app.casual_director;
+    if messages.len() < 2 || member.agent.view().status.live.is_some() {
+        return Ok(false);
+    }
+    let lock = desk.worker_lock(&member.record.agent_id);
+    let started = until_it_answers(patience(), || async {
+        let _guard = lock.lock().await;
+        member.agent.hand_over_together(messages.to_vec()).await
+    })
+    .await
+    .map_err(|why| why.0)?;
+    if started
+        && is_casual(app, member)
+        && let Some(live) = &member.agent.view().status.live
+    {
+        desk.watch_turn(app.clone(), Arc::clone(member), live.turn.0);
+    }
+    Ok(started)
+}
+
+/// The messages are dealt with, and their flight lands: the worker has them, or the user is told
+/// that it does not. Where the agent takes neither, it is asked again for as long as there is
+/// one: nobody else would. Returns whether the worker has them.
+async fn landed(
+    app: &App,
+    member: &Arc<Member>,
+    flight: &Flight,
+    messages: &[Message],
+    work: Work,
+    mut handed: Result<(), String>,
+) -> bool {
+    loop {
+        let Err(why) = handed else {
+            flight.land();
+            return true;
+        };
+        {
+            // Under the lock nobody hands them over, so what the user is told is true, and stays
+            // so: once the flight has landed, nobody will.
+            let lock = app.casual_director.worker_lock(&member.record.agent_id);
+            let _guard = lock.lock().await;
+            // An agent that does not answer may have them: then nothing is said.
+            if let Ok(left) = member.agent.undecided().await {
+                if !any_of(messages, &left) {
+                    flight.land();
+                    return true;
+                }
+                if tell_not_handed_over(app, member, messages, &why).await {
+                    flight.land();
+                    return false;
+                }
+            }
+        }
+        if member.agent.accepting_work().is_err() {
+            return false;
+        }
+        tokio::time::sleep(LONGEST_WAIT).await;
+        flight.earlier_landed().await;
+        handed = hand_over_each(app, member, messages, work).await;
+    }
+}
+
+/// Whether the agent's log says of all these messages that they are dealt with.
+pub(super) async fn is_settled(member: &Member, messages: &[Message]) -> bool {
+    let left = member.agent.undecided().await;
+    left.is_ok_and(|left| !any_of(messages, &left))
+}
+
+fn any_of(messages: &[Message], ids: &[String]) -> bool {
+    messages.iter().any(|message| ids.contains(&message.id))
+}
+
+/// Whether the worker has this message and has not begun on it.
+pub(super) async fn waits(member: &Member, message: &Message) -> bool {
+    let became = member.agent.became(vec![message.id.clone()]).await;
+    became.is_ok_and(|became| became.get(&message.id) == Some(&Became::Waiting))
+}
+
+/// The user hears that what they sent reached nobody, whatever was said of it before. `false`:
+/// that could not be told.
+async fn tell_not_handed_over(app: &App, member: &Member, messages: &[Message], why: &str) -> bool {
+    let Some(newest) = messages.last() else {
         return true;
     };
-    {
-        let lock = app.casual_director.worker_lock(&member.record.agent_id);
-        let _guard = lock.lock().await;
-        let has_it = worker_has(member, &flight.message.id).await;
-        flight.land();
-        if has_it {
-            return true;
-        }
-    }
-    tell_not_handed_over(app, member, &flight.message, &why).await;
-    false
-}
-
-async fn worker_has(member: &Member, message_id: &str) -> bool {
-    let work = front_desk::work_id(message_id);
-    let became = member.agent.became(vec![work.clone()]).await;
-    became.is_ok_and(|became| became.contains_key(&work))
-}
-
-/// The user hears that a message of theirs reached nobody, whatever was said of it before.
-async fn tell_not_handed_over(app: &App, member: &Member, message: &Message, why: &str) {
+    let notice = DeskReply {
+        id: front_desk::reply_id(&format!("failed-{}", newest.id)),
+        decides: ids(messages),
+        ..reply_to(app, member, newest, NOT_HANDED_OVER.to_owned())
+    };
     eprintln!(
         "clarp-host: casual-director could not hand message {} of session {} to its worker: {why}",
-        message.id, member.record.session
+        newest.id, member.record.session
     );
+    if member.agent.desk_reply(notice).await.is_err() {
+        return false;
+    }
+    app.casual_director.note_visible(&member.record.agent_id);
     let trace = Trace {
         decision: "hand_over_failed",
         detail: Some(why),
         ..Trace::default()
     };
-    emit_trace(app, member, &Reader::of(app, member), message, trace);
-    say_as(
-        app,
-        member,
-        front_desk::reply_id(&format!("failed-{}", message.id)),
-        NOT_HANDED_OVER.to_owned(),
-        message.trace_id.clone(),
-    )
-    .await;
+    emit_trace(app, member, &Reader::of(app, member), newest, trace);
+    true
 }
 
 /// Hands the worker a message of the user's, word for word and as a send of theirs: it keeps its
@@ -504,14 +634,7 @@ async fn hand_over(
     work: Work,
     wanted: impl Fn() -> bool,
 ) -> Result<(), String> {
-    let mut forwarded = message.clone();
-    forwarded.id = front_desk::work_id(&message.id);
-    forwarded.marked = false;
-    forwarded.unminted = true;
-    // The user's own row shows these words already: no chat view shows them a second time.
-    forwarded.origin = Origin::Trigger {
-        name: FRONT_DESK.to_owned(),
-    };
+    let forwarded = front_desk::handover(message);
     let lock = app.casual_director.worker_lock(&member.record.agent_id);
     let sent = until_it_answers(patience(), || async {
         let _guard = lock.lock().await;
@@ -559,14 +682,7 @@ async fn hand_over(
             }
             Ok(())
         }
-        // The trace has a message already. If it is this one, the worker has it.
-        Some(Err(clarp_actor::TraceTaken)) => {
-            if worker_has(member, &message.id).await {
-                Ok(())
-            } else {
-                Err(clarp_actor::TRACE_TAKEN.to_owned())
-            }
-        }
+        Some(Err(clarp_actor::TraceTaken)) => Err(clarp_actor::TRACE_TAKEN.to_owned()),
     }
 }
 

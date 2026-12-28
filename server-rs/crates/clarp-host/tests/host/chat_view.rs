@@ -609,6 +609,10 @@ fn casual_busy_replies_admit_the_user_and_carry_their_trace() {
     let r1 = host.send(&session, "where is the printer?", "reply-1");
     let trace_1 = r1["trace_id"].as_str().unwrap().to_string();
     assert!(!trace_1.is_empty());
+    wait_for("the first casual reply", || {
+        let rows = host.get(&format!("/log?session={session}&view=casual&limit=20"));
+        rows.to_string().contains("director-u-reply-1")
+    });
 
     let r2 = host.send(&session, "is the printer jammed?", "paper-2");
     let trace_2 = r2["trace_id"].as_str().unwrap().to_string();
@@ -686,7 +690,7 @@ fn casual_busy_replies_admit_the_user_and_carry_their_trace() {
 }
 
 #[test]
-fn casual_busy_send_returns_promptly_and_executes_director_in_order() {
+fn casual_busy_send_returns_promptly_and_a_burst_is_judged_as_one() {
     let place = Place::new("casual-async-send");
     let codex = place.root.join("codex");
     program(&codex, CASUAL_CODEX);
@@ -708,8 +712,8 @@ fn casual_busy_send_returns_promptly_and_executes_director_in_order() {
     });
 
     let burst_start = std::time::Instant::now();
-    // Each mocked slow Director call sleeps 700ms; `/send` must return in <500ms, and both
-    // read-only `reply_now` calls must run concurrently without head-of-line blocking.
+    // Each mocked slow Director call sleeps 700ms; `/send` must return in <500ms, and the second
+    // message must not wait for the judgement of the first, which is given up for one of both.
     let t1 = std::time::Instant::now();
     let s1 = host.send(&session, "first slow question", "slow-1");
     let d1 = t1.elapsed();
@@ -730,37 +734,29 @@ fn casual_busy_send_returns_promptly_and_executes_director_in_order() {
         d2.as_millis()
     );
 
-    wait_for("both slow director replies complete", || {
-        let rows = host.get(&format!("/log?session={session}&view=casual&limit=20"))["turns"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        rows.iter().any(|r| r["id"] == "director-u-slow-1")
-            && rows.iter().any(|r| r["id"] == "director-u-slow-2")
+    let chat = || {
+        host.get(&format!("/log?session={session}&view=casual&limit=20"))
+            .to_string()
+    };
+    wait_for("the slow director reply", || {
+        chat().contains("director-u-slow-2")
     });
     let burst_elapsed = burst_start.elapsed();
     assert!(
         burst_elapsed < std::time::Duration::from_millis(1350),
-        "two 700ms read-only replies serialized ({}ms); expected concurrent execution",
+        "the second message waited for the first ({}ms)",
         burst_elapsed.as_millis()
     );
+    assert!(!chat().contains("director-u-slow-1"), "one answer to both");
 
     let order: Vec<Value> = std::fs::read_to_string(place.root.join("director_order.jsonl"))
         .unwrap()
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert_eq!(order.len(), 4);
-    assert!(
-        order
-            .iter()
-            .any(|row| row["phase"] == "end" && row["msg_id"] == "u-slow-1")
-    );
-    assert!(
-        order
-            .iter()
-            .any(|row| row["phase"] == "end" && row["msg_id"] == "u-slow-2")
-    );
+    let ended = order.iter().filter(|row| row["phase"] == "end");
+    let ended: Vec<&Value> = ended.map(|row| &row["msg_id"]).collect();
+    assert_eq!(ended, ["u-slow-2"]);
 
     std::fs::write(place.root.join("finish"), []).unwrap();
     wait_for("worker finishes cleanly", || host.state(&session) == "done");

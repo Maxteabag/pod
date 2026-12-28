@@ -86,8 +86,6 @@ pub(super) enum Ask {
     Stop {
         by: Control,
         start_waiting: bool,
-        /// A turn of the agent's conversation fork that runs is stopped instead, alone.
-        fork_first: bool,
         answer: Answer<Stopped>,
     },
     /// A turn nothing runs is looked for and given back, and a note of who and why is kept.
@@ -245,7 +243,7 @@ pub(super) enum Ask {
         correction: clarp_actor::Correction,
         answer: Answer<bool>,
     },
-    /// Admits a plain user message into the conversation log for a busy `View::Casual` send.
+    /// Admits a plain message of the user's into the conversation, for the front desk to judge.
     AdmitCasualMessage {
         message: Message,
         trace_named: bool,
@@ -258,11 +256,18 @@ pub(super) enum Ask {
         of_session: bool,
         answer: Answer<Option<FrontDeskReading>>,
     },
-    /// Emits an assistant-attributed casual reply carrying the user's canonical `trace_id`.
-    CasualReply {
-        id: String,
-        text: String,
-        trace_id: Option<String>,
+    /// Writes what the front desk says in the agent's name, with what that decides.
+    DeskReply {
+        said: Box<clarp_actor::DeskReply>,
+        answer: Answer<clarp_actor::Progress>,
+    },
+    /// The user's messages that the front desk has not decided about, oldest first.
+    Undecided {
+        answer: Answer<Vec<String>>,
+    },
+    /// Hands the agent, where it does nothing, these messages of the user's for one turn.
+    HandOverTogether {
+        messages: Vec<Message>,
         answer: Answer<bool>,
     },
     /// Says how the running work goes, if what it was composed from still holds.
@@ -573,7 +578,9 @@ impl Ask {
             Self::EditReply { .. } => "EditReply",
             Self::AdmitCasualMessage { .. } => "AdmitCasualMessage",
             Self::FrontDeskReading { .. } => "FrontDeskReading",
-            Self::CasualReply { .. } => "CasualReply",
+            Self::DeskReply { .. } => "DeskReply",
+            Self::Undecided { .. } => "Undecided",
+            Self::HandOverTogether { .. } => "HandOverTogether",
             Self::CasualProgress { .. } => "CasualProgress",
             Self::TakeBack { .. } => "TakeBack",
             Self::KeeperEvents { .. } => "KeeperEvents",

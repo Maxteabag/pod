@@ -43,7 +43,6 @@ impl Actor {
             || !agent.joins().is_empty()
             || !agent.gathered(live.turn).is_empty()
             || live.steering.input_skipped
-            || self.fork_runs()
             || live.in_call
             || live.opening
             || live.origin == clarp_kernel::turn::Origin::NativeGoal

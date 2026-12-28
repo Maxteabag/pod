@@ -17,9 +17,6 @@ impl Actor {
         reason: &str,
         now_ms: i64,
     ) -> Result<Outputs, ActorError> {
-        if self.fork_follows(turn, attempt) {
-            return self.fork_gone(turn, attempt, reason, now_ms);
-        }
         if !self.follows(turn, attempt) {
             return Ok(Outputs::default());
         }
@@ -129,10 +126,6 @@ impl Actor {
         attempt: u32,
         now_ms: i64,
     ) -> Result<Outputs, ActorError> {
-        if self.fork_follows(turn, attempt) {
-            let reason = "the fork's process is gone and did not say how it went";
-            return self.fork_gone(turn, attempt, reason, now_ms);
-        }
         let mut out = Outputs::default();
         if self.lingering_gone(turn, attempt, &mut out, now_ms)? {
             return Ok(out);
