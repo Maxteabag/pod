@@ -35,7 +35,16 @@ pub struct Recordings {
 /// How many recordings are read at once, newest first.
 pub const LIST_LIMIT: usize = 200;
 
+const SCAN_INTERVAL: Duration = Duration::from_secs(5);
+
 impl Recordings {
+    /// When the offline queue can next discover a finalized recording.
+    pub fn until_scan(&self) -> Duration {
+        self.next_scan
+            .and_then(|at| at.checked_duration_since(Instant::now()))
+            .unwrap_or(SCAN_INTERVAL)
+    }
+
     pub fn take_rows_changed(&self) -> bool {
         self.rows_changed.replace(false)
     }
@@ -145,7 +154,7 @@ impl Engine {
         {
             return;
         }
-        self.recordings.next_scan = Some(Instant::now() + Duration::from_secs(5));
+        self.recordings.next_scan = Some(Instant::now() + SCAN_INTERVAL);
         let Ok(dir) = self.recording_directory() else {
             return;
         };

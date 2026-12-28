@@ -58,6 +58,21 @@ fn recover(app: &App) {
     }
 }
 
+const UI_INTERVAL: Duration = Duration::from_millis(250);
+
+fn set_interval(interval: Duration) {
+    TIMER.with(|timer| {
+        if timer.running() && timer.interval() != interval {
+            timer.set_interval(interval);
+        }
+    });
+}
+
+/// A new Host or an opened library needs its first update before the next disk scan.
+pub(crate) fn wake() {
+    set_interval(UI_INTERVAL);
+}
+
 pub fn wire(window: &AppWindow) {
     meetings::wire(window);
     window
@@ -79,7 +94,7 @@ pub fn wire(window: &AppWindow) {
     TIMER.with(|timer| {
         timer.start(
             slint::TimerMode::Repeated,
-            Duration::from_millis(250),
+            UI_INTERVAL,
             || {
                 #[cfg(feature = "e2e")]
                 crate::e2e::chat_energy::recording_tick();
@@ -186,6 +201,18 @@ fn update(app: &App, w: &AppWindow) {
         }
     });
     app.engine.borrow_mut().recordings_tick(visible);
+    // Keep the capture meter, pause-on-leave and upload completion responsive.
+    // With no UI or pending work, wait for the engine's existing scan deadline.
+    let delay = {
+        let engine = app.engine.borrow();
+        let state = engine.recordings();
+        if visible || MIC.with_borrow(Option::is_some) || state.pending > 0 || state.uploading.is_some() {
+            UI_INTERVAL
+        } else {
+            state.until_scan().max(UI_INTERVAL)
+        }
+    };
+    set_interval(delay);
     if !visible {
         if playback::recording_active() {
             playback::close()

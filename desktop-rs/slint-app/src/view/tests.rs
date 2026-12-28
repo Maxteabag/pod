@@ -234,6 +234,29 @@ fn prompt_rows(messages: &[serde_json::Value]) -> Vec<clarp_core::presentation::
     clarp_core::presentation::present(&messages, &mut clarp_core::presentation::Settings::default(), None).rows
 }
 
+#[test]
+fn prepending_history_reuses_shifted_rows_but_edits_and_reinsertions_rebuild() {
+    let mut cache = super::RowCache::default();
+    let mut rows = prompt_rows(&[
+        serde_json::json!({"id":"old", "role":"user", "text":"Earlier question"}),
+        serde_json::json!({"id":"answer", "role":"assistant", "text":"The **answer**"}),
+    ]);
+    let expanded = Default::default();
+    let tail = cache.rows(&rows[1..], false, &expanded, "chat", None, None);
+    rows[1].source_row += 1;
+    let both = cache.rows(&rows, false, &expanded, "chat", None, None);
+    assert_eq!(cache.built, 2);
+    assert_eq!(tail[0].blocks, both[1].blocks);
+    rows[1].source_row += 1;
+    rows[1].body = "An **edit**".into();
+    let edited = cache.rows(&rows, false, &expanded, "chat", None, None);
+    assert_eq!(cache.built, 3);
+    assert_ne!(both[1].blocks, edited[1].blocks);
+    cache.rows(&rows[1..], false, &expanded, "chat", None, None);
+    cache.rows(&rows, false, &expanded, "chat", None, None);
+    assert_eq!(cache.built, 4, "removed rows leave the cache");
+}
+
 fn block_kinds(row: &crate::MessageRow) -> Vec<String> {
     slint::Model::iter(&row.blocks).map(|b| b.kind.to_string()).collect()
 }

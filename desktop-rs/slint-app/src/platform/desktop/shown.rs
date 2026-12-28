@@ -85,9 +85,13 @@ pub fn set_shown(window: &AppWindow, shown: bool) {
     if shown {
         if let Some(app) = crate::app() {
             app.catch_up();
+            app.resume_pictures(window);
+            crate::scroll_book::measure_soon();
         }
         crate::app::events::check_visible_read();
         crate::note_window_active();
+    } else {
+        crate::scroll_book::pause();
     }
     crate::panel_webview::window_shown(shown);
     crate::motion::sync_now();

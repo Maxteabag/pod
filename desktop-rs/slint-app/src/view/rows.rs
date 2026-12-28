@@ -70,6 +70,15 @@ pub(crate) fn sync_rows(
     mut on_in_place_nested: impl FnMut(&str),
 ) -> (usize, usize, usize) {
     use slint::Model;
+    // A newly opened pane has no existing row widgets to reconcile. Publish
+    // the completed vector in one notification, keeping the model handle.
+    if shown.is_empty() && !fresh.is_empty() {
+        let inserted = fresh.len();
+        model.set_vec(rows);
+        *shown = fresh;
+        SYNC_STATS.with(|s| s.set((s.get().0, s.get().1 + inserted)));
+        return (0, inserted, 0);
+    }
     let prefix = shown.iter().zip(&fresh).take_while(|(a, b)| a.3 == b.3).count();
     let most = shown.len().min(fresh.len()) - prefix;
     let suffix = shown.iter().rev().zip(fresh.iter().rev()).take(most).take_while(|(a, b)| a.3 == b.3).count();
@@ -403,6 +412,8 @@ pub(crate) fn receipt_key(message_id: &str) -> String {
 /// What a cached row was built from: an equal source builds an equal row.
 #[derive(PartialEq)]
 struct RowSource {
+    /// Claimed once during this pass. Unclaimed entries are dropped at the end.
+    used: bool,
     row: PresentedRow,
     always: bool,
     open: bool,
@@ -520,7 +531,9 @@ impl RowCache {
         self.has_uploads = false;
         let clock = crate::look::clock_key();
         let reformat = self.clock.replace(clock) != Some(clock);
-        let mut kept = std::collections::HashMap::with_capacity(presented.len());
+        // Reuse the map in place. A warm switch used to move every large
+        // source and Slint row into a second hash table just to keep it.
+        self.rows.reserve(presented.len().saturating_sub(self.rows.len()));
         let rows = presented
             .iter()
             .map(|row| {
@@ -528,47 +541,54 @@ impl RowCache {
                 let open = expanded.contains(id_str);
                 let prompt_open = row.message.origin == "agent" && prompt_open(expanded, &clarp_core::agent_prompt::key(id_str));
                 let marked = highlight.filter(|(_, ids)| ids.contains(id_str)).map(|(h, _)| h);
-                let reused = self.rows.remove_entry(id_str).filter(|(_, (source, _))| {
-                    source.always == always
-                        && source.open == open
-                        && source.prompt_open == prompt_open
-                        && source.highlight.as_ref() == marked
-                        && source.row == *row
-                });
-                let (id, (source, shown)) = if let Some((id, (source, mut shown))) = reused {
-                    if reformat {
-                        shown.stamp = message_stamp(&row.message.timestamp).into();
+                if let Some((cached, shown)) = self.rows.get_mut(id_str)
+                    && !cached.used
+                    && cached.always == always
+                    && cached.open == open
+                    && cached.prompt_open == prompt_open
+                    && cached.highlight.as_ref() == marked
+                {
+                    // Loading an older page moves the source index. Rendering
+                    // depends on the message and its presentation, not its index.
+                    cached.row.source_row = row.source_row;
+                    if cached.row == *row {
+                        cached.used = true;
+                        if reformat {
+                            shown.stamp = message_stamp(&row.message.timestamp).into();
+                        }
+                        self.has_uploads |= cached.upload;
+                        return shown.clone();
                     }
-                    (id, (source, shown))
-                } else {
-                    self.built += 1;
-                    let shown = with_highlight(marked, || message_row(row, always, expanded, session, source.as_ref()));
-                    let images = slint::Model::iter(&shown.blocks).any(|b| matches!(b.kind.as_str(), "images" | "attachment"));
-                    let upload = images && slint::Model::iter(&shown.blocks).any(|b| {
-                        b.kind == "attachment" || slint::Model::row_data(&b.image_paths, 0)
-                            .is_some_and(|path| path.starts_with("/upload-image/"))
-                    });
-                    if images && self.image_pairing.is_none() {
-                        use slint::Model;
-                        for block in shown.blocks.iter().filter(|b| b.kind == "images") {
-                            for (at, mut item) in block.images.iter().enumerate() {
-                                item.failed = true;
-                                block.images.set_row_data(at, item);
-                            }
+                }
+                self.built += 1;
+                let shown = with_highlight(marked, || message_row(row, always, expanded, session, source.as_ref()));
+                let images = slint::Model::iter(&shown.blocks).any(|b| matches!(b.kind.as_str(), "images" | "attachment"));
+                let upload = images && slint::Model::iter(&shown.blocks).any(|b| {
+                    b.kind == "attachment" || slint::Model::row_data(&b.image_paths, 0)
+                        .is_some_and(|path| path.starts_with("/upload-image/"))
+                });
+                if images && self.image_pairing.is_none() {
+                    use slint::Model;
+                    for block in shown.blocks.iter().filter(|b| b.kind == "images") {
+                        for (at, mut item) in block.images.iter().enumerate() {
+                            item.failed = true;
+                            block.images.set_row_data(at, item);
                         }
                     }
-                    (
-                        id_str.to_owned(),
-                        (RowSource { row: row.clone(), always, open, prompt_open, images, upload, highlight: marked.cloned() }, shown),
-                    )
+                }
+                let cached = RowSource {
+                    used: true, row: row.clone(), always, open, prompt_open, images, upload, highlight: marked.cloned(),
                 };
-                let copy = shown.clone();
-                self.has_uploads |= source.upload;
-                kept.insert(id, (source, shown));
-                copy
+                self.has_uploads |= upload;
+                self.rows.insert(id_str.to_owned(), (cached, shown.clone()));
+                shown
             })
             .collect();
-        self.rows = kept;
+        let shrank = presented.len() < self.rows.len();
+        self.rows.retain(|_, (source, _)| std::mem::take(&mut source.used));
+        if shrank {
+            self.rows.shrink_to_fit();
+        }
         rows
     }
 }

@@ -23,6 +23,9 @@ impl App {
         let Some(window) = self.window.upgrade() else {
             return;
         };
+        if changes.iter().any(|c| matches!(c, Change::Endpoint | Change::ServerInfo | Change::Connection)) {
+            crate::recordings::wake();
+        }
         if changes.contains(&Change::Processes) {
             crate::hubs::processes_changed(self, &window);
         }

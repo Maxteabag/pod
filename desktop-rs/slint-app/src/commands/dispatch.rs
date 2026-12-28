@@ -564,6 +564,9 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             crate::intentions_view::clear_if_hidden(window);
             crate::dashboards_view::clear_if_hidden(window);
             crate::org_view::clear_if_hidden(window);
+            if action == "meetings" {
+                crate::recordings::wake();
+            }
             if action == "meetings" && app.features.borrow().is_command_allowed("recordings") {
                 app.engine.borrow_mut().search_recordings(String::new());
             }

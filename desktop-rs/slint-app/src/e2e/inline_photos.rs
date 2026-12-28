@@ -174,6 +174,17 @@ pub(super) fn run(out: String) {
             app.to_latest();
             true
         })),
+        ("hide and release photos", Box::new(|app, window, _| {
+            if !app.active_report().reading_the_end() || width(app, "rachel", "viewport-23", 0) != 400 { return false; }
+            crate::platform::desktop::set_shown(window, false);
+            crate::artifacts_view::trim_caches();
+            check(width(app, "rachel", "viewport-23", 0) == 0, "hidden window releases the visible thumbnail");
+            true
+        })),
+        ("show without a transcript update", Box::new(|_, window, _| {
+            crate::platform::desktop::set_shown(window, true);
+            true
+        })),
         ("tail restored", Box::new(|app, _, _| {
             if !app.active_report().reading_the_end() || width(app, "rachel", "viewport-23", 0) != 400 { return false; }
             let peer = std::env::var("CLARP_TEST_PEER_URL").unwrap();

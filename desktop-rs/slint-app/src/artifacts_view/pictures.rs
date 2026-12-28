@@ -127,7 +127,7 @@ thread_local! {
     static DECODES: RefCell<VecDeque<Decode>> = RefCell::default();
     static DECODING: Cell<bool> = const { Cell::new(false) };
     static PENDING: RefCell<HashMap<PictureKey, Pending>> = RefCell::default();
-    static RESUME: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
+    static RESUME: Cell<bool> = const { Cell::new(false) };
     #[cfg(all(feature = "e2e", target_os = "linux"))]
     static PICTURES_LANDED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
@@ -229,26 +229,6 @@ pub(crate) fn trim_caches() {
             app.release_picture_pixels(&window);
         }
     }
-}
-
-/// Occlusion changes a Slint property without necessarily waking the engine.
-/// A cancelled placeholder still needs a new read on return. Keep only one
-/// visibility check, no picture, request or pane reference across the hide.
-fn resume_when_shown() {
-    RESUME.with_borrow_mut(|slot| {
-        if slot.is_some() {
-            return;
-        }
-        let timer = slint::Timer::default();
-        timer.start(slint::TimerMode::Repeated, Duration::from_millis(150), || {
-            if crate::window().is_some_and(|w| hidden(&w)) {
-                return;
-            }
-            RESUME.take();
-            crate::with_window(|app, window| app.sync_pictures(window));
-        });
-        *slot = Some(timer);
-    });
 }
 
 /// A picture's pixels, at most `max_side` on its longest side, plus whether
@@ -643,7 +623,15 @@ impl App {
                 clear_pixels(&images, at, item);
             }
         }
-        if resume { resume_when_shown(); }
+        RESUME.set(resume);
+    }
+
+    /// Occlusion can trim pixels without changing a single transcript row.
+    /// The show event follows catch_up, which may already have synced them.
+    pub(crate) fn resume_pictures(&self, window: &AppWindow) {
+        if RESUME.take() {
+            self.sync_pictures(window);
+        }
     }
 
     /// Rebuild the index only on row, viewport or viewer changes. It holds
@@ -655,7 +643,7 @@ impl App {
             self.release_picture_pixels(window);
             return;
         }
-        RESUME.take();
+        RESUME.set(false);
         let mut wanted = HashMap::new();
         let mut mounted = HashMap::<PictureKey, Vec<Slot>>::new();
         let mut tickets = HashSet::new();

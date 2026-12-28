@@ -75,13 +75,20 @@ pub fn measure_soon_after(delay: Duration) {
     });
 }
 
+pub(crate) fn pause() {
+    SOON.with(slint::Timer::stop);
+    WATCH.with(slint::Timer::stop);
+}
+
 fn look() {
     #[cfg(feature = "e2e")]
     crate::e2e::chat_energy::measurement_tick();
     SOON.with(slint::Timer::stop);
     SOON_DELAY.with(|armed| armed.set(Duration::ZERO));
     let Some(app) = crate::app() else { return };
-    if !app.measure_rows() {
+    // A hidden window cannot use another batch. Keep the book and any
+    // in-flight reports intact. The show event resumes the pass.
+    if app.window.upgrade().is_none_or(|w| !w.global::<crate::ChatLook>().get_window_shown()) || !app.measure_rows() {
         WATCH.with(slint::Timer::stop);
         return;
     }

@@ -17,7 +17,9 @@ impl App {
         fresh: &mut Vec<Shown>,
         rows: &mut Vec<MessageRow>,
     ) {
-        if rows.len() < 2 {
+        // Most histories have no adjacent live steps. Leave both large
+        // vectors in place when there is no run to fold.
+        if !rows.windows(2).any(|pair| pair.iter().all(is_foldable_thinking_row)) {
             return;
         }
         let expanded = self.expanded.borrow();
