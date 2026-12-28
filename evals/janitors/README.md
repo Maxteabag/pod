@@ -167,10 +167,19 @@ matter. `live_agent/world.json` is the phone and the agents of all cases, invent
 `expected.wanted` names every action, and `waits` whether it has to wait for the user's tap, by the
 Host's rule or the model's own wish; any other action is wrong.
 
+Two models work together in the Host: a fast one listens to every word and says only whether to wake
+the careful one, which decides what is done. `--listener-model` runs both as the Host does, and the score
+is about what comes of it; the last line says how often the listener woke the other, and the requests it
+slept through. Without it one model reads every case itself. `--tool agy` runs that one on `agy`.
+
 ```bash
-python3 evals/janitors/live_agent/run_cases.py --model <the Deep Janitor Default> --out /var/tmp/loop1.jsonl
+python3 evals/janitors/live_agent/run_cases.py --model <the Deep Janitor Default> --listener-model <the Fast one> --out /var/tmp/loop1.jsonl
 python3 evals/janitors/run_eval.py --janitor live_agent --predictions /var/tmp/loop1.jsonl
+python3 evals/janitors/live_agent/replay.py --model <the Deep Janitor Default> --listener-model <the Fast one>
 ```
+
+`replay.py` lets eight invented people talk at the pace of speech and reads along: is each request done once,
+how long after it was said, and how often was each model asked?
 
 `saved_seconds_ago` marks words that came after the recording was saved.
 
@@ -178,5 +187,20 @@ python3 evals/janitors/run_eval.py --janitor live_agent --predictions /var/tmp/l
 is cut off or garbled (`live_unfinished`), and one that was done from unsettled words and comes again,
 longer or settled (`live_repeat`).
 
-With `claude-opus-5-6` on 28 Dec 2026, two runs: 67 of 67 and 67 of 67, with a median answer of 3.4 and
-3.9 seconds. The cases were written together with the prompt, and no real recording is among them.
+`la-80` and up ask without the usual words (`indirect`), or come after the careful model has read some of
+it (`read_before`, which only the listener is shown).
+
+On 28 Dec 2026, two runs each of the 79 cases, and replays of the eight talks, which hold seven requests:
+
+- `claude-opus-5-6` alone: 79 and 79. In two replays it was asked 61 and 74 times, and did a thing twice
+  once. Done after a median of 6.1 and 4.3 seconds.
+- `gemini-helium-medium` listens, `claude-opus-5-6` acts: 79 and 79. The listener woke it for all 42 requests, and
+  for 5 of the 37 cases that ask for nothing. In three replays it listened 34 to 44 times and woke the
+  other 7 times, once for each request; nothing was missed or done twice. Done after a median of 15.3,
+  8.2 and 11.3 seconds: a question to `agy` takes 6 to 7 seconds, one to `claude` about 4.
+- `gemini-helium-medium` alone: 78 and 77. It asked for a tap where none was needed (`la-84`, both times), and
+  once acted on a request that was still being said (`la-68`, which must not happen). One replay: 45
+  questions, nothing wrong, done after a median of 9.4 seconds.
+
+The cases were written together with the prompts, and no real recording is among them. Two of the new
+ones were rewritten after the first run: the request in them could still go on, and every model waited.
