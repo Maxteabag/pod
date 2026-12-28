@@ -163,8 +163,9 @@ python3 evals/janitors/run_eval.py --janitor vocabulary_curator --predictions /v
 Not a janitor, but it is judged the same way: at a moment in what somebody thinks aloud, is there
 something they want done (`act`), or not (`silent`)? A case is the stream up to that moment, the words
 that have not settled (`unsettled`), what was done before (`done`) and what plays (`now`), where they
-matter. `live_agent/world.json` is the phone and the agents of all cases, invented. `expected.wanted` names every action, and `waits` whether it has
-to wait for the user's tap, by the Host's rule or the model's own wish; any other action is wrong.
+matter. `live_agent/world.json` is the phone and the agents of all cases, invented.
+`expected.wanted` names every action, and `waits` whether it has to wait for the user's tap, by the
+Host's rule or the model's own wish; any other action is wrong.
 
 ```bash
 python3 evals/janitors/live_agent/run_cases.py --model <the Deep Janitor Default> --out /var/tmp/loop1.jsonl
