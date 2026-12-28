@@ -248,6 +248,22 @@ impl Worker {
                 };
                 answered(actor.keep(&kept, now).map(|out| ((), out)), answer)?
             }
+            Ask::FrontDeskReading {
+                prompt,
+                of_session,
+                answer,
+            } => {
+                let setup = &self.setup;
+                let reading = actor
+                    .reading(prompt, of_session)
+                    .map(|reading| FrontDeskReading {
+                        reading,
+                        mcp_strict: setup.effective_mcp_mode().is_strict(),
+                        mcp_servers: setup.turn_mcp_servers(),
+                    });
+                read(Ok(reading), answer)?;
+                return Ok(None);
+            }
             Ask::Row { id, answer } => {
                 read(actor.row(&id), answer)?;
                 return Ok(None);

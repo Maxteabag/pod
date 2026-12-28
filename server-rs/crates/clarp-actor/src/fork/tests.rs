@@ -37,3 +37,12 @@ fn a_mixed_reminder_never_claims_every_message_was_answered() {
     record.asked[1].stopped = true;
     assert!(!note(&record).unwrap().contains("MUST answer"));
 }
+
+#[test]
+fn a_note_holds_what_was_said_whole_and_says_what_it_leaves_out() {
+    let plan = format!("{} The last step matters most.", "å".repeat(5_000));
+    assert_eq!(for_the_note(&plan), plan);
+    let endless = "å".repeat(NOTE_TEXT_MOST + 7);
+    let cut = for_the_note(&endless);
+    assert!(cut.ends_with("[cut here: 7 more characters stand in this chat]"));
+}

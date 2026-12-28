@@ -308,6 +308,21 @@ impl AgentHandle {
         .await
     }
 
+    /// How `prompt` is asked of the agent's own tool, held to reading: of a copy of the agent's
+    /// session (`of_session`), or of a new one. `None`: the tool cannot be held to it.
+    pub(crate) async fn front_desk_reading(
+        &self,
+        prompt: String,
+        of_session: bool,
+    ) -> Result<Option<FrontDeskReading>, Unavailable> {
+        self.ask(|answer| Ask::FrontDeskReading {
+            prompt,
+            of_session,
+            answer,
+        })
+        .await
+    }
+
     /// Emits an assistant-attributed casual reply row carrying the user's canonical `trace_id`.
     pub async fn casual_reply(
         &self,

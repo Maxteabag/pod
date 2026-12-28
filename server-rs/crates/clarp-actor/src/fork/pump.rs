@@ -160,7 +160,7 @@ impl Actor {
                                     .reply(&reply.id, words, !reply.tools.is_empty(), shown);
                             follow(&mut batch, followed, turn, t)?;
                             if words {
-                                asked.replied = shortened(&reply.text);
+                                asked.replied = for_the_note(&reply.text);
                             }
                             if message.speak {
                                 let trace = reply.trace_id.as_deref();
@@ -195,7 +195,7 @@ impl Actor {
                                 let summary = summarize(&call.name, &call.input).summary;
                                 asked
                                     .did
-                                    .push(shortened(&format!("{}: {summary}", call.name)));
+                                    .push(for_the_note(&format!("{}: {summary}", call.name)));
                             }
                             running.calls.retain(|open| open.id != call.id);
                             if call.status == ToolStatus::Running {
@@ -302,7 +302,7 @@ impl Actor {
                         }
                     };
                     if let Some(reason) = failed {
-                        asked.failed = Some(shortened(reason));
+                        asked.failed = Some(for_the_note(reason));
                         let name = attempt_of(turn_name(&running.message.id), FORK_ATTEMPT);
                         let notice = ending_notice(
                             turn,

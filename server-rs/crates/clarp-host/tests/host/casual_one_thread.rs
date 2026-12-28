@@ -1,7 +1,7 @@
 //! The front desk of a casual chat and its worker are one to the user: what either said or was
 //! asked, the other knows, and what was asked first is read first.
 
-use super::casual_front_desk::{Desk, SESSION, hands_on};
+use super::casual_front_desk::{Desk, SESSION, later, replies, stops, with};
 use super::*;
 
 #[test]
@@ -9,7 +9,7 @@ fn the_worker_is_told_once_what_was_said_in_its_name_and_another_agents_turn_is_
     let desk = Desk::new(
         "casual-one-thread",
         json!([[["until", "finish"], ["say", "Tidy."]]]),
-        json!({"aside": {"action": "reply_now", "text": "210 minutes.", "basis": "verified"}}),
+        json!({"aside": replies("210 minutes.")}),
         "600000",
     );
     desk.host.send(SESSION, "Tidy the header", "tidy");
@@ -48,8 +48,8 @@ fn work_reaches_the_worker_in_the_order_it_was_sent_however_it_was_judged() {
         "casual-tickets",
         json!([[["until", "finish"], ["say", "First."]]]),
         json!({
-            "slow": hands_on("wait_then_switch", json!({"until": "judged"})),
-            "fast": hands_on("wait_then_switch", json!({})),
+            "slow": with(later(), "until", json!("judged")),
+            "fast": later(),
         }),
         "600000",
     );
@@ -83,11 +83,8 @@ fn a_correction_takes_along_what_was_sent_before_it_and_not_yet_judged() {
         "casual-undecided",
         json!([[["until", "never"], ["say", "First."]]]),
         json!({
-            "slow": hands_on("wait_then_switch", json!({"until": "judged"})),
-            "oops": hands_on("hard_cancel_and_restart", json!({
-                "corrects_running_work": true, "user_ack": "Stopped.",
-                "ack_promises": "before_current_work_changes_anything",
-            })),
+            "slow": with(later(), "until", json!("judged")),
+            "oops": stops("Stopped."),
         }),
         "600000",
     );
@@ -115,9 +112,11 @@ fn what_the_user_takes_back_leaves_the_queue_and_the_worker_is_told_so() {
         "casual-taken-back",
         json!([[["until", "finish"], ["say", "First."]]]),
         json!({
-            "wish": hands_on("wait_then_switch", json!({})),
-            "back": {"action": "reply_now", "text": "It stays.", "basis": "chitchat",
-                     "takes_back": ["u-wish", "u-made-up"]},
+            "wish": later(),
+            "back": [
+                with(replies("It stays."), "take_back", json!(["u-wish", "u-made-up"])),
+                with(replies("It stays, and that is all."), "take_back", json!(["u-wish"])),
+            ],
         }),
         "600000",
     );
@@ -128,7 +127,8 @@ fn what_the_user_takes_back_leaves_the_queue_and_the_worker_is_told_so() {
     desk.reply("wish");
     desk.host
         .send(SESSION, "never mind the folder, keep it", "back");
-    assert_eq!(desk.reply("back"), "It stays.");
+    // An id nobody has is told back to the front desk, which chooses again.
+    assert_eq!(desk.reply("back"), "It stays, and that is all.");
     desk.touch("finish");
     desk.settled();
     assert_eq!(desk.prompts().len(), 1, "nothing was left to do");
@@ -150,7 +150,7 @@ fn a_question_whose_turn_was_stopped_stays_open_for_both() {
             [["until", "never"]],
             [["until", "finish"], ["say", "Gone."]]
         ]),
-        json!({"hi": {"action": "reply_now", "text": "Hi!", "basis": "chitchat"}}),
+        json!({"hi": replies("Hi!")}),
         "600000",
     );
     desk.host.send(SESSION, "Did the lab run?", "lab");
@@ -182,43 +182,6 @@ fn a_question_whose_turn_was_stopped_stays_open_for_both() {
             &Value::Null
         ]
     );
-    desk.touch("finish");
-    desk.settled();
-}
-
-#[test]
-fn a_check_for_progress_is_not_given_what_a_failed_tool_printed() {
-    let error = "Error: no such table: messages";
-    let desk = Desk::new(
-        "casual-errors",
-        json!([[["fails", error], ["until", "finish"], ["say", "Found it."]]]),
-        json!({
-            "progress": {"action": "hold_silent", "reason": "still looking"},
-            "why": {"action": "reply_now", "text": "Not yet.", "basis": "verified"},
-        }),
-        "100",
-    );
-    desk.host.send(SESSION, "Find out why", "ask");
-    let checks = || -> Vec<Value> {
-        desk.lines("given.jsonl")
-            .into_iter()
-            .filter(|given| given["incoming"]["event"] == "progress_check")
-            .collect()
-    };
-    wait_for("a check that knows of the tool", || {
-        checks()
-            .iter()
-            .any(|given| given.to_string().contains("sqlite3 log.db"))
-    });
-    assert!(
-        !checks()
-            .iter()
-            .any(|given| given.to_string().contains(error))
-    );
-    // Asked by the user, the front desk does know.
-    desk.host.send(SESSION, "why does it fail?", "why");
-    desk.reply("why");
-    assert!(desk.given("why").to_string().contains(error));
     desk.touch("finish");
     desk.settled();
 }

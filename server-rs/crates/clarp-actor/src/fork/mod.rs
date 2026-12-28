@@ -46,8 +46,9 @@ pub const FORK_ENV: &str = "CLARP_FORK";
 /// turn's own attempts, which its message runs as when the fork gives it back.
 pub const FORK_ATTEMPT: u32 = 1_001;
 
-/// How much of what was said a note keeps of each thing.
-const SHORT: usize = 600;
+/// The longest text a note holds whole, in signs. The note goes to the tool with the user's
+/// words, which some tools take on their command line. What is longer says what it leaves out.
+const NOTE_TEXT_MOST: usize = 24_000;
 
 /// What a fork's turn is told after the user's words. After them, so that everything before
 /// is what the agent's own session has cached.
@@ -248,13 +249,17 @@ impl Lane {
     }
 }
 
-fn shortened(text: &str) -> String {
+/// The text as the note holds it: whole, or as much as fits and how much is missing.
+fn for_the_note(text: &str) -> String {
     let text = text.trim();
-    if text.chars().count() <= SHORT {
+    let Some((end, _)) = text.char_indices().nth(NOTE_TEXT_MOST) else {
         return text.to_owned();
-    }
-    let cut: String = text.chars().take(SHORT).collect();
-    format!("{cut}…")
+    };
+    let missing = text[end..].chars().count();
+    format!(
+        "{} [cut here: {missing} more characters stand in this chat]",
+        &text[..end]
+    )
 }
 
 impl Asked {
@@ -523,7 +528,7 @@ impl Actor {
             offset: 0,
             last_row: String::new(),
             open: said::Unfollowed::default(),
-            said: shortened(&message.text),
+            said: for_the_note(&message.text),
             replied: String::new(),
             did: Vec::new(),
             failed: None,
@@ -725,6 +730,8 @@ impl Actor {
 mod pump;
 
 mod projection;
+
+pub mod reading;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

@@ -147,6 +147,7 @@ impl Worker {
             | Ask::Correctable { .. }
             | Ask::AnswersTheUser { .. }
             | Ask::Became { .. }
+            | Ask::FrontDeskReading { .. }
             | Ask::UnrunRequest { .. }
             | Ask::Standing { .. }
             | Ask::RunningTrace { .. }

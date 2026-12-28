@@ -12,11 +12,10 @@ use serde::Serialize;
 const REPLY: &str = "director-";
 const WORK: &str = "director-work-";
 
-/// The longest text of one line, and of one that only points at a text given elsewhere.
-const LINE_MOST: usize = 1_500;
+/// The longest text of a line that only points at a text the worker has.
 const POINTER_MOST: usize = 240;
-/// The most the lines come to together. The newest are kept.
-const ALL_MOST: usize = 12_000;
+/// The most the lines come to together. The newest are kept, each of them whole.
+const ALL_MOST: usize = 48_000;
 
 /// The id of the front desk's reply to the message with this id.
 pub fn reply_id(message: &str) -> String {
@@ -88,11 +87,10 @@ impl Line {
 
     fn written(&self, now_ms: i64) -> String {
         let ago = ago(now_ms.saturating_sub(self.at_ms));
-        let most = match self.said {
-            Said::AskedNow | Said::Finished => POINTER_MOST,
-            _ => LINE_MOST,
+        let text = match self.said {
+            Said::AskedNow | Said::Finished => pointer(self.text.trim()),
+            _ => self.text.trim().to_owned(),
         };
-        let text = shortened(self.text.trim(), most);
         match &self.said {
             Said::FrontDesk => format!("- {ago}, said to the user in your name: {text}"),
             Said::Finished => format!("- {ago}, you finished your turn on: {text}"),
@@ -144,7 +142,10 @@ pub fn note(mut lines: Vec<Line>, tells_of_stops: bool, now_ms: i64) -> Option<S
          whoever answers here is you.\n",
     );
     if left_out > 0 {
-        let _ = writeln!(note, "({left_out} earlier lines left out)");
+        let _ = writeln!(
+            note,
+            "({left_out} earlier lines left out; they stand in this chat)"
+        );
     }
     for line in kept.iter().rev() {
         note.push_str(line);
@@ -167,8 +168,8 @@ pub fn note(mut lines: Vec<Line>, tells_of_stops: bool, now_ms: i64) -> Option<S
     Some(note)
 }
 
-fn shortened(text: &str, most: usize) -> String {
-    match text.char_indices().nth(most) {
+fn pointer(text: &str) -> String {
+    match text.char_indices().nth(POINTER_MOST) {
         Some((end, _)) => format!("{}…", text[..end].trim_end()),
         None => text.to_owned(),
     }
@@ -242,10 +243,14 @@ mod tests {
     #[test]
     fn a_long_thread_keeps_its_newest_lines_and_says_how_many_it_left_out() {
         let lines = (0..30)
-            .map(|n| line(n, Said::FrontDesk, &format!("N{n}. {}", "å".repeat(2_000))))
+            .map(|n| {
+                let text = format!("N{n}. {} END{n}.", "å".repeat(2_000));
+                line(n, Said::FrontDesk, &text)
+            })
             .collect();
         let told = note(lines, false, 30_000).unwrap();
         assert!(told.contains("N29. ") && !told.contains("N0. "));
+        assert!(told.contains("END29."), "a line that is kept is kept whole");
         assert!(told.contains("earlier lines left out"));
         assert!(told.len() < ALL_MOST + 2_000, "{}", told.len());
     }

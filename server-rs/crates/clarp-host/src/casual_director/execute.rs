@@ -1,5 +1,6 @@
-//! Carries out what was settled about a user's message: says it, hands the message to the
-//! worker, or stops the worker for it.
+//! Carries out what the front desk chose for a user's message: says it, hands the message to the
+//! worker, or stops the worker for it. What cannot be done is not done, and is said back in
+//! words the front desk can choose again by.
 //!
 //! The worker is handed the user's own words and nothing else. What waits is read together, in
 //! the order it was sent, by the next turn that starts, so no turn is ever about older words
@@ -18,12 +19,12 @@ use crate::agent::{Busy, Unavailable};
 use crate::edge::App;
 use crate::fleet::Member;
 
-use super::actions::{CancelOutcome, CancelSignal, DirectorAction, PivotMode, hard_cancel_ack};
+use super::decision::{Act, Decision, OUTCOME_SCHEMA, When, outcome_words};
 use super::flights::Flight;
 use super::patience::{patience, until_it_answers};
-use super::policy::{Running, Settled};
-use super::snapshot::{for_the_chat, published};
-use super::{Trace, emit_trace, is_casual, urgent_kind_name};
+use super::reader::{Question, Reader};
+use super::snapshot::{WorkerSnapshot, for_the_chat, published};
+use super::{Trace, emit_trace, is_casual};
 
 const CANCEL_WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How far back a turn's own answer is looked for in the visible chat.
@@ -41,81 +42,128 @@ pub(super) enum Work {
     AfterTheTurn,
 }
 
-/// The user's message a decision was made about, and the turn that ran as it was made.
+/// The user's message a decision was made about, and how things stood as it was made.
 pub(super) struct About<'a> {
     pub(super) flight: &'a Flight,
+    pub(super) reader: &'a Reader,
     pub(super) live_turn: u64,
     pub(super) live_message_id: String,
     pub(super) live_trace_id: Option<String>,
-    pub(super) running: Running,
+    pub(super) worker: WorkerSnapshot,
+    /// How many choices before this one could not be carried out.
+    pub(super) chose_before: usize,
+    pub(super) started: Instant,
 }
 
-pub(super) async fn execute_action(
+/// Does what was chosen. `Err`: why it could not be done; nothing was said, and nothing was done
+/// but what it names.
+pub(super) async fn carry_out(
     app: &App,
     member: &Arc<Member>,
     about: About<'_>,
-    settled: Settled,
-    elapsed_ms: u64,
-) {
+    decision: Decision,
+) -> Result<(), String> {
     let incoming = &about.flight.message;
-    let trace_id = incoming.trace_id.clone();
-    let Settled {
-        action,
-        degraded_from,
-        because,
-    } = settled;
-    let trace = |mode, detail| Trace {
-        turn_id: Some(about.live_turn),
-        worker_steerable: about.running.steerable,
-        decision: action.name(),
-        mode,
-        degraded_from,
-        detail,
-        elapsed_ms,
+    let worker = &about.worker;
+    if decision.act == Act::Stop && !worker.for_the_chat {
+        return Err(
+            "The running turn is another agent's, and no message of the user's stops it. Handed \
+             over, this message goes ahead of it."
+                .to_owned(),
+        );
+    }
+    if decision.act == Act::HandOver && decision.when == When::Now && !takes_words(member).await {
+        return Err(
+            "The running turn reads no more messages. Handed over, this one is read after it, \
+             behind what waits already; `stop` puts it in the turn's place."
+                .to_owned(),
+        );
+    }
+    take_back(member, worker, &decision.take_back).await?;
+    let (name, mode) = decision.traced();
+    let detail = if about.chose_before == 0 {
+        decision.means.clone()
+    } else {
+        format!(
+            "{} (chosen again {} times)",
+            decision.means, about.chose_before
+        )
     };
-    match &action {
-        DirectorAction::ReplyNow { text } => {
-            emit_trace(app, member, incoming, trace(None, because));
-            say(app, member, incoming, text.clone(), trace_id).await;
-        }
-        DirectorAction::HoldSilent { reason } => {
-            emit_trace(app, member, incoming, trace(None, Some(reason)));
-        }
-        DirectorAction::SurfaceUrgent { text, kind } => {
-            emit_trace(
-                app,
-                member,
-                incoming,
-                trace(Some(urgent_kind_name(*kind)), because),
-            );
-            say(app, member, incoming, text.clone(), trace_id).await;
-        }
-        DirectorAction::SteerOrPivot { mode, user_ack } => {
-            emit_trace(app, member, incoming, trace(Some(mode.name()), because));
-            if *mode == PivotMode::HardCancelAndRestart {
-                stop_and_take_up(app, member, &about, user_ack.as_deref()).await;
-                return;
-            }
-            if let Some(ack) = user_ack.as_ref().filter(|ack| !ack.trim().is_empty()) {
-                say(app, member, incoming, ack.clone(), trace_id).await;
-            }
-            let when = if *mode == PivotMode::WaitThenSwitch {
-                Work::AfterTheTurn
-            } else {
-                Work::WhenItCan
-            };
-            hand_over_in_order(app, member, about.flight, when).await;
-        }
+    let trace = Trace {
+        turn_id: Some(about.live_turn),
+        worker_steerable: worker.takes_words_now,
+        decision: name,
+        mode,
+        detail: Some(&detail),
+        elapsed_ms: about.started.elapsed().as_millis() as u64,
+    };
+    emit_trace(app, member, about.reader, incoming, trace);
+    if decision.act == Act::Stop {
+        stop_and_take_up(app, member, &about, decision.say).await;
+        return Ok(());
+    }
+    say(
+        app,
+        member,
+        incoming,
+        decision.say,
+        incoming.trace_id.clone(),
+    )
+    .await;
+    if decision.act == Act::HandOver {
+        let when = match decision.when {
+            When::Now => Work::WhenItCan,
+            When::AfterTheTurn => Work::AfterTheTurn,
+        };
+        hand_over_in_order(app, member, about.flight, when).await;
+    }
+    Ok(())
+}
+
+/// Whether the running turn reads a message now, ahead of nothing the user asked for before.
+async fn takes_words(member: &Member) -> bool {
+    member.agent.queue().await.is_ok_and(|(waiting, state)| {
+        state.steerable && !waiting.iter().any(|item| item.origin.is_user_send())
+    })
+}
+
+/// Takes these requests out of the queue. `Err`: one of them could not be.
+async fn take_back(member: &Member, worker: &WorkerSnapshot, ids: &[String]) -> Result<(), String> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let waits = |id: &&String| worker.queued_requests.iter().any(|one| one.id == **id);
+    if let Some(unknown) = ids.iter().find(|id| !waits(id)) {
+        return Err(format!(
+            "No waiting request has the id {unknown}, and none was taken back."
+        ));
+    }
+    match withdraw(member, ids).await {
+        TakenBack::Done => Ok(()),
+        TakenBack::InWork => Err(
+            "A request you took back is what the running turn works on now. It goes on, unless \
+             you `stop` it. Any other you listed no longer waits."
+                .to_owned(),
+        ),
+        TakenBack::TooLate => Err(
+            "A request you took back was finished already. Any other you listed no longer waits."
+                .to_owned(),
+        ),
+        TakenBack::Unavailable => Err(
+            "The requests could not be taken out of the queue. What `queued_requests` lists now \
+             still waits, and will be carried out."
+                .to_owned(),
+        ),
     }
 }
 
 /// What became of the requests the user took back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum TakenBack {
+enum TakenBack {
     /// None of them waits or runs any more.
     Done,
-    /// This turn, which runs, has one of them.
-    InWork(u64),
+    /// The running turn has one of them.
+    InWork,
     /// One was finished before.
     TooLate,
     /// The agent did not answer, or did not let one go: it is not known to be anywhere else
@@ -127,9 +175,8 @@ impl TakenBack {
     fn of(took: Result<TookBack, Unavailable>) -> Self {
         match took {
             Ok(TookBack {
-                in_work: Some(turn),
-                ..
-            }) => Self::InWork(turn.0),
+                in_work: Some(_), ..
+            }) => Self::InWork,
             Ok(TookBack {
                 refused: Some(_), ..
             })
@@ -141,7 +188,7 @@ impl TakenBack {
 }
 
 /// Takes the user's waiting requests with these ids out of the queue, in one step at the agent.
-pub(super) async fn withdraw(member: &Member, ids: &[String]) -> TakenBack {
+async fn withdraw(member: &Member, ids: &[String]) -> TakenBack {
     let took = until_it_answers(patience(), || {
         member.agent.take_back(ids.to_vec(), FRONT_DESK.to_owned())
     })
@@ -199,7 +246,7 @@ async fn stop_and_take_up(
     app: &App,
     member: &Arc<Member>,
     about: &About<'_>,
-    user_ack: Option<&str>,
+    say_when_stopped: String,
 ) {
     let incoming = &about.flight.message;
     let runs = |turn: u64| {
@@ -236,13 +283,13 @@ async fn stop_and_take_up(
     let outcome = match when {
         Work::AfterTheTurn => match take_over(member, about.live_turn).await {
             Ok(TakenOver::Done) => {
-                wait_for_turn_stop(member, about.live_turn, CANCEL_WAIT_TIMEOUT).await
+                is_gone_within(member, about.live_turn, CANCEL_WAIT_TIMEOUT).await
             }
             Ok(TakenOver::NoTurn) => how_it_ended(member, &about.live_message_id).await,
             Ok(TakenOver::NotWaiting) if !runs(about.live_turn) => {
                 how_it_ended(member, &about.live_message_id).await
             }
-            _ => CancelOutcome::TimedOut { elapsed_ms: 0 },
+            _ => Stop::NotGone,
         },
         Work::WhenItCan => how_it_ended(member, &about.live_message_id).await,
     };
@@ -260,11 +307,63 @@ async fn stop_and_take_up(
     } else {
         trace_id
     };
-    let ack = hard_cancel_ack(outcome, user_ack).or_else(|| {
-        orig_needs_closure.then(|| "Stopped the previous task and switching now.".to_owned())
-    });
-    if let Some(ack) = ack {
-        say(app, member, incoming, ack, ack_trace).await;
+    let words = match outcome {
+        Stop::Gone => say_when_stopped,
+        Stop::EndedByItself | Stop::NotGone => {
+            words_for(app, member, about, outcome, &say_when_stopped).await
+        }
+    };
+    say(app, member, incoming, words, ack_trace).await;
+}
+
+/// How stopping a turn went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stop {
+    Gone,
+    EndedByItself,
+    NotGone,
+}
+
+/// What the user hears where a stop went otherwise than the front desk wrote: it is told how, and
+/// writes anew. The bare fact, where it has no words.
+async fn words_for(
+    app: &App,
+    member: &Member,
+    about: &About<'_>,
+    outcome: Stop,
+    unsaid: &str,
+) -> String {
+    let (what_happened, bare) = match outcome {
+        Stop::NotGone => (
+            "The running turn was told to stop and is not confirmed gone. This message is next, \
+             and nothing has begun on it.",
+            "I'm still waiting for the running work to stop. What you sent comes right after it.",
+        ),
+        Stop::Gone | Stop::EndedByItself => (
+            "The turn had come to its own end before it could be stopped. Nothing was stopped, \
+             and what it did stands. This message is being taken up now.",
+            "That work had already finished when I got to this. I'm on what you sent now.",
+        ),
+    };
+    let message = &about.flight.message;
+    let question = Question {
+        incoming: serde_json::json!({
+            "event": "stop_outcome", "client_msg_id": message.id, "text": message.text,
+            "what_happened": what_happened, "you_wrote_and_it_was_not_said": unsaid,
+        }),
+        not_carried_out: &[],
+        schema: OUTCOME_SCHEMA,
+    };
+    let said = about.reader.clone().ask(app, member, &question).await;
+    match said.and_then(|(said, _)| outcome_words(&said)) {
+        Ok(words) => words,
+        Err(why) => {
+            eprintln!(
+                "clarp-host: the front desk of session {} had no words for a stop: {why}",
+                member.record.session
+            );
+            bare.to_owned()
+        }
     }
 }
 
@@ -282,17 +381,14 @@ async fn take_over(member: &Member, turn: u64) -> Result<TakenOver, Unavailable>
 
 /// How the turn about this message ended, which is gone already: stopped, as by a later message
 /// that was dealt with first, or by itself.
-async fn how_it_ended(member: &Member, message_id: &str) -> CancelOutcome {
+async fn how_it_ended(member: &Member, message_id: &str) -> Stop {
     let became = member.agent.became(vec![message_id.to_owned()]).await;
     let stopped = became
         .is_ok_and(|became| became.get(message_id).copied() == Some(Became::StoppedBeforeAnAnswer));
     if stopped {
-        CancelOutcome::Exited {
-            signal: CancelSignal::SigTerm,
-            elapsed_ms: 0,
-        }
+        Stop::Gone
     } else {
-        CancelOutcome::AlreadyGone
+        Stop::EndedByItself
     }
 }
 
@@ -311,26 +407,16 @@ async fn trace_has_visible_reply(member: &Member, trace: &str) -> bool {
     })
 }
 
-async fn wait_for_turn_stop(member: &Member, turn_id: u64, timeout: Duration) -> CancelOutcome {
-    let started = Instant::now();
-    let deadline = started + timeout;
+async fn is_gone_within(member: &Member, turn_id: u64, timeout: Duration) -> Stop {
+    let deadline = Instant::now() + timeout;
     loop {
         let view = member.agent.view();
-        let still_live = view
-            .status
-            .live
-            .as_ref()
-            .is_some_and(|live| live.turn.0 == turn_id);
-        if !still_live {
-            return CancelOutcome::Exited {
-                signal: CancelSignal::SigTerm,
-                elapsed_ms: started.elapsed().as_millis() as u64,
-            };
+        let live = view.status.live.as_ref();
+        if live.is_none_or(|live| live.turn.0 != turn_id) {
+            return Stop::Gone;
         }
         if Instant::now() >= deadline {
-            return CancelOutcome::TimedOut {
-                elapsed_ms: started.elapsed().as_millis() as u64,
-            };
+            return Stop::NotGone;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -382,20 +468,12 @@ async fn tell_not_handed_over(app: &App, member: &Member, message: &Message, why
         "clarp-host: casual-director could not hand message {} of session {} to its worker: {why}",
         message.id, member.record.session
     );
-    emit_trace(
-        app,
-        member,
-        message,
-        Trace {
-            turn_id: None,
-            worker_steerable: false,
-            decision: "hand_over_failed",
-            mode: None,
-            degraded_from: None,
-            detail: Some(why),
-            elapsed_ms: 0,
-        },
-    );
+    let trace = Trace {
+        decision: "hand_over_failed",
+        detail: Some(why),
+        ..Trace::default()
+    };
+    emit_trace(app, member, &Reader::of(app, member), message, trace);
     say_as(
         app,
         member,
@@ -499,7 +577,7 @@ mod tests {
             }))
         };
         assert_eq!(took(None, false, None), TakenBack::Done);
-        assert_eq!(took(Some(TurnId(7)), true, None), TakenBack::InWork(7));
+        assert_eq!(took(Some(TurnId(7)), true, None), TakenBack::InWork);
         assert_eq!(took(None, true, None), TakenBack::TooLate);
         assert_eq!(took(None, true, Some("held")), TakenBack::Unavailable);
         let failed = Err(Unavailable::new("the log is busy".into()));

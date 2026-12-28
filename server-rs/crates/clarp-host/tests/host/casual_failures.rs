@@ -1,7 +1,7 @@
 //! A casual chat whose agent's log fails for a moment, or for good: no message of the user's is
 //! lost without a word, and nothing is said or stopped on the strength of a failure.
 
-use super::casual_front_desk::{Desk, SESSION, hands_on};
+use super::casual_front_desk::{Desk, SESSION, hands_on, later, replies, stops, with};
 use super::*;
 
 /// The agent's log refuses rows that `when` holds for, until the trigger is dropped.
@@ -11,6 +11,10 @@ fn refuse(log: &rusqlite::Connection, when: &str) {
          BEGIN SELECT RAISE(FAIL, 'no space left'); END"
     ))
     .unwrap();
+}
+
+fn back() -> Value {
+    with(replies("It stays."), "take_back", json!(["u-wish"]))
 }
 
 fn accept(log: &rusqlite::Connection) {
@@ -56,7 +60,7 @@ fn a_message_the_log_refuses_for_a_moment_still_reaches_the_worker_once() {
             [["until", "finish"], ["say", "First."]],
             [["say", "Second."]]
         ]),
-        json!({"later": hands_on("wait_then_switch", json!({}))}),
+        json!({"later": later()}),
         "600000",
     );
     desk.host.send(SESSION, "Write the report", "ask");
@@ -84,9 +88,7 @@ fn a_correction_that_cannot_be_handed_over_stops_nothing_and_says_so() {
     let desk = Desk::patient(
         "casual-log-fails",
         json!([[["until", "finish"], ["say", "First."]]]),
-        json!({"oops": hands_on("hard_cancel_and_restart", json!({
-            "corrects_running_work": true, "user_ack": "Stopped it, on the new one.",
-        }))}),
+        json!({"oops": stops("Stopped it, on the new one.")}),
         "600000",
         "400",
     );
@@ -115,9 +117,8 @@ fn a_queue_that_cannot_be_changed_is_no_reason_to_stop_the_worker() {
         "casual-queue-fails",
         json!([[["until", "finish"], ["say", "First."]]]),
         json!({
-            "wish": hands_on("wait_then_switch", json!({})),
-            "back": {"action": "reply_now", "text": "It stays.", "basis": "chitchat",
-                     "takes_back": ["u-wish"], "until": "decide"},
+            "wish": later(),
+            "back": with(back(), "until", json!("decide")),
         }),
         "600000",
     );
@@ -160,10 +161,12 @@ fn a_take_back_the_agent_never_answered_stops_nothing_whatever_was_decided_with_
             [["say", "Second."]]
         ]),
         json!({
-            "wish": hands_on("wait_then_switch", json!({})),
-            "back": hands_on("hard_cancel_and_restart", json!({
-                "user_ack": "Stopped, and dropped it.", "takes_back": ["u-wish"], "until": "decide",
-            })),
+            "wish": later(),
+            "back": [
+                with(with(stops("Stopped, and dropped it."), "take_back", json!(["u-wish"])),
+                     "until", json!("decide")),
+                hands_on("after_the_turn", "I can't drop that one just now. I'll skip it."),
+            ],
         }),
         "600000",
         "1500",
@@ -183,7 +186,7 @@ fn a_take_back_the_agent_never_answered_stops_nothing_whatever_was_decided_with_
     desk.touch("decide");
     let told = said(&desk, "director-u-back");
     accept(&log);
-    assert!(told.starts_with("I couldn't just drop that one"), "{told}");
+    assert!(told.starts_with("I can't drop that one"), "{told}");
     waits(&desk, 2);
     assert!(!desk.worker_did(0, "stopped"));
     desk.touch("finish");
@@ -201,10 +204,9 @@ fn a_message_that_is_tried_again_holds_up_no_other_message_that_need_not_wait_fo
             [["say", "Second."]]
         ]),
         json!({
-            "wish": hands_on("wait_then_switch", json!({})),
-            "stuck": hands_on("wait_then_switch", json!({})),
-            "back": {"action": "reply_now", "text": "It stays.", "basis": "chitchat",
-                     "takes_back": ["u-wish"]},
+            "wish": later(),
+            "stuck": later(),
+            "back": back(),
         }),
         "600000",
     );
@@ -249,10 +251,9 @@ fn a_worker_that_is_slow_to_stop_holds_up_no_other_message() {
             [["say", "Second."]]
         ]),
         json!({
-            "wish": hands_on("wait_then_switch", json!({})),
-            "oops": hands_on("wait_then_switch", json!({"corrects_running_work": true})),
-            "back": {"action": "reply_now", "text": "It stays.", "basis": "chitchat",
-                     "takes_back": ["u-wish"]},
+            "wish": later(),
+            "oops": stops("Stopped. On the other one."),
+            "back": back(),
         }),
         "600000",
     );
@@ -282,8 +283,7 @@ fn news_the_log_refused_is_told_by_the_next_check() {
     let desk = Desk::new(
         "casual-news-refused",
         json!([[["tools", 2], ["until", "finish"], ["say", "Done."]]]),
-        json!({"progress": {"action": "surface_urgent", "kind": "milestone",
-                            "text": news, "basis": "finished_change"}}),
+        json!({"progress": {"do": "tell", "say": news, "look_again_in_secs": 0}}),
         "100",
     );
     // Before the first check can have its answer: every update is refused.
@@ -307,23 +307,22 @@ fn news_the_log_refused_is_told_by_the_next_check() {
 }
 
 #[test]
-fn a_hidden_turn_makes_way_and_is_not_said_to_be_stopped() {
+fn another_agents_turn_is_not_stopped_and_makes_way() {
     let desk = Desk::new(
         "casual-hidden-stop",
         json!([
             [["until", "finish"], ["say", "Released."]],
             [["say", "It lost the last row."]]
         ]),
-        json!({"why": hands_on("hard_cancel_and_restart", json!({
-            "user_ack": "Stopped that. Looking now.", "ack_promises": "nothing_about_order",
-        }))}),
+        json!({"why": [stops("Stopped that. Looking now."), hands_on("after_the_turn", "Looking.")]}),
         "600000",
     );
     desk.boss_says("HIDDEN: release your lock.");
     desk.began(1);
     desk.host.send(SESSION, "why was a row lost?", "why");
-    let ack = desk.reply("why");
-    assert!(!ack.contains("Stopped"), "{ack}");
+    assert_eq!(desk.reply("why"), "Looking.");
+    let refused = desk.lines("given.jsonl")[1]["not_carried_out"].to_string();
+    assert!(refused.contains("another agent's"), "{refused}");
     wait_for("the answer in the chat", || {
         desk.chat()
             .iter()

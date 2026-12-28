@@ -386,6 +386,13 @@ impl Setup {
     }
 }
 
+/// A question to the agent's own tool, and the MCP servers its turns are started with.
+pub(crate) struct FrontDeskReading {
+    pub reading: clarp_actor::fork::reading::Reading,
+    pub mcp_strict: bool,
+    pub mcp_servers: Option<Vec<String>>,
+}
+
 /// What an agent's tool is started with in a terminal, of what its turns are started with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TerminalFacts {

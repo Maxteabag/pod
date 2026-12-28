@@ -11,23 +11,32 @@ import threading
 import time
 import urllib.request
 
+from played import sessions_of
+
 HERE = pathlib.Path(__file__).resolve().parent
 SESSION = "shop"
 
 
 class Lab:
-    """A disposable Host on a port of its own, with data, home and checkout of its own."""
+    """A disposable Host on a port of its own, with data, home and checkout of its own.
+
+    `front_desk` is the Host's own setting: "own" asks a copy of the worker's session, "fast" the
+    Fast tier of the Janitor Defaults. Both are the model and effort of `director`.
+    """
 
     def __init__(self, binaries, director, progress_ms=600_000, seed=None):
         self.root = pathlib.Path(tempfile.mkdtemp(prefix="casual-live-", dir="/var/tmp"))
         self.events, self.seen, self.sent = [], {}, {}
         for name in ("home", "config", "share", "state", "cache", "tmp", "checkout"):
             (self.root / name).mkdir()
-        for name in ("worker.py", "director.py"):
+        for name in ("worker.py", "director.py", "played.py"):
             shutil.copy2(HERE / name, self.root / name)
         machine = {key: os.environ[key] for key in ("HOME", "PATH", "LANG") if key in os.environ}
-        (self.root / "director.json").write_text(
-            json.dumps({"program": director["program"], "env": machine}))
+        (self.root / "director.json").write_text(json.dumps({
+            "program": director["program"], "env": machine,
+            "model": director["model"], "effort": director["effort"]}))
+        (self.root / "config" / "config.toml").write_text(
+            f'[casual]\nfront_desk = "{director["front_desk"]}"\n')
         env = {
             "PATH": os.environ["PATH"], "LANG": "C.UTF-8",
             "HOME": str(self.root / "home"),
@@ -39,9 +48,6 @@ class Lab:
             "CLARP_HOST_TOKEN": "",
             "CLARP_CODEX_PROGRAM": str(self.root / "worker.py"),
             "CLARP_CLAUDE_PROGRAM": str(self.root / "director.py"),
-            "CLARP_CASUAL_DIRECTOR_BACKEND": "claude",
-            "CLARP_CASUAL_DIRECTOR_MODEL": director["model"],
-            "CLARP_CASUAL_DIRECTOR_EFFORT": director["effort"],
             "CLARP_CASUAL_PROGRESS_INTERVAL_MS": str(progress_ms),
             "GIT_AUTHOR_NAME": "Lab", "GIT_AUTHOR_EMAIL": "lab@example.invalid",
             "GIT_COMMITTER_NAME": "Lab", "GIT_COMMITTER_EMAIL": "lab@example.invalid",
@@ -64,6 +70,8 @@ class Lab:
         if int(found[1]) == 7690:
             raise RuntimeError("the lab never talks to the machine's own Host")
         self.base = f"http://127.0.0.1:{found[1]}"
+        self.post("/janitors/defaults", {"backend": "claude", "model": director["model"],
+                                         "effort": director["effort"]}, "PATCH")
         self.post("/agents", {"name": "Shop", "session": SESSION, "backend": "codex",
                               "cwd": str(checkout)})
         self.post("/agent-chat-view", {"session": SESSION, "chat_view": "casual"})
@@ -86,9 +94,9 @@ class Lab:
         with urllib.request.urlopen(self.base + path, timeout=20) as answer:
             return json.load(answer)
 
-    def post(self, path, body):
+    def post(self, path, body, method="POST"):
         ask = urllib.request.Request(self.base + path, json.dumps(body).encode(),
-                                     {"Content-Type": "application/json"})
+                                     {"Content-Type": "application/json"}, method=method)
         with urllib.request.urlopen(ask, timeout=20) as answer:
             return json.load(answer)
 
@@ -168,4 +176,6 @@ class Lab:
         except subprocess.TimeoutExpired:
             self.host.kill()
             self.host.wait(5)
+        # The copies of the worker's session are asked in the user's own home: see `worker.py`.
+        shutil.rmtree(sessions_of(self.root / "checkout"), ignore_errors=True)
         shutil.rmtree(self.root, ignore_errors=True)

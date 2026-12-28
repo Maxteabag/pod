@@ -282,13 +282,19 @@ impl Actor {
     }
 
     pub(super) fn launch_preferences(&self, message: &Message) -> LaunchPreferences {
-        let model = message
-            .managed_model
-            .as_ref()
-            .or(self.profile.model.as_ref());
+        self.preferences(message.managed_model.as_ref())
+    }
+
+    /// The model and effort of the agent itself, whatever one message was given.
+    pub(super) fn own_preferences(&self) -> LaunchPreferences {
+        self.preferences(None)
+    }
+
+    fn preferences(&self, managed: Option<&String>) -> LaunchPreferences {
+        let model = managed.or(self.profile.model.as_ref());
         let effort = self.profile.effort.as_ref();
         // A managed primary is already pinned and takes the agent's own effort.
-        let defaults = if message.managed_model.is_none() && (model.is_none() || effort.is_none()) {
+        let defaults = if managed.is_none() && (model.is_none() || effort.is_none()) {
             self.launch_defaults
                 .as_ref()
                 .map_or_else(LaunchPreferences::default, |read| read(self.backend.id()))

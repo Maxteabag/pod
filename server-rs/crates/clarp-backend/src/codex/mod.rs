@@ -181,6 +181,12 @@ impl Backend for Codex {
         }
     }
 
+    fn keep_no_session(&self, launch: &mut Launch) {
+        let exec = launch.args.iter().position(|arg| arg == "exec");
+        let after = exec.map_or(0, |at| at + 1);
+        launch.args.insert(after, "--ephemeral".to_owned());
+    }
+
     /// A turn of the chat lane takes the user's words while it runs, and says when it took
     /// them; a turn run by itself takes none.
     fn steers(&self) -> crate::Steers {

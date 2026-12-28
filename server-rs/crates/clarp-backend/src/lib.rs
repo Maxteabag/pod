@@ -374,6 +374,9 @@ pub trait Backend: Send + Sync {
     ) {
     }
 
+    /// Has a fork leave no session of its own behind, where the tool has a way.
+    fn keep_no_session(&self, _launch: &mut Launch) {}
+
     /// The message that makes the tool shorten its own conversation in a turn of its own,
     /// in which it says nothing, where it has one. It is sent as it is, with nothing of the
     /// Host's beside it: a word more and the tool would take it for something to answer.

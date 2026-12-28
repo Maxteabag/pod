@@ -2,7 +2,8 @@
 """Replays the front-desk scenarios against a built Host and writes what happened.
 
     python3 -B run.py --binaries <folder with clarp-host and clarp-shim> --out <folder> \
-        [--trials 3] [--jobs 6] [--only S14,S17] [--model claude-sonnet-5-6] [--effort low]
+        [--trials 3] [--jobs 6] [--only S14,S17] [--model claude-sonnet-5-6] [--effort low] \
+        [--front-desk own|fast]
 """
 
 import argparse
@@ -57,6 +58,8 @@ def main():
                      default=os.environ.get("CLARP_CLAUDE_PROGRAM") or shutil.which("claude"))
     ask.add_argument("--model", default="claude-sonnet-5-6")
     ask.add_argument("--effort", default="low")
+    ask.add_argument("--front-desk", choices=("own", "fast"), default="own",
+                     help="the Host's own setting: a copy of the worker's session, or the Fast tier")
     args = ask.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     names = args.only.split(",")
@@ -75,7 +78,8 @@ def main():
     summary = {name: {"passed": sum(r["passed"] for r in records if r["scenario"] == name),
                       "of": args.trials} for name in names}
     (args.out / "summary.json").write_text(json.dumps(
-        {"model": args.model, "effort": args.effort, "scenarios": summary}, indent=1))
+        {"model": args.model, "effort": args.effort, "front_desk": args.front_desk,
+          "scenarios": summary}, indent=1))
     for name, tally in summary.items():
         print(f"{name}: {tally['passed']}/{tally['of']}")
 

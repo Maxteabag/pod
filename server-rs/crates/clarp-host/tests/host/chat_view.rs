@@ -387,7 +387,7 @@ import sys
 import time
 
 root = pathlib.Path(__file__).resolve().parent
-if sys.argv[1:2] != ["exec"]:
+if "exec" not in sys.argv:
     sys.exit(0)
 
 prompt = sys.stdin.read()
@@ -395,25 +395,23 @@ prompt = sys.stdin.read()
 def say(value):
     print(json.dumps(value), flush=True)
 
-# Read-only ConversationDirector call (`once::read_on` passes `--output-schema`).
-if "--output-schema" in sys.argv:
-    payload = json.loads(prompt)
-    incoming = payload.get("incoming", {})
-    event_kind = incoming.get("event", "")
+# The front desk: a copy of the session that may only read.
+if "read-only" in sys.argv:
+    payload = json.JSONDecoder().raw_decode(prompt[prompt.index('{"incoming"'):])[0]
+    incoming = payload["incoming"]
+    event_kind = incoming["event"]
     msg_id = incoming.get("client_msg_id", "")
-    steerable = payload.get("snapshot", {}).get("worker", {}).get("worker_steerable")
+    refused = payload.get("not_carried_out", [])
+    now = payload["snapshot"]["worker"]["takes_words_now"]
     with (root / "director_calls.jsonl").open("a") as log:
-        log.write(json.dumps({"event": event_kind, "mode": incoming.get("mode"), "msg_id": msg_id, "worker_steerable": steerable}) + "\n")
+        log.write(json.dumps({"event": event_kind, "msg_id": msg_id, "takes_words_now": now, "refused": refused}) + "\n")
+
+    def choose(act, text, when=None):
+        return {"means": "", "do": act, "when": when, "take_back": [], "say": text}
+
     if event_kind == "progress_check":
-        action = {
-            "action": "surface_urgent",
-            "text": "Replay finished; inspecting the four checkout failures now.",
-            "basis": "verified_result",
-            "reason": None,
-            "mode": None,
-            "user_ack": None,
-            "kind": "milestone",
-        }
+        action = {"do": "tell", "look_again_in_secs": 600,
+                  "say": "Replay finished; inspecting the four checkout failures now."}
     elif "err-1" in msg_id:
         sys.exit(1)
     elif "slow-" in msg_id:
@@ -422,53 +420,15 @@ if "--output-schema" in sys.argv:
         time.sleep(0.7)
         with (root / "director_order.jsonl").open("a") as log:
             log.write(json.dumps({"phase": "end", "msg_id": msg_id}) + "\n")
-        action = {
-            "action": "reply_now",
-            "text": f"Async answer for {msg_id}",
-            "basis": "verified",
-            "reason": None,
-            "mode": None,
-            "user_ack": None,
-            "kind": None,
-        }
+        action = choose("reply", f"Async answer for {msg_id}")
     elif "steer-2" in msg_id:
-        action = {
-            "action": "steer_or_pivot",
-            "text": None,
-            "reason": None,
-            "mode": "steer",
-            "user_ack": None,
-            "kind": None,
-        }
-    elif "urgent-2" in msg_id:
-        action = {
-            "action": "surface_urgent",
-            "text": "Printer needs paper before printing.",
-            "basis": "needs_the_user",
-            "reason": None,
-            "mode": None,
-            "user_ack": None,
-            "kind": "blocker",
-        }
+        action = choose("hand_over", "On it.", "after_the_turn" if refused else "now")
+    elif "paper-2" in msg_id:
+        action = choose("reply", "Printer needs paper before printing.")
     elif "pivot-1" in msg_id:
-        action = {
-            "action": "steer_or_pivot",
-            "text": None,
-            "reason": None,
-            "mode": "hard_cancel_and_restart",
-            "user_ack": "Stopped the Redis work and switching to SQLite.",
-            "kind": None,
-        }
+        action = choose("stop", "Stopped the Redis work and switching to SQLite.")
     else:
-        action = {
-            "action": "reply_now",
-            "text": "The printer is on the second floor.",
-            "basis": "verified",
-            "reason": None,
-            "mode": None,
-            "user_ack": None,
-            "kind": None,
-        }
+        action = choose("reply", "The printer is on the second floor.")
     say({"type": "thread.started", "thread_id": "00000000-0000-7000-8000-00000000c0de"})
     say({"type": "turn.started"})
     say({"type": "item.completed", "item": {"id": "item_0", "type": "agent_message", "text": json.dumps(action)}})
@@ -532,7 +492,7 @@ fn casual_busy_non_steerable_never_kills_worker_on_director_error_or_steer() {
         false
     );
 
-    // 1) Director fails (`once::read_on` exits 1): must degrade to wait_then_switch, NEVER take_over.
+    // 1) The front desk fails: the message waits for the worker, which is never taken over.
     let err_receipt = host.post(
         "/send",
         json!({
@@ -559,7 +519,7 @@ fn casual_busy_non_steerable_never_kills_worker_on_director_error_or_steer() {
         "live non-steerable worker must NEVER be killed when Director errors"
     );
 
-    // 2) Director requests `steer` while `worker_steerable == false`: must degrade to wait_then_switch.
+    // 2) It wants the running turn to read a message that it cannot: it is told so, and chooses again.
     let steer_receipt = host.post(
         "/send",
         json!({
@@ -572,13 +532,12 @@ fn casual_busy_non_steerable_never_kills_worker_on_director_error_or_steer() {
     assert_eq!(steer_receipt["ok"], true);
     assert!(steer_receipt.get("fallback").is_none());
 
-    wait_for("director degraded steer decision trace", || {
+    wait_for("the second choice", || {
         heard.lock().unwrap().iter().any(|event| {
             event["type"] == "casual-director-decision"
                 && event["client_msg_id"] == "steer-2"
                 && event["decision"] == "steer_or_pivot"
                 && event["mode"] == "wait_then_switch"
-                && event["degraded_from"] == "steer"
                 && event["worker_steerable"] == false
         })
     });
@@ -588,14 +547,23 @@ fn casual_busy_non_steerable_never_kills_worker_on_director_error_or_steer() {
     );
     assert!(matches!(host.state(&session).as_str(), "thinking" | "tool"));
 
-    // Verify truthful `worker_steerable: false` was passed in the Director's snapshot.
     let calls: Vec<Value> = std::fs::read_to_string(place.root.join("director_calls.jsonl"))
         .unwrap()
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert!(calls.len() >= 2);
-    assert!(calls.iter().all(|c| c["worker_steerable"] == false));
+    assert!(calls.iter().all(|c| c["takes_words_now"] == false));
+    let steer: Vec<&Value> = calls
+        .iter()
+        .filter(|c| c["msg_id"] == "u-steer-2")
+        .collect();
+    assert_eq!(steer.len(), 2, "{calls:?}");
+    assert!(
+        steer[1]["refused"][0]
+            .as_str()
+            .unwrap()
+            .contains("reads no more messages")
+    );
 
     std::fs::write(place.root.join("finish"), []).unwrap();
     wait_for("worker finishes cleanly", || host.state(&session) == "done");
@@ -617,7 +585,7 @@ fn casual_busy_non_steerable_never_kills_worker_on_director_error_or_steer() {
 }
 
 #[test]
-fn casual_busy_reply_now_and_surface_urgent_admit_user_and_emit_assistant_trace() {
+fn casual_busy_replies_admit_the_user_and_carry_their_trace() {
     let place = Place::new("casual-assistant-trace");
     let codex = place.root.join("codex");
     program(&codex, CASUAL_CODEX);
@@ -642,7 +610,7 @@ fn casual_busy_reply_now_and_surface_urgent_admit_user_and_emit_assistant_trace(
     let trace_1 = r1["trace_id"].as_str().unwrap().to_string();
     assert!(!trace_1.is_empty());
 
-    let r2 = host.send(&session, "is the printer jammed?", "urgent-2");
+    let r2 = host.send(&session, "is the printer jammed?", "paper-2");
     let trace_2 = r2["trace_id"].as_str().unwrap().to_string();
     assert!(!trace_2.is_empty());
 
@@ -652,7 +620,7 @@ fn casual_busy_reply_now_and_surface_urgent_admit_user_and_emit_assistant_trace(
             .cloned()
             .unwrap_or_default();
         rows.iter().any(|r| r["id"] == "director-u-reply-1")
-            && rows.iter().any(|r| r["id"] == "director-u-urgent-2")
+            && rows.iter().any(|r| r["id"] == "director-u-paper-2")
     });
 
     let rows = host.get(&format!("/log?session={session}&view=casual&limit=20"))["turns"]
@@ -682,14 +650,14 @@ fn casual_busy_reply_now_and_surface_urgent_admit_user_and_emit_assistant_trace(
     assert_eq!(reply_1["trace_id"], trace_1);
     assert_eq!(reply_1["text"], "The printer is on the second floor.");
 
-    let user_2 = rows.iter().find(|r| r["id"] == "u-urgent-2").unwrap();
+    let user_2 = rows.iter().find(|r| r["id"] == "u-paper-2").unwrap();
     assert_eq!(user_2["role"], "user");
     assert_eq!(user_2["text"], "is the printer jammed?");
     assert_eq!(user_2["trace_id"], trace_2);
 
     let reply_2 = rows
         .iter()
-        .find(|r| r["id"] == "director-u-urgent-2")
+        .find(|r| r["id"] == "director-u-paper-2")
         .unwrap();
     assert_eq!(reply_2["role"], "assistant");
     assert!(reply_2["kind"].is_null());
@@ -707,14 +675,10 @@ fn casual_busy_reply_now_and_surface_urgent_admit_user_and_emit_assistant_trace(
         && r["role"] == "assistant"
         && r["kind"].is_null()
         && r["phase"] == "final"));
-    assert!(
-        standard_rows
-            .iter()
-            .any(|r| r["id"] == "director-u-urgent-2"
-                && r["role"] == "assistant"
-                && r["kind"].is_null()
-                && r["phase"] == "final")
-    );
+    assert!(standard_rows.iter().any(|r| r["id"] == "director-u-paper-2"
+        && r["role"] == "assistant"
+        && r["kind"].is_null()
+        && r["phase"] == "final"));
 
     assert!(!place.root.join("worker.killed").exists());
     std::fs::write(place.root.join("finish"), []).unwrap();
@@ -874,11 +838,7 @@ fn casual_busy_progress_heartbeat_emits_interim_milestone_update() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert!(
-        calls
-            .iter()
-            .any(|c| c["event"] == "progress_check" && c["mode"] == "progress_check")
-    );
+    assert!(calls.iter().any(|c| c["event"] == "progress_check"));
 
     std::fs::write(place.root.join("finish"), []).unwrap();
     wait_for("worker finishes cleanly", || host.state(&session) == "done");

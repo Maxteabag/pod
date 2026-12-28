@@ -1,7 +1,7 @@
 //! A user writes to an agent whose turn is at work: what it answers them is in the
 //! Conversation view as it is said, not when the work is over.
 
-use super::casual_front_desk::{CODEX, hands_on};
+use super::casual_front_desk::{hands_on, with_front_desk};
 use super::*;
 
 const SESSION: &str = "shop";
@@ -22,6 +22,7 @@ session = sys.argv[sys.argv.index(flag) + 1]
 def say(kind, **fields):
     print(json.dumps({"type": kind, "session_id": session, **fields}), flush=True)
 
+FRONT_DESK
 def read():
     uuid = json.loads(sys.stdin.readline())["uuid"]
     say("user", isReplay=True, uuid=uuid, message={"role": "user", "content": []})
@@ -76,19 +77,14 @@ fn the_reply_to_a_message_the_front_desk_handed_over_is_shown_the_same_way() {
 /// is `final` in the live view while the work goes on, also after the Host was started again.
 fn answered_mid_turn(chat_view: &str) -> Vec<String> {
     let place = Place::new(&format!("steer-answered-{chat_view}"));
-    let codex = place.root.join("codex");
-    program(&codex, CODEX);
-    let hey = hands_on(
-        "steer",
-        json!({"user_ack": "I'll look up.", "ack_promises": "nothing_about_order"}),
-    );
+    let hey = hands_on("now", "I'll look up.");
     std::fs::write(
         place.root.join("decisions.json"),
         json!({"hey": hey}).to_string(),
     )
     .unwrap();
     let claude = place.root.join("claude");
-    program(&claude, CLAUDE);
+    program(&claude, &with_front_desk(CLAUDE));
     let home = place.root.join("home");
     // No copy of the conversation answers beside the turn: the turn itself is to.
     let config = place.root.join("config");
@@ -105,8 +101,6 @@ fn answered_mid_turn(chat_view: &str) -> Vec<String> {
             &[
                 ("HOME", home.to_str().unwrap()),
                 ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
-                ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
-                ("CLARP_CASUAL_DIRECTOR_BACKEND", "codex"),
             ],
         )
     };

@@ -251,6 +251,13 @@ pub(super) enum Ask {
         trace_named: bool,
         answer: Answer<Result<bool, clarp_actor::TraceTaken>>,
     },
+    /// How a question is asked of a copy of the agent's own session, or of a new one
+    /// ([`clarp_actor::fork::reading`]).
+    FrontDeskReading {
+        prompt: String,
+        of_session: bool,
+        answer: Answer<Option<FrontDeskReading>>,
+    },
     /// Emits an assistant-attributed casual reply carrying the user's canonical `trace_id`.
     CasualReply {
         id: String,
@@ -565,6 +572,7 @@ impl Ask {
             Self::Correctable { .. } => "Correctable",
             Self::EditReply { .. } => "EditReply",
             Self::AdmitCasualMessage { .. } => "AdmitCasualMessage",
+            Self::FrontDeskReading { .. } => "FrontDeskReading",
             Self::CasualReply { .. } => "CasualReply",
             Self::CasualProgress { .. } => "CasualProgress",
             Self::TakeBack { .. } => "TakeBack",

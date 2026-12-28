@@ -3,14 +3,15 @@
 
 use super::*;
 
-/// Both the front desk and its worker. The front desk (`--output-schema`) answers with what
-/// `decisions.json` has for the message, or for `progress`, and keeps what it was given. The
-/// worker plays the steps of `plan.json` for this start of it, and keeps what it was asked.
+/// Both the front desk and its worker. The front desk (a session that may only read) answers with
+/// what `decisions.json` has for the message, for `progress`, or for `outcome` of a stop, and
+/// keeps what it was given. Of a list it takes one each time it is asked. The worker plays the
+/// steps of `plan.json` for this start of it, and keeps what it was asked.
 pub(super) const CODEX: &str = r#"#!/usr/bin/env python3
 import json, pathlib, signal, sys, time
 
 root = pathlib.Path(__file__).resolve().parent
-if sys.argv[1:2] != ["exec"]:
+if "exec" not in sys.argv:
     sys.exit(0)
 prompt = sys.stdin.read()
 
@@ -25,14 +26,21 @@ def answer(text, ident="item_0"):
     say({"type": "item.completed", "item": {"id": ident, "type": "agent_message", "text": text}})
 
 usage = {"input_tokens": 1, "cached_input_tokens": 0, "output_tokens": 1, "reasoning_output_tokens": 0}
-if "--output-schema" in sys.argv:
-    given = json.loads(prompt)
-    note("given.jsonl", given)
+if "read-only" in sys.argv:
+    given = json.JSONDecoder().raw_decode(prompt[prompt.index('{"incoming"'):])[0]
     incoming = given["incoming"]
-    name = incoming.get("client_msg_id", "progress").removeprefix("u-")
+    name = {"progress_check": "progress", "stop_outcome": "outcome"}.get(
+        incoming["event"], incoming.get("client_msg_id", "").removeprefix("u-"))
+    before = root / f"asked-{name}"
+    asked = len(before.read_text()) if before.exists() else 0
     decided = json.loads((root / "decisions.json").read_text()).get(name)
+    note("given.jsonl", {**given, "args": sys.argv[1:]})
     if decided is None:
         sys.exit(1)
+    with before.open("a") as count:
+        count.write(".")
+    if isinstance(decided, list):
+        decided = decided[min(asked, len(decided) - 1)]
     held = decided.pop("until", None)
     while held and not (root / held).exists():
         time.sleep(0.02)
@@ -231,15 +239,33 @@ impl Desk {
     }
 }
 
-pub(super) fn hands_on(mode: &str, more: Value) -> Value {
-    let mut decided = json!({
-        "action": "steer_or_pivot", "mode": mode,
-        "user_ack": "Sure, right after this.", "ack_promises": "after_current_work",
-    });
-    for (name, value) in more.as_object().unwrap() {
-        decided[name] = value.clone();
-    }
-    decided
+fn chosen(act: &str, when: Option<&str>, say: &str) -> Value {
+    json!({"means": "", "do": act, "when": when, "take_back": [], "say": say})
+}
+
+pub(super) fn replies(say: &str) -> Value {
+    chosen("reply", None, say)
+}
+
+/// `when`: `now` or `after_the_turn`.
+pub(super) fn hands_on(when: &str, say: &str) -> Value {
+    chosen("hand_over", Some(when), say)
+}
+
+pub(super) fn stops(say: &str) -> Value {
+    chosen("stop", None, say)
+}
+
+/// The same choice, with something more in it.
+pub(super) fn with(mut choice: Value, name: &str, value: Value) -> Value {
+    choice[name] = value;
+    choice
+}
+
+pub(super) const LATER: &str = "Sure, right after this.";
+
+pub(super) fn later() -> Value {
+    hands_on("after_the_turn", LATER)
 }
 
 #[test]
@@ -256,11 +282,8 @@ fn a_correction_stops_the_worker_before_it_edits_and_keeps_what_was_asked_before
             [["say", "Looked at the screenshot."]],
         ]),
         json!({
-            "later": hands_on("wait_then_switch", json!({})),
-            "oops": hands_on("wait_then_switch", json!({
-                "corrects_running_work": true,
-                "user_ack": "I'll check it before making any edits.",
-            })),
+            "later": later(),
+            "oops": stops("Stopped. Looking at your screenshot."),
         }),
         "600000",
     );
@@ -288,8 +311,7 @@ fn a_correction_stops_the_worker_before_it_edits_and_keeps_what_was_asked_before
         told.rfind("and then the changelog").unwrap() < told.rfind("Oops /srv/shot.jpg").unwrap(),
         "what was asked before the correction is read before it: {told}"
     );
-    let ack = desk.reply("oops");
-    assert!(ack.starts_with("Stopped."), "{ack}");
+    assert_eq!(desk.reply("oops"), "Stopped. Looking at your screenshot.");
     assert!(
         !desk
             .chat()
@@ -300,7 +322,7 @@ fn a_correction_stops_the_worker_before_it_edits_and_keeps_what_was_asked_before
 }
 
 #[test]
-fn an_answer_nobody_verified_is_the_workers_to_give() {
+fn a_question_handed_over_is_the_workers_and_a_silent_front_desk_loses_nothing() {
     let desk = Desk::new(
         "casual-unverified",
         json!([
@@ -308,9 +330,8 @@ fn an_answer_nobody_verified_is_the_workers_to_give() {
             [["say", "It is a plain algorithm."]],
         ]),
         json!({
-            "how": {"action": "reply_now", "text": "Which feature do you mean?",
-                    "basis": "unverified"},
-            "thanks": {"action": "reply_now", "text": "Any time!", "basis": "chitchat"},
+            "how": hands_on("after_the_turn", "I'll find out."),
+            "thanks": replies("Any time!"),
         }),
         "600000",
     );
@@ -318,8 +339,7 @@ fn an_answer_nobody_verified_is_the_workers_to_give() {
     desk.began(1);
     let question = "How does it silently pull? A LLM?";
     desk.host.send(SESSION, question, "how");
-    let ack = desk.reply("how");
-    assert!(!ack.contains("Which feature"), "{ack}");
+    assert_eq!(desk.reply("how"), "I'll find out.");
     desk.host.send(SESSION, "thanks", "thanks");
     assert_eq!(desk.reply("thanks"), "Any time!");
     // A front desk that fails says so too, and the message waits for the worker.
@@ -354,9 +374,9 @@ fn the_front_desk_reads_the_chat_the_user_sees_and_unshown_words_apart_from_it()
             ],
         ]),
         json!({
-            "what": {"action": "reply_now", "text": "From 31% to 9%.", "basis": "verified"},
-            "later": hands_on("wait_then_switch", json!({})),
-            "again": {"action": "reply_now", "text": "Yes.", "basis": "verified"},
+            "what": replies("From 31% to 9%."),
+            "later": later(),
+            "again": replies("Yes."),
         }),
         "600000",
     );
@@ -399,7 +419,7 @@ fn the_front_desk_reads_the_chat_the_user_sees_and_unshown_words_apart_from_it()
         worker["in_flight_worker_commentary"],
         json!(["UNSHOWN: found the cause."])
     );
-    assert_eq!(worker["recent_tools"].as_array().unwrap().len(), 8);
+    assert_eq!(worker["recent_tools"].as_array().unwrap().len(), 40);
 
     let later = desk.given("again");
     assert_eq!(
@@ -416,6 +436,19 @@ fn the_front_desk_reads_the_chat_the_user_sees_and_unshown_words_apart_from_it()
     assert!(!shown.contains("HIDDEN"), "{shown}");
     desk.touch("finish");
     desk.settled();
+
+    // It is asked of a copy of the agent's own session, which may only read and is not kept.
+    let asked = desk.lines("given.jsonl")[0]["args"].clone();
+    let args: Vec<&str> = asked
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|arg| arg.as_str().unwrap())
+        .collect();
+    let copy = args.iter().position(|arg| *arg == "fork").unwrap();
+    assert_eq!(args[copy + 1], "00000000-0000-7000-8000-000000000523");
+    assert!(args.contains(&"--ephemeral"), "{args:?}");
+    assert!(!args.iter().any(|arg| arg.contains("bypass")), "{args:?}");
 }
 
 #[test]
@@ -424,8 +457,8 @@ fn what_the_front_desk_queued_first_runs_first_after_a_stop_and_before_other_age
         "casual-order",
         json!([[["until", "finish"], ["say", "First."]]]),
         json!({
-            "alpha": hands_on("wait_then_switch", json!({})),
-            "bravo": hands_on("wait_then_switch", json!({})),
+            "alpha": later(),
+            "bravo": later(),
         }),
         "600000",
     );
@@ -465,9 +498,8 @@ fn a_question_does_not_wait_out_another_agents_hidden_turn_nor_hear_of_it() {
             [["say", "It lost the last row."]],
         ]),
         json!({
-            "why": hands_on("wait_then_switch", json!({"basis": "unverified", "user_ack": "I'll find out."})),
-            "progress": {"action": "surface_urgent", "kind": "milestone",
-                         "text": "The lock is released.", "basis": "finished_change"},
+            "why": hands_on("after_the_turn", "I'll find out."),
+            "progress": {"do": "tell", "say": "The lock is released.", "look_again_in_secs": 0},
         }),
         "100",
     );
@@ -501,26 +533,91 @@ fn a_question_does_not_wait_out_another_agents_hidden_turn_nor_hear_of_it() {
 }
 
 #[test]
-fn looking_around_is_never_told_as_progress() {
+fn a_front_desk_with_nothing_to_tell_is_silent_and_says_when_it_looks_again() {
+    let quiet = |secs: u64| json!({"do": "silent", "say": null, "look_again_in_secs": secs});
     let desk = Desk::new(
         "casual-looking",
-        json!([[["tools", 4], ["until", "finish"], ["say", "Found it."]]]),
-        json!({"progress": {"action": "surface_urgent", "kind": "milestone",
-            "text": "log.db hit `no such table: messages`.", "basis": "still_looking"}}),
+        json!([[
+            ["fails", "no such table: messages"],
+            ["until", "finish"],
+            ["say", "Found it."]
+        ]]),
+        json!({"progress": [quiet(0), quiet(3_600)]}),
         "100",
     );
     desk.host.send(SESSION, "Find out why", "why");
-    wait_for("two checks for progress", || {
-        desk.lines("given.jsonl").len() >= 2
+    wait_for("two looks at the work", || {
+        desk.lines("given.jsonl").len() == 2
     });
+    // What went wrong on the way is not kept from it, nor from the user by anyone else.
+    let second = &desk.lines("given.jsonl")[1]["snapshot"];
+    assert!(second.to_string().contains("no such table"), "{second}");
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    assert_eq!(desk.lines("given.jsonl").len(), 2, "it said in an hour");
+    assert_eq!(desk.chat().len(), 1);
     desk.touch("finish");
     desk.settled();
-    assert!(
-        !desk
-            .chat()
-            .iter()
-            .any(|(_, text)| text.contains("no such table"))
+}
+
+#[test]
+fn a_stop_that_came_too_late_is_never_said_to_have_been_one() {
+    let desk = Desk::new(
+        "casual-stop-too-late",
+        json!([
+            [["until", "finish"], ["say", "Pushed."]],
+            [["say", "Put it back."]]
+        ]),
+        json!({
+            "oops": with(stops("Stopped it in time."), "until", json!("decide")),
+            "outcome": {"say": "It was pushed already. I'm putting it back."},
+        }),
+        "600000",
     );
+    desk.host.send(SESSION, "Remove the icon", "ask");
+    desk.began(1);
+    desk.host.send(SESSION, "Oops, not that one", "oops");
+    wait_for("the front desk to read it", || {
+        desk.lines("given.jsonl").len() == 1
+    });
+    desk.touch("finish");
+    wait_for("the work to be over", || {
+        desk.chat().iter().any(|(_, text)| text == "Pushed.")
+    });
+    desk.touch("decide");
+    assert_eq!(
+        desk.reply("oops"),
+        "It was pushed already. I'm putting it back."
+    );
+    let asked = desk.lines("given.jsonl")[1]["incoming"].to_string();
+    assert!(asked.contains("Nothing was stopped"), "{asked}");
+    desk.began(2);
+    desk.settled();
+    assert!(!desk.worker_did(0, "stopped"));
+}
+
+/// What a Claude Code stand-in answers when it is a copy that is only asked, as [`CODEX`] does. It
+/// stands where `FRONT_DESK` is in the script.
+const CLAUDE_FRONT_DESK: &str = r#"
+if "--no-session-persistence" in sys.argv:
+    assert "--fork-session" in sys.argv and "PreToolUse" in sys.argv[sys.argv.index("--settings") + 1]
+    asked = json.loads(sys.stdin.readline())["message"]["content"][0]["text"]
+    given = json.JSONDecoder().raw_decode(asked[asked.index('{"incoming"'):])[0]
+    name = given["incoming"].get("client_msg_id", "progress").removeprefix("u-")
+    with (root / "given.jsonl").open("a") as log:
+        log.write(json.dumps(given) + "\n")
+    decided = json.loads((root / "decisions.json").read_text())[name]
+    if isinstance(decided, list):
+        decided = decided[min(len(given.get("not_carried_out", [])), len(decided) - 1)]
+    say("system", subtype="init")
+    say("assistant", message={"id": "msg_desk", "role": "assistant",
+        "content": [{"type": "text", "text": json.dumps(decided)}]})
+    say("result", subtype="success", is_error=False, result=json.dumps(decided))
+    raise SystemExit(0)
+"#;
+
+/// A stand-in for Claude Code that also answers for the front desk.
+pub(super) fn with_front_desk(claude: &str) -> String {
+    claude.replace("FRONT_DESK\n", CLAUDE_FRONT_DESK)
 }
 
 /// A Claude Code stand-in whose running turn reads one more message on its input.
@@ -539,6 +636,7 @@ session = sys.argv[sys.argv.index(flag) + 1]
 def say(kind, **fields):
     print(json.dumps({"type": kind, "session_id": session, **fields}), flush=True)
 
+FRONT_DESK
 def prompt():
     record = json.loads(sys.stdin.readline())
     return record["uuid"], record["message"]["content"][0]["text"]
@@ -563,9 +661,8 @@ say("result", subtype="success", is_error=False, result="Both done.",
 /// A casual chat whose worker takes words while it runs, at work on its first message.
 fn steerable(name: &str, decisions: Value) -> (Place, Host) {
     let place = Place::new(name);
-    let (claude, codex) = (place.root.join("claude"), place.root.join("codex"));
-    program(&claude, CLAUDE);
-    program(&codex, CODEX);
+    let claude = place.root.join("claude");
+    program(&claude, &with_front_desk(CLAUDE));
     std::fs::write(place.root.join("decisions.json"), decisions.to_string()).unwrap();
     let home = place.root.join("home");
     let host = place.start_in(
@@ -574,8 +671,6 @@ fn steerable(name: &str, decisions: Value) -> (Place, Host) {
         &[
             ("HOME", home.to_str().unwrap()),
             ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
-            ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
-            ("CLARP_CASUAL_DIRECTOR_BACKEND", "codex"),
         ],
     );
     host.post(
@@ -598,7 +693,7 @@ fn steerable(name: &str, decisions: Value) -> (Place, Host) {
 
 #[test]
 fn a_steer_is_read_into_the_running_turn_with_what_was_said_in_its_name() {
-    let decisions = json!({"too": hands_on("steer", json!({}))});
+    let decisions = json!({"too": hands_on("now", LATER)});
     let (place, host) = steerable("casual-steer", decisions);
     host.send(SESSION, "and the README", "too");
     wait_for("the message read into the turn", || {
@@ -628,12 +723,11 @@ fn a_steer_is_read_into_the_running_turn_with_what_was_said_in_its_name() {
 }
 
 #[test]
-fn a_steer_behind_an_earlier_request_waits_with_it_and_the_user_is_told_so() {
+fn a_front_desk_that_wants_what_cannot_be_is_told_why_and_chooses_again() {
     let decisions = json!({
-        "later": hands_on("wait_then_switch", json!({})),
-        "too": hands_on("steer", json!({
-            "user_ack": "Adding it right now.", "ack_promises": "nothing_about_order",
-        })),
+        "later": later(),
+        "too": [hands_on("now", "Adding it right now."),
+                hands_on("after_the_turn", "Next, after the changelog.")],
     });
     let (place, host) = steerable("casual-steer-behind", decisions);
     let reply = |to: &str| {
@@ -658,8 +752,13 @@ fn a_steer_behind_an_earlier_request_waits_with_it_and_the_user_is_told_so() {
     };
     wait_for("the changelog to wait", || waiting() == 1);
     host.send(SESSION, "and the README", "too");
-    let told = reply("too");
-    assert!(told.contains("finished"), "{told}");
+    assert_eq!(reply("too"), "Next, after the changelog.");
+    let given = std::fs::read_to_string(place.root.join("given.jsonl")).unwrap();
+    let last = given.lines().last().unwrap();
+    assert!(
+        last.contains("You chose `hand_over`. The running turn reads no more"),
+        "{last}"
+    );
     wait_for("both to wait", || waiting() == 2);
     assert!(!place.root.join("steered").exists());
 }

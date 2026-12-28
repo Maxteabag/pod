@@ -14,10 +14,12 @@
 
 mod acting;
 mod agent;
-
-pub(crate) use agent::read_for_agent;
+mod copied;
+mod tree;
 
 pub(crate) use acting::{Workspace, act_on};
+pub(crate) use agent::read_for_agent;
+pub(crate) use copied::ask_copy;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -87,7 +89,7 @@ impl Drop for ChildGroup {
         let started = u32::try_from(leader)
             .ok()
             .filter(|_| !self.ended)
-            .map(crate::casual_director::actions::collect_tree_pids)
+            .map(tree::collect_tree_pids)
             .unwrap_or_default();
         let _ = killpg(self.leader, Signal::SIGKILL);
         let started = started

@@ -125,6 +125,10 @@ impl Backend for Claude {
             .extend(["--settings".to_owned(), edit_guard.to_owned()]);
     }
 
+    fn keep_no_session(&self, launch: &mut Launch) {
+        launch.args.push("--no-session-persistence".to_owned());
+    }
+
     fn efforts(&self) -> &'static [&'static str] {
         &["low", "medium", "high", "xhigh", "max"]
     }
