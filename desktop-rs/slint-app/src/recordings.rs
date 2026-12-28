@@ -81,6 +81,8 @@ pub fn wire(window: &AppWindow) {
             slint::TimerMode::Repeated,
             Duration::from_millis(250),
             || {
+                #[cfg(feature = "e2e")]
+                crate::e2e::chat_energy::recording_tick();
                 if let (Some(app), Some(w)) = (crate::app(), crate::window()) {
                     update(&app, &w)
                 }

@@ -76,6 +76,8 @@ pub fn measure_soon_after(delay: Duration) {
 }
 
 fn look() {
+    #[cfg(feature = "e2e")]
+    crate::e2e::chat_energy::measurement_tick();
     SOON.with(slint::Timer::stop);
     SOON_DELAY.with(|armed| armed.set(Duration::ZERO));
     let Some(app) = crate::app() else { return };

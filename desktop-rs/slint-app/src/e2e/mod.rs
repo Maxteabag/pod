@@ -141,6 +141,7 @@ mod narrow_checks;
 // ---- the Host's kept processes in the settings (lane_settings)
 mod lanes_checks;
 mod chat_open_cost;
+pub(crate) mod chat_energy;
 mod long_chat_cost;
 // ---- native forms (render_spec) in the chat
 mod render_spec_checks;
@@ -907,6 +908,7 @@ pub fn start_check(name: &str, out: String) {
         "explorer" => explorer_checks::explorer_check(out),
         #[cfg(target_os = "linux")]
         "frame-budget" => budget_checks::frame_budget_check(out),
+        "chat-energy" => chat_energy::run(),
         "long-chat-cost" => long_chat_cost::long_chat_cost_check(out),
         "a2a" => {
             row_overlap_checks::watch();

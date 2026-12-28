@@ -137,7 +137,14 @@ fn schedule_unfocused_trim() {
     });
 }
 
-/// Whether the desktop winit window currently has keyboard focus (always false headless).
+#[cfg(feature = "e2e")]
+pub(crate) fn headless_focus(focused: bool) {
+    FOCUSED.with(|f| f.set(focused));
+    crate::headless::set_active(focused);
+    crate::motion::on_focus_changed(focused);
+}
+
+/// Whether the desktop window currently has keyboard focus.
 pub fn is_focused() -> bool {
     FOCUSED.with(std::cell::Cell::get)
 }
