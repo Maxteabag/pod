@@ -194,6 +194,9 @@ Use an exact ID from `available`; do not substitute a model the catalog does
 not list. The change applies from the agent's next turn, so the turn that ran
 the command keeps its current model. Janitors refuse model changes.
 
+To see another agent's model, use `pod-admin model --session NAME`. A bare name after
+`model` is taken as a model and changes your own.
+
 ## A Codex agent on a model provider of its own
 
 Only on a Rust Host that lists the feature `codex_own_provider` (contract 170) in
