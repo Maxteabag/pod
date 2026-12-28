@@ -26,10 +26,11 @@ asked = sys.stdin.read()
 root = Path("__ROOT__")
 with open(root / "asked", "a", encoding="utf-8") as log:
     log.write(json.dumps(json.loads(asked[asked.index("INPUT:\n") + 7:])) + "\n")
-effort = [arg.split("=")[1].strip('"') for arg in args if arg.startswith("model_reasoning_effort=")]
+given = {key: json.loads(value) for key, _, value in (arg.partition("=") for arg in args) if value.startswith('"')}
 with open(root / "ran", "a", encoding="utf-8") as log:
-    ran = {"model": args[args.index("--model") + 1], "effort": "".join(effort)}
-    log.write(json.dumps({**ran, "instructions": asked[:asked.index("INPUT:\n")].strip()}) + "\n")
+    told = Path(given["model_instructions_file"]).read_text(encoding="utf-8").strip()
+    ran = {"model": args[args.index("--model") + 1], "effort": given.get("model_reasoning_effort", "")}
+    log.write(json.dumps({**ran, "instructions": told}) + "\n")
 while (root / "hold").exists():
     time.sleep(0.02)
 answers = root / "answers"
@@ -685,7 +686,7 @@ fn the_owner_chooses_what_it_runs_on_and_what_it_is_told_and_can_take_it_back() 
     assert_eq!(reset["current_config"], built_in["default_config"]);
     runs_on("gpt-5.4-pro", "low", BUILT_IN);
     let runs = live_agent(&host.get("/modules/recordings"))["run_log"].clone();
-    assert_eq!(runs.as_array().unwrap().len(), 9, "{runs}");
+    assert_eq!(runs.as_array().unwrap().len(), 8, "{runs}");
     assert_eq!(runs[0]["outcome"], "unchanged", "{runs}");
 }
 
