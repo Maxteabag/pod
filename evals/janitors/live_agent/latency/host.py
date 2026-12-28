@@ -68,7 +68,12 @@ class Host:
                 self.process.wait()
         if hasattr(self, "pool"):
             self.pool.shutdown(wait=False, cancel_futures=True)
-        shutil.rmtree(self.root, ignore_errors=True)
+        # A model that was still answering may write its home once more after it is gone.
+        for _ in range(5):
+            shutil.rmtree(self.root, ignore_errors=True)
+            time.sleep(1)
+            if not self.root.exists():
+                break
 
     def _script(self, name: str, text: str) -> str:
         path = self.root / "bin" / name
