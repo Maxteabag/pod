@@ -1,15 +1,19 @@
 //! The Live Agent of a recording (feature `stream_of_thought`): the user thinks aloud, and what
 //! they ask for in passing is done while the recording goes on.
 //!
-//! The app sends the words as they settle, at each pause. They are kept with the recording, and
-//! a model ([`judge`]) reads the whole stream with what is on the phone and what can be done. It
-//! mostly answers with nothing. What it wants is done unchanged ([`act`]), within the limits
-//! that are the Host's, and kept in the recording's timeline ([`book`]).
+//! The app sends the words while they are said: those that settled, which are kept with the
+//! recording, and those that may still change, which are not. A model ([`judge`]) reads the whole
+//! stream with what is on the phone and what can be done. It mostly answers with nothing. What it
+//! wants is done unchanged ([`act`]), within the limits that are the Host's, and kept in the
+//! recording's timeline ([`book`]). Whether words are finished enough to act on is the model's to
+//! say.
 //!
-//! One model call runs for a recording at a time. Words that arrive meanwhile are in the next.
+//! One model call runs for a recording at a time ([`turns`]). Words that arrive meanwhile are in
+//! the next.
 mod act;
 pub(super) mod book;
 mod judge;
+pub(super) mod turns;
 
 use super::{Answer, Error, bad, conflict, disk, store};
 use crate::edge::{App, Principal};
@@ -22,8 +26,8 @@ use book::{Action, Segment, Status};
 use http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use turns::Turn;
 
 pub(super) const CAPABILITY: &str = "stream_of_thought";
 
@@ -39,18 +43,6 @@ pub(super) fn routes() -> Router<App> {
             post(answer),
         )
         .route("/recordings/{id}/live-agent", get(timeline))
-}
-
-/// Whose turn it is to be judged, by recording.
-#[derive(Default)]
-pub(super) struct Turns(Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>);
-
-impl Turns {
-    fn of(&self, id: &str) -> Answer<Arc<tokio::sync::Mutex<()>>> {
-        let mut turns = self.0.lock().map_err(disk)?;
-        turns.retain(|_, turn| Arc::strong_count(turn) > 1);
-        Ok(turns.entry(id.to_owned()).or_default().clone())
-    }
 }
 
 #[derive(Deserialize)]
@@ -148,19 +140,27 @@ async fn pause(
 ) -> Answer<Json<Value>> {
     of_the_user(&principal, &headers)?;
     let (key, segments) = (id.clone(), said.segments);
-    let live = store::access(&app, move |_, db| book::hear(db, &key, &segments)).await?;
+    let moment = judge::Moment {
+        unsettled: said.unsettled.trim().to_owned(),
+        now: said.context,
+    };
+    // Together, so that no reading sees words both as settled and as those that were not yet.
+    let (live, turn, number) = store::access(&app, move |app, db| {
+        let live = book::hear(db, &key, &segments)?;
+        let library = app.features.service::<store::Library>();
+        let turn = library.ok_or_else(super::missing)?.turns.of(&key)?;
+        let number = turn.arrived(moment)?;
+        Ok((live, turn, number))
+    })
+    .await?;
     if let Some(state) = said.phone_state {
         crate::client_control::report(&app, &live.device_id, state)
             .await
             .map_err(|why| bad(why.message()))?;
     }
-    let moment = judge::Moment {
-        unsettled: said.unsettled,
-        now: said.context,
-    };
     // An app that hangs up does not stop what is half done.
     let (host, key) = (app.clone(), id.clone());
-    let judged = tokio::spawn(async move { judged(&host, &key, &moment).await })
+    let judged = tokio::spawn(async move { judged(&host, &key, &turn, number).await })
         .await
         .map_err(disk)??;
     let mut answer = json!({
@@ -185,42 +185,48 @@ enum Judged {
     Unread(String),
 }
 
-async fn judged(app: &App, id: &str, moment: &judge::Moment) -> Answer<Judged> {
-    let library = app
-        .features
-        .service::<store::Library>()
-        .ok_or_else(super::missing)?;
-    let turn = library.turns.of(id)?;
-    let _turn = turn.lock().await;
-    let key = id.to_owned();
-    let (live, segments) = store::access(app, move |_, db| {
-        Ok((book::live(db, &key)?, book::segments(db, &key)?))
+async fn judged(app: &App, id: &str, turn: &Arc<Turn>, number: u64) -> Answer<Judged> {
+    let mut read = turn.read.lock().await;
+    if number <= read.pauses {
+        // It was read together with a pause that waited before it.
+        let failed = read.failed.clone();
+        return Ok(failed.map_or(Judged::Nothing, Judged::Unread));
+    }
+    let (key, waiting) = (id.to_owned(), turn.clone());
+    let (live, segments, (pauses, moment)) = store::access(app, move |_, db| {
+        let (live, segments) = (book::live(db, &key)?, book::segments(db, &key)?);
+        Ok((live, segments, waiting.newest()?))
     })
     .await?;
-    if !live.enabled || live.revision == live.judged {
+    read.pauses = pauses;
+    read.failed = None;
+    let unsettled = !moment.unsettled.is_empty() && moment.unsettled != read.unsettled;
+    if !live.enabled || !(unsettled || live.revision != live.judged) {
         return Ok(Judged::Nothing);
     }
     let before = actions_of(app, id).await?;
     let phone = phone_of(app, &live.device_id).await?;
-    let read = judge::read(app, &live, &phone, (&segments, &before), moment);
-    let wanted = match read.await {
+    let answer = judge::read(app, &live, &phone, (&segments, &before), &moment);
+    let wanted = match answer.await {
         Ok(wanted) => wanted,
         Err(why) => {
             eprintln!("clarp-host: the Live Agent of {id} did not read a pause: {why}");
+            read.failed = Some(why.clone());
             return Ok(Judged::Unread(why));
         }
     };
     let now = app.clock.now_ms();
+    let last = segments.last().map(|segment| segment.seq);
     let actions: Vec<Action> = wanted
         .into_iter()
         .map(|wanted| {
             let asks = act::asks(&wanted.what, &wanted.params, &phone)
                 .or(wanted.ask_first.then_some("judged"));
-            // Words that had not settled have no number yet: the action stands last until then.
+            // Words that have not settled have no number yet: the book gives it when they have.
             let segment = wanted
                 .segment
                 .filter(|seq| segments.iter().any(|segment| segment.seq == *seq))
-                .or_else(|| segments.last().map(|segment| segment.seq));
+                .or(last.filter(|_| moment.unsettled.is_empty()));
             Action {
                 id: format!("act_{}", crate::ids::hex(16)),
                 what: wanted.what,
@@ -244,12 +250,13 @@ async fn judged(app: &App, id: &str, moment: &judge::Moment) -> Answer<Judged> {
         .collect();
     let (key, kept) = (id.to_owned(), actions.clone());
     let go = store::access(app, move |_, db| {
-        book::decided(db, &key, live.revision, &kept)
+        book::decided(db, &key, (live.revision, last), &kept)
     })
     .await?;
     if !go {
         return Ok(Judged::Nothing);
     }
+    read.unsettled = moment.unsettled;
     let ids = actions.iter().map(|action| action.id.clone()).collect();
     for action in actions {
         if action.status == Status::Doing {

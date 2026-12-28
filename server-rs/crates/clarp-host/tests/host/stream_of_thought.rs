@@ -7,10 +7,12 @@ const OWNER: &str = "stream-of-thought-owner";
 const PHONE: &str = "test-phone";
 
 /// A `codex` that keeps what it was asked and gives the next answer in `answers`, or nothing to
-/// do when there is none left. The answer `fail` is a model that does not answer.
+/// do when there is none left. The answer `fail` is a model that does not answer, and while there
+/// is a file `hold` it is still reading.
 const MODEL: &str = r#"#!/usr/bin/env python3
 import json
 import sys
+import time
 from pathlib import Path
 
 args = sys.argv[1:]
@@ -24,6 +26,8 @@ asked = sys.stdin.read()
 root = Path("__ROOT__")
 with open(root / "asked", "a", encoding="utf-8") as log:
     log.write(json.dumps(json.loads(asked[asked.index("INPUT:\n") + 7:])) + "\n")
+while (root / "hold").exists():
+    time.sleep(0.02)
 answers = root / "answers"
 waiting = answers.read_text().splitlines() if answers.exists() else []
 answers.write_text("".join(line + "\n" for line in waiting[1:]))
@@ -86,6 +90,13 @@ fn wants(what: &str, params: &Value, segment: u32, ask_first: bool) -> String {
     .to_string()
 }
 
+/// The same, asked for in words that have not settled.
+fn wants_live(what: &str, params: &Value) -> String {
+    let mut wanted: Value = serde_json::from_str(&wants(what, params, 0, false)).unwrap();
+    wanted["actions"][0]["segment"] = Value::Null;
+    wanted.to_string()
+}
+
 fn phone_state() -> Value {
     let command = |id: &str| json!({"id": id, "category": "test", "description": id, "params_schema": {}, "available": true});
     json!({
@@ -124,6 +135,27 @@ fn pause(host: &Host, id: &str, seq: u32, text: &str) -> Value {
     let (code, answer) = try_pause(host, id, seq, text);
     assert_eq!(code, 200, "{answer}");
     answer
+}
+
+/// What an app sends while the user talks on: words that settled, if any, and those that have not.
+fn talk(host: &Host, id: &str, settled: &[(u32, &str)], unsettled: &str) -> Value {
+    let segments: Vec<Value> = settled
+        .iter()
+        .map(|(seq, text)| json!({"seq": seq, "text": text}))
+        .collect();
+    let said = json!({"segments": segments, "unsettled": unsettled, "phone_state": phone_state()});
+    let (code, answer) = host.ask("POST", &format!("{}/pauses", live_path(id)), Some(&said));
+    assert_eq!(code, 200, "{answer}");
+    answer
+}
+
+/// The timeline in short: the words, and the name of each action.
+fn timeline(host: &Host, id: &str) -> Vec<String> {
+    let live = host.get(&live_path(id));
+    let rows = live["timeline"].as_array().unwrap().iter();
+    rows.map(|row| row[if row["kind"] == "words" { "text" } else { "do" }].clone())
+        .map(|told| told.as_str().unwrap().to_owned())
+        .collect()
 }
 
 fn tap(host: &Host, id: &str, action: &Value, tap: &str) -> (u16, Value) {
@@ -442,4 +474,112 @@ fn words_outlive_a_silent_model_an_absent_phone_and_a_restart() {
     let session = format!("/recordings/sessions/{id}");
     assert_eq!(host.ask("DELETE", &session, None).0, 200);
     assert_eq!(host.ask("GET", &live_path(&id), None).0, 410);
+}
+
+#[test]
+fn words_are_acted_on_before_they_settle_and_stand_where_they_were_said_once_they_do() {
+    let stage = Stage::new("sot-live");
+    let host = stage.start();
+    let id = record(&host, "live");
+    let video = json!({"id": "harbor-tour"});
+    stage.answers(&[
+        r#"{"actions": []}"#,
+        "fail",
+        &wants_live("open.video", &video),
+    ]);
+    let sent = with_phone(&host, || {
+        let half = talk(&host, &id, &[(0, "The harbor is calm.")], "And show me the");
+        assert_eq!(
+            (&half["judged"], &half["decided"]),
+            (&json!(true), &json!([]))
+        );
+        let again = talk(
+            &host,
+            &id,
+            &[(0, "The harbor is calm.")],
+            "And show me the ",
+        );
+        assert_eq!(again["judged"], false, "{again}");
+        assert_eq!(stage.asked().len(), 1, "the same words are read once");
+
+        // Words the model did not answer about are not read: sent again, they are.
+        let whole = "And show me the harbor tour while I";
+        assert!(talk(&host, &id, &[], whole)["error"].is_string());
+        let done = talk(&host, &id, &[], whole);
+        assert_eq!(done["decided"], json!([done["actions"][0]["id"]]), "{done}");
+        assert_eq!(done["actions"][0]["status"], "applied", "{done}");
+        assert_eq!(done["actions"][0]["segment"], Value::Null, "{done}");
+        assert_eq!(talk(&host, &id, &[], whole)["judged"], false);
+        assert_eq!(talk(&host, &id, &[], "")["judged"], false);
+        assert_eq!(timeline(&host, &id), ["The harbor is calm.", "open.video"]);
+
+        // The same words settle, and more is said: the model is told what was done for them.
+        let settled = [
+            (1, "And show me the harbor tour while I think."),
+            (2, "It is a fine boat."),
+        ];
+        let after = talk(&host, &id, &settled, "The paint");
+        assert_eq!(
+            (&after["judged"], &after["decided"]),
+            (&json!(true), &json!([]))
+        );
+        assert_eq!(after["actions"][0]["segment"], 1, "{after}");
+        assert_eq!(after["actions"][0]["status"], "applied", "{after}");
+    });
+    assert_eq!(sent, [("open.video".to_owned(), video)]);
+    let asked = stage.asked();
+    let read: Vec<&Value> = asked.iter().map(|asked| &asked["unsettled"]).collect();
+    let whole = "And show me the harbor tour while I";
+    assert_eq!(read, ["And show me the", whole, whole, "The paint"]);
+    assert_eq!(asked[3]["done"][0]["status"], "applied", "{}", asked[3]);
+    assert_eq!(asked[3]["done"][0]["segment"], 1);
+    assert_eq!(
+        timeline(&host, &id),
+        [
+            "The harbor is calm.",
+            "And show me the harbor tour while I think.",
+            "open.video",
+            "It is a fine boat.",
+        ]
+    );
+}
+
+#[test]
+fn words_that_arrive_while_the_model_reads_are_read_together_and_the_newest() {
+    let stage = Stage::new("sot-newest");
+    let host = stage.start();
+    let id = record(&host, "newest");
+    let note = json!({"text": "The lamp is broken"});
+    stage.answers(&[&wants_live("lockdown.note_add", &note)]);
+    let hold = stage.place.root.join("hold");
+    std::fs::write(&hold, "").unwrap();
+    let said = [
+        (0, "One.", "Note that the lamp is broken, and"),
+        (1, "Note that the lamp is broken, and then", "the"),
+        (2, "the boat needs", "paint and"),
+        (3, "paint and a", "new rope"),
+    ];
+    let answers: Vec<Value> = std::thread::scope(|scope| {
+        let mut waiting = Vec::new();
+        for (seq, settled, unsettled) in said {
+            let (host, id) = (&host, &id);
+            waiting.push(scope.spawn(move || talk(host, id, &[(seq, settled)], unsettled)));
+            // The words are kept as they arrive, whoever reads.
+            wait_for("the words", || {
+                timeline(host, id).iter().any(|told| told == settled)
+            });
+            wait_for("the first reading", || !stage.asked().is_empty());
+        }
+        std::fs::remove_file(&hold).unwrap();
+        waiting.into_iter().map(|one| one.join().unwrap()).collect()
+    });
+    let asked = stage.asked();
+    assert_eq!(asked.len(), 2, "one reading for the three that waited");
+    assert_eq!(asked[1]["unsettled"], "new rope");
+    assert_eq!(asked[1]["stream"].as_array().unwrap().len(), 4);
+    let judged = answers.iter().filter(|answer| answer["judged"] == true);
+    assert_eq!(judged.count(), 2, "{answers:?}");
+    // It was asked for in words that settled while they were read.
+    assert_eq!(asked[1]["done"][0]["segment"], 1, "{}", asked[1]);
+    assert_eq!(timeline(&host, &id)[1..3], [said[1].1, "lockdown.note_add"]);
 }

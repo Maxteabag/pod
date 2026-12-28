@@ -4939,8 +4939,8 @@ Host is back, and does not offer the session for recovery in the meantime.
 
 ## Stream of Thought: the Live Agent of a recording (feature `stream_of_thought`, Rust Host contract 320)
 
-The user thinks aloud into a recording. At each pause a model reads everything said so far and mostly does
-nothing; what the user asked for in passing is done while they go on. No app draws this yet.
+The user thinks aloud into a recording. While they talk a model reads everything said so far, to the word being
+said, and mostly does nothing; what the user asked for in passing is done while they go on. No app draws this yet.
 
 The session of [Recording sessions](#recording-sessions-features-recordings_chunked-and-recording_session_discard)
 carries it, and the finished recording, which has the same `id`, keeps it. Only the user's own app writes
@@ -4948,10 +4948,13 @@ here: a request of an agent or a peer is `403`.
 
 - `PUT /recordings/sessions/{id}/live-agent` with `{"enabled", "device_id"?}` switches it on or off.
   `device_id` is the phone that acts, by default the paired device that asks. Answers the timeline.
-- `POST /recordings/sessions/{id}/live-agent/pauses` at each natural pause:
+- `POST /recordings/sessions/{id}/live-agent/pauses` while the user talks, whenever words settled or the
+  unsettled ones changed. It need not wait for a pause in the speech or for a sentence to end:
   - `segments`: `[{"seq", "text", "start_ms"?, "end_ms"?, "speaker"?}]`, the words that settled since the last
-    pause. One sent again under its `seq` replaces the one before, so a retry is harmless.
-  - `unsettled`: words the speech engine may still change. They are shown to the model and not kept.
+    request. One sent again under its `seq` replaces the one before, so a retry is harmless.
+  - `unsettled`: all the words after the last segment that the speech engine may still change. They are read as
+    the settled ones are, and what is clearly asked for in them is done; the model waits where they are cut off or
+    garbled. They are not kept. Leave them out once they are sent as a segment.
   - `context`: anything the model should know of this moment, such as what plays and where in it.
   - `phone_state`: the body of `PUT /client-control/devices/{device_id}/state`. It is kept as that is. Its
     `ui`, `settings` and `commands` are what the model sees and can use.
@@ -4963,9 +4966,13 @@ here: a request of an agent or a peer is `403`.
 
 A pause is answered when the model has decided and its actions are done, which takes as long as the owner's
 Deep Janitor Default takes to read (45 seconds at most) and up to 5 seconds for each command to the phone.
-Send it in the background and go on recording. The answer is `{"id", "judged", "decided", "actions", "error"?}`:
-`decided` has the ids of this pause's actions and `actions` all of the recording's. `judged` is `false` where
-no word was new. With an `error` the model did not answer: the words are kept and read with the next pause.
+Send it in the background and go on recording. One reading runs for a recording at a time: requests that arrive
+meanwhile wait, and the next reading takes the newest `unsettled` and `context` and every settled word for all of
+them. So an app can send the next request when the one before is answered, or sooner. The answer is
+`{"id", "judged", "decided", "actions", "error"?}`: `decided` has the ids of the actions of this reading and `actions` all of the recording's. `judged` is `false`
+where there was nothing to read: no settled word was new and `unsettled` was empty or the same as the model read
+last, or the words were read with a request that waited before this one. With an `error` the model did not answer:
+the settled words are kept and read with the next request, and so are the unsettled ones if it brings them again.
 `409`: the Live Agent is off. `410`: the recording was discarded. Words that arrive after the recording
 was saved, and those that were being read when it was, are judged as any others. The model is told how long ago
 it was saved, so that words a phone sends hours later need not start a video. An app that wants nothing more
@@ -4974,7 +4981,8 @@ done switches the Live Agent off before it saves.
 An action:
 
 - `id`, `do` (a command of the phone, or `agent.message`, `lockdown.note_add`, `lockdown.note_edit`, which the
-  Host does itself), `params`, `segment`, `because` (the user's own words) and `chip` (a few words to show).
+  Host does itself), `params`, `segment` (where it was asked for; `null` while those words are unsettled, and
+  then the first segment that settles after them), `because` (the user's own words) and `chip` (a few words to show).
 - `status`: `waiting` for a tap, `doing`, `applied`, `queued` (the phone has not answered yet), `failed` with
   `error`, `dismissed`, `undoing`, `undone`, or `unknown`: the Host stopped in the middle, and it is not tried
   again.

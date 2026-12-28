@@ -6,7 +6,7 @@ use std::{fs, sync::Mutex};
 
 pub(super) struct Library {
     db: Mutex<Option<Connection>>,
-    pub(super) turns: live_agent::Turns,
+    pub(super) turns: live_agent::turns::Turns,
 }
 
 impl Library {
@@ -23,7 +23,7 @@ impl Library {
             });
         Self {
             db: Mutex::new(db),
-            turns: live_agent::Turns::default(),
+            turns: live_agent::turns::Turns::default(),
         }
     }
 }
@@ -43,6 +43,12 @@ pub(super) async fn access<T: Send + 'static>(
     })
     .await
     .map_err(disk)?
+}
+
+/// The words a model read last go with the recording.
+pub(super) fn forget_turn(app: &App, id: &str) -> Answer<()> {
+    let library = app.features.service::<Library>().ok_or_else(missing)?;
+    library.turns.forget(id)
 }
 
 fn open(dir: &std::path::Path) -> Answer<Connection> {
@@ -311,6 +317,7 @@ pub(super) async fn remove(app: &App, id: String) -> Answer<Value> {
             .ok_or_else(|| bad("invalid audio path"))?;
         tx.execute("INSERT INTO unlink_audio VALUES (?)", [path])?;
         tx.commit()?;
+        forget_turn(app, &id)?;
         event(app, &r, "recording.deleted");
         unlink(db, path)?;
         if let Some(recordings) = r.file_path.parent()

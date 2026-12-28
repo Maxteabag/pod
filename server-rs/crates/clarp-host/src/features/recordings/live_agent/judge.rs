@@ -1,4 +1,4 @@
-//! What the user wants done, read by a model at each pause.
+//! What the user wants done, read by a model while they speak.
 //!
 //! The model is given the whole stream and everything it could act on, and its answer is taken as
 //! it is or not at all. Nothing here looks at the words. It is the owner's Deep Janitor Default:
@@ -25,6 +25,7 @@ const SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required"
 /// What the phone says with a pause, beside its words.
 #[derive(Default)]
 pub(super) struct Moment {
+    /// Words the speech engine may still change, as it has them now.
     pub unsettled: String,
     pub now: Value,
 }

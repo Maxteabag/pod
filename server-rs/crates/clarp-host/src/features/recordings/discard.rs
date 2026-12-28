@@ -73,6 +73,7 @@ pub(super) async fn discard(
             params![STATUS, app.clock.now_ms(), id],
         )?;
         tx.commit()?;
+        store::forget_turn(app, &id)?;
         remove_files(&app.config.data_dir, &id)?;
         Ok(Json(Discarded {
             ok: true,

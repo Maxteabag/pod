@@ -68,7 +68,8 @@ pub(super) struct Action {
     #[serde(rename = "do")]
     pub what: String,
     pub params: Value,
-    /// The segment it was asked for in; it stands after it in the timeline.
+    /// The segment it was asked for in; it stands after it in the timeline. `None` while the words
+    /// that asked have not settled.
     pub segment: Option<u32>,
     pub because: String,
     pub chip: String,
@@ -161,6 +162,11 @@ pub(super) fn hear(db: &Connection, id: &str, heard: &[Segment]) -> Answer<Live>
         return Err(conflict(json!({"error": "the Live Agent is off"})));
     }
     let tx = db.unchecked_transaction()?;
+    let last: Option<u32> = tx.query_row(
+        "SELECT MAX(seq) FROM live_segments WHERE session_id=?",
+        [id],
+        |row| row.get(0),
+    )?;
     let mut changed = false;
     for segment in heard {
         let body = encode(segment)?;
@@ -176,9 +182,23 @@ pub(super) fn hear(db: &Connection, id: &str, heard: &[Segment]) -> Answer<Live>
             "UPDATE live_agent SET revision=revision+1 WHERE session_id=?",
             [id],
         )?;
+        place(&tx, id, last)?;
     }
     tx.commit()?;
     self::live(db, id)
+}
+
+/// Gives the actions that were asked for in words that had not settled their segment: the first
+/// that came after `last`, where the settled words ended when they were read.
+fn place(db: &Connection, id: &str, last: Option<u32>) -> Answer<()> {
+    db.execute(
+        "UPDATE live_actions SET body=json_set(body, '$.segment', came.seq)
+         FROM (SELECT MIN(seq) AS seq FROM live_segments WHERE session_id=?1 AND seq>?2) AS came
+         WHERE session_id=?1 AND came.seq IS NOT NULL
+            AND json_extract(body, '$.segment') IS NULL",
+        params![id, last.map_or(-1, i64::from)],
+    )?;
+    Ok(())
 }
 
 pub(super) fn segments(db: &Connection, id: &str) -> Answer<Vec<Segment>> {
@@ -195,13 +215,14 @@ pub(super) fn actions(db: &Connection, id: &str) -> Answer<Vec<Action>> {
         .collect()
 }
 
-/// Keeps what the model decided about the words up to `revision`, before any of it is done.
+/// Keeps what the model decided about the words up to `revision`, the last settled ones being
+/// segment `last`, before any of it is done.
 /// `false` where the user switched it off meanwhile: then nothing is done. Saving the recording
 /// is not that: what they asked for just before still counts.
 pub(super) fn decided(
     db: &Connection,
     id: &str,
-    revision: i64,
+    (revision, last): (i64, Option<u32>),
     actions: &[Action],
 ) -> Answer<bool> {
     let live = live(db, id)?;
@@ -215,6 +236,8 @@ pub(super) fn decided(
             params![action.id, id, encode(action)?],
         )?;
     }
+    // The words may have settled while they were read.
+    place(&tx, id, last)?;
     tx.execute(
         "UPDATE live_agent SET judged=? WHERE session_id=?",
         params![revision, id],
@@ -235,10 +258,12 @@ pub(super) fn action(db: &Connection, id: &str, action: &str) -> Answer<Action> 
     decode(&body.ok_or_else(missing)?)
 }
 
-/// Writes an action as it is now. One whose recording was thrown away meanwhile stays gone.
+/// Writes an action as it is now, but for its segment, which [`place`] may have given it since it
+/// was read. One whose recording was thrown away meanwhile stays gone.
 pub(super) fn keep(db: &Connection, action: &Action) -> Answer<()> {
     db.execute(
-        "UPDATE live_actions SET body=? WHERE id=?",
+        "UPDATE live_actions
+         SET body=json_set(?, '$.segment', json_extract(body, '$.segment')) WHERE id=?",
         [encode(action)?, action.id.clone()],
     )?;
     Ok(())

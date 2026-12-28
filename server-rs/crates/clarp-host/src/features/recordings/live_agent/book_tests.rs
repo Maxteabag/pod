@@ -60,11 +60,27 @@ fn nothing_decided_is_done_once_the_user_stopped_it() {
     let revision = hear(&db, "r", &[segment(0, "One")]).unwrap().revision;
     switch(&db, "r", false, "phone").unwrap();
     assert!(hear(&db, "r", &[segment(1, "Two")]).is_err());
-    assert!(!decided(&db, "r", revision, &[action("a", Some(0), Status::Doing)]).unwrap());
+    assert!(
+        !decided(
+            &db,
+            "r",
+            (revision, Some(0)),
+            &[action("a", Some(0), Status::Doing)]
+        )
+        .unwrap()
+    );
     assert!(actions(&db, "r").unwrap().is_empty());
 
     switch(&db, "r", true, "phone").unwrap();
-    assert!(decided(&db, "r", revision, &[action("a", Some(0), Status::Doing)]).unwrap());
+    assert!(
+        decided(
+            &db,
+            "r",
+            (revision, Some(0)),
+            &[action("a", Some(0), Status::Doing)]
+        )
+        .unwrap()
+    );
     assert_eq!(live(&db, "r").unwrap().judged, revision);
 }
 
@@ -79,10 +95,18 @@ fn what_was_asked_right_before_saving_is_still_done() {
     )
     .unwrap();
     let during = [action("a", Some(0), Status::Doing)];
-    assert!(decided(&db, "r", heard.revision, &during).unwrap());
+    assert!(decided(&db, "r", (heard.revision, Some(0)), &during).unwrap());
     let late = hear(&db, "r", &[segment(1, "Two")]).unwrap();
     assert_eq!((late.saved_at_ms, late.revision), (Some(7), 2));
-    assert!(decided(&db, "r", 2, &[action("b", Some(1), Status::Doing)]).unwrap());
+    assert!(
+        decided(
+            &db,
+            "r",
+            (2, Some(1)),
+            &[action("b", Some(1), Status::Doing)]
+        )
+        .unwrap()
+    );
 }
 
 #[test]
@@ -93,7 +117,7 @@ fn what_was_being_done_at_a_stop_is_unknown_and_what_waited_still_waits() {
         action("b", None, Status::Undoing),
         action("c", None, Status::Waiting),
     ];
-    decided(&db, "r", 0, &at).unwrap();
+    decided(&db, "r", (0, None), &at).unwrap();
     after_a_stop(&db).unwrap();
     let now: Vec<Status> = actions(&db, "r")
         .unwrap()
@@ -123,10 +147,39 @@ fn each_action_stands_after_the_words_that_asked_for_it() {
 }
 
 #[test]
+fn an_action_asked_for_in_unsettled_words_gets_the_segment_they_settle_in() {
+    let db = recording();
+    let placed = || -> Vec<Option<u32>> {
+        let actions = actions(&db, "r").unwrap();
+        actions.iter().map(|action| action.segment).collect()
+    };
+    let asked = action("a", None, Status::Doing);
+    hear(&db, "r", &[segment(3, "One")]).unwrap();
+    decided(&db, "r", (1, Some(3)), std::slice::from_ref(&asked)).unwrap();
+    hear(&db, "r", &[segment(3, "Won")]).unwrap();
+    assert_eq!(placed(), [None], "a correction is not where it was asked");
+    hear(&db, "r", &[segment(6, "Three"), segment(5, "Two")]).unwrap();
+    assert_eq!(placed(), [Some(5)]);
+    // What came of it is written by one who read it before.
+    keep(&db, &asked).unwrap();
+    assert_eq!(placed(), [Some(5)]);
+    // These words settled while the model read them.
+    let late = [action("b", None, Status::Doing)];
+    decided(&db, "r", (2, Some(5)), &late).unwrap();
+    assert_eq!(placed(), [Some(5), Some(6)]);
+}
+
+#[test]
 fn a_recording_thrown_away_leaves_no_words() {
     let db = recording();
     hear(&db, "r", &[segment(0, "One")]).unwrap();
-    decided(&db, "r", 1, &[action("a", None, Status::Waiting)]).unwrap();
+    decided(
+        &db,
+        "r",
+        (1, Some(0)),
+        &[action("a", None, Status::Waiting)],
+    )
+    .unwrap();
     forget(&db, "r").unwrap();
     assert!(live(&db, "r").is_err());
     assert!(segments(&db, "r").unwrap().is_empty() && actions(&db, "r").unwrap().is_empty());
