@@ -28,10 +28,9 @@ fn stories_are_in_no_library_and_stay_where_apps_read_them() {
     let author = host.new_agent("Library Author");
     let teller = host.new_agent("Story Teller");
     let own = format!("agent:{}", bound_privacy::agent_id(&host, &author));
-    host.post(
-        "/artifact-libraries",
-        json!({"name":"Shelf","library_id":"lib-shelf"}),
-    );
+    let shelf = json!({"name":"Shelf","library_id":"lib-shelf"});
+    let (status, made) = host.ask("POST", "/artifact-libraries", Some(&shelf));
+    assert_eq!(status, 201, "{made}");
     let story = |session: &str, id: &str, library: Option<&str>| {
         let mut body = json!({"session": session, "type": "story", "title": id,
             "artifact_id": id, "status": "ready", "payload": {"content": "a glimpse"}});
