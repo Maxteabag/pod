@@ -3711,7 +3711,9 @@ stay silent unless it finds something the correction missed. What it says is a t
 (`proactive: "deep_research"`): it is pushed, counts in `taps_today`, and is held in quiet hours
 as a Second Thought's is. There is one for each corrected turn at most, also over a restart, and none
 after a silent check or after what deep research itself said. It has no setting: it runs where
-Second Thought is on.
+Second Thought is on, and always at `max` effort (`high` on Antigravity, which has no `max`; there a
+thinking level in the model's name comes first). The Deep tier's `effort` is for the checks; deep
+research follows it only where it is set above `max`.
 
 #### The audit trail: `/proactive-audit`
 

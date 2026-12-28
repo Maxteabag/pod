@@ -1,6 +1,6 @@
 //! Correcting a reply nobody has seen, and the deep research a correction calls for.
 
-use super::super::deep_research::{Corrected, prompt};
+use super::super::deep_research::{Corrected, effort, prompt};
 use super::super::unseen::Reach;
 use super::*;
 
@@ -105,6 +105,39 @@ fn deep_research_is_given_the_question_the_first_answer_the_correction_and_full_
         ] {
             assert!(!asked.contains(left), "{left}");
         }
+    }
+}
+
+/// The Deep tier's effort is that of the checks too, so deep research does not take a lower one from it.
+#[test]
+fn deep_research_thinks_at_max_effort_and_the_checks_as_the_owner_set_them() {
+    let set = |provider: &str, word: &str| Settings {
+        provider: provider.into(),
+        effort: word.into(),
+        ..Settings::default()
+    };
+    for (provider, word, asked) in [
+        ("claude", "", "max"),
+        ("claude", "low", "max"),
+        ("claude", "max", "max"),
+        ("codex", "", "max"),
+        ("codex", "high", "max"),
+        // Harder than max is the owner's choice.
+        ("codex", "ultra", "ultra"),
+        // It has no max: the most it can be told.
+        ("agy-acp", "", "high"),
+        ("agy-acp", "low", "high"),
+        // A word of the tool's that the Host does not know.
+        ("agy-acp", "xhigh", "xhigh"),
+    ] {
+        let settings = set(provider, word);
+        assert_eq!(
+            effort(&settings).as_deref(),
+            Some(asked),
+            "{provider} {word}"
+        );
+        let checks = Some(word.to_owned()).filter(|word| !word.is_empty());
+        assert_eq!(settings.effort_asked(), checks, "{provider} {word}");
     }
 }
 

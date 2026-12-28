@@ -514,7 +514,7 @@ On a Host with `message_self_edit` in `features` (Rust Host contract 314), Secon
 answer in place when it is certain that the user has not seen it: the first version stays in the
 row's `edit_history`, with the reason, and nobody is notified. An answer that was or may have been
 seen gets a message after it. No app shows the history yet. After every correction one **deep research** pass looks into the same question and
-writes in the chat (`proactive: "deep_research"`) only if the correction missed something.
+writes in the chat (`proactive: "deep_research"`) only if the correction missed something. It always runs at `max` effort (the most the tool takes), whatever effort the Deep Janitor Default has.
 The checks run outside your session, so your next turn tells you what they said: a `<clarp-afterthoughts>` block at the head of the prompt has every tap the user got in this chat and every answer of yours that was corrected in place since your last turn, once, oldest first. The user has read it as yours. Stand by it, or say so where it is wrong; do not repeat it or read it aloud. Where the check's model finds that you have to act on it yourself before the user writes again, the Host starts a turn of yours at once ("Acting on an afterthought" in the chat), never in quiet hours. When the user asks how a tap was found, look for a row with `proactive` in your chat's `GET /log`, and read the notebook: Lingering notes there which memories and which search led to it. Read it only for that;
 it is private to the user, and Lingering writes it.
 Both run with full agent access (files, shell, the user's settings, skills and MCP servers, no

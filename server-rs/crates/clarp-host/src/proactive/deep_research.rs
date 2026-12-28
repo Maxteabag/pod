@@ -4,7 +4,8 @@
 //!
 //! It follows a correction that reached the chat, in place or as a message, once for each turn
 //! ([`super::ledger::first_research`], kept over a restart). What it says itself is followed by
-//! nothing. It has no switch of its own: it runs where Second Thought does.
+//! nothing. It has no switch of its own: it runs where Second Thought does, on the same tool and
+//! model, and thinks as hard as that tool can be told to ([`effort`]).
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -79,6 +80,21 @@ pub(super) fn prompt(corrected: &Corrected, limits: &str) -> String {
         .replace("{transcript}", &corrected.checked)
 }
 
+/// How hard deep research thinks: `max`, or the most its tool can be told where it has no such
+/// word, whatever the Deep tier is set to. The checks of that tier are asked often and their answer
+/// is waited for; this runs once, after a mistake, and nobody waits. Only an effort the owner set
+/// above that, or one the Host has no word for, stays as it is.
+pub(super) fn effort(settings: &Settings) -> Option<String> {
+    let set = settings.effort_asked();
+    let words = clarp_backend::efforts(&settings.provider);
+    let place = |word: &str| words.iter().position(|known| *known == word);
+    let Some(most) = place("max").or_else(|| words.len().checked_sub(1)) else {
+        return set;
+    };
+    set.filter(|word| place(word).is_none_or(|at| at > most))
+        .or_else(|| words.get(most).map(|word| (*word).to_owned()))
+}
+
 /// Starts the research a correction calls for, beside everything else, unless this turn had it.
 pub(super) fn follow(app: &App, member: &Arc<Member>, corrected: Corrected) {
     let about = &member.record.agent_id;
@@ -93,8 +109,11 @@ async fn research(app: App, member: Arc<Member>, corrected: Corrected) {
     let settings = Settings::of(&app.fleet.directory());
     let verdict = run(&app, &settings, &member, &corrected).await;
     eprintln!(
-        "clarp-host: deep research for {} turn {}: {}",
-        member.record.session, corrected.turn, verdict.outcome
+        "clarp-host: deep research for {} turn {} at {} effort: {}",
+        member.record.session,
+        corrected.turn,
+        effort(&settings).as_deref().unwrap_or("its tool's own"),
+        verdict.outcome
     );
     let about = Some(&member.record);
     let mut entry = Entry::of(&app, &settings, Track::DeepResearch, about, began, &verdict);
@@ -122,7 +141,7 @@ async fn run(
     let question = clarp_backend::Question {
         prompt: prompt(corrected, &limits(app, settings)),
         model: settings.model_asked(),
-        effort: settings.effort_asked(),
+        effort: effort(settings),
     };
     let provider = &settings.provider;
     let answer =
