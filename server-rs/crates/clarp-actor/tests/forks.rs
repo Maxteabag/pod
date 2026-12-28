@@ -1629,3 +1629,20 @@ fn a_question_is_asked_of_a_copy_of_the_session_that_can_only_read_and_keeps_not
     assert!(!fresh.of_session);
     assert!(!fresh.launch.args.iter().any(|arg| arg == "--resume"));
 }
+
+#[test]
+fn a_fork_is_told_what_a_front_desk_said_in_the_agents_name() {
+    let mut world = World::new("front-desk");
+    let mut actor = world.open();
+    busy_for_an_agent(&mut world, &mut actor);
+    let line = "I stopped that. Your screenshot is next.";
+    let id = clarp_kernel::front_desk::reply_id("u-shot");
+    let now = world.tick();
+    let (_, out) = actor.casual_reply(&id, line, None, now).unwrap();
+    world.carry_out(&mut actor, out);
+
+    assert!(world.user(&mut actor, "u-1", "what did you just say?"));
+    let asked = world.stdin(world.forks[0].turn.0, FORK_ATTEMPT);
+    assert!(asked.contains(line), "{asked}");
+    assert!(asked.contains("said to the user in your name"), "{asked}");
+}

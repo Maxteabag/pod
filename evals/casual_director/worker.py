@@ -5,8 +5,8 @@ It plays the steps `worker_plan.json` gives for this start of it (the first list
 start, and so on; a start past the last list answers at once), and writes what it was asked and
 when it began, changed something, ended or was stopped to `worker.jsonl`.
 
-A copy of its session that may only read (`--sandbox read-only`) is the front desk. The machine's
-own model CLI answers for it, from a copy of the session a coding CLI would have by then
+A copy of its session that may only read and is not kept (`--ephemeral`) is the front desk. The
+machine's own model CLI answers for it, from a copy of the session a coding CLI would have by then
 (`played.py`): the same copying, on a real model, as a real worker's.
 """
 
@@ -67,7 +67,7 @@ def front_desk():
         "reasoning_output_tokens": 0}})
 
 
-if "read-only" in sys.argv:
+if "--ephemeral" in sys.argv:
     front_desk()
     sys.exit(0)
 

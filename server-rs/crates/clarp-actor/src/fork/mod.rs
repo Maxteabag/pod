@@ -37,6 +37,7 @@ use super::{
     Action, Actor, ActorError, Outputs, ShimOrder, WINDOW, attempt_of, conversation, ending_notice,
     follow, io_error, kept, record_item, said, steering, turn_name, write_whole, written,
 };
+use crate::front_desk::Told;
 
 /// What a fork's tool is started with in its environment. The Host's own tools refuse, when
 /// they see it, what a fork must not start: helpers, background jobs, new agents.
@@ -547,7 +548,12 @@ impl Actor {
         Ok((true, out))
     }
 
-    fn fork_prompt(&self, record: &Record, message: &Message) -> Result<String, ActorError> {
+    fn fork_prompt(
+        &self,
+        record: &Record,
+        message: &Message,
+        now_ms: i64,
+    ) -> Result<String, ActorError> {
         let main = self.live_turn().unwrap_or(TurnId(record.from));
         let audience = self.audience_of(main)?;
         let work = if audience == clarp_kernel::coordination::AGENTS {
@@ -577,8 +583,12 @@ impl Actor {
              Current activity: {activity}.\n</system-reminder>",
             message.text
         );
-        if record.begun || self.backend.native_session_fork() {
+        if record.begun {
             return Ok(prompt);
+        }
+        if self.backend.native_session_fork() {
+            // The copied session does not hold what a front desk said in the agent's name.
+            return self.with_the_thread(prompt, &[message], Told::AtTheStart, now_ms);
         }
         let said = self.said_before(&message.id)?;
         let said: Vec<_> = said
@@ -623,7 +633,7 @@ impl Actor {
         } else {
             None
         };
-        let prompt = self.fork_prompt(&record, &message)?;
+        let prompt = self.fork_prompt(&record, &message, now_ms)?;
         let told = self.profile.told.as_ref();
         let (include_guidance, include_whose) = if !record.begun {
             (true, true)
