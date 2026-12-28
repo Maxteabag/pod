@@ -374,14 +374,20 @@ fn notes_and_attachments_crud_works_while_locked() {
         .create_note(now + 1000, "Remember to refactor widget cache", vec![])
         .unwrap();
     assert!(!n1.processed);
-    let with_att = desk
+    let (with_att, added) = desk
         .add_note_attachment(now + 1500, &n1.id, att.clone())
         .unwrap();
+    assert!(added);
     assert_eq!(with_att.attachments.len(), 1);
+    let (_, repeated) = desk
+        .add_note_attachment(now + 1600, &n1.id, att.clone())
+        .unwrap();
+    assert!(!repeated);
 
-    let updated = desk
+    let (updated, added) = desk
         .update_note(now + 2000, &n1.id, Some("Updated idea"), Some(true), None)
         .unwrap();
+    assert!(!added);
     assert_eq!(updated.text, "Updated idea");
     assert!(updated.processed);
     assert_eq!(updated.attachments.len(), 1);

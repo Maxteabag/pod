@@ -235,17 +235,26 @@ fn cli_helpers_encode_validate_and_build_janitor_payloads() {
         "revision": 4,
         "attachments": [{
             "attachment_id": "att-1",
-            "trigger_id": "scheduled",
+            "trigger_id": "schedule",
             "trigger_version": 1,
             "enabled": true,
             "config": {},
             "extra_ignored": true
         }]
     });
-    let attach = build_attach_body("agent-work-completed@1", &current, None, None, None).unwrap();
+    let attach =
+        build_attach_body("agent-work-completed@1", &current, false, None, None, None).unwrap();
     assert_eq!(attach["expected_revision"], 4);
     assert_eq!(attach["attachments"].as_array().unwrap().len(), 2);
     assert!(attach["attachments"][0].get("extra_ignored").is_none());
+    let switched =
+        build_attach_body("capture-ready@1", &current, true, Some(4), None, None).unwrap();
+    assert_eq!(
+        switched,
+        json!({"expected_revision":4, "attachments":[
+            {"trigger_id":"capture-ready","trigger_version":1,"enabled":true,"config":{}}
+        ]})
+    );
 
     assert!(validate_review_label("changed", None, char::is_whitespace).is_err());
     assert!(validate_review_label("changed", Some("Solo"), char::is_whitespace).is_err());

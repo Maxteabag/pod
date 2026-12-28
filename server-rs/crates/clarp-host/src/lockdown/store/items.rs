@@ -217,7 +217,7 @@ impl Store {
         text: Option<&str>,
         processed: Option<bool>,
         attachments: Option<Vec<LockdownAttachment>>,
-    ) -> Result<LockdownNote, StoreError> {
+    ) -> Result<(LockdownNote, bool), StoreError> {
         let existing: Option<LockdownNote> = self
             .conn
             .query_row(
@@ -242,9 +242,19 @@ impl Store {
         let existing =
             existing.ok_or_else(|| StoreError::NotFound("note not found".to_string()))?;
 
-        let next_attachments = match attachments {
-            Some(atts) => validate_attachments(atts)?,
-            None => existing.attachments,
+        // Compare under the store lock after validation and upload-id deduplication.
+        let (next_attachments, added) = match attachments {
+            Some(atts) => {
+                let next = validate_attachments(atts)?;
+                let added = next.iter().any(|a| {
+                    !existing
+                        .attachments
+                        .iter()
+                        .any(|old| old.upload_id == a.upload_id)
+                });
+                (next, added)
+            }
+            None => (existing.attachments, false),
         };
         let next_text = match text {
             Some(raw) => {
@@ -272,14 +282,17 @@ impl Store {
              WHERE id = ?5",
             params![next_text, i64::from(next_processed), att_json, now_ms, id],
         )?;
-        Ok(LockdownNote {
-            id: existing.id,
-            text: next_text,
-            created_at_ms: existing.created_at_ms,
-            updated_at_ms: now_ms,
-            processed: next_processed,
-            attachments: next_attachments,
-        })
+        Ok((
+            LockdownNote {
+                id: existing.id,
+                text: next_text,
+                created_at_ms: existing.created_at_ms,
+                updated_at_ms: now_ms,
+                processed: next_processed,
+                attachments: next_attachments,
+            },
+            added,
+        ))
     }
 
     pub(crate) fn add_note_attachment(
@@ -287,7 +300,7 @@ impl Store {
         now_ms: i64,
         id: &str,
         attachment: LockdownAttachment,
-    ) -> Result<LockdownNote, StoreError> {
+    ) -> Result<(LockdownNote, bool), StoreError> {
         let existing = self
             .list_notes()?
             .into_iter()

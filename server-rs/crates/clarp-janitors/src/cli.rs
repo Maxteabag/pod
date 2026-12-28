@@ -114,6 +114,7 @@ pub fn build_configuration_body(
 pub fn build_attach_body(
     trigger_spec: &str,
     current_janitor: &Value,
+    replace_schedule: bool,
     explicit_revision: Option<i64>,
     config: Option<&Map<String, Value>>,
     scope: Option<&Map<String, Value>>,
@@ -131,6 +132,7 @@ pub fn build_attach_body(
         .map_or(&[][..], Vec::as_slice);
     let mut attachments: Vec<Value> = existing
         .iter()
+        .filter(|row| !replace_schedule || row["trigger_id"] != "schedule")
         .map(|row| {
             let kept = ATTACHMENT_KEEP_KEYS
                 .iter()

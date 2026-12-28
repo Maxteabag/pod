@@ -274,12 +274,12 @@ fn commit(
     plan: &Plan,
     audio: &Stitched,
     mut r: Recording,
-) -> Answer<Option<Recording>> {
+) -> Answer<Option<(Recording, bool)>> {
     let id = &plan.session.id;
     let current = load_session(db, id)?.ok_or_else(missing_session)?;
     if current.status == "finalized" {
         let rec_id = current.recording_id.as_deref().unwrap_or(&current.id);
-        return store::find(db, rec_id).map(Some);
+        return store::find(db, rec_id).map(|r| Some((r, false)));
     }
     if current.status == discard::STATUS {
         return Err(discarded());
@@ -330,7 +330,7 @@ fn commit(
         return Err(e);
     }
     store::event(app, &r, "recording.created");
-    Ok(Some(r))
+    Ok(Some((r, true)))
 }
 
 pub(super) async fn finalize(
@@ -398,10 +398,13 @@ async fn save(app: &App, id: String, req: FinalizeRequest) -> Answer<Recording> 
             audio_url: format!("/recordings/{id}/audio"),
         };
         let saved = store::access(app, move |app, db| commit(app, db, &plan, &audio, draft));
-        let Some(recording) = saved.await? else {
+        let Some((recording, created)) = saved.await? else {
             continue;
         };
 
+        if created {
+            crate::janitors::capture_ready(app).await;
+        }
         // Only remove the chunks AFTER the recording and its row are in place.
         if let Err(e) = fs::remove_dir_all(&staging).await
             && e.kind() != std::io::ErrorKind::NotFound

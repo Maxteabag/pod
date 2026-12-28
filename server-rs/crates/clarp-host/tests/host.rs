@@ -12390,7 +12390,7 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
             &first["runtime_available"],
             &first["providers"],
         ),
-        (6, 7, &json!(true), &json!([]))
+        (6, 8, &json!(true), &json!([]))
     );
     for own in first["janitors"].as_array().unwrap() {
         let role = own["builtin_role"].as_str().unwrap();
@@ -13480,7 +13480,7 @@ fn a_janitors_scheduled_task_runs_when_its_schedule_says_and_closes_itself_with_
     let offered: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(
         (code, offered["triggers"].as_array().unwrap().len()),
-        (0, 7)
+        (0, 8)
     );
     // A janitor's own turn says what it left running, with the tool every agent has for it.
     let word = |args: &[&str]| tool(&host, &place.root, None, args);

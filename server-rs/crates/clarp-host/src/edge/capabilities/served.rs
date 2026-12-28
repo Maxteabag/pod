@@ -5,6 +5,7 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    ("janitor_capture_ready", 321),
     // `/recordings/sessions/{id}/live-agent`: what is asked for in passing while a recording runs.
     ("stream_of_thought", 320),
     // `POST /agents/{session}/branch` from an agent's own turn, `branched_by` on a row.

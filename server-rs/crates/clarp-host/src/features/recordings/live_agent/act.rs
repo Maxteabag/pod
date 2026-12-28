@@ -189,7 +189,7 @@ pub(super) async fn run(
 ) -> Done {
     let done = match action.what.as_str() {
         MESSAGE => message(app, recording, device, action).await,
-        NOTE => note(app, &action.params),
+        NOTE => note(app, &action.params).await,
         NOTE_EDIT => edit_note(app, &action.params),
         what => {
             let undo = way_back(what, &action.params, phone).flatten();
@@ -252,12 +252,13 @@ async fn message(
     Ok(Done::applied(receipt, Some(undo)))
 }
 
-fn note(app: &App, params: &Value) -> Result<Done, String> {
+async fn note(app: &App, params: &Value) -> Result<Done, String> {
     let words = text(params, "text")?;
     let note = app
         .lockdown
         .create_note(app.clock.now_ms(), words, Vec::new())
         .map_err(|why| format!("the note was not saved: {why:?}"))?;
+    crate::janitors::capture_ready(app).await;
     let undo = Undo {
         what: NOTE_BACK.to_owned(),
         params: json!({"id": note.id}),

@@ -131,7 +131,7 @@ pub(super) async fn janitor(app: &App, call: &ToolCall, args: &[String]) -> Tool
         ),
         "attach" => (
             &["--expected-revision", "--config", "--scope", "--trigger"],
-            &["--dry-run"],
+            &["--dry-run", "--replace-schedule"],
             &["session"],
         ),
         "create" => (
@@ -299,6 +299,7 @@ pub(super) async fn janitor(app: &App, call: &ToolCall, args: &[String]) -> Tool
                 let body = clarp_janitors::build_attach_body(
                     &named,
                     &current["janitor"],
+                    parsed.flags.contains("--replace-schedule"),
                     expected,
                     config.as_ref(),
                     scope.as_ref(),

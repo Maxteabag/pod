@@ -439,6 +439,9 @@ pub fn attachment_values(
             let why = "This trigger is not supported by the maintenance job";
             return Err(Refused::new(400, "incompatible_trigger", why));
         }
+        if trigger_id == runs::CAPTURE_READY && taken.iter().any(|a| a.trigger_id == trigger_id) {
+            return Err(Refused::invalid("Duplicate capture trigger"));
+        }
         // An id that says nothing is none: the Host draws one.
         let said_nothing = |id: &Value| match id {
             Value::Null | Value::Bool(false) => true,
@@ -476,6 +479,7 @@ pub fn attachment_values(
         let kind = definition["kind"].as_str().unwrap_or_default();
         let mut allowed: Vec<&str> = match kind {
             "demand" => Vec::new(),
+            _ if trigger_id == runs::CAPTURE_READY => vec!["coalesce_seconds"],
             _ => vec!["max_targets", "coalesce_seconds", "min_interval_seconds"],
         };
         if kind == "schedule" {

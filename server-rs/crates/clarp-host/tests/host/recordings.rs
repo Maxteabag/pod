@@ -738,3 +738,120 @@ fn an_unreadable_chunk_costs_neither_the_later_ones_nor_its_own_bytes() {
         "a deleted recording leaves no audio behind"
     );
 }
+
+#[test]
+fn capture_ready_arms_on_committed_notes_attachments_and_both_recording_paths() {
+    let place = Place::new("capture-ready");
+    let host = place.start_with_token(OWNER);
+    assert_eq!(
+        host.get("/server-info")["contract"]["features"]["janitor_capture_ready"],
+        321
+    );
+    let agent = host.post("/agents", json!({"name":"Inbox","backend":"claude"}));
+    let worker = agent["session"].as_str().unwrap();
+    let path = format!("/janitors/{worker}");
+    host.post("/janitors", json!({
+        "session":worker,"template_id":"scheduled-prompt","options":{"instructions":"Review captures."},
+        "attachments":[{"trigger_id":"capture-ready","config":{"coalesce_seconds":300}}]
+    }));
+    let armed = || host.get(&path)["janitor"]["attachments"][0]["next_run_at"].is_i64();
+    let enable = |enabled| {
+        let revision = host.get(&path)["janitor"]["revision"].clone();
+        host.post(
+            &format!("{path}/enabled"),
+            json!({"enabled":enabled,"expected_revision":revision}),
+        );
+    };
+    // Disarm between writes to check each one independently without wall-clock sleeps.
+    let reset = || {
+        assert!(armed());
+        enable(false);
+        enable(true);
+        assert!(!armed());
+    };
+    enable(true);
+    assert!(!armed());
+    let (code, note) = host.ask(
+        "POST",
+        "/lockdown/notes",
+        Some(&json!({"text":"Synthetic note"})),
+    );
+    assert_eq!(code, 201, "{note}");
+    reset();
+    let item = format!("/lockdown/notes/{}", note["note"]["id"].as_str().unwrap());
+    let photo = json!({"upload_id":"first","filename":"first.jpg","url":""});
+    host.post(&format!("{item}/attachments"), photo.clone());
+    reset();
+    host.post(&format!("{item}/attachments"), photo);
+    assert_eq!(
+        host.ask("PATCH", &item, Some(&json!({"processed":true}))).0,
+        200
+    );
+    assert!(!armed());
+    assert_eq!(
+        host.ask(
+            "PATCH",
+            &item,
+            Some(&json!({"attachments":[{"upload_id":"second","filename":"second.jpg","url":""}]}))
+        )
+        .0,
+        200
+    );
+    reset();
+
+    let audio = make_tiny_m4a(&place.root, "tone.m4a", 440);
+    let upload = || {
+        fetch(
+            &host,
+            OWNER,
+            "POST",
+            "/recordings",
+            &[
+                ("Content-Type", "audio/mp4"),
+                ("X-Filename", "tone.m4a"),
+                ("X-Upload-Id", "once"),
+                ("X-Recording-Duration-Ms", "250"),
+            ],
+            &audio,
+        )
+    };
+    let saved = upload();
+    assert_eq!(saved.status, 201);
+    reset();
+    assert_eq!(upload().status, 200);
+    let r: Value = serde_json::from_slice(&saved.body).unwrap();
+    let url = format!("/recordings/{}", r["id"].as_str().unwrap());
+    assert_eq!(
+        host.ask("PATCH", &url, Some(&json!({"title":"Reviewed"})))
+            .0,
+        200
+    );
+    assert!(!armed());
+
+    let (code, session) = host.ask(
+        "POST",
+        "/recordings/sessions",
+        Some(&json!({"client_id":"take"})),
+    );
+    assert_eq!(code, 201, "{session}");
+    let url = format!("/recordings/sessions/{}", session["id"].as_str().unwrap());
+    assert_eq!(
+        fetch(
+            &host,
+            OWNER,
+            "PUT",
+            &format!("{url}/chunks/0"),
+            &[("X-Chunk-Duration-Ms", "250")],
+            &audio
+        )
+        .status,
+        200
+    );
+    assert!(!armed());
+    let save = || host.post(&format!("{url}/finalize"), json!({"total_chunks":1}));
+    save();
+    reset();
+    save();
+    assert!(!armed());
+    assert_eq!(host.get(&format!("{path}/runs"))["runs"], json!([]));
+}

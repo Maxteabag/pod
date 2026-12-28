@@ -12,8 +12,13 @@ use clarp_kernel::janitors::runs::{self, Delivery, Ended};
 use clarp_kernel::janitors::{Refused, schedule};
 use serde_json::{Value, json};
 
+#[path = "fixtures/trigger_catalogue.rs"]
+mod trigger_catalogue;
+
 fn vectors() -> Value {
-    serde_json::from_str(include_str!("fixtures/janitor-run-vectors.json")).unwrap()
+    trigger_catalogue::with_capture_trigger(
+        serde_json::from_str(include_str!("fixtures/janitor-run-vectors.json")).unwrap(),
+    )
 }
 
 /// The made-up Host the stories happen on. Its schedules are read by the kernel's own rule,
@@ -400,4 +405,58 @@ fn a_run_whose_models_changed_while_it_was_out_ends_and_its_task_goes_on() {
     assert!(next > now);
     // And at that time it runs.
     assert!(book.look(&id, None, &host, next).is_some());
+}
+
+#[test]
+fn captures_arm_one_durable_deadline_and_one_follow_up_without_a_timer() {
+    let mut host = Host::of(&json!({"agents":[
+        {"agent_id":"id-inbox","session":"inbox","persona":"Inbox","backend":"codex"}
+    ]}));
+    let mut book = Book::default();
+    let given = json!({
+        "template_id":"scheduled-prompt", "options":{"instructions":"Review new items."},
+        "attachments":[{"attachment_id":"captures","trigger_id":"capture-ready","trigger_version":1}]
+    });
+    let effects = book
+        .create("inbox", given.as_object().unwrap(), &mut host, 1)
+        .unwrap();
+    host.becomes(effects);
+    book.capture_ready(&host, 2);
+    book.set_enabled("inbox", &json!(1), true, &host, 3)
+        .unwrap();
+    assert!(book.scheduled(&host).is_empty());
+    book.capture_ready(&host, 10_000);
+    book.capture_ready(&host, 12_000);
+    assert_eq!(book.scheduled(&host), ["captures"]);
+    assert_eq!(book.triggers["captures"].next_run_at, Some(15_000));
+    let mut book: Book = serde_json::from_value(json!(book)).unwrap();
+    assert!(book.look("captures", None, &host, 14_999).is_none());
+    let first = book.look("captures", None, &host, 15_000).unwrap();
+    assert!(first.prompt.contains("Review new items."));
+    assert!(book.handed("captures", &Delivery::Taken, &host, 15_001));
+    book.capture_ready(&host, 16_000);
+    book.capture_ready(&host, 17_000);
+    assert!(book.look("captures", None, &host, 20_000).is_none());
+    assert!(
+        book.look("captures", Some(&Ended::default()), &host, 21_000)
+            .is_none()
+    );
+    let second = book.look("captures", None, &host, 21_001).unwrap();
+    assert_ne!(first.run_id, second.run_id);
+    assert!(book.handed("captures", &Delivery::Taken, &host, 21_002));
+    assert!(
+        book.look("captures", Some(&Ended::default()), &host, 22_000)
+            .is_none()
+    );
+    assert!(book.scheduled(&host).is_empty());
+    assert!(book.look("captures", None, &host, 86_400_000).is_none());
+    assert_eq!(book.runs.len(), 2);
+
+    book.capture_ready(&host, 90_000_000);
+    book.set_enabled("inbox", &json!(2), false, &host, 90_000_001)
+        .unwrap();
+    book.set_enabled("inbox", &json!(3), true, &host, 90_000_002)
+        .unwrap();
+    assert!(book.scheduled(&host).is_empty());
+    assert!(book.look("captures", None, &host, 90_004_000).is_none());
 }

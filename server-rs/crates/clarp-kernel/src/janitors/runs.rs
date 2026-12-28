@@ -41,7 +41,44 @@ pub(in crate::janitors) use types::{
     activity_values,
 };
 
+/// An event-only attachment for owner-written tasks.
+pub const CAPTURE_READY: &str = "capture-ready";
+
 impl Book {
+    /// Arm one trailing deadline per subscriber. The same progress row survives restart
+    /// and carries a follow-up when more captures arrive while a turn is running.
+    pub fn capture_ready(&mut self, world: &dyn World, now_ms: i64) {
+        let subscribers: Vec<_> = self
+            .triggers
+            .iter()
+            .filter(|(_, trigger)| trigger.trigger_id == CAPTURE_READY)
+            .filter_map(|(id, trigger)| {
+                let config = self.acting(id, None, world)?;
+                let delay = trigger.config.get("coalesce_seconds")?.as_i64()?;
+                (config.template_id == SCHEDULED_TASK)
+                    .then(|| (id.clone(), config.generation, delay))
+            })
+            .collect();
+        for (id, generation, delay) in subscribers {
+            let mut state = self
+                .progress
+                .get(&id)
+                .filter(|p| p.generation == generation)
+                .cloned()
+                .unwrap_or_else(|| Progress {
+                    generation,
+                    ..Progress::default()
+                });
+            // Even a zero-delay event in the admission millisecond needs a fresh run id.
+            let mut due = now_ms.saturating_add(delay * 1000);
+            if let Some(last) = state.last_admitted_at {
+                due = due.max(last.saturating_add(1));
+            }
+            state.next_run_at = Some(due);
+            self.keep(&id, state);
+        }
+    }
+
     /// The run of a janitor that is out, if one is. A janitor has one at most.
     pub fn out_of(&self, agent_id: &str) -> Option<&Run> {
         let mut own = self.runs.values().filter(|run| run.agent_id == agent_id);
@@ -71,9 +108,16 @@ impl Book {
     /// The triggers the runner looks at: those that may act, of janitors whose job is a
     /// scheduled task, in the order they were made (those made together, by their ids).
     pub fn scheduled(&self, world: &dyn World) -> Vec<String> {
-        let ours = self.triggers.iter().filter(|(id, _)| {
-            let job = self.acting(id, None, world);
-            job.is_some_and(|config| config.template_id == SCHEDULED_TASK)
+        let ours = self.triggers.iter().filter(|(id, trigger)| {
+            let Some(config) = self.acting(id, None, world) else {
+                return false;
+            };
+            config.template_id == SCHEDULED_TASK
+                && (trigger.trigger_id != CAPTURE_READY
+                    || self.progress.get(*id).is_some_and(|p| {
+                        p.generation == config.generation
+                            && (p.next_run_at.is_some() || p.active_run_id.is_some())
+                    }))
         });
         let mut ours: Vec<(i64, &String)> = ours.map(|(id, kept)| (kept.created_at, id)).collect();
         ours.sort();
@@ -128,13 +172,18 @@ impl Book {
         }
         let trigger = self.triggers.get(attachment_id)?.clone();
         let said = |key: &str| trigger.config.get(key).and_then(Value::as_str);
-        let (cron, zone) = (said("cron")?, said("timezone")?);
+        let schedule = match trigger.trigger_id.as_str() {
+            "schedule" => Some((said("cron")?, said("timezone")?)),
+            CAPTURE_READY => None,
+            _ => return None,
+        };
+        let next = || schedule.and_then(|(cron, zone)| world.next_run(cron, zone, now_ms));
         // What was kept for another generation of the job is void: the task starts anew.
         let kept = self.progress.get(attachment_id);
         let kept = kept.filter(|state| state.generation == config.generation);
         let mut state = kept.cloned().unwrap_or_else(|| Progress {
             generation: config.generation,
-            next_run_at: world.next_run(cron, zone, now_ms),
+            next_run_at: next(),
             ..Progress::default()
         });
         if let Some(out) = state.active_run_id.clone() {
@@ -195,7 +244,12 @@ impl Book {
                     occurrence.summary = summary;
                 }
             }
-            self.close(&config, &mut state, (cron, zone), world, now_ms);
+            if let Some(schedule) = schedule {
+                self.close(&config, &mut state, schedule, world, now_ms);
+            } else {
+                // Only a new capture can have set the next deadline.
+                state.occurrence = None;
+            }
             self.keep(attachment_id, state);
             return None;
         }
@@ -207,7 +261,7 @@ impl Book {
         };
         // One run for this time. When the task runs after it is set when the run is over;
         // until then, the schedule's next time stands in.
-        state.next_run_at = world.next_run(cron, zone, now_ms);
+        state.next_run_at = next();
         let occurrence = state.occurrence.get_or_insert_with(|| Occurrence {
             at: due,
             ..Occurrence::default()

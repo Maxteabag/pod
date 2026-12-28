@@ -74,12 +74,31 @@ fn the_catalogue_matches_the_contract_fixture() {
         .find(|option| option["key"] == "timeout_ms")
         .unwrap();
     timeout["max"] = json!(180_000);
+    let task = templates
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|t| t["id"] == "scheduled-prompt")
+        .unwrap();
+    task["supported_trigger_ids"] = json!(["schedule", "capture-ready"]);
+    task["description"] = json!(
+        "Carry out the configured instructions in this Janitor's own workspace on a schedule or when a capture is ready."
+    );
+    let mut triggers = vectors["triggers"].clone();
+    triggers.as_array_mut().unwrap().insert(
+        4,
+        json!({
+            "trigger_id":"capture-ready", "version":1, "kind":"event",
+            "name":"After a Lockdown note, new attachment or saved recording",
+            "defaults":{"coalesce_seconds":3}
+        }),
+    );
     assert_eq!(json!(janitors::templates()), templates);
-    assert_eq!(json!(janitors::triggers()), vectors["triggers"]);
+    assert_eq!(json!(janitors::triggers()), triggers);
     assert_eq!(json!(janitors::turn_templates()), vectors["turn_templates"]);
     assert_eq!(json!(janitors::roles()), vectors["roles"]);
     assert_eq!(janitors::templates().len(), 6);
-    assert_eq!(janitors::triggers().len(), 7);
+    assert_eq!(janitors::triggers().len(), 8);
     for (template, file) in vectors["portraits"].as_object().unwrap() {
         assert_eq!(janitors::portrait(template), file.as_str().unwrap());
     }

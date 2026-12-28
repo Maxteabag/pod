@@ -198,7 +198,7 @@ pub(super) async fn publish(
     upload: Option<String>,
     client: Option<String>,
 ) -> Answer<(StatusCode, Json<Recording>)> {
-    access(app, move |app, db| {
+    let saved = access(app, move |app, db| {
         // Two concurrent requests can both pass the check before streaming.
         if let Some(old) = existing(db, &upload, &client)? {
             return Ok((StatusCode::OK, Json(old)));
@@ -233,7 +233,11 @@ pub(super) async fn publish(
         event(app, &r, "recording.created");
         Ok((StatusCode::CREATED, Json(r)))
     })
-    .await
+    .await?;
+    if saved.0 == StatusCode::CREATED {
+        crate::janitors::capture_ready(app).await;
+    }
+    Ok(saved)
 }
 
 pub(super) async fn list(app: &App, filter: Filter) -> Answer<Page> {

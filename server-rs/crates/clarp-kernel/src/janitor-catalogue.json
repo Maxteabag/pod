@@ -132,7 +132,7 @@
   {
    "id": "scheduled-prompt",
    "name": "Scheduled task",
-   "description": "On a schedule, carry out the configured instructions in this Janitor's own workspace. Runs that find nothing to do back off, up to a day.",
+   "description": "Carry out the configured instructions in this Janitor's own workspace on a schedule or when a capture is ready.",
    "recommended_backend": "codex",
    "recommended_model": null,
    "recommended_effort": null,
@@ -141,7 +141,8 @@
    ],
    "creatable": true,
    "supported_trigger_ids": [
-    "schedule"
+    "schedule",
+    "capture-ready"
    ],
    "default_trigger_id": "schedule",
    "options": [
@@ -347,6 +348,15 @@
    "name": "When audio lifecycle facts are observed",
    "kind": "demand",
    "defaults": {}
+  },
+  {
+   "trigger_id": "capture-ready",
+   "version": 1,
+   "name": "After a Lockdown note, new attachment or saved recording",
+   "kind": "event",
+   "defaults": {
+    "coalesce_seconds": 3
+   }
   },
   {
    "trigger_id": "goal-activity-observed",

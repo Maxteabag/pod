@@ -5,7 +5,7 @@ janitor templates		usage: pod-admin janitor templates [-h]
 janitor inspect		usage: pod-admin janitor inspect [-h] session
 janitor runs	--limit	usage: pod-admin janitor runs [-h] [--limit LIMIT] session
 janitor configure	--expected-revision --config --scope --template --model --effort	usage: pod-admin janitor configure [-h] [--expected-revision EXPECTED_REVISION] [--dry-run] [--config CONFIG] [--scope SCOPE] [--template TEMPLATE] [--model MODEL] [--effort EFFORT] session
-janitor attach	--expected-revision --config --scope --trigger	usage: pod-admin janitor attach [-h] [--expected-revision EXPECTED_REVISION] [--dry-run] [--config CONFIG] [--scope SCOPE] --trigger TRIGGER session
+janitor attach	--expected-revision --config --scope --trigger	usage: pod-admin janitor attach [-h] [--expected-revision EXPECTED_REVISION] [--dry-run] [--replace-schedule] [--config CONFIG] [--scope SCOPE] --trigger TRIGGER session
 janitor enable	--expected-revision	usage: pod-admin janitor enable [-h] [--expected-revision EXPECTED_REVISION] [--dry-run] session
 janitor pause	--expected-revision	usage: pod-admin janitor pause [-h] [--expected-revision EXPECTED_REVISION] [--dry-run] session
 janitor remove	--expected-revision	usage: pod-admin janitor remove [-h] [--expected-revision EXPECTED_REVISION] [--dry-run] session

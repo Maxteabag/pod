@@ -266,7 +266,31 @@ pod-admin janitor create --agent SESSION --template scheduled-prompt --config @t
 3. Enable the Janitor, check that `inspect` shows the cadence's `next_run_at`,
    then delete the old schedule.
 
-Each run closes with `pod-admin janitor outcome`, as described below; idle runs back off up to a day.
+Each run closes with `pod-admin janitor outcome`, as described below. Idle scheduled runs can back off up to a day.
+
+### New notes and recordings
+
+With `janitor_capture_ready` (Host contract 321), a `scheduled-prompt` Janitor can
+use `capture-ready@1`. A new Lockdown note, a new attachment on one, or a saved
+recording (direct upload or finalized session) starts a quiet period of three
+seconds. Set `coalesce_seconds` from 0 to 300 in the trigger config to change it.
+The Host stores audio only. Include transcription in the task if needed.
+Each run reads the source libraries and tracks processed items itself. No capture
+content is sent in the trigger. New captures during a run coalesce into a follow-up.
+
+To switch an idle task from cron, inspect it first. With authorization to replace
+all its schedule attachments, use its current revision and then the revision
+returned by the save. Ordinary `attach` keeps the schedules.
+
+```bash
+pod-admin janitor attach SESSION --trigger capture-ready@1 --replace-schedule --expected-revision REVISION
+pod-admin janitor enable SESSION --expected-revision SAVED_REVISION
+pod-admin janitor inspect SESSION
+```
+
+Check that only the intended attachments remain. An event-only task has no
+periodic cadence and no next run until a capture arrives. It does not replay
+captures from before enabling. On older Hosts keep the existing schedule.
 
 ## Built-in demand workers
 

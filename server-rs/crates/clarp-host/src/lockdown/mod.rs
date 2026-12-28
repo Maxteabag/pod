@@ -579,7 +579,7 @@ impl Desk {
         text: Option<&str>,
         processed: Option<bool>,
         attachments: Option<Vec<LockdownAttachment>>,
-    ) -> Result<LockdownNote, StoreError> {
+    ) -> Result<(LockdownNote, bool), StoreError> {
         let store = self
             .store
             .lock()
@@ -594,7 +594,7 @@ impl Desk {
         now_ms: i64,
         id: &str,
         attachment: LockdownAttachment,
-    ) -> Result<LockdownNote, StoreError> {
+    ) -> Result<(LockdownNote, bool), StoreError> {
         let store = self
             .store
             .lock()

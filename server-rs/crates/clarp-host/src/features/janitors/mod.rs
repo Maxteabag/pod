@@ -23,6 +23,7 @@ use crate::modules::Module;
 /// The `FEATURES` entries this feature owns, advertised only while its routes are there.
 pub const CAPABILITIES: &[&str] = &[
     "janitor_scheduled_tasks",
+    "janitor_capture_ready",
     "janitor_adaptive_intervals",
     "janitor_defaults",
     "janitor_default_tiers",

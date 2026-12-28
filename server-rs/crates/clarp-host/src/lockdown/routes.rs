@@ -643,6 +643,7 @@ async fn create_note(
         .lockdown
         .create_note(now_ms, &req.text, req.attachments)
         .map_err(|e| map_store_error(e, now_ms))?;
+    crate::janitors::capture_ready(&app).await;
     Ok((
         StatusCode::CREATED,
         Json(json!({ "ok": true, "note": note })),
@@ -667,7 +668,7 @@ async fn update_note(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_owner_or_agent(&app, &principal, &headers, "PATCH /lockdown/notes/{id}").await?;
     let now_ms = app.clock.now_ms();
-    let note = app
+    let (note, added) = app
         .lockdown
         .update_note(
             now_ms,
@@ -677,6 +678,9 @@ async fn update_note(
             req.attachments,
         )
         .map_err(|e| map_store_error(e, now_ms))?;
+    if added {
+        crate::janitors::capture_ready(&app).await;
+    }
     Ok(Json(json!({ "ok": true, "note": note })))
 }
 
@@ -696,10 +700,13 @@ async fn add_note_attachment(
     )
     .await?;
     let now_ms = app.clock.now_ms();
-    let note = app
+    let (note, added) = app
         .lockdown
         .add_note_attachment(now_ms, &id, attachment)
         .map_err(|e| map_store_error(e, now_ms))?;
+    if added {
+        crate::janitors::capture_ready(&app).await;
+    }
     Ok(Json(json!({ "ok": true, "note": note })))
 }
 

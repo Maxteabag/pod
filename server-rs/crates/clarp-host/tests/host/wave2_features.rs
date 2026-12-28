@@ -139,6 +139,7 @@ fn disabled_dashboards_and_stories_are_never_registered_and_open_nothing() {
         "oracle_contact",
         "oracle_internal_primary",
         "janitor_scheduled_tasks",
+        "janitor_capture_ready",
         "janitor_adaptive_intervals",
         "dashboard_validate_only",
     ] {

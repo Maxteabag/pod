@@ -10,8 +10,13 @@ use clarp_kernel::janitors::book::{Agent, Asked, Book, Effect, World};
 use clarp_kernel::janitors::{self, Refused, schedule};
 use serde_json::{Value, json};
 
+#[path = "fixtures/trigger_catalogue.rs"]
+mod trigger_catalogue;
+
 fn vectors() -> Value {
-    serde_json::from_str(include_str!("fixtures/janitor-creation-vectors.json")).unwrap()
+    trigger_catalogue::with_capture_trigger(
+        serde_json::from_str(include_str!("fixtures/janitor-creation-vectors.json")).unwrap(),
+    )
 }
 
 const NOW: i64 = 1_800_000_000_000;

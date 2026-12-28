@@ -519,6 +519,25 @@ impl Desk {
     }
 }
 
+/// Notify the existing runner only after the source write succeeded. No note text,
+/// recording identifiers or audio enter the janitor book. Its write wakes the runner.
+pub(crate) async fn capture_ready(app: &App) {
+    if !app
+        .config
+        .modules
+        .is_enabled(crate::modules::Module::Janitors)
+    {
+        return;
+    }
+    if let Err(why) = app
+        .janitors
+        .with(app, |book, world, now| book.capture_ready(world, now))
+        .await
+    {
+        app.fleet.unkept(KIND, &why.0);
+    }
+}
+
 pub(crate) mod agent_runner;
 mod port;
 mod routes;
