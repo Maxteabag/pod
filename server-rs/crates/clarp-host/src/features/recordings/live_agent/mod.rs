@@ -17,6 +17,7 @@ pub(super) mod turns;
 
 use super::{Answer, Error, bad, conflict, disk, store};
 use crate::edge::{App, Principal};
+use crate::features::package_control::{record, runtime_config};
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
@@ -27,9 +28,15 @@ use http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
+use std::time::Instant;
 use turns::Turn;
 
 pub(super) const CAPABILITY: &str = "stream_of_thought";
+/// Its settings are those of a janitor of the module: `/modules/recordings/janitors/live_agent`.
+pub(super) const SETTINGS_CAPABILITY: &str = "stream_of_thought_settings";
+const MODULE: &str = "recordings";
+pub(in crate::features) const JANITOR: &str = "live_agent";
+const OFF: &str = "the Live Agent is switched off in the settings of the Recordings module";
 
 pub(super) fn routes() -> Router<App> {
     Router::new()
@@ -181,7 +188,8 @@ enum Judged {
     /// Nothing new to read, or nobody who wants it read any more.
     Nothing,
     Decided(Vec<String>),
-    /// The model did not answer. The words are read with those of the next pause.
+    /// The model did not answer, or was not asked as it is switched off. The words are read with
+    /// those of the next pause.
     Unread(String),
 }
 
@@ -204,12 +212,28 @@ async fn judged(app: &App, id: &str, turn: &Arc<Turn>, number: u64) -> Answer<Ju
     if !live.enabled || !(unsettled || live.revision != live.judged) {
         return Ok(Judged::Nothing);
     }
+    let Some((config, _)) = runtime_config(app, MODULE, JANITOR) else {
+        read.failed = Some(OFF.to_owned());
+        return Ok(Judged::Unread(OFF.to_owned()));
+    };
     let before = actions_of(app, id).await?;
     let phone = phone_of(app, &live.device_id).await?;
-    let answer = judge::read(app, &live, &phone, (&segments, &before), &moment);
-    let wanted = match answer.await {
+    let began = Instant::now();
+    let answer = judge::read(app, &config, &live, &phone, (&segments, &before), &moment).await;
+    let ran = |outcome: &str, reason: Option<&str>| {
+        let took = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
+        record(app, MODULE, JANITOR, outcome, None, took, reason);
+    };
+    let wanted = match answer {
+        // Switched off while the model read: nothing it wants is done.
+        Ok(_) if runtime_config(app, MODULE, JANITOR).is_none() => {
+            ran("skipped", Some("disabled"));
+            read.failed = Some(OFF.to_owned());
+            return Ok(Judged::Unread(OFF.to_owned()));
+        }
         Ok(wanted) => wanted,
         Err(why) => {
+            ran("error", Some(&why));
             eprintln!("clarp-host: the Live Agent of {id} did not read a pause: {why}");
             read.failed = Some(why.clone());
             return Ok(Judged::Unread(why));
@@ -254,8 +278,17 @@ async fn judged(app: &App, id: &str, turn: &Arc<Turn>, number: u64) -> Answer<Ju
     })
     .await?;
     if !go {
+        ran("skipped", Some("stopped"));
         return Ok(Judged::Nothing);
     }
+    ran(
+        if actions.is_empty() {
+            "unchanged"
+        } else {
+            "worked"
+        },
+        None,
+    );
     read.unsettled = moment.unsettled;
     let ids = actions.iter().map(|action| action.id.clone()).collect();
     for action in actions {

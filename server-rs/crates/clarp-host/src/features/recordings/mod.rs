@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{path::PathBuf, sync::Arc};
 
+pub(super) use live_agent::JANITOR as LIVE_AGENT;
 pub const TOOL: &str = "pod-recordings";
 pub const CAPABILITIES: &[&str] = &[
     "recordings",
@@ -32,6 +33,7 @@ pub const CAPABILITIES: &[&str] = &[
     "recordings_chunked",
     "recording_session_discard",
     live_agent::CAPABILITY,
+    live_agent::SETTINGS_CAPABILITY,
 ];
 pub const EVENT_KINDS: EventKinds = EventKinds {
     exact: &[],

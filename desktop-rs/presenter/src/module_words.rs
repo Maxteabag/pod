@@ -103,6 +103,12 @@ pub fn known(text: &str) -> String {
         "Spot genuinely cool, surprising, or brag-worthy moments in finished agent turns and post short Stories in the agent's own voice." => {
             tr!("Spot genuinely cool, surprising, or brag-worthy moments in finished agent turns and post short Stories in the agent's own voice.")
         }
+        // i18n: Modules, name of a janitor (noun): it does what you ask for in passing while you record your thoughts
+        "Stream of Thought" => tr!("Stream of Thought"),
+        // i18n: Modules, what the Stream of Thought janitor does; its Live Agent is what listens while a recording runs
+        "Read what you say while a recording runs with its Live Agent on, and do what you ask for in passing." => {
+            tr!("Read what you say while a recording runs with its Live Agent on, and do what you ask for in passing.")
+        }
         "Voice" => tr!("Voice"),
         // i18n: Modules, title of a place a module shows (noun)
         "Voice input and playback" => tr!("Voice input and playback"),

@@ -34,6 +34,14 @@ pub enum Hook {
     Manual,
 }
 
+/// Which of the Host's two Janitor Defaults a janitor runs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DefaultTier {
+    Fast,
+    Deep,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct JanitorConfig {
@@ -45,6 +53,13 @@ pub struct JanitorConfig {
     pub tier: Tier,
     pub prompt: String,
     pub enabled: bool,
+    /// Left out where it is empty, as `default_tier` is: a Host from before them refuses a policy
+    /// that names a field it does not know.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub effort: String,
+    /// The Janitor Default an empty model and effort are taken from, for a janitor that can choose.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_tier: Option<DefaultTier>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

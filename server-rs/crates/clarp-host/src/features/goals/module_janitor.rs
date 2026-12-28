@@ -22,6 +22,8 @@ pub(crate) const SPEC: JanitorSpec = JanitorSpec {
     prompt: keeper::SYSTEM,
     estimated_context_tokens: 1_500,
     estimated_calls_per_active_agent_day: 12,
+    editable_fields: &[],
+    default_tier: None,
 };
 
 pub(crate) fn policy_for(app: &App) -> Result<ModulePolicy, ApiError> {

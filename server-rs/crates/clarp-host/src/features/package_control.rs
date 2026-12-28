@@ -1,5 +1,6 @@
 //! Owner-facing module catalogue and persisted janitor settings.
 
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use axum::extract::{Path as RoutePath, State};
@@ -10,7 +11,7 @@ use clarp_feature_sdk::FeatureDescriptor;
 use clarp_feature_sdk::nutrition::JanitorSpec;
 use clarp_protocol::module_policy::{Hook, JanitorConfig, Management, ModulePolicy};
 use rusqlite::{Connection, OptionalExtension, params};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 pub(super) use super::module_store::record;
 use super::module_store::{db, settled};
@@ -177,11 +178,12 @@ fn effective(
     let Some(saved) = saved else {
         return Ok((default.clone(), default));
     };
-    let mut current: Value = serde_json::from_str(&saved).map_err(internal)?;
-    let defaults = serde_json::to_value(&default).map_err(internal)?;
-    for field in &policy.locked_fields {
-        if let Some(v) = defaults.get(field) {
-            current[field] = v.clone();
+    // What was saved lies over the defaults of now: a field that is not in it was never chosen.
+    let saved: Map<String, Value> = serde_json::from_str(&saved).map_err(internal)?;
+    let mut current = serde_json::to_value(&default).map_err(internal)?;
+    for (field, value) in saved {
+        if !policy.locked_fields.contains(&field) {
+            current[field] = value;
         }
     }
     let mut current: JanitorConfig = serde_json::from_value(current).map_err(internal)?;
@@ -189,6 +191,19 @@ fn effective(
         current.tier = default.tier;
     }
     Ok((default, current))
+}
+
+/// What is saved of a janitor's settings. One that says which it has keeps only those that differ
+/// from the defaults, so that a later built-in prompt still reaches an owner who only chose a
+/// model. The others are saved whole, as a Host of before reads them.
+fn chosen(spec: JanitorSpec, config: &Value, default: &JanitorConfig) -> Result<String, ApiError> {
+    if spec.editable_fields.is_empty() {
+        return Ok(config.to_string());
+    }
+    let default = serde_json::to_value(default).map_err(internal)?;
+    let fields = config.as_object().into_iter().flatten();
+    let differ = fields.filter(|(field, value)| default.get(field) != Some(value));
+    Ok(json!(differ.collect::<BTreeMap<_, _>>()).to_string())
 }
 
 pub(super) fn runtime_config(
@@ -290,7 +305,7 @@ fn manifest(
             .map_err(internal)?
             .collect::<rusqlite::Result<Vec<_>>>()
             .map_err(internal)?;
-        janitors.push(json!({
+        let mut row = json!({
             "id":spec.id, "name":spec.name, "description":spec.description,
             "hook":{"kind":current.hook, "description":hook_description(current.hook),
                 "scope":spec.scope, "debounce_seconds":current.debounce_seconds,
@@ -303,7 +318,11 @@ fn manifest(
                 "observed_runs":runs, "observed_skipped_zero_token":skipped,
                 "observed_avg_tokens":avg, "observed_tokens_24h":day},
             "run_log":logs,
-        }));
+        });
+        if !spec.editable_fields.is_empty() {
+            row["editable_fields"] = json!(spec.editable_fields);
+        }
+        janitors.push(row);
     }
     let mut manifest = json!({
         "id":d.id(), "enabled":enabled, "desired_enabled":desired,
@@ -473,6 +492,7 @@ fn valid(spec: JanitorSpec, config: &JanitorConfig) -> bool {
         && (1..=86_400).contains(&config.interval_seconds)
         && config.idle_threshold_seconds <= 30 * 86_400
         && config.model.len() <= 160
+        && config.effort.len() <= 64
         && config.prompt.len() <= 16_384
         && (spec.prompt.is_empty() || !config.prompt.trim().is_empty())
 }
@@ -567,7 +587,7 @@ fn update(app: &App, module: &str, id: &str, body: Option<Value>) -> Result<Json
         return Err(conflict("The organization blocks this module"));
     }
     if let Some(body) = body {
-        let (_, current) = effective(&tx, &p, module, spec)?;
+        let (default, current) = effective(&tx, &p, module, spec)?;
         let mut config = serde_json::to_value(current).map_err(internal)?;
         let patch = body.as_object().ok_or_else(|| {
             ApiError::new(
@@ -578,6 +598,12 @@ fn update(app: &App, module: &str, id: &str, body: Option<Value>) -> Result<Json
         for (field, value) in patch {
             if p.locked_fields.contains(field) {
                 return Err(conflict("The organization locks this setting"));
+            }
+            if !spec.edits(field) && config.get(field) != Some(value) {
+                return Err(ApiError::new(
+                    StatusCode::BAD_REQUEST,
+                    format!("This janitor has no setting {field}"),
+                ));
             }
             config[field] = value.clone();
         }
@@ -595,7 +621,7 @@ fn update(app: &App, module: &str, id: &str, body: Option<Value>) -> Result<Json
         tx.execute(
             "INSERT INTO janitor_overrides VALUES (?1, ?2, ?3)
              ON CONFLICT(module,id) DO UPDATE SET config=excluded.config",
-            params![module, id, config.to_string()],
+            params![module, id, chosen(spec, &config, &default)?],
         )
         .map_err(internal)?;
     } else {
@@ -608,4 +634,42 @@ fn update(app: &App, module: &str, id: &str, body: Option<Value>) -> Result<Json
     let value = manifest(app, &tx, descriptor, None)?;
     tx.commit().map_err(internal)?;
     Ok(Json(value))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    /// What the settings are once `config` was saved under `spec` and the Host then has `later`.
+    fn after_an_update(spec: JanitorSpec, config: &JanitorConfig, later: JanitorSpec) -> Value {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE janitor_overrides (module TEXT, id TEXT, config TEXT);")
+            .unwrap();
+        let saved = chosen(spec, &json!(config), &spec.config()).unwrap();
+        db.execute(
+            "INSERT INTO janitor_overrides VALUES ('m', ?1, ?2)",
+            [spec.id, saved.as_str()],
+        )
+        .unwrap();
+        let (_, current) = effective(&db, &ModulePolicy::default(), "m", later).unwrap();
+        json!(current)
+    }
+
+    #[test]
+    fn a_built_in_prompt_nobody_changed_is_the_one_of_now() {
+        let spec = super::super::packages::RECORDINGS.janitors[0];
+        let later = JanitorSpec {
+            prompt: "A later prompt.",
+            ..spec
+        };
+        let mut config = spec.config();
+        config.model = "gpt-5.5".into();
+        let current = after_an_update(spec, &config, later);
+        assert_eq!(current["prompt"], "A later prompt.");
+        assert_eq!(current["model"], "gpt-5.5");
+        config.prompt = "The owner's own.".into();
+        let current = after_an_update(spec, &config, later);
+        assert_eq!(current["prompt"], "The owner's own.");
+    }
 }

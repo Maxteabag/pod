@@ -113,6 +113,8 @@ impl Wire for crate::ModuleJanitorDraft {
             interval: Wire::read(&v["interval"])?,
             idle: Wire::read(&v["idle"])?,
             model: Wire::read(&v["model"])?,
+            effort: Wire::read(&v["effort"])?,
+            default_tier: Wire::read(&v["default_tier"])?,
             prompt: Wire::read(&v["prompt"])?,
             active: Wire::read(&v["active"])?,
         })

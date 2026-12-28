@@ -45,3 +45,15 @@ msgstr "तेज़ जैनिटर का मॉडल कितनी ग�
 #. Settings > Janitors, under Deep effort
 msgid "How hard the deep janitors' model thinks."
 msgstr "गहन जैनिटर का मॉडल कितनी गहराई से सोचता है।"
+
+#. Janitor settings, label of the list that picks which default model a janitor uses; the choices are "Deep janitors" and "Fast janitors"
+msgid "Uses the default for"
+msgstr "इनका डिफ़ॉल्ट इस्तेमाल करता है"
+
+#. Modules, name of a janitor (noun): it does what you ask for in passing while you record your thoughts
+msgid "Stream of Thought"
+msgstr "विचारों का प्रवाह"
+
+#. Modules, what the Stream of Thought janitor does; its Live Agent is what listens while a recording runs
+msgid "Read what you say while a recording runs with its Live Agent on, and do what you ask for in passing."
+msgstr "जब Live Agent चालू रखकर रिकॉर्डिंग चल रही हो, तब आपकी बातें पढ़ता है और चलते-चलते कही गई बात पूरी करता है।"

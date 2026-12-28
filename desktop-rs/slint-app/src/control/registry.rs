@@ -154,7 +154,7 @@ fn schema(fields: &str) -> Value {
             "array" => json!({"type":"array","items":{"type":"string"}}),
             "MessageBlock" => schema("message_id,index:integer"),
             "ModuleJanitorDraft" => schema(
-                "hook:integer,tier:integer,debounce,interval,idle,model,prompt,active:boolean",
+                "hook:integer,tier:integer,debounce,interval,idle,model,effort,default_tier:integer,prompt,active:boolean",
             ),
             _ => json!({"type":ty}),
         };

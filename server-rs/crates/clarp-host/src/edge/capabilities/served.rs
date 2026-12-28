@@ -5,6 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // The janitor `live_agent` of the module `recordings`, with `effort` and `default_tier`.
+    ("stream_of_thought_settings", 325),
     ("voice_decision_confirmation", 324),
     ("janitor_preserve_enabled_on_save", 323),
     // The owner's `[conversation_forks] own_turns` setting is read (`conversation_forks.rs`).

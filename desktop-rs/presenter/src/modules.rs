@@ -3,7 +3,7 @@
 use clarp_core::protocol::backend_name;
 use clarp_core::tr;
 use clarp_engine::modules::{
-    ExecutionMode, Hook, Janitor, JanitorPatch, Management, ModuleManifest, Tier,
+    DefaultTier, ExecutionMode, Hook, Janitor, JanitorPatch, Management, ModuleManifest, Tier,
 };
 
 pub fn name(module: &ModuleManifest) -> String {
@@ -128,6 +128,27 @@ pub fn hook_label(hook: Hook) -> String {
         // i18n: Module settings, when a janitor runs: only when someone starts it
         Hook::Manual => tr!("Only when started"),
     }
+}
+
+/// The computer's defaults this janitor can use, none where it has no choice.
+pub fn default_tiers(janitor: &Janitor) -> &'static [DefaultTier] {
+    if janitor.current_config.default_tier.is_some() && janitor.edits("default_tier") {
+        &[DefaultTier::Deep, DefaultTier::Fast]
+    } else {
+        &[]
+    }
+}
+
+pub fn default_tier_label(tier: DefaultTier) -> String {
+    match tier {
+        DefaultTier::Fast => tr!("Fast janitors"),
+        DefaultTier::Deep => tr!("Deep janitors"),
+    }
+}
+
+/// Only a computer that says which settings a janitor has knows of an effort.
+pub fn has_effort(janitor: &Janitor) -> bool {
+    janitor.editable_fields.is_some() && janitor.edits("effort")
 }
 
 /// What a list row says beside the switch: only what the switch cannot.
@@ -279,6 +300,8 @@ pub struct JanitorEdit<'a> {
     pub interval: &'a str,
     pub idle: &'a str,
     pub model: &'a str,
+    pub effort: &'a str,
+    pub default_tier: i32,
     pub prompt: &'a str,
     pub enabled: bool,
 }
@@ -338,6 +361,15 @@ impl JanitorEdit<'_> {
                 }
                 patch.model = Some(self.model.to_owned());
             }
+            if has_effort(janitor) && unlocked("effort") && self.effort != current.effort {
+                patch.effort = Some(self.effort.to_owned());
+            }
+            if unlocked("default_tier") {
+                patch.default_tier = default_tiers(janitor)
+                    .get(at(self.default_tier))
+                    .copied()
+                    .filter(|tier| Some(*tier) != current.default_tier);
+            }
             if unlocked("prompt") && self.prompt != current.prompt {
                 if self.prompt.trim().is_empty() || self.prompt.len() > 16_384 {
                     return Err(tr!("Enter a prompt between 1 and 16,384 bytes."));
@@ -349,5 +381,72 @@ impl JanitorEdit<'_> {
             patch.enabled = Some(self.enabled);
         }
         Ok(patch)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    /// A module with one janitor that has these settings and says that these can be edited.
+    fn module(more: &Value, editable: &Value) -> ModuleManifest {
+        let mut config = json!({
+            "hook": "manual", "debounce_seconds": 0, "interval_seconds": 60,
+            "idle_threshold_seconds": 0, "model": "", "tier": "global", "prompt": "Read.",
+            "enabled": true,
+        });
+        for (key, value) in more.as_object().unwrap() {
+            config[key] = value.clone();
+        }
+        serde_json::from_value(json!({
+            "id": "recordings", "enabled": true, "desired_enabled": true, "default_enabled": true,
+            "restart_required": false, "policy_available": true, "ui_surfaces": [],
+            "org_policy": {"management": "user_managed", "locked_fields": []},
+            "instructions": {"tokenizer": "", "files": [], "tokens_per_turn": 0, "delivery": ""},
+            "janitors": [{
+                "id": "live_agent", "name": "Stream of Thought", "description": "",
+                "hook": {"kind": "manual", "description": "", "scope": "recording",
+                    "debounce_seconds": 0, "interval_seconds": 60},
+                "execution_mode": "personal_subscription_or_explicit_provider",
+                "editable_fields": editable, "customized": false,
+                "default_config": config, "current_config": config,
+                "token_budget": {"estimated_tokens_per_call": 0,
+                    "estimated_tokens_per_active_agent_day": 0, "observed_runs": 0,
+                    "observed_skipped_zero_token": 0, "observed_tokens_24h": 0},
+                "run_log": [],
+            }],
+        }))
+        .unwrap()
+    }
+
+    fn patched(module: &ModuleManifest, effort: &str, default_tier: i32) -> Value {
+        let edit = JanitorEdit {
+            hook: 0,
+            tier: 0,
+            debounce: "9",
+            interval: "9",
+            idle: "9",
+            model: "",
+            effort,
+            default_tier,
+            prompt: "Read.",
+            enabled: true,
+        };
+        json!(edit.patch(module, &module.janitors[0]).unwrap())
+    }
+
+    #[test]
+    fn effort_and_default_are_written_only_where_the_janitor_has_them_and_they_changed() {
+        let fields = json!(["enabled", "default_tier", "model", "effort", "prompt"]);
+        let live = module(&json!({"default_tier": "deep", "effort": "low"}), &fields);
+        assert_eq!(patched(&live, "low", 0), json!({}));
+        assert_eq!(
+            patched(&live, "high", 1),
+            json!({"effort": "high", "default_tier": "fast"})
+        );
+        let without = module(&json!({}), &json!(["model"]));
+        assert_eq!(patched(&without, "high", 1), json!({}));
+        assert!(default_tiers(&without.janitors[0]).is_empty());
     }
 }

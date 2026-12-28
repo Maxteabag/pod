@@ -4,7 +4,7 @@ use crate::headless;
 use beauty_compiler::geometry::Box2;
 use i_slint_core::{items::TextInput, window::WindowInner};
 use serde_json::json;
-use slint::{ComponentHandle, platform::Key};
+use slint::{ComponentHandle, Model, platform::Key};
 use std::time::Duration;
 
 const INTERVAL: &str = "module-editor-interval";
@@ -353,6 +353,67 @@ pub(super) fn keeper(out: String) -> Stage {
             }
             since = elapsed;
             step += 1;
+            false
+        }),
+    )
+}
+
+/// A janitor that says which settings it has: those are shown, and no others.
+pub(super) fn live_agent(out: String) -> Stage {
+    const PATH: &str = "/modules/recordings/janitors/live_agent";
+    const EFFORT: &str = "module-editor-effort";
+    let mut step = 0;
+    let mut since = Duration::ZERO;
+    (
+        "choose the effort of Stream of Thought",
+        Box::new(move |_, w, elapsed| {
+            let bridge = w.global::<ModulesBridge>();
+            if !settled(elapsed - since) || bridge.get_busy() {
+                return false;
+            }
+            match step {
+                0 if !click(w, "module-edit:live_agent") => return false,
+                0 => {}
+                1 => {
+                    let editor = bridge.get_editor();
+                    let defaults: Vec<_> = editor.default_tiers.iter().collect();
+                    check(
+                        defaults == ["Deep janitors", "Fast janitors"]
+                            && editor.draft.default_tier == 0
+                            && item(w, "module-editor-default-tier").is_some(),
+                        "Stream of Thought says which default it uses",
+                    );
+                    check(
+                        item(w, DEBOUNCE).is_none() && item(w, INTERVAL).is_none(),
+                        "and shows no delay, which it does not have",
+                    );
+                    bounds::form(w);
+                    if !click(w, EFFORT) {
+                        return false;
+                    }
+                    replace("high");
+                }
+                2 => {
+                    check(focused(w, EFFORT, "high"), "Effort accepts keyboard edits");
+                    shot(&out, "modules-stream-of-thought");
+                    if !click(w, SAVE) {
+                        return false;
+                    }
+                }
+                _ => {
+                    if !bridge.get_editor().id.is_empty() {
+                        return false;
+                    }
+                    let patches = requests("PATCH", PATH);
+                    check(
+                        patches.len() == 1 && patches[0]["body"] == json!({"effort": "high"}),
+                        "saving writes just the effort",
+                    );
+                    return true;
+                }
+            }
+            step += 1;
+            since = elapsed;
             false
         }),
     )

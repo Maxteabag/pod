@@ -1,6 +1,6 @@
 //! Static package metadata available before a module is installed.
 
-use clarp_protocol::module_policy::{Hook, JanitorConfig, Tier};
+use clarp_protocol::module_policy::{DefaultTier, Hook, JanitorConfig, Tier};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -23,9 +23,21 @@ pub struct JanitorSpec {
     pub prompt: &'static str,
     pub estimated_context_tokens: u64,
     pub estimated_calls_per_active_agent_day: u64,
+    /// The settings that mean something to this janitor. Empty for one that has them all but
+    /// `effort` and `default_tier`.
+    pub editable_fields: &'static [&'static str],
+    pub default_tier: Option<DefaultTier>,
 }
 
 impl JanitorSpec {
+    pub fn edits(self, field: &str) -> bool {
+        if self.editable_fields.is_empty() {
+            !matches!(field, "effort" | "default_tier")
+        } else {
+            self.editable_fields.contains(&field)
+        }
+    }
+
     pub fn config(self) -> JanitorConfig {
         JanitorConfig {
             hook: self.hook,
@@ -36,6 +48,8 @@ impl JanitorSpec {
             tier: Tier::Global,
             prompt: self.prompt.to_owned(),
             enabled: true,
+            effort: String::new(),
+            default_tier: self.default_tier,
         }
     }
 }

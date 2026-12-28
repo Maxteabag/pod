@@ -211,6 +211,7 @@ fn editor(module: &ModuleManifest, janitor: &Janitor) -> ModuleJanitorEdit {
     let config = &janitor.current_config;
     let hooks = present::hooks(janitor);
     let tiers = present::tiers(module);
+    let default_tiers = present::default_tiers(janitor);
     let managed = janitor.execution_mode == ExecutionMode::OrgGateway;
     let uses_model = janitor.execution_mode != ExecutionMode::Rust;
     let lock = |field: &str| module.org_policy.locked_fields.contains(field);
@@ -224,13 +225,18 @@ fn editor(module: &ModuleManifest, janitor: &Janitor) -> ModuleJanitorEdit {
             interval: config.interval_seconds.to_string().into(),
             idle: config.idle_threshold_seconds.to_string().into(),
             model: config.model.as_str().into(),
+            effort: config.effort.as_str().into(),
+            default_tier: index(default_tiers.iter().position(|tier| Some(*tier) == config.default_tier)),
             prompt: config.prompt.as_str().into(),
             active: config.enabled,
         },
         hooks: model(hooks.into_iter().map(|hook| present::hook_label(hook).into()),),
         tiers: model(tiers.into_iter().map(|tier| present::tier_label(tier).into()),),
+        default_tiers: model(default_tiers.iter().map(|tier| present::default_tier_label(*tier).into())),
         managed,
         uses_model,
+        show_delay: janitor.edits("debounce_seconds"),
+        show_effort: present::has_effort(janitor),
         show_model_interval: uses_model && janitor.editable_fields.is_some()
             && janitor.edits("interval_seconds"),
         show_prompt: janitor.edits("prompt"),
@@ -251,6 +257,8 @@ fn editor(module: &ModuleManifest, janitor: &Janitor) -> ModuleJanitorEdit {
         lock_interval: lock("interval_seconds"),
         lock_idle: lock("idle_threshold_seconds"),
         lock_model: lock("model"),
+        lock_effort: lock("effort"),
+        lock_default_tier: lock("default_tier"),
         lock_prompt: lock("prompt"),
         lock_enabled: lock("enabled"),
     }
@@ -350,6 +358,8 @@ fn save(app: &App, window: &AppWindow, id: &str, draft: &ModuleJanitorDraft) {
         interval: &draft.interval,
         idle: &draft.idle,
         model: &draft.model,
+        effort: &draft.effort,
+        default_tier: draft.default_tier,
         prompt: &draft.prompt,
         enabled: draft.active,
     };

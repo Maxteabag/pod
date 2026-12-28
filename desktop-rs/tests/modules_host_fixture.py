@@ -16,6 +16,11 @@ DEFAULT_KEEPER = {
     "interval_seconds": 15, "tier": "global", "enabled": False,
     "model": "gemini-4-hydrogen-low", "prompt": "Maintain agent goals.",
 }
+DEFAULT_LIVE_AGENT = {
+    **DEFAULT_CAPTURE, "hook": "manual", "debounce_seconds": 0, "tier": "global",
+    "prompt": "Do what is asked for in passing.", "default_tier": "deep",
+}
+LIVE_AGENT_FIELDS = ["enabled", "default_tier", "model", "effort", "prompt"]
 KEEPER_FIELDS = ["enabled", "model", "interval_seconds", "debounce_seconds"]
 HOOK_DESCRIPTIONS = {
     "on_message_or_turn_settled": "After a burst of user messages or a settled assistant reply",
@@ -35,6 +40,7 @@ MODULES = {
     "meetings": (False, "user_managed", "chat", "Meeting recording", "Record and transcribe a meeting.", {}),
     "oracle": (True, "org_default", "voice", "Oracle", "Talk to Oracle and reach an agent by voice.", {"pod-oracle-contact": 295}),
     "stories": (True, "user_managed", "chat", "Stories", "Open stories published to the story strip.", {"pod-stories": 210}),
+    "recordings": (True, "user_managed", "library", "Recordings", "Record audio and play recordings.", {"pod-recordings": 640}),
 }
 DESIRED = {}
 OVERRIDES = {}
@@ -79,6 +85,11 @@ def manifest(module_id):
                          DEFAULT_KEEPER, "active_goals", "personal_subscription_or_explicit_provider", 1850, True)
         keeper.update(backend="agy-acp", editable_fields=KEEPER_FIELDS)
         janitors.append(keeper)
+    if module_id == "recordings":
+        live = janitor("live_agent", "Stream of Thought", "Do what you ask for in passing while a recording runs.",
+                       DEFAULT_LIVE_AGENT, "recording", "personal_subscription_or_explicit_provider", 5400, False)
+        live.update(editable_fields=LIVE_AGENT_FIELDS)
+        janitors.append(live)
     return deepcopy({
         "id": module_id, "enabled": enabled, "desired_enabled": desired, "default_enabled": not intentions,
         "restart_required": desired != enabled, "policy_available": True,
@@ -120,11 +131,13 @@ def write(method, path, body):
             return 409, {"error": "Installation locked by organization"}
         DESIRED[module] = enabled
         return 200, manifest(module)
-    if module in {"intentions", "goals"} and parts[2:3] == ["janitors"] and len(parts) >= 4:
+    if module in {"intentions", "goals", "recordings"} and parts[2:3] == ["janitors"] and len(parts) >= 4:
         janitor_id = parts[3]
-        defaults = {"capture": DEFAULT_CAPTURE, "idle": DEFAULT_IDLE} if module == "intentions" else {
-            "goal_keeper": DEFAULT_KEEPER,
-        }
+        defaults = {
+            "intentions": {"capture": DEFAULT_CAPTURE, "idle": DEFAULT_IDLE},
+            "goals": {"goal_keeper": DEFAULT_KEEPER},
+            "recordings": {"live_agent": DEFAULT_LIVE_AGENT},
+        }[module]
         default = defaults.get(janitor_id)
         if default is None:
             return 404, {"error": "Unknown janitor"}
@@ -134,7 +147,8 @@ def write(method, path, body):
         if method == "PATCH" and len(parts) == 4:
             if module == "intentions" and (body.keys() & set(LOCKED) or body.get("tier") == "global"):
                 return 409, {"error": "Setting locked by organization"}
-            if body.keys() - (set(KEEPER_FIELDS) if module == "goals" else default.keys()):
+            editable = {"goals": KEEPER_FIELDS, "recordings": LIVE_AGENT_FIELDS}.get(module, default)
+            if body.keys() - set(editable):
                 return 400, {"error": "Invalid janitor settings"}
             OVERRIDES[janitor_id] = {**OVERRIDES.get(janitor_id, default), **body}
             return 200, manifest(module)

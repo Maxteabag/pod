@@ -120,6 +120,7 @@ pub(super) fn run(out: String) {
     let overview_shot = out.clone();
     let compact_shot = out.clone();
     let keeper_shot = out.clone();
+    let live_agent_shot = out.clone();
     let policy_shot = out.clone();
     let editor_shot = out.clone();
     let actions_shot = out.clone();
@@ -366,6 +367,15 @@ pub(super) fn run(out: String) {
             Box::new(|_, window, _| click(window, "module:goals")),
         ),
         editors::keeper(keeper_shot),
+        (
+            "back to the modules after Goals",
+            Box::new(|_, window, _| click(window, "modules-overview")),
+        ),
+        (
+            "open Recordings settings",
+            Box::new(|_, window, _| click(window, "module:recordings")),
+        ),
+        editors::live_agent(live_agent_shot),
         (
             "back to the module catalogue",
             Box::new(|_, window, _| click(window, "modules-overview")),

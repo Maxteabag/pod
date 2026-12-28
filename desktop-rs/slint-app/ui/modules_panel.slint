@@ -57,6 +57,8 @@ export struct ModuleJanitorDraft {
     interval: string,
     idle: string,
     model: string,
+    effort: string,
+    default-tier: int,
     prompt: string,
     active: bool,
 }
@@ -66,7 +68,10 @@ export struct ModuleJanitorEdit {
     draft: ModuleJanitorDraft,
     hooks: [string],
     tiers: [string],
+    default-tiers: [string],
     uses-model: bool,
+    show-delay: bool,
+    show-effort: bool,
     show-model-interval: bool,
     show-prompt: bool,
     fixed-hook: bool,
@@ -78,6 +83,8 @@ export struct ModuleJanitorEdit {
     lock-interval: bool,
     lock-idle: bool,
     lock-model: bool,
+    lock-effort: bool,
+    lock-default-tier: bool,
     lock-prompt: bool,
     lock-enabled: bool,
 }
@@ -302,6 +309,8 @@ component JanitorEditor inherits VerticalLayout {
     property <string> interval: root.editor.draft.interval;
     property <string> idle: root.editor.draft.idle;
     property <string> model-id: root.editor.draft.model;
+    property <string> effort: root.editor.draft.effort;
+    property <int> default-tier: root.editor.draft.default-tier;
     property <int> tier: root.editor.draft.tier;
     property <string> prompt: root.editor.draft.prompt;
 
@@ -333,7 +342,7 @@ component JanitorEditor inherits VerticalLayout {
     }
     if root.editor.uses-model: VerticalLayout {
         spacing: Space.normal;
-        VerticalLayout {
+        if root.editor.show-delay: VerticalLayout {
             spacing: Space.tight;
             // i18n: Janitor settings, label of the field for the pause before a run
             FieldLabel { text: @tr("Wait before running"); locked: root.editor.lock-debounce; }
@@ -355,6 +364,19 @@ component JanitorEditor inherits VerticalLayout {
             }
         }
         DetailText { text: root.editor.automatic-routing; }
+        if root.editor.default-tiers.length > 0: VerticalLayout {
+            spacing: Space.tight;
+            // i18n: Janitor settings, label of the list that picks which default model a janitor uses; the choices are "Deep janitors" and "Fast janitors"
+            FieldLabel { text: @tr("Uses the default for"); locked: root.editor.lock-default-tier; }
+            SelectBox {
+                height: Grid.u18;
+                accessible-id: "module-editor-default-tier";
+                accessible-label: @tr("Uses the default for");
+                enabled: root.ready && !root.editor.lock-default-tier;
+                model: root.editor.default-tiers;
+                current-index <=> root.default-tier;
+            }
+        }
         HorizontalLayout {
             spacing: Space.normal;
             cross-axis-alignment: end;
@@ -367,6 +389,17 @@ component JanitorEditor inherits VerticalLayout {
                     placeholder-text: @tr("Computer default");
                     text <=> root.model-id;
                     enabled: root.ready && !root.editor.lock-model;
+                }
+            }
+            if root.editor.show-effort: VerticalLayout {
+                spacing: Space.tight;
+                FieldLabel { text: @tr("Effort"); locked: root.editor.lock-effort; }
+                Field {
+                    input-id: "module-editor-effort";
+                    accessible-label: @tr("Effort");
+                    placeholder-text: @tr("Computer default");
+                    text <=> root.effort;
+                    enabled: root.ready && !root.editor.lock-effort;
                 }
             }
             if root.editor.managed: VerticalLayout {
@@ -415,7 +448,8 @@ component JanitorEditor inherits VerticalLayout {
                 ModulesBridge.save(root.editor.id, {
                     hook: hook.current-index, tier: root.tier,
                     debounce: root.debounce, interval: root.interval, idle: root.idle,
-                    model: root.model-id, prompt: root.prompt, active: active.checked,
+                    model: root.model-id, effort: root.effort, default-tier: root.default-tier,
+                    prompt: root.prompt, active: active.checked,
                 });
             }
         }

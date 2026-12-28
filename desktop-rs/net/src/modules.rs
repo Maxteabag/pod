@@ -94,6 +94,14 @@ pub enum Hook {
     Manual,
 }
 
+/// Which of the computer's two janitor defaults a janitor uses where it has no choice of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DefaultTier {
+    Fast,
+    Deep,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct JanitorConfig {
     pub hook: Hook,
@@ -104,6 +112,11 @@ pub struct JanitorConfig {
     pub tier: Tier,
     pub prompt: String,
     pub enabled: bool,
+    /// Absent from a janitor that cannot choose it, and where it is empty.
+    #[serde(default)]
+    pub effort: String,
+    #[serde(default)]
+    pub default_tier: Option<DefaultTier>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -118,6 +131,10 @@ pub struct JanitorPatch {
     pub idle_threshold_seconds: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_tier: Option<DefaultTier>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tier: Option<Tier>,
     #[serde(skip_serializing_if = "Option::is_none")]

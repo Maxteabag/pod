@@ -1,7 +1,7 @@
 //! The client surfaces and agent instructions owned by the optional modules.
 
 use clarp_feature_sdk::nutrition::{JanitorSpec, Package, UiSurface};
-use clarp_protocol::module_policy::Hook;
+use clarp_protocol::module_policy::{DefaultTier, Hook};
 
 const fn surface(
     location: &'static str,
@@ -95,6 +95,8 @@ pub(super) const INTENTIONS: Package = Package {
             prompt: include_str!("intentions/janitor-prompt.txt"),
             estimated_context_tokens: 900,
             estimated_calls_per_active_agent_day: 12,
+            editable_fields: &[],
+            default_tier: None,
         },
         JanitorSpec {
             id: "decision_catcher",
@@ -108,6 +110,8 @@ pub(super) const INTENTIONS: Package = Package {
             prompt: include_str!("intentions/decision-catcher-prompt.txt"),
             estimated_context_tokens: 700,
             estimated_calls_per_active_agent_day: 6,
+            editable_fields: &[],
+            default_tier: None,
         },
         JanitorSpec {
             id: "hygiene",
@@ -121,6 +125,8 @@ pub(super) const INTENTIONS: Package = Package {
             prompt: include_str!("intentions/hygiene-prompt.txt"),
             estimated_context_tokens: 4000,
             estimated_calls_per_active_agent_day: 4,
+            editable_fields: &[],
+            default_tier: None,
         },
         JanitorSpec {
             id: "idle",
@@ -134,6 +140,8 @@ pub(super) const INTENTIONS: Package = Package {
             prompt: "",
             estimated_context_tokens: 0,
             estimated_calls_per_active_agent_day: 0,
+            editable_fields: &[],
+            default_tier: None,
         },
     ],
 };
@@ -161,14 +169,29 @@ pub(super) const ORACLE: Package = package(
     )],
     &["pod-oracle-contact"],
 );
-pub(super) const RECORDINGS: Package = package(
-    &[surface(
+pub(super) const RECORDINGS: Package = Package {
+    ui_surfaces: &[surface(
         "library",
         "Recordings",
         "Record audio, sync automatically to the computer, play and search recordings, and give agents access to audio files with pod-recordings.",
     )],
-    &["pod-recordings"],
-);
+    instructions: &["pod-recordings"],
+    janitors: &[JanitorSpec {
+        id: super::recordings::LIVE_AGENT,
+        name: "Stream of Thought",
+        description: "Read what you say while a recording runs with its Live Agent on, and do what you ask for in passing.",
+        scope: "recording",
+        hook: Hook::Manual,
+        debounce_seconds: 0,
+        interval_seconds: 60,
+        idle_threshold_seconds: 0,
+        prompt: include_str!("recordings/live_agent/prompt.txt"),
+        estimated_context_tokens: 4_000,
+        estimated_calls_per_active_agent_day: 40,
+        editable_fields: &["enabled", "default_tier", "model", "effort", "prompt"],
+        default_tier: Some(DefaultTier::Deep),
+    }],
+};
 pub(super) const STORIES: Package = Package {
     ui_surfaces: &[surface(
         "chat",
@@ -188,6 +211,8 @@ pub(super) const STORIES: Package = Package {
         prompt: include_str!("stories/storyteller-prompt.txt"),
         estimated_context_tokens: 800,
         estimated_calls_per_active_agent_day: 4,
+        editable_fields: &[],
+        default_tier: None,
     }],
 };
 pub(super) const VOICE: Package = package(

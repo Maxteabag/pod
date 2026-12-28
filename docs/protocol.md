@@ -4570,7 +4570,7 @@ Added in contract 285 (`janitor_defaults`); two tiers since contract 313
 | Tier | For | Who follows it |
 |---|---|---|
 | `fast` | asked often, somebody waits for the answer | Attention Arbiter, Decision Catcher, Intentions, Storyteller, call routing (the message delegator), interruptions of speech |
-| `deep` | asked rarely, judgment matters more than speed | Second Thought, Lingering, Goal Keeper, the speech vocabulary curator |
+| `deep` | asked rarely, judgment matters more than speed | Second Thought, Lingering, Goal Keeper, the speech vocabulary curator, the [Live Agent of a recording](#stream-of-thought-the-live-agent-of-a-recording-feature-stream_of_thought-rust-host-contract-320) |
 
 - `GET /janitors/defaults` → `200 OK`:
   ```json
@@ -4999,6 +4999,21 @@ Host's own way back. The Host never sends an e-mail or a message to a person fro
 says that it was said in passing and approves no spending, deleting or sending; it can be taken back until the
 agent has answered it. Agents that Lockdown closes, and agents whose words stay off cloud services, get none,
 and the model is not shown the screen while the chat of such an agent is open.
+
+The owner's settings for it (feature `stream_of_thought_settings`, contract 325) are those of the janitor
+`live_agent` of the module `recordings`: `GET /modules/recordings`, `PATCH /modules/recordings/janitors/live_agent`
+and `POST /modules/recordings/janitors/live_agent/reset`. Its row names what can be set in `editable_fields`;
+another field is `400`.
+
+- `default_tier`: `deep` (the default) or `fast`, the [Janitor Default](#host-janitor-defaults-get-janitorsdefaults-and-patch-janitorsdefaults)
+  whose tool it runs on, and whose model and effort where its own are empty.
+- `model`, `effort`: its own, in the words of that tool. `effort` is left out of the settings while it is empty.
+- `prompt`: its instructions, whole. The built-in ones are in `default_config`.
+- `enabled`: `false` leaves every recording's words unread: a request answers `judged: false` with an `error`.
+
+Only what differs from the defaults is kept, so a setting nobody chose follows the Host's own, a later built-in
+prompt too. A change counts from the next reading. `run_log` has each reading: `worked`, `unchanged`, `error` or
+`skipped`, without the words.
 
 The event `recording.live_agent` (`{"id", "recording_id"}`) says that the timeline changed. It carries no words.
 Discarding the session or deleting the recording deletes the words and the actions.

@@ -1,8 +1,9 @@
 //! What the user wants done, read by a model while they speak.
 //!
 //! The model is given the whole stream and everything it could act on, and its answer is taken as
-//! it is or not at all. Nothing here looks at the words. It is the owner's Deep Janitor Default:
-//! what it gets wrong happens on their phone while they think of something else.
+//! it is or not at all. Nothing here looks at the words. It is the owner's Deep Janitor Default,
+//! unless they chose another for it in the settings of the Recordings module: what it gets wrong
+//! happens on their phone while they think of something else.
 use super::act;
 use super::book::{Action, Live, Segment};
 use crate::bound_privacy::{LeftOut, Reader};
@@ -11,6 +12,7 @@ use crate::features::janitor_defaults::{self, Tier};
 use crate::voice::barge_in_arbiter::resolve_arbiter_runtime;
 use clarp_backend::Reading;
 use clarp_kernel::artifacts::Artifact;
+use clarp_protocol::module_policy::{DefaultTier, JanitorConfig};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -19,7 +21,6 @@ use std::time::Duration;
 /// How long an answer is waited for. The words are judged again with those of the next pause.
 const WITHIN: Duration = Duration::from_secs(45);
 
-const INSTRUCTIONS: &str = include_str!("prompt.txt");
 const SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["actions"],"properties":{"actions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["do","params_json","segment","because","chip","ask_first"],"properties":{"do":{"type":"string"},"params_json":{"type":"string"},"segment":{"type":["integer","null"]},"because":{"type":"string"},"chip":{"type":"string"},"ask_first":{"type":"boolean"}}}}}}"#;
 
 /// What the phone says with a pause, beside its words.
@@ -80,18 +81,23 @@ fn verdict(raw: &str) -> Result<Vec<Wanted>, String> {
 
 pub(super) async fn read(
     app: &App,
+    config: &JanitorConfig,
     live: &Live,
     phone: &Value,
     (segments, actions): (&[Segment], &[Action]),
     moment: &Moment,
 ) -> Result<Vec<Wanted>, String> {
-    let set = janitor_defaults::read(app, Tier::Deep);
-    let resolved = janitor_defaults::resolve(app, Tier::Deep, "", "", "");
+    let tier = match config.default_tier {
+        Some(DefaultTier::Fast) => Tier::Fast,
+        Some(DefaultTier::Deep) | None => Tier::Deep,
+    };
+    let set = janitor_defaults::read(app, tier);
+    let resolved = janitor_defaults::resolve(app, tier, "", &config.model, &config.effort);
     let runtime = resolve_arbiter_runtime(None, &set, &resolved)
         .map_err(|_| "no tool on this computer can read it".to_owned())?;
     let shown = shown(app, live, phone, (segments, actions), moment).await?;
     let reading = Reading {
-        instructions: INSTRUCTIONS.to_owned(),
+        instructions: config.prompt.clone(),
         asked: format!("INPUT:\n{shown}"),
         schema: SCHEMA.to_owned(),
         model: runtime.model,

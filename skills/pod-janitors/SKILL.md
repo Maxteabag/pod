@@ -21,7 +21,7 @@ A janitor runs on the default of its tier unless it was given a model of its own
 - **Fast** (asked often, somebody waits): Attention Arbiter, Decision Catcher,
   Intentions, Storyteller, call routing.
 - **Deep** (asked rarely, judgment matters most): Second Thought, Lingering, Goal
-  Keeper, the speech vocabulary curator. It is the same value as `provider` and
+  Keeper, the speech vocabulary curator, Stream of Thought. It is the same value as `provider` and
   `model` of `/proactive-settings`.
 
 Read or change them on the local Host:
@@ -74,6 +74,22 @@ says `story_does_not_fit`.
 Owners can inspect runs and edit the model, prompt, debounce or enabled switch
 in Desktop Modules or via `PATCH /modules/stories/janitors/storyteller`.
 The manual `pod-story` command remains available with Stories enabled.
+
+## Stream of Thought (the Live Agent of a recording)
+
+With `stream_of_thought_settings` (Host contract 325), `GET /modules/recordings` lists
+`live_agent`: what reads the user's words while a recording runs with its Live Agent on, and
+does what they ask for in passing. No app starts such a recording yet; the settings can be
+made ahead. It follows the Deep default and the built-in instructions until told otherwise.
+
+- `pod-admin modules janitor recordings live_agent --set '{"model": "…", "effort": "high"}'`
+- Fields: `enabled`, `default_tier` (`deep` or `fast`: whose tool, model and effort it takes
+  where its own are empty), `model`, `effort`, `prompt` (the whole instructions). Others are refused.
+- `--reset` instead of `--set` puts all of them back. A field that was not changed follows the
+  Host's own, later built-in instructions too.
+- `run_log` says what each reading came to (`worked`, `unchanged`, `error`, `skipped`), without the words.
+
+Desktop shows it in **Settings → Connected Host → Modules → Recordings**.
 
 ## Intentions and Q&A
 

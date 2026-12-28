@@ -28,7 +28,8 @@ pub(crate) enum Tier {
     /// Attention Arbiter, Decision Catcher, Intentions, Storyteller, call routing, interruptions,
     /// what is said to an agent that waits to speak.
     Fast,
-    /// Second Thought, Lingering, Goal Keeper, the speech vocabulary curator.
+    /// Second Thought, Lingering, Goal Keeper, the speech vocabulary curator, the Live Agent of a
+    /// recording.
     Deep,
 }
 

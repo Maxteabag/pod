@@ -26,6 +26,10 @@ asked = sys.stdin.read()
 root = Path("__ROOT__")
 with open(root / "asked", "a", encoding="utf-8") as log:
     log.write(json.dumps(json.loads(asked[asked.index("INPUT:\n") + 7:])) + "\n")
+effort = [arg.split("=")[1].strip('"') for arg in args if arg.startswith("model_reasoning_effort=")]
+with open(root / "ran", "a", encoding="utf-8") as log:
+    ran = {"model": args[args.index("--model") + 1], "effort": "".join(effort)}
+    log.write(json.dumps({**ran, "instructions": asked[:asked.index("INPUT:\n")].strip()}) + "\n")
 while (root / "hold").exists():
     time.sleep(0.02)
 answers = root / "answers"
@@ -74,7 +78,16 @@ impl Stage {
 
     /// Everything the model was asked so far.
     fn asked(&self) -> Vec<Value> {
-        std::fs::read_to_string(self.place.root.join("asked"))
+        self.logged("asked")
+    }
+
+    /// The model, effort and instructions of the last reading.
+    fn ran(&self) -> Value {
+        self.logged("ran").pop().unwrap()
+    }
+
+    fn logged(&self, what: &str) -> Vec<Value> {
+        std::fs::read_to_string(self.place.root.join(what))
             .unwrap_or_default()
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
@@ -95,6 +108,24 @@ fn wants_live(what: &str, params: &Value) -> String {
     let mut wanted: Value = serde_json::from_str(&wants(what, params, 0, false)).unwrap();
     wanted["actions"][0]["segment"] = Value::Null;
     wanted.to_string()
+}
+
+const SETTINGS: &str = "/modules/recordings/janitors/live_agent";
+const BUILT_IN: &str = include_str!("../../src/features/recordings/live_agent/prompt.txt");
+
+/// The Live Agent among the janitors of a module as the Host tells it.
+fn live_agent(module: &Value) -> Value {
+    let mut janitors = module["janitors"].as_array().unwrap().iter();
+    janitors
+        .find(|row| row["id"] == "live_agent")
+        .unwrap()
+        .clone()
+}
+
+fn set(host: &Host, fields: &Value) -> Value {
+    let (code, module) = host.ask("PATCH", SETTINGS, Some(fields));
+    assert_eq!(code, 200, "{module}");
+    live_agent(&module)
 }
 
 fn phone_state() -> Value {
@@ -582,4 +613,115 @@ fn words_that_arrive_while_the_model_reads_are_read_together_and_the_newest() {
     // It was asked for in words that settled while they were read.
     assert_eq!(asked[1]["done"][0]["segment"], 1, "{}", asked[1]);
     assert_eq!(timeline(&host, &id)[1..3], [said[1].1, "lockdown.note_add"]);
+}
+
+#[test]
+fn the_owner_chooses_what_it_runs_on_and_what_it_is_told_and_can_take_it_back() {
+    let stage = Stage::new("sot-settings");
+    let host = stage.start();
+    let fast = json!({"fast": {"backend": "codex", "model": "gpt-5.3-codex", "effort": "medium"}});
+    assert_eq!(host.ask("PATCH", "/janitors/defaults", Some(&fast)).0, 200);
+    let id = record(&host, "settings");
+    let mut seq = 0;
+    let mut runs_on = |model: &str, effort: &str, told: &str| {
+        seq += 1;
+        let answer = pause(&host, &id, seq, &format!("Thought {seq}."));
+        assert_eq!(answer["judged"], true, "{answer}");
+        let ran = json!({"model": model, "effort": effort, "instructions": told.trim()});
+        assert_eq!(stage.ran(), ran);
+    };
+
+    // Nothing chosen: the Deep default of now, and the built-in instructions.
+    let built_in = live_agent(&host.get("/modules/recordings"));
+    assert_eq!(built_in["customized"], false, "{built_in}");
+    assert_eq!(built_in["default_config"]["prompt"], BUILT_IN);
+    assert_eq!(built_in["default_config"]["default_tier"], "deep");
+    let has = json!(["enabled", "default_tier", "model", "effort", "prompt"]);
+    assert_eq!(built_in["editable_fields"], has);
+    runs_on("gpt-5.4", "low", BUILT_IN);
+    let deep = json!({"deep": {"model": "gpt-5.4-pro"}});
+    assert_eq!(host.ask("PATCH", "/janitors/defaults", Some(&deep)).0, 200);
+    runs_on("gpt-5.4-pro", "low", BUILT_IN);
+
+    // Each setting by itself: what is not chosen goes on following.
+    set(&host, &json!({"model": "gpt-5.5"}));
+    runs_on("gpt-5.5", "low", BUILT_IN);
+    set(&host, &json!({"effort": "high"}));
+    runs_on("gpt-5.5", "high", BUILT_IN);
+    let own = "Do nothing but write notes.";
+    let shown = set(&host, &json!({"prompt": own}));
+    assert_eq!(shown["customized"], true, "{shown}");
+    assert_eq!(shown["current_config"]["prompt"], own);
+    assert_eq!(shown["default_config"]["prompt"], BUILT_IN);
+    runs_on("gpt-5.5", "high", own);
+    set(
+        &host,
+        &json!({"model": "", "effort": "", "default_tier": "fast"}),
+    );
+    runs_on("gpt-5.3-codex", "medium", own);
+
+    // Settings that would do nothing are refused, here and on a janitor without these.
+    let refused = [
+        (SETTINGS, json!({"hook": "on_turn_finished"})),
+        (SETTINGS, json!({"debounce_seconds": 5})),
+        (SETTINGS, json!({"default_tier": "deepest"})),
+        (SETTINGS, json!({"prompt": " "})),
+        (SETTINGS, json!({"effort": "x".repeat(65)})),
+        (
+            "/modules/stories/janitors/storyteller",
+            json!({"effort": "high"}),
+        ),
+    ];
+    for (path, fields) in &refused {
+        let (code, why) = host.ask("PATCH", path, Some(fields));
+        assert_eq!(code, 400, "{path} {fields}: {why}");
+    }
+    runs_on("gpt-5.3-codex", "medium", own);
+
+    let (code, module) = host.ask("POST", &format!("{SETTINGS}/reset"), None);
+    assert_eq!(code, 200, "{module}");
+    let reset = live_agent(&module);
+    assert_eq!(reset["customized"], false, "{reset}");
+    assert_eq!(reset["current_config"], built_in["default_config"]);
+    runs_on("gpt-5.4-pro", "low", BUILT_IN);
+    let runs = live_agent(&host.get("/modules/recordings"))["run_log"].clone();
+    assert_eq!(runs.as_array().unwrap().len(), 9, "{runs}");
+    assert_eq!(runs[0]["outcome"], "unchanged", "{runs}");
+}
+
+#[test]
+fn switched_off_in_the_settings_it_reads_nothing_and_does_nothing_it_was_about_to() {
+    let stage = Stage::new("sot-off");
+    let host = stage.start();
+    let id = record(&host, "off");
+    set(&host, &json!({"enabled": false}));
+    let off = pause(&host, &id, 0, "Note that the lamp is broken.");
+    assert_eq!(off["judged"], false, "{off}");
+    assert!(off["error"].as_str().unwrap().contains("off"), "{off}");
+    assert_eq!(stage.asked().len(), 0);
+
+    // Switched off while the model reads.
+    set(&host, &json!({"enabled": true}));
+    let note = wants("lockdown.note_add", &json!({"text": "Lamp"}), 0, false);
+    stage.answers(&[&note, &note]);
+    let hold = stage.place.root.join("hold");
+    std::fs::write(&hold, "").unwrap();
+    std::thread::scope(|scope| {
+        let reading = scope.spawn(|| pause(&host, &id, 1, "The boat is fine."));
+        wait_for("the reading", || !stage.asked().is_empty());
+        set(&host, &json!({"enabled": false}));
+        std::fs::remove_file(&hold).unwrap();
+        let answer = reading.join().unwrap();
+        assert_eq!(
+            (&answer["judged"], &answer["actions"]),
+            (&json!(false), &json!([]))
+        );
+    });
+    assert_eq!(host.get("/lockdown/notes")["notes"], json!([]));
+
+    // On again, the words that were kept are read.
+    set(&host, &json!({"enabled": true}));
+    let read = pause(&host, &id, 2, "So is the pier.");
+    assert_eq!(read["actions"][0]["status"], "applied", "{read}");
+    assert_eq!(stage.asked()[1]["stream"].as_array().unwrap().len(), 3);
 }
