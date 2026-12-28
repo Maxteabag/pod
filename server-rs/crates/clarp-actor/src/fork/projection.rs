@@ -216,6 +216,30 @@ impl Actor {
         }))
     }
 
+    /// Whether the running turn is the user's own, so that what they write now may be about it
+    /// (a correction, more to do): it began for them, or words of theirs were given to it and
+    /// are not answered yet. The words a fork took, and did not give back, are not the turn's.
+    pub fn runs_for_the_user(&self) -> Result<bool, ActorError> {
+        let agent = self.recorder.agent();
+        if agent.live_began_for_the_user() {
+            return Ok(true);
+        }
+        let live = agent.live().map(Turn::id);
+        for (turn, follow) in agent.joins() {
+            if Some(follow.join.into) != live || follow.stage == JoinStage::Settled {
+                continue;
+            }
+            let with_fork = self.fork.record.as_ref().is_some_and(|record| {
+                let mut asked = record.asked.iter();
+                asked.any(|asked| asked.turn == turn.0 && asked.stage != Stage::GivenBack)
+            });
+            if !with_fork && self.message_at(follow.message_seq)?.origin.is_user_send() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Takes the fork up as the log has it, when the actor is opened: a turn of it that ran
     /// on is read up to where the log is and followed again.
     pub(crate) fn fork_take_up(

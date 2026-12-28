@@ -56,7 +56,7 @@ impl Worker {
             && Actor::fork_answers(message)
             && let Some(actor) = self.actor.as_ref()
             && actor.fork_beside()?.is_some()
-            && self.fork_allowed()
+            && self.fork_allowed()?
         {
             return Ok(Plan::Steer);
         }
@@ -69,13 +69,19 @@ impl Worker {
         Ok(self.plan_for(asked, words))
     }
 
-    pub(super) fn fork_allowed(&self) -> bool {
-        crate::conversation_forks::may_fork(
+    /// Whether the owner lets a fork answer beside the turn that runs now.
+    pub(super) fn fork_allowed(&self) -> Result<bool, ActorError> {
+        let own_turn = match self.actor.as_ref() {
+            Some(actor) => actor.runs_for_the_user()?,
+            None => false,
+        };
+        Ok(crate::conversation_forks::may_fork(
             &self.setup.record.backend,
             super::chat_view(&self.setup),
             &self.setup.record.agent_id,
             &self.setup.record.session,
-        )
+            own_turn,
+        ))
     }
 
     /// What an owner's own send said to the agent now does while a turn runs, by what it asks

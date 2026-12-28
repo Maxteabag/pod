@@ -782,6 +782,11 @@ Rules:
   Apps draw the fork when the feature is listed in `/server-info` and the agent's row
   in `/agents/snapshot` has `conversation_fork: true`. The Host enables eligible agents
   by default. The owner can disable forks or limit them with `[conversation_forks]`.
+  From contract 322 (`conversation_fork_own_turns`), `own_turns = false` there keeps forks
+  beside every turn that is not the user's own (another agent's message, a schedule, an
+  automation, a goal's wake) and gives what the user writes during a turn of their own to
+  that turn, as where no fork is available. A turn that was given the user's words counts as
+  theirs until it has answered them. The agent's row still says `conversation_fork: true`.
   From contract 263 (`conversation_fork_all_turns`), a default send in Conversation view
   can go straight to a read-only fork beside a running main turn with either `user` or
   `agents` audience. Claude, Codex, OpenCode, DeepSeek and Grok copy the main provider
@@ -2227,7 +2232,8 @@ send now is waited for, whatever was asked: `steer` or `take_over` answer `while
 "after_turn"` with reason `turn_not_cuttable`. Where such a turn takes words now, `steer` reads
 the send in as usual. Where a conversation fork answers the user beside
 the agent's own turn (feature `conversation_fork_all_turns`, contract 263), `steer` and
-an omitted `while_busy` prefer the fork to steering or waiting on the main turn. An explicit
+an omitted `while_busy` prefer the fork to steering or waiting on the main turn, except beside
+the user's own turn where the owner set `own_turns = false` (contract 322). An explicit
 `after_turn` or `take_over` acts on the main turn. Session view keeps its usual busy-send
 behavior.
 

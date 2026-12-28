@@ -5,6 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // The owner's `[conversation_forks] own_turns` setting is read (`conversation_forks.rs`).
+    ("conversation_fork_own_turns", 322),
     ("janitor_capture_ready", 321),
     // `/recordings/sessions/{id}/live-agent`: what is asked for in passing while a recording runs.
     ("stream_of_thought", 320),

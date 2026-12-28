@@ -27,7 +27,7 @@ impl Worker {
                         .actor
                         .as_ref()
                         .is_some_and(|actor| actor.live_turn().is_some())
-                    && self.fork_allowed()))
+                    && self.fork_allowed()?))
         {
             loop {
                 let (read, more) = self.spool_step()?;
@@ -131,7 +131,7 @@ impl Worker {
             && let Some(actor) = self.actor.as_ref()
             && let Some(goes) = actor.owner_goes_first(&message.origin)?
             && !(Actor::fork_answers(message)
-                && self.fork_allowed()
+                && self.fork_allowed()?
                 && actor.fork_beside()?.is_some())
             && !(can_offer_steering && actor.can_steer(message))
         {
@@ -163,7 +163,7 @@ impl Worker {
         can_offer_steering: bool,
         made_way: &mut MadeWay,
     ) -> Result<AskOutcome, ActorError> {
-        let forks_allowed = matches!(&ask, Ask::Send { .. }) && self.fork_allowed();
+        let forks_allowed = matches!(&ask, Ask::Send { .. }) && self.fork_allowed()?;
         let Some(actor) = self.actor.as_mut() else {
             return Ok(None);
         };

@@ -141,6 +141,8 @@ mod files;
 mod fluid_call;
 #[path = "host/folder_missing.rs"]
 mod folder_missing;
+#[path = "host/fork_beside_hidden_turn.rs"]
+mod fork_beside_hidden_turn;
 #[path = "host/form_attention.rs"]
 mod form_attention;
 #[path = "host/goal_keeper_prompt.rs"]

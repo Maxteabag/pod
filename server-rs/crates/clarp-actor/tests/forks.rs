@@ -330,8 +330,11 @@ fn the_fork_answers_at_once_takes_the_next_message_and_opens_the_next_turn_with_
     busy_for_an_agent(&mut world, &mut actor);
     let conversation = world.profile.conversation_id.clone();
 
-    // The user writes: a fork of the agent's own session answers.
+    // The user writes: a fork of the agent's own session answers. The turn it runs beside
+    // stays the other agent's: the words went to the fork.
+    assert!(!actor.runs_for_the_user().unwrap());
     assert!(world.user(&mut actor, "u-1", "Are you there?"));
+    assert!(!actor.runs_for_the_user().unwrap());
     let first = world.forks[0].clone();
     assert_eq!(first.spool, world.fork(2));
     assert_eq!(arg_after(&first, "--resume"), Some(conversation.as_str()));
@@ -480,6 +483,7 @@ fn a_users_turn_can_be_forked() {
     bind(&mut world, &spool, "claude", &session);
     world.hint(&mut actor);
     assert!(actor.status().live.is_some());
+    assert!(actor.runs_for_the_user().unwrap());
     assert!(world.user(&mut actor, "u-2", "And another"));
     assert_eq!(world.forks.len(), 1);
     assert!(

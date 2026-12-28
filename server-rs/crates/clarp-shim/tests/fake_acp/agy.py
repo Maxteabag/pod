@@ -7,7 +7,7 @@
 # Scenario `steer` meets a second session/prompt as agy 1.5 does (seen on 23 Nov 2026): the
 # running prompt is answered at once as ended and the work goes on under the new one. The
 # first prompt's text says how (`case-tool`, `case-writing`, `case-sentence`, `case-closing`, `case-background`, `case-refused`,
-# `case-stop`, `case-after`, `case-hold`, the paragraph cases in `WRITTEN`, and the cut cases in `CUTS`); a prompt that names `add-...` and no case is a message run as a turn of its
+# `case-stop`, `case-after`, `case-hold`, `case-busy...`, the paragraph cases in `WRITTEN`, and the cut cases in `CUTS`); a prompt that names `add-...` and no case is a message run as a turn of its
 # own, answered `separate-add-...`. It waits for files beside it (`taken-<mode>`: say a word
 # under the new prompt; `release-<mode>`: answer) and leaves files for the test
 # (`working-<mode>`, `received-<message>`). With a file `slow-open` beside it, it opens a
@@ -304,6 +304,14 @@ def steering(mid, sid, words):
             kept.write(said_in(second))
         text(sid, "agent_message_chunk", "KIWI")
         return result(second["id"], {"stopReason": "end_turn", "usage": {"inputTokens": 10, "outputTokens": 5}})
+    if mode.startswith("busy"):
+        # A command that runs until the test lets it end, whatever is sent meanwhile.
+        tool(sid, "in_progress")
+        touch("working-" + mode)
+        wait_file("release-" + mode)
+        tool(sid, "completed")
+        text(sid, "agent_message_chunk", "after-" + mode)
+        return result(mid, {"stopReason": "end_turn"})
     if mode == "after":
         # Answered before anything else comes: what comes later is a prompt of its own.
         text(sid, "agent_message_chunk", "first-after")
@@ -386,6 +394,11 @@ def ask(sid, options, title, kind=None):
 
 
 def prompt(mid, sid, words=""):
+    if scenario == "steer" and "You are a short-lived fork" in words:
+        # A conversation fork: the user's words come first, or after what was said before.
+        asked = re.findall(r"ask-[a-z0-9-]+", words[:words.index("You are a short-lived fork")])
+        text(sid, "agent_message_chunk", "fork-" + (asked[-1] if asked else "unasked"))
+        return result(mid, {"stopReason": "end_turn"})
     if scenario == "steer":
         alone = re.search(r"add-[a-z0-9-]+", words)
         if alone and "case-" not in words:
@@ -466,6 +479,8 @@ def prompt(mid, sid, words=""):
 
 
 def default_session_id():
+    if os.environ.get("CLARP_FORK") == "1":
+        return "conv-fork"  # A conversation of its own beside the agent's, as agy makes it.
     return "conv-replacement" if scenario == "resume-lost" else "conv-new"
 
 

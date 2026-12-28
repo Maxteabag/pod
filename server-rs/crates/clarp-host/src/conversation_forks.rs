@@ -8,7 +8,15 @@
 //! enabled = true
 //! # Optional: restrict to specific agent sessions or ids, or use ["*"] for all.
 //! # agents = ["agent-1"]
+//! # Optional: fork only beside a turn that is not the user's own (another agent's message, a
+//! # schedule, an automation, a goal's wake). What the user writes during a turn of theirs then
+//! # goes into that turn, which can act on it; a fork is read-only and cannot stop the work.
+//! # own_turns = false
 //! ```
+//!
+//! `enabled = false` turns forks off beside every turn, also those the user cannot see: their
+//! message then waits until the turn's tool reads it, in silence. To keep corrections in the
+//! user's own turn, set `own_turns = false` instead.
 
 use clarp_kernel::chat_view::View;
 
@@ -33,10 +41,28 @@ impl Named {
 
     /// Whether a message of the user's to this agent may go to its fork under this setting:
     /// a compatible backend, Conversation view (Session view is the one session, and is never
-    /// forked), and permitted by `[conversation_forks]`.
-    #[cfg(test)]
-    fn may_fork(&self, backend: &str, view: View, agent_id: &str, session: &str) -> bool {
-        view == View::Conversation && self.allows(backend, agent_id, session)
+    /// forked), and permitted by `[conversation_forks]` beside the turn that runs, which is the
+    /// user's own or not (`own_turn`).
+    fn may_fork(
+        &self,
+        backend: &str,
+        view: View,
+        agent_id: &str,
+        session: &str,
+        own_turn: bool,
+    ) -> bool {
+        view == View::Conversation
+            && self.allows(backend, agent_id, session)
+            && (!own_turn || self.beside_own_turns())
+    }
+
+    /// Whether forks also answer beside the user's own turn: yes, unless `own_turns = false`.
+    fn beside_own_turns(&self) -> bool {
+        self.0
+            .as_ref()
+            .and_then(|section| section.get("own_turns"))
+            .and_then(toml::Value::as_bool)
+            != Some(false)
     }
 }
 
@@ -68,10 +94,16 @@ fn allows_agent(section: Option<&toml::Value>, agent_id: &str, session: &str) ->
 /// Whether a message of the user's to this agent may go to its fork: a backend that supports
 /// conversation forks, the chat seen in Conversation view (Session view is the one session, and
 /// is never forked), and permitted by the owner's `[conversation_forks]` setting (enabled by
-/// default). Whether its own turn can run alongside a fork is the actor's to say
-/// ([`clarp_actor::Actor::fork_take`]).
-pub(crate) fn may_fork(backend: &str, view: View, agent_id: &str, session: &str) -> bool {
-    view == View::Conversation && Named::read().allows(backend, agent_id, session)
+/// default; beside the user's own turn, `own_turn`, unless `own_turns = false`). Whether its own
+/// turn can run alongside a fork is the actor's to say ([`clarp_actor::Actor::fork_take`]).
+pub(crate) fn may_fork(
+    backend: &str,
+    view: View,
+    agent_id: &str,
+    session: &str,
+    own_turn: bool,
+) -> bool {
+    view == View::Conversation && Named::read().may_fork(backend, view, agent_id, session, own_turn)
 }
 
 /// Puts `extra` (Claude Code settings, JSON) into the turn's arguments: into the `--settings`
@@ -124,18 +156,18 @@ mod tests {
         ] {
             assert!(absent.allows(backend, "a-1", "oak"), "{backend}");
             assert!(
-                absent.may_fork(backend, View::Conversation, "a-1", "oak"),
+                absent.may_fork(backend, View::Conversation, "a-1", "oak", true),
                 "{backend}"
             );
             assert!(
-                !absent.may_fork(backend, View::Session, "a-1", "oak"),
+                !absent.may_fork(backend, View::Session, "a-1", "oak", true),
                 "{backend} must not fork in Session view"
             );
         }
         for backend in ["gateway", "unknown"] {
             assert!(!absent.allows(backend, "a-1", "oak"), "{backend}");
             assert!(
-                !absent.may_fork(backend, View::Conversation, "a-1", "oak"),
+                !absent.may_fork(backend, View::Conversation, "a-1", "oak", true),
                 "{backend}"
             );
         }
@@ -152,7 +184,7 @@ mod tests {
             let off = named_from(text);
             assert!(!off.allows("claude", "a-1", "oak"), "{text}");
             assert!(
-                !off.may_fork("claude", View::Conversation, "a-1", "oak"),
+                !off.may_fork("claude", View::Conversation, "a-1", "oak", true),
                 "{text}"
             );
             assert!(!off.allows("codex", "a-2", "birch"), "{text}");
@@ -172,11 +204,11 @@ mod tests {
             assert!(all.allows("claude", "a-1", "oak"), "{text}");
             assert!(all.allows("codex", "a-2", "birch"), "{text}");
             assert!(
-                all.may_fork("claude", View::Conversation, "a-1", "oak"),
+                all.may_fork("claude", View::Conversation, "a-1", "oak", true),
                 "{text}"
             );
             assert!(
-                !all.may_fork("claude", View::Session, "a-1", "oak"),
+                !all.may_fork("claude", View::Session, "a-1", "oak", true),
                 "{text}"
             );
             assert!(all.allows("muse", "a-1", "oak"), "{text}");
@@ -188,17 +220,17 @@ mod tests {
     fn explicit_allowlist_restricts_and_empty_list_disables_all() {
         let narrow = named_from("[conversation_forks]\nagents = [\"oak\", \" a-2 \"]\n");
         assert!(narrow.allows("claude", "a-1", "oak"));
-        assert!(narrow.may_fork("claude", View::Conversation, "a-1", "oak"));
-        assert!(!narrow.may_fork("claude", View::Session, "a-1", "oak"));
+        assert!(narrow.may_fork("claude", View::Conversation, "a-1", "oak", true));
+        assert!(!narrow.may_fork("claude", View::Session, "a-1", "oak", true));
         assert!(narrow.allows("muse", "a-1", "oak"));
         assert!(!narrow.allows("muse", "a-3", "birch"));
         assert!(narrow.allows("claude", "a-2", "other"));
         assert!(!narrow.allows("claude", "a-3", "birch"));
-        assert!(!narrow.may_fork("claude", View::Conversation, "a-3", "birch"));
+        assert!(!narrow.may_fork("claude", View::Conversation, "a-3", "birch", true));
 
         let empty_list = named_from("[conversation_forks]\nagents = []\n");
         assert!(!empty_list.allows("claude", "a-1", "oak"));
-        assert!(!empty_list.may_fork("claude", View::Conversation, "a-1", "oak"));
+        assert!(!empty_list.may_fork("claude", View::Conversation, "a-1", "oak", true));
 
         let blank_entry = named_from("[conversation_forks]\nagents = [\"\"]\n");
         assert!(!blank_entry.allows("claude", "", ""));
@@ -211,12 +243,38 @@ mod tests {
     }
 
     #[test]
+    fn own_turns_false_keeps_forks_beside_every_turn_that_is_not_the_users() {
+        let beside = |text: &str, own_turn| {
+            named_from(text).may_fork("agy-acp", View::Conversation, "a-1", "oak", own_turn)
+        };
+        for text in [
+            "[conversation_forks]\nown_turns = false\n",
+            "[conversation_forks]\nenabled = true\nown_turns = false\n",
+            "[conversation_forks]\nagents = [\"oak\"]\nown_turns = false\n",
+        ] {
+            assert!(beside(text, false), "{text}");
+            assert!(!beside(text, true), "{text}");
+            // The agent still forks: its row says so.
+            assert!(named_from(text).allows("agy-acp", "a-1", "oak"), "{text}");
+        }
+        for text in [
+            "[conversation_forks]\n",
+            "[conversation_forks]\nown_turns = true\n",
+            "conversation_forks = true\n",
+        ] {
+            assert!(beside(text, false) && beside(text, true), "{text}");
+        }
+        let off = "[conversation_forks]\nenabled = false\nown_turns = false\n";
+        assert!(!beside(off, false) && !beside(off, true));
+    }
+
+    #[test]
     fn session_view_and_unsupported_tools_never_fork() {
-        assert!(!Named(None).may_fork("gateway", View::Conversation, "a-1", "x"));
-        assert!(!Named(None).may_fork("muse", View::Session, "a-1", "x"));
-        assert!(!Named(None).may_fork("agy-acp", View::Session, "a-1", "x"));
-        assert!(!may_fork("claude", View::Session, "a-1", "x"));
-        assert!(!may_fork("codex", View::Session, "a-1", "x"));
+        assert!(!Named(None).may_fork("gateway", View::Conversation, "a-1", "x", true));
+        assert!(!Named(None).may_fork("muse", View::Session, "a-1", "x", true));
+        assert!(!Named(None).may_fork("agy-acp", View::Session, "a-1", "x", true));
+        assert!(!may_fork("claude", View::Session, "a-1", "x", true));
+        assert!(!may_fork("codex", View::Session, "a-1", "x", true));
         assert!(clarp_backend::supports_conversation_fork("claude"));
         assert!(clarp_backend::supports_conversation_fork("codex"));
         assert!(clarp_backend::supports_conversation_fork("opencode"));

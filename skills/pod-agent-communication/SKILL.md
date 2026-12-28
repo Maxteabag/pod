@@ -156,6 +156,14 @@ Codex, OpenCode, DeepSeek, Grok, Antigravity ACP and Muse when the agent's
 receives a merge note at its next turn. Session view keeps its single-session behavior.
 Explicit `after_turn` and `take_over` act on the main turn.
 
+The owner sets this in `[conversation_forks]` of the Host's `config.toml`, which the Host reads
+anew at each message. `enabled = false` also removes the fork beside turns the user cannot see
+(another agent's message, a schedule), so the user waits in silence until the running tool
+lets the turn read them. To have corrections reach the user's own turn, keep `enabled = true`
+and set `own_turns = false`: forks then answer only beside turns that are not the user's. This
+needs a Host advertising `conversation_fork_own_turns` (contract 322); an older Host ignores
+the key and forks beside every turn. Change it only when the user asked for it.
+
 What the user's Send does while an agent works is one owner setting on a Rust Host
 from contract 208 (feature `send_while_busy`): `GET /send-settings` says `while_busy`,
 `steer` (the default), `after_turn` or `take_over`; the apps send it with the user's

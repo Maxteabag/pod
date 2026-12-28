@@ -809,7 +809,8 @@ Host (contract 197, feature `queue_steer`, issue 867): `POST /turn-queue/<id>/st
 Conversation forks (issue 718, contract 153, feature `conversation_fork`) are available
 on the Rust Host only, for the agents its owner names in `[conversation_forks] agents` of the
 Host's `config.toml` (read anew at each message and each snapshot; the snapshot says so per
-agent as `conversation_fork`). In Conversation view, a message of the user's to such a Claude
+agent as `conversation_fork`; with `own_turns = false`, contract 322, only beside turns that are
+not the user's own). In Conversation view, a message of the user's to such a Claude
 Code agent while its own turn works for other agents is answered at once by a fork of the
 agent's session (`--resume <session> --fork-session --session-id <fork>`), in the same
 conversation; the next message goes to the same fork, and the agent's own next turn opens with
