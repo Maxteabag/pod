@@ -9,6 +9,15 @@ use flate2::read::GzDecoder;
 
 const KEEP: &str = "private, no-cache";
 
+/// An answer without the time it was made at, which its tag does not count either.
+fn timeless(body: &[u8]) -> Value {
+    let mut said: Value = serde_json::from_slice(body).unwrap();
+    if let Some(now) = said.pointer_mut("/lockdown/server_now_ms") {
+        *now = Value::Null;
+    }
+    said
+}
+
 #[test]
 fn the_snapshot_and_the_artifact_list_are_tagged_for_their_caller_through_the_hosts_layers() {
     let place = Place::new("list-etags");
@@ -52,7 +61,7 @@ fn the_snapshot_and_the_artifact_list_are_tagged_for_their_caller_through_the_ho
         assert_eq!(held.header("cache-control"), KEEP, "{path}");
 
         // From this machine a client that takes plain is sent it plain (issue 932): the same
-        // tag, the same bytes, and still told that the answer varies by what was asked.
+        // tag, the same answer, and still told that the answer varies by what was asked.
         let here = get(path, &[("Accept-Encoding", "gzip")]);
         assert_eq!(here.status, 200, "{path}");
         assert_eq!(here.header("content-encoding"), "", "{path}");
@@ -60,7 +69,7 @@ fn the_snapshot_and_the_artifact_list_are_tagged_for_their_caller_through_the_ho
         let varies = (here.headers.iter())
             .any(|(name, value)| name == "vary" && value.contains("Accept-Encoding"));
         assert!(varies, "{path}");
-        assert_eq!(here.body, first.body, "{path}");
+        assert_eq!(timeless(&here.body), timeless(&first.body), "{path}");
 
         // Gzipped for a client that takes only gzip: the same tag, and the body decodes to
         // the plain one.
@@ -72,7 +81,7 @@ fn the_snapshot_and_the_artifact_list_are_tagged_for_their_caller_through_the_ho
         GzDecoder::new(&packed.body[..])
             .read_to_end(&mut decoded)
             .unwrap();
-        assert_eq!(decoded, first.body, "{path}");
+        assert_eq!(timeless(&decoded), timeless(&first.body), "{path}");
 
         // A request a proxy on this machine handed on comes on loopback as well, and is packed
         // as before: its plain answer's tag, and a body that decodes to that plain answer.
@@ -98,7 +107,11 @@ fn the_snapshot_and_the_artifact_list_are_tagged_for_their_caller_through_the_ho
             GzDecoder::new(&packed.body[..])
                 .read_to_end(&mut decoded)
                 .unwrap();
-            assert_eq!(decoded, plain.body, "{path} {marker:?}");
+            assert_eq!(
+                timeless(&decoded),
+                timeless(&plain.body),
+                "{path} {marker:?}"
+            );
         }
         let held = get(
             path,
