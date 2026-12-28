@@ -47,7 +47,8 @@ def session(played, checkout, home):
         elif event["event"] == "used":
             call = f"toolu_{uuid.uuid4().hex[:24]}"
             wrote({"type": "tool_use", "id": call, "name": event["tool"], "input": event["input"]})
-            add("user", [{"type": "tool_result", "tool_use_id": call, "content": event["output"],
+            output = f"Exit code 1\n{event['output']}" if event["failed"] else event["output"]
+            add("user", [{"type": "tool_result", "tool_use_id": call, "content": output,
                           "is_error": event["failed"]}])
         elif event["event"] == "stopped":
             add("user", [{"type": "text", "text": "[Request interrupted by user]"}])

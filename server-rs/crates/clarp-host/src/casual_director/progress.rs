@@ -167,8 +167,9 @@ async fn look(app: &App, member: &Arc<Member>, live: &clarp_actor::LiveStatus) -
         }
     };
     let next = update.look_again_in_secs.map(Duration::from_secs);
+    let news = Some(update.news.as_str());
     let Some(text) = update.say else {
-        trace("hold_silent", None);
+        trace("hold_silent", news);
         return next;
     };
     // A message of the user's that came as this look began was seen with it, and is answered
@@ -187,7 +188,7 @@ async fn look(app: &App, member: &Arc<Member>, live: &clarp_actor::LiveStatus) -
         .await;
     match said {
         Ok(Progress::Said) => {
-            trace("progress_surface_urgent", None);
+            trace("progress_surface_urgent", news);
             return next;
         }
         Ok(Progress::Stale(why)) => trace("progress_dropped_stale", Some(why)),

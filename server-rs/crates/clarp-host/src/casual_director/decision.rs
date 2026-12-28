@@ -62,11 +62,13 @@ pub(super) struct Update {
     /// `None`: it has nothing to tell.
     pub(super) say: Option<String>,
     pub(super) look_again_in_secs: Option<u64>,
+    /// What it took to be news, for whoever reads the trace.
+    pub(super) news: String,
 }
 
-pub(super) const MESSAGE_SCHEMA: &str = r#"{"type":"object","required":["means","do","when","take_back","say"],"properties":{"means":{"type":"string","description":"One sentence: what the user wants now, and what that means for the running work."},"do":{"type":"string","enum":["reply","hand_over","stop"]},"when":{"type":["string","null"],"enum":["now","after_the_turn",null],"description":"Only with hand_over."},"take_back":{"type":"array","items":{"type":"string"}},"say":{"type":"string"}},"additionalProperties":false}"#;
+pub(super) const MESSAGE_SCHEMA: &str = r#"{"type":"object","required":["means","do","when","take_back","say"],"properties":{"means":{"type":"string","description":"What the user wants now. Then what the running turn goes on to do if it is left alone, and whether the user still wants exactly that."},"do":{"type":"string","enum":["reply","hand_over","stop"]},"when":{"type":["string","null"],"enum":["now","after_the_turn",null],"description":"Only with hand_over."},"take_back":{"type":"array","items":{"type":"string"}},"say":{"type":"string"}},"additionalProperties":false}"#;
 
-pub(super) const PROGRESS_SCHEMA: &str = r#"{"type":"object","required":["do","say","look_again_in_secs"],"properties":{"do":{"type":"string","enum":["tell","silent"]},"say":{"type":["string","null"],"description":"Only with tell."},"look_again_in_secs":{"type":"integer"}},"additionalProperties":false}"#;
+pub(super) const PROGRESS_SCHEMA: &str = r#"{"type":"object","required":["news","do","say","look_again_in_secs"],"properties":{"news":{"type":"string","description":"What has come true in this turn that the user cares about and has not been told in the chat. Nothing, if there is nothing."},"do":{"type":"string","enum":["tell","silent"]},"say":{"type":["string","null"],"description":"Only with tell."},"look_again_in_secs":{"type":"integer"}},"additionalProperties":false}"#;
 
 pub(super) const OUTCOME_SCHEMA: &str = r#"{"type":"object","required":["say"],"properties":{"say":{"type":"string"}},"additionalProperties":false}"#;
 
@@ -93,6 +95,8 @@ enum Tells {
 
 #[derive(Deserialize)]
 struct Told {
+    #[serde(default)]
+    news: Option<String>,
     #[serde(rename = "do")]
     tells: Tells,
     #[serde(default)]
@@ -139,6 +143,7 @@ pub(super) fn update(raw: &str) -> Result<Update, String> {
     Ok(Update {
         say,
         look_again_in_secs: told.look_again_in_secs,
+        news: words(told.news).unwrap_or_default(),
     })
 }
 

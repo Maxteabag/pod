@@ -34,7 +34,9 @@ def say(value):
 
 ONLY_READS = json.dumps({"hooks": {"PreToolUse": [{
     "matcher": "^(?!(Read|Glob|Grep)$)",
-    "hooks": [{"type": "command", "command": "echo 'Only reading here.' >&2; exit 2"}]}]}})
+    "hooks": [{"type": "command", "command":
+               "echo 'Commands and changes do not work here. Open files with Read, and leave the "
+               "rest to your main session.' >&2; exit 2"}]}]}})
 
 
 def front_desk():

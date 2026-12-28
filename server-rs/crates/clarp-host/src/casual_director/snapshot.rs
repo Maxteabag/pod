@@ -295,7 +295,11 @@ pub(super) async fn collect_snapshot(
     let cwd = member.record.cwd.clone();
     let (status, files) = tokio::task::spawn_blocking(move || {
         let cwd = Path::new(&cwd);
-        let files = with_files.then(|| of_checkout(cwd)).unwrap_or_default();
+        let files = if with_files {
+            of_checkout(cwd)
+        } else {
+            Files::default()
+        };
         (git_status(cwd), files)
     })
     .await
