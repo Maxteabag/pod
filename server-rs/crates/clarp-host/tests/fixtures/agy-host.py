@@ -50,10 +50,16 @@ def keeper(mid, sid, words):
              for s in step_ids}
     if "probe" in steps:
         steps["probe"].update(status="completed", evidence="the owner said: it behaves")
+    # It calls the build done with nothing to show for it. Asked again it gives in, unless it insists.
     if "build" in steps:
         steps["build"].update(status="completed", note="said so")
+        if "It was not kept yet, because:" in words and not (root / "keeper-insists").exists():
+            steps["build"].update(status="in_progress", note="not shown yet")
     answer = {"steps": steps, "checkpoint": {"progress": "Probe done; the build is said to be done.",
               "next_work": "Show the build."}, "changed": True}
+    asks = root / "keeper-asks"
+    if asks.exists():
+        answer["ask_user"] = json.loads(asks.read_text())
     finish(mid, sid, json.dumps(answer))
 
 

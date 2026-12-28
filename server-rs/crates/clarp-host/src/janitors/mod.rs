@@ -544,6 +544,7 @@ pub(crate) async fn capture_ready(app: &App) {
 
 pub(crate) mod agent_runner;
 mod port;
+pub(crate) mod reading;
 mod routes;
 mod runner;
 #[cfg(test)]

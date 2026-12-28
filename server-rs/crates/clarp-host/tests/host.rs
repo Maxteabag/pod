@@ -28547,9 +28547,9 @@ fn the_goal_keeper_keeps_a_goal_current_beside_its_owner() {
         "{on}"
     );
 
-    // The turn that ended is seen, the model is asked once, and what it says of the steps
-    // is written beside the owner's record: what was shown done is done, what was only
-    // called done is in progress and says why, what was left alone is as it was.
+    // The turn that ended is seen, the model is asked, and what it says of the steps is written
+    // beside the owner's record. What it calls done with nothing to show for it goes back to it
+    // once, and what it then says is what is written.
     wait_for("the keeper's checkpoint", || {
         get()["goal"]["updater"].is_object()
     });
@@ -28591,8 +28591,11 @@ fn the_goal_keeper_keeps_a_goal_current_beside_its_owner() {
     );
 
     // The prompt carries the goal record, what woke the keeper and what was said.
-    let first = questions().remove(0);
-    let read = first["read"].as_str().unwrap();
+    let asked_twice = questions();
+    assert_eq!(asked_twice.len(), 2);
+    let again = asked_twice[1]["read"].as_str().unwrap();
+    assert!(again.contains("step build is called completed"), "{again}");
+    let read = asked_twice[0]["read"].as_str().unwrap();
     assert!(read.starts_with("You keep a goal's books"), "{read}");
     assert!(read.contains("\n\nGOAL AS RECORDED:"), "{read}");
     assert!(read.contains("owner turn end"), "{read}");
@@ -28625,7 +28628,7 @@ fn the_goal_keeper_keeps_a_goal_current_beside_its_owner() {
                 { "item_id": format!("{plan_id}:probe"), "from": "pending", "to": "completed",
                   "note": "Evidence: the owner said: it behaves" },
                 { "item_id": format!("{plan_id}:build"), "from": "pending", "to": "in_progress",
-                  "note": "Probably done; no concrete evidence yet. said so" },
+                  "note": "not shown yet" },
             ])
         ),
         "{receipt}"
@@ -28676,14 +28679,21 @@ fn the_goal_keeper_keeps_a_goal_current_beside_its_owner() {
 
     // Nothing happens, and nobody is asked: what the keeper wrote itself is no news to it.
     std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(questions().len(), 1);
+    assert_eq!(questions().len(), 2);
 
-    // The owner works on. The model reads what was said since, and nothing twice. It says
-    // what it said before: no step moves, and the receipt says that the build was called
-    // done once more with nothing shown.
+    // The owner works on. The model reads what was said since, and nothing twice. It calls the
+    // build done once more, and insists: no step moves, and the receipt says so. It also wants
+    // the user's word, and its question is put before the user as it wrote it.
+    std::fs::write(place.root.join("keeper-insists"), "").unwrap();
+    let card = json!({
+        "title": "Is the build good enough?", "question": "Planner says the build is done.",
+        "options": [{ "id": "resume", "label": "Show it first" },
+                    { "id": "complete", "label": "It is done" }],
+    });
+    std::fs::write(place.root.join("keeper-asks"), card.to_string()).unwrap();
     host.send(&session, "Still building.", "u-2");
-    wait_for("the model to be asked again", || questions().len() == 2);
-    let second = questions().remove(1);
+    wait_for("the model to be asked again", || questions().len() == 4);
+    let second = questions().remove(2);
     let read = second["read"].as_str().unwrap();
     assert!(read.contains("owner turn end"), "{read}");
     assert!(read.contains("(from user) Still building."), "{read}");
@@ -28704,12 +28714,20 @@ fn the_goal_keeper_keeps_a_goal_current_beside_its_owner() {
             &json!("held_by_evidence_rule"),
             &json!([{
                 "item_id": format!("{plan_id}:build"), "from": null, "to": "held",
-                "note": "Completed claimed without evidence; left in progress",
+                "note": "Completed claimed without evidence; left as it was",
             }])
         ),
         "{receipts}"
     );
     assert_eq!(status_of(&get(), "build"), json!("in_progress"));
+    assert_eq!(
+        receipts[0]["reason"],
+        "asked the user: Is the build good enough?"
+    );
+    let inbox = host.get("/attention?decision_format=2");
+    let asked_of_the_user = &inbox["items"][0];
+    assert_eq!(asked_of_the_user["question"], card["question"], "{inbox}");
+    assert_eq!(asked_of_the_user["options"], card["options"], "{inbox}");
 
     // The model fails, repeating what it was asked. The goal says so by a short word (the
     // tool and its exit, never its words), and when it is tried again; the run failed, and
@@ -28718,7 +28736,7 @@ fn the_goal_keeper_keeps_a_goal_current_beside_its_owner() {
     let before = get()["goal"]["updater"].clone();
     host.send(&session, "Built.", "u-3");
     wait_for("the model to be asked a third time", || {
-        questions().len() == 3
+        questions().len() == 5
     });
     wait_for("the goal to say that its update failed", || {
         get()["updater"]["goal_error"] == "agent_run_failed"

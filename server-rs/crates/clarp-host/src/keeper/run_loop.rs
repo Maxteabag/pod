@@ -1,11 +1,15 @@
 //! Goal keeper update execution: one goal, one run, one pass over the keepers that are on.
 
-use super::asked::{REFS_OF_MESSAGES, TRIGGERS_SHOWN, asked, jobs_not_shown, steps_not_shown, utc};
-use super::world::{Gathered, gather, light};
+use super::asked::{
+    REFS_OF_MESSAGES, TRIGGERS_SHOWN, asked, asked_again, jobs_not_shown, standing,
+    steps_not_shown, utc,
+};
+use super::world::{Gathered, gather, light, open as still_open};
 use super::*;
 use crate::features::goals::module_janitor;
 use crate::features::janitor_defaults::{self, Tier};
 use crate::janitors::agent_runner;
+use clarp_kernel::artifacts::decisions::Ask as CardAsk;
 use clarp_protocol::module_policy::ModulePolicy;
 
 /// The keeper's agent, and the Janitor Defaults it follows.
@@ -43,8 +47,9 @@ struct Run {
 
 /// How one goal's update ended.
 enum Ended {
-    /// Written: how many steps changed.
-    Updated(usize),
+    /// Written, or looked at with nothing to write: how many steps changed, and in how many
+    /// hours the model wants to look again.
+    Updated(usize, Option<f64>),
     Skipped(&'static str),
     /// The run is not its janitor's any more: the janitor was paused or set anew while it was
     /// out, or it was out for too long. `answered`: its model had answered by then.
@@ -63,6 +68,7 @@ struct Done {
     outcome: &'static str,
     error: Cow<'static, str>,
     changed: usize,
+    look_again: Option<f64>,
     tokens: Option<u64>,
 }
 
@@ -78,29 +84,28 @@ async fn current(app: &App, run: &Run) -> bool {
 }
 
 /// Hands the keeper's write to the goal's owner, and fills the receipt with what was
-/// written. `given`: the outcome and the reason of a write the rule made by itself.
+/// written. `held`: the steps it called done with nothing to show for it.
 async fn write(
     owner: &Member,
     plan_id: &str,
     written: Written,
-    (held, given, previous): (&[String], Option<(&str, &str)>, &str),
+    (held, previous): (&[String], &str),
     receipt: &mut Value,
-) -> Ended {
+) -> Result<usize, Ended> {
     let progress = cut(python::strip(&written.progress), 2_000);
     let next_work = cut(python::strip(&written.next_work), 1_000);
     let ask = Ask::Keeper {
         plan_id: plan_id.to_string(),
         written: Box::new(written),
     };
-    let said = match owner.agent.goal(ask).await {
-        Ok(said) => said,
-        Err(_) => return Ended::Failed(Cow::Borrowed("owner_unavailable")),
+    let Ok(said) = owner.agent.goal(ask).await else {
+        return Err(Ended::Failed(Cow::Borrowed("owner_unavailable")));
     };
     match said.exit {
         0 => {}
-        goaltool::OWNER_AHEAD => return Ended::Conflict,
-        goaltool::CLOSED => return Ended::Failed(Cow::Borrowed("goal_closed")),
-        _ => return Ended::Failed(Cow::Borrowed("invalid_update")),
+        goaltool::OWNER_AHEAD => return Err(Ended::Conflict),
+        goaltool::CLOSED => return Err(Ended::Failed(Cow::Borrowed("goal_closed"))),
+        _ => return Err(Ended::Failed(Cow::Borrowed("invalid_update"))),
     }
     let result: Value = serde_json::from_str(said.stdout.trim()).unwrap_or_default();
     let changed = result["changed_steps"]
@@ -123,21 +128,94 @@ async fn write(
     for item_id in &held {
         steps.push(json!({ "item_id": item_id, "from": null, "to": "held", "note": HELD }));
     }
-    let outcome = match given {
-        Some((outcome, _)) => outcome,
-        None if !changed.is_empty() => "updated",
-        None if !held.is_empty() => "held_by_evidence_rule",
-        None if progress != previous => "updated",
-        None => "unchanged",
+    let outcome = if !changed.is_empty() {
+        "updated"
+    } else if !held.is_empty() {
+        "held_by_evidence_rule"
+    } else if progress != previous {
+        "updated"
+    } else {
+        "unchanged"
     };
     receipt["steps"] = json!(steps);
     receipt["progress"] = json!(cut(&progress, 500));
     receipt["next_work"] = json!(cut(&next_work, 300));
     receipt["outcome"] = json!(outcome);
-    if let Some((_, reason)) = given {
-        receipt["reason"] = json!(cut(reason, 200));
+    Ok(changed.len())
+}
+
+/// What the janitor's model answered, taken in as far as it can be kept.
+struct Answered {
+    decided: rules::Decided,
+    /// The card it wants shown, or why there is none to show though it wants one.
+    card: Result<Option<CardAsk>, String>,
+    model: String,
+    tokens: Option<u64>,
+}
+
+/// Has the janitor's model judge a goal. An answer that cannot be kept as it is goes back to it
+/// once, with what is wrong: nothing is put in its place.
+async fn judged(
+    app: &App,
+    run: &Run,
+    (plan, may_ask): (&Value, bool),
+    prompt: String,
+) -> Result<Answered, Ended> {
+    let tool = tool_of_its_own(app, &run.model, &run.tool);
+    let (model, effort) = (&run.model, &run.effort);
+    let resolved = janitor_defaults::resolve(app, IDENTITY.tier, tool, model, effort);
+    let mut tokens = Some(0_u64);
+    let mut asking = prompt.clone();
+    let mut asked_before = false;
+    loop {
+        if !current(app, run).await {
+            let answered = asked_before;
+            return Err(Ended::Cancelled { answered });
+        }
+        let said =
+            agent_runner::run_trigger(app, IDENTITY, "goal", asking, tool, model, effort).await;
+        if said.outcome != "completed" {
+            return Err(Ended::Failed(Cow::Borrowed("agent_run_failed")));
+        }
+        tokens = tokens
+            .zip(said.tokens)
+            .and_then(|(all, more)| all.checked_add(more));
+        let unread = || Ended::Failed(Cow::Borrowed("parse_error"));
+        let reply = said.reply_text.ok_or_else(unread)?;
+        let raw = clarp_kernel::router::extract_json(&reply).map_err(|_| unread())?;
+        let decided = rules::decide(plan, &Value::Object(raw));
+        let card = match question::drafted(&decided.ask_user) {
+            Ok(Some(_)) if !may_ask => Err("the user is not asked about this goal: its \
+                 `you_can_ask_the_user` is false"
+                .to_owned()),
+            drafted => drafted,
+        };
+        let plan_id = plan["plan_id"].as_str().unwrap_or_default();
+        let mut wrong: Vec<String> = decided
+            .unshown
+            .iter()
+            .map(|item_id| {
+                let step = item_id.strip_prefix(plan_id).unwrap_or(item_id);
+                let step = step.trim_start_matches(':');
+                format!(
+                    "step {step} is called completed with no evidence quoted: quote what shows \
+                     it, or give the status the record shows"
+                )
+            })
+            .collect();
+        wrong.extend(card.as_ref().err().map(|why| format!("ask_user: {why}")));
+        if wrong.is_empty() || asked_before {
+            let model = resolved.model.clone();
+            return Ok(Answered {
+                decided,
+                card,
+                model,
+                tokens,
+            });
+        }
+        asked_before = true;
+        asking = asked_again(&prompt, &reply, &wrong);
     }
-    Ended::Updated(changed.len())
 }
 
 /// Reads, asks and writes one goal, as the Python Host's `update` does. The receipt is
@@ -191,96 +269,67 @@ async fn keep(
         refs.push(format!("goal_event:{}", seen.newest_event));
     }
     receipt["source_refs"] = json!(refs.iter().take(40).collect::<Vec<_>>());
-    let stalled = rules::stall(&world, now);
-    let line = stalled
-        .as_ref()
-        .map(|found| rules::stall_line(found.since, found.cause));
-    let line = line.unwrap_or_default();
-    let previous = read.goal["updater"]["progress"]
-        .as_str()
-        .unwrap_or_default();
-    let written = |steps, progress: String, next_work: &str, model: &str| Written {
-        seen_revision: read.revision,
-        steps,
-        progress,
-        next_work: next_work.to_string(),
-        model: model.to_string(),
-        source_refs: refs.clone(),
-        through_ms: until,
-        through_event: seen.newest_event,
-        janitor_agent_id: run.janitor.clone(),
-    };
-    if said.is_empty() && seen.triggers.is_empty() {
-        let Some(stalled) = stalled else {
-            return Ended::Skipped("nothing new");
-        };
-        if previous.starts_with(&line) {
-            return Ended::Skipped("already marked stalled");
-        }
-        // Nothing new to read: the rule says the goal has stalled. No model, no step.
-        if !current(app, run).await {
-            return Ended::Cancelled { answered: false };
-        }
-        receipt["model"] = json!("rule");
-        let by_rule = written(Vec::new(), line, STALLED_NEXT, "rule");
-        let given = (&[][..], Some(("stalled", stalled.code)), previous);
-        return write(owner, plan_id, by_rule, given, receipt).await;
-    }
+    standing(&mut sheet, &read, (owner, &directory), plan_id, now);
     let prompt = asked(&read, &sheet, &said, &owner.record, plan_id);
-    if !current(app, run).await {
-        return Ended::Cancelled { answered: false };
-    }
-    let override_backend = tool_of_its_own(app, &run.model, &run.tool);
-    let resolved = janitor_defaults::resolve(
-        app,
-        IDENTITY.tier,
-        override_backend,
-        &run.model,
-        &run.effort,
-    );
-    let receipt_run = agent_runner::run_trigger(
-        app,
-        IDENTITY,
-        "goal",
-        prompt,
-        override_backend,
-        &run.model,
-        &run.effort,
-    )
-    .await;
-    if receipt_run.outcome != "completed" {
-        return Ended::Failed(Cow::Borrowed("agent_run_failed"));
-    }
-    let Some(reply_text) = receipt_run.reply_text.as_deref() else {
-        return Ended::Failed(Cow::Borrowed("parse_error"));
+    let may_ask = question::eligible(&owner.record);
+    let answered = match judged(app, run, (&read.plan, may_ask), prompt).await {
+        Ok(answered) => answered,
+        Err(ended) => return ended,
     };
-    let Ok(raw) = clarp_kernel::router::extract_json(reply_text) else {
-        return Ended::Failed(Cow::Borrowed("parse_error"));
-    };
-    let (steps, progress, next_work) = rules::decide(&read.plan, &Value::Object(raw));
-    if progress.is_empty() {
+    let decided = answered.decided;
+    // A paused or blocked goal takes no writes of the keeper: its owner's last word stands.
+    let writes = read.status == "active";
+    if writes && decided.progress.is_empty() {
         return Ended::Failed(Cow::Borrowed("parse_error"));
     }
-    if let Some(total_tokens) = receipt_run.tokens {
-        receipt["input_tokens"] = json!(total_tokens);
+    if let Some(tokens) = answered.tokens {
+        receipt["input_tokens"] = json!(tokens);
         receipt["output_tokens"] = json!(0);
     }
-    receipt["model"] = json!(resolved.model);
-    let progress = if line.is_empty() || progress.starts_with(&line) {
-        progress
-    } else {
-        format!("{line} {progress}")
-    };
+    receipt["model"] = json!(answered.model);
     if !current(app, run).await {
         return Ended::Cancelled { answered: true };
     }
-    let held: Vec<String> = steps
-        .iter()
-        .filter(|(_, _, note)| note.starts_with(rules::HELD_NOTE))
-        .map(|(item_id, _, _)| item_id.clone())
-        .collect();
-    let by_model = written(steps, progress, &next_work, &resolved.model);
-    write(owner, plan_id, by_model, (&held, None, previous), receipt).await
+    let changed = if writes {
+        let written = Written {
+            seen_revision: read.revision,
+            steps: decided.steps,
+            progress: decided.progress,
+            next_work: decided.next_work,
+            model: answered.model,
+            source_refs: refs,
+            through_ms: until,
+            through_event: seen.newest_event,
+            janitor_agent_id: run.janitor.clone(),
+        };
+        let previous = read.goal["updater"]["progress"].as_str();
+        let before = (&decided.unshown[..], previous.unwrap_or_default());
+        match write(owner, plan_id, written, before, receipt).await {
+            Ok(changed) => changed,
+            Err(ended) => return ended,
+        }
+    } else {
+        receipt["outcome"] = json!("unchanged");
+        0
+    };
+    let asked_of_the_user = match answered.card {
+        Ok(None) => String::new(),
+        Err(why) => format!("its question was not shown: {why}"),
+        // The janitor may have been switched off since the write.
+        Ok(Some(_)) if !current(app, run).await => {
+            "its question was not shown: the run was no longer current".to_owned()
+        }
+        Ok(Some(card)) => {
+            let title = card.title.clone();
+            let about = (plan_id, read.revision, read.status.as_str());
+            match question::publish(app, owner, about, card).await {
+                Ok(()) => format!("asked the user: {title}"),
+                Err(why) => format!("its question was not shown: {why}"),
+            }
+        }
+    };
+    receipt["reason"] = json!(cut(&asked_of_the_user, 200));
+    Ended::Updated(changed, decided.look_again_hours)
 }
 
 /// One goal of a run: updated, and its receipt kept whatever became of it.
@@ -294,8 +343,12 @@ async fn update(app: &App, run: &Run, plan_id: &str, at: (i64, bool)) -> Done {
         "created_at": 0,
     });
     let ended = keep(app, run, plan_id, at, &mut receipt).await;
+    let look_again = match &ended {
+        Ended::Updated(_, hours) => *hours,
+        _ => None,
+    };
     let (outcome, error, changed) = match ended {
-        Ended::Updated(changed) => ("updated", Cow::Borrowed(""), changed),
+        Ended::Updated(changed, _) => ("updated", Cow::Borrowed(""), changed),
         Ended::Skipped(why) => {
             receipt["outcome"] = json!("skipped");
             receipt["reason"] = json!(why);
@@ -327,7 +380,7 @@ async fn update(app: &App, run: &Run, plan_id: &str, at: (i64, bool)) -> Done {
     let took = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
     receipt["duration_ms"] = json!(took);
     receipt["created_at"] = json!(app.clock.now_ms());
-    let tokens = if outcome == "skipped" || receipt["model"] == "rule" {
+    let tokens = if outcome == "skipped" {
         Some(0)
     } else {
         receipt["input_tokens"]
@@ -341,6 +394,7 @@ async fn update(app: &App, run: &Run, plan_id: &str, at: (i64, bool)) -> Done {
         outcome,
         error,
         changed,
+        look_again,
         tokens,
     }
 }
@@ -352,14 +406,18 @@ struct Open {
     owner: Arc<Member>,
     plan_id: String,
     needs_catch_up: bool,
+    /// When a paused or blocked goal was last changed. Nobody works on it, so there is nothing to
+    /// read of it until it is time to look at it. `None`: it is active.
+    rests_since: Option<i64>,
 }
 
-/// The open goals of the agents a keeper with this scope keeps for: durable goals that are
-/// active, of agents that are no janitors and were not put away.
+/// The open goals of the agents a keeper with this scope keeps for: durable goals of agents that
+/// are no janitors and were not put away. Takes back what was asked about a goal that changed.
 async fn open_goals(
+    app: &App,
     directory: &Directory,
     scope: &Map<String, Value>,
-    sweep: &mut stale::Sweep<'_>,
+    now: i64,
 ) -> Vec<Open> {
     let mut open = Vec::new();
     for member in &directory.members {
@@ -378,25 +436,17 @@ async fn open_goals(
         if view.status.moved.is_some() || view.books.goals.is_empty() {
             continue;
         }
-        sweep.reconcile(member).await;
+        question::reconcile(app, member, now).await;
         for plan in view.books.goals.plans() {
-            if matches!(plan.status.as_str(), "paused" | "blocked") {
-                sweep.consider(member, plan, None);
-                continue;
-            }
-            let Some(goal) = plan.goal.as_ref().filter(|_| plan.status == "active") else {
+            let Some(goal) = plan.goal.as_ref().filter(|_| still_open(&plan.status)) else {
                 continue;
             };
-            let read = light(goal);
+            let (read, made) = (light(goal), plan.created_at);
             open.push(Open {
                 owner: member.clone(),
                 plan_id: plan.plan_id.clone(),
-                needs_catch_up: rules::needs_catch_up(
-                    &read,
-                    &plan.status,
-                    plan.created_at,
-                    sweep.now,
-                ),
+                needs_catch_up: rules::needs_catch_up(&read, &plan.status, made, now),
+                rests_since: (plan.status != "active").then_some(plan.updated_at.max(made)),
             });
         }
     }
@@ -411,7 +461,6 @@ async fn keep_goals(
     config: &Value,
     scope: &Map<String, Value>,
     policy: &ModulePolicy,
-    remaining: &mut usize,
 ) -> (bool, bool) {
     let mut watch = rules::watch(config);
     let (_, effective) =
@@ -432,23 +481,15 @@ async fn keep_goals(
         progress = fresh();
     }
     let directory = app.fleet.directory();
-    let mut sweep = stale::Sweep {
-        remaining,
-        candidates: HashMap::new(),
-        app,
-        janitor,
-        policy,
-        now,
-        generation: generation.as_u64().unwrap_or_default(),
-    };
-    let open = open_goals(&directory, scope, &mut sweep).await;
-    let has_open = !open.is_empty();
+    let open = open_goals(app, &directory, scope, now).await;
+    let has_open = open.iter().any(|goal| goal.rests_since.is_none());
     let ids: Vec<String> = open.iter().map(|goal| goal.plan_id.clone()).collect();
     app.keeper.forget_all_but(&ids);
     // Each goal's world is read before the rule looks: the rule does not wait. A goal that
     // waits to be tried again is not looked at.
     let mut worlds: HashMap<&str, Gathered> = HashMap::new();
     let mut listed = Vec::new();
+    let mut quiet = Vec::new();
     for goal in &open {
         let plan_id = goal.plan_id.as_str();
         let state = &progress["goals"][plan_id];
@@ -456,34 +497,34 @@ async fn keep_goals(
             && state["retry_at"].as_i64().is_some_and(|at| now < at);
         let full = goal.needs_catch_up && progress["caught_up"].get(plan_id).is_none();
         if !waits {
-            let read = gather(app, &directory, &goal.owner, plan_id, now, (full, false)).await;
-            let Some(read) = read else {
-                continue;
+            let last = match goal.rests_since {
+                Some(since) => since,
+                None => {
+                    let read = gather(app, &directory, &goal.owner, plan_id, now, (full, false));
+                    let Some(read) = read.await else {
+                        continue;
+                    };
+                    let last = rules::last_activity(&read.world());
+                    worlds.insert(plan_id, read);
+                    last
+                }
             };
-            let view = goal.owner.agent.view();
-            if let Some(plan) = view.books.goals.plan(plan_id)
-                && plan.revision == read.revision
-            {
-                sweep.consider(&goal.owner, plan, Some(&read.world()));
+            if rules::quiet(&progress, plan_id, last, now) {
+                quiet.push(plan_id);
             }
-            worlds.insert(plan_id, read);
         }
         listed.push(rules::Open {
             plan_id,
             needs_catch_up: goal.needs_catch_up,
         });
     }
-    sweep.publish().await;
     let mut ready = {
         let mut look = |plan_id: &str, _: bool| match worlds.get(plan_id) {
             Some(read) => rules::watched(read.activity(), &watch),
             None => rules::Activity::default(),
         };
-        let mut stalled = |plan_id: &str| {
-            let read = worlds.get(plan_id);
-            read.is_some_and(|read| rules::needs_stall_flag(&read.world(), now))
-        };
-        rules::due(&watch, &mut progress, now, &listed, &mut look, &mut stalled)
+        let mut quiet = |plan_id: &str| quiet.contains(&plan_id);
+        rules::due(&watch, &mut progress, now, &listed, &mut look, &mut quiet)
     };
     let from_their_start: Vec<String> = ready
         .iter()
@@ -578,6 +619,9 @@ async fn keep_goals(
             settled,
             &goal.error,
         );
+        if matches!(goal.outcome, "updated" | "skipped") {
+            rules::look_again(&mut progress, &goal.plan_id, goal.look_again, settled);
+        }
     }
     app.keeper.keep_progress(app, attachment, progress).await;
 
@@ -661,7 +705,6 @@ pub(super) async fn pass(
     checks.retain(|id, _| keepers.iter().any(|(keeper, _, _)| keeper == id));
     let mut has_active_work = false;
     let mut wait = every;
-    let mut budget = None;
     for (janitor, config, scope) in keepers {
         let (_, cfg) =
             module_janitor::effective(&config, module_janitor::base_seconds(app), &policy);
@@ -685,11 +728,7 @@ pub(super) async fn pass(
             }
             wait = wait.min(cadence);
         }
-        // The pass lock serializes all GoalQuestion writers. Share the initial
-        // budget across keepers and never refill it from this pass's withdrawals.
-        let remaining = budget
-            .get_or_insert_with(|| stale::capacity(&app.fleet.directory(), app.clock.now_ms()));
-        let (ran, has_open) = keep_goals(app, &janitor, &config, &scope, &policy, remaining).await;
+        let (ran, has_open) = keep_goals(app, &janitor, &config, &scope, &policy).await;
         if let Some(seconds) = interval {
             checks.insert(janitor, (checked, generation, seconds, has_open));
         }

@@ -2903,9 +2903,6 @@ msgstr "Rett feil"
 msgid "Fixed process and memory cap"
 msgstr "Fast tak på prosesser og minne"
 
-msgid "Flag open intentions after the owner agent and its helpers have been idle."
-msgstr "Merker åpne intensjoner når agenten og hjelperne har vært inaktive en stund."
-
 msgid "Flic"
 msgstr "Flic"
 
@@ -3581,6 +3578,11 @@ msgstr "Gå til bunnen av chatten når du sender en melding mens du har rullet o
 #. relative time for something under a minute ago, shown alone as a timestamp
 msgid "Just now"
 msgstr "Akkurat nå"
+
+msgid ""
+"Keep active goals current from what their agents do. Ask you when a quiet goal needs your decision."
+msgstr ""
+"Holder aktive mål oppdatert ut fra det agentene gjør. Spør deg når et mål som står stille, trenger en avgjørelse fra deg."
 
 #. decision card, key hint label: Esc leaves the typed answer kept as a draft (imperative)
 msgid "Keep draft"
@@ -8798,11 +8800,6 @@ msgstr "Oppdater Pod på denne datamaskinen for å bruke moduler."
 msgid "Update Pod to answer this kind of question"
 msgstr "Oppdater Pod for å svare på denne typen spørsmål"
 
-msgid ""
-"Update active goals from structured activity. Show a Decision card after 24 hours paused or stalled."
-msgstr ""
-"Oppdaterer aktive mål ut fra det agentene gjør. Viser et avgjørelseskort når et mål har stått stille eller vært på pause i 24 timer."
-
 #. banner over the main window when a newer preview build is installed (noun phrase)
 msgid "Update available"
 msgstr "Oppdatering tilgjengelig"
@@ -9042,6 +9039,11 @@ msgstr "Vekk nå"
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Ends the chat's snooze: it is back in Needs you if it waits for you.
 msgid "Wake snoozed chat"
 msgstr "Vekk chatten som slumrer"
+
+msgid ""
+"Wake the hygiene sweep when the owner agent and its helpers have gone idle with intentions still open."
+msgstr ""
+"Vekker hygienejanitoren når agenten og hjelperne har blitt stille mens intensjoner fortsatt er åpne."
 
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of warnings and stopped answers
 msgid "Warning"

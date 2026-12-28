@@ -142,6 +142,7 @@ mod what_the_model_reads {
             jobs: Vec::new(),
             events: Vec::new(),
             ended: None,
+            said_before: String::new(),
             last_written: None,
             since: (0, 0),
         }
@@ -176,5 +177,12 @@ mod what_the_model_reads {
         assert!(silent.contains("(no new messages;"), "{silent}");
         assert!(!silent.contains("(nothing new)"), "{silent}");
         assert!(!silent.contains("did not fit"), "{silent}");
+        // And is shown what was said last, as read before.
+        let mut read = read_of(0);
+        read.said_before = said.into();
+        let again = asked(&read, &sheet, "", &owner, "a:move");
+        assert!(again.contains("(no new messages;"), "{again}");
+        assert!(again.contains(&format!("Already read before; what was said last:\n{said}")));
+        assert!(!again.contains("did not fit"), "{again}");
     }
 }

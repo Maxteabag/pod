@@ -16,12 +16,8 @@ pub const RECEIPTS_MAX_AGE_MS: i64 = 7 * 86_400_000;
 /// Chunk size when pruning legacy excess receipts on load.
 pub const RECEIPTS_PRUNE_CHUNK: usize = 500;
 
-/// Default `next_work` wording recorded when a keeper marks a goal stalled.
-pub const STALLED_NEXT_WORK: &str =
-    "Waiting for the owner to resume it, or for the user to resume or close the goal.";
-
 /// Detail recorded on a step claimed completed without supporting evidence.
-pub const HELD_STEP_DETAIL: &str = "Completed claimed without evidence; left in progress";
+pub const HELD_STEP_DETAIL: &str = "Completed claimed without evidence; left as it was";
 
 /// Fields surfaced on a plan's newest keeper receipt in client responses.
 pub const SHOWN_OF_A_RECEIPT: [&str; 10] = [

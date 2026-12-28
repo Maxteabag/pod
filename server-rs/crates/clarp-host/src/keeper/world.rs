@@ -64,6 +64,9 @@ pub(super) fn words_of(
     (text, tools)
 }
 
+/// How many of the owner's newest rows are shown where nobody said a thing since.
+const SAID_BEFORE: usize = 30;
+
 /// Whose words are held back from the model that reads a goal's world.
 struct Words {
     withheld: Option<Withheld>,
@@ -192,6 +195,38 @@ fn last_written(member: &Member) -> Option<i64> {
     row.max(turn)
 }
 
+/// Whether a goal in this state is still to be brought to its end.
+pub(super) fn open(status: &str) -> bool {
+    matches!(status, "active" | "paused" | "blocked")
+}
+
+/// How an agent's last turn ended, as the Host tells its state to an app.
+pub(super) struct TurnEnded {
+    pub(super) at: i64,
+    pub(super) kind: String,
+    pub(super) reason: String,
+}
+
+impl TurnEnded {
+    fn of(member: &Member) -> Option<TurnEnded> {
+        let view = member.agent.view();
+        let last = view.status.last.as_ref()?;
+        let ended = view.ended.as_ref();
+        let state = wire::state(&member.record, &view.status, view.backend, ended);
+        let said = |of: &Value| of.as_str().unwrap_or_default().to_string();
+        Some(TurnEnded {
+            at: last.ended_at_ms,
+            kind: said(&state["kind"]),
+            reason: said(&state["detail"]["reason"]),
+        })
+    }
+
+    /// Whether it stopped before its answer was done.
+    fn stopped(&self) -> bool {
+        self.kind == "interrupted"
+    }
+}
+
 /// A goal's world as it was read, for the rules to look at.
 pub(super) struct Gathered {
     /// The plan as it is read, where it was read for an update.
@@ -211,7 +246,9 @@ pub(super) struct Gathered {
     pub(super) rows_left_out: usize,
     pub(super) jobs: Vec<rules::Job>,
     pub(super) events: Vec<rules::Event>,
-    pub(super) ended: Option<rules::Ended>,
+    pub(super) ended: Option<TurnEnded>,
+    /// What was said last before where the update reads from, where nothing was said since.
+    pub(super) said_before: String,
     pub(super) last_written: Option<i64>,
     /// Where the update reads from: the time, and the number of what was done to the goal.
     pub(super) since: (i64, i64),
@@ -229,14 +266,22 @@ impl Gathered {
             rows: &self.rows,
             jobs: &self.jobs,
             events: &self.events,
-            ended: self.ended.as_ref(),
             last_written: self.last_written,
         }
     }
 
     /// What happened since where the update reads from.
     pub(super) fn activity(&self) -> rules::Activity {
-        rules::activity(&self.world(), self.since.0, self.since.1)
+        let mut found = rules::activity(&self.world(), self.since.0, self.since.1);
+        // A turn that stopped short closes no row, and is an end like any other.
+        let ended = self.ended.as_ref().filter(|ended| ended.stopped());
+        if let Some(ended) = ended.filter(|ended| ended.at > self.since.0) {
+            let what = format!("owner turn stopped ({})", ended.reason);
+            found.triggers.push((ended.at, what));
+            found.triggers.sort();
+            found.newest_ms = found.newest_ms.max(ended.at);
+        }
+        found
     }
 }
 
@@ -259,6 +304,20 @@ async fn last_reports(owner: &Member, words: &Words) -> HashMap<String, String> 
     reports
 }
 
+/// What the owner's newest rows say, read before or not.
+async fn said_before(owner: &Member, read: &Gathered, words: &Words, now: i64) -> String {
+    let Ok(page) = owner.agent.tail(SAID_BEFORE, Which::All).await else {
+        return String::new();
+    };
+    let of = |row| row_of(&read.owner, row, (0, now), Some(words));
+    let rows: Vec<rules::Row> = page.entries.iter().map(of).collect();
+    let world = rules::World {
+        rows: &rows,
+        ..read.world()
+    };
+    rules::delta(&world, 0, i64::MAX).0
+}
+
 /// The words an agent's last turn ended with, from its newest rows.
 async fn last_words(member: &Member, words: &Words) -> Option<String> {
     let page = member.agent.tail(PAGE / 4, Which::All).await.ok()?;
@@ -273,8 +332,8 @@ async fn last_words(member: &Member, words: &Words) -> Option<String> {
 }
 
 /// Reads a goal's world. `full`: from the goal's own start, where it was never updated.
-/// `whole`: with the plan and the words that the model reads. Returns no world for a non-active
-/// goal.
+/// `whole`: with the plan and the words that the model reads. Returns no world for a goal that is
+/// closed.
 pub(super) async fn gather(
     app: &App,
     directory: &Directory,
@@ -285,7 +344,7 @@ pub(super) async fn gather(
 ) -> Option<Gathered> {
     let view = owner.agent.view();
     let book = &view.books.goals;
-    let plan = book.plan(plan_id).filter(|plan| plan.status == "active")?;
+    let plan = book.plan(plan_id).filter(|plan| open(&plan.status))?;
     let kept = plan.goal.as_ref()?;
     let goal = light(kept);
     let full = full && !python::truthy(&goal["updater"]);
@@ -425,26 +484,11 @@ pub(super) async fn gather(
             });
         }
     }
-    // How the owner's last turn ended, as the Host tells its state to an app.
-    let state = wire::state(
-        &owner.record,
-        &view.status,
-        view.backend,
-        view.ended.as_ref(),
-    );
-    let ended = rules::Ended {
-        at: state["ts"].as_i64().unwrap_or(0),
-        kind: state["kind"].as_str().unwrap_or_default().to_string(),
-        reason: state["detail"]["reason"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string(),
-    };
     let name = match owner.record.persona.as_str() {
         "" => &owner.record.session,
         persona => persona,
     };
-    Some(Gathered {
+    let mut read = Gathered {
         // The plan as it is read is what a model is shown: a look has no use for it.
         plan: if whole {
             book.get(plan_id, now)?
@@ -464,11 +508,16 @@ pub(super) async fn gather(
         rows_left_out,
         jobs,
         events,
-        ended: Some(ended),
+        ended: TurnEnded::of(owner),
+        said_before: String::new(),
         last_written: everyone
             .iter()
             .filter_map(|member| last_written(member))
             .max(),
         since,
-    })
+    };
+    if let Some(words) = words.filter(|_| read.rows.is_empty()) {
+        read.said_before = said_before(owner, &read, &words, now).await;
+    }
+    Some(read)
 }

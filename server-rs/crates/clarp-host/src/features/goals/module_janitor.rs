@@ -13,7 +13,7 @@ use crate::edge::{ApiError, App};
 pub(crate) const SPEC: JanitorSpec = JanitorSpec {
     id: "goal_keeper",
     name: "Goal keeper",
-    description: "Update active goals from structured activity. Show a Decision card after 24 hours paused or stalled.",
+    description: "Keep active goals current from what their agents do. Ask you when a quiet goal needs your decision.",
     scope: "active_goals",
     hook: Hook::Interval,
     debounce_seconds: 300,

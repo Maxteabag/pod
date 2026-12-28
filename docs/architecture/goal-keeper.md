@@ -37,7 +37,7 @@ enabling or pausing it is the only switch.
   are kept in the progress of the `agent-work-completed` attachment, so they
   survive a restart. A failed goal is retried once after a minute, then left to
   the sweep. A write refused because the owner changed the plan is read again
-  after 15 s. Nothing new since the last update means no model call.
+  after 15 s. Nothing new since the last update means no model call until it is time to look again.
 
 In every task plan, `plan.updater` shows the Janitor as that goal sees it:
 `enabled` (its switch), `last_run_at` and `last_error` (its latest run), and
@@ -69,7 +69,7 @@ The cursor lives in the goal (`goal.updater.through_ms`/`through_event`).
 For a goal it has not seen, it starts at the owner's last checkpoint, at most
 24 h back, except for the one-off catch-up below.
 
-## Catch-up of older goals and stalled goals (Host contract 98)
+## Catch-up of older goals and goals that stand still
 
 The audit of 14 Nov found most open goals stale for two reasons the keeper did
 not cover: goals whose last activity predated the keeper's enabling were never
@@ -86,30 +86,33 @@ any more kept saying "active".
   it (one run at a time, `max_goals_per_run` goals per run), and every attempt
   leaves a receipt. A goal younger than 24 h needs no catch-up, and a *paused*
   goal is never caught up: its prompt would carry the user's messages.
-- **Stalled, as a rule.** `stall()` reads the database only, never the words of
-  a message (review of #330: 7% of final messages mention a rate limit or an
-  API error). An *active* goal that is properly waiting is never stalled: a
-  dependency (`continuation.state == "waiting"`) whose deadline, if it has one,
-  is still ahead, a timer still in the future (`continuation.due_at`), or a
-  background job of the owner or a helper still queued or running. A dependency
-  past its deadline counts like an overdue timer: goal recovery normally moves
-  such a goal on at the deadline ("External dependency deadline passed"), so one
-  still waiting past it is one recovery does not visit. Otherwise it is stalled when neither its owner nor its
-  helpers have had a message or a job end for 3 days (`STALL_IDLE_MS`), or when
-  the OWNER's own latest state is a turn the Host recorded as `interrupted` with
-  reason `usage_limit`/`account_plan` (a usage limit) or `auth`, `transient`,
-  `connection`, `runner_exit`, `timeout`, `unknown` (a provider error), with nothing after it
-  for an hour. A helper's turn, a quoted message or a server restart never
-  marks a goal. With nothing new to read, the keeper writes the checkpoint
-  `Stalled since <date>: <cause>.` with no model call and no step change; the
-  receipt says `stalled`, reason `idle`, `usage_limit` or `provider_error`,
-  model `rule`. The line names the date the stall began and carries no day
-  count, so it is written once per stall (a later pass is `skipped`). With new
-  activity the keeper makes its normal model update and puts the stalled line
-  in front. The hourly sweep queues stalled goals that do not say so yet. Paused
-  goals are never marked: the user paused them. The keeper still never
-  completes, cancels or pauses a goal; a stalled goal stays active until its
-  owner or the user acts.
+- **A goal that stands still is looked at, and the model judges it.** The clock
+  only wakes the keeper: the first time a day after anything last happened
+  around a goal, after that when the model asked for (`look_again_hours`, 1 to
+  720 in each answer). Paused and blocked goals are looked at in the same way.
+  The hourly sweep picks up what is due, two goals at a time.
+- **What it is given then.** The fact sheet says how many hours ago anything
+  happened, what the owner's state is and how its last turn ended (a usage limit
+  or a provider's error is named, and such an end wakes the keeper like any
+  other), how the goal goes on (state, reason, since when, due when, what it
+  waits for), every question the user was asked about the goal with their
+  answer, and how many goal questions wait for them. Where nobody said a thing
+  since the last update, the owner's newest thirty messages are shown again. The
+  keeper has its read-only tools for the rest.
+- **What it may do.** On an active goal it writes steps and checkpoint as ever.
+  On any goal it may put one question before the user (`ask_user`), in its own
+  words and with two or three buttons it names. The Host never writes the
+  question and never decides that one is due.
+
+What stays in code: a card is about the plan revision the model read, a goal has
+one open card at a time, helpers and agents bound to a provider of their own ask
+the user nothing, a card is taken back when its goal changed, and only the
+user's choice resumes, completes or cancels a goal. The keeper itself still
+never completes, cancels or pauses one.
+
+An answer that cannot be kept (a step called completed with no evidence quoted, a
+card with a button that does nothing) goes back to the model once, with what is
+wrong. No other status is put in its place.
 
 ## The model call
 
@@ -134,9 +137,9 @@ other provider) the call is `backend.agy.isolated_run`:
 
 - **Step statuses**, for steps that are pending, in progress or blocked. It
   never reopens a step the owner closed (completed, skipped, deferred,
-  removed). "completed" needs quoted evidence; without it the step stays in
-  progress with a "probably done" note. Without that guard, early completions
-  happened in replay (7 on one goal).
+  removed). "completed" needs quoted evidence. Without it the model
+  is asked once more, and if it still quotes none the step is left as it was.
+  Without that guard, early completions happened in replay (7 on one goal).
 - **The keeper's own checkpoint**, `goal.updater` `{at, progress, next_work,
   model, source_refs, changed_steps, through_ms, through_event, by:
   "goal-keeper", janitor_agent_id}`. It sits beside the owner's
@@ -176,18 +179,20 @@ Pausing freezes a running step's clock: `active_ms` takes the elapsed time and `
 
 ## Receipts
 
-Every run leaves a receipt for every goal it handled, written or not (owner requirement, 14 Nov: "a receipt of every action it does"; feature `goal_keeper_receipts`, Host contract 97). A receipt is a row in `goal_keeper_receipts` (schema step v127). It holds the run and goal ids, the goal's title, the outcome and why, the steps changed (`{item_id, from, to, note}`, with a `held` entry where a completed claim without evidence was left in progress), the checkpoint text written, the source refs (message ids, job handles, goal events it read), the model, input and output tokens, the duration and any error. It never holds the prompt or transcript text.
+Every run leaves a receipt for every goal it handled, written or not (owner requirement, 14 Nov: "a receipt of every action it does"; feature `goal_keeper_receipts`, Host contract 97). A receipt is a row in `goal_keeper_receipts` (schema step v127). It holds the run and goal ids, the goal's title, the outcome and why, the steps changed (`{item_id, from, to, note}`, with a `held` entry where a completed claim without evidence left the step as it was), the checkpoint text written, the source refs (message ids, job handles, goal events it read), the model, input and output tokens, the duration and any error. It never holds the prompt or transcript text.
 
 | Outcome | When |
 |---|---|
 | `updated` | A step changed, or the keeper's checkpoint text changed |
 | `unchanged` | It read new activity and had nothing new to record |
-| `held_by_evidence_rule` | The only proposed change was a completion without quoted evidence, left in progress |
+| `held_by_evidence_rule` | The only proposed change was a completion without quoted evidence, twice; the step is as it was |
 | `refused_owner_changed` | The owner changed the plan between read and write; it reads again |
 | `failed` | The model or Antigravity failed, or the answer had no checkpoint |
-| `skipped` | Nothing new since the last update, or the goal closed or its owner left |
+| `skipped` | The goal closed or its owner left |
 | `cancelled` | The Janitor's configuration changed during the run |
-| `stalled` | An active goal that is not waiting has stalled (no activity for 3 days, or the owner's last turn recorded as stopped on a usage limit or provider error): the keeper said so once, by rule, with no model call and no step change |
+| `stalled` | Only on receipts from before the model judged quiet goals |
+
+`reason` says when the user was asked (`asked the user: <title>`), or why the question was not shown.
 
 A write's receipt is stored in the same transaction as the write (`task_plans.updater_apply(receipt=...)`). If the receipt can't be stored, the write rolls back, so no committed keeper write exists without its receipt. A receipt for a goal the keeper did not write (unchanged-by-failure, refused, failed, skipped, cancelled) is stored afterwards, retried under the write lock with a bounded backoff (`RECEIPT_RETRY_DELAYS`, about 8 s); on final failure the logged line `goalKeeperReceiptLost run=… plan=… outcome=…` remains. Such a receipt never carries checkpoint text: `progress` and `next_work` are empty because nothing was written. `error` is a short code (`owner_changed_plan`, `goal_closed`, `parse_error`, `agy_exit_N`, `timeout`, `database_locked`, or the exception's class name), never the model's or provider's text. The same code is what `plan.updater.goal_error` shows. Fields are cut: title 200, progress 500, next work 300, step note 300, reason 200.
 

@@ -140,13 +140,16 @@ Recovery uses bounded backoff and stops for attention when its configured attemp
 budget is exhausted. Choose explicit blockers or agent-authored timer/event waits
 when appropriate; no fixed self-prompt cadence is required.
 
-When Goal keeper is enabled, it can ask about a goal paused or blocked for
-24 hours, or a stalled active goal with at least 24 hours of inactivity.
+When Goal keeper is enabled, it also looks at goals that are quiet, paused or
+blocked, judges whether they wait well, are finished or were forgotten, and can
+ask the user what is to become of one. It reads your checkpoint and your
+continuation's reason for that, so say there what you wait for and until when.
 The native question appears in Updates on clients that support single-choice
-questions. The user's Resume goal, Mark done and Cancel & clear choices act
-directly on the displayed revision. Mark done is an explicit user override
-and supplies no missing evidence. Only a custom answer comes back as a message.
-Leave the card to the user and check the current plan before continuing.
+questions. Its words are the keeper's; its buttons resume the goal, mark it done
+or cancel it, and act directly on the displayed revision. Marking it done is an
+explicit user override and supplies no missing evidence. Only a custom answer
+comes back as a message. Leave the card to the user and check the current plan
+before continuing.
 
 Historical plans remain readable and unenrolled. For an unfinished historical
 plan, explicitly `enroll PLAN_ID REVISION JSON_GOAL` with the actual outcome,

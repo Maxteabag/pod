@@ -8,19 +8,20 @@
 //! is never prompted, told or interrupted, and only the steps' statuses and the keeper's own
 //! checkpoint beside the owner's are written.
 //!
-//! This module is what the keeper makes of a goal's world, with no clock and no store of
-//! its own: where the next update reads from, what happened since, whether the goal has
-//! stalled (a rule, with no model), the text of what was said, the sheet of facts, the
-//! prompt, and what is taken from the model's answer. The Host gives it the world as plain
-//! things ([`World`]).
+//! A goal that is quiet, paused or blocked is looked at too, each time as late as the model
+//! asked for the time before. That it is quiet is a fact the model is given; whether it waits
+//! well, has stalled or was forgotten, and whether to ask the user, is for the model to judge.
 //!
-//! The rule is the Python Host's (`server/lib/goal_keeper.py`), held by
-//! `tests/fixtures/goal-keeper-vectors.json`, which `server-rs/tools/goal-keeper-vectors.py`
-//! writes from that module's own functions.
+//! This module is what the keeper makes of a goal's world, with no clock and no store of
+//! its own: where the next update reads from, what happened since, the text of what was said,
+//! the sheet of facts, the prompt, and what is taken from the model's answer. The Host gives
+//! it the world as plain things ([`World`]). `tests/fixtures/goal-keeper-vectors.json` holds it.
 
 mod schedule;
 
-pub use schedule::{Open, decide, due, prompt, request_id, schema, settle, watched};
+pub use schedule::{
+    Decided, Open, decide, due, look_again, prompt, quiet, request_id, settle, watched,
+};
 
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -34,20 +35,6 @@ const FOLD_SECONDS: i64 = 300;
 /// A goal not yet seen is read from its owner's last checkpoint, but never from further
 /// back than this.
 const FIRST_LOOK_BACK_MS: i64 = 24 * 3_600_000;
-/// An active goal with nothing from its owner or its helpers for this long has stalled.
-const STALL_IDLE_MS: i64 = 3 * 24 * 3_600_000;
-/// A turn that stopped is given this long to recover before the goal counts as stalled.
-const STALL_ERROR_GRACE_MS: i64 = 3_600_000;
-/// How a turn ended that stalls a goal, as the Host classified it.
-const STOPPED_ON_USAGE: [&str; 2] = ["usage_limit", "account_plan"];
-const STOPPED_ON_PROVIDER: [&str; 6] = [
-    "auth",
-    "transient",
-    "connection",
-    "runner_exit",
-    "timeout",
-    "unknown",
-];
 /// How much of what was said goes into a prompt, and how long a prompt may be in all.
 pub const DELTA_SIGNS: usize = 40_000;
 const PROMPT_BYTES: usize = 100_000;
@@ -76,9 +63,6 @@ const STATUS_EVENTS: [&str; 8] = [
     "cancelled",
     "blocked",
 ];
-/// The note of a step the model called done without showing why.
-pub const HELD_NOTE: &str = "Probably done; no concrete evidence yet.";
-
 /// What the keeper's model is told before everything else.
 pub const SYSTEM: &str = concat!(
     "You keep a goal's books for an agent that is busy doing the work. You get the goal as ",
@@ -95,8 +79,25 @@ pub const SYSTEM: &str = concat!(
     "Then write a short checkpoint in the goal's own language: progress = what is true now, ",
     "with specifics (numbers, names, PR or commit ids); next_work = what happens next or what ",
     "it waits for.\n",
+    "You are also woken when a goal has been quiet for a while, or stands paused or blocked. ",
+    "That says nothing by itself: the goal may wait for a person, a date or a job, may rest ",
+    "because the user wants it to, may be finished without anyone having said so, or may be ",
+    "stopped or forgotten. Find out which, and let the checkpoint say what holds it up.\n",
+    "You never close, pause or resume a goal. An owner that is at work closes its own when it is ",
+    "done. Where a goal was left standing and needs the user's word, put a card before them with ",
+    "ask_user. It takes them away from something else, so ask when their answer decides what ",
+    "becomes of the goal, not to report. `earlier_questions` says what they were ",
+    "asked about this goal and what they answered. Write in the language they write in, so that ",
+    "it can be understood without the chat: what the goal is, where it stands and why you ask. ",
+    "Offer two or three buttons, each with a label of your own: resume (the agent works on), ",
+    "complete (the goal is closed as done, on the user's word), cancel (the goal is closed ",
+    "undone). They can also answer in their own words. Otherwise ask_user is null.\n",
+    "look_again_hours is when you want to look at this goal again if nothing happens before ",
+    "that: from 1 to 720.\n",
     "Answer with JSON only: {\"steps\":{\"<step id>\":{\"status\":\"...\",\"evidence\":\"...\",\"note\":\"...\"}},",
-    "\"checkpoint\":{\"progress\":\"...\",\"next_work\":\"...\"},\"changed\":true|false}",
+    "\"checkpoint\":{\"progress\":\"...\",\"next_work\":\"...\"},\"changed\":true|false,",
+    "\"ask_user\":null|{\"title\":\"...\",\"question\":\"...\",\"options\":[{\"id\":\"resume|complete|cancel\",",
+    "\"label\":\"...\",\"description\":\"...\"}]},\"look_again_hours\":24}",
 );
 
 // ---- what a keeper watches -----------------------------------------------------------------
@@ -230,16 +231,6 @@ pub struct Event {
     pub delegation_id: String,
 }
 
-/// How the owner's last turn ended, as the Host has it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Ended {
-    pub at: i64,
-    /// `interrupted` for a turn that stopped.
-    pub kind: String,
-    /// Why, in the Host's own word for it.
-    pub reason: String,
-}
-
 /// A goal's world, as the Host gives it to the keeper.
 #[derive(Debug, Clone)]
 pub struct World<'a> {
@@ -257,7 +248,6 @@ pub struct World<'a> {
     pub jobs: &'a [Job],
     /// What was done to the goal after the event the update reads from.
     pub events: &'a [Event],
-    pub ended: Option<&'a Ended>,
     /// When anything the owner or a helper said was last written.
     pub last_written: Option<i64>,
 }
@@ -328,77 +318,12 @@ pub fn needs_catch_up(goal: &Value, status: &str, created_at: i64, now: i64) -> 
     cursor(goal, created_at, now, true).0 < now - FIRST_LOOK_BACK_MS
 }
 
-/// Why an active goal has stalled: since when, in words, and by its code.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Stall {
-    pub since: i64,
-    pub cause: &'static str,
-    pub code: &'static str,
-}
-
-/// Whether an active goal has stalled: a rule over what the Host holds, with no model.
-/// Nothing from the owner or its helpers for three days, or the owner's last turn stopped on
-/// a usage limit or a provider's error and nothing followed for an hour. A goal that waits
-/// properly has not stalled: for a time that is still to come, for something with no time,
-/// or for a job that still runs.
-pub fn stall(world: &World<'_>, now: i64) -> Option<Stall> {
-    if world.status != "active" {
-        return None;
-    }
-    let continuation = &world.goal["continuation"];
-    let due_at = continuation["due_at"].as_f64().filter(|due| *due > 0.0);
-    if due_at.is_some_and(|due| due > now as f64) {
-        return None;
-    }
-    if continuation["state"] == "waiting" && due_at.is_none() {
-        return None;
-    }
-    if world
-        .jobs
-        .iter()
-        .any(|job| matches!(job.status.as_str(), "queued" | "running"))
-    {
-        return None;
-    }
-    let ended = world
-        .jobs
-        .iter()
-        .filter_map(|job| job.terminal_at)
-        .max()
-        .unwrap_or(0);
-    let last = world
-        .last_written
-        .unwrap_or(0)
-        .max(ended)
-        .max(world.created_at);
-    if now - last >= STALL_IDLE_MS {
-        return Some(Stall {
-            since: last,
-            cause: "no activity from the owner or its helpers",
-            code: "idle",
-        });
-    }
-    // The owner's own last turn only, and only as the Host classified its end.
-    let stopped = world
-        .ended
-        .filter(|ended| ended.kind == "interrupted" && now - ended.at >= STALL_ERROR_GRACE_MS)?;
-    if STOPPED_ON_USAGE.contains(&stopped.reason.as_str()) {
-        let cause = "the owner's last turn stopped on a usage limit";
-        return Some(Stall {
-            since: stopped.at,
-            cause,
-            code: "usage_limit",
-        });
-    }
-    if STOPPED_ON_PROVIDER.contains(&stopped.reason.as_str()) {
-        let cause = "the owner's last turn stopped on a provider error";
-        return Some(Stall {
-            since: stopped.at,
-            cause,
-            code: "provider_error",
-        });
-    }
-    None
+/// When anything last happened around a goal: the owner or a helper said something, or a job
+/// of theirs ended; else when the goal was made.
+pub fn last_activity(world: &World<'_>) -> i64 {
+    let ended = world.jobs.iter().filter_map(|job| job.terminal_at).max();
+    let last = world.last_written.max(ended);
+    last.map_or(world.created_at, |at| at.max(world.created_at))
 }
 
 fn moment(at_ms: i64, form: &str) -> String {
@@ -410,21 +335,6 @@ fn moment(at_ms: i64, form: &str) -> String {
             .to_string(),
         Err(_) => String::new(),
     }
-}
-
-/// The line a stalled goal's checkpoint begins with. It names the day the stall began and
-/// no count of days, so that it is written once.
-pub fn stall_line(since: i64, cause: &str) -> String {
-    format!("Stalled since {}: {cause}.", moment(since, "%d %b %Y"))
-}
-
-/// Whether an active goal has stalled and its checkpoint does not say so yet.
-pub fn needs_stall_flag(world: &World<'_>, now: i64) -> bool {
-    let Some(found) = stall(world, now) else {
-        return false;
-    };
-    let said = text(&world.goal["updater"]["progress"]);
-    !said.starts_with(&stall_line(found.since, found.cause))
 }
 
 // ---- what happened -------------------------------------------------------------------------

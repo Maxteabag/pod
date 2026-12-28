@@ -42,8 +42,8 @@ pub fn known(text: &str) -> String {
         // i18n: Modules, name of a janitor (noun): it keeps the agents' goals up to date
         "Goal keeper" => tr!("Goal keeper"),
         // i18n: Modules, what the Goal keeper janitor does
-        "Update active goals from structured activity. Show a Decision card after 24 hours paused or stalled." => {
-            tr!("Update active goals from structured activity. Show a Decision card after 24 hours paused or stalled.")
+        "Keep active goals current from what their agents do. Ask you when a quiet goal needs your decision." => {
+            tr!("Keep active goals current from what their agents do. Ask you when a quiet goal needs your decision.")
         }
         "Intentions" => tr!("Intentions"),
         // i18n: Modules, what the Intentions page is for
@@ -71,8 +71,8 @@ pub fn known(text: &str) -> String {
         // i18n: Modules, name of a janitor (noun): it looks at intentions nobody works on
         "Idle intention check" => tr!("Idle intention check"),
         // i18n: Modules, what the Idle intention check janitor does
-        "Flag open intentions after the owner agent and its helpers have been idle." => {
-            tr!("Flag open intentions after the owner agent and its helpers have been idle.")
+        "Wake the hygiene sweep when the owner agent and its helpers have gone idle with intentions still open." => {
+            tr!("Wake the hygiene sweep when the owner agent and its helpers have gone idle with intentions still open.")
         }
         "Janitors" => tr!("Janitors"),
         // i18n: Modules, what the Janitors page is for

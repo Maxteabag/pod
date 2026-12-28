@@ -1,67 +1,81 @@
-//! What the Goal keeper makes of a goal's world, held to what the Python Host's own keeper
-//! makes of the same (`tests/fixtures/goal-keeper-vectors.json`, written by
-//! `server-rs/tools/goal-keeper-vectors.py` from `server/lib/goal_keeper.py`).
+//! What the Goal keeper makes of a goal's world, held to `tests/fixtures/goal-keeper-vectors.json`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use clarp_kernel::goals::keeper::{self, Activity, Ended, Event, Helper, Job, Open, Row, World};
+use clarp_kernel::goals::keeper::{self, Activity, Event, Helper, Job, Open, Row, World};
 use serde_json::{Value, json};
 
-/// The shape a model is held to names every step the prompt shows, by the id the prompt
-/// shows it under, and an answer of that shape is read whole.
+/// A step called done with nothing quoted is written neither as done nor as anything else: it is
+/// told apart, for the model to be asked again.
 #[test]
-fn the_shape_of_an_answer_names_the_steps_the_prompt_shows() {
+fn a_step_called_done_with_nothing_shown_is_not_given_another_status() {
     let plan = json!({
-        "plan_id": "a:ship:01", "title": "Ship", "status": "active",
-        "goal": { "outcome": "Shipped", "criteria": [] },
+        "plan_id": "a:ship:01",
         "items": [
-            { "item_id": "a:ship:01:probe", "title": "Probe", "status": "completed", "subtasks": [
-                { "item_id": "a:ship:01:probe-2", "title": "Again", "status": "pending" },
-            ] },
-            { "item_id": "a:ship:01:build", "title": "Build", "status": "in_progress" },
+            { "item_id": "a:ship:01:probe", "status": "pending" },
+            { "item_id": "a:ship:01:build", "status": "pending" },
+            { "item_id": "a:ship:01:ship", "status": "pending" },
+            { "item_id": "a:ship:01:plan", "status": "completed" },
         ],
     });
-    let shape = keeper::schema(&plan);
-    assert_eq!(
-        shape["properties"]["steps"]["required"],
-        json!(["probe", "probe-2", "build"])
-    );
-    assert_eq!(shape["required"], json!(["steps", "checkpoint", "changed"]));
-    let step = &shape["properties"]["steps"]["properties"]["build"];
-    assert_eq!(step["required"], json!(["status", "evidence", "note"]));
-    assert_eq!(step["additionalProperties"], json!(false));
-    // Every step of the shape is one the prompt shows.
-    let asked = keeper::prompt(&plan, &json!({}), "");
-    for name in ["\"probe\"", "\"probe-2\"", "\"build\""] {
-        assert!(asked.contains(name), "{name}");
-    }
-    // An answer of that shape, as a model gives it: a step shown done is done, one called
-    // done with nothing shown stays in progress.
     let answer = json!({
         "steps": {
-            "probe": { "status": "completed", "evidence": "", "note": "" },
-            "probe-2": { "status": "completed", "evidence": "PR 12 merged", "note": "" },
-            "build": { "status": "blocked", "evidence": "", "note": "Waits for a review" },
+            "probe": { "status": "completed", "evidence": " ", "note": "It is said to be" },
+            "build": { "status": "completed", "evidence": "PR 12 merged", "note": "" },
+            "ship": { "status": "blocked", "evidence": "", "note": "Waits for a review" },
+            "plan": { "status": "completed", "evidence": "", "note": "" },
         },
-        "checkpoint": { "progress": "Probed twice.", "next_work": "The review." },
-        "changed": true,
+        "checkpoint": { "progress": "Built.", "next_work": "The review." },
+        "ask_user": { "title": "Review?" }, "look_again_hours": 48,
     });
-    let (steps, progress, next_work) = keeper::decide(&plan, &answer);
-    let of = |id: &str| {
-        let found = steps.iter().find(|(item_id, _, _)| item_id == id).unwrap();
-        (found.1.as_str(), found.2.as_str())
+    let decided = keeper::decide(&plan, &answer);
+    let step = |id: &str, status: &str, note: &str| {
+        (
+            format!("a:ship:01:{id}"),
+            status.to_string(),
+            note.to_string(),
+        )
     };
-    assert_eq!(of("a:ship:01:probe").0, "in_progress");
-    assert!(of("a:ship:01:probe").1.starts_with(keeper::HELD_NOTE));
+    assert_eq!(decided.unshown, ["a:ship:01:probe"]);
     assert_eq!(
-        of("a:ship:01:probe-2"),
-        ("completed", "Evidence: PR 12 merged")
+        decided.steps,
+        [
+            step("build", "completed", "Evidence: PR 12 merged"),
+            step("ship", "blocked", "Waits for a review"),
+        ]
     );
-    assert_eq!(of("a:ship:01:build"), ("blocked", "Waits for a review"));
-    assert_eq!(
-        (progress.as_str(), next_work.as_str()),
-        ("Probed twice.", "The review.")
-    );
+    assert_eq!(decided.ask_user, json!({ "title": "Review?" }));
+    assert_eq!(decided.look_again_hours, Some(48.0));
+    let bare = keeper::decide(&plan, &json!({}));
+    assert_eq!(bare, keeper::Decided::default());
+}
+
+/// The clock only says when to look: after a day where nobody looked yet, else when the model
+/// asked to.
+#[test]
+fn a_quiet_goal_is_looked_at_when_the_model_asked_for_it() {
+    const HOUR: i64 = 3_600_000;
+    let mut progress = json!({});
+    let quiet = |progress: &Value, now: i64| keeper::quiet(progress, "p", 0, now);
+    assert!(!quiet(&progress, 24 * HOUR - 1) && quiet(&progress, 24 * HOUR));
+    for (asked, hours) in [
+        (Some(72.0), 72),
+        (None, 24),
+        (Some(0.0), 1),
+        (Some(9e9), 720),
+    ] {
+        keeper::look_again(&mut progress, "p", asked, 10 * HOUR);
+        let at = (10 + hours) * HOUR;
+        assert!(
+            !quiet(&progress, at - 1) && quiet(&progress, at),
+            "{asked:?}"
+        );
+    }
+    // What was asked for goes with the goal.
+    let watch = keeper::watch(&json!({}));
+    let mut look = |_: &str, _: bool| Activity::default();
+    keeper::due(&watch, &mut progress, 0, &[], &mut look, &mut |_| false);
+    assert_eq!(progress["looks"], json!({}));
 }
 
 fn vectors() -> Value {
@@ -80,7 +94,6 @@ struct Given {
     rows: Vec<Row>,
     jobs: Vec<Job>,
     events: Vec<Event>,
-    ended: Option<Ended>,
     last_written: Option<i64>,
 }
 
@@ -93,20 +106,6 @@ fn given(of: &Value) -> Given {
             .and_then(|text| serde_json::from_str::<Value>(text).ok());
         row["tools"] = tools.filter(Value::is_array).unwrap_or_else(|| json!([]));
         serde_json::from_value::<Row>(row).unwrap()
-    });
-    let ended = of["last_state"].as_object().map(|state| {
-        let detail = state["detail"]
-            .as_str()
-            .and_then(|text| serde_json::from_str::<Value>(text).ok());
-        let reason = detail
-            .as_ref()
-            .and_then(|detail| detail["reason"].as_str())
-            .unwrap_or_default();
-        Ended {
-            at: state["ts"].as_i64().unwrap(),
-            kind: state["kind"].as_str().unwrap().to_string(),
-            reason: reason.to_string(),
-        }
     });
     let persona = of["owner"]["persona"]
         .as_str()
@@ -124,7 +123,6 @@ fn given(of: &Value) -> Given {
         rows: rows.collect(),
         jobs: serde_json::from_value(of["jobs"].clone()).unwrap(),
         events: serde_json::from_value(of["events"].clone()).unwrap(),
-        ended,
         last_written: of["last_written"].as_i64(),
     }
 }
@@ -141,17 +139,16 @@ impl Given {
             rows: &self.rows,
             jobs: &self.jobs,
             events: &self.events,
-            ended: self.ended.as_ref(),
             last_written: self.last_written,
         }
     }
 }
 
 #[test]
-fn a_goals_world_is_read_as_the_python_hosts_keeper_reads_it() {
+fn a_goals_world_is_read_whole() {
     let vectors = vectors();
-    assert_eq!(keeper::SYSTEM, vectors["system"].as_str().unwrap());
-    let (mut looks, mut stalled, mut triggers, mut lines) = (0, 0, 0, 0);
+    let system = vectors["system"].as_str().unwrap();
+    let (mut looks, mut triggers, mut lines) = (0, 0, 0);
     for scenario in vectors["scenarios"].as_array().unwrap() {
         for step in scenario["steps"]
             .as_array()
@@ -218,31 +215,15 @@ fn a_goals_world_is_read_as_the_python_hosts_keeper_reads_it() {
             );
             assert_eq!(json!(job_refs), step["sheet"]["refs"], "{what}");
 
-            // Whether it has stalled.
-            let found = keeper::stall(&world, now);
-            let ours = found.as_ref().map_or(Value::Null, |stall| {
-                json!([stall.since, stall.cause, stall.code])
-            });
-            assert_eq!(ours, step["stall"], "{what}");
-            let line = found
-                .as_ref()
-                .map(|stall| keeper::stall_line(stall.since, stall.cause))
-                .unwrap_or_default();
-            assert_eq!(line, step["stall_line"].as_str().unwrap(), "{what}");
-            assert_eq!(
-                json!(keeper::needs_stall_flag(&world, now)),
-                step["needs_stall_flag"],
-                "{what}"
-            );
-            stalled += usize::from(found.is_some());
-
-            // The whole prompt.
+            // The whole record. What the model is told before it is held by the evals.
             let prompt = keeper::prompt(&of["plan"], &sheet, &said);
-            assert_eq!(prompt, step["prompt"].as_str().unwrap(), "{what}");
+            let record = step["prompt"].as_str().unwrap().strip_prefix(system);
+            assert!(record.is_some());
+            assert_eq!(prompt.strip_prefix(keeper::SYSTEM), record, "{what}");
             looks += 1;
         }
     }
-    assert_eq!((looks, stalled), (41, 15));
+    assert_eq!(looks, 41);
     assert!(
         triggers > 40 && lines > 60,
         "{triggers} triggers, {lines} lines"
@@ -250,7 +231,7 @@ fn a_goals_world_is_read_as_the_python_hosts_keeper_reads_it() {
 }
 
 #[test]
-fn what_a_model_answered_is_taken_as_the_python_hosts_keeper_takes_it() {
+fn what_a_model_answered_is_taken_as_it_was_given() {
     let vectors = vectors();
     let mut decided = 0;
     for scenario in vectors["scenarios"].as_array().unwrap() {
@@ -260,12 +241,16 @@ fn what_a_model_answered_is_taken_as_the_python_hosts_keeper_takes_it() {
             .iter()
             .filter(|step| step["what"] == "decide")
         {
-            let (steps, progress, next_work) = keeper::decide(&step["plan"], &step["answer"]);
-            let steps: serde_json::Map<String, Value> = steps
+            let taken = keeper::decide(&step["plan"], &step["answer"]);
+            let steps: serde_json::Map<String, Value> = taken
+                .steps
                 .into_iter()
                 .map(|(item_id, status, note)| (item_id, json!({ "status": status, "note": note })))
                 .collect();
-            let ours = json!({ "steps": steps, "progress": progress, "next_work": next_work });
+            let ours = json!({
+                "steps": steps, "unshown": taken.unshown,
+                "progress": taken.progress, "next_work": taken.next_work,
+            });
             assert_eq!(ours, step["decided"], "{}", step["answer"]);
             assert_eq!(
                 ours.to_string(),
@@ -280,7 +265,7 @@ fn what_a_model_answered_is_taken_as_the_python_hosts_keeper_takes_it() {
 }
 
 #[test]
-fn what_a_keeper_watches_is_read_off_its_attachments_as_the_python_host_reads_it() {
+fn what_a_keeper_watches_is_read_off_its_attachments() {
     let vectors = vectors();
     let watched = vectors["watched"].as_array().unwrap();
     for row in watched {
@@ -299,7 +284,7 @@ fn what_a_keeper_watches_is_read_off_its_attachments_as_the_python_host_reads_it
 }
 
 #[test]
-fn a_goal_is_due_and_an_update_is_settled_as_the_python_hosts_keeper_does_it() {
+fn when_a_goal_is_due_and_how_an_update_is_settled() {
     let vectors = vectors();
     let (mut asked, mut ready, mut looked_at, mut settled, mut named) = (0, 0, 0, 0, 0);
     for scenario in vectors["scenarios"].as_array().unwrap() {
@@ -335,16 +320,16 @@ fn a_goal_is_due_and_an_update_is_settled_as_the_python_hosts_keeper_does_it() {
                             ..Activity::default()
                         }
                     };
-                    let mut flags = Vec::new();
-                    let mut stalled = |plan_id: &str| -> bool {
-                        flags.push(plan_id.to_string());
-                        looked[plan_id]["stall_flag"]
+                    let mut quiets = Vec::new();
+                    let mut quiet = |plan_id: &str| -> bool {
+                        quiets.push(plan_id.to_string());
+                        looked[plan_id]["quiet"]
                             .as_bool()
-                            .expect("the reference asked whether it stalled too")
+                            .expect("a goal nothing happened to is asked about in a sweep")
                     };
                     let mut progress = step["before"].clone();
                     let ours =
-                        keeper::due(&watch, &mut progress, now, &open, &mut look, &mut stalled);
+                        keeper::due(&watch, &mut progress, now, &open, &mut look, &mut quiet);
                     assert_eq!(json!(ours), step["ready"], "{what}");
                     assert_eq!(progress, step["after"], "{what}");
                     assert_eq!(
@@ -353,14 +338,14 @@ fn a_goal_is_due_and_an_update_is_settled_as_the_python_hosts_keeper_does_it() {
                         "{what}, as text"
                     );
                     // Every goal the reference looked at was looked at, and no other; the same
-                    // for the goals it asked of whether they had stalled.
+                    // for the goals it asked of whether it is time to look at them.
                     let theirs = looked.as_object().unwrap();
                     assert_eq!(looks.len(), theirs.len(), "{what}: {looks:?}");
                     let asked_of = theirs
                         .values()
-                        .filter(|found| found.get("stall_flag").is_some())
+                        .filter(|found| found.get("quiet").is_some())
                         .count();
-                    assert_eq!(flags.len(), asked_of, "{what}: {flags:?}");
+                    assert_eq!(quiets.len(), asked_of, "{what}: {quiets:?}");
                     asked += 1;
                     ready += ours.len();
                     looked_at += looks.len();

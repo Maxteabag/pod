@@ -494,7 +494,7 @@ pub(crate) async fn decide(
             .books
             .artifacts
             .of_decision(&decision_id)
-            .is_some_and(crate::keeper::stale::is_card)
+            .is_some_and(crate::keeper::question::is_card)
         && !in_the_users_place
     {
         return Err(refused(

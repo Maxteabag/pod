@@ -76,61 +76,34 @@ pub fn prompt(plan: &Value, sheet: &Value, said: &str) -> String {
     head + body
 }
 
-/// The shape a model's answer has to have, for a tool that can hold a model to one: every
-/// step the prompt shows by its short id, each with its status, what shows it and a note,
-/// and the checkpoint's two texts. It is the shape [`SYSTEM`] asks for in words; the Python
-/// Host has the words only, and reads whatever JSON comes back.
-pub fn schema(plan: &Value) -> Value {
-    let plan_id = plan["plan_id"].as_str().unwrap_or_default();
-    let text = json!({ "type": "string" });
-    let step = json!({
-        "type": "object",
-        "properties": {
-            "status": { "type": "string", "enum": ["pending", "in_progress", "completed", "blocked"] },
-            "evidence": text, "note": text,
-        },
-        "required": ["status", "evidence", "note"],
-        "additionalProperties": false,
-    });
-    let mut steps = Map::new();
-    for item in steps_of(plan).into_iter().take(STEPS_MOST) {
-        let id = short(plan_id, item["item_id"].as_str().unwrap_or_default());
-        steps.insert(id.to_string(), step.clone());
-    }
-    let named: Vec<String> = steps.keys().cloned().collect();
-    json!({
-        "type": "object",
-        "properties": {
-            "steps": {
-                "type": "object", "properties": steps, "required": named,
-                "additionalProperties": false,
-            },
-            "checkpoint": {
-                "type": "object",
-                "properties": { "progress": text, "next_work": text },
-                "required": ["progress", "next_work"],
-                "additionalProperties": false,
-            },
-            "changed": { "type": "boolean" },
-        },
-        "required": ["steps", "checkpoint", "changed"],
-        "additionalProperties": false,
-    })
+/// What is taken from a model's answer.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Decided {
+    /// Each step it names that the plan has, with its status and a note.
+    pub steps: Vec<(String, String, String)>,
+    /// The steps it called done without quoting what shows it. None of them is in `steps`: a
+    /// step is never written as done with nothing shown, nor as anything the model did not say.
+    pub unshown: Vec<String>,
+    /// The checkpoint's two texts.
+    pub progress: String,
+    pub next_work: String,
+    /// The card it wants put before the user, as it wrote it; null for none.
+    pub ask_user: Value,
+    pub look_again_hours: Option<f64>,
 }
 
-/// What is taken from a model's answer: for each step it names that the plan has, its
-/// status and a note, and the checkpoint's two texts (`decide`). A step called done with no
-/// evidence quoted stays in progress, and says so.
-pub fn decide(plan: &Value, answer: &Value) -> (Vec<(String, String, String)>, String, String) {
+/// Reads a model's answer (`decide`).
+pub fn decide(plan: &Value, answer: &Value) -> Decided {
     let plan_id = plan["plan_id"].as_str().unwrap_or_default();
-    let known: Vec<(&str, &str)> = steps_of(plan)
+    let known: Vec<(&str, &str, bool)> = steps_of(plan)
         .into_iter()
-        .filter_map(|item| item["item_id"].as_str())
-        .map(|item_id| (short(plan_id, item_id), item_id))
+        .filter_map(|item| Some((item["item_id"].as_str()?, item["status"] == "completed")))
+        .map(|(item_id, done)| (short(plan_id, item_id), item_id, done))
         .collect();
     let mut steps: Vec<(String, String, String)> = Vec::new();
+    let mut unshown = Vec::new();
     for (named, value) in answer["steps"].as_object().into_iter().flatten() {
-        let Some((_, item_id)) = known.iter().rev().find(|(short, _)| short == named) else {
+        let Some((_, item_id, done)) = known.iter().rev().find(|(short, ..)| short == named) else {
             continue;
         };
         let alone;
@@ -150,11 +123,14 @@ pub fn decide(plan: &Value, answer: &Value) -> (Vec<(String, String, String)>, S
                 String::new()
             }
         };
-        let mut status = said("status").to_lowercase().replace(' ', "_");
+        let status = said("status").to_lowercase().replace(' ', "_");
         let (mut note, evidence) = (said("note"), said("evidence"));
         if status == "completed" && evidence.is_empty() {
-            status = "in_progress".to_string();
-            note = python::strip(&format!("{HELD_NOTE} {note}")).to_string();
+            // One that is recorded as done is only said again.
+            if !done {
+                unshown.push((*item_id).to_string());
+            }
+            continue;
         }
         if status == "completed" {
             note = if note.is_empty() {
@@ -176,7 +152,14 @@ pub fn decide(plan: &Value, answer: &Value) -> (Vec<(String, String, String)>, S
             String::new()
         }
     };
-    (steps, of("progress"), of("next_work"))
+    Decided {
+        steps,
+        unshown,
+        progress: of("progress"),
+        next_work: of("next_work"),
+        ask_user: answer["ask_user"].clone(),
+        look_again_hours: answer["look_again_hours"].as_f64(),
+    }
 }
 
 // ---- when a goal is updated ----------------------------------------------------------------
@@ -192,11 +175,34 @@ const CONFLICT_RETRIES: i64 = 3;
 /// Where no sweep is to come, a goal that is left to it waits this long.
 const WITHOUT_SWEEP_MS: i64 = 3_600_000;
 
+const HOUR_MS: i64 = 3_600_000;
+/// How long a goal is quiet before the first look at it, and when it is looked at again where
+/// the model did not say.
+const LOOK_AFTER_HOURS: f64 = 24.0;
+/// The soonest and the latest a model may ask to look again. It is told both.
+const LOOK_HOURS: (f64, f64) = (1.0, 720.0);
+
+/// Whether it is time to look at a goal though nothing new woke the keeper: the time the model
+/// asked for has come, or, where it never looked, a day has passed since `last`, when anything
+/// last happened. It says nothing of the goal itself.
+pub fn quiet(progress: &Value, plan_id: &str, last: i64, now: i64) -> bool {
+    let asked_for = progress["looks"][plan_id].as_i64();
+    now >= asked_for.unwrap_or(last + (LOOK_AFTER_HOURS * HOUR_MS as f64) as i64)
+}
+
+/// Writes down when a goal is looked at next if nothing happens before that.
+pub fn look_again(progress: &mut Value, plan_id: &str, hours: Option<f64>, now: i64) {
+    let hours = hours.unwrap_or(LOOK_AFTER_HOURS);
+    let hours = hours.clamp(LOOK_HOURS.0, LOOK_HOURS.1);
+    let at = now + (hours * HOUR_MS as f64) as i64;
+    fields(progress, "looks").insert(plan_id.to_string(), json!(at));
+}
+
 /// What happened as far as a keeper watches it: the end of an owner's turn where it
 /// watches those, everything else where it watches what happens around a goal.
 pub fn watched(mut seen: Activity, watch: &Watch) -> Activity {
     seen.triggers.retain(|(_, what)| match what.as_str() {
-        "owner turn end" => watch.owner_turns,
+        turn if turn.starts_with("owner turn") => watch.owner_turns,
         _ => watch.goal_activity,
     });
     seen.status_change = seen.status_change && watch.goal_activity;
@@ -228,15 +234,15 @@ fn fields<'a>(value: &'a mut Value, name: &str) -> &'a mut Map<String, Value> {
 /// when it may be tried again; when the sweep comes next; which goals were read from their
 /// start once. `look` reads a goal's world from where its update reads (from its own start
 /// where the second argument says so) and says what happened as far as the keeper watches
-/// it ([`activity`], [`watched`]); `stalled` says whether a goal has stalled and does not
-/// say so yet ([`needs_stall_flag`]).
+/// it ([`activity`], [`watched`]); `quiet` says whether it is time to look at a goal nothing
+/// happened to ([`quiet`]).
 pub fn due(
     watch: &Watch,
     progress: &mut Value,
     now: i64,
     open: &[Open<'_>],
     look: &mut dyn FnMut(&str, bool) -> Activity,
-    stalled: &mut dyn FnMut(&str) -> bool,
+    quiet: &mut dyn FnMut(&str) -> bool,
 ) -> Vec<String> {
     if !progress.is_object() {
         *progress = json!({});
@@ -296,7 +302,7 @@ pub fn due(
             state.entry("first_at").or_insert_with(|| json!(first));
             let fast = state.get("fast").is_some_and(python::truthy) || seen.status_change;
             state.insert("fast".to_string(), json!(fast));
-        } else if sweeping && (seen.any_messages || stalled(plan_id)) {
+        } else if sweeping && (seen.any_messages || quiet(plan_id)) {
             state
                 .entry("first_at")
                 .or_insert_with(|| fold_began.clone());
@@ -324,6 +330,9 @@ pub fn due(
     let live = |plan_id: &String, _: &mut Value| open.iter().any(|goal| goal.plan_id == plan_id);
     fields(progress, "goals").retain(live);
     fields(progress, "caught_up").retain(live);
+    if let Some(looks) = progress.get_mut("looks").and_then(Value::as_object_mut) {
+        looks.retain(live);
+    }
     ready
 }
 

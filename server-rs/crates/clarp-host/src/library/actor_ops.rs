@@ -1,7 +1,7 @@
 //! Actor-thread artifact settlement and mutation execution.
 
 use super::*;
-use crate::keeper::stale;
+use crate::keeper::question;
 
 fn kept(artifacts: &[Artifact]) -> Kept<'_> {
     Kept {
@@ -222,7 +222,7 @@ pub fn carry_out(
             }
             Want::Request(ask, _) | Want::GoalQuestion(ask) => {
                 // Close the gap between the observer's last read and this actor command.
-                let stale_source = match want {
+                let source_changed = match want {
                     Want::Request(_, Some(guard)) => {
                         record.conversation_id != guard.conversation
                             || actor.head_revision() != guard.head
@@ -231,10 +231,10 @@ pub fn carry_out(
                             || guard.covered(book, &ask.reference_id, now)
                             || DecisionGuard::form_settled(book, ask, now)
                     }
-                    Want::GoalQuestion(_) => !stale::can_ask(actor, record, ask, now),
+                    Want::GoalQuestion(_) => !question::can_ask(actor, record, ask, now),
                     _ => false,
                 };
-                if stale_source {
+                if source_changed {
                     return Ok(Carried {
                         said: Err(Refused {
                             why: Why::Value,
@@ -255,7 +255,7 @@ pub fn carry_out(
                 changed(book.ask(maker, ask, &mut ctx).and_then(|artifact| {
                     // An ordinary request cannot designate itself as a Host action.
                     if !matches!(want, Want::GoalQuestion(_))
-                        && artifact.payload.contains_key(stale::KEY)
+                        && artifact.payload.contains_key(question::KEY)
                     {
                         return Err(Refused {
                             why: Why::Value,
@@ -347,7 +347,7 @@ pub fn carry_out(
                     verified,
                 };
                 if let Some(card) = book.of_decision(decision_id)
-                    && stale::withdrawn(card)
+                    && question::withdrawn(card)
                 {
                     Ok((card.clone(), false, None))
                 } else {
@@ -464,8 +464,8 @@ pub fn carry_out(
             .map_err(|error| ActorError::Io(format!("a report's page was not kept: {error}")))?;
     }
     if changed {
-        if matches!(want, Want::Resolve { .. }) && stale::is_card(&artifact) {
-            match stale::resolve(actor, record, &mut artifact, now)? {
+        if matches!(want, Want::Resolve { .. }) && question::is_card(&artifact) {
+            match question::resolve(actor, record, &mut artifact, now)? {
                 Ok(out) => outs.push(out),
                 Err(why) => {
                     return Ok(Carried {

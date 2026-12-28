@@ -71,7 +71,7 @@ def manifest(module_id):
     janitors = [
         janitor("capture", "Intention capture", "Capture requests, merge steering, and verify completion.",
                 DEFAULT_CAPTURE, "chat", "org_gateway", 1120, True),
-        janitor("idle", "Idle intention check", "Flag open intentions after the agent and its helpers have been idle.",
+        janitor("idle", "Idle intention check", "Wake the hygiene sweep when the owner agent and its helpers have gone idle with intentions still open.",
                 DEFAULT_IDLE, "chat_and_helpers", "rust", 0, False),
     ] if intentions else []
     if module_id == "goals":

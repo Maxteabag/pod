@@ -146,6 +146,25 @@ def wrong_steps(exp: dict, pred: dict) -> list[str]:
             if steps.get(sid) not in allowed]
 
 
+def wrong_question(exp: dict, pred: dict) -> list[str]:
+    """What is wrong with the question a `goal_keeper` case put before the user, or with there being
+    one or none, and with when the keeper wants to look again."""
+    card, wants, wrong = pred.get("card"), exp.get("asks", False), []
+    if wants != "either" and bool(card) != wants:
+        wrong.append(f"asks {card}" if card else "does not ask")
+    if card and wants:
+        text = json.dumps(card, ensure_ascii=False).lower()
+        ids = [option["id"] for option in card["options"]]
+        wrong += [f"no button {one}" for one in exp.get("buttons", []) if one not in ids]
+        if not any(word in text for word in exp.get("says", [""])):
+            wrong.append(f"says none of {exp['says']}")
+    if "look_again" in exp:
+        (soonest, latest), hours = exp["look_again"], pred.get("look_again_hours")
+        if not isinstance(hours, (int, float)) or not soonest <= hours <= latest:
+            wrong.append(f"looks again in {hours} hours, not {soonest} to {latest}")
+    return wrong
+
+
 def wrong_list(case: dict, pred: dict) -> list[str]:
     """What is wrong with a curated vocabulary: a word that is missing or should not be there,
     more than the engines take, or more of the roster than the chat gives reason for."""
@@ -227,7 +246,7 @@ def score(cases: list[dict], predictions: list[dict], janitor: str = "") -> dict
             wrong = wrong_wants(exp, pred)
         if janitor == "goal_keeper":
             action_ok = got_action in (exp_action, *exp.get("accept", []))
-            wrong = wrong_steps(exp, pred)
+            wrong = wrong_steps(exp, pred) + wrong_question(exp, pred)
         if action_ok and extra_ok and not wrong:
             passed += 1
         else:

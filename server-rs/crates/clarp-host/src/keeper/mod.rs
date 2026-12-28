@@ -2,8 +2,8 @@
 //! beside the agents that do the work.
 //!
 //! The rules are the kernel's ([`clarp_kernel::goals::keeper`]): where a goal's next update
-//! reads from, what happened since, whether the goal has stalled, the prompt, what is taken
-//! from a model's answer, and which goals are due; and the goal book's own write
+//! reads from, what happened since, the prompt, what is taken from a model's answer, and which
+//! goals are due; and the goal book's own write
 //! ([`clarp_kernel::goals::GoalBook::updater`]). Here is what they need of a Host, as the
 //! Python Host gives it (`janitor_autonomy.goal_keeper_once`, `goal_keeper.update` and
 //! `run_batch`).
@@ -11,8 +11,8 @@
 //! **The loop.** Every fifteen seconds, for each keeper that is on, the open goals of the
 //! agents in its scope are looked at; the ones whose folded triggers are ripe, two at most,
 //! are updated in one run of the janitor, side by side: each is read, asked of the
-//! janitor's model once, and written through the thread of the agent that owns it, as the
-//! owner's own tool writes. One run at a time. The owner is never prompted, told or
+//! janitor's model, once more where its answer cannot be kept, and written through the thread
+//! of the agent that owns it, as the owner's own tool writes. One run at a time. The owner is never prompted, told or
 //! interrupted; the janitor is an agent of its own that reads and looks things up.
 //!
 //! **A goal's world.** Conversation revisions show when a turn ended or a helper reported: that
@@ -21,7 +21,13 @@
 //! titles. Two boundaries are kept in code before it: what is plainly a secret is taken out
 //! ([`crate::redaction`]), and the words of an agent bound to a model provider of its own are
 //! replaced ([`crate::bound_privacy`]), also where they stand in another agent's conversation.
-//! What is cut or left out for its length is said to be. Only active goals are updated.
+//! What is cut or left out for its length is said to be.
+//!
+//! **A goal that stands still** is looked at when the time comes that the model asked for the
+//! time before, and first after a day. The clock only wakes the keeper: the model is given how
+//! long it is quiet, how the last turn ended, what it waits for and what the user was asked, and
+//! judges it. Where the user's word is needed it writes the question ([`question`]). A paused or
+//! blocked goal is looked at in the same way, and its steps and checkpoint are left alone.
 //!
 //! **What is kept**, with the fleet: each keeper's own state of its goals (when a fold
 //! began, when a failed update is tried again, which goals were read from their start),
@@ -64,8 +70,8 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[
 const PROGRESS: &str = "keeper-progress";
 const RECEIPTS: &str = "keeper-receipts";
 use clarp_goals_domain::keeper::{
-    HELD_STEP_DETAIL as HELD, RECEIPTS_PRUNE_CHUNK, STALLED_NEXT_WORK as STALLED_NEXT,
-    project_receipt_summary, prune_receipts, receipt_order_key as order,
+    HELD_STEP_DETAIL as HELD, RECEIPTS_PRUNE_CHUNK, project_receipt_summary, prune_receipts,
+    receipt_order_key as order,
 };
 /// How many rows are asked of an agent at once.
 const PAGE: usize = 200;
@@ -384,8 +390,8 @@ pub(crate) async fn with_receipts(app: &App, runs: &mut [Value]) {
 }
 
 mod asked;
+pub(crate) mod question;
 mod run_loop;
-pub(crate) mod stale;
 mod waking;
 mod world;
 
@@ -397,4 +403,4 @@ mod tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
-mod stale_tests;
+mod question_tests;
