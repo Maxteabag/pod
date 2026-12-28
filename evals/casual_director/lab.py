@@ -53,7 +53,9 @@ class Lab:
             "GIT_COMMITTER_NAME": "Lab", "GIT_COMMITTER_EMAIL": "lab@example.invalid",
         }
         checkout = self.root / "checkout"
-        files = seed or {"README.md": "# Shop\n"}
+        files = dict(seed or {"README.md": "# Shop\n"})
+        for n in range(director["more_files"]):
+            files[f"lib/part_{n}.py"] = f"def step_{n}(value):\n    return value + {n}\n" * 8
         for name, text in files.items():
             (checkout / name).parent.mkdir(parents=True, exist_ok=True)
             (checkout / name).write_text(text)

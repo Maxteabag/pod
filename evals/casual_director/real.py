@@ -62,8 +62,7 @@ class Real:
             "XDG_STATE_HOME": str(self.root / "state"), "XDG_CACHE_HOME": str(self.root / "cache"),
             "CLARP_HOST_TOKEN": "", "CLARP_CLAUDE_PROGRAM": str(self.root / "tools/claude"),
             "CLARP_SUB_AGENT_DIR": str(self.root / "sub-agents"), "SHOP_ACTS": str(self.root / "acts.jsonl"),
-            "CLARP_CASUAL_DIRECTOR_BACKEND": "claude", "CLARP_CASUAL_DIRECTOR_MODEL": model,
-            "CLARP_CASUAL_DIRECTOR_EFFORT": "low", "DISABLE_AUTOUPDATER": "1",
+            "DISABLE_AUTOUPDATER": "1",
             "GIT_AUTHOR_NAME": "Lab", "GIT_AUTHOR_EMAIL": "lab@example.invalid",
             "GIT_COMMITTER_NAME": "Lab", "GIT_COMMITTER_EMAIL": "lab@example.invalid",
         }

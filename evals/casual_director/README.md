@@ -40,6 +40,11 @@ afterwards. The front desk is a real model. The worker is `worker.py`, which pla
 so that a run always has the same work, the same edit to prevent and the same errors to keep
 quiet about. The scenarios do not measure how well a coding model works.
 
+The front desk is a copy of the worker's session. The script has none, so `played.py` writes the
+one a coding CLI would have by then: what the worker was asked, what it wrote and what each tool
+gave back. `worker.py` then starts the real CLI on it, with the copy's own arguments. The copy is
+short and its cache is cold, so its time is not that of an agent with a long conversation.
+
 `director.py` starts this machine's own model CLI as its user does. No login is copied, and it
 refuses everything but a reading without tools or with read-only ones. It spends the user's
 subscription: about 5 to 10 short readings a scenario, and 50 for S07.
@@ -51,7 +56,14 @@ was given and what the worker did.
 ## Run
 
     python3 -B evals/casual_director/run.py --binaries <folder with clarp-host and clarp-shim> \
-        --out <folder> [--trials 3] [--jobs 6] [--only S14,S17,S02] [--model ...] [--effort ...]
+        --out <folder> [--trials 3] [--jobs 6] [--only S14,S17,S02] [--model ...] [--effort ...] \
+        [--front-desk own|fast] [--more-files 300]
+
+`--front-desk` is the Host's setting `front_desk` under `[casual]` in its `config.toml`. `own`, the
+default, asks a copy of the agent's session on the agent's own model and effort. `fast` asks the
+Fast tier of the Janitor Defaults, which knows only what it is given. `--more-files` adds so many
+files to the checkout: the front desk then gets their names and has to open the ones it needs,
+where it is given a small checkout whole.
 
 Build the two binaries on the build machine (`server-rs/tools/build`), never here.
 

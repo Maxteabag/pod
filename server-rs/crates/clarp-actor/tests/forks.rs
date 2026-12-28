@@ -1584,3 +1584,48 @@ fn withdrawing_the_handback_releases_the_lane_without_leaking_the_reminder() {
     assert!(!world.stdin(4, 1).contains("List the files"));
     assert_eq!(actor.fork_beside().unwrap(), Some(TurnId(4)));
 }
+
+#[test]
+fn a_question_is_asked_of_a_copy_of_the_session_that_can_only_read_and_keeps_nothing() {
+    let mut world = World::new("reading");
+    world.profile.model = Some("synthetic-model".to_string());
+    world.profile.effort = Some("medium".to_string());
+    let mut actor = world.open();
+    assert!(!actor.session_to_read(), "it has no session yet");
+    let alone = actor.reading("what now?".to_string(), true).unwrap();
+    assert!(!alone.of_session);
+    assert!(!alone.launch.args.iter().any(|arg| arg == "--resume"));
+
+    busy_for_an_agent(&mut world, &mut actor);
+    let main = world.main(1);
+    let asked = actor.reading("what now?".to_string(), true).unwrap();
+    let args = &asked.launch.args;
+    let after = |flag: &str| {
+        let at = args.iter().position(|arg| arg == flag)?;
+        args.get(at + 1).map(String::as_str)
+    };
+    assert!(asked.of_session);
+    assert_eq!(
+        after("--resume"),
+        Some(world.profile.conversation_id.as_str())
+    );
+    assert!(args.iter().any(|arg| arg == "--fork-session"), "{args:?}");
+    assert!(args.iter().any(|arg| arg == "--no-session-persistence"));
+    let settings = args.iter().find(|arg| arg.contains("PreToolUse")).unwrap();
+    assert!(settings.contains("^(?!(Read|Glob|Grep)$)"), "{settings}");
+    assert_eq!(after("--model"), Some("synthetic-model"));
+    assert_eq!(after("--effort"), Some("medium"));
+    assert!(
+        asked
+            .launch
+            .env
+            .contains(&(FORK_ENV.to_string(), "1".to_string()))
+    );
+
+    // It is no turn of the agent's: the one that runs is untouched, and nothing was started.
+    assert_eq!(world.took, [main]);
+    assert!(actor.status().live.is_some());
+    let fresh = actor.reading("what now?".to_string(), false).unwrap();
+    assert!(!fresh.of_session);
+    assert!(!fresh.launch.args.iter().any(|arg| arg == "--resume"));
+}
