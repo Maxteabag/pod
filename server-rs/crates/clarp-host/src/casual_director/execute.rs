@@ -79,7 +79,7 @@ pub(super) async fn carry_out(
                 .to_owned(),
         );
     }
-    take_back(member, worker, &decision.take_back).await?;
+    take_back(member, worker, &decision).await?;
     let (name, mode) = decision.traced();
     let detail = if about.chose_before == 0 {
         decision.means.clone()
@@ -127,8 +127,13 @@ async fn takes_words(member: &Member) -> bool {
     })
 }
 
-/// Takes these requests out of the queue. `Err`: one of them could not be.
-async fn take_back(member: &Member, worker: &WorkerSnapshot, ids: &[String]) -> Result<(), String> {
+/// Takes the requests the user no longer wants out of the queue. `Err`: one of them could not be.
+async fn take_back(
+    member: &Member,
+    worker: &WorkerSnapshot,
+    decision: &Decision,
+) -> Result<(), String> {
+    let ids = &decision.take_back;
     if ids.is_empty() {
         return Ok(());
     }
@@ -140,6 +145,8 @@ async fn take_back(member: &Member, worker: &WorkerSnapshot, ids: &[String]) -> 
     }
     match withdraw(member, ids).await {
         TakenBack::Done => Ok(()),
+        // The stop that comes now ends that one too.
+        TakenBack::InWork if decision.act == Act::Stop => Ok(()),
         TakenBack::InWork => Err(
             "A request you took back is what the running turn works on now. It goes on, unless \
              you `stop` it. Any other you listed no longer waits."
