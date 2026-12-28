@@ -110,6 +110,17 @@
     "session": "string"
    },
    "tap": true
+  },
+  {
+   "do": "chat.new",
+   "about": "Start a chat with a named or automatically chosen contact.",
+   "params": {
+    "name": "string?",
+    "backend": "string?",
+    "model": "string?",
+    "cwd": "string?"
+   },
+   "tap": true
   }
  ],
  "agents": [
@@ -179,5 +190,9 @@
  },
  "screen": {
   "route": "recordings"
- }
+ },
+ "tools": [
+  "claude",
+  "codex"
+ ]
 }

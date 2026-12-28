@@ -190,7 +190,13 @@ longer or settled (`live_repeat`).
 `la-80` and up ask without the usual words (`indirect`), or come after the careful model has read some of
 it (`read_before`, which only the listener is shown).
 
-On 28 Dec 2026, two runs each of the 79 cases, and replays of the eight talks, which hold seven requests:
+`la-100` and up ask for a new agent (`new_agent`): it is made without asking, but waits where its task
+spends money, deletes something or writes to other people.
+
+On 28 Dec 2026, with those, two runs of the 91 cases with both models of the second line below: 91 and 91.
+The listener woke the other for all 51 requests. In one replay nothing was missed or done twice.
+
+On 28 Dec 2026, two runs each of the first 79 cases, and replays of the eight talks, which hold seven requests:
 
 - `claude-opus-5-6` alone: 79 and 79. In two replays it was asked 61 and 74 times, and did a thing twice
   once. Done after a median of 6.1 and 4.3 seconds.

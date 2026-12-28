@@ -80,8 +80,8 @@ The manual `pod-story` command remains available with Stories enabled.
 With `stream_of_thought_settings` (Host contract 325), `GET /modules/recordings` lists
 two janitors that work while a recording runs with its Live Agent on. `live_listener` hears every
 word and only says when the user may be asking for something; `live_agent` is woken then, reads all
-of it and does what they ask for in passing. No app starts such a recording yet; the settings can
-be made ahead. The listener follows the Fast default and the Live Agent the Deep one, each with
+of it and does what they ask for in passing. A new agent they ask for is made at once, with its first
+task, and undo archives it; what spends, deletes or writes to other people waits for their tap. The listener follows the Fast default and the Live Agent the Deep one, each with
 its built-in instructions, until told otherwise.
 
 - `pod-admin modules janitor recordings live_agent --set '{"model": "…", "effort": "high"}'`,

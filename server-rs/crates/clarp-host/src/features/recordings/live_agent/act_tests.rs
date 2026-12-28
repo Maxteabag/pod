@@ -87,6 +87,12 @@ fn everything_else_waits_for_a_tap_and_no_app_can_say_otherwise_of_what_deletes_
         ("chat.archive", json!({"session": "wren"})),
         ("call.start", json!({"session": "wren"})),
         ("composer.send", json!({})),
+        // An agent is made at once, but not removed, and nothing is bought or sent to a person.
+        ("agent.delete", json!({"session": "wren"})),
+        ("chat.delete", json!({"session": "wren"})),
+        ("artifact.delete", json!({"id": "vid-1"})),
+        ("shop.buy", json!({"item": "paint"})),
+        ("invoice.pay", json!({})),
         // Nobody knows them: a command of a newer app, and one the model made up.
         ("lamp.sell", json!({})),
         ("mail.send", json!({"to": "someone"})),

@@ -263,10 +263,20 @@ async fn shown(app: &App, view: &View<'_>) -> Result<Value, String> {
         "done": done,
         "can": can(phone),
         "agents": agents,
+        "tools": tools(app),
         "playable": playable,
         "dashboards": dashboards,
         "lockdown": lockdown,
     }))
+}
+
+/// What a new agent can run on here.
+fn tools(app: &App) -> Vec<&'static str> {
+    if crate::config::EffectiveGateway::for_app(app).profiles_only() {
+        return vec![clarp_backend::gateway::ID];
+    }
+    let there = |tool: &&str| janitor_defaults::there(tool);
+    crate::models::TOOLS.into_iter().filter(there).collect()
 }
 
 fn playable(artifact: &Artifact) -> Value {
@@ -322,6 +332,11 @@ fn can(phone: &Value) -> Vec<Value> {
             act::MESSAGE,
             "Send a message to one of the agents. It is read when the agent is free.",
             json!({"session": "string", "text": "string"}),
+        ),
+        own(
+            act::CREATE,
+            "Make a new agent. Leave out what they did not say: it then gets a free name, the usual folder and the usual tool. folder is one that exists, such as that of an agent on the same project; tool is one of tools; model is as that tool names it. task is its first message, and all that it knows. Without one it waits to be written to.",
+            json!({"name": "string?", "folder": "string?", "tool": "string?", "model": "string?", "task": "string?"}),
         ),
         own(
             act::NOTE,

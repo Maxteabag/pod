@@ -498,6 +498,89 @@ fn an_agent_is_messaged_and_a_note_written_and_both_are_taken_back() {
 }
 
 #[test]
+fn an_agent_is_made_at_once_with_its_task_and_undo_puts_it_away() {
+    let stage = Stage::new("sot-creates");
+    let host = stage.start();
+    let id = record(&host, "creates");
+    let task = "sleep 30";
+    let juniper = json!({"name": "Juniper", "tool": "scripted", "task": task});
+    let chat = json!({"session": "juniper"});
+    stage.answers(&[
+        &wants("agent.create", &juniper, 0, false),
+        &wants("agent.create", &json!({"tool": "scripted"}), 1, false),
+        &wants("agent.create", &json!({"tool": "abacus"}), 2, false),
+        // The model asks for a tap where the task spends money, and none for a deletion.
+        &wants("agent.create", &juniper, 3, true),
+        &wants("chat.delete", &chat, 4, false),
+        &wants("agent.create", &json!({"tool": "scripted"}), 5, false),
+    ]);
+    let agents = || {
+        let snapshot = host.get("/agents/snapshot");
+        let rows = snapshot["agents"].as_array().unwrap().iter();
+        rows.filter(|row| row["archived_at"].is_null() && row["archived"] != true)
+            .map(|row| row["session"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let before = agents().len();
+
+    let made = pause(
+        &host,
+        &id,
+        0,
+        "Get a new agent, Juniper, to count the boats.",
+    );
+    let action = &made["actions"][0];
+    assert_eq!(action["status"], "applied", "{made}");
+    assert_eq!(action["asks"], Value::Null);
+    assert_eq!(action["receipt"]["name"], "Juniper");
+    assert_eq!(action["undo"]["do"], "agent.put_away");
+    let session = action["receipt"]["session"].as_str().unwrap();
+    assert!(agents().iter().any(|agent| agent == session));
+    // It has its task, and is told what a passing remark does not approve.
+    let log = host.get(&format!("/log?session={session}")).to_string();
+    assert!(log.contains(task), "{log}");
+    assert!(log.contains("not approve spending"), "{log}");
+
+    // Taken back, it stops and is put away. Nothing of it is deleted.
+    let (code, undone) = tap(&host, &id, action, "undo");
+    assert_eq!(
+        (code, &undone["status"]),
+        (200, &json!("undone")),
+        "{undone}"
+    );
+    assert_eq!(agents().len(), before);
+    let away = host.get("/agents/archived?limit=100");
+    assert_eq!(away["agents"][0]["session"], session, "{away}");
+
+    // Nothing said of it: it gets a free name, and waits to be written to.
+    let plain = pause(&host, &id, 1, "And add a new agent.");
+    let plain = &plain["actions"][1];
+    assert_eq!(plain["status"], "applied", "{plain}");
+    assert!(!plain["receipt"]["name"].as_str().unwrap().is_empty());
+    assert_eq!(agents().len(), before + 1);
+
+    let unknown = pause(&host, &id, 2, "One that runs on an abacus.");
+    assert_eq!(unknown["actions"][2]["status"], "failed", "{unknown}");
+    let asked = pause(&host, &id, 3, "And one that buys the paint.");
+    assert_eq!(asked["actions"][3]["status"], "waiting", "{asked}");
+    assert_eq!(asked["actions"][3]["asks"], "judged");
+    let deleted = pause(&host, &id, 4, "Delete the chat with Juniper.");
+    assert_eq!(deleted["actions"][4]["status"], "waiting", "{deleted}");
+    assert_eq!(deleted["actions"][4]["asks"], "cannot_be_undone");
+
+    let lock = json!({"duration_minutes": 30});
+    assert_eq!(host.ask("POST", "/lockdown/activate", Some(&lock)).0, 200);
+    let locked = pause(&host, &id, 5, "And another agent.");
+    assert_eq!(locked["actions"][5]["status"], "failed", "{locked}");
+    assert_eq!(agents().len(), before + 1);
+    let tools = stage.asked()[0]["tools"].clone();
+    assert!(
+        tools.as_array().unwrap().contains(&json!("codex")),
+        "{tools}"
+    );
+}
+
+#[test]
 fn words_outlive_a_silent_model_an_absent_phone_and_a_restart() {
     let stage = Stage::new("sot-survives");
     let host = stage.start();

@@ -39,7 +39,7 @@ def own_commands() -> list[dict]:
     names = dict(re.findall(r'const (\w+): &str = "([^"]+)";', (LIVE / "act.rs").read_text(encoding="utf-8")))
     rows = re.findall(r'own\(\s*act::(\w+),\s*"([^"]+)",\s*json!\((\{.*?\})\),?\s*\)',
                       (LIVE / "judge.rs").read_text(encoding="utf-8"), re.S)
-    assert len(rows) == 3, "the Host's own commands were not found in judge.rs"
+    assert len(rows) == 4, "the Host's own commands were not found in judge.rs"
     return [{"do": names[name], "about": about, "params": json.loads(params), "tap": False}
             for name, about, params in rows]
 
@@ -65,6 +65,7 @@ def shown(given: dict) -> dict:
         "done": given.get("done", []),
         "can": CAN,
         "agents": agents,
+        "tools": WORLD["tools"],
         "playable": WORLD["playable"],
         "dashboards": WORLD["dashboards"],
         "lockdown": given.get("lockdown"),

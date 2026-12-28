@@ -29,7 +29,7 @@ use discovery::LiveProbe;
 use remote_catalogue::{LoadedCatalogue, RemoteCatalogue};
 
 /// The tools this Host runs, in the order an app lists them.
-const TOOLS: [&str; 7] = [
+pub(crate) const TOOLS: [&str; 7] = [
     "claude", "codex", "agy-acp", "grok", "opencode", "deepseek", "muse",
 ];
 /// How long a tool has to answer one question about itself, where nothing else is declared

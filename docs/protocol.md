@@ -5033,8 +5033,8 @@ done switches the Live Agent off before it saves.
 
 An action:
 
-- `id`, `do` (a command of the phone, or `agent.message`, `lockdown.note_add`, `lockdown.note_edit`, which the
-  Host does itself), `params`, `segment` (where it was asked for; `null` while those words are unsettled, and
+- `id`, `do` (a command of the phone, or `agent.message`, `agent.create`, `lockdown.note_add`, `lockdown.note_edit`,
+  which the Host does itself), `params`, `segment` (where it was asked for; `null` while those words are unsettled, and
   then the first segment that settles after them), `because` (the user's own words) and `chip` (a few words to show).
 - `status`: `waiting` for a tap, `doing`, `applied`, `queued` (the phone has not answered yet), `failed` with
   `error`, `dismissed`, `undoing`, `undone`, or `unknown`: the Host stopped in the middle, and it is not tried
@@ -5052,6 +5052,12 @@ Host's own way back. The Host never sends an e-mail or a message to a person fro
 says that it was said in passing and approves no spending, deleting or sending; it can be taken back until the
 agent has answered it. Agents that Lockdown closes, and agents whose words stay off cloud services, get none,
 and the model is not shown the screen while the chat of such an agent is open.
+
+A new agent (`agent.create`, with `name`, `folder`, `tool`, `model` and `task`, all optional) is made at once. What
+was not said is as for any new agent: a free contact, the Host's folder for agents and its usual tool. Its `task`
+is its first message, with the same words about what it does not approve, and waits for a tap where the model says
+that it spends, deletes or writes to other people. The undo, `agent.put_away`, stops the task and archives the agent;
+nothing is deleted. None is made during Lockdown.
 
 Both models are shown the stream, the phone, what was done and what can be done. The one that listens is also told
 how far the other had read when it was last awake, and answers only whether to wake it; what was said while it

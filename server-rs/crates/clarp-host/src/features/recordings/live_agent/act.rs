@@ -6,7 +6,8 @@
 //! unless the app that has it says in its catalogue that it is `reversible`.
 use super::book::{Action, Status, Undo};
 use crate::edge::App;
-use crate::fleet::AgentRecord;
+use crate::features::janitor_defaults;
+use crate::fleet::{AgentRecord, ArchivedBy};
 use clarp_actor::TurnFate;
 use clarp_kernel::control::{Control, USER};
 use clarp_kernel::conversation::Message;
@@ -18,12 +19,14 @@ const PHONE_ANSWERS_WITHIN_MS: u64 = 5_000;
 const ACTOR: &str = "live-agent";
 
 pub(super) const MESSAGE: &str = "agent.message";
+pub(super) const CREATE: &str = "agent.create";
 pub(super) const NOTE: &str = "lockdown.note_add";
 pub(super) const NOTE_EDIT: &str = "lockdown.note_edit";
 const MESSAGE_BACK: &str = "agent.message_withdraw";
+const CREATE_BACK: &str = "agent.put_away";
 const NOTE_BACK: &str = "lockdown.note_delete";
 /// What the Host does itself. Each can be taken back.
-pub(super) const OWN: [&str; 3] = [MESSAGE, NOTE, NOTE_EDIT];
+pub(super) const OWN: [&str; 4] = [MESSAGE, CREATE, NOTE, NOTE_EDIT];
 
 pub(super) const CANNOT_BE_UNDONE: &str = "cannot_be_undone";
 
@@ -189,6 +192,7 @@ pub(super) async fn run(
 ) -> Done {
     let done = match action.what.as_str() {
         MESSAGE => message(app, recording, device, action).await,
+        CREATE => create(app, recording, device, action).await,
         NOTE => note(app, &action.params).await,
         NOTE_EDIT => edit_note(app, &action.params),
         what => {
@@ -207,6 +211,22 @@ async fn message(
 ) -> Result<Done, String> {
     let session = text(&action.params, "session")?;
     let words = text(&action.params, "text")?;
+    let (back, receipt) = tell(app, (recording, device), action, session, words).await?;
+    let undo = Undo {
+        what: MESSAGE_BACK.to_owned(),
+        params: back,
+    };
+    Ok(Done::applied(receipt, Some(undo)))
+}
+
+/// Sends an agent what was asked of it in passing. Answers what takes it back, and the receipt.
+async fn tell(
+    app: &App,
+    (recording, device): (&str, &str),
+    action: &Action,
+    session: &str,
+    words: &str,
+) -> Result<(Value, Value), String> {
     let member = app
         .member(session)
         .filter(|member| {
@@ -241,15 +261,74 @@ async fn message(
         .await
         .map_err(|why| why.message().to_owned())?;
     let back = json!({"session": sent.session, "client_msg_id": client_id});
-    let undo = Undo {
-        what: MESSAGE_BACK.to_owned(),
-        params: back,
-    };
     let receipt = json!({
         "session": sent.session, "name": member.record.persona,
         "client_msg_id": client_id, "queued": sent.queued,
     });
+    Ok((back, receipt))
+}
+
+/// Makes an agent, and gives it its first task where there is one. What was not said is as for
+/// any new agent: a free contact, this Host's folder for agents, and its usual tool.
+async fn create(app: &App, recording: &str, device: &str, action: &Action) -> Result<Done, String> {
+    let now = app.clock.now_ms();
+    let locked = app.lockdown.active_status_for_caller(now, Some(device));
+    if locked.is_some() {
+        return Err("closed during Lockdown".to_owned());
+    }
+    let mut asked = crate::roster::Fields::new();
+    for (key, said) in [
+        ("name", "name"),
+        ("cwd", "folder"),
+        ("backend", "tool"),
+        ("model", "model"),
+    ] {
+        if let Ok(said) = text(&action.params, said) {
+            asked.insert(key.to_owned(), json!(said));
+        }
+    }
+    if !asked.contains_key("name") {
+        asked.insert("auto_contact".to_owned(), json!(true));
+    }
+    if !asked.contains_key("backend")
+        && let Some(tool) = janitor_defaults::instead_of_claude()
+    {
+        asked.insert("backend".to_owned(), json!(tool));
+    }
+    let made = crate::edge::make_agent(app, &asked)
+        .await
+        .map_err(|(_, why)| {
+            let told = why["message"].as_str().or(why["error"].as_str());
+            told.unwrap_or("the agent was not made").to_owned()
+        })?;
+    let session = text(&made, "session")?;
+    let (mut back, mut receipt) = (
+        json!({"session": session}),
+        json!({"session": session, "name": made["name"]}),
+    );
+    if let Ok(task) = text(&action.params, "task") {
+        match tell(app, (recording, device), action, session, task).await {
+            Ok(told) => (back, receipt) = told,
+            // An agent that does not know what it is for is not what was asked for.
+            Err(why) => {
+                put_away(app, session).await?;
+                return Err(why);
+            }
+        }
+    }
+    let undo = Undo {
+        what: CREATE_BACK.to_owned(),
+        params: back,
+    };
     Ok(Done::applied(receipt, Some(undo)))
+}
+
+/// Nothing of an agent that is put away is deleted: the user can take it out again.
+async fn put_away(app: &App, session: &str) -> Result<(), String> {
+    crate::roster::put_away(app, session, true, ArchivedBy::owner())
+        .await
+        .map(|_| ())
+        .map_err(|why| format!("the agent was not put away: {}", why.answered().1))
 }
 
 async fn note(app: &App, params: &Value) -> Result<Done, String> {
@@ -336,7 +415,19 @@ pub(super) fn answered(command: &Value, undo: Option<Undo>) -> Done {
 /// Takes an action back.
 pub(super) async fn undo(app: &App, device: &str, undo: &Undo) -> Result<(), String> {
     match undo.what.as_str() {
-        MESSAGE_BACK => withdraw(app, &undo.params).await,
+        MESSAGE_BACK => {
+            let taken = withdraw(app, &undo.params).await?;
+            taken
+                .then_some(())
+                .ok_or_else(|| "the agent has already answered it".to_owned())
+        }
+        CREATE_BACK => {
+            // What it has answered already stands, in the chat that is put away.
+            if undo.params["client_msg_id"].is_string() {
+                withdraw(app, &undo.params).await?;
+            }
+            put_away(app, text(&undo.params, "session")?).await
+        }
         NOTE_BACK => app
             .lockdown
             .delete_note(text(&undo.params, "id")?)
@@ -354,8 +445,8 @@ pub(super) async fn undo(app: &App, device: &str, undo: &Undo) -> Result<(), Str
 }
 
 /// A message that waits never runs; one that the agent is at is stopped, and what waits behind
-/// it goes on. One that was answered stands.
-async fn withdraw(app: &App, params: &Value) -> Result<(), String> {
+/// it goes on. One that was answered stands: `false`.
+async fn withdraw(app: &App, params: &Value) -> Result<bool, String> {
     let (session, client_id) = (text(params, "session")?, text(params, "client_msg_id")?);
     let member = app
         .member(session)
@@ -368,12 +459,12 @@ async fn withdraw(app: &App, params: &Value) -> Result<(), String> {
             .await
             .map_err(|why| why.0)?;
         if waited {
-            return Ok(());
+            return Ok(true);
         }
     }
     let (message_id, _) = Message::filed(client_id);
     match agent.fate(message_id).await.map_err(|why| why.0)? {
-        TurnFate::Gone => Ok(()),
+        TurnFate::Gone => Ok(true),
         TurnFate::Runs => {
             let stopped = agent
                 .stop_as(Control::by(USER))
@@ -382,9 +473,9 @@ async fn withdraw(app: &App, params: &Value) -> Result<(), String> {
             if stopped.paused {
                 agent.resume(USER.to_owned()).await.map_err(|why| why.0)?;
             }
-            Ok(())
+            Ok(true)
         }
-        _ => Err("the agent has already answered it".to_owned()),
+        _ => Ok(false),
     }
 }
 
