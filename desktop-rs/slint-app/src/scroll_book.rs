@@ -1,11 +1,6 @@
-//! The chat's row heights, one book per pane, so its scrollbar keeps its
-//! size. Slint's ListView only lays out the rows on screen and takes the
-//! chat's height as their average times the row count, so the thumb grew
-//! and shrank as the reader scrolled past short and tall rows. Here every
-//! row is measured off screen (the transcript lays out a batch at a time
-//! with the very component it draws rows with) and kept by its id while the
-//! row is unchanged; the transcript sizes and places its own thumb from the
-//! sum.
+//! Each pane measures rows off screen in batches using the transcript's
+//! own row component. Caching heights by row ID keeps the scrollbar stable
+//! as the mix of visible short and tall rows changes.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -15,28 +10,22 @@ use slint::{ComponentHandle, Model, SharedString, VecModel};
 
 use crate::{MeasureRow, MessageRow};
 
-/// Rows laid out per batch, and the pause before the next look: measuring
-/// stays a small share of each frame, even for a chat of heavy cards. Rows
-/// that only changed (or whose layout did: the pane was resized) keep their
-/// old height meanwhile and are measured a couple at a time.
+/// Changed rows keep their last height and use smaller batches so the
+/// next frame has time to lay out new cards.
 const BATCH: usize = 8;
 const CHANGED_BATCH: usize = 2;
-/// Every batch draws the window. With more rows than this to measure again
-/// and the layout at rest for `SETTLED`, whole batches go out instead: a
-/// quarter of the frames for a long chat that was resized.
+/// Once a resize settles, full batches clear a large backlog in fewer frames.
 const MANY: usize = 32;
 const SETTLED: Duration = Duration::from_secs(1);
 const PAUSE: Duration = Duration::from_millis(33);
-/// How long a batch of heavy rows took, and the pause that follows, so that
-/// measuring never causes one stall after another.
+/// Slow batches need a longer pause before the next layout.
 const FAST_BATCH: Duration = Duration::from_millis(24);
 const SLOW_BATCH: Duration = Duration::from_millis(35);
 const HEAVY_BATCH: Duration = Duration::from_millis(80);
 const STALL_BATCH: Duration = Duration::from_millis(150);
 const SLOW_PAUSE: Duration = Duration::from_millis(66);
 const HEAVY_PAUSE: Duration = Duration::from_millis(100);
-/// A row that changed is measured off screen only after this long: one on
-/// screen has reported its drawn height by then.
+/// Give visible rows time to report their own height before measuring them off screen.
 const GRACE: Duration = Duration::from_millis(150);
 /// A row's height before it is measured, while nothing is.
 const GUESS: f32 = 120.0;
@@ -51,17 +40,13 @@ thread_local! {
     static WATCH: slint::Timer = slint::Timer::default();
 }
 
-/// Has every pane's book brought up to its rows shortly (rows changed, or a
-/// batch came back). The transcript lays out a batch when the window next
-/// draws, so a redraw is asked for while rows remain.
+/// Schedule the next batch after a row change or a measurement report.
 pub fn measure_soon() {
     measure_soon_after(PAUSE);
 }
 
-/// Like [`measure_soon`], waiting at least `delay` before the next pass. If a
-/// shorter timer is already armed (e.g. from a row's initial `init` report
-/// before a heavy layout finished), extends it to `delay`. Stops `WATCH` so an
-/// overdue watchdog timer cannot fire early and defeat the cooldown pause.
+/// Extend a shorter pending delay after a slow layout. Stop the watchdog
+/// so it cannot start another batch during the cooldown.
 pub fn measure_soon_after(delay: Duration) {
     let delay = delay.max(PAUSE);
     SOON.with(|timer| {
