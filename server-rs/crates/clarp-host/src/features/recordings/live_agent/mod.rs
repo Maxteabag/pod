@@ -506,8 +506,17 @@ async fn judged(app: &App, id: &str, turn: &Arc<Turn>, number: u64) -> Answer<Ju
     for action in actions {
         if action.status == Status::Doing {
             // As the phone is now: the action before may have changed it.
-            let phone = phone_of(app, &live.device_id).await?;
-            let done = act::run(app, id, &live.device_id, &action, &phone).await;
+            let current = phone_of(app, &live.device_id).await?;
+            let done = if act::draft_edit(&action.what)
+                && current["ui"]["active_chat"] != phone["ui"]["active_chat"]
+            {
+                act::Done::failed("the active chat changed")
+            } else if act::asks(&action.what, &action.params, &current).is_some() {
+                // The previous values needed for undo may no longer be available.
+                act::Done::failed("the phone state changed")
+            } else {
+                act::run(app, id, &live.device_id, &action, &current).await
+            };
             changed(app, action, done).await?;
         }
     }

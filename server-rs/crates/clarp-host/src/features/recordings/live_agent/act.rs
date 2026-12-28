@@ -150,7 +150,7 @@ fn previous_patch(params: &Value, phone: &Value) -> Option<Value> {
     (!before.is_empty()).then_some(Value::Object(before))
 }
 
-fn draft_edit(action: &str) -> bool {
+pub(super) fn draft_edit(action: &str) -> bool {
     matches!(
         action,
         "composer.set" | "composer.append" | "composer.clear"
@@ -366,7 +366,7 @@ impl Done {
             error: None,
         }
     }
-    fn failed(why: impl Into<String>) -> Self {
+    pub(super) fn failed(why: impl Into<String>) -> Self {
         Self {
             status: Status::Failed,
             undo: None,
@@ -399,18 +399,6 @@ pub(super) async fn run(
         NOTE => note(app, &action.params).await,
         NOTE_EDIT => edit_note(app, &action.params),
         what => {
-            // A preceding action (or the user) may have switched the visible chat
-            // since the model read it. Keep the draft tied to the original session.
-            let latest;
-            let phone = if draft_edit(what) {
-                latest = match super::phone_of(app, device).await {
-                    Ok(state) if state["ui"]["active_chat"] == phone["ui"]["active_chat"] => state,
-                    _ => return Done::failed("the active chat changed"),
-                };
-                &latest
-            } else {
-                phone
-            };
             if protected_chat(app, device, what, &action.params, phone) {
                 return Done::failed("chat unavailable to the Live Agent");
             }

@@ -1366,3 +1366,39 @@ fn neither_the_phone_nor_the_model_can_approve_sensitive_actions() {
         json!([])
     );
 }
+
+#[test]
+fn a_draft_edit_cannot_follow_the_user_into_a_different_chat() {
+    let stage = Stage::new("sot-draft-target");
+    let host = stage.start();
+    let first = host.new_agent("First");
+    let second = host.new_agent("Second");
+    let id = record(&host, "draft");
+    let mut state = phone_state();
+    state["supported_actions"] = json!(["composer.clear", "composer.set"]);
+    state["ui"]["active_chat"] = json!(first);
+    state["ui"]["composer_text"] = json!("first draft");
+    stage.answers(&[&wants("composer.clear", &json!({}), 0, false)]);
+    let hold = stage.place.root.join("hold");
+    std::fs::write(&hold, "").unwrap();
+    let said = json!({"segments":[{"seq":0,"text":"Clear this draft"}],"phone_state":state});
+    let (code, result) = std::thread::scope(|scope| {
+        let pause =
+            scope.spawn(|| host.ask("POST", &format!("{}/pauses", live_path(&id)), Some(&said)));
+        wait_for("the draft to be seen", || !stage.asked().is_empty());
+        state["ui"]["active_chat"] = json!(second);
+        state["ui"]["composer_text"] = json!("second draft");
+        host.post("/client-control/state", state.clone());
+        std::fs::remove_file(&hold).unwrap();
+        pause.join().unwrap()
+    });
+    assert_eq!(code, 200, "{result}");
+    assert_eq!(
+        result["actions"][0]["error"], "the active chat changed",
+        "{result}"
+    );
+    assert_eq!(
+        host.get(&format!("/client-control/devices/{PHONE}/pending"))["commands"],
+        json!([])
+    );
+}
