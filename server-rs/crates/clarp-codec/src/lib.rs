@@ -136,7 +136,10 @@ impl Compressor for Zstd {
     }
 
     fn decompress(&self, stored: &[u8]) -> Result<Vec<u8>, CodecError> {
-        if let Some(bound) = zstd::bulk::Decompressor::upper_bound(stored)
+        // The size the frame declares. (`Decompressor::upper_bound` tells one only in a build with
+        // zstd's experimental interface, and `None` in this one.)
+        if let Ok(Some(size)) = zstd::zstd_safe::get_frame_content_size(stored)
+            && let Ok(bound) = usize::try_from(size)
             && bound <= BULK_MAX_BOUND
         {
             let bulk = ZSTD_DECOMPRESSOR.with(|cell| {

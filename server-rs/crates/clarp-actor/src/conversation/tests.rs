@@ -6,7 +6,7 @@ use clarp_kernel::journal::{coordination_key, kind};
 use clarp_kernel::turn::{Origin, TurnEvent, TurnId};
 use clarp_ports::log::NewItem;
 
-use super::paging::{Counting, gaps};
+use super::paging::{Counting, Walked, gaps};
 use super::*;
 
 #[allow(clippy::unwrap_used)]
@@ -310,11 +310,12 @@ fn imported_settled_anchors_survive_a_filtered_page_boundary() {
         ),
         (
             "work",
-            json!({"role":"assistant","text":"Looking","phase":"commentary","trace_id":"old"}),
+            json!({"role":"assistant","text":"Looking","phase":"commentary","trace_id":"old",
+            "tools":[{"id":"call","output":{"text":"trace_id"}}],"cost":0.5}),
         ),
         (
             "answer",
-            json!({"role":"assistant","text":"Found it","phase":"final","trace_id":"old"}),
+            json!({"tools":[],"role":"assistant","text":"Found it","phase":"final","trace_id":"old"}),
         ),
         (
             "marker",
@@ -671,7 +672,7 @@ fn gaps_limit_the_look_back_for_a_tail_or_delta() {
             Span::default(),
             Which::WithoutCoordination,
             tail,
-            tail,
+            tail.then_some(&Walked::default()),
         )
         .unwrap();
         let run = if tail {
@@ -685,6 +686,70 @@ fn gaps_limit_the_look_back_for_a_tail_or_delta() {
         assert_eq!(json!(run.capped), case["answer"]["capped"], "{case}");
     }
     assert_eq!(cases.len(), 2);
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn a_page_counts_what_is_hidden_the_same_from_the_rows_it_read_as_from_the_log() {
+    use clarp_kernel::conversation::Imported;
+    use clarp_ports::log::LogEngine;
+    use serde_json::json;
+
+    let mut log = clarp_store_mem::MemEngine::new()
+        .open(
+            std::path::Path::new("/agents/hiding"),
+            clarp_codec::standard_set("zstd").unwrap(),
+        )
+        .unwrap();
+    // Shown (`s`) and hidden (`h`) rows, the oldest first; `r`: the first row, written again.
+    let rows: Vec<NewItem> = "hhsshshhhsssrhshhsh"
+        .chars()
+        .zip(1..)
+        .map(|(symbol, number)| {
+            let id = match symbol {
+                'r' => "m-3".to_owned(),
+                _ => format!("m-{number}"),
+            };
+            let audience = if symbol == 'h' { "agents" } else { "user" };
+            let row = Imported {
+                id: id.clone(),
+                row: json!({"role": "user", "text": id, "audience": audience,
+                    "sender_agent_id": "agent-2", "trace_id": format!("t-{number}")}),
+            };
+            NewItem::new(kind::IMPORTED, 0, serde_json::to_vec(&row).unwrap()).keyed(id)
+        })
+        .collect();
+    log.append(&rows).unwrap();
+
+    let which = Which::WithoutCoordination;
+    let mut counted = 0;
+    for limit in 1..=4 {
+        let mut before = clarp_ports::log::Seq::MAX;
+        loop {
+            let page = older(log.as_ref(), before, &[], Span::default(), limit, which).unwrap();
+            let read_again = gaps(
+                log.as_ref(),
+                &page.entries,
+                &[],
+                Span::default(),
+                which,
+                before == clarp_ports::log::Seq::MAX,
+                Some(&Walked::default()),
+            )
+            .unwrap();
+            counted += page.hidden_before.len();
+            assert_eq!(
+                (page.hidden_before, page.hidden_after),
+                read_again,
+                "{limit} rows before {before}"
+            );
+            if !page.has_more {
+                break;
+            }
+            before = page.entries[0].revision / REVISION_STEP;
+        }
+    }
+    assert!(counted > 0, "the chat has hidden runs");
 }
 
 #[test]

@@ -132,6 +132,12 @@ pub trait AgentLog: Send {
     /// The newest item that carries this key.
     fn find(&self, key: &str) -> Result<Option<Item>, LogError>;
 
+    /// The position of the newest item that carries this key. A store that has it in an index
+    /// does not read the item.
+    fn position(&self, key: &str) -> Result<Option<Seq>, LogError> {
+        Ok(self.find(key)?.map(|item| item.seq))
+    }
+
     /// Every item of these kinds whose key begins with `prefix`, oldest first. Read here
     /// from the whole log; a store that keeps its keys in order looks only among them.
     fn with_key_prefix(&self, prefix: &str, kinds: Kinds) -> Result<Vec<Item>, LogError> {

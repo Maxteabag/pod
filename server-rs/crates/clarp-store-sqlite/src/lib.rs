@@ -78,6 +78,7 @@ pub(crate) const SQL_MAX_SEQ: &str = "SELECT COALESCE(MAX(seq), 0) FROM item";
 pub(crate) const SQL_INSERT_ITEM: &str =
     "INSERT INTO item(seq, turn, kind, ts, key, codec, body) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)";
 const SQL_FIND_KEY: &str = "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE key = ?1 ORDER BY seq DESC LIMIT 1";
+const SQL_POSITION: &str = "SELECT seq FROM item WHERE key = ?1 ORDER BY seq DESC LIMIT 1";
 const SQL_KEY_PREFIX_BOUNDED: &str = "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE key >= ?1 AND key < ?2 AND kind BETWEEN ?3 AND ?4 ORDER BY seq";
 const SQL_KEY_PREFIX_OPEN: &str = "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE key >= ?1 AND kind BETWEEN ?2 AND ?3 ORDER BY seq";
 
@@ -571,6 +572,15 @@ impl AgentLog for SqliteLog {
         let mut rows = statement.query(params![key]).map_err(storage)?;
         match rows.next().map_err(storage)? {
             Some(row) => Ok(Some(self.decode_row(row)?)),
+            None => Ok(None),
+        }
+    }
+
+    fn position(&self, key: &str) -> Result<Option<Seq>, LogError> {
+        let mut statement = self.conn()?.prepare_cached(SQL_POSITION).map_err(storage)?;
+        let mut rows = statement.query(params![key]).map_err(storage)?;
+        match rows.next().map_err(storage)? {
+            Some(row) => Ok(Some(row.get::<_, i64>(0).map_err(storage)? as Seq)),
             None => Ok(None),
         }
     }

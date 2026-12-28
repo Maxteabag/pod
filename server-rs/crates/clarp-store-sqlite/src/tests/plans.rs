@@ -4,7 +4,7 @@
 use super::*;
 use crate::{
     SQL_AFTER_CONV, SQL_AFTER_RANGE, SQL_AFTER_ROWS, SQL_AFTER_SINGLE_KIND, SQL_BEFORE_CONV,
-    SQL_BEFORE_RANGE, SQL_BEFORE_ROWS, SQL_BEFORE_SINGLE_KIND, SQL_FIND_KEY,
+    SQL_BEFORE_RANGE, SQL_BEFORE_ROWS, SQL_BEFORE_SINGLE_KIND, SQL_FIND_KEY, SQL_POSITION,
 };
 
 fn plan(conn: &Connection, sql: &str) -> Vec<String> {
@@ -41,6 +41,8 @@ fn a_page_of_a_chat_is_found_by_an_index_and_never_sorted() {
         (SQL_BEFORE_RANGE, "INTEGER PRIMARY KEY (rowid<?)"),
         (SQL_AFTER_RANGE, "INTEGER PRIMARY KEY (rowid>?)"),
         (SQL_FIND_KEY, "INDEX item_key (key=?)"),
+        // Told from the index alone: the item is not read.
+        (SQL_POSITION, "COVERING INDEX item_key (key=?)"),
     ] {
         assert_eq!(
             plan(&conn, sql),

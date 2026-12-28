@@ -285,6 +285,13 @@ pub fn log_engine_conformance(
         5,
         &second[1],
     );
+    for (key, position) in [("greeting", Some(4)), ("other", Some(5)), ("nobody", None)] {
+        assert_eq!(
+            log.position(key).expect("find a position"),
+            position,
+            "the position of the newest version of {key}"
+        );
+    }
     assert!(
         log.find("nobody").expect("find a missing key").is_none(),
         "a key nobody wrote is not found"

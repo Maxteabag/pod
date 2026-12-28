@@ -72,8 +72,9 @@ impl Counting {
     }
 }
 
-/// Nearest hidden rows until the next visible row of the chat. Read one key first so
-/// ordinary neighboring rows do not require reading another copy of the page.
+/// Nearest hidden rows until the next visible row of the chat. `beside` is the row next to
+/// `cursor`, where the page has read it already; else one row is read first, so ordinary
+/// neighboring rows do not require reading another copy of the page.
 fn adjacent(
     reader: &mut Reader<'_>,
     floor: Seq,
@@ -81,6 +82,7 @@ fn adjacent(
     forward: bool,
     which: Which,
     bound_look_back: bool,
+    mut beside: Option<&Item>,
 ) -> Result<Counting, ActorError> {
     let mut counted = Counting::default();
     let mut budget = if bound_look_back {
@@ -90,27 +92,32 @@ fn adjacent(
     };
     let mut size = 1;
     loop {
-        let mut items = if forward {
-            reader.log.read_after(cursor, kind::ROWS, size)?
-        } else {
-            reader.log.read_before(cursor, kind::ROWS, size)?
+        let mut read = Vec::new();
+        let items = match beside.take() {
+            Some(item) => std::slice::from_ref(item),
+            None if forward => {
+                read.extend(reader.log.read_after(cursor, kind::ROWS, size)?);
+                &read[..]
+            }
+            None => {
+                read.extend(reader.log.read_before(cursor, kind::ROWS, size)?);
+                read.reverse();
+                &read[..]
+            }
         };
         let end = items.len() < size;
-        if !forward {
-            items.reverse();
-        }
         for item in items {
             cursor = item.seq;
             if cursor <= floor {
                 return Ok(counted);
             }
-            let Some(entry) = Entry::from_item(&item).map_err(|why| corrupt(&item, why))? else {
+            let Some(entry) = Entry::from_item(item).map_err(|why| corrupt(item, why))? else {
                 continue;
             };
             let sender = if which.skips_form_answer(entry.id()) {
                 None
             } else {
-                reader.hidden(&item, &entry)?
+                reader.hidden(item, &entry)?
             };
             if sender.is_none() && which.keeps(&entry) {
                 return Ok(counted);
@@ -176,8 +183,10 @@ pub(super) fn gaps(
     span: Span<'_>,
     which: Which,
     tail: bool,
-    contiguous: bool,
+    walked: Option<&Walked>,
 ) -> Result<Gaps, ActorError> {
+    // The rows of one walk have nothing between them that the walk did not pass.
+    let contiguous = walked.is_some();
     if !which.hides() {
         return Ok((HashMap::new(), None));
     }
@@ -193,14 +202,23 @@ pub(super) fn gaps(
             saw_draft = true;
             Seq::MAX
         } else {
-            let Some(item) = log.find(row.entry.id())? else {
+            let Some(position) = log.position(row.entry.id())? else {
                 continue;
             };
-            item.seq
+            position
         };
         let bound = !contiguous || last_stored.is_none();
-        if let Some(run) =
-            adjacent(&mut reader, span.floor, position, false, which, bound)?.finish()
+        let beside = walked.and_then(|walked| walked.before(position));
+        if let Some(run) = adjacent(
+            &mut reader,
+            span.floor,
+            position,
+            false,
+            which,
+            bound,
+            beside,
+        )?
+        .finish()
         {
             before.insert(row.entry.id().to_owned(), run);
         }
@@ -213,7 +231,7 @@ pub(super) fn gaps(
             Some(position) => (position, false),
             None => tail_boundary(&mut reader, span.floor, which)?,
         };
-        let mut counted = adjacent(&mut reader, span.floor, start, true, which, false)?;
+        let mut counted = adjacent(&mut reader, span.floor, start, true, which, false, None)?;
         counted.run.capped |= cut;
         for draft in drafts {
             let visible = draft.versioned();
@@ -241,14 +259,38 @@ pub(crate) fn tail(
     older(log, Seq::MAX, drafts, span, limit, which)
 }
 
+/// The rows a walk back through the log kept for its reader.
+#[derive(Default)]
+pub(super) struct Walked {
+    /// Oldest first.
+    items: Vec<Item>,
+    has_more: bool,
+    /// For a reader that is told what is hidden from it: the row right before a kept one, by
+    /// the kept one's position, where that row is not in `items` itself.
+    passed: HashMap<Seq, Item>,
+}
+
+impl Walked {
+    /// The row right before the kept row at `position`, where the walk read it.
+    fn before(&self, position: Seq) -> Option<&Item> {
+        let at = self
+            .items
+            .binary_search_by_key(&position, |item| item.seq)
+            .ok()?;
+        self.passed
+            .get(&position)
+            .or_else(|| at.checked_sub(1).map(|older| &self.items[older]))
+    }
+}
+
 /// The newest `limit` items of rows before `before` and after `floor` that this reader
-/// gets, oldest first, and whether there are more before them.
+/// gets, and whether there are more before them.
 fn items_before(
     judge: &mut Reader<'_>,
     (before, floor): (Seq, Seq),
     limit: usize,
     which: Which,
-) -> Result<(Vec<Item>, bool), ActorError> {
+) -> Result<Walked, ActorError> {
     if which == Which::All {
         let mut items = judge
             .log
@@ -258,12 +300,18 @@ fn items_before(
         if has_more {
             items.remove(0);
         }
-        return Ok((items, has_more));
+        return Ok(Walked {
+            items,
+            has_more,
+            ..Walked::default()
+        });
     }
     // Some are left out: read back until the page is full, or there is nothing older.
     let mut kept: Vec<Item> = Vec::new(); // the newest first
+    let mut passed = HashMap::new();
+    let mut newest_kept = None; // where the row read last was kept
     let mut cursor = before;
-    let mut chunk = if !which.hides() && which.conversation_only().is_none() {
+    let mut chunk = if which.conversation_only().is_none() {
         limit.saturating_add(1).clamp(8, CHUNK)
     } else {
         CHUNK
@@ -277,8 +325,16 @@ fn items_before(
         // The conversation begins after the floor: nothing older is read.
         let whole = items.len() == chunk && oldest.seq > floor;
         for item in items.into_iter().rev() {
-            if kept.len() <= limit && item.seq > floor && judge.keeps_item(&item, which)? {
+            if kept.len() > limit {
+                break;
+            }
+            if item.seq > floor && judge.keeps_item(&item, which)? {
+                newest_kept = Some(item.seq);
                 kept.push(item);
+            } else if let Some(newer) = newest_kept.take()
+                && which.hides()
+            {
+                passed.insert(newer, item);
             }
         }
         if kept.len() > limit || !whole {
@@ -287,9 +343,18 @@ fn items_before(
         chunk = CHUNK;
     }
     let has_more = kept.len() > limit;
-    kept.truncate(limit);
+    if has_more
+        && let Some(older) = kept.pop()
+        && let Some(oldest) = kept.last()
+    {
+        passed.entry(oldest.seq).or_insert(older);
+    }
     kept.reverse();
-    Ok((kept, has_more))
+    Ok(Walked {
+        items: kept,
+        has_more,
+        passed,
+    })
 }
 
 /// The `limit` things before position `before`, in the order a chat shows them.
@@ -319,9 +384,9 @@ pub(crate) fn older(
     } else {
         limit
     };
-    let (items, mut has_more) =
-        items_before(&mut reader, (before, span.floor), stored_limit, which)?;
-    let mut entries = rows_with(&mut reader, &items, Place::First, which)?;
+    let walked = items_before(&mut reader, (before, span.floor), stored_limit, which)?;
+    let mut has_more = walked.has_more;
+    let mut entries = rows_with(&mut reader, &walked.items, Place::First, which)?;
     live.retain(|shown| {
         !entries
             .iter()
@@ -333,7 +398,8 @@ pub(crate) fn older(
         has_more = true;
     }
     let tail = before == Seq::MAX;
-    let (hidden_before, hidden_after) = gaps(log, &entries, drafts, span, which, tail, true)?;
+    let (hidden_before, hidden_after) =
+        gaps(log, &entries, drafts, span, which, tail, Some(&walked))?;
     Ok(Page {
         entries,
         latest_revision: head_revision,
@@ -453,7 +519,7 @@ pub(crate) fn after(
     // Changes in the order of their revisions: a reply being written took its revision when
     // it last grew, and what was stored since stands above it.
     entries.sort_by_key(|row| row.revision);
-    let (hidden_before, hidden_after) = gaps(log, &entries, drafts, span, which, true, false)?;
+    let (hidden_before, hidden_after) = gaps(log, &entries, drafts, span, which, true, None)?;
     Ok(Page {
         entries,
         latest_revision,

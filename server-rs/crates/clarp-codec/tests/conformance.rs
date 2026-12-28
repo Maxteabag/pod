@@ -44,3 +44,15 @@ fn the_standard_set_switches_compressor_and_still_reads_old_bodies() {
         "an unknown name is refused, not guessed"
     );
 }
+
+#[test]
+fn a_zstd_body_of_several_frames_is_read_whole() {
+    use clarp_ports::codec::Compressor;
+    let codec = Zstd::default();
+    let mut stored = codec.compress(b"the first frame, ").unwrap();
+    stored.extend(codec.compress(b"and the second").unwrap());
+    assert_eq!(
+        codec.decompress(&stored).unwrap(),
+        b"the first frame, and the second"
+    );
+}
