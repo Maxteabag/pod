@@ -39,6 +39,9 @@ fn every_field_of_the_schema_is_required_and_closed() {
 fn the_model_is_told_everything_the_phone_can_do_and_what_waits_for_a_tap() {
     let phone = json!({
         "commands": [
+            {"id": "agent.prompt", "reversible": true},
+            {"id": "pod_provider.connect_oauth", "reversible": true},
+            {"id": "pod_provider.top_up_sandbox", "reversible": true},
             {"id": "open.video", "description": "Play a video", "params_schema": {"type": "object"},
              "available": true, "disabled_reason": null},
             {"id": "lockdown.note_add", "description": "The phone's own", "params_schema": true,
@@ -46,7 +49,7 @@ fn the_model_is_told_everything_the_phone_can_do_and_what_waits_for_a_tap() {
             {"id": "lamp.sell", "description": "Sell it", "params_schema": true,
              "available": false, "disabled_reason": "No lamp"}
         ],
-        "supported_actions": ["open.video", "old.trick"]
+        "supported_actions": ["open.video", "old.trick", "agent.prompt", "setting.patch", "chat.archive"]
     });
     let can = can(&phone);
     let told = |what: &str| -> Vec<&Value> { can.iter().filter(|row| row["do"] == what).collect() };
@@ -54,6 +57,13 @@ fn the_model_is_told_everything_the_phone_can_do_and_what_waits_for_a_tap() {
         // One way of making an agent is offered, not the app's beside it.
         let offered = usize::from(what != act::NEW_CHAT);
         assert_eq!(told(what).len(), offered, "{what}");
+    }
+    assert!(told("agent.prompt").is_empty());
+    for what in ["pod_provider.connect_oauth", "pod_provider.top_up_sandbox"] {
+        assert_eq!(told(what)[0]["tap"], true);
+    }
+    for what in ["agent.message", "chat.archive", "setting.patch"] {
+        assert_eq!(told(what)[0]["tap"], false);
     }
     assert_eq!(told("open.video").len(), 1);
     assert_eq!(told("open.video")[0]["tap"], false);

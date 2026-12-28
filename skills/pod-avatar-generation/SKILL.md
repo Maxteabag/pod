@@ -134,6 +134,12 @@ year; a new picture has a new `v`.
 
 ## 7. Setting a running agent's picture (Rust Host)
 
+An explicit request to replace an established avatar authorizes that change.
+Proceed without a second confirmation. Keep the existing avatar when the user
+only asks for a preview or has not requested a replacement.
+Record the current portrait ID before switching. To undo, select that portrait
+again with `pod-admin portrait select`. Do not remove the prior portrait.
+
 An agent's picture comes from its own gallery. Do it for yourself or one of your own helpers,
 from your own turn (or a job it started); another agent's picture is the owner's to change:
 

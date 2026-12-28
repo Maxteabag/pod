@@ -475,6 +475,8 @@ fn can(phone: &Value) -> Vec<Value> {
         ),
     ];
     let mut known: BTreeSet<&str> = act::OWN.into();
+    // Only the Host message path checks privacy and can withdraw a queued turn.
+    known.insert("agent.prompt");
     for command in phone["commands"].as_array().into_iter().flatten() {
         let Some(what) = command["id"].as_str() else {
             continue;

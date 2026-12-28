@@ -11,7 +11,7 @@ Start by inspecting the Host's live catalog:
 pod-admin transcription list
 ```
 
-Offer two or three models marked `download` or `installed`, prioritizing the
+When the user wants recommendations, offer two or three models marked `download` or `installed`, prioritizing the
 catalog's recommendation. Explain language coverage, download size, and weight
 in plain language. Never suggest a model marked `unsupported`.
 
@@ -21,10 +21,14 @@ these ONNX models support 14 languages (`ar`, `de`, `el`, `en`, `es`, `fr`, `it`
 (`no`/`nb`/`nn`); recommend a multilingual `faster-whisper` model instead when
 Norwegian is needed. Unsupported language tags fall back to automatic detection.
 
-Before downloading or changing the active model, get explicit authorization
-for the exact model and whether it should become the Host default. A model
-download can be large and changes Host storage; selecting it changes future
-transcription behavior.
+An explicit request to install a specific supported model authorizes its
+download. Proceed without a second confirmation. If the model is unclear,
+ask which one to install. Skip the download if it is already installed.
+
+Leave the Host default unchanged unless the user also requests a default
+change. An explicit request to install and use the named model covers both.
+Record the previous default so you can restore it with `pod-admin transcription use`
+if the user asks to undo the switch. Removing a download needs its own request.
 
 Install the approved model:
 
@@ -38,8 +42,8 @@ If the user also approved making it the default:
 pod-admin transcription use <model-id>
 ```
 
-Restart the Pod server after changing the default, using the platform and
-service path reported by `pod-admin paths`. Then verify the live catalog:
+Only a default change needs a restart. After that restart, or directly after
+an install alone, verify the live catalog and test the active model.
 
 ```bash
 pod-admin transcription test

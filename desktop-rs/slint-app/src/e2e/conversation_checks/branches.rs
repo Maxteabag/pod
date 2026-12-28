@@ -188,7 +188,7 @@ fn read_after_creation(out: String, from_reply: bool) {
 pub fn branch_check(out: String) {
     const ALTERNATIVE: &str = "What about an hourly run instead?";
     let (before, controls, after, fleet) = (out.clone(), out.clone(), out.clone(), out.clone());
-    let (saved, confirm, header, menu) = (out.clone(), out.clone(), out.clone(), out);
+    let (saved, header, menu) = (out.clone(), out.clone(), out);
     let mut ready_frame = None;
     let stages: Vec<Stage> = vec![
         (
@@ -514,25 +514,7 @@ pub fn branch_check(out: String) {
                     && menu.get_history_owner() == SESSION,
                     "the history drawer belongs to the source pane and agent");
                 shot(&saved, "04-saved-chats");
-                check(
-                    press("history-row:hist-first"),
-                    "choose an archived conversation",
-                );
-                true
-            }),
-        ),
-        (
-            "hide the armed confirmation",
-            Box::new(|app, window, elapsed| {
-                if frame("history-confirm").is_none() || elapsed < Duration::from_millis(200) {
-                    return false;
-                }
-                check(
-                    window.get_history_visible(),
-                    "the confirmation owns the keyboard",
-                );
-                // A surface change must disarm a choice even if the old
-                // element delivers its last callback before being removed.
+                // A stale callback from the hidden picker must not change chats.
                 window.set_surface("updates".into());
                 check(
                     !window.get_history_visible(),
@@ -552,10 +534,9 @@ pub fn branch_check(out: String) {
                     return false;
                 }
                 check(
-                    frame("history-confirm").is_none()
-                        && posts("/agents/rachel/sessions/hist-first/restore").is_empty()
+                    posts("/agents/rachel/sessions/hist-first/restore").is_empty()
                         && posts("/agents/rachel/sessions/new").is_empty(),
-                    "a stale confirmation cannot switch the chat",
+                    "a stale choice cannot switch the chat",
                 );
                 window.set_surface("settings".into());
                 check(
@@ -567,33 +548,12 @@ pub fn branch_check(out: String) {
             }),
         ),
         (
-            "reopened picker has no armed choice",
+            "restore a saved conversation with one click",
             Box::new(|_, window, _| {
                 if !window.get_history_visible() || frame("history-row:hist-first").is_none() {
                     return false;
                 }
-                check(
-                    frame("history-confirm").is_none() && press("history-row:hist-first"),
-                    "only a fresh choice reopens confirmation",
-                );
-                true
-            }),
-        ),
-        (
-            "confirm saved chat",
-            Box::new(move |_, _, elapsed| {
-                if frame("history-confirm").is_none() || elapsed < Duration::from_millis(300) {
-                    return false;
-                }
-                check(
-                    posts("/agents/rachel/sessions/hist-first/restore").is_empty(),
-                    "choosing a chat only opens confirmation",
-                );
-                shot(&confirm, "05-switch");
-                check(
-                    press("history-confirm"),
-                    "confirm the selected conversation",
-                );
+                check(press("history-row:hist-first"), "choose a conversation once");
                 true
             }),
         ),
@@ -616,7 +576,7 @@ pub fn branch_check(out: String) {
                 check(
                     switches.len() == 1
                         && switches[0]["body"]["expected_conversation_id"] == "c-rachel",
-                    "the confirmation pinned the displayed conversation",
+                    "the selection pinned the displayed conversation",
                 );
                 check(
                     engine.selected_session() == SESSION && engine.panes().pane_count() == 2,
@@ -641,6 +601,34 @@ pub fn branch_check(out: String) {
                     "the independent draft survived the source switch",
                 );
                 check(posts("/send").is_empty(), "switching did not start work");
+                drop(engine);
+                check(crate::commands::run(&super::app_now(), window, "saved-chats"),
+                    "reopen the picker on the restored chat");
+                true
+            }),
+        ),
+        (
+            "start a fresh conversation with one Return",
+            Box::new(|_, window, _| {
+                if !window.get_history_visible() || frame("history-new").is_none() {
+                    return false;
+                }
+                crate::headless::press(slint::platform::Key::Return);
+                true
+            }),
+        ),
+        (
+            "one fresh conversation was requested",
+            Box::new(|app, _, _| {
+                if app.engine.borrow().conversation(SESSION)
+                    .is_none_or(|c| c.conversation_id() != "switched-switched-c-rachel") {
+                    return false;
+                }
+                let fresh = posts("/agents/rachel/sessions/new");
+                check(fresh.len() == 1 && fresh[0]["body"]["mode"] == "fresh"
+                    && fresh[0]["body"]["expected_conversation_id"] == "switched-c-rachel",
+                    "Return saves the displayed conversation and starts exactly one new chat");
+                check(posts("/send").is_empty(), "Return in the picker never sends a draft");
                 true
             }),
         ),

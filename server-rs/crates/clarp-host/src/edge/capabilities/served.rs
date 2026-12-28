@@ -5,6 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // Which Live Agent phone actions run at once and what their receipts can undo.
+    ("live_agent_phone_actions", 333),
     // An agent that the Live Agent of a recording messages answers aloud where the phone is not muted.
     ("stream_of_thought_spoken_replies", 332),
     // `artifact_count`, `total_artifact_count` and `GET /artifacts?library_id=` leave out Stories.

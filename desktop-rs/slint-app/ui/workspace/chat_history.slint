@@ -31,37 +31,24 @@ component ConversationItem inherits Button {
 
 export component SavedConversations inherits GlassMenu {
     in property <PaneView> pane;
-    // Changing the pane or refreshing the list disarms confirmation.
     property <int> cursor;
     property <int> press: ChatMenu.history-press;
-    out property <bool> confirming;
     property <bool> ready: root.pane.history-ready;
-    changed ready => { root.cursor = 0; root.confirming = false; }
+    changed ready => { root.cursor = 0; }
     changed press => {
         if (root.ready && root.pane.active && root.pane.shown && ChatMenu.submenu == "history"
             && ChatMenu.open == root.pane.id && ChatMenu.history-owner == root.pane.session) {
             if (ChatMenu.history-key == Key.Return) {
-                if (root.confirming) {
-                    ChatMenu.switch-history(root.pane.id, root.choice);
-                } else if (root.cursor == 0) {
-                    root.choice = "";
-                    // i18n: open confirmation for starting a new conversation
-                    root.title = @tr("Start a new conversation");
-                    root.confirming = true;
+                if (root.cursor == 0) {
+                    ChatMenu.switch-history(root.pane.id, "");
                 } else if (root.cursor <= root.pane.history-choices.length) {
-                    root.choice = root.pane.history-choices[root.cursor - 1].value;
-                    root.title = root.pane.history-choices[root.cursor - 1].label;
-                    root.confirming = true;
+                    ChatMenu.switch-history(root.pane.id, root.pane.history-choices[root.cursor - 1].value);
                 }
-            } else if (root.confirming) {
-                root.confirming = false;
             } else {
                 root.cursor = Math.clamp(root.cursor + (ChatMenu.history-key == Key.UpArrow ? -1 : 1), 0, root.pane.history-choices.length);
             }
         }
     }
-    property <string> choice;
-    property <string> title;
     clip: true;
     TouchArea {}
     VerticalLayout {
@@ -94,7 +81,7 @@ export component SavedConversations inherits GlassMenu {
             wrap: word-wrap;
             vertical-alignment: top;
         }
-        if root.pane.history-ready && !root.confirming: VerticalLayout {
+        if root.pane.history-ready: VerticalLayout {
             spacing: Space.small;
             ChromeLabel {
                 // i18n: active conversation excerpt in an agent's history
@@ -104,13 +91,22 @@ export component SavedConversations inherits GlassMenu {
                 overflow: elide;
                 height: Grid.u11;
             }
+            ChromeLabel {
+                // i18n: switching a saved conversation affects every device for the same agent
+                text: @tr("This switches the same agent on all devices. The current messages go into saved conversations.");
+                color: Palette.muted;
+                font-size: ChromeText.label;
+                overflow: clip;
+                wrap: word-wrap;
+                vertical-alignment: top;
+            }
             ConversationItem {
-                // i18n: opens a confirmation before saving this chat and starting a new one
+                // i18n: saves this chat and starts a new one
                 title: @tr("Start a new conversation");
                 id: "history-new";
                 border-width: root.cursor == 0 ? Design.stroke : 0px;
                 border-color: Palette.accent;
-                clicked => { root.choice = ""; root.title = self.title; root.confirming = true; }
+                clicked => { ChatMenu.switch-history(root.pane.id, ""); }
             }
             Rectangle { height: Grid.pixel; background: Palette.rule; }
             if root.pane.history-choices.length == 0: ChromeLabel {
@@ -132,40 +128,8 @@ export component SavedConversations inherits GlassMenu {
                     border-color: Palette.accent;
                     title: item.label;
                     id: "history-row:" + item.value;
-                    clicked => { root.choice = item.value; root.title = self.title; root.confirming = true; }
+                    clicked => { ChatMenu.switch-history(root.pane.id, item.value); }
                 }
-            }
-        }
-        if root.pane.history-ready && root.confirming: VerticalLayout {
-            spacing: Space.small;
-            ChromeLabel {
-                text: root.title;
-                color: Palette.chrome-text;
-                font-size: ChromeText.label;
-                height: Grid.u13;
-                overflow: elide;
-            }
-            ChromeLabel {
-                // i18n: switching a saved conversation affects every device for the same agent
-                text: @tr("This switches the same agent on all devices. The current messages go into saved conversations.");
-                color: Palette.muted;
-                font-size: ChromeText.label;
-                overflow: clip;
-                wrap: word-wrap;
-                vertical-alignment: top;
-            }
-            ConversationItem {
-                // i18n: confirm switching to another conversation with this agent
-                title: @tr("Switch conversation");
-                id: "history-confirm";
-                primary: true;
-                clicked => { ChatMenu.switch-history(root.pane.id, root.choice); }
-            }
-            ConversationItem {
-                // i18n: go back to the chat picker without switching
-                title: @tr("Cancel");
-                id: "history-cancel";
-                clicked => { root.confirming = false; }
             }
         }
     }

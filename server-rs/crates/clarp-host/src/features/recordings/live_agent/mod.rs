@@ -447,6 +447,10 @@ async fn judged(app: &App, id: &str, turn: &Arc<Turn>, number: u64) -> Answer<Ju
         .into_iter()
         .map(|wanted| {
             let asks = act::asks(&wanted.what, &wanted.params, &phone)
+                .or_else(|| {
+                    act::protected_chat(app, &live.device_id, &wanted.what, &wanted.params, &phone)
+                        .then_some(act::CANNOT_BE_UNDONE)
+                })
                 .or(wanted.ask_first.then_some("judged"));
             // Words that have not settled have no number yet: the book gives it when they have.
             let segment = wanted

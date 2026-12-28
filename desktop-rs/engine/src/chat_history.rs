@@ -1,5 +1,5 @@
 //! Saved conversations for one contact. A view change never rotates a chat.
-//! A confirmed switch sends the identity read by the picker back to its Host.
+//! A switch sends the identity read by the picker back to its Host.
 use crate::{Change, Engine};
 use clarp_core::endpoint::percent_encode_segment;
 use clarp_core::json::{self, Object};
@@ -109,8 +109,8 @@ impl Engine {
         self.changes.push(Change::Composer(session.into()));
     }
 
-    /// Empty choice creates a new conversation on the same agent. The UI
-    /// confirms either action before calling this method.
+    /// An empty choice creates a new conversation on the same agent. Both
+    /// operations save the current conversation before switching.
     pub fn switch_chat(&mut self, session: &str, choice: &str) -> bool {
         on_peer!(self.peer_mut(session), |e, s| e.switch_chat(s, choice));
         if !self.history_offered(session) {

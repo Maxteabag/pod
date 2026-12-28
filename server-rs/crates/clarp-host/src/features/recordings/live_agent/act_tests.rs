@@ -84,7 +84,6 @@ fn everything_else_waits_for_a_tap_and_no_app_can_say_otherwise_of_what_deletes_
         ("host.add", json!({})),
         ("theme_studio.delete", json!({})),
         ("recording.discard", json!({})),
-        ("chat.archive", json!({"session": "wren"})),
         ("call.start", json!({"session": "wren"})),
         ("composer.send", json!({})),
         // An agent is made at once, but not removed, and nothing is bought or sent to a person.
@@ -167,4 +166,181 @@ fn an_agent_is_heard_only_where_the_phone_says_that_it_is_not_muted() {
         assert_eq!(heard_aloud(&phone), heard, "{settings}");
     }
     assert!(!heard_aloud(&Value::Null));
+}
+
+#[test]
+fn only_patches_that_change_mute_run_before_messages() {
+    for patch in [
+        json!({"voice.muted": false, "voice.speed": 1}),
+        json!({"voice": {"muted": true, "speed": 1}}),
+    ] {
+        let params = json!({"patch": patch});
+        assert!(mutes_or_unmutes("setting.patch", &params));
+    }
+    let speed = json!({"patch": {"voice": {"speed": 1}}});
+    assert!(!mutes_or_unmutes("setting.patch", &speed));
+}
+
+#[test]
+fn a_reversible_label_cannot_authorize_a_purchase_login_deletion_send_or_decision() {
+    for what in [
+        "pod_provider.connect_oauth",
+        "pod_provider.top_up_sandbox",
+        "store.purchase",
+        "shop.buy",
+        "invoice.pay",
+        "card.pay_now",
+        "agent.prompt",
+        "composer.send",
+        "mail.send",
+        "recording.send",
+        "recording.agent_confirm",
+        "decision.resolve",
+        "decision.dismiss",
+        "host.remove",
+        "menubar.delete",
+        "menubar.reset",
+        "chat.delete",
+        "recording.dismiss",
+        "recording.discard",
+        "files.erase",
+        "file.remove_permanently",
+        "lockdown.start",
+        "lockdown.confirm_start",
+        "lockdown.schedule_save",
+        "call.start",
+    ] {
+        let phone = json!({"commands":[{"id":what,"reversible":true}]});
+        assert!(always_asks(what), "{what}");
+        assert_eq!(
+            asks(what, &json!({}), &phone),
+            Some(CANNOT_BE_UNDONE),
+            "{what}"
+        );
+        assert!(usually_asks(what, &phone), "{what}");
+    }
+}
+
+#[test]
+fn every_menu_edit_restores_the_order_and_pins_together() {
+    let menu = json!({"tabs":["chats","settings","recordings"],"pinned_dashboards":["harbor"]});
+    let mut phone = phone();
+    phone["settings"]["menubar"] = menu.clone();
+    for what in [
+        "menubar.remove",
+        "menubar.add",
+        "menubar.set",
+        "menubar.reorder",
+        "menubar.pin_dashboard",
+        "menubar.unpin_dashboard",
+    ] {
+        assert!(!usually_asks(what, &phone), "{what}");
+        let undo = way_back(what, &json!({}), &phone).flatten().unwrap();
+        assert_eq!(undo.what, "menubar.set");
+        assert_eq!(undo.params, menu);
+    }
+    phone["settings"]["menubar"]["pinned_dashboards"] = Value::Null;
+    assert!(usually_asks("menubar.remove", &phone));
+}
+
+#[test]
+fn a_patch_restores_each_leaf_or_waits_as_a_whole() {
+    let patch = |fields: Value| json!({"patch": fields});
+    let set = patch(json!({"voice.speed": 2, "appearance":{"theme":"dawn"}}));
+    assert_eq!(asks("setting.patch", &set, &phone()), None);
+    assert_eq!(
+        back("setting.patch", set),
+        Some((
+            "setting.patch".into(),
+            patch(json!({"voice.speed":1.25,"appearance.theme":"sumi"}))
+        ))
+    );
+    let mut phone = phone();
+    phone["commands"] = json!([{"id":"setting.patch","reversible":true}]);
+    for bad in [
+        json!({}),
+        json!(null),
+        json!([]),
+        json!({"voice.speed":2,"missing":true}),
+        json!({"voice.speed":2,"lockdown":{"scope":"none"}}),
+        json!({"voice.speed":2,"lockdown.scope":"none"}),
+        json!({"appearance.theme":"dawn","appearance":{"theme":"night"}}),
+    ] {
+        assert_eq!(
+            asks("setting.patch", &patch(bad), &phone),
+            Some(CANNOT_BE_UNDONE)
+        );
+    }
+}
+
+#[test]
+fn chat_and_clip_edits_retain_only_the_target_and_old_value() {
+    let mut phone = phone();
+    phone["ui"] = json!({"active_chat":"wren","composer_text":"before",
+       "recordings":[{"id":"a","title":"other"},{"id":"b","title":"before"}],
+       "theme_studio":{"theme":"paper"}, "snoozes":{"wren":{"remaining_seconds":90}}});
+    let session = json!({"session":"wren"});
+    for (what, params, inverse, old) in [
+        (
+            "chat.archive",
+            session.clone(),
+            "chat.unarchive",
+            session.clone(),
+        ),
+        (
+            "chat.unarchive",
+            session.clone(),
+            "chat.archive",
+            session.clone(),
+        ),
+        (
+            "chat.unsnooze",
+            session,
+            "chat.snooze",
+            json!({"session":"wren","duration_seconds":90}),
+        ),
+        (
+            "recording.rename",
+            json!({"id":"b","title":"after"}),
+            "recording.rename",
+            json!({"id":"b","title":"before"}),
+        ),
+        (
+            "recording.play",
+            json!({"id":"b"}),
+            "recording.play",
+            json!({"id":"b"}),
+        ),
+        (
+            "theme_studio.set_token",
+            json!({"key":"theme","value":"dark"}),
+            "theme_studio.set_token",
+            json!({"key":"theme","value":"paper"}),
+        ),
+    ] {
+        assert_eq!(asks(what, &params, &phone), None);
+        let undo = way_back(what, &params, &phone).flatten().unwrap();
+        assert_eq!((undo.what.as_str(), undo.params), (inverse, old));
+    }
+    for what in ["composer.set", "composer.append", "composer.clear"] {
+        let params = json!({"text":"after"});
+        assert_eq!(asks(what, &params, &phone), None);
+        let undo = way_back(what, &params, &phone).flatten().unwrap();
+        assert_eq!(undo.what, "composer.set");
+        assert_eq!(undo.params, json!({"text":"before","session":"wren"}));
+    }
+    for what in [
+        "recording.seek",
+        "recording.speed",
+        "recording.search",
+        "recording.draft",
+        "recording.send_search",
+        "recording.send_note",
+        "state.refresh",
+        "pod_provider.refresh",
+    ] {
+        assert!(!usually_asks(what, &phone), "{what}");
+    }
+    phone["ui"]["composer_text"] = Value::Null;
+    assert!(usually_asks("composer.clear", &phone));
 }

@@ -25,7 +25,11 @@ not already occupied, and recognizable artwork.
 6. Do not assume an OpenAI key exists on the Pod server: image generation belongs
    to the current agent/tool environment. If no image-generation tool is available,
    let the Host draw the persona picture (create it without `--no-picture`) or use
-   the app's symbol avatar. Do not replace an established avatar without approval.
+   the app's symbol avatar.
+
+An explicit request to replace an established avatar authorizes that change.
+Proceed without a second confirmation. Keep the existing avatar when the user
+only asks for a preview or has not requested a replacement. See `pod-avatar-generation` for portrait selection and undo.
 
 ## Creating a personality
 

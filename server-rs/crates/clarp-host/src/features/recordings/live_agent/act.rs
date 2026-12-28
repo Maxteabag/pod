@@ -34,14 +34,43 @@ pub(super) const OWN: [&str; 5] = [MESSAGE, CREATE, NEW_CHAT, NOTE, NOTE_EDIT];
 pub(super) const CANNOT_BE_UNDONE: &str = "cannot_be_undone";
 
 /// Commands that wait for a tap whatever anybody says of them: what deletes, what changes which
-/// computers the app knows, and what starts or changes a Lockdown.
+/// computers the app knows, sends to others, approves, spends or changes a Lockdown.
 fn always_asks(action: &str) -> bool {
-    let (family, verb) = action.split_once('.').unwrap_or(("", action));
-    matches!(family, "lockdown" | "host")
-        || verb.split('_').any(|word| {
+    // These edit shortcuts or unsent text. None deletes content or sends it.
+    if matches!(
+        action,
+        "menubar.remove" | "recording.send_search" | "recording.send_note"
+    ) {
+        return false;
+    }
+    let family = action.split('.').next().unwrap_or_default();
+    matches!(family, "lockdown" | "host" | "decision")
+        || matches!(
+            action,
+            "pod_provider.connect_oauth"
+                | "pod_provider.top_up_sandbox"
+                | "agent.prompt"
+                | "call.start"
+                | "call.add_agent"
+                | "oracle.start"
+                | "recording.dismiss"
+                | "recording.agent_confirm"
+                | "composer.dictation_stop"
+        )
+        || action.split(['.', '_']).any(|word| {
             matches!(
                 word,
-                "delete" | "remove" | "discard" | "erase" | "reset" | "pay" | "purchase" | "buy"
+                "delete"
+                    | "remove"
+                    | "discard"
+                    | "erase"
+                    | "reset"
+                    | "pay"
+                    | "purchase"
+                    | "buy"
+                    | "spend"
+                    | "charge"
+                    | "send"
             )
         })
 }
@@ -75,6 +104,9 @@ fn heard_aloud(phone: &Value) -> bool {
 pub(super) fn mutes_or_unmutes(action: &str, params: &Value) -> bool {
     matches!(action, "audio.mute" | "audio.unmute")
         || (action == "setting.set" && params["key"] == MUTED)
+        || (action == "setting.patch"
+            && (params["patch"].get(MUTED).is_some()
+                || params["patch"]["voice"].get("muted").is_some()))
 }
 
 /// What an agent that is heard is told of when: the user goes on talking, and its voice gets
@@ -83,8 +115,50 @@ const HEARD_IN_PAUSES: &str = "I am still recording and talking, and hear you on
      which are under three seconds. Say aloud one short sentence and nothing before it, naming \
      first what it is about. Everything else goes in the written part, which I read on the screen.";
 
+/// The phone flattens one level of grouped preferences alongside dotted keys.
+/// Refuse the whole patch if even one write is ambiguous, protected or unknown.
+fn previous_patch(params: &Value, phone: &Value) -> Option<Value> {
+    let mut before = serde_json::Map::new();
+    let mut remember = |key: &str| {
+        if key.split('.').any(|part| part.trim().is_empty()) || always_asks(key) {
+            return None;
+        }
+        let value = setting(phone, key)?;
+        if value.is_object() || before.insert(key.to_owned(), value.clone()).is_some() {
+            return None;
+        }
+        Some(())
+    };
+    for (key, value) in params["patch"].as_object()? {
+        if let Some(fields) = value.as_object() {
+            for field in fields.keys() {
+                remember(&format!("{key}.{field}"))?;
+            }
+        } else {
+            remember(key)?;
+        }
+    }
+    // Changing pins also changes tab order. A custom preset needs its module list.
+    for (key, companion) in [
+        ("menubar.pinned_dashboards", "menubar.tabs"),
+        ("features.preset", "features.enabled"),
+    ] {
+        if before.contains_key(key) && !before.contains_key(companion) {
+            before.insert(companion.into(), setting(phone, companion)?.clone());
+        }
+    }
+    (!before.is_empty()).then_some(Value::Object(before))
+}
+
+fn draft_edit(action: &str) -> bool {
+    matches!(
+        action,
+        "composer.set" | "composer.append" | "composer.clear"
+    )
+}
+
 /// How a phone's command is taken back, as the phone is now. `None`: it cannot be, or nobody has
-/// said how. `Some(None)`: there is nothing to take back.
+/// said how. `Some(None)`: an immediate action without a known inverse.
 fn way_back(action: &str, params: &Value, phone: &Value) -> Option<Option<Undo>> {
     let to = |what: &str, params: Value| {
         Some(Some(Undo {
@@ -102,6 +176,23 @@ fn way_back(action: &str, params: &Value, phone: &Value) -> Option<Option<Undo>>
             to(
                 "setting.set",
                 json!({"key": key, "value": setting(phone, key)?}),
+            )
+        }
+        "setting.patch" => to(action, json!({"patch": previous_patch(params, phone)?})),
+        "menubar.set"
+        | "menubar.add"
+        | "menubar.remove"
+        | "menubar.reorder"
+        | "menubar.pin_dashboard"
+        | "menubar.unpin_dashboard" => {
+            let tabs = setting(phone, "menubar.tabs")?.as_array()?;
+            let pins = setting(phone, "menubar.pinned_dashboards")?.as_array()?;
+            if tabs.is_empty() || !tabs.iter().chain(pins).all(Value::is_string) {
+                return None;
+            }
+            to(
+                "menubar.set",
+                json!({"tabs": tabs, "pinned_dashboards": pins}),
             )
         }
         // Closing its sheet would leave the video playing.
@@ -135,11 +226,74 @@ fn way_back(action: &str, params: &Value, phone: &Value) -> Option<Option<Undo>>
             }
             None => Some(None),
         },
+        "chat.archive" => to("chat.unarchive", params.clone()),
+        "chat.unarchive" => to("chat.archive", params.clone()),
         "chat.pin" => to("chat.unpin", params.clone()),
         "chat.unpin" => to("chat.pin", params.clone()),
         "chat.mute" => to("chat.unmute", params.clone()),
         "chat.unmute" => to("chat.mute", params.clone()),
         "chat.snooze" => to("chat.unsnooze", json!({"session": params["session"]})),
+        "chat.unsnooze" => {
+            let session = params["session"].as_str()?;
+            let remaining = phone["ui"]["snoozes"][session]["remaining_seconds"].as_u64()?;
+            if remaining == 0 {
+                return None;
+            }
+            to(
+                "chat.snooze",
+                json!({"session":session, "duration_seconds":remaining}),
+            )
+        }
+        what if draft_edit(what) => {
+            let ui = &phone["ui"];
+            to(
+                "composer.set",
+                json!({"text": ui["composer_text"].as_str()?, "session": ui["active_chat"].as_str()?}),
+            )
+        }
+        "theme_studio.set_token" => {
+            let key = params["key"].as_str()?;
+            let old = phone["ui"]["theme_studio"]
+                .get(key)
+                .or_else(|| setting(phone, &format!("appearance.{key}")))?;
+            if old.is_null() || always_asks(key) {
+                return None;
+            }
+            to(action, json!({"key": key, "value": old}))
+        }
+        "recording.open" => to("recording.close", json!({})),
+        "recording.edit" => to("recording.cancel", json!({})),
+        // Saved clip playback toggles. Capture controls are separate commands.
+        "recording.play" => to(action, json!({"id":params["id"].as_str()?})),
+        "recording.rename" => {
+            let id = params["id"].as_str()?;
+            let old = phone["ui"]["recordings"].as_array().and_then(|clips| {
+                clips
+                    .iter()
+                    .find(|clip| clip["id"] == id)?
+                    .get("title")?
+                    .as_str()
+            });
+            match old {
+                Some(title) => to(action, json!({"id":id,"title":title})),
+                None => Some(None), // Look up synced clips on the Host at dispatch.
+            }
+        }
+        "recording.search"
+        | "recording.draft"
+        | "recording.send_search"
+        | "recording.send_note" => {
+            let key = action.strip_prefix("recording.")?;
+            match phone["ui"]["recordings"][key].as_str() {
+                Some(text) => to(action, json!({"text":text})),
+                None => Some(None),
+            }
+        }
+        "recording.seek" => match phone["ui"]["recording_playback"]["position_sec"].as_f64() {
+            Some(at) => to(action, json!({"position_sec":at})),
+            None => Some(None),
+        },
+        "recording.speed" | "pod_provider.refresh" | "pulse_lab.refresh" => Some(None),
         "recording.pause" => to("recording.resume", json!({})),
         "sheet.dismiss" | "state.refresh" | "audio.status" | "call.status" => Some(None),
         _ => declared_reversible(action, phone).then_some(None),
@@ -155,7 +309,33 @@ pub(super) fn asks(action: &str, params: &Value, phone: &Value) -> Option<&'stat
 
 /// Whether the model is told that a command waits for a tap: judged without its parameters.
 pub(super) fn usually_asks(action: &str, phone: &Value) -> bool {
-    action != "setting.set" && asks(action, &json!({}), phone).is_some()
+    !matches!(
+        action,
+        "setting.set"
+            | "setting.patch"
+            | "recording.play"
+            | "recording.rename"
+            | "theme_studio.set_token"
+    ) && asks(action, &json!({}), phone).is_some()
+}
+
+/// The phone applies composer commands to whichever chat is in front.
+/// Never save a private draft in a recording or restore it into a different chat.
+pub(super) fn protected_chat(
+    app: &App,
+    device: &str,
+    action: &str,
+    params: &Value,
+    phone: &Value,
+) -> bool {
+    let session = match action {
+        "chat.archive" | "chat.unarchive" => params["session"].as_str(),
+        what if draft_edit(what) => phone["ui"]["active_chat"].as_str(),
+        _ => return false,
+    };
+    session
+        .and_then(|name| app.member(name))
+        .is_none_or(|member| closed(app, &member.record, device).is_some())
 }
 
 /// Why an agent is sent nothing of what is said here, `None` where it can be.
@@ -219,7 +399,32 @@ pub(super) async fn run(
         NOTE => note(app, &action.params).await,
         NOTE_EDIT => edit_note(app, &action.params),
         what => {
-            let undo = way_back(what, &action.params, phone).flatten();
+            // A preceding action (or the user) may have switched the visible chat
+            // since the model read it. Keep the draft tied to the original session.
+            let latest;
+            let phone = if draft_edit(what) {
+                latest = match super::phone_of(app, device).await {
+                    Ok(state) if state["ui"]["active_chat"] == phone["ui"]["active_chat"] => state,
+                    _ => return Done::failed("the active chat changed"),
+                };
+                &latest
+            } else {
+                phone
+            };
+            if protected_chat(app, device, what, &action.params, phone) {
+                return Done::failed("chat unavailable to the Live Agent");
+            }
+            let mut undo = way_back(what, &action.params, phone).flatten();
+            if what == "recording.rename"
+                && undo.is_none()
+                && let Some(id) = action.params["id"].as_str()
+                && let Ok(clip) = super::store::one(app, id.to_owned()).await
+            {
+                undo = Some(Undo {
+                    what: what.to_owned(),
+                    params: json!({"id":id, "title":clip.title}),
+                });
+            }
             command(app, device, what, &action.params, undo).await
         }
     };
@@ -471,6 +676,17 @@ pub(super) async fn undo(app: &App, device: &str, undo: &Undo) -> Result<(), Str
             .map_err(|why| format!("the note was not deleted: {why:?}")),
         NOTE_EDIT => edit_note(app, &undo.params).map(|_| ()),
         what => {
+            if draft_edit(what) || matches!(what, "chat.archive" | "chat.unarchive") {
+                let phone = crate::client_control::reported(app, device)
+                    .await
+                    .map_err(|why| why.message().to_owned())?
+                    .unwrap_or_default();
+                if protected_chat(app, device, what, &undo.params, &phone)
+                    || (draft_edit(what) && phone["ui"]["active_chat"] != undo.params["session"])
+                {
+                    return Err("reopen the original chat before undoing".to_owned());
+                }
+            }
             let done = command(app, device, what, &undo.params, None).await?;
             match done.status {
                 Status::Applied => Ok(()),

@@ -84,6 +84,14 @@ of it and does what they ask for in passing. A new agent they ask for is made at
 task, and undo archives it; what spends, deletes or writes to other people waits for their tap. The listener follows the Fast default and the Live Agent the Deep one, each with
 its built-in instructions, until told otherwise.
 
+With `live_agent_phone_actions` (Host contract 333), a supporting phone can
+archive or restore chats, edit its bottom bar, apply a settings patch, play,
+search or rename recordings and edit unsent drafts without a second tap.
+Agent messages go through the Host. Check the action receipt for undo. The
+Host needs the previous menu and settings to change them immediately. A local
+clip may have no prior title available. Starting a call or Lockdown, connecting
+OAuth, buying sandbox credit and answering decisions still require the user's tap.
+
 - `pod-admin modules janitor recordings live_agent --set '{"model": "…", "effort": "high"}'`,
   and the same with `live_listener`.
 - Fields: `enabled`, `default_tier` (`deep` or `fast`: whose tool, model and effort it takes

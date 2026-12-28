@@ -61,7 +61,9 @@ of detail in the same chat. Changing the view creates no new agent.
 
 **Saved chats** lists the current and earlier conversations on one agent.
 Find it in the desktop chat strip or the iOS chat menu and profile.
-A switch saves the current messages and keeps the same agent across devices.
+On desktop, a click or Return immediately opens the selected conversation
+or starts a new one. The Host saves the current messages and keeps the same
+agent across devices. To go back, choose the previous conversation in Saved chats.
 A saved fork carries its source link when restored. It can jump back only
 while the source agent has the original conversation open.
 Newly saved chats retain which rows were agent exchanges or automation,

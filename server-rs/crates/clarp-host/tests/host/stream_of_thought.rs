@@ -584,7 +584,21 @@ fn a_messaged_agent_answers_aloud_and_shortly_where_the_phone_is_not_muted() {
         .unwrap()
         .push(then["actions"][0].clone());
     let one = |seq: u32| wants("agent.message", &message, seq, false);
-    stage.answers(&[&one(0), &one(1), &one(2), &both.to_string()]);
+    // The same ordering applies to a patch that changes mute alongside another preference.
+    let patch = json!({"patch": {"voice": {"muted": true}, "appearance.theme": "night"}});
+    let mut together: Value = serde_json::from_str(&one(4)).unwrap();
+    let mute: Value = serde_json::from_str(&wants("setting.patch", &patch, 4, false)).unwrap();
+    together["actions"]
+        .as_array_mut()
+        .unwrap()
+        .push(mute["actions"][0].clone());
+    stage.answers(&[
+        &one(0),
+        &one(1),
+        &one(2),
+        &both.to_string(),
+        &together.to_string(),
+    ]);
     assert!(!say(0, &phone_state()), "a phone that does not say");
     assert!(!say(1, &phone(true)), "muted");
     assert!(say(2, &phone(false)), "heard");
@@ -592,6 +606,13 @@ fn a_messaged_agent_answers_aloud_and_shortly_where_the_phone_is_not_muted() {
         assert!(say(3, &phone(true)), "unmuted in the same breath");
     });
     assert_eq!(sent, [("audio.unmute".to_owned(), json!({}))]);
+    let sent = with_phone_now(&host, &phone(true), || {
+        assert!(
+            !say(4, &phone(false)),
+            "muted in the same breath by a patch"
+        );
+    });
+    assert_eq!(sent, [("setting.patch".to_owned(), patch)]);
 }
 
 #[test]
@@ -1201,4 +1222,147 @@ fn the_model_that_acts_stays_for_the_recording_and_is_told_what_is_new() {
     // Alone it is shown everything.
     let alone: Value = serde_json::from_str(stage.logged("alone")[0].as_str().unwrap()).unwrap();
     assert_eq!(words(&alone), [0, 1, 2]);
+}
+
+#[test]
+fn phone_actions_run_without_a_tap_and_their_receipts_drive_undo() {
+    let stage = Stage::new("sot-phone-actions");
+    let host = stage.start();
+    let session = host.new_agent("Harbor");
+    let clip = record(&host, "earlier");
+    finish(&host, &clip);
+    let id = record(&host, "commands");
+    let mut state = phone_state();
+    let menu = json!({"tabs":["chats","recordings"],"pinned_dashboards":[]});
+    state["settings"]["menubar"] = menu.clone();
+    state["settings"]["voice.speed"] = json!(1);
+    state["ui"]["composer_text"] = json!("first");
+    state["ui"]["active_chat"] = json!(session);
+    state["supported_actions"] = json!([
+        "agent.prompt",
+        "chat.archive",
+        "chat.unarchive",
+        "recording.play",
+        "recording.rename",
+        "recording.search",
+        "composer.append",
+        "composer.set"
+    ]);
+    let chat = json!({"session":session});
+    let cases = [
+        ("chat.archive", chat.clone(), "chat.unarchive", chat.clone()),
+        ("chat.unarchive", chat.clone(), "chat.archive", chat),
+        (
+            "menubar.remove",
+            json!({"tab":"recordings"}),
+            "menubar.set",
+            menu,
+        ),
+        (
+            "setting.patch",
+            json!({"patch":{"voice.speed":2,"appearance":{"theme":"night"}}}),
+            "setting.patch",
+            json!({"patch":{"voice.speed":1,"appearance.theme":"harbor-light"}}),
+        ),
+        (
+            "recording.play",
+            json!({"id":clip}),
+            "recording.play",
+            json!({"id":clip}),
+        ),
+        (
+            "recording.rename",
+            json!({"id":clip,"title":"new"}),
+            "recording.rename",
+            json!({"id":clip,"title":"Thinking aloud"}),
+        ),
+        (
+            "composer.append",
+            json!({"text":" second"}),
+            "composer.set",
+            json!({"text":"first","session":session}),
+        ),
+        ("recording.search", json!({"text":"boats"}), "", Value::Null),
+    ];
+    let mut expected = Vec::new();
+    let sent = with_phone(&host, || {
+        for (i, (what, params, back, old)) in cases.into_iter().enumerate() {
+            stage.answers(&[&wants(what, &params, i as u32, false)]);
+            let said =
+                json!({"segments":[{"seq":i,"text":format!("Action {i}")}],"phone_state":state});
+            let (code, result) =
+                host.ask("POST", &format!("{}/pauses", live_path(&id)), Some(&said));
+            assert_eq!(code, 200, "{result}");
+            let action = &result["actions"][i];
+            assert_eq!(action["status"], "applied", "{result}");
+            expected.push((what.to_owned(), params));
+            if back.is_empty() {
+                assert!(action["undo"].is_null());
+            } else {
+                let (code, taken) = tap(&host, &id, action, "undo");
+                assert_eq!((code, &taken["status"]), (200, &json!("undone")), "{taken}");
+                expected.push((back.to_owned(), old));
+            }
+        }
+    });
+    assert_eq!(sent, expected);
+    let input = &stage.asked()[0];
+    let can = input["can"].as_array().unwrap();
+    assert!(!can.iter().any(|row| row["do"] == "agent.prompt"));
+    assert_eq!(
+        can.iter()
+            .filter(|row| row["do"] == "agent.message")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn neither_the_phone_nor_the_model_can_approve_sensitive_actions() {
+    let stage = Stage::new("sot-protected");
+    let host = stage.start();
+    let home = bound_privacy::own_home(&stage.place, "private-home");
+    let private = bound_privacy::bound_agent(&host, "Quiet", &home);
+    let id = record(&host, "protected");
+    let mut state = phone_state();
+    state["ui"]["active_chat"] = json!(private);
+    state["ui"]["composer_text"] = json!("withheld draft");
+    let mut actions = Vec::new();
+    for what in [
+        "pod_provider.connect_oauth",
+        "pod_provider.top_up_sandbox",
+        "store.purchase",
+        "host.remove",
+        "lockdown.start",
+        "call.start",
+        "decision.resolve",
+        "recording.delete",
+        "composer.send",
+        "composer.clear",
+        "chat.archive",
+        "agent.prompt",
+    ] {
+        state["commands"].as_array_mut().unwrap().push(json!({
+            "id":what,"category":"test","description":what,"params_schema":{},"available":true,"reversible":true
+        }));
+        let one: Value =
+            serde_json::from_str(&wants(what, &json!({"session":private}), 0, false)).unwrap();
+        actions.push(one["actions"][0].clone());
+    }
+    stage.answers(&[&json!({"actions":actions}).to_string()]);
+    let said = json!({"segments":[{"seq":0,"text":"Test the boundaries"}],"phone_state":state});
+    let (code, result) = host.ask("POST", &format!("{}/pauses", live_path(&id)), Some(&said));
+    assert_eq!(code, 200, "{result}");
+    let kept = result["actions"].as_array().unwrap();
+    assert_eq!(kept.len(), actions.len());
+    assert!(
+        kept.iter()
+            .all(|row| row["status"] == "waiting" && row["asks"] == "cannot_be_undone"),
+        "{result}"
+    );
+    assert!(!stage.asked()[0].to_string().contains("withheld draft"));
+    assert_eq!(
+        host.get(&format!("/client-control/devices/{PHONE}/pending"))["commands"],
+        json!([])
+    );
 }
