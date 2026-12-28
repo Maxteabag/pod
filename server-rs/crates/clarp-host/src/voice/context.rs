@@ -157,7 +157,8 @@ pub(crate) async fn read(
             reading.asked = format!("INPUT:\n{input}");
         }
     };
-    tokio::time::timeout(within, run)
+    let result = tokio::time::timeout(within, run)
         .await
-        .map_err(|_| Unanswered::TimedOut)?
+        .unwrap_or(Err(Unanswered::TimedOut));
+    once::routing_result(backend, within, result)
 }

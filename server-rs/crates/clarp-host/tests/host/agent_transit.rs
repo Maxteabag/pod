@@ -15,6 +15,11 @@ if "--version" in sys.argv:
     raise SystemExit(0)
 
 root = pathlib.Path(__file__).resolve().parent
+if "--no-session-persistence" in sys.argv:
+    assert "--tools" in sys.argv and sys.argv[sys.argv.index("--tools")+1] == ""
+    assert "Long part 0:" in sys.stdin.read()
+    print(json.dumps({"summary": "Source summary of the older parts."}))
+    raise SystemExit(0)
 incoming = json.loads(sys.stdin.readline())
 prompt = incoming["message"]["content"][0]["text"]
 session = "00000000-0000-4000-8000-000000000001"
@@ -771,7 +776,7 @@ fn a_long_conversation_moves_under_a_summary_without_using_the_source_mailbox() 
         &head[..200.min(head.len())]
     );
     assert!(head.contains("from Clarp's record:]"));
-    assert!(head.contains("Summary of the older parts."));
+    assert!(head.contains("Source summary of the older parts."));
     let written = std::fs::read_to_string(&rollouts[0]).unwrap();
     assert!(
         written.contains("Long part 3: "),

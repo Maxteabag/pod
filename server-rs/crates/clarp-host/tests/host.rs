@@ -3919,7 +3919,9 @@ fn only_the_users_stop_silences_what_an_agent_had_yet_to_say() {
         // Omar says two lines aloud; the engine holds the first, so the second waits.
         voice.held.store(true, Ordering::SeqCst);
         let clips_before = clips_of_omar().len();
-        let text = format!("<speak>First of row {row}.</speak> <speak>Then row {row}.</speak>");
+        let text = format!(
+            r#"<speak interrupt="true">First of row {row}.</speak> <speak interrupt="true">Then row {row}.</speak>"#
+        );
         host.post(
             "/send",
             json!({
@@ -14480,7 +14482,7 @@ fn a_message_dictated_hands_free_is_shown_to_the_router_when_it_is_on() {
     let last = questions().last().unwrap().clone();
     let anna_was_told = last["told"]["anna"].as_array().unwrap();
     assert!(
-        anna_was_told.contains(&json!("user: are the notes done?")),
+        anna_was_told.contains(&json!({"role":"user","text":"are the notes done?"})),
         "{last}"
     );
     assert_eq!((told_by_people(&mike), told_by_people(&anna)), (0, 1));
@@ -21322,7 +21324,7 @@ fn what_an_agent_says_aloud_becomes_a_clip_the_apps_fetch_and_play() {
     let sent = host.post(
         "/send",
         json!({
-            "session": session, "text": "Looking. <speak>The build is green.</speak>",
+            "session": session, "text": r#"Looking. <speak interrupt="true">The build is green.</speak>"#,
             "client_msg_id": "m1", "origin": "schedule", "synthesize_audio": true,
         }),
     );
@@ -28874,7 +28876,7 @@ fn the_audio_bookkeeper_writes_down_what_becomes_of_a_clip() {
         host.post(
             "/send",
             json!({
-                "session": session, "text": format!("Looking. <speak>{line}</speak>"),
+                "session": session, "text": format!("Looking. <speak interrupt=\"true\">{line}</speak>"),
                 "client_msg_id": id, "origin": "schedule", "synthesize_audio": true,
             }),
         );

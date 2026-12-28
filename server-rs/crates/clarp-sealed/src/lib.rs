@@ -321,8 +321,6 @@ pub const NOT_READ: &[&str] = &[
     "CLAUDE_PWA_EXTRA",
     "DEPLOYED_VERSION",
     "GET",
-    // A folder many machines keep their repositories in (vocabulary/curator.rs).
-    "GIT",
     "LS",
     "POD_",
     // Set from the chosen cwd for the shim child, never read from the ambient environment.
