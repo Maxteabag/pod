@@ -144,6 +144,7 @@ async fn look(app: &App, member: &Arc<Member>, live: &clarp_actor::LiveStatus) -
         incoming: json!({"event": "progress_check"}),
         not_carried_out: &[],
         schema: PROGRESS_SCHEMA,
+        about_files: false,
     };
     let answer = reader.ask(app, member, &question).await;
     let elapsed_ms = started.elapsed().as_millis() as u64;

@@ -37,7 +37,7 @@ fn reading_guard() -> serde_json::Value {
         "matcher": ONLY_THESE,
         "hooks": [{
             "type": "command",
-            "command": "echo 'Only Read, Glob and Grep work here. Leave the rest to your main session.' >&2; exit 2",
+            "command": "echo 'Commands and changes do not work here. Open files with Read, and leave the rest to your main session.' >&2; exit 2",
             "timeout": 3,
         }],
     }]}})

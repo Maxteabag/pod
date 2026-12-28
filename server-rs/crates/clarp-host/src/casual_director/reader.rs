@@ -106,6 +106,7 @@ impl Reader {
                 member,
                 view.status.live.as_ref(),
                 self.by == By::Copy,
+                question.about_files,
                 app.clock.now_ms(),
             )
             .await;
@@ -170,6 +171,8 @@ pub(super) struct Question<'a> {
     /// What it chose before that could not be carried out, and why.
     pub(super) not_carried_out: &'a [String],
     pub(super) schema: &'a str,
+    /// It may turn on what stands in the files.
+    pub(super) about_files: bool,
 }
 
 impl Question<'_> {

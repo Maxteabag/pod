@@ -353,6 +353,7 @@ async fn words_for(
         }),
         not_carried_out: &[],
         schema: OUTCOME_SCHEMA,
+        about_files: false,
     };
     let said = about.reader.clone().ask(app, member, &question).await;
     match said.and_then(|(said, _)| outcome_words(&said)) {

@@ -11,6 +11,7 @@ use serde::Serialize;
 
 use crate::fleet::Member;
 
+use super::files::{Files, of_checkout};
 use super::patience::{patience, until_it_answers};
 
 /// How far back the visible chat and the running turn are read, in rows.
@@ -98,6 +99,8 @@ pub(super) struct Snapshot {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     older_chat_turns_left_out: bool,
     pub(super) worker: WorkerSnapshot,
+    #[serde(flatten)]
+    files: Files,
     /// The running turn all this is of.
     #[serde(skip)]
     pub(super) live: Option<clarp_actor::LiveStatus>,
@@ -240,6 +243,7 @@ pub(super) async fn collect_snapshot(
     member: &Member,
     live: Option<&clarp_actor::LiveStatus>,
     of_session: bool,
+    with_files: bool,
     now_ms: i64,
 ) -> Snapshot {
     let room = if of_session {
@@ -289,13 +293,19 @@ pub(super) async fn collect_snapshot(
     let (published_chat_turns, older_chat_turns_left_out) =
         published_chat(member, room.chat, now_ms).await;
     let cwd = member.record.cwd.clone();
-    worker.git_status_short = tokio::task::spawn_blocking(move || git_status(Path::new(&cwd)))
-        .await
-        .unwrap_or_default();
+    let (status, files) = tokio::task::spawn_blocking(move || {
+        let cwd = Path::new(&cwd);
+        let files = with_files.then(|| of_checkout(cwd)).unwrap_or_default();
+        (git_status(cwd), files)
+    })
+    .await
+    .unwrap_or_default();
+    worker.git_status_short = status;
     Snapshot {
         published_chat_turns,
         older_chat_turns_left_out,
         worker,
+        files,
         live: live.cloned(),
     }
 }

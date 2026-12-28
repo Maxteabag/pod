@@ -13,6 +13,7 @@
 
 mod decision;
 mod execute;
+mod files;
 mod flights;
 mod patience;
 mod progress;
@@ -180,6 +181,7 @@ async fn process_user_message(app: App, member: Arc<Member>, flight: Flight) {
             incoming: incoming.clone(),
             not_carried_out: &not_carried_out,
             schema: decision::MESSAGE_SCHEMA,
+            about_files: true,
         };
         let refused = match reader.ask(&app, &member, &question).await {
             Err(why) => break why,
