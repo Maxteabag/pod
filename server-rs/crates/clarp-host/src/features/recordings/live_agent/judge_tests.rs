@@ -79,3 +79,35 @@ fn a_moment_reads_as_a_player_shows_it() {
     assert_eq!(at(Some(61_200)).as_deref(), Some("1:01"));
     assert_eq!(at(None), None);
 }
+
+#[test]
+fn a_conversation_is_told_only_what_is_new_and_all_of_it() {
+    let before = json!({
+        "local_time": "10:20", "stream": [{"segment": 0, "text": "The pier."}, {"segment": 1, "text": "Is old."}],
+        "unsettled": "and i", "phone": {"settings": {"theme": "light"}}, "done": [], "lockdown": null,
+        "can": [{"do": "audio.mute"}, {"do": "audio.unmute", "not_now": "nothing plays"}],
+        "agents": [{"session": "harbor"}, {"session": "garden"}], "playable": [{"id": "tour"}], "dashboards": [],
+    });
+    // Nothing changed: the unsettled words alone, as they are the ones to be read.
+    assert_eq!(since(&before, &before), json!({"unsettled": "and i"}));
+
+    let mut now = before.clone();
+    now["unsettled"] = json!("");
+    now["stream"] = json!([
+        {"segment": 0, "text": "The pier."}, {"segment": 1, "text": "Is cold."}, {"segment": 2, "text": "Unmute it."},
+    ]);
+    now["phone"]["settings"]["theme"] = json!("dark");
+    now["can"][1] = json!({"do": "audio.unmute"});
+    now["agents"] = json!([{"session": "harbor"}, {"session": "books"}]);
+    assert_eq!(
+        since(&before, &now),
+        json!({
+            "unsettled": "",
+            // One written again, and one that came.
+            "stream": [{"segment": 1, "text": "Is cold."}, {"segment": 2, "text": "Unmute it."}],
+            "phone": {"settings": {"theme": "dark"}},
+            "can": {"changed": [{"do": "audio.unmute"}], "gone": []},
+            "agents": {"changed": [{"session": "books"}], "gone": ["garden"]},
+        })
+    );
+}

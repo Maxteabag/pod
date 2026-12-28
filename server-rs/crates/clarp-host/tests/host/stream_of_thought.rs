@@ -1007,3 +1007,101 @@ fn what_is_said_while_the_fast_model_listens_is_in_what_the_careful_one_reads() 
     );
     assert!(second["error"].is_null(), "{second}");
 }
+
+/// A `claude` that stays: it writes down that it started, what it was told, and answers each
+/// message with the next of `answers`, or nothing to do. The answer `leave` is one that ends it.
+/// Asked once, it answers from the same list and writes `alone`.
+const STAYS: &str = r#"#!/usr/bin/env python3
+import json
+import sys
+from pathlib import Path
+
+root = Path("__ROOT__")
+
+
+def keep(what, line):
+    with open(root / what, "a", encoding="utf-8") as log:
+        log.write(line + "\n")
+
+
+def answer():
+    answers = root / "answers"
+    waiting = answers.read_text().splitlines() if answers.exists() else []
+    answers.write_text("".join(line + "\n" for line in waiting[1:]))
+    return waiting[0] if waiting else '{"actions": []}'
+
+
+args = sys.argv[1:]
+if "--input-format" not in args:
+    asked = sys.stdin.read()
+    keep("alone", json.dumps(asked[asked.index("INPUT:\n") + 7:asked.rindex("\nReturn only")]))
+    print(answer())
+    sys.exit(0)
+assert "wake" not in Path(args[args.index("--system-prompt-file") + 1]).read_text(), args
+keep("started", "1")
+for n, line in enumerate(sys.stdin):
+    said = json.loads(line)["message"]["content"]
+    keep("told", said[said.index("INPUT:\n") + 7:])
+    # The first message shows it around: it is answered, and nobody acts on that.
+    told = answer() if n else '{"actions": []}'
+    if told == "leave":
+        sys.exit(1)
+    print(json.dumps({"type": "system", "subtype": "init"}))
+    print(json.dumps({"type": "result", "is_error": False, "result": told}), flush=True)
+"#;
+
+#[test]
+fn the_model_that_acts_stays_for_the_recording_and_is_told_what_is_new() {
+    let stage = Stage::new("sot-stays");
+    let claude = stage.place.root.join("claude");
+    program(
+        &claude,
+        &STAYS.replace("__ROOT__", stage.place.root.to_str().unwrap()),
+    );
+    let world = [("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())];
+    let host = stage.place.start_in(OWNER, &[], &world);
+    let deep = json!({"deep": {"backend": "claude", "model": "claude-opus-5-6"}});
+    let (status, set) = host.ask("PATCH", "/janitors/defaults", Some(&deep));
+    assert_eq!(status, 200, "{set}");
+    let (status, set) = host.ask("PATCH", LISTENER, Some(&json!({"enabled": false})));
+    assert_eq!(status, 200, "{set}");
+
+    let id = record(&host, "stays");
+    let theme = json!({"key": "appearance.theme", "value": "harbor-dark"});
+    let video = json!({"id": "harbor-tour"});
+    let sent = with_phone(&host, || {
+        let quiet = pause(&host, &id, 0, "The harbor is calm in the morning.");
+        assert_eq!(
+            (&quiet["judged"], &quiet["decided"]),
+            (&json!(true), &json!([]))
+        );
+        stage.answers(&[&wants("setting.set", &theme, 1, false)]);
+        let dark = pause(&host, &id, 1, "Make this dark, by the way.");
+        assert_eq!(dark["actions"][0]["status"], "applied", "{dark}");
+        // It is gone in the middle: the question is asked by itself, and done once.
+        stage.answers(&["leave", &wants("open.video", &video, 2, false)]);
+        let played = pause(&host, &id, 2, "And show me the harbor tour.");
+        assert_eq!(played["actions"][1]["status"], "applied", "{played}");
+    });
+    let did: Vec<&str> = sent.iter().map(|(what, _)| what.as_str()).collect();
+    assert_eq!(did, ["setting.set", "open.video"]);
+
+    assert_eq!(stage.logged("started").len(), 1);
+    let told = stage.logged("told");
+    assert_eq!(told.len(), 4, "{told:?}");
+    assert_eq!(told[0]["stream"], json!([]));
+    assert!(told[0]["can"].as_array().is_some_and(|can| !can.is_empty()));
+    let words = |told: &Value| -> Vec<u64> {
+        let stream = told["stream"].as_array().unwrap().iter();
+        stream.map(|row| row["segment"].as_u64().unwrap()).collect()
+    };
+    assert_eq!(
+        (words(&told[1]), words(&told[2]), words(&told[3])),
+        (vec![0], vec![1], vec![2])
+    );
+    assert!(told[2]["agents"].is_null(), "{}", told[2]);
+    assert_eq!(told[3]["done"][0]["status"], "applied");
+    // Alone it is shown everything.
+    let alone: Value = serde_json::from_str(stage.logged("alone")[0].as_str().unwrap()).unwrap();
+    assert_eq!(words(&alone), [0, 1, 2]);
+}

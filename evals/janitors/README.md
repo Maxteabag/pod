@@ -181,6 +181,9 @@ python3 evals/janitors/live_agent/replay.py --model <the Deep Janitor Default> -
 `replay.py` lets eight invented people talk at the pace of speech and reads along: is each request done once,
 how long after it was said, and how often was each model asked?
 
+It asks the models itself and leaves out the app and the Host. How long a person waits is measured by
+`latency/run.py`, below.
+
 `saved_seconds_ago` marks words that came after the recording was saved.
 
 `la-50` and up are read while the person talks on: a clear request in `unsettled` (`live_clear`), one that
@@ -210,6 +213,39 @@ On 28 Dec 2026, two runs each of the first 79 cases, and replays of the eight ta
 - `gemini-helium-medium` alone: 78 and 77. It asked for a tap where none was needed (`la-84`, both times), and
   once acted on a request that was still being said (`la-68`, which must not happen). One replay: 45
   questions, nothing wrong, done after a median of 9.4 seconds.
+
+### How long a Live Agent takes (`live_agent/latency/`)
+
+`run.py` starts a Host of its own with an invented fleet as large as a busy owner's (329 agents, 156
+things to play, the app's 160 commands: a question of 135 KB), and lets the same invented people talk to
+it through the iOS app's way of sending: a wait of 0.8 seconds, then one request at a time. It says how
+long after its last word each request was done, and whether the time went to the app, the Host's
+queue, the listener, the model that acts or the phone.
+
+```bash
+python3 evals/janitors/live_agent/latency/run.py --host-bin <clarp-host and clarp-shim> --deep claude:<Deep> --fast agy-acp:<Fast>
+python3 evals/janitors/live_agent/latency/run.py --host-bin <the same> --recorded --in-flight 1 3   # no models: the times of real readings
+```
+
+`--no-listener` has the model that acts read everything. `--in-flight 1 3` compares an app that has one
+request out with one that has three. `--recorded` asks every question by itself. Variants are only
+comparable when they run at the same time: the network and the providers differ by a factor of three
+within a day.
+
+On 28 Dec 2026, `gemini-helium-medium` listening and `claude-opus-5-6` acting:
+
+- Recorded times of real readings, 22 requests: median 14.5 seconds, worst 21.0. With three requests
+  out 17.1 and 25.0, with five 15.9 and 30.0: the Host reads one question at a time and always the newest
+  words, so what no longer waits in the app waits in the Host.
+- Real models, side by side. Each question asked by itself, 12 requests: median 9.6, worst 17.6. The
+  acting model kept for the recording, 12 requests: 8.6 and 10.5. The same without the listener, 21
+  requests, 10 of them in the same minutes as the others: 2.7 and 5.2. Nothing was missed, and nothing done that nobody asked for.
+- "Get Marlow to fix the opening hours on the website, we close at six in winter" was sometimes sent as
+  two messages, the second with the closing time: in 3 of 3 talks when asked by itself, 2 of 4 without
+  the listener, 0 of 3 with both. The run counts the second as the one that was asked for.
+- The 79 cases, each its own conversation with `claude-opus-5-6`: 79, a median of 1.7 seconds.
+- As the CLI reckons it, a question in the conversation costs 1.2 cents and one asked by itself 46: its
+  text starts with the time and the words, so nothing of it is in the provider's cache.
 
 The cases were written together with the prompts, and no real recording is among them. Two of the new
 ones were rewritten after the first run: the request in them could still go on, and every model waited.

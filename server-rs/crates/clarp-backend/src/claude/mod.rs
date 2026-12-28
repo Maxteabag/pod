@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use clarp_kernel::takeover::{self, Input};
 use clarp_kernel::told;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::{Apart, Backend, Interpreter, Launch, Reading, SESSION_ENV, TurnSpec};
 
@@ -401,44 +401,100 @@ impl Backend for Claude {
             );
             (READ_SYSTEM_PROMPT, prompt)
         };
-        let mut args: Vec<String> = [
-            "-p",
-            "--no-session-persistence",
-            "--strict-mcp-config",
-            "--tools",
-            tools_arg,
-            "--disable-slash-commands",
-            "--setting-sources",
-            "",
-            "--system-prompt",
-            system,
-        ]
-        .iter()
-        .map(|arg| (*arg).to_string())
-        .collect();
+        let mut args = apart(tools_arg, ["--system-prompt", system]);
         if reading.read_dir.is_some() {
-            args.push("--permission-mode".to_string());
-            args.push("plan".to_string());
+            args.extend(["--permission-mode", "plan"].map(str::to_owned));
         }
-        for (flag, value) in [("--model", &reading.model), ("--effort", &reading.effort)] {
-            if let Some(value) = value.as_ref().filter(|value| !value.trim().is_empty()) {
-                args.push(flag.to_string());
-                args.push(value.clone());
-            }
-        }
+        args.extend(chosen(reading));
         Some(Apart {
-            launch: Launch {
-                prompt_as_file: false,
-                before_stop: None,
-                program: self.program.clone(),
-                args,
-                env: Vec::new(),
-                stdin: prompt.into_bytes(),
-            },
+            launch: self.launched(args, prompt.into_bytes()),
             files: Vec::new(),
             keeps: KEPT_APART.to_vec(),
         })
     }
+
+    /// Claude Code stays for the next line of its input, and answers each with a `result`. It
+    /// starts once, and what was said before is in the provider's cache at every message but the
+    /// first. The instructions are in a file: an argument is 128 KiB at most, and everybody on
+    /// the machine can read it.
+    fn reads_on(&self, reading: &Reading) -> Option<Apart> {
+        let system = format!(
+            "{READ_SYSTEM_PROMPT}\n\n{}\n\nReturn only the assistant answer as one JSON object \
+             matching this exact schema: {}",
+            reading.instructions, reading.schema
+        );
+        let mut args = apart("", ["--system-prompt-file", "{dir}/system.txt"]);
+        args.extend(chosen(reading));
+        let both_ways = [
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+        ];
+        args.extend(both_ways.map(str::to_owned));
+        Some(Apart {
+            launch: self.launched(args, Vec::new()),
+            files: vec![("system.txt".to_owned(), system)],
+            keeps: KEPT_APART.to_vec(),
+        })
+    }
+
+    fn next_message(&self, message: &str) -> Vec<u8> {
+        let said = json!({"type": "user", "message": {"role": "user", "content": message}});
+        format!("{said}\n").into_bytes()
+    }
+
+    fn next_answer(&self, line: &str) -> Option<Result<String, String>> {
+        let event: Value = serde_json::from_str(line).ok()?;
+        if event["type"] != "result" {
+            return None;
+        }
+        let said = event["result"].as_str().unwrap_or_default().to_owned();
+        Some(if event["is_error"] == true {
+            Err(said)
+        } else {
+            Ok(said)
+        })
+    }
+}
+
+impl Claude {
+    fn launched(&self, args: Vec<String>, stdin: Vec<u8>) -> Launch {
+        Launch {
+            prompt_as_file: false,
+            before_stop: None,
+            program: self.program.clone(),
+            args,
+            env: Vec::new(),
+            stdin,
+        }
+    }
+}
+
+/// A `claude -p` that keeps no conversation and has nothing of its user's: no tools but these,
+/// no MCP servers, commands or settings, and this system prompt in place of its own.
+fn apart(tools: &str, system: [&str; 2]) -> Vec<String> {
+    let bare = [
+        "-p",
+        "--no-session-persistence",
+        "--strict-mcp-config",
+        "--tools",
+        tools,
+        "--disable-slash-commands",
+        "--setting-sources",
+        "",
+    ];
+    bare.into_iter().chain(system).map(str::to_owned).collect()
+}
+
+/// The model and effort a reading is set to.
+fn chosen(reading: &Reading) -> impl Iterator<Item = String> + '_ {
+    [("--model", &reading.model), ("--effort", &reading.effort)]
+        .into_iter()
+        .filter_map(|(flag, value)| Some((flag, value.as_ref()?)))
+        .filter(|(_, value)| !value.trim().is_empty())
+        .flat_map(|(flag, value)| [flag.to_owned(), value.clone()])
 }
 
 /// The marks between which Claude Code hands the model what is not the user's own words.

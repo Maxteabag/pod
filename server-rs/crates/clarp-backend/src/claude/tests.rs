@@ -1476,3 +1476,63 @@ fn a_question_it_may_act_on_has_all_a_turn_has_and_keeps_no_session() {
     assert!(stdin.ends_with(r#"{"type":"object"}"#));
     assert!(acting.files.is_empty() && acting.profile.is_none());
 }
+
+#[test]
+fn a_tool_that_reads_on_is_as_apart_as_one_that_reads_once() {
+    let reading = crate::Reading {
+        instructions: "Decide JSON action.".to_string(),
+        schema: r#"{"type":"object"}"#.to_string(),
+        model: Some("claude-opus-5-6".to_string()),
+        ..crate::Reading::default()
+    };
+    let claude = Claude::with_program("/opt/claude");
+    let (once, on) = (
+        claude.reads(&reading).unwrap(),
+        claude.reads_on(&reading).unwrap(),
+    );
+    assert_eq!((on.keeps, &on.launch.env), (once.keeps, &once.launch.env));
+    let has = |pair: [&str; 2]| on.launch.args.windows(2).any(|args| args == pair);
+    for pair in [
+        ["--tools", ""],
+        ["--setting-sources", ""],
+        ["--model", "claude-opus-5-6"],
+        ["--input-format", "stream-json"],
+        ["--system-prompt-file", "{dir}/system.txt"],
+    ] {
+        assert!(has(pair), "{pair:?} in {:?}", on.launch.args);
+    }
+    for flag in ["--no-session-persistence", "--strict-mcp-config"] {
+        assert!(on.launch.args.iter().any(|arg| arg == flag), "{flag}");
+    }
+    // The instructions and the shape are in its file, not where everybody can read them.
+    let (name, told) = &on.files[0];
+    assert_eq!(name, "system.txt");
+    assert!(told.contains("Decide JSON action.") && told.contains(&reading.schema));
+    assert!(on.launch.stdin.is_empty());
+}
+
+#[test]
+fn an_answer_ends_with_its_result() {
+    let claude = Claude::with_program("/opt/claude");
+    let told: serde_json::Value =
+        serde_json::from_slice(&claude.next_message("INPUT:\n{}")).unwrap();
+    assert_eq!(told["message"]["content"], "INPUT:\n{}");
+    assert!(claude.next_message("two\nlines").ends_with(b"\n"));
+    for between in [
+        r#"{"type":"system","subtype":"init"}"#,
+        r#"{"type":"assistant","message":{"content":[]}}"#,
+        "not json",
+    ] {
+        assert_eq!(claude.next_answer(between), None, "{between}");
+    }
+    let ended = r#"{"type":"result","is_error":false,"result":"{\"actions\":[]}"}"#;
+    assert_eq!(
+        claude.next_answer(ended),
+        Some(Ok(r#"{"actions":[]}"#.to_owned()))
+    );
+    let failed = r#"{"type":"result","is_error":true,"result":"usage limit reached"}"#;
+    assert_eq!(
+        claude.next_answer(failed),
+        Some(Err("usage limit reached".to_owned()))
+    );
+}

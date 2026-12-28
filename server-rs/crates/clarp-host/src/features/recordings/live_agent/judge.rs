@@ -5,11 +5,16 @@
 //! could be acted on, and their answers are taken as they are or not at all. Nothing here looks at
 //! the words. The one that listens is the owner's Fast Janitor Default and the one that acts their
 //! Deep one, unless they chose otherwise in the settings of the Recordings module.
+//!
+//! The one that acts is kept in a [`Conversation`] while the recording runs, where its tool can do
+//! that: it reads everything once and is then told what is new, which takes it about a second.
+//! Asked anew, a tool starts and reads all of it again each time.
 use super::act;
 use super::book::{Action, Live, Segment};
 use crate::bound_privacy::{LeftOut, Reader};
 use crate::edge::App;
 use crate::features::janitor_defaults::{self, Tier};
+use crate::once::Open;
 use crate::voice::barge_in_arbiter::{ArbiterRuntime, resolve_arbiter_runtime};
 use clarp_backend::Reading;
 use clarp_kernel::artifacts::Artifact;
@@ -17,7 +22,7 @@ use clarp_protocol::module_policy::{DefaultTier, JanitorConfig};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How long an answer is waited for. The words are judged again with those of the next pause.
 const WITHIN: Duration = Duration::from_secs(45);
@@ -158,6 +163,126 @@ async fn ask(
     crate::once::read_on(app, &runtime.backend, &reading, within)
         .await
         .map_err(|why| why.words())
+}
+
+/// What the instructions do not say of a conversation: they are written for one question.
+const GOES_ON: &str = "This conversation lasts as long as the recording. The first message shows \
+everything. Each later one shows only what is new or different since the message before it; what \
+it leaves out is as it was. `stream` then holds only the segments that came or were written again, \
+and a list given as `changed` and `gone` names only those entries. Answer each message with what \
+they want done now that has not been done.";
+
+/// How long an answer is waited for in a conversation. Then the question is asked by itself.
+const GOES_ON_WITHIN: Duration = Duration::from_secs(20);
+
+/// How much a conversation is told, in bytes, before another takes its place: well inside the
+/// 200,000 tokens a model holds, at the two bytes and a quarter that JSON has to a token.
+const FULL: usize = 330_000;
+
+/// The model that acts, kept at hand for one recording: it has read everything once, and is told
+/// what is new.
+pub(super) struct Conversation {
+    open: Open,
+    prompt: String,
+    runtime: ArbiterRuntime,
+    /// What it was last shown, as it would be shown to a model that knows nothing.
+    knows: Value,
+    told: usize,
+    pub used: Instant,
+}
+
+impl Conversation {
+    /// Starts it and lets it read everything but the words. `None` where the tool of this
+    /// janitor cannot go on reading.
+    pub async fn begin(
+        app: &App,
+        (config, runtime): (&JanitorConfig, ArbiterRuntime),
+        view: &View<'_>,
+    ) -> Result<Option<Self>, String> {
+        let reading = Reading {
+            instructions: format!("{}\n\n{GOES_ON}", config.prompt),
+            schema: SCHEMA.to_owned(),
+            model: runtime.model.clone(),
+            effort: runtime.effort.clone(),
+            ..Reading::default()
+        };
+        let Some(open) = Open::start(app, &runtime.backend, &reading).map_err(|why| why.words())?
+        else {
+            return Ok(None);
+        };
+        let knows = shown(app, view).await?;
+        let first = format!("INPUT:\n{knows}");
+        let (_, open) = (open.ask(app, &first, WITHIN).await).map_err(|why| why.words())?;
+        Ok(Some(Self {
+            open,
+            prompt: config.prompt.clone(),
+            runtime,
+            told: first.len(),
+            knows,
+            used: Instant::now(),
+        }))
+    }
+
+    /// Whether it is still what the settings say, and has room.
+    pub fn fits(&self, config: &JanitorConfig, runtime: &ArbiterRuntime) -> bool {
+        self.prompt == config.prompt && self.runtime == *runtime && self.told < FULL
+    }
+
+    /// What the model wants done. The conversation is over where it gives no such answer.
+    pub async fn read(mut self, app: &App, view: &View<'_>) -> Result<(Vec<Wanted>, Self), String> {
+        let now = shown(app, view).await?;
+        let news = format!("INPUT:\n{}", since(&self.knows, &now));
+        let (raw, open) =
+            (self.open.ask(app, &news, GOES_ON_WITHIN).await).map_err(|why| why.words())?;
+        self.open = open;
+        self.told += news.len() + raw.len();
+        self.knows = now;
+        self.used = Instant::now();
+        Ok((verdict(&raw)?, self))
+    }
+}
+
+/// What is different in `now` from what a model was shown `before`: whole fields, but of the
+/// long lists only the entries, and of the words only the segments. Nothing is judged or left
+/// out here: the two together are always all of `now`.
+fn since(before: &Value, now: &Value) -> Value {
+    let mut news = json!({"unsettled": now["unsettled"]});
+    for (field, value) in now.as_object().into_iter().flatten() {
+        let old = &before[field];
+        if value == old {
+            continue;
+        }
+        let named_by = match field.as_str() {
+            "can" => Some("do"),
+            "agents" => Some("session"),
+            "playable" | "dashboards" => Some("id"),
+            _ => None,
+        };
+        let rows = |list: &Value| list.as_array().cloned().unwrap_or_default();
+        let new = |rows: Vec<Value>, old: &[Value]| -> Vec<Value> {
+            let known: BTreeSet<String> = old.iter().map(Value::to_string).collect();
+            rows.into_iter()
+                .filter(|row| !known.contains(&row.to_string()))
+                .collect()
+        };
+        news[field] = match named_by {
+            Some(name) => {
+                let here: BTreeSet<String> = rows(value)
+                    .iter()
+                    .map(|row| row[name].to_string())
+                    .collect();
+                let gone: Vec<Value> = rows(old)
+                    .into_iter()
+                    .map(|mut row| row[name].take())
+                    .filter(|name| !here.contains(&name.to_string()))
+                    .collect();
+                json!({"changed": new(rows(value), &rows(old)), "gone": gone})
+            }
+            None if field == "stream" => json!(new(rows(value), &rows(old))),
+            None => value.clone(),
+        };
+    }
+    news
 }
 
 /// Minutes and seconds into the recording.

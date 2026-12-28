@@ -1,9 +1,10 @@
 //! Whose turn it is to be read. Words come faster than a model reads them, so one reading runs for
 //! a recording at a time, and the next takes the newest words for every pause that waits.
 use super::super::{Answer, disk};
-use super::judge::Moment;
+use super::judge::{Conversation, Moment};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 /// By recording.
 #[derive(Default)]
@@ -29,6 +30,10 @@ pub(super) struct Read {
     pub acted: Option<(Option<u32>, String)>,
     /// Why the model did not answer, where it did not.
     pub failed: Option<String>,
+    /// The model that acts, where it is kept at hand.
+    pub conversation: Option<Conversation>,
+    /// When one was last begun, whatever came of it.
+    pub begun: Option<Instant>,
 }
 
 impl Turns {

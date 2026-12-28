@@ -88,8 +88,11 @@ its built-in instructions, until told otherwise.
   and the same with `live_listener`.
 - Fields: `enabled`, `default_tier` (`deep` or `fast`: whose tool, model and effort it takes
   where its own are empty), `model`, `effort`, `prompt` (the whole instructions). Others are refused.
-- `live_listener` off: the Live Agent reads every word itself, which acts sooner and costs far more.
-  `live_agent` off: nothing is read. For one fast model alone, set `live_agent` to `fast` as well.
+- `live_listener` off: the Live Agent reads every word itself. On Claude, which is kept at hand for
+  the whole recording, things are then done about 2 to 3 seconds after they were asked for instead of
+  about 9, at some 45 short questions to it a minute of talk. On other tools each question starts
+  the tool anew. `live_agent` off: nothing is read. For one fast model alone, set `live_agent` to
+  `fast` as well.
 - `--reset` instead of `--set` puts all of them back. A field that was not changed follows the
   Host's own, later built-in instructions too.
 - `run_log` says what each reading came to (`worked`, `unchanged`, `error`, `skipped`), without the

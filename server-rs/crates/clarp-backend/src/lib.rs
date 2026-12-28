@@ -426,6 +426,24 @@ pub trait Backend: Send + Sync {
         None
     }
 
+    /// How to start the tool so that it goes on reading: it is given the instructions and the
+    /// shape of the answer as it starts, and then one message at a time on its standard input
+    /// ([`Backend::next_message`]), each answered before the next. The conversation is kept
+    /// nowhere and ends with the tool. `None` for a tool that has no such way.
+    fn reads_on(&self, _reading: &Reading) -> Option<Apart> {
+        None
+    }
+
+    /// A message to a tool that was started so, as it is written to it.
+    fn next_message(&self, _message: &str) -> Vec<u8> {
+        Vec::new()
+    }
+
+    /// The answer to the last message, where this line the tool printed is the one that ends it.
+    fn next_answer(&self, _line: &str) -> Option<Result<String, String>> {
+        None
+    }
+
     /// How to start the tool for one question it may act on as a turn may, answered in the
     /// shape of this JSON schema. `None` for a tool that has no such way.
     fn acts(&self, _question: &Question, _schema: &str) -> Option<Acting> {

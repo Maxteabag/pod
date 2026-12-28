@@ -15,11 +15,13 @@
 mod acting;
 mod agent;
 mod copied;
+mod open;
 mod tree;
 
 pub(crate) use acting::{Acted, Workspace, act_on};
 pub(crate) use agent::read_for_agent;
 pub(crate) use copied::ask_copy;
+pub(crate) use open::Open;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -442,15 +444,14 @@ async fn run(
     run_with(shim, launch, cwd, within, None, asked).await
 }
 
-/// The same; `keeps`: the only variables of the Host's environment the tool is left with.
-async fn run_with(
+/// A tool's command as its launch says it, ready to start in `cwd`: in a group of its own, with
+/// its input and what it prints in the Host's hands.
+fn command_of(
     shim: &Path,
     launch: &Launch,
     cwd: &Path,
-    within: Duration,
     keeps: Option<&[&str]>,
-    (backend, prompt): (&str, &str),
-) -> Result<String, Unanswered> {
+) -> Result<tokio::process::Command, Unanswered> {
     // Started in a folder that is gone, the tool would fail with words that name only its
     // program.
     if clarp_spool::folder_gone(cwd).is_some() {
@@ -478,14 +479,28 @@ async fn run_with(
         .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .kill_on_drop(true);
     for (name, value) in &launch.env {
         command.env(name, value);
     }
+    Ok(command)
+}
+
+/// The same; `keeps`: the only variables of the Host's environment the tool is left with.
+async fn run_with(
+    shim: &Path,
+    launch: &Launch,
+    cwd: &Path,
+    within: Duration,
+    keeps: Option<&[&str]>,
+    (backend, prompt): (&str, &str),
+) -> Result<String, Unanswered> {
+    let mut command = command_of(shim, launch, cwd, keeps)?;
+    command.stderr(Stdio::piped());
+    let program = command.as_std().get_program().display().to_string();
     let mut child = command
         .spawn()
-        .map_err(|error| Unanswered::NotStarted(format!("{}: {error}", program.display())))?;
+        .map_err(|error| Unanswered::NotStarted(format!("{program}: {error}")))?;
     let leader = child.id();
     let mut asked = std::pin::pin!(async move {
         if let Some(mut stdin) = child.stdin.take() {
