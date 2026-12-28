@@ -30,6 +30,9 @@ pub const OPENING_TRACE: &str = "callopen-";
 /// How many ended calls are kept for each phone. No client reads them: they say whose call the
 /// administrator starts when it names nobody, and the newest one is enough for that.
 pub const KEPT_ENDED: usize = 20;
+/// How long after a call ended the words its user had begun to say are still taken for it: the
+/// phone sends the last clip to be transcribed, and what was said, once the user has hung up.
+pub const DRAINS_MS: i64 = 30 * 1000;
 /// A call nothing happened to for this long is over.
 pub const STALE_MS: i64 = 12 * 60 * 60 * 1000;
 /// How long the beginning of a name must be to stand for it, and how alike a spoken name
@@ -269,6 +272,16 @@ pub struct Call {
     /// What the agent that placed the call said it is about (an answered ring).
     #[serde(default, rename = "_ring", skip_serializing_if = "Option::is_none")]
     ring: Option<Value>,
+    /// Who could take speech when the user hung up: what was being said goes to them.
+    #[serde(default, rename = "_draining", skip_serializing_if = "Option::is_none")]
+    draining: Option<Draining>,
+}
+
+/// Who could take speech when a call ended, and who had the floor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Draining {
+    floor: String,
+    reachable: Vec<String>,
 }
 
 /// Whom an utterance of a call went to, and when.
@@ -299,6 +312,18 @@ impl Call {
     /// What the agent that placed the call said it is about.
     pub fn ring(&self) -> Option<&Value> {
         self.ring.as_ref()
+    }
+
+    /// Who could take speech when the user hung up, while words begun before that may still
+    /// come. Nobody for a call that is up, or that ended longer ago than [`DRAINS_MS`].
+    pub fn draining(&self, now_ms: i64) -> &[String] {
+        self.drains(now_ms).map_or(&[], |left| &left.reachable)
+    }
+
+    fn drains(&self, now_ms: i64) -> Option<&Draining> {
+        let ended_at = self.ended_at?;
+        let left = self.draining.as_ref()?;
+        (now_ms - ended_at <= DRAINS_MS).then_some(left)
     }
 
     /// As an app and an agent's tool read it.
@@ -346,6 +371,11 @@ impl Call {
     }
 
     fn finish(&mut self, reason: &str, now_ms: i64) {
+        // The user hung up, or began another call: they may have been speaking.
+        self.draining = matches!(reason, "ended" | "superseded").then(|| Draining {
+            floor: self.floor.clone(),
+            reachable: self.reachable(),
+        });
         for part in &mut self.participants {
             part.set(LEFT, now_ms);
         }
@@ -353,6 +383,15 @@ impl Call {
         self.reason = reason.to_string();
         self.floor = String::new();
         self.ended_at = Some(now_ms);
+    }
+
+    /// The sessions that can take speech.
+    fn reachable(&self) -> Vec<String> {
+        let parts = self.participants.iter();
+        parts
+            .filter(|part| part.reachable())
+            .map(|part| part.session.clone())
+            .collect()
     }
 
     /// Those still in the call, without the ones named.

@@ -352,6 +352,26 @@ impl Upstream {
             _ => None,
         }
     }
+    /// The user hung up, and the voice may still say what they said last: until when that is
+    /// waited for.
+    pub(super) fn drains_until(&self) -> Option<tokio::time::Instant> {
+        match &self.protocol {
+            Protocol::Realtime(session) => session.drains_until(),
+            _ => None,
+        }
+    }
+
+    /// What the user said last is waited for no longer.
+    pub(super) fn drained(&mut self) {
+        if let Protocol::Realtime(session) = &mut self.protocol {
+            for effect in session.drained() {
+                if let Effect::Event(event) = effect {
+                    self.events.push_back(event);
+                }
+            }
+        }
+    }
+
     /// Moves what the provider still owes by the time the Host itself was away.
     pub(super) fn excuse(&mut self, away: Duration) {
         match &mut self.protocol {

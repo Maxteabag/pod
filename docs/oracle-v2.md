@@ -117,6 +117,13 @@ Done. The Host still waits for the provider's committed item and final
 transcript before considering any handoff. A press cannot inject an item ID,
 instruction or tool. Older phones rely on the provider detecting silence.
 
+When the user hangs up, or the phone is lost, what they were saying is kept
+with the talk. The Host commits an utterance that is still open and waits for
+the transcripts of what was committed, for 3 s at most. Where the provider has
+not said that it heard anybody in the last sound, it is given 0.6 s to. Then
+`session.closed` follows. With nothing due it follows at once. Such words are
+history: no answer is asked for and nothing is routed from them.
+
 An accepted user transcript and its routing request must belong to the same
 committed speech item. Another onset or a hold retires the previous item
 before the new transcript arrives. An old result may remain in history but

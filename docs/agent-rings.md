@@ -198,6 +198,13 @@ lists every field and fixed string.
   input audio flows) and refuses phone audio (`audio_not_ready`).
 - **Close and fallback.** `POST /calls/ring/live/close` and the socket's
   `session.close` retire the call's authority first, then the upstream.
+  When the user's sound had gone upstream, what they were saying is kept before
+  the call is told to be over, also when the phone is lost: the Host sends the
+  sound that is left and then silence, keeps the input transcript that still
+  comes, and ends the upstream once nothing more has come for 1.2 s, after 2.5 s
+  at most (and up to 1 s for the upstream to close). `agent_live.closed` and the
+  answer of `POST /calls/ring/live/close` come after that. Meanwhile the voice's
+  own speech and requests are passed over, and the phone may open another call.
   `POST /calls/ring/live/fallback` switches to the classic call once, only
   before the opening was admitted and before user audio went upstream.
 - **Host restart.** The phone loses the joined socket when the Host stops.

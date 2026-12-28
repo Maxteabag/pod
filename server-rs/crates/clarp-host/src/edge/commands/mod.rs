@@ -199,6 +199,16 @@ pub(super) async fn route_delegation(
     sent_from(&app, &principal, request, &made, None).await
 }
 
+/// Whether the user hung up this call of theirs so lately that what they were saying may
+/// still come.
+async fn call_drains(app: &App, principal: &Principal, call_id: &str, session: &str) -> bool {
+    let Ok(owner) = crate::calls::caller(principal) else {
+        return false;
+    };
+    let to = (owner.as_str(), call_id, session);
+    matches!(app.calls.drained(app, to).await, Ok(Ok(_)))
+}
+
 /// A message from an app: one that carries its call goes to the agent of the call that can
 /// take speech, whoever it names; then it is a message like any other.
 pub(super) async fn sent_from(
@@ -234,8 +244,18 @@ pub(super) async fn sent_from(
     if !call_id.is_empty() || request.call_opening.is_some() {
         app.start.reached(crate::start::Stage::Started).await;
     }
+    // The app says it was spoken: words begun before the user hung up may come after it.
+    let spoken = request.input_kind.as_deref() == Some("voice")
+        || [
+            request.utterance_id.as_deref(),
+            request.transcription_id.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|id| !python::strip(id).is_empty());
     if let Some(opening) = request.call_opening.take()
         && !python::strip(&request.text).is_empty()
+        && !(spoken && call_drains(app, principal, &call_id, &request.session).await)
     {
         if !opening["token"].is_string() || call_id.is_empty() {
             return ApiError::new(StatusCode::BAD_REQUEST, "bad call_opening").into_response();
@@ -312,6 +332,8 @@ pub(super) async fn sent_from(
     }
     // The caller, and those of the call who can take speech, for a message that carries one.
     let mut in_call: Option<(&str, Vec<String>)> = None;
+    // They were being said when the user hung up: the call is over, and they are still its.
+    let mut drained = false;
     // A message that says nothing is refused before its call is asked.
     if !call_id.is_empty() && !python::strip(&request.text).is_empty() {
         let caller = match principal {
@@ -327,10 +349,22 @@ pub(super) async fn sent_from(
             named => named,
         };
         let desk = app.calls.clone();
-        match desk.route(app, (caller, &call_id, named)).await {
+        let mut routed = desk.route(app, (caller, &call_id, named)).await;
+        if spoken && matches!(&routed, Ok(Err(refused)) if refused.body["error"] == "call ended") {
+            routed = desk.drained(app, (caller, &call_id, named)).await;
+            drained = matches!(routed, Ok(Ok(_)));
+        }
+        match routed {
             Ok(Ok((session, reachable))) => {
                 request.session = session;
                 in_call = Some((caller, reachable));
+                if drained {
+                    // The words are the agent's to have. The call is over: they are answered as
+                    // a message is, and not aloud unless the app asks for it.
+                    request.call_id = None;
+                    request.call_mode = None;
+                    request.heard_playback = None;
+                }
             }
             Ok(Err(refused)) => {
                 let status = StatusCode::from_u16(refused.status).unwrap_or(StatusCode::CONFLICT);
@@ -339,15 +373,7 @@ pub(super) async fn sent_from(
             Err(unavailable) => return ApiError::from(unavailable).into_response(),
         }
     }
-    let spoken_in_call = in_call.is_some()
-        && (request.input_kind.as_deref() == Some("voice")
-            || [
-                request.utterance_id.as_deref(),
-                request.transcription_id.as_deref(),
-            ]
-            .into_iter()
-            .flatten()
-            .any(|id| !python::strip(id).is_empty()));
+    let spoken_in_call = spoken && in_call.is_some() && !drained;
     let call_sender = spoken_in_call.then(|| crate::coordination::Made {
         voice_call: Some(call_id.clone()),
         ..made.clone()

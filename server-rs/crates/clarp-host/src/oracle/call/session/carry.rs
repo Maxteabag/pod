@@ -1,4 +1,5 @@
 use super::*;
+use futures_util::FutureExt;
 
 /// Carries one call on its socket, from the voice's first word to the end, and lets the
 /// thread and the voice go as a call is to leave them.
@@ -31,6 +32,103 @@ pub(in crate::oracle::call) async fn carried_webrtc(
 ) {
     let stopped = stop_channel(app, &call);
     carry(app, line, voice, call, prepared, stopped).await;
+}
+
+/// What the phone sent before it left without a word is heard before the voice is told that
+/// the call is over. `false`: the voice does not take it.
+async fn left_unheard(session: &mut Session<'_>, line: &mut Line, voice: &mut Upstream) -> bool {
+    let by = Instant::now() + VOICE_ENDS_WITHIN;
+    while !session.machine.closing()
+        && let Some(Some(frame)) = line.heard().now_or_never()
+    {
+        if session.retired.discard(&frame) {
+            continue;
+        }
+        let Some(text) = pcm::incoming(frame, session.call.binary_audio) else {
+            continue;
+        };
+        let now = session.now();
+        session.machine.phone(&text, &mut session.said, now);
+        for output in std::mem::take(&mut session.said.0) {
+            let Output::Voice(event) = output else {
+                continue;
+            };
+            if event["type"] != "session.input_audio.append" {
+                continue;
+            }
+            let sent = tokio::time::timeout_at(by, voice.send(session.app, event)).await;
+            if !matches!(sent, Ok(Ok(()))) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// The user hung up, or their phone is gone, and the voice may not have said yet what they
+/// said last. A voice that commits what it hears is given the sound that is left and is waited
+/// for, within a time of its own ([`Upstream::drains_until`]). Its words are kept with the
+/// talk, and a phone that is still there is told them; nothing else comes of them.
+async fn last_words(session: &mut Session<'_>, line: &mut Line, voice: &mut Upstream) {
+    let commits = voice.realtime_model() == Some(clarp_oracle::realtime::MODEL);
+    if voice.adapted() && !commits {
+        return;
+    }
+    let app = session.app;
+    app.oracle.calls.closing(&session.call.owner);
+    let takes = left_unheard(session, line, voice).await;
+    if !commits || !takes {
+        return;
+    }
+    if !session.machine.closing() {
+        let now = session.now();
+        let bye = r#"{"type":"session.close"}"#;
+        session.machine.phone(bye, &mut session.said, now);
+        session.said.0.clear();
+    }
+    // Once told, it is not told again: a session that is ending passes this over.
+    let bye = voice.send(app, json!({"type":"session.close"}));
+    if !matches!(
+        tokio::time::timeout(VOICE_ENDS_WITHIN, bye).await,
+        Ok(Ok(()))
+    ) {
+        voice.drained();
+    }
+    loop {
+        while let Some(event) = voice.events.pop_front() {
+            let now = session.now();
+            session.machine.voice(&event, &mut session.said, now);
+        }
+        for output in std::mem::take(&mut session.said.0) {
+            if let Output::Phone(event) = output {
+                // A phone that is gone, or takes nothing more, is not waited for.
+                let _ = line
+                    .teller()
+                    .try_send(pcm::outgoing(&event, session.call.binary_audio));
+            }
+        }
+        let Some(by) = voice.drains_until() else {
+            return;
+        };
+        let said = tokio::time::timeout_at(by, voice.socket.next()).await;
+        let event = match said {
+            Ok(Some(Ok(said))) if !said.is_close() => {
+                match crate::oracle::upstream::provider_event(&said) {
+                    Some(event) => event,
+                    None => continue,
+                }
+            }
+            // The time is up, or the voice is gone.
+            _ => {
+                voice.drained();
+                continue;
+            }
+        };
+        let taken = tokio::time::timeout_at(by, voice.receive(app, event)).await;
+        if !matches!(taken, Ok(Ok(()))) {
+            voice.drained();
+        }
+    }
 }
 
 async fn carry(
@@ -178,6 +276,9 @@ async fn carry(
             Ending::VoiceGone
         }
     };
+    if matches!(ending, Ending::Left) && !voice.duplex() && !voice.sideband() {
+        last_words(&mut session, &mut line, &mut voice).await;
+    }
     let close_by = Instant::now() + VOICE_ENDS_WITHIN;
     if voice.sideband() {
         if !session.machine.closed()
@@ -223,6 +324,13 @@ async fn carry(
                         if let Some(event) = crate::oracle::upstream::provider_event(&said) {
                             if event["type"] == "session.closed" {
                                 break;
+                            }
+                            if event["type"] == "session.input_transcript.delta" {
+                                // The user was speaking when they left: it is kept with the talk.
+                                let now = session.now();
+                                session.machine.voice(&event, &mut session.said, now);
+                                session.said.0.clear();
+                                continue;
                             }
                             if crate::oracle::upstream::Failure::protocol(&event).is_some() {
                                 let _ = voice.receive(app, event).await;

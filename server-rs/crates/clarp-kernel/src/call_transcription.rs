@@ -18,12 +18,16 @@ pub struct Scope {
     pub session: String,
 }
 
+/// Whose words a clip of a call is, and in which agent's conversation. `draining`: who could
+/// take speech when the call ended, while its last clip may still come
+/// ([`crate::calls::Call::draining`]).
 pub fn scope(
     principal: &str,
     host: &str,
     raw_id: &str,
     raw_session: &str,
     found: Option<(&str, &Value)>,
+    draining: &[String],
 ) -> Result<Scope, Refused> {
     let id = python::strip(raw_id);
     if !id.strip_prefix("gcl_").is_some_and(|tail| {
@@ -40,7 +44,9 @@ pub fn scope(
     if owner != principal || call["host_id"] != host {
         return Err(refused_with(403, "not your call", json!({"call_id":id})));
     }
-    if call["state"] != "live" {
+    let session = python::strip(raw_session);
+    let was_speaking = !session.is_empty() && draining.iter().any(|known| known == session);
+    if call["state"] != "live" && !was_speaking {
         let reason = call["reason"]
             .as_str()
             .filter(|v| !v.is_empty())
@@ -51,13 +57,12 @@ pub fn scope(
             json!({"call_id":id,"reason":reason}),
         ));
     }
-    let session = python::strip(raw_session);
     let participant = call["participants"]
         .as_array()
         .and_then(|ps| ps.iter().find(|p| p["session"] == session));
-    if session.is_empty()
-        || !participant.is_some_and(|p| matches!(p["state"].as_str(), Some("active" | "invited")))
-    {
+    let takes_speech =
+        participant.is_some_and(|p| matches!(p["state"].as_str(), Some("active" | "invited")));
+    if !was_speaking && (session.is_empty() || !takes_speech) {
         return Err(refused_with(
             409,
             "not a call participant",

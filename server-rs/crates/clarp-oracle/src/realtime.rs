@@ -24,10 +24,12 @@ use crate::{
     normalize_transcription_language,
 };
 
+mod drain;
 mod input;
 mod limits;
 mod settings;
 mod waits;
+pub use drain::Draining;
 use settings::{compatible, pcm_format, setup};
 pub use waits::ProviderWait;
 
@@ -49,6 +51,8 @@ enum Phase {
     AwaitingCreation(Value),
     Updating,
     Ready,
+    // The speaker hung up. Their last words may still come.
+    Draining(drain::Drain),
     Closed,
 }
 
@@ -248,7 +252,8 @@ impl Session {
                     self.phase = Phase::AwaitingCreation(update);
                 }
             }
-            "session.close" => self.close("client_closed", &mut effects),
+            "session.close" => self.hang_up(&mut effects),
+            _ if matches!(self.phase, Phase::Draining(_)) => {}
             "oracle_v2.input_ended" if self.ready() => self.finish_input(&mut effects),
             "oracle_v2.interrupt" if self.ready() => {
                 self.interrupt(true, &mut effects);
@@ -380,6 +385,9 @@ impl Session {
         match event["type"].as_str().unwrap_or_default() {
             _ if matches!(self.phase, Phase::Closed) => return effects,
             _ if !limits::accepts(event) => self.fail("provider_error", &mut effects),
+            _ if matches!(self.phase, Phase::Draining(_)) => {
+                self.drain(event, elapsed_ms, &mut effects);
+            }
             // Cancellation can cross a final response on the wire. Only an
             // error for our own redundant cancel is harmless.
             "error"

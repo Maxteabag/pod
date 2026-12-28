@@ -42,7 +42,14 @@ fn a_calls_policy_matches_the_python_hosts_rules() {
         let owner = row["owner"].as_str().unwrap();
         let call = &row["call"];
         let found = (!owner.is_empty() && call["call_id"] == id.trim()).then_some((owner, call));
-        match rules::scope("me", "here", id, row["session"].as_str().unwrap(), found) {
+        match rules::scope(
+            "me",
+            "here",
+            id,
+            row["session"].as_str().unwrap(),
+            found,
+            &[],
+        ) {
             Ok(scope) => assert_eq!(json!(scope), row["ok"]),
             Err(e) => assert_eq!(json!([e.status, e.body]), row["error"]),
         }
@@ -200,6 +207,7 @@ fn job_identity_binds_the_validated_call_fields_as_utf8_netstrings() {
             &format!(" {call_id} "),
             &format!(" {session} "),
             Some(("administrator", &call)),
+            &[],
         )
         .unwrap();
         assert_eq!(print(Some(&valid)), expected, "{session}");
@@ -250,4 +258,26 @@ fn fingerprint_bytes_and_sha256_match_the_three_r87_vectors() {
             sha
         );
     }
+}
+
+#[test]
+fn the_last_clip_of_a_call_is_whose_could_take_speech_when_it_ended() {
+    let id = "gcl_0123456789abcdef0123456789abcdef";
+    let part = |session: &str| json!({ "session": session, "state": "left" });
+    let call = json!({ "call_id": id, "host_id": "here", "state": "ended", "reason": "ended",
+        "participants": [part("theo"), part("mike")] });
+    let could = ["theo".to_string()];
+    let scope = |principal, session, draining: &[String]| {
+        let found = Some(("me", &call));
+        rules::scope(principal, "here", id, session, found, draining)
+            .map(|scope| scope.session)
+            .map_err(|refused| (refused.status, refused.body["error"].clone()))
+    };
+    assert_eq!(scope("me", "theo", &could), Ok("theo".to_string()));
+    let ended = Err((409, json!("call ended")));
+    assert_eq!(scope("me", "mike", &could), ended);
+    assert_eq!(scope("me", "", &could), ended);
+    assert_eq!(scope("me", "theo", &[]), ended);
+    let theirs = Err((403, json!("not your call")));
+    assert_eq!(scope("other", "theo", &could), theirs);
 }

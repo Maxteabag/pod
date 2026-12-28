@@ -262,6 +262,11 @@ pub(super) async fn drive(
         if voice.setup_expired() {
             return Err(Disconnected::Provider);
         }
+        if voice.drains_until().is_some() {
+            // The user hung up. Nothing is done for them any more but keeping what they were
+            // saying, once the voice says what it was.
+            break Ending::Left;
+        }
         if session.machine.closed() {
             // The voice said that the call is over.
             break Ending::VoiceGone;

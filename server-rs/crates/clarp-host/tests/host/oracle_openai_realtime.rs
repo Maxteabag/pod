@@ -5,30 +5,37 @@ const MODEL: &str = "gpt-realtime-2.1";
 /// A local socket with the same URL path, key header and setup exchange as
 /// the personal connection. Nothing is sent to a hosted speech service.
 fn provider() -> (String, std::sync::mpsc::Receiver<End>) {
+    providers(1)
+}
+
+/// The same for so many calls, one after another.
+fn providers(count: usize) -> (String, std::sync::mpsc::Receiver<End>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("ws://{}", listener.local_addr().unwrap());
     let (connected, calls) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
-        #[allow(clippy::result_large_err)]
-        let auth = |request: &tungstenite::handshake::server::Request, response| {
-            assert_eq!(request.uri().path(), "/v1/realtime");
-            assert_eq!(request.uri().query(), Some("model=gpt-realtime-2.1"));
-            assert_eq!(
-                request.headers()["authorization"],
-                "Bearer a-key-of-the-test"
+        for _ in 0..count {
+            let (stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            #[allow(clippy::result_large_err)]
+            let auth = |request: &tungstenite::handshake::server::Request, response| {
+                assert_eq!(request.uri().path(), "/v1/realtime");
+                assert_eq!(request.uri().query(), Some("model=gpt-realtime-2.1"));
+                assert_eq!(
+                    request.headers()["authorization"],
+                    "Bearer a-key-of-the-test"
+                );
+                Ok(response)
+            };
+            let end = End::of(
+                tungstenite::accept_hdr(stream, auth).unwrap(),
+                Arc::new(|_| None),
             );
-            Ok(response)
-        };
-        let end = End::of(
-            tungstenite::accept_hdr(stream, auth).unwrap(),
-            Arc::new(|_| None),
-        );
-        end.says(&json!({"type":"session.created","session":{"id":"test-session","model":MODEL,"type":"realtime"}}));
-        connected.send(end).unwrap();
+            end.says(&json!({"type":"session.created","session":{"id":"test-session","model":MODEL,"type":"realtime"}}));
+            connected.send(end).unwrap();
+        }
     });
     (address, calls)
 }
@@ -487,4 +494,128 @@ fn an_unresolved_first_clause_blocks_the_second_clause_until_restatement() {
     device.says(&json!({"type":"session.close"}));
     device.ends();
     assert_eq!(router.asked.lock().unwrap().len(), 1);
+}
+
+/// A call under way with the user's sound in it, on a Host whose voice takes two calls.
+fn heard_call(host: &Host, phone: &str, signals: &std::sync::mpsc::Receiver<End>) -> (End, End) {
+    let device = End::of_a_phone(socket_at(host, phone, "/oracle/v2").unwrap());
+    let voice = signals.recv_timeout(Duration::from_secs(10)).unwrap();
+    let session = setup(&device, &voice);
+    voice.says(&json!({"type":"session.updated","session":session}));
+    device.told_of("session.started", 1);
+    let samples = clarp_kernel::python::b64encode(&[0xe8, 0x03].repeat(4800));
+    device.says(&json!({"type":"session.input_audio.append","audio":samples}));
+    voice.told_of("input_audio_buffer.append", 1);
+    (device, voice)
+}
+
+/// What the voice of the phone's next call is told of the talk before.
+fn told_next(host: &Host, phone: &str, signals: &std::sync::mpsc::Receiver<End>) -> String {
+    let device = End::of_a_phone(socket_at(host, phone, "/oracle/v2").unwrap());
+    let voice = signals.recv_timeout(Duration::from_secs(10)).unwrap();
+    let begun = voice.told_of("session.update", 1)[0].to_string();
+    device.leaves();
+    begun
+}
+
+#[test]
+fn the_words_a_user_was_saying_when_they_hung_up_are_kept_in_the_oracles_talk() {
+    // By a word of the phone, and by a phone that is gone without one.
+    for leaves in [false, true] {
+        let place = Place::new(if leaves {
+            "oracle-drain-lost"
+        } else {
+            "oracle-drain-close"
+        });
+        let keys = opt_in(&place);
+        let (address, signals) = providers(2);
+        let router = stand_in_oracle_router();
+        let host = place.start_in(
+            "admin",
+            &["--speech-keys", keys.to_str().unwrap()],
+            &[
+                ("CLARP_LIVE_ENDPOINT", &address),
+                ("OPENAI_API_KEY", "a-key-of-the-test"),
+                ("CLARP_ROUTER_ENDPOINT", &router.address),
+            ],
+        );
+        let (phone, _) = pair(&host, "Full phone", "full");
+        let (device, voice) = heard_call(&host, &phone, &signals);
+        // Somebody is heard, and has not finished.
+        voice.says(&json!({"type":"input_audio_buffer.speech_started","item_id":"last"}));
+        std::thread::sleep(Duration::from_millis(200));
+        if leaves {
+            device.leaves();
+        } else {
+            device.says(&json!({"type":"session.close"}));
+        }
+        // The Host commits what there is, and waits for the words of it.
+        voice.told_of("input_audio_buffer.commit", 1);
+        assert!(device.of_kind("session.closed").is_empty());
+        voice.says(&json!({"type":"input_audio_buffer.committed","item_id":"last"}));
+        std::thread::sleep(Duration::from_millis(300));
+        let words = "Move the invented meeting to nine.";
+        let heard = json!({"type":"conversation.item.input_audio_transcription.completed",
+            "event_id":"heard-last","item_id":"last","content_index":0,"transcript":words});
+        voice.says(&heard);
+        voice.says(&heard);
+        voice.ends();
+        if !leaves {
+            device.ends();
+            let told = device.told();
+            let at = |kind: &str| told.iter().position(|said| said["type"] == kind);
+            assert!(at("session.input_transcript.delta") < at("session.closed"));
+            assert_eq!(device.of_kind("session.input_transcript.delta").len(), 1);
+            assert_eq!(
+                device.of_kind("session.closed")[0]["reason"],
+                "client_closed"
+            );
+            assert!(device.of_kind("error").is_empty());
+        }
+        // Nobody answers them, and nothing is done for them.
+        assert!(voice.of_kind("response.create").is_empty());
+        assert!(router.asked.lock().unwrap().is_empty());
+        let next = told_next(&host, &phone, &signals);
+        assert_eq!(next.matches(words).count(), 1, "{next}");
+    }
+}
+
+#[test]
+fn a_voice_that_never_says_what_it_heard_holds_up_no_hangup() {
+    let place = Place::new("oracle-drain-silent");
+    let keys = opt_in(&place);
+    let (address, signals) = providers(2);
+    let host = place.start_in(
+        "admin",
+        &["--speech-keys", keys.to_str().unwrap()],
+        &[
+            ("CLARP_LIVE_ENDPOINT", &address),
+            ("OPENAI_API_KEY", "a-key-of-the-test"),
+        ],
+    );
+    let (phone, _) = pair(&host, "Full phone", "full");
+    // Nobody was heard at all, and then somebody whose words never come.
+    for heard in [false, true] {
+        let (device, voice) = heard_call(&host, &phone, &signals);
+        if heard {
+            voice.says(&json!({"type":"input_audio_buffer.speech_started","item_id":"last"}));
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        let began = Instant::now();
+        device.says(&json!({"type":"session.close"}));
+        let closed = device.told_of("session.closed", 1);
+        // Before the phone gives up on it, five seconds after it hung up.
+        assert!(
+            began.elapsed() < Duration::from_millis(4500),
+            "{:?}",
+            began.elapsed()
+        );
+        assert_eq!(closed[0]["reason"], "client_closed");
+        device.ends();
+        assert!(device.of_kind("error").is_empty());
+        assert_eq!(
+            voice.of_kind("input_audio_buffer.commit").len(),
+            usize::from(heard)
+        );
+    }
 }

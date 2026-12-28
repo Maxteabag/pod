@@ -12,6 +12,11 @@ use serde_json::Value;
 use tokio::time::Instant;
 
 const PROVIDER_WAIT: Duration = Duration::from_secs(20);
+/// How long the words of a user who hung up are waited for. Their phone waits five seconds in
+/// all for the word that its call is over.
+const LAST_WORDS_WAIT: Duration = Duration::from_secs(3);
+/// How long the provider is given to hear somebody in the last sound of a call.
+const LAST_ONSET_WAIT: Duration = Duration::from_millis(600);
 /// How long nothing audible may come from the phone before an onset that the provider never
 /// took as words is let go: a noise, or a microphone that was turned off in the middle.
 const ONSET_WAIT: Duration = Duration::from_secs(10);
@@ -39,6 +44,8 @@ pub(super) struct Session {
     input: (usize, bool),
     // When somebody was last heard on the phone, or the provider heard an onset.
     heard: Instant,
+    // When the user hung up.
+    hung_up: Option<Instant>,
 }
 
 pub(super) fn convert_effects(effects: Vec<ElevenEffect>) -> Vec<Effect> {
@@ -65,6 +72,7 @@ impl Session {
             last_output_progress: None,
             input: (0, false),
             heard: Instant::now(),
+            hung_up: None,
         }
     }
 
@@ -80,6 +88,7 @@ impl Session {
             last_output_progress: None,
             input: (0, false),
             heard: Instant::now(),
+            hung_up: None,
         }
     }
 
@@ -112,6 +121,26 @@ impl Session {
 
     fn expired_at(&self, now: Instant) -> bool {
         self.deadline().is_some_and(|at| now >= at)
+    }
+
+    /// The user hung up, and what they said last may still come: until when it is waited for.
+    pub(super) fn drains_until(&self) -> Option<Instant> {
+        let Provider::OpenAI(session) = &self.provider else {
+            return None;
+        };
+        let wait = match session.draining()? {
+            realtime::Draining::Words => LAST_WORDS_WAIT,
+            realtime::Draining::Onset => LAST_ONSET_WAIT,
+        };
+        Some(self.hung_up? + wait)
+    }
+
+    /// It is waited for no longer: the session is over.
+    pub(super) fn drained(&mut self) -> Vec<Effect> {
+        self.update(Instant::now(), |provider| match provider {
+            Provider::ElevenLabs(_) => Vec::new(),
+            Provider::OpenAI(session) => session.drained(),
+        })
     }
 
     /// Bound the driver's next wait or transfer by the oldest obligation.
@@ -197,6 +226,9 @@ impl Session {
             && clarp_kernel::python::b64decode(audio).is_some_and(|pcm| audible(&pcm))
         {
             self.heard = now;
+        }
+        if event["type"] == "session.close" {
+            self.hung_up.get_or_insert(now);
         }
         self.update(now, |provider| match provider {
             Provider::ElevenLabs(session) => session.send(event),
@@ -293,6 +325,8 @@ impl Session {
                     value["type"].as_str(),
                     Some("session.input_transcript.delta" | "session.delegation.created")
                 )
+                // The last words of a call name the item they are of.
+                && value.get("source_item").is_none()
             {
                 value["source_item"] = serde_json::json!(item);
             }

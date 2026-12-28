@@ -390,6 +390,7 @@ impl Calls {
             changed_at: now,
             routed: None,
             ring,
+            draining: None,
         };
         let everyone = names(&call.participants.iter().collect::<Vec<_>>());
         let told: Texts = call
@@ -536,12 +537,7 @@ impl Calls {
         let ended = || refused_with(409, "call ended", json!({ "call_id": asker.call_id }));
         let (who, place) = self.locate(asker, at, out).map_err(|_| ended())?;
         let call = &self.books[&who][place];
-        let reachable: Vec<String> = call
-            .participants
-            .iter()
-            .filter(|part| part.reachable())
-            .map(|part| part.session.clone())
-            .collect();
+        let reachable = call.reachable();
         let recipient = if reachable.iter().any(|known| known == session) {
             session.to_string()
         } else {
@@ -556,6 +552,27 @@ impl Calls {
         }
         self.take_floor((&who, place), &recipient, at, out);
         Ok(json!({ "session": recipient, "reachable": reachable }))
+    }
+
+    /// Where words go that the user was saying when their call ended: to the agent they name
+    /// when that one could take speech then, else to the one who had the floor. The call stays
+    /// as it ended: nobody takes the floor and no app is told of a change. Refused as a message
+    /// of any ended call is once [`DRAINS_MS`] have passed.
+    pub fn drained(&self, asker: Asker, session: &str, at: At) -> Result<Value, Refused> {
+        let ended = || refused_with(409, "call ended", json!({ "call_id": asker.call_id }));
+        let (owner, call) = self.record(asker.call_id).ok_or_else(ended)?;
+        let theirs = asker.caller == owner || asker.caller == ADMINISTRATOR;
+        let left = call.drains(at.now_ms).filter(|_| theirs);
+        let left = left.ok_or_else(ended)?;
+        let recipient = if left.reachable.iter().any(|known| known == session) {
+            session
+        } else {
+            &left.floor
+        };
+        if recipient.is_empty() {
+            return Err(ended());
+        }
+        Ok(json!({ "session": recipient, "reachable": left.reachable }))
     }
 
     /// A message of the call went to this agent by another way: it takes the floor.

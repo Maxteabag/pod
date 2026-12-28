@@ -67,6 +67,8 @@ mod body_text;
 mod bound_privacy;
 #[path = "host/bounded_close.rs"]
 mod bounded_close;
+#[path = "host/call_hangup_drain.rs"]
+mod call_hangup_drain;
 #[path = "host/call_opening.rs"]
 mod call_opening;
 #[path = "host/cartesia_language.rs"]
@@ -43527,6 +43529,10 @@ fn a_call_clip_is_heard_for_its_captured_participant() {
     assert_eq!(ended.1["error"], "call ended");
     assert!(ended.1["reason"].is_string());
     assert_eq!(requests.lock().unwrap().len(), 2);
+    // The other one could take speech when the user hung up: their last clip is heard.
+    let last = hear(&phone, id, &first, "clip-last");
+    assert_ne!(last.1["error"], "call ended", "{}", last.1);
+    assert_ne!(last.1["error"], "not a call participant", "{}", last.1);
     host.kill();
     use clarp_ports::kv::KeyValueEngine as _;
     let open_store = || {

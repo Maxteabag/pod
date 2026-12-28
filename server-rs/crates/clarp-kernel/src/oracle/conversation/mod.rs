@@ -464,6 +464,11 @@ impl Conversation {
         self.relays.keys().map(String::as_str)
     }
 
+    /// The user hung up.
+    pub fn closing(&self) -> bool {
+        self.closing
+    }
+
     /// The voice said that the session is over.
     pub fn closed(&self) -> bool {
         self.closed

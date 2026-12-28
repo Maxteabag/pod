@@ -2360,7 +2360,9 @@ participant also sends `X-Clarp-Call-Id: <call_id>` and
 `X-Transcription-Session: <that participant>`. The Host checks them before any
 transcription and refuses with no transcript: 400 `bad call id`, 404 `unknown
 call`, 403 `not your call` (another device or Host), 409 `call ended` (+
-`call_id`, `reason`), 409 `not a call participant` (+ `session`). A valid one
+`call_id`, `reason`), 409 `not a call participant` (+ `session`). The last clip
+of a call may come after its end: for 30 s it is taken for a participant who
+could take speech when the user hung up. A valid one
 answers with `stt`: `{language: {value, source}, engines: {value, source},
 effective_engine, attempts: [{engine, outcome, language, ms|reason}],
 language_adapted, requested_model}`, sources `agent | call_policy | device |

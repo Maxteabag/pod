@@ -123,6 +123,11 @@ impl Boundary {
         matches!(self.buffer, Buffer::Stopped | Buffer::Manual(_))
     }
 
+    /// The input was ended with sound in it that nobody was heard in yet.
+    pub(super) fn ended(&self) -> bool {
+        self.ended
+    }
+
     pub(super) fn pcm(&mut self, audio: &str) {
         // The phone decoder has validated PCM16. Count base64 data symbols,
         // ignoring optional whitespace and padding. Do not copy the audio.

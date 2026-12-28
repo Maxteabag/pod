@@ -44,6 +44,7 @@ use crate::fleet::Directory;
 use crate::ids;
 
 mod desk;
+mod drain;
 mod session;
 #[cfg(test)]
 mod tests;
@@ -56,7 +57,8 @@ const VOICE_URL: &str = "wss://api.openai.com/v1/live/sessions";
 const VOICE_OPENS_WITHIN: Duration = Duration::from_secs(20);
 /// How long the voice is given to take the word that the call is over.
 const VOICE_ENDS_WITHIN: Duration = Duration::from_secs(1);
-/// How long a switch to an ordinary call waits for the session of the live one to end.
+/// How long a hangup beside the socket, or a switch to an ordinary call, waits for the session
+/// of the live one to end.
 const SESSION_ENDS_WITHIN: Duration = Duration::from_secs(5);
 /// How many names of a folder of profiles are read at most, to find its first ones.
 const NAMES_READ: usize = 4096;
@@ -536,7 +538,8 @@ async fn user_call(
 }
 
 /// `POST /calls/ring/live/close`: the phone hangs up beside its socket. The call is retired
-/// on its ring, and its session is told before the books are let go of.
+/// on its ring, and its session is told before the books are let go of. The answer waits for
+/// the session: what the user was saying is kept by then ([`drain`]).
 async fn close(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
@@ -550,10 +553,18 @@ async fn close(
     let closed = desk.rings_light(&app, |rings, _, with, (out, _)| {
         let (answer, call_id) = rings.close(&caller, &said, &with.world, with.at.now_ms, out)?;
         let reason = text(&said, "reason");
-        with.stops.borrow_mut().push((call_id, reason));
-        Ok(answer)
+        with.stops.borrow_mut().push((call_id.clone(), reason));
+        Ok((answer, call_id))
     });
-    answered(closed.await)
+    let closed = match closed.await {
+        Ok(Ok((answer, call_id))) => {
+            desk.settled(&call_id).await;
+            Ok(Ok(answer))
+        }
+        Ok(Err(refused)) => Ok(Err(refused)),
+        Err(unavailable) => Err(unavailable),
+    };
+    answered(closed)
 }
 
 /// `POST /calls/ring/live/fallback`: the one switch of a live call to an ordinary one. The

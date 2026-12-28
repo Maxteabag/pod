@@ -109,15 +109,16 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
         let scope = app
             .calls
             .ask(app, |calls, at, _, _| {
-                let record = calls
-                    .record(clarp_kernel::python::strip(&id))
-                    .map(|(owner, call)| (owner, call.told(at.now_ms)));
+                let found = calls.record(clarp_kernel::python::strip(&id));
+                let draining = found.map_or(&[][..], |(_, call)| call.draining(at.now_ms));
+                let record = found.map(|(owner, call)| (owner, call.told(at.now_ms)));
                 clarp_kernel::call_transcription::scope(
                     owner,
                     at.host_id,
                     &id,
                     &session,
                     record.as_ref().map(|(o, c)| (*o, c)),
+                    draining,
                 )
             })
             .await

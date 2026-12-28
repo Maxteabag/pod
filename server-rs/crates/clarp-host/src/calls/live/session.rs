@@ -9,7 +9,7 @@ use clarp_kernel::live_call;
 use clarp_kernel::live_session::{self as rules, Session};
 use clarp_kernel::python;
 use clarp_kernel::rings::{self, Joined};
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{FutureExt, SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
@@ -23,8 +23,8 @@ use crate::line::{ENDED_WELL, Heard, Line, Socket, Told};
 
 use super::{
     PhoneAudioAppend, ReadOnlyHoldBook, Running, Said, ToTell, VOICE_ENDS_WITHIN,
-    VOICE_OPENS_WITHIN, VOICE_URL, VoiceAudioDelta, decode_b64_into, encode_phone_audio_append,
-    encode_voice_audio_delta, valid_b64_pcm, valid_phone_audio,
+    VOICE_OPENS_WITHIN, VOICE_URL, VoiceAudioDelta, decode_b64_into, drain,
+    encode_phone_audio_append, encode_voice_audio_delta, valid_b64_pcm, valid_phone_audio,
 };
 
 // ---- the socket of a call --------------------------------------------------------------
@@ -105,8 +105,7 @@ pub(super) async fn socket(
         principal: caller.clone(),
     };
     socket.open(move |line| async move {
-        carried(&app, line, &caller).await;
-        drop(held);
+        carried(&app, line, &caller, held).await;
     })
 }
 
@@ -169,7 +168,7 @@ async fn voice_takes(
 }
 
 /// Carries one call on its socket: the join, then the session until it is over.
-async fn carried(app: &App, mut line: Line, principal: &str) {
+async fn carried(app: &App, mut line: Line, principal: &str, held: Held) {
     let desk = app.calls.clone();
     let idle = Duration::from_millis(app.config.phone_idle_ms);
     // The join: the first thing said, within its time, and a text.
@@ -204,14 +203,33 @@ async fn carried(app: &App, mut line: Line, principal: &str) {
             return;
         }
     };
-    if session(app, &mut line, joined).await {
+    let mut held = Some(held);
+    if session(app, &mut line, joined, &mut held).await {
         phone_takes(&line, Told::Close(ENDED_WELL, String::new()), idle).await;
     }
 }
 
+/// The user's sound that came before the call ended and was not looked at yet, as it is written
+/// to the voice.
+fn left_of(line: &mut Line) -> Vec<String> {
+    let mut left = Vec::new();
+    while let Some(Some(heard)) = line.heard().now_or_never() {
+        if let Heard::Text(text) = heard
+            && let Ok(frame) = serde_json::from_str::<PhoneAudioAppend<'_>>(&text)
+            && frame.kind == "session.input_audio.append"
+            && let Some(audio) = frame.audio
+            && valid_b64_pcm(audio)
+        {
+            left.push(encode_phone_audio_append(audio));
+        }
+    }
+    left
+}
+
 /// One session, owned by this one task from the join to its end. `false`: the phone no longer
-/// takes what it is told.
-async fn session(app: &App, line: &mut Line, joined: Joined) -> bool {
+/// takes what it is told. `held`: the phone's hold on its one live call, let go of as soon as
+/// the user has hung up.
+async fn session(app: &App, line: &mut Line, joined: Joined, held: &mut Option<Held>) -> bool {
     let desk = app.calls.clone();
     let began = Instant::now();
     let call_id = joined.call_id.clone();
@@ -309,6 +327,27 @@ async fn session(app: &App, line: &mut Line, joined: Joined) -> bool {
         for said in std::mem::take(&mut told.said) {
             match said {
                 Said::Phone(said) => {
+                    // The user hung up, or their phone was lost. Nothing is done for this call
+                    // any more, and the phone may make another; but what the user was saying is
+                    // kept before anybody is told that the call is over.
+                    if said["type"] == "agent_live.closed"
+                        && phone_forwarding
+                        && !told.voice_gone
+                        && live_call::CLOSE_REASONS.contains(&machine.reason())
+                        && let Some(mut voice) = voice.take()
+                    {
+                        active.store(false, Ordering::Release);
+                        drop(held.take());
+                        let left = left_of(line);
+                        drain::drain(&mut voice, left, drain::WITHIN, |delta| {
+                            words.add("User", delta);
+                            if let Some(transcript) = &transcript {
+                                let said = json!({"role":"user","text":delta});
+                                transcript.add("text", said, app.clock.now_ms());
+                            }
+                        })
+                        .await;
+                    }
                     phone_deaf = phone_deaf || !phone_takes(line, written(&said), idle).await;
                 }
                 Said::PhoneRaw(raw) => {

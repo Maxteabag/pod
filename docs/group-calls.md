@@ -120,6 +120,13 @@ then enforces the record, so a stale phone cannot reach a held agent:
 
 1. The call must be live and belong to the caller, else `409 {"error": "call
    ended"}` and nothing is dispatched. The phone then ends its call UI.
+   What the user was saying when they hung up is still taken: for 30 s after
+   the end (`ended`, or `superseded` by the next call), a send that says it was
+   spoken (`input_kind: "voice"`, an `utterance_id` or a `transcription_id`)
+   goes to the participant it names if that one could take speech when the call
+   ended, else to who had the floor. The ended call does not change and no
+   event is sent; the words are answered as a message outside a call is. A
+   typed send gets the `409`.
 2. If `session` is not a participant that can take speech (on hold, left, or
    not in the call), the Host uses the call's floor instead. With no floor it
    answers `409 {"error": "nobody to talk to"}`.

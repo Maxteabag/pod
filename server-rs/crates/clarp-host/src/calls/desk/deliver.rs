@@ -254,13 +254,25 @@ impl Desk {
                 calls.route(asker, session, at, out)
             })
             .await?;
-        Ok(routed.map(|routed| {
-            let reachable = routed["reachable"].as_array();
-            let reachable = reachable.map(|all| all.iter().filter_map(Value::as_str));
-            let reachable = reachable.map(|all| all.map(str::to_string).collect());
-            let session = routed["session"].as_str().unwrap_or("").to_string();
-            (session, reachable.unwrap_or_default())
-        }))
+        Ok(routed.map(taken_by))
+    }
+
+    /// Where words go that the user was saying when they hung up: the same answer as
+    /// [`Desk::route`] gives, for a call that has just ended.
+    pub async fn drained(
+        &self,
+        app: &App,
+        (caller, call_id, session): (&str, &str, &str),
+    ) -> Result<Result<(String, Vec<String>), Refused>, Unavailable> {
+        let asker = Asker {
+            caller,
+            call_id,
+            ..Asker::default()
+        };
+        let drained = self
+            .ask_light(app, |calls, at, _, _| calls.drained(asker, session, at))
+            .await?;
+        Ok(drained.map(taken_by))
     }
 
     /// A message of a call went to this agent by another way than the call's own: the
@@ -302,6 +314,14 @@ impl Desk {
             waits.remove(tool_call);
         }
     }
+}
+
+/// The session that takes a call's message, and everybody of the call who can take speech.
+fn taken_by(routed: Value) -> (String, Vec<String>) {
+    let reachable = routed["reachable"].as_array().into_iter().flatten();
+    let reachable = reachable.filter_map(Value::as_str).map(str::to_string);
+    let session = routed["session"].as_str().unwrap_or("").to_string();
+    (session, reachable.collect())
 }
 
 /// A quiet word in an agent's conversation about its call or its ring, written once.

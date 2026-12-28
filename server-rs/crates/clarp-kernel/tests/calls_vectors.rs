@@ -11,7 +11,8 @@
 use std::collections::BTreeMap;
 
 use clarp_kernel::calls::{
-    Asker, At, Call, Calls, Contact, Effects, KEPT_ENDED, QUOTED_BYTES_MOST, STALE_MS, Said, named,
+    Asker, At, Call, Calls, Contact, DRAINS_MS, Effects, KEPT_ENDED, QUOTED_BYTES_MOST, STALE_MS,
+    Said, named,
 };
 use serde_json::{Value, json};
 
@@ -458,4 +459,74 @@ fn a_call_takes_every_agent_it_is_given_and_tells_long_request_ids_apart() {
     let other = start(&named[..2], &format!("{shared}-2"), "three");
     assert_eq!(other["changed"], true);
     assert_ne!(other["call"]["call_id"], first["call"]["call_id"]);
+}
+
+/// Theo has the floor of a call with Mike, who is on hold where `holds`; it ended at `at`.
+fn hung_up(holds: bool, at: At) -> (Calls, String) {
+    let roster = roster(&vectors());
+    let phone = Asker {
+        caller: "device_a",
+        ..Asker::default()
+    };
+    let (mut calls, mut out) = (Calls::default(), Effects::default());
+    let agents = ["theo".to_string(), "mike".to_string()];
+    let started = calls.start(phone, (&agents, "one", None), (&roster, "1"), at, &mut out);
+    if holds {
+        let hold = calls.change(phone, ("hold", "mike"), &roster, at, &mut out);
+        hold.unwrap();
+    }
+    calls.end(phone, at, &mut out).unwrap();
+    let call_id = started.unwrap()["call"]["call_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    (calls, call_id)
+}
+
+#[test]
+fn what_was_being_said_at_the_end_of_a_call_is_taken_for_a_while_and_changes_nothing() {
+    let ended = At {
+        now_ms: 1_800_000_000_000,
+        host_id: "host-1",
+    };
+    let after = |ms: i64| At {
+        now_ms: ended.now_ms + ms,
+        ..ended
+    };
+    let (calls, call_id) = hung_up(true, ended);
+    let from = |caller| Asker {
+        caller,
+        call_id: &call_id,
+        ..Asker::default()
+    };
+    let before = calls.of("device_a").to_vec();
+    let to = |caller, session, at| {
+        let taken = calls.drained(from(caller), session, at);
+        taken.map(|taken| taken["session"].as_str().unwrap().to_string())
+    };
+    let theo = Ok("theo-97e5".to_string());
+    assert_eq!(to("device_a", "theo-97e5", after(1)), theo);
+    // One who was on hold took no speech, and neither does somebody of no call.
+    assert_eq!(to("device_a", "mike-86db", after(1)), theo);
+    assert_eq!(to("administrator", "nobody", after(DRAINS_MS)), theo);
+    let refused = json!({ "ok": false, "error": "call ended", "call_id": call_id });
+    for late in [
+        to("device_a", "theo-97e5", after(DRAINS_MS + 1)),
+        to("device_b", "theo-97e5", after(1)),
+    ] {
+        let refusal = late.unwrap_err();
+        assert_eq!((refusal.status, refusal.body), (409, refused.clone()));
+    }
+    // It is what a Host that starts again meanwhile still knows, and no app is told of it.
+    let kept = serde_json::to_string(calls.of("device_a")).unwrap();
+    let read: Vec<Call> = serde_json::from_str(&kept).unwrap();
+    assert_eq!(read, before);
+    assert_eq!(read[0].draining(after(1).now_ms), ["theo-97e5"]);
+    assert!(read[0].draining(after(DRAINS_MS + 1).now_ms).is_empty());
+    assert!(
+        !read[0]
+            .told(after(1).now_ms)
+            .to_string()
+            .contains("draining")
+    );
 }

@@ -102,6 +102,18 @@ impl Conversation {
     }
 
     pub(super) fn realtime_words(&mut self, event: &Value, wire: &mut dyn Wire, now: Now) {
+        if self.closing && self.voice_protocol == VoiceProtocol::OpenAIRealtime {
+            // The user hung up while they were speaking. Their last words are kept with the
+            // rest of the talk; no request can come of them any more.
+            if !self.held && !self.closed && event["source_item"].is_string() {
+                let mut words = event.clone();
+                if let Some(fields) = words.as_object_mut() {
+                    fields.remove("source_item");
+                }
+                self.transcribed(true, &words, wire, now);
+            }
+            return;
+        }
         let Some(current) = &self.realtime_input else {
             return;
         };
