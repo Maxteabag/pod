@@ -44,6 +44,7 @@ use crate::config::EffectiveGateway;
 use crate::edge::App;
 use crate::fleet::Member;
 use crate::hub::PreviewKind;
+use crate::janitors::reading;
 use crate::once;
 
 /// The prompt of the eval of 25 Dec 2026 (13 of 15 spoken checks useful on the frontier model, none
@@ -84,6 +85,24 @@ notifies nobody, so quiet hours do not hold it.
 <reply_to_revise>
 {reply}
 </reply_to_revise>";
+
+/// What the model is told of what the user was brought from the chat besides its messages.
+const SHOWN: &str = "
+
+The user was also shown this from the chat, outside its messages:
+<shown_to_user>
+{shown}
+</shown_to_user>";
+
+/// That, as a part of a prompt: nothing where they were shown nothing since.
+pub(super) fn shown(member: &Member, since_ms: i64, now: i64) -> String {
+    let view = member.agent.view();
+    let shown = reading::brought_said(&view.books.artifacts, since_ms, now);
+    if shown.is_empty() {
+        return String::new();
+    }
+    SHOWN.replace("{shown}", &shown.join("\n"))
+}
 
 /// What came since, where a reply was seen before it could be corrected in place.
 const SEEN_MEANWHILE: &str = "(The user may have opened the chat and read the reply as it was, so \
@@ -269,6 +288,8 @@ async fn run(app: &App, settings: &Settings, member: &Arc<Member>, turn: &Settle
         .replace("{limits}", &limits(app, settings))
         .replace("{wake}", WAKE)
         .replace("{transcript}", &transcript);
+    let now = app.clock.now_ms();
+    prompt.push_str(&shown(member, now - reading::BROUGHT_MS, now));
     let unseen = unseen::reply(app, member, turn.id).await;
     let mut schema = SCHEMA;
     if let Some(reply) = &unseen {
@@ -465,6 +486,11 @@ async fn to_say(
     let same_chat = member.record.conversation_id == looked.conversation_id;
     let turn = if same_chat { looked.turn } else { u64::MAX };
     let since = exchanges::since(&page.entries, turn, looked.since_ms, super::written);
+    // Another janitor may have brought the user the same meanwhile.
+    let books = member.agent.view().books.clone();
+    let mut shown = reading::brought_said(&books.artifacts, looked.since_ms, app.clock.now_ms());
+    shown.splice(0..0, since);
+    let since = (!shown.is_empty()).then(|| shown.join("\n\n"));
     let since = if same_chat {
         since
     } else {

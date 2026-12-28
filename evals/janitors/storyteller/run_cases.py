@@ -36,7 +36,7 @@ CAPTION_CHARS = int(limit(r"CAPTION_CHARS: usize = (\d+);")[0])
 
 def prompt_of(given: dict) -> str:
     payload = {"session": "harbor", "cwd": "/srv/harbor", "personality": "", "said_since": [],
-               "recent_stories": [], "posts_left_today": 6, **given}
+               "recent_stories": [], "brought_to_user": [], "posts_left_today": 6, **given}
     trigger = (STORIES / "storyteller-trigger.txt").read_text(encoding="utf-8").rstrip()
     for name, value in {
         "session": payload["session"],

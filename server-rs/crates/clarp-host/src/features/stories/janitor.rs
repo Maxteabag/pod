@@ -27,6 +27,7 @@ use crate::features::janitor_defaults::Tier;
 use crate::features::package_control::{record, runtime_config};
 use crate::fleet::Member;
 use crate::janitors::agent_runner::{self, JanitorIdentity};
+use crate::janitors::reading;
 use crate::library::{self, StoryGuard};
 
 const MODULE: &str = "stories";
@@ -166,21 +167,12 @@ fn exchange(rows: &[Versioned], turn: u64) -> Check<Exchange> {
         .rev()
         .filter(|v| !v.live && v.coordination.is_none())
     {
-        if final_reply.is_none() {
-            let wrote = match &row.entry {
-                Entry::Reply(r) if r.turn != turn && !row.commentary && r.origin.is_user_send() => {
-                    Some(("agent", &r.text))
-                }
-                Entry::Message(m)
-                    if m.sender.is_none() && !m.unminted && m.origin.is_user_send() =>
-                {
-                    Some(("user", &m.text))
-                }
-                _ => None,
-            };
-            if let Some((who, text)) = wrote {
-                since.push(json!({"from": who, "text": clean_for_display(text, false)}));
-            }
+        let said = reading::said(row).filter(|said| !said.remark);
+        if let Some(said) = said.filter(|said| said.by_user || said.turn != Some(turn))
+            && final_reply.is_none()
+        {
+            let who = if said.by_user { "user" } else { "agent" };
+            since.push(json!({"from": who, "text": said.text}));
         }
         if let Entry::Reply(r) = &row.entry
             && r.turn == turn
@@ -191,14 +183,9 @@ fn exchange(rows: &[Versioned], turn: u64) -> Check<Exchange> {
             final_reply = Some(r);
             sources.push(r.text.clone());
         }
-        if let Entry::Message(m) = &row.entry
-            && m.sender.is_none()
-            && !m.unminted
-            && m.origin.is_user_send()
-            && row.read_into.as_ref().map(|i| i.turn).or(row.turn_number) == Some(turn)
-            && prompt.is_empty()
-        {
-            prompt = clean_for_display(&m.text, false);
+        let asked = reading::said(row).filter(|said| said.by_user && said.turn == Some(turn));
+        if let Some(asked) = asked.filter(|_| prompt.is_empty()) {
+            prompt = asked.text;
         }
         let standalone = match &row.entry {
             Entry::Tool(t) => Some(t),
@@ -242,6 +229,13 @@ fn recent_stories(book: &ArtifactBook, now: i64) -> Vec<Value> {
             json!({"title": a.title, "caption": a.summary, "hours_ago": age / HOUR_MS})
         })
         .collect()
+}
+
+/// What the user was brought from this chat lately that is no Story.
+fn brought(book: &ArtifactBook, now: i64) -> Vec<Value> {
+    let mut brought = reading::brought(book, now - reading::BROUGHT_MS, now);
+    brought.retain(|told| told["kind"] != "story");
+    brought
 }
 
 /// The instructions, what the payload means, and the payload.
@@ -359,6 +353,7 @@ async fn run(
         "final_reply": exchange.reply,
         "said_since": exchange.since,
         "recent_stories": recent_stories(&books.artifacts, now),
+        "brought_to_user": brought(&books.artifacts, now),
         "posts_left_today": StoryGuard::left(&books.artifacts, now, ceiling),
         "visual_candidates": visuals.keys().collect::<Vec<_>>(),
     });

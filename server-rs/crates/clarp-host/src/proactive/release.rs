@@ -10,7 +10,7 @@ use super::audit::{self, Entry, Verdict};
 use super::deep_research::{self, Corrected};
 use super::held::{self, Held};
 use super::second_thought::{
-    AGAIN_AFTER_MS, JUDGED_WITHIN, NEW_CHAT, ROWS, SPOKE, Thought, limits,
+    AGAIN_AFTER_MS, JUDGED_WITHIN, NEW_CHAT, ROWS, SPOKE, Thought, limits, shown,
 };
 use super::wake::{self, WAKE};
 use super::{Delivery, Settings, exchanges};
@@ -140,16 +140,20 @@ async fn say_held(
         .filter(|other| other.found_at_ms != finding.found_at_ms || other.turn != finding.turn)
         .collect();
     let same_chat = member.record.conversation_id == finding.conversation_id;
+    let now = app.clock.now_ms();
+    let mut asked = released(
+        finding,
+        &others,
+        &page.entries,
+        same_chat,
+        &super::written(now),
+        &limits(app, settings),
+    );
+    // Another janitor may have brought the user the same while it waited.
+    asked.push_str(&shown(member, finding.ended_at_ms, now));
     let reading = clarp_backend::Reading {
         instructions: format!("{RELEASED}\n\n{WAKE}"),
-        asked: released(
-            finding,
-            &others,
-            &page.entries,
-            same_chat,
-            &super::written(app.clock.now_ms()),
-            &limits(app, settings),
-        ),
+        asked,
         schema: RELEASED_SCHEMA.to_owned(),
         model: settings.model_asked(),
         effort: settings.effort_asked(),

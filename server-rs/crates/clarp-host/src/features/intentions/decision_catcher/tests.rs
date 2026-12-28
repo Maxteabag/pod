@@ -1,7 +1,7 @@
 use super::verdict::card;
 use super::*;
 use clarp_kernel::artifacts::{Ctx, Maker, decisions::Ask};
-use clarp_kernel::conversation::{Message, Note, Reply};
+use clarp_kernel::conversation::{Entry, Message, Note, Reply};
 use clarp_kernel::turn::Origin;
 use serde_json::Map;
 

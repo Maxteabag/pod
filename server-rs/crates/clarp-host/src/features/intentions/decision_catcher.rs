@@ -13,9 +13,7 @@ use std::time::Duration;
 use clarp_actor::conversation::{Versioned, Which};
 use clarp_kernel::artifacts::ArtifactBook;
 use clarp_kernel::artifacts::form_cards::{FORM, unanswered};
-use clarp_kernel::conversation::Entry;
 use clarp_protocol::module_policy::{Hook, JanitorConfig};
-use clarp_speech::markup::clean_for_display;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -25,6 +23,7 @@ use crate::features::janitor_defaults::Tier;
 use crate::features::package_control::{record, runtime_config};
 use crate::fleet::{AgentRecord, Member};
 use crate::janitors::agent_runner::{self, JanitorIdentity};
+use crate::janitors::reading;
 use crate::library::{DecisionGuard, DecisionRequest, asked_of};
 
 pub(super) mod made;
@@ -94,13 +93,8 @@ struct Since<'a> {
 
 impl Since<'_> {
     fn begins_after(&self, row: &Versioned) -> bool {
-        by_user(row) || row.ts_ms <= self.ms || self.judged == Some(row.entry.id())
+        reading::by_user(row) || row.ts_ms <= self.ms || self.judged == Some(row.entry.id())
     }
-}
-
-fn by_user(row: &Versioned) -> bool {
-    matches!(&row.entry, Entry::Message(m)
-        if row.coordination.is_none() && !m.unminted && m.sender.is_none() && m.origin.is_user_send())
 }
 
 /// Every reply and every note the user was shown counts, whatever began its turn: the answer
@@ -117,20 +111,12 @@ fn window(
     let mut said = Vec::new();
     let mut from = 0;
     for row in rows {
-        // A note is the user's to read, whomever its turn answers.
-        let to_agent = row.coordination.is_some() && !matches!(row.entry, Entry::Note(_));
-        if row.live || to_agent && form_ms.is_none_or(|made| row.ts_ms < made) {
-            continue;
-        }
-        let (role, text) = match &row.entry {
-            Entry::Message(m) if by_user(row) => ("user", &m.text),
-            Entry::Reply(r) if running != Some(r.turn) => ("assistant", &r.text),
-            Entry::Note(n) if running != Some(n.turn) => ("assistant", &n.text),
-            _ => continue,
-        };
-        let text = clean_for_display(text, false);
-        if !text.is_empty() {
-            said.push((row.entry.id(), role, text, row.ts_ms, to_agent));
+        if let Some(one) = reading::said(row)
+            && (one.by_user || running.is_none() || one.turn != running)
+            && (!one.to_another_agent || form_ms.is_some_and(|made| row.ts_ms >= made))
+        {
+            let role = if one.by_user { "user" } else { "assistant" };
+            said.push((one.id, role, one.text, row.ts_ms, one.to_another_agent));
         }
         if since.begins_after(row) {
             from = said.len();
@@ -164,16 +150,8 @@ fn window(
 
 /// The cards the user has open, and those that ended while what is shown was said.
 fn cards(book: &ArtifactBook, begins_ms: i64, now: i64) -> Vec<Value> {
-    book.artifacts()
-        .filter(|item| item.deleted_at.is_none())
-        .filter_map(|item| Some((item, item.decision.as_ref()?)))
-        .filter(|(_, d)| d.open(now) || d.resolved_at.is_some_and(|at| at >= begins_ms))
-        .map(|(item, d)| {
-            let status = if d.open(now) {
-                "open"
-            } else {
-                &d.resolved_choice
-            };
+    reading::cards(book, begins_ms, now)
+        .map(|(item, d, status)| {
             let mut card = json!({"title": item.title, "question": d.question, "status": status});
             if let Some(form) = item.form_asked() {
                 card["form_id"] = json!(form);

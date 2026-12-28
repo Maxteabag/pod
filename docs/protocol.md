@@ -3506,7 +3506,8 @@ finds something worth saying.
   and speaks into that chat only when it found a new, verified fact, a real mistake or a clearly
   better option. The user and the agent can go on while it looks: a new message does not end it. When
   something was said meanwhile, the same model is shown it and judges whether the finding still
-  matters: it is reworded for where the chat is now ("Circling back to earlier…"), or not said. An
+  matters: it is reworded for where the chat is now ("Circling back to earlier…"), or not said. It is
+  also told which cards, questions about a goal and Stories the user was shown from that chat. An
   answer nobody has seen yet is corrected in place instead
   ([below](#an-answer-corrected-in-place-edited_at_ms-and-edit_history-feature-message_self_edit-rust-host-contract-314)),
   and every correction is followed by [deep research](#deep-research-after-a-correction). It
@@ -4521,8 +4522,8 @@ In every task plan (`GET /task-plans`, `GET /task-plan`, plan artifacts):
   duration_ms, error, created_at}`, where `outcome` is one of `updated`,
   `unchanged`, `held_by_evidence_rule`, `refused_owner_changed`, `failed`,
   `skipped`, `cancelled` (and, with feature `goal_keeper_stalled`, Host contract
-  98, `stalled`: the goal is active but stalled, reason `idle`, `usage_limit` or
-  `provider_error`) and `steps` lists `{item_id, from, to, note}`. `error`
+  98, `stalled`, which only older receipts carry: the model judges quiet goals
+  now, and `reason` says when it asked the user) and `steps` lists `{item_id, from, to, note}`. `error`
   is a short code, never free text, and a receipt for a goal the keeper did not
   write has empty `progress`/`next_work`.
   Every run leaves one receipt per goal it handled; `GET /janitors/<session>/runs` for

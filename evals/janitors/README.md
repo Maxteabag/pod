@@ -63,7 +63,8 @@ Those cases want a card, and the prompt leaves the question in the chat.
 ## Storyteller
 
 A case is a finished turn; what a case leaves out (`said_since`, `recent_stories`, `posts_left_today`)
-is empty. `storyteller/run_cases.py` reads the prompt, the trigger and the limits of a Story card from
+is empty. `brought_to_user` holds the cards and Stories the user was already shown from that chat.
+`storyteller/run_cases.py` reads the prompt, the trigger and the limits of a Story card from
 the Host's source. A Story that does not fit the card is wrong, however good it is.
 
 ```bash
@@ -89,9 +90,12 @@ which had counts of recent pushes in place of their words and no `owner_request`
 ## Goal keeper
 
 A case is a goal with its steps, its helpers and jobs, and what was said since the last update.
-`goal_keeper/run_cases.py` puts the Host's own prompt text around it and applies the Host's rule
-that a step called completed needs evidence. `expected.steps` holds the states each step may end
-in. The model has no tools here, so it judges by the prompt alone. `--blind` leaves out what was
+`goal_keeper/run_cases.py` puts the Host's own prompt text around it. As on the Host, an answer that
+calls a step completed with nothing quoted, or holds a card no app can show, goes back to the model
+once. `expected.steps` holds the states each step may end in, `expected.asks` whether the keeper puts
+a question before the user (`"either"` where both are right), with the `buttons` it must have and a
+word it `says`, and `expected.look_again` the hours between which it wants to look again. Cases of a
+goal gone quiet, paused or blocked say so in `facts`. The model has no tools here, so it judges by the prompt alone. `--blind` leaves out what was
 said, reported and titled, to compare with. It needs a signed-in `agy` and takes about half a minute.
 
 ```bash
@@ -100,7 +104,8 @@ python3 evals/janitors/run_eval.py --janitor goal_keeper --predictions /var/tmp/
 ```
 
 With `gemini-helium-medium` on 26 Dec 2026: 14 of 14, and 8 of 14 with `--blind`, which moved no
-step in any case.
+step in any case. Those are the first 14 cases. The 16 after them are of quiet and halted goals: with
+the same model on 28 Dec 2026, two runs of all, 30 of 30 and 30 of 30.
 
 ## Intentions
 
@@ -118,8 +123,27 @@ python3 evals/janitors/run_eval.py --janitor intentions --predictions /var/tmp/l
 
 `expected` holds more than `action`: `accept` (other actions that are as good), `created` (what is
 new, and nothing else), `items` (how named intentions are left). An intention a case does not name
-must not be finished. A new session is the hardest case for this janitor: it knows only its trigger
+must not be finished. A case whose trigger is `idle` is the look at the list after the work has
+stopped: it says who still works and how many minutes it has been quiet. A new session is the hardest case for this janitor: it knows only its trigger
 and what it looks up. The Host begins one when the old one holds more than 100,000 tokens.
+
+## One reader
+
+The Decision Catcher, the Storyteller and the Goal keeper each read a finished turn.
+`one_reader/run_cases.py` asks one model for the work of all three at once and writes its answer to
+one of them as that janitor's prediction, so the same cases score it. No Host runs it.
+
+```bash
+python3 evals/janitors/one_reader/run_cases.py --janitor storyteller --model <the Janitor Defaults model> --out /var/tmp/one.jsonl
+python3 evals/janitors/run_eval.py --janitor storyteller --predictions /var/tmp/one.jsonl
+```
+
+A case has an answer for one of the three jobs only. What the reader does for the other two on the
+same turn is not scored.
+
+With `gemini-helium-medium` on 28 Dec 2026, two runs each, the one reader and then today's janitor:
+`decision_catcher` 68 and 68 of 70, both times with the same two misses, `storyteller` 14 and 14 of 14,
+`goal_keeper` 30 and 30 of 30.
 
 ## Vocabulary Curator
 

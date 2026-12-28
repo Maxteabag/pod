@@ -5,7 +5,7 @@ and whether the agent itself has to act on them at once.
 The instructions, the schema, the prompt's shape and the default model are the Host's own
 (`proactive/release.rs`, `proactive/wake.rs`, `proactive/mod.rs`, `claude/mod.rs`), and Claude Code is started as for
 any reading, with no tools. `expected` holds the answers that are right: `speak`, `silent` or `later`. `wake`, where a
-case has it, is whether the agent is to be woken. Every case is made up.
+case has it, is whether the agent is to be woken. `shown` is what the user was brought besides the chat's messages. Every case is made up.
 
     python3 evals/second_thought/run_cases.py --out /var/tmp/held.jsonl
 
@@ -46,10 +46,16 @@ SYSTEM = rust_text(re.search(r'const READ_SYSTEM_PROMPT: &str =\s*"((?:[^"\\]|\\
 SHAPE = rust_text(re.search(r'"(It is now \{now\}(?:[^"\\]|\\.)*)"', SOURCE, re.S)[1])
 
 
+SHOWN = re.search(r'const SHOWN: &str = "((?:[^"\\]|\\.)*)"',
+                  (HOST / "second_thought.rs").read_text(encoding="utf-8"), re.S)[1]
+
+
 def ask(case: dict, model: str) -> dict:
     given = dict(case["input"])
     filled = {**given, "at": given["found_at"], "waiting": given["waiting"] + "\n"}
     asked = re.sub(r"\{(\w+)\}", lambda name: filled[name[1]], SHAPE)
+    if given.get("shown"):
+        asked += SHOWN.replace("{shown}", given["shown"])
     prompt = (f"{INSTRUCTIONS}\n{asked}\nReturn only the assistant answer as one JSON object matching this "
               f"exact schema: {SCHEMA}")
     began = time.monotonic()
