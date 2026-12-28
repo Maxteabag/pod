@@ -5050,7 +5050,9 @@ catalogue says, every command that deletes, resets or pays, changes the saved Ho
 Lockdown. A command's receipt may have `result.undo`, `{"action", "params"}`, which then takes the place of the
 Host's own way back. The Host never sends an e-mail or a message to a person from here. A message to an agent
 says that it was said in passing and approves no spending, deleting or sending; it can be taken back until the
-agent has answered it. Agents that Lockdown closes, and agents whose words stay off cloud services, get none,
+agent has answered it. Its answer is spoken (feature `stream_of_thought_spoken_replies`, contract 332) where the
+phone's `settings` say `voice.muted: false` and the agent has a voice; the message then also says that the user
+hears only one short sentence in a pause and reads the rest. Otherwise it is text. Agents that Lockdown closes, and agents whose words stay off cloud services, get none,
 and the model is not shown the screen while the chat of such an agent is open.
 
 A new agent (`agent.create`, with `name`, `folder`, `tool`, `model` and `task`, all optional) is made at once. What

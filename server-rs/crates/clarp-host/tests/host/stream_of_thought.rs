@@ -64,9 +64,13 @@ impl Stage {
     }
 
     fn start(&self) -> Host {
-        let host = self
-            .place
-            .start_in(OWNER, &[], &[("CLARP_CODEX_PROGRAM", &self.codex)]);
+        self.start_with(&[], &[])
+    }
+
+    fn start_with(&self, args: &[&str], world: &[(&str, &str)]) -> Host {
+        let mut world = world.to_vec();
+        world.push(("CLARP_CODEX_PROGRAM", &self.codex));
+        let host = self.place.start_in(OWNER, args, &world);
         let both = json!({
             "deep": {"backend": "codex", "model": "gpt-5.4", "effort": "low"},
             "fast": {"backend": "codex", "model": "gpt-5.4-fast", "effort": "minimal"},
@@ -241,6 +245,11 @@ fn finish(host: &Host, id: &str) {
 
 /// Runs `test` with a phone that does every command it is sent, and answers what it was sent.
 fn with_phone(host: &Host, test: impl FnOnce()) -> Vec<(String, Value)> {
+    with_phone_now(host, &Value::Null, test)
+}
+
+/// The same with a phone whose receipts say that it is as in `state` from then on.
+fn with_phone_now(host: &Host, state: &Value, test: impl FnOnce()) -> Vec<(String, Value)> {
     struct Over<'a>(&'a AtomicBool);
     impl Drop for Over<'_> {
         fn drop(&mut self) {
@@ -261,7 +270,7 @@ fn with_phone(host: &Host, test: impl FnOnce()) -> Vec<(String, Value)> {
                     let id = command["command_id"].as_str().unwrap();
                     host.post(
                         &format!("/client-control/commands/{id}/receipt"),
-                        json!({"device_id": PHONE, "status": "applied", "result": {"ok": true}}),
+                        json!({"device_id": PHONE, "status": "applied", "result": {"ok": true}, "state": state}),
                     );
                     let what = command["action"].as_str().unwrap().to_owned();
                     taken.push((what, command["params"].clone()));
@@ -495,6 +504,94 @@ fn an_agent_is_messaged_and_a_note_written_and_both_are_taken_back() {
     let harbor = asked[2]["agents"].as_array().unwrap().iter();
     let harbor = harbor.clone().find(|row| row["session"] == agent).unwrap();
     assert_eq!(harbor["cannot_be_messaged"], "closed during Lockdown");
+}
+
+/// A phone that is not muted plays answers in the pauses of its recording: only then is one asked
+/// for aloud, and short. The user can unmute in the same breath as the message.
+#[test]
+fn a_messaged_agent_answers_aloud_and_shortly_where_the_phone_is_not_muted() {
+    let stage = Stage::new("sot-aloud");
+    let voice = cartesia_stand_in(vec![29; 2000]);
+    let owners = stage.place.root.join("synthetic-voice.toml");
+    std::fs::write(
+        &owners,
+        "[tts]\nprovider='cartesia'\nfallback='none'\n[cartesia]\napi_key='fixture'\n\
+         model='sonic-3'\n",
+    )
+    .unwrap();
+    let args = ["--speech-keys", owners.to_str().unwrap()];
+    let host = stage.start_with(
+        &args,
+        &[
+            ("CLARP_CARTESIA_ENDPOINT", voice.address.as_str()),
+            ("GOOGLE_APPLICATION_CREDENTIALS", ""),
+            ("GEMINI_API_KEY", ""),
+            ("DEEPGRAM_API_KEY", ""),
+            ("GOOGLE_VERTEX_API_KEY", ""),
+        ],
+    );
+    let own = json!({"cartesia": "fixture-voice-aloud"}).to_string();
+    let made = host.post(
+        "/agents",
+        json!({"name": "Harbor", "backend": "scripted", "voice_id": own}),
+    );
+    let agent = made["session"].as_str().unwrap().to_owned();
+    // Busy, so that the messages wait behind this and can be looked at.
+    host.send(&agent, "sleep 60", "busy");
+    wait_for("the agent to work", || {
+        let snapshot = host.get("/agents/snapshot");
+        let mut rows = snapshot["agents"].as_array().unwrap().iter();
+        rows.any(|row| row["session"] == agent && row["busy"] == true)
+    });
+    let id = record(&host, "aloud");
+    let phone = |muted: bool| {
+        let mut state = phone_state();
+        state["settings"]["voice"] = json!({"muted": muted});
+        let unmute = json!({"id": "audio.unmute", "category": "test", "description": "Unmute",
+            "params_schema": {}, "available": true});
+        state["commands"].as_array_mut().unwrap().push(unmute);
+        let actions = state["supported_actions"].as_array_mut().unwrap();
+        actions.push(json!("audio.unmute"));
+        state
+    };
+    let say = |seq: u32, state: &Value| {
+        let said = json!({
+            "segments": [{"seq": seq, "text": format!("Have Harbor count boat {seq}.")}],
+            "phone_state": state,
+        });
+        let (code, answer) = host.ask("POST", &format!("{}/pauses", live_path(&id)), Some(&said));
+        assert_eq!(code, 200, "{answer}");
+        let mut done = answer["actions"].as_array().unwrap().iter().rev();
+        let sent = done.find(|action| action["do"] == "agent.message").unwrap();
+        assert_eq!(sent["status"], "applied", "{answer}");
+        let queue = host.get(&format!("/turn-queue?session={agent}"));
+        let mut items = queue["items"].as_array().unwrap().iter();
+        let item = items.find(|item| item["id"] == sent["receipt"]["client_msg_id"]);
+        let item = item.unwrap_or_else(|| panic!("it waits: {queue}"));
+        let told = item["text"].as_str().unwrap();
+        let aloud = item["synthesize_audio"].as_bool().unwrap();
+        assert!(told.starts_with("Count the boats."), "{told}");
+        assert_eq!(told.contains("one short sentence"), aloud, "{told}");
+        aloud
+    };
+    let message = json!({"session": agent, "text": "Count the boats."});
+    // The message comes first, as it was said.
+    let mut both: Value =
+        serde_json::from_str(&wants("agent.message", &message, 3, false)).unwrap();
+    let then: Value = serde_json::from_str(&wants("audio.unmute", &json!({}), 3, false)).unwrap();
+    both["actions"]
+        .as_array_mut()
+        .unwrap()
+        .push(then["actions"][0].clone());
+    let one = |seq: u32| wants("agent.message", &message, seq, false);
+    stage.answers(&[&one(0), &one(1), &one(2), &both.to_string()]);
+    assert!(!say(0, &phone_state()), "a phone that does not say");
+    assert!(!say(1, &phone(true)), "muted");
+    assert!(say(2, &phone(false)), "heard");
+    let sent = with_phone_now(&host, &phone(false), || {
+        assert!(say(3, &phone(true)), "unmuted in the same breath");
+    });
+    assert_eq!(sent, [("audio.unmute".to_owned(), json!({}))]);
 }
 
 #[test]

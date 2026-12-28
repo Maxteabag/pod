@@ -443,7 +443,7 @@ async fn judged(app: &App, id: &str, turn: &Arc<Turn>, number: u64) -> Answer<Ju
     } = said;
     let now = app.clock.now_ms();
     let last = segments.last().map(|segment| segment.seq);
-    let actions: Vec<Action> = wanted
+    let mut actions: Vec<Action> = wanted
         .into_iter()
         .map(|wanted| {
             let asks = act::asks(&wanted.what, &wanted.params, &phone)
@@ -496,6 +496,9 @@ async fn judged(app: &App, id: &str, turn: &Arc<Turn>, number: u64) -> Answer<Ju
     }
     read.unsettled = moment.unsettled;
     let ids = actions.iter().map(|action| action.id.clone()).collect();
+    // Whether an agent answers aloud is settled when it is written to: asked for in one breath,
+    // the phone's sound is changed first, in whichever order the two were named.
+    actions.sort_by_key(|action| !act::mutes_or_unmutes(&action.what, &action.params));
     for action in actions {
         if action.status == Status::Doing {
             // As the phone is now: the action before may have changed it.

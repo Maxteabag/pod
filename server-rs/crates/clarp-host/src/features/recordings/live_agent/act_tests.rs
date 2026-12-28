@@ -152,3 +152,19 @@ fn a_phones_answer_is_read_and_its_own_way_back_comes_first() {
     assert_eq!((done.status, done.undo), (Status::Failed, None));
     assert_eq!(done.error.as_deref(), Some("no such video"));
 }
+
+#[test]
+fn an_agent_is_heard_only_where_the_phone_says_that_it_is_not_muted() {
+    for (settings, heard) in [
+        (json!({"voice": {"muted": false}}), true),
+        (json!({"voice.muted": false}), true),
+        (json!({"voice": {"muted": true}}), false),
+        (json!({"voice": {}}), false),
+        (json!({"voice": {"muted": null}}), false),
+        (json!({"voice": {"muted": "false"}}), false),
+    ] {
+        let phone = json!({"settings": settings});
+        assert_eq!(heard_aloud(&phone), heard, "{settings}");
+    }
+    assert!(!heard_aloud(&Value::Null));
+}

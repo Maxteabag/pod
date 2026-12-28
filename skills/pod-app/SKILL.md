@@ -82,6 +82,21 @@ reading choice. In an open Theme Studio draft, use
 for body text or set `grammar.displayFace` to `paper-mono` for headings
 when the key exists. Preview and check the receipt before saving.
 
+### Spoken replies while recording
+
+There is no setting of its own: unmuted, the user hears agents while they record
+with Live Agent; muted (`pod-app audio mute --device ID`), nothing is spoken.
+It takes an iOS build with client contract 154 or later; older builds
+drop what is spoken during such a recording and show the written reply.
+What an agent says waits for a pause in the user's speech and stops when they
+talk again. An agent that Live Agent messages is asked to answer aloud from Host
+contract 332 (`stream_of_thought_spoken_replies`).
+
+If you are told that the user is recording, say one short sentence that names
+its subject first and write the rest. In a recording without Live Agent, or where
+the phone cannot keep its own sound out of the microphone, speech waits until the
+recording ends.
+
 ### Audio and podcast playback
 
 **Voice turns.** When starting an audiobook, podcast, or audio artifact for the user during a voice turn, do NOT speak after starting playback. Emit any brief acknowledgment before running `pod-app audio play-artifact` (or finish silently without `<speak>`), so post-action speech never interrupts playback.

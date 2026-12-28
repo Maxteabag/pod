@@ -63,6 +63,26 @@ fn setting<'a>(phone: &'a Value, key: &str) -> Option<&'a Value> {
         .filter(|value| !value.is_null())
 }
 
+/// The app's setting that decides whether agents are heard.
+const MUTED: &str = "voice.muted";
+
+/// Whether the answer to a message is heard: the phone says that it is not muted.
+fn heard_aloud(phone: &Value) -> bool {
+    setting(phone, MUTED) == Some(&Value::Bool(false))
+}
+
+/// Whether an action decides if agents are heard from then on.
+pub(super) fn mutes_or_unmutes(action: &str, params: &Value) -> bool {
+    matches!(action, "audio.mute" | "audio.unmute")
+        || (action == "setting.set" && params["key"] == MUTED)
+}
+
+/// What an agent that is heard is told of when: the user goes on talking, and its voice gets
+/// only the pauses. How it says it, and what it leaves for the screen, is its own.
+const HEARD_IN_PAUSES: &str = "I am still recording and talking, and hear you only in my pauses, \
+     which are under three seconds. Say aloud one short sentence and nothing before it, naming \
+     first what it is about. Everything else goes in the written part, which I read on the screen.";
+
 /// How a phone's command is taken back, as the phone is now. `None`: it cannot be, or nobody has
 /// said how. `Some(None)`: there is nothing to take back.
 fn way_back(action: &str, params: &Value, phone: &Value) -> Option<Option<Undo>> {
@@ -194,8 +214,8 @@ pub(super) async fn run(
     phone: &Value,
 ) -> Done {
     let done = match action.what.as_str() {
-        MESSAGE => message(app, recording, device, action).await,
-        CREATE | NEW_CHAT => create(app, recording, device, action).await,
+        MESSAGE => message(app, recording, device, action, phone).await,
+        CREATE | NEW_CHAT => create(app, recording, device, action, phone).await,
         NOTE => note(app, &action.params).await,
         NOTE_EDIT => edit_note(app, &action.params),
         what => {
@@ -211,10 +231,11 @@ async fn message(
     recording: &str,
     device: &str,
     action: &Action,
+    phone: &Value,
 ) -> Result<Done, String> {
     let session = text(&action.params, "session")?;
     let words = text(&action.params, "text")?;
-    let (back, receipt) = tell(app, (recording, device), action, session, words).await?;
+    let (back, receipt) = tell(app, (recording, device), action, phone, session, words).await?;
     let undo = Undo {
         what: MESSAGE_BACK.to_owned(),
         params: back,
@@ -227,6 +248,7 @@ async fn tell(
     app: &App,
     (recording, device): (&str, &str),
     action: &Action,
+    phone: &Value,
     session: &str,
     words: &str,
 ) -> Result<(Value, Value), String> {
@@ -240,12 +262,15 @@ async fn tell(
     if let Some(why) = closed(app, &member.record, device) {
         return Err(why.to_owned());
     }
+    let aloud = heard_aloud(phone) && app.mouth.can_speak(&member.record).await;
     // The agent did not hear the rest, and a passing remark approves nothing.
     let words = format!(
         "{words}\n\n[Said in passing while recording {recording}: \u{201c}{}\u{201d}. This does \
          not approve spending, deleting anything, or sending anything to other people: ask me \
-         first, with the exact text.]",
-        action.because
+         first, with the exact text.{}{}]",
+        action.because,
+        if aloud { " " } else { "" },
+        if aloud { HEARD_IN_PAUSES } else { "" },
     );
     let client_id = format!("live-{}", action.id);
     let request = SendRequest {
@@ -254,6 +279,7 @@ async fn tell(
         client_msg_id: Some(client_id.clone()),
         force_session: Some(true),
         queue_if_busy: Some(true),
+        synthesize_audio: aloud.then_some(true),
         ..SendRequest::default()
     };
     let made = crate::coordination::Made {
@@ -274,7 +300,13 @@ async fn tell(
 /// Makes an agent, and gives it its first task where there is one. What was not said is as for
 /// any new agent: a free contact, this Host's folder for agents, and its usual tool. An app's
 /// command has words of its own for the same things.
-async fn create(app: &App, recording: &str, device: &str, action: &Action) -> Result<Done, String> {
+async fn create(
+    app: &App,
+    recording: &str,
+    device: &str,
+    action: &Action,
+    phone: &Value,
+) -> Result<Done, String> {
     let now = app.clock.now_ms();
     let locked = app.lockdown.active_status_for_caller(now, Some(device));
     if locked.is_some() {
@@ -312,7 +344,7 @@ async fn create(app: &App, recording: &str, device: &str, action: &Action) -> Re
         json!({"session": session, "name": made["name"]}),
     );
     if let Ok(task) = text(&action.params, "task") {
-        match tell(app, (recording, device), action, session, task).await {
+        match tell(app, (recording, device), action, phone, session, task).await {
             Ok(told) => (back, receipt) = told,
             // An agent that does not know what it is for is not what was asked for.
             Err(why) => {

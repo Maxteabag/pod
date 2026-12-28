@@ -5,6 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // An agent that the Live Agent of a recording messages answers aloud where the phone is not muted.
+    ("stream_of_thought_spoken_replies", 332),
     // `artifact_count`, `total_artifact_count` and `GET /artifacts?library_id=` leave out Stories.
     ("artifact_libraries_without_stories", 331),
     // `offset` on `GET /agent-files`, `total` and `next_offset` in its answer.
