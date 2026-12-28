@@ -267,6 +267,14 @@ lets the Host handle user messages sent while a turn is busy (direct answers,
 steers, cancel-and-restart pivots, and progress updates) without needing
 `pod-admin tell-user`.
 
+Those answers are yours: a copy of your own session that can only read judges
+each message, on your model and effort, and your next turn for the user opens
+with what was said in your name. The owner can have the Fast tier of the
+Janitor Defaults judge instead, which knows only the chat, your running work
+and the files: `front_desk = "fast"` under `[casual]` in the Host's
+`config.toml` (default `"own"`; read at each message, no restart). An agent on
+a provider of its own always judges itself.
+
 On a Rust Host advertising `text_turn_ack` (contract 214), the owner can
 set the optional text-turn acknowledgment in a supporting client. It starts
 off. A full device or Host administrator reads
