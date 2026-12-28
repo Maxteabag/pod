@@ -4,6 +4,9 @@ use super::super::*;
 
 mod pages;
 mod records;
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests;
 
 /// Snapshot of committed delivery receipts so awake `GET /log` requests can annotate user rows
 /// and serve delivery bootstrap feeds without queuing behind an in-flight agent commit (issue 848).
@@ -179,6 +182,28 @@ impl CommittedLogSlot {
             *kept = Default::default();
         }
     }
+
+    /// Reads the log with what the reads before this one kept, where the log has not been
+    /// invalidated since. They are kept while an agent rests as while it is awake: every page of
+    /// a chat brought over from another Host asks for the anchors of its whole history.
+    fn read_with_kept<T>(
+        &self,
+        invalidation: u64,
+        read: impl FnOnce(&clarp_actor::CommittedReads) -> Option<T>,
+    ) -> Option<T> {
+        // Held from before the log is opened, so no read meets walks that are ahead of it.
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        // Taken out while it is read with: a read that fails leaves nothing half walked.
+        let (kept_at, mut reads) = std::mem::take(&mut *kept);
+        if kept_at != invalidation {
+            reads = Default::default();
+        }
+        let answer = read(&reads)?;
+        if self.invalidation.load(Ordering::Acquire) == invalidation {
+            *kept = (invalidation, reads);
+        }
+        Some(answer)
+    }
 }
 
 impl Worker {
@@ -319,26 +344,17 @@ impl AgentHandle {
         };
         let slot = Arc::clone(&self.committed_log);
         let result = crate::packed::run_quick(move || {
-            // Held from before the log is opened, so no read meets walks that are ahead of it.
-            let mut kept = slot.kept.lock().unwrap_or_else(PoisonError::into_inner);
-            let log = snapshot
-                .engine
-                .read_committed(&snapshot.dir, snapshot.codecs.clone())
-                .ok()?;
-            if log.last_seq().ok()? != snapshot.last_seq {
-                return None;
-            }
-            // Taken out while it is read with: a read that fails leaves nothing half walked.
-            let (kept_at, mut reads) = std::mem::take(&mut *kept);
-            if kept_at != invalidation_before {
-                reads = Default::default();
-            }
-            let (meta, head) = (&snapshot.meta, snapshot.head_revision);
-            let answer = read(&*log, &reads, meta, head, effective_which).ok()?;
-            if slot.invalidation.load(Ordering::Acquire) == invalidation_before {
-                *kept = (invalidation_before, reads);
-            }
-            Some(answer)
+            slot.read_with_kept(invalidation_before, |reads| {
+                let log = snapshot
+                    .engine
+                    .read_committed(&snapshot.dir, snapshot.codecs.clone())
+                    .ok()?;
+                if log.last_seq().ok()? != snapshot.last_seq {
+                    return None;
+                }
+                let (meta, head) = (&snapshot.meta, snapshot.head_revision);
+                read(&*log, reads, meta, head, effective_which).ok()
+            })
         })
         .await
         .flatten()?;
@@ -368,7 +384,7 @@ impl AgentHandle {
         + Send
         + 'static,
     ) -> Option<T> {
-        let (view, engine, dir, codecs, meta) = {
+        let (view, engine, dir, codecs, meta, invalidation) = {
             let view = self.view.borrow().clone();
             if view.broken.is_some()
                 || view.glanced
@@ -391,6 +407,7 @@ impl AgentHandle {
                 dormant.setup.profile.dir.clone(),
                 dormant.setup.codecs.clone(),
                 meta.clone(),
+                self.committed_log.invalidation.load(Ordering::Acquire),
             )
         };
         let head_revision = view.status.head_revision;
@@ -399,10 +416,12 @@ impl AgentHandle {
         } else {
             which
         };
+        let slot = Arc::clone(&self.committed_log);
         let result = crate::packed::run_quick(move || {
-            let log = engine.read_committed(&dir, codecs).ok()?;
-            let kept = clarp_actor::CommittedReads::default();
-            read(&*log, &kept, &meta, head_revision, effective_which).ok()
+            slot.read_with_kept(invalidation, |reads| {
+                let log = engine.read_committed(&dir, codecs).ok()?;
+                read(&*log, reads, &meta, head_revision, effective_which).ok()
+            })
         })
         .await
         .flatten()?;

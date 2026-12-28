@@ -2,13 +2,17 @@
 
 use std::cell::OnceCell;
 use std::collections::HashMap;
+use std::fmt;
 
 use clarp_kernel::artifacts::forms::is_answer_row;
 use clarp_kernel::chat_view::imported_is_conversation;
-use clarp_kernel::conversation::{Entry, Imported};
+use clarp_kernel::conversation::Imported;
 use clarp_kernel::coordination::NOTE_KIND;
 use clarp_kernel::journal::kind;
 use clarp_ports::log::AgentLog;
+use serde::Deserialize;
+use serde::de::{Deserializer, Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde_json::{Map, Value};
 
 use super::{CHUNK, corrupt};
 use crate::ActorError;
@@ -97,6 +101,77 @@ fn trace_of(row: &Imported) -> Option<&str> {
         .filter(|value| !value.is_empty())
 }
 
+/// The fields of a row its turn's anchor is decided by, [`imported_is_conversation`]'s included.
+const DECIDING: [&str; 10] = [
+    "id",
+    "role",
+    "kind",
+    "origin",
+    "phase",
+    "text",
+    "tool_name",
+    "trace_id",
+    "session_rows",
+    "turn",
+];
+
+/// An [`Imported`] row with nothing in it but [`DECIDING`]: the whole of a chat is walked, and
+/// most of it is what tools printed.
+#[derive(Deserialize)]
+struct Deciding {
+    id: String,
+    #[serde(deserialize_with = "deciding")]
+    row: Value,
+}
+
+fn deciding<'de, D: Deserializer<'de>>(from: D) -> Result<Value, D::Error> {
+    struct Fields;
+    impl<'de> Visitor<'de> for Fields {
+        type Value = Value;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a row")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut row: A) -> Result<Value, A::Error> {
+            let mut kept = Map::new();
+            while let Some(name) = row.next_key::<String>()? {
+                if DECIDING.contains(&name.as_str()) {
+                    kept.insert(name, row.next_value()?);
+                } else {
+                    row.next_value::<IgnoredAny>()?;
+                }
+            }
+            Ok(Value::Object(kept))
+        }
+
+        // What is no object has none of the fields.
+        fn visit_seq<A: SeqAccess<'de>>(self, mut row: A) -> Result<Value, A::Error> {
+            while row.next_element::<IgnoredAny>()?.is_some() {}
+            Ok(Value::Null)
+        }
+        fn visit_str<E: Error>(self, _: &str) -> Result<Value, E> {
+            Ok(Value::Null)
+        }
+        fn visit_bool<E: Error>(self, _: bool) -> Result<Value, E> {
+            Ok(Value::Null)
+        }
+        fn visit_i64<E: Error>(self, _: i64) -> Result<Value, E> {
+            Ok(Value::Null)
+        }
+        fn visit_u64<E: Error>(self, _: u64) -> Result<Value, E> {
+            Ok(Value::Null)
+        }
+        fn visit_f64<E: Error>(self, _: f64) -> Result<Value, E> {
+            Ok(Value::Null)
+        }
+        fn visit_unit<E: Error>(self) -> Result<Value, E> {
+            Ok(Value::Null)
+        }
+    }
+    from.deserialize_any(Fields)
+}
+
 fn collect(log: &dyn AgentLog) -> Result<HashMap<String, usize>, ActorError> {
     let mut turns: HashMap<String, Turn> = HashMap::new();
     let mut after = 0;
@@ -108,10 +183,10 @@ fn collect(log: &dyn AgentLog) -> Result<HashMap<String, usize>, ActorError> {
                 break 'prefix;
             }
             after = item.seq;
-            if let Some(Entry::Imported(row)) =
-                Entry::from_item(&item).map_err(|why| corrupt(&item, why))?
-                && let Some(trace) = trace_of(&row)
-            {
+            let Deciding { id, row } =
+                serde_json::from_slice(&item.body).map_err(|why| corrupt(&item, why))?;
+            let row = Imported { id, row };
+            if let Some(trace) = trace_of(&row) {
                 turns.entry(trace.to_owned()).or_default().add(row);
             }
         }
