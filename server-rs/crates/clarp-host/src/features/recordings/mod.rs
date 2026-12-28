@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{path::PathBuf, sync::Arc};
 
-pub(super) use live_agent::JANITOR as LIVE_AGENT;
+pub(super) use live_agent::{JANITOR as LIVE_AGENT, LISTENER as LIVE_LISTENER};
 pub const TOOL: &str = "pod-recordings";
 pub const CAPABILITIES: &[&str] = &[
     "recordings",

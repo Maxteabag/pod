@@ -19,7 +19,7 @@ Use `pod-admin sessions` to resolve the exact session and stable agent ID first.
 A janitor runs on the default of its tier unless it was given a model of its own.
 
 - **Fast** (asked often, somebody waits): Attention Arbiter, Decision Catcher,
-  Intentions, Storyteller, call routing.
+  Intentions, Storyteller, call routing, the Stream of Thought listener.
 - **Deep** (asked rarely, judgment matters most): Second Thought, Lingering, Goal
   Keeper, the speech vocabulary curator, Stream of Thought. It is the same value as `provider` and
   `model` of `/proactive-settings`.
@@ -78,16 +78,22 @@ The manual `pod-story` command remains available with Stories enabled.
 ## Stream of Thought (the Live Agent of a recording)
 
 With `stream_of_thought_settings` (Host contract 325), `GET /modules/recordings` lists
-`live_agent`: what reads the user's words while a recording runs with its Live Agent on, and
-does what they ask for in passing. No app starts such a recording yet; the settings can be
-made ahead. It follows the Deep default and the built-in instructions until told otherwise.
+two janitors that work while a recording runs with its Live Agent on. `live_listener` hears every
+word and only says when the user may be asking for something; `live_agent` is woken then, reads all
+of it and does what they ask for in passing. No app starts such a recording yet; the settings can
+be made ahead. The listener follows the Fast default and the Live Agent the Deep one, each with
+its built-in instructions, until told otherwise.
 
-- `pod-admin modules janitor recordings live_agent --set '{"model": "…", "effort": "high"}'`
+- `pod-admin modules janitor recordings live_agent --set '{"model": "…", "effort": "high"}'`,
+  and the same with `live_listener`.
 - Fields: `enabled`, `default_tier` (`deep` or `fast`: whose tool, model and effort it takes
   where its own are empty), `model`, `effort`, `prompt` (the whole instructions). Others are refused.
+- `live_listener` off: the Live Agent reads every word itself, which acts sooner and costs far more.
+  `live_agent` off: nothing is read. For one fast model alone, set `live_agent` to `fast` as well.
 - `--reset` instead of `--set` puts all of them back. A field that was not changed follows the
   Host's own, later built-in instructions too.
-- `run_log` says what each reading came to (`worked`, `unchanged`, `error`, `skipped`), without the words.
+- `run_log` says what each reading came to (`worked`, `unchanged`, `error`, `skipped`), without the
+  words. `worked` on the listener means that it woke the other.
 
 Desktop shows it in **Settings → Connected Host → Modules → Recordings**.
 

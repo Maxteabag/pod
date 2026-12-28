@@ -20,6 +20,7 @@ DEFAULT_LIVE_AGENT = {
     **DEFAULT_CAPTURE, "hook": "manual", "debounce_seconds": 0, "tier": "global",
     "prompt": "Do what is asked for in passing.", "default_tier": "deep",
 }
+DEFAULT_LISTENER = {**DEFAULT_LIVE_AGENT, "default_tier": "fast"}
 LIVE_AGENT_FIELDS = ["enabled", "default_tier", "model", "effort", "prompt"]
 KEEPER_FIELDS = ["enabled", "model", "interval_seconds", "debounce_seconds"]
 HOOK_DESCRIPTIONS = {
@@ -90,6 +91,10 @@ def manifest(module_id):
                        DEFAULT_LIVE_AGENT, "recording", "personal_subscription_or_explicit_provider", 5400, False)
         live.update(editable_fields=LIVE_AGENT_FIELDS)
         janitors.append(live)
+        listener = janitor("live_listener", "Stream of Thought listener", "Hear every word, and wake Stream of Thought.",
+                           DEFAULT_LISTENER, "recording", "personal_subscription_or_explicit_provider", 5400, False)
+        listener.update(editable_fields=LIVE_AGENT_FIELDS)
+        janitors.append(listener)
     return deepcopy({
         "id": module_id, "enabled": enabled, "desired_enabled": desired, "default_enabled": not intentions,
         "restart_required": desired != enabled, "policy_available": True,
@@ -136,7 +141,7 @@ def write(method, path, body):
         defaults = {
             "intentions": {"capture": DEFAULT_CAPTURE, "idle": DEFAULT_IDLE},
             "goals": {"goal_keeper": DEFAULT_KEEPER},
-            "recordings": {"live_agent": DEFAULT_LIVE_AGENT},
+            "recordings": {"live_agent": DEFAULT_LIVE_AGENT, "live_listener": DEFAULT_LISTENER},
         }[module]
         default = defaults.get(janitor_id)
         if default is None:

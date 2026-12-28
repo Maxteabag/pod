@@ -109,6 +109,12 @@ pub fn known(text: &str) -> String {
         "Read what you say while a recording runs with its Live Agent on, and do what you ask for in passing." => {
             tr!("Read what you say while a recording runs with its Live Agent on, and do what you ask for in passing.")
         }
+        // i18n: Modules, name of a janitor (noun): it listens along with a recording for the janitor Stream of Thought
+        "Stream of Thought listener" => tr!("Stream of Thought listener"),
+        // i18n: Modules, what the Stream of Thought listener does; "such a recording" is one with its Live Agent on
+        "Listen to every word of such a recording, and wake Stream of Thought when you may be asking for something. Switched off, Stream of Thought reads every word itself." => {
+            tr!("Listen to every word of such a recording, and wake Stream of Thought when you may be asking for something. Switched off, Stream of Thought reads every word itself.")
+        }
         "Voice" => tr!("Voice"),
         // i18n: Modules, title of a place a module shows (noun)
         "Voice input and playback" => tr!("Voice input and playback"),

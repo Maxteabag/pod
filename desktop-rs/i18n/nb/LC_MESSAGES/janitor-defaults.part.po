@@ -53,3 +53,11 @@ msgstr "Tankestrøm"
 #. Modules, what the Stream of Thought janitor does; its Live Agent is what listens while a recording runs
 msgid "Read what you say while a recording runs with its Live Agent on, and do what you ask for in passing."
 msgstr "Leser det du sier mens et opptak kjører med Live Agent på, og gjør det du ber om i forbifarten."
+
+#. Modules, name of a janitor (noun): it listens along with a recording for the janitor Stream of Thought
+msgid "Stream of Thought listener"
+msgstr "Tankestrøm-lytter"
+
+#. Modules, what the Stream of Thought listener does; "such a recording" is one with its Live Agent on
+msgid "Listen to every word of such a recording, and wake Stream of Thought when you may be asking for something. Switched off, Stream of Thought reads every word itself."
+msgstr "Lytter til hvert ord i et slikt opptak, og vekker Tankestrøm når du kanskje ber om noe. Er den slått av, leser Tankestrøm hvert ord selv."

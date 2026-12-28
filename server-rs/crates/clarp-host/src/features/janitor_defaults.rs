@@ -26,7 +26,7 @@ use crate::proactive;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Tier {
     /// Attention Arbiter, Decision Catcher, Intentions, Storyteller, call routing, interruptions,
-    /// what is said to an agent that waits to speak.
+    /// what is said to an agent that waits to speak, what listens along with a recording.
     Fast,
     /// Second Thought, Lingering, Goal Keeper, the speech vocabulary curator, the Live Agent of a
     /// recording.

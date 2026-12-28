@@ -57,3 +57,11 @@ msgstr "思绪流"
 #. Modules, what the Stream of Thought janitor does; its Live Agent is what listens while a recording runs
 msgid "Read what you say while a recording runs with its Live Agent on, and do what you ask for in passing."
 msgstr "录音开启 Live Agent 时，读取你说的话，并完成你顺口提出的事。"
+
+#. Modules, name of a janitor (noun): it listens along with a recording for the janitor Stream of Thought
+msgid "Stream of Thought listener"
+msgstr "思绪流监听"
+
+#. Modules, what the Stream of Thought listener does; "such a recording" is one with its Live Agent on
+msgid "Listen to every word of such a recording, and wake Stream of Thought when you may be asking for something. Switched off, Stream of Thought reads every word itself."
+msgstr "聆听此类录音中的每个字，在你可能提出请求时唤醒思绪流。关闭后，思绪流会自己读取每个字。"

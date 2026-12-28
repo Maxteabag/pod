@@ -1,15 +1,16 @@
-//! What the user wants done, read by a model while they speak.
+//! What the user wants done, read by two models while they speak.
 //!
-//! The model is given the whole stream and everything it could act on, and its answer is taken as
-//! it is or not at all. Nothing here looks at the words. It is the owner's Deep Janitor Default,
-//! unless they chose another for it in the settings of the Recordings module: what it gets wrong
-//! happens on their phone while they think of something else.
+//! One listens ([`wakes`]): it is asked at every word and says only whether the other should look.
+//! The other ([`read`]) says what is done. Both are given the whole stream and everything that
+//! could be acted on, and their answers are taken as they are or not at all. Nothing here looks at
+//! the words. The one that listens is the owner's Fast Janitor Default and the one that acts their
+//! Deep one, unless they chose otherwise in the settings of the Recordings module.
 use super::act;
 use super::book::{Action, Live, Segment};
 use crate::bound_privacy::{LeftOut, Reader};
 use crate::edge::App;
 use crate::features::janitor_defaults::{self, Tier};
-use crate::voice::barge_in_arbiter::resolve_arbiter_runtime;
+use crate::voice::barge_in_arbiter::{ArbiterRuntime, resolve_arbiter_runtime};
 use clarp_backend::Reading;
 use clarp_kernel::artifacts::Artifact;
 use clarp_protocol::module_policy::{DefaultTier, JanitorConfig};
@@ -22,6 +23,11 @@ use std::time::Duration;
 const WITHIN: Duration = Duration::from_secs(45);
 
 const SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["actions"],"properties":{"actions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["do","params_json","segment","because","chip","ask_first"],"properties":{"do":{"type":"string"},"params_json":{"type":"string"},"segment":{"type":["integer","null"]},"because":{"type":"string"},"chip":{"type":"string"},"ask_first":{"type":"boolean"}}}}}}"#;
+
+/// How long the one that listens is waited for. Without its answer the other is asked.
+const LISTENS_WITHIN: Duration = Duration::from_secs(20);
+
+const LISTENS: &str = r#"{"type":"object","additionalProperties":false,"required":["wake"],"properties":{"wake":{"type":"boolean"}}}"#;
 
 /// What the phone says with a pause, beside its words.
 #[derive(Default)]
@@ -79,35 +85,79 @@ fn verdict(raw: &str) -> Result<Vec<Wanted>, String> {
     wanted.collect()
 }
 
-pub(super) async fn read(
-    app: &App,
-    config: &JanitorConfig,
-    live: &Live,
-    phone: &Value,
-    (segments, actions): (&[Segment], &[Action]),
-    moment: &Moment,
-) -> Result<Vec<Wanted>, String> {
+#[derive(Deserialize)]
+struct Heard {
+    wake: bool,
+}
+
+/// What a janitor of the settings runs on.
+pub(super) fn runtime(app: &App, config: &JanitorConfig) -> Result<ArbiterRuntime, String> {
     let tier = match config.default_tier {
         Some(DefaultTier::Fast) => Tier::Fast,
         Some(DefaultTier::Deep) | None => Tier::Deep,
     };
     let set = janitor_defaults::read(app, tier);
     let resolved = janitor_defaults::resolve(app, tier, "", &config.model, &config.effort);
-    let runtime = resolve_arbiter_runtime(None, &set, &resolved)
-        .map_err(|_| "no tool on this computer can read it".to_owned())?;
-    let shown = shown(app, live, phone, (segments, actions), moment).await?;
+    resolve_arbiter_runtime(None, &set, &resolved)
+        .map_err(|_| "no tool on this computer can read it".to_owned())
+}
+
+/// A recording at one moment, as a model is shown it.
+pub(super) struct View<'a> {
+    pub live: &'a Live,
+    pub phone: &'a Value,
+    pub segments: &'a [Segment],
+    pub actions: &'a [Action],
+    pub moment: &'a Moment,
+}
+
+/// Whether the model that listens wants the one that acts to look. `acted` is how far that one had
+/// read when it was last asked.
+pub(super) async fn wakes(
+    app: &App,
+    (config, runtime): (&JanitorConfig, ArbiterRuntime),
+    view: &View<'_>,
+    acted: Option<&(Option<u32>, String)>,
+) -> Result<bool, String> {
+    let mut shown = shown(app, view).await?;
+    shown["read_before"] = json!(
+        acted.map(|(segment, unsettled)| json!({"segment": segment, "unsettled": unsettled}))
+    );
+    let raw = ask(app, (config, runtime), &shown, LISTENS, LISTENS_WITHIN).await?;
+    let object = clarp_kernel::router::extract_json(&raw)?;
+    serde_json::from_value(Value::Object(object))
+        .map(|heard: Heard| heard.wake)
+        .map_err(|why| format!("not the answer that was asked for: {why}"))
+}
+
+/// What the model that acts wants done.
+pub(super) async fn read(
+    app: &App,
+    (config, runtime): (&JanitorConfig, ArbiterRuntime),
+    view: &View<'_>,
+) -> Result<Vec<Wanted>, String> {
+    let shown = shown(app, view).await?;
+    verdict(&ask(app, (config, runtime), &shown, SCHEMA, WITHIN).await?)
+}
+
+async fn ask(
+    app: &App,
+    (config, runtime): (&JanitorConfig, ArbiterRuntime),
+    shown: &Value,
+    schema: &str,
+    within: Duration,
+) -> Result<String, String> {
     let reading = Reading {
         instructions: config.prompt.clone(),
         asked: format!("INPUT:\n{shown}"),
-        schema: SCHEMA.to_owned(),
+        schema: schema.to_owned(),
         model: runtime.model,
         effort: runtime.effort,
         read_dir: None,
     };
-    let raw = crate::once::read_on(app, &runtime.backend, &reading, WITHIN)
+    crate::once::read_on(app, &runtime.backend, &reading, within)
         .await
-        .map_err(|why| why.words())?;
-    verdict(&raw)
+        .map_err(|why| why.words())
 }
 
 /// Minutes and seconds into the recording.
@@ -115,13 +165,14 @@ fn at(ms: Option<u64>) -> Option<String> {
     ms.map(|ms| format!("{}:{:02}", ms / 60_000, ms / 1000 % 60))
 }
 
-async fn shown(
-    app: &App,
-    live: &Live,
-    phone: &Value,
-    (segments, actions): (&[Segment], &[Action]),
-    moment: &Moment,
-) -> Result<Value, String> {
+async fn shown(app: &App, view: &View<'_>) -> Result<Value, String> {
+    let View {
+        live,
+        phone,
+        segments,
+        actions,
+        moment,
+    } = *view;
     let now = app.clock.now_ms();
     let directory = app.fleet.directory();
     let open: Vec<_> = directory

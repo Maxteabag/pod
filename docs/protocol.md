@@ -4569,7 +4569,7 @@ Added in contract 285 (`janitor_defaults`); two tiers since contract 313
 
 | Tier | For | Who follows it |
 |---|---|---|
-| `fast` | asked often, somebody waits for the answer | Attention Arbiter, Decision Catcher, Intentions, Storyteller, call routing (the message delegator), interruptions of speech |
+| `fast` | asked often, somebody waits for the answer | Attention Arbiter, Decision Catcher, Intentions, Storyteller, call routing (the message delegator), interruptions of speech, what listens along with a recording |
 | `deep` | asked rarely, judgment matters more than speed | Second Thought, Lingering, Goal Keeper, the speech vocabulary curator, the [Live Agent of a recording](#stream-of-thought-the-live-agent-of-a-recording-feature-stream_of_thought-rust-host-contract-320) |
 
 - `GET /janitors/defaults` → `200 OK`:
@@ -4939,8 +4939,9 @@ Host is back, and does not offer the session for recovery in the meantime.
 
 ## Stream of Thought: the Live Agent of a recording (feature `stream_of_thought`, Rust Host contract 320)
 
-The user thinks aloud into a recording. While they talk a model reads everything said so far, to the word being
-said, and mostly does nothing; what the user asked for in passing is done while they go on. No app draws this yet.
+The user thinks aloud into a recording. While they talk a fast model listens to everything said so far, to the
+word being said, and mostly lets it be. Where the user may be asking for something it wakes a careful one, which
+reads the same and says what is done while they go on. No app draws this yet.
 
 The session of [Recording sessions](#recording-sessions-features-recordings_chunked-and-recording_session_discard)
 carries it, and the finished recording, which has the same `id`, keeps it. Only the user's own app writes
@@ -4964,8 +4965,9 @@ here: a request of an agent or a peer is `403`.
 - `POST /recordings/sessions/{id}/live-agent/actions/{action_id}/{confirm|dismiss|undo}` is the user's tap and
   answers the action. The same tap twice acts once. A tap the action is past is `409` with `error` and `action`.
 
-A pause is answered when the model has decided and its actions are done, which takes as long as the owner's
-Deep Janitor Default takes to read (45 seconds at most) and up to 5 seconds for each command to the phone.
+A pause is answered when the models have decided and the actions are done, which takes as long as the owner's
+Fast Janitor Default takes to listen (20 seconds at most), where it wakes the other as long as the Deep one takes
+to read (45 seconds at most), and up to 5 seconds for each command to the phone.
 Send it in the background and go on recording. One reading runs for a recording at a time: requests that arrive
 meanwhile wait, and the next reading takes the newest `unsettled` and `context` and every settled word for all of
 them. So an app can send the next request when the one before is answered, or sooner. The answer is
@@ -5000,20 +5002,28 @@ says that it was said in passing and approves no spending, deleting or sending; 
 agent has answered it. Agents that Lockdown closes, and agents whose words stay off cloud services, get none,
 and the model is not shown the screen while the chat of such an agent is open.
 
-The owner's settings for it (feature `stream_of_thought_settings`, contract 325) are those of the janitor
-`live_agent` of the module `recordings`: `GET /modules/recordings`, `PATCH /modules/recordings/janitors/live_agent`
-and `POST /modules/recordings/janitors/live_agent/reset`. Its row names what can be set in `editable_fields`;
-another field is `400`.
+Both models are shown the stream, the phone, what was done and what can be done. The one that listens is also told
+how far the other had read when it was last awake, and answers only whether to wake it; what was said while it
+listened is in what the other reads. A recording it lets be answers `judged: true` with nothing in `decided`.
+The careful model reads by itself, as if it had been woken, where the listener is switched off, gives no answer,
+or would be the same tool, model and effort.
 
-- `default_tier`: `deep` (the default) or `fast`, the [Janitor Default](#host-janitor-defaults-get-janitorsdefaults-and-patch-janitorsdefaults)
+The owner's settings for it (feature `stream_of_thought_settings`, contract 325) are those of two janitors of the
+module `recordings`, `live_agent` for the model that acts and `live_listener` for the one that listens:
+`GET /modules/recordings`, `PATCH /modules/recordings/janitors/{id}` and
+`POST /modules/recordings/janitors/{id}/reset`. A row names what can be set in `editable_fields`; another field
+is `400`.
+
+- `default_tier`: `deep` (the default of `live_agent`) or `fast` (that of `live_listener`), the [Janitor Default](#host-janitor-defaults-get-janitorsdefaults-and-patch-janitorsdefaults)
   whose tool it runs on, and whose model and effort where its own are empty.
 - `model`, `effort`: its own, in the words of that tool. `effort` is left out of the settings while it is empty.
 - `prompt`: its instructions, whole. The built-in ones are in `default_config`.
-- `enabled`: `false` leaves every recording's words unread: a request answers `judged: false` with an `error`.
+- `enabled`: `false` on `live_agent` leaves every recording's words unread: a request answers `judged: false`
+  with an `error`. On `live_listener` it has the careful model read every word.
 
 Only what differs from the defaults is kept, so a setting nobody chose follows the Host's own, a later built-in
-prompt too. A change counts from the next reading. `run_log` has each reading: `worked`, `unchanged`, `error` or
-`skipped`, without the words.
+prompt too. A change counts from the next reading. `run_log` has each reading, without the words: `worked` (for
+the listener: it woke the other), `unchanged`, `error` or `skipped`.
 
 The event `recording.live_agent` (`{"id", "recording_id"}`) says that the timeline changed. It carries no words.
 Discarding the session or deleting the recording deletes the words and the actions.

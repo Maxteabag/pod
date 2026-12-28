@@ -8,7 +8,8 @@ const PHONE: &str = "test-phone";
 
 /// A `codex` that keeps what it was asked and gives the next answer in `answers`, or nothing to
 /// do when there is none left. The answer `fail` is a model that does not answer, and while there
-/// is a file `hold` it is still reading.
+/// is a file `hold` it is still reading. As the model that listens it keeps what it heard in
+/// `heard`, wakes the other unless the next line of `wakes` says otherwise, and has `hold-listener`.
 const MODEL: &str = r#"#!/usr/bin/env python3
 import json
 import sys
@@ -18,25 +19,25 @@ from pathlib import Path
 args = sys.argv[1:]
 assert args[:1] == ["exec"], args
 schema = json.loads(Path(args[args.index("--output-schema") + 1]).read_text())
-item = schema["properties"]["actions"]["items"]
-for level in (schema, item):
+listens = "wake" in schema["properties"]
+for level in (schema,) if listens else (schema, schema["properties"]["actions"]["items"]):
     assert level["additionalProperties"] is False, level
     assert set(level["required"]) == set(level["properties"]), level
 asked = sys.stdin.read()
 root = Path("__ROOT__")
-with open(root / "asked", "a", encoding="utf-8") as log:
+with open(root / ("heard" if listens else "asked"), "a", encoding="utf-8") as log:
     log.write(json.dumps(json.loads(asked[asked.index("INPUT:\n") + 7:])) + "\n")
 given = {key: json.loads(value) for key, _, value in (arg.partition("=") for arg in args) if value.startswith('"')}
-with open(root / "ran", "a", encoding="utf-8") as log:
+with open(root / ("listened" if listens else "ran"), "a", encoding="utf-8") as log:
     told = Path(given["model_instructions_file"]).read_text(encoding="utf-8").strip()
     ran = {"model": args[args.index("--model") + 1], "effort": given.get("model_reasoning_effort", "")}
     log.write(json.dumps({**ran, "instructions": told}) + "\n")
-while (root / "hold").exists():
+while (root / ("hold-listener" if listens else "hold")).exists():
     time.sleep(0.02)
-answers = root / "answers"
+answers = root / ("wakes" if listens else "answers")
 waiting = answers.read_text().splitlines() if answers.exists() else []
 answers.write_text("".join(line + "\n" for line in waiting[1:]))
-said = waiting[0] if waiting else '{"actions": []}'
+said = waiting[0] if waiting else '{"wake": true}' if listens else '{"actions": []}'
 if said == "fail":
     sys.exit(1)
 print(json.dumps({"type": "thread.started", "thread_id": "00000000-0000-7000-8000-000000000320"}))
@@ -66,8 +67,11 @@ impl Stage {
         let host = self
             .place
             .start_in(OWNER, &[], &[("CLARP_CODEX_PROGRAM", &self.codex)]);
-        let deep = json!({"deep": {"backend": "codex", "model": "gpt-5.4", "effort": "low"}});
-        let (status, set) = host.ask("PATCH", "/janitors/defaults", Some(&deep));
+        let both = json!({
+            "deep": {"backend": "codex", "model": "gpt-5.4", "effort": "low"},
+            "fast": {"backend": "codex", "model": "gpt-5.4-fast", "effort": "minimal"},
+        });
+        let (status, set) = host.ask("PATCH", "/janitors/defaults", Some(&both));
         assert_eq!(status, 200, "{set}");
         host
     }
@@ -80,6 +84,14 @@ impl Stage {
     /// Everything the model was asked so far.
     fn asked(&self) -> Vec<Value> {
         self.logged("asked")
+    }
+
+    /// What the model that listens says of the next pauses, in order.
+    fn wakes(&self, wakes: &[bool]) {
+        let lines: Vec<_> = (wakes.iter())
+            .map(|wake| json!({"wake": wake}).to_string())
+            .collect();
+        std::fs::write(self.place.root.join("wakes"), lines.join("\n") + "\n").unwrap();
     }
 
     /// The model, effort and instructions of the last reading.
@@ -114,13 +126,25 @@ fn wants_live(what: &str, params: &Value) -> String {
 const SETTINGS: &str = "/modules/recordings/janitors/live_agent";
 const BUILT_IN: &str = include_str!("../../src/features/recordings/live_agent/prompt.txt");
 
+const LISTENER: &str = "/modules/recordings/janitors/live_listener";
+const LISTENS: &str = include_str!("../../src/features/recordings/live_agent/listener.txt");
+
 /// The Live Agent among the janitors of a module as the Host tells it.
 fn live_agent(module: &Value) -> Value {
+    janitor(module, "live_agent")
+}
+
+fn janitor(module: &Value, id: &str) -> Value {
     let mut janitors = module["janitors"].as_array().unwrap().iter();
-    janitors
-        .find(|row| row["id"] == "live_agent")
-        .unwrap()
-        .clone()
+    janitors.find(|row| row["id"] == id).unwrap().clone()
+}
+
+/// What each run of a janitor came to, the newest first.
+fn outcomes(host: &Host, id: &str) -> Vec<String> {
+    let row = janitor(&host.get("/modules/recordings"), id);
+    let runs = row["run_log"].as_array().unwrap().iter();
+    runs.map(|run| run["outcome"].as_str().unwrap().to_owned())
+        .collect()
 }
 
 fn set(host: &Host, fields: &Value) -> Value {
@@ -725,4 +749,139 @@ fn switched_off_in_the_settings_it_reads_nothing_and_does_nothing_it_was_about_t
     let read = pause(&host, &id, 2, "So is the pier.");
     assert_eq!(read["actions"][0]["status"], "applied", "{read}");
     assert_eq!(stage.asked()[1]["stream"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn a_fast_model_hears_every_word_and_the_careful_one_only_what_it_is_woken_for() {
+    let stage = Stage::new("sot-listener");
+    let host = stage.start();
+    let id = record(&host, "listener");
+    stage.wakes(&[false, false, true, false]);
+    let note = json!({"text": "The lamp is broken"});
+    stage.answers(&[&wants_live("lockdown.note_add", &note)]);
+
+    // It hears words settle and change, and says that they ask for nothing: nobody else reads them.
+    for (settled, unsettled) in [
+        (vec![(0, "The fog is in.")], "and the"),
+        (vec![], "and the pier"),
+    ] {
+        let quiet = talk(&host, &id, &settled, unsettled);
+        assert_eq!(
+            (&quiet["judged"], &quiet["decided"], &quiet["error"]),
+            (&json!(true), &json!([]), &Value::Null)
+        );
+    }
+    assert_eq!(stage.asked().len(), 0);
+    // The same words again are not listened to again.
+    assert_eq!(talk(&host, &id, &[], "and the pier")["judged"], false);
+    assert_eq!(stage.logged("heard").len(), 2);
+
+    // Woken, the other sees everything from the beginning, and does what it finds.
+    let unsettled = "and the pier note that the lamp is broken";
+    let done = talk(&host, &id, &[], unsettled);
+    assert_eq!(done["actions"][0]["status"], "applied", "{done}");
+    let asked = stage.asked();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0]["stream"][0]["text"], "The fog is in.");
+    assert_eq!(asked[0]["unsettled"], unsettled);
+    assert!(asked[0].get("read_before").is_none(), "{}", asked[0]);
+
+    // The one that listens sees the same, and how far the other has read.
+    pause(&host, &id, 1, "And the pier, note that the lamp is broken.");
+    let heard = stage.logged("heard");
+    assert_eq!(heard[2]["read_before"], Value::Null);
+    let before = json!({"segment": 0, "unsettled": unsettled});
+    assert_eq!(heard[3]["read_before"], before);
+    assert_eq!(heard[3]["done"][0]["do"], "lockdown.note_add");
+    let keys =
+        |view: &Value| -> Vec<String> { view.as_object().unwrap().keys().cloned().collect() };
+    let mut sees = keys(&heard[2]);
+    sees.retain(|key| key != "read_before");
+    assert_eq!(sees, keys(&asked[0]));
+    assert_eq!(stage.asked().len(), 1);
+
+    let ran = json!({"model": "gpt-5.4-fast", "effort": "minimal", "instructions": LISTENS.trim()});
+    assert_eq!(stage.logged("listened").pop().unwrap(), ran);
+    assert_eq!(stage.ran()["model"], "gpt-5.4");
+    let listened = ["unchanged", "worked", "unchanged", "unchanged"];
+    assert_eq!(outcomes(&host, "live_listener"), listened);
+    assert_eq!(outcomes(&host, "live_agent"), ["worked"]);
+}
+
+#[test]
+fn without_one_that_listens_the_careful_model_reads_every_word_itself() {
+    let stage = Stage::new("sot-no-listener");
+    let host = stage.start();
+    let id = record(&host, "no-listener");
+    let set = |path: &str, fields: Value| {
+        let (code, module) = host.ask("PATCH", path, Some(&fields));
+        assert_eq!(code, 200, "{module}");
+        module
+    };
+
+    // It gives no answer: what was said is not lost for that.
+    std::fs::write(stage.place.root.join("wakes"), "fail\n").unwrap();
+    let read = pause(&host, &id, 0, "The fog is in.");
+    assert_eq!(
+        (&read["judged"], &read["error"]),
+        (&json!(true), &Value::Null)
+    );
+    assert_eq!((stage.logged("heard").len(), stage.asked().len()), (1, 1));
+    assert_eq!(outcomes(&host, "live_listener"), ["error"]);
+
+    // Switched off.
+    set(LISTENER, json!({"enabled": false}));
+    assert_eq!(pause(&host, &id, 1, "It is quiet.")["judged"], true);
+    assert_eq!((stage.logged("heard").len(), stage.asked().len()), (1, 2));
+
+    // The same model for both would only be asked twice.
+    set(LISTENER, json!({"enabled": true, "default_tier": "deep"}));
+    assert_eq!(pause(&host, &id, 2, "A boat comes in.")["judged"], true);
+    assert_eq!((stage.logged("heard").len(), stage.asked().len()), (1, 3));
+
+    // With a model and instructions of its own it listens again.
+    stage.wakes(&[false]);
+    set(
+        LISTENER,
+        json!({"model": "gpt-5.5-fast", "prompt": "Wake for boats."}),
+    );
+    assert_eq!(pause(&host, &id, 3, "It is a small one.")["judged"], true);
+    assert_eq!(stage.asked().len(), 3);
+    let ran = json!({"model": "gpt-5.5-fast", "effort": "low", "instructions": "Wake for boats."});
+    assert_eq!(stage.logged("listened").pop().unwrap(), ran);
+
+    let (code, module) = host.ask("POST", &format!("{LISTENER}/reset"), None);
+    assert_eq!(code, 200, "{module}");
+    let row = janitor(&module, "live_listener");
+    assert_eq!(row["customized"], false, "{row}");
+    assert_eq!(row["current_config"]["default_tier"], "fast");
+    assert_eq!(row["current_config"]["prompt"], LISTENS);
+    assert_eq!(live_agent(&module)["customized"], false);
+}
+
+#[test]
+fn what_is_said_while_the_fast_model_listens_is_in_what_the_careful_one_reads() {
+    let stage = Stage::new("sot-meanwhile");
+    let host = stage.start();
+    let id = record(&host, "meanwhile");
+    let hold = stage.place.root.join("hold-listener");
+    std::fs::write(&hold, "").unwrap();
+    let (first, second) = std::thread::scope(|scope| {
+        let first = scope.spawn(|| talk(&host, &id, &[(0, "The fog is in.")], "note that"));
+        wait_for("the listening", || !stage.logged("heard").is_empty());
+        let settled = "Note that the lamp is broken.";
+        let second = scope.spawn(|| talk(&host, &id, &[(1, settled)], "and the boat"));
+        wait_for("the words", || timeline(&host, &id).len() == 2);
+        std::fs::remove_file(&hold).unwrap();
+        (first.join().unwrap(), second.join().unwrap())
+    });
+    let asked = stage.asked();
+    assert_eq!((stage.logged("heard").len(), asked.len()), (1, 1));
+    assert_eq!(asked[0]["stream"].as_array().unwrap().len(), 2);
+    assert_eq!(asked[0]["unsettled"], "and the boat");
+    assert_eq!(
+        (&first["judged"], &second["judged"]),
+        (&json!(true), &json!(false))
+    );
+    assert!(second["error"].is_null(), "{second}");
 }

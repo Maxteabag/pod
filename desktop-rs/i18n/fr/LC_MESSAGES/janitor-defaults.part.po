@@ -57,3 +57,11 @@ msgstr "Fil de pensée"
 #. Modules, what the Stream of Thought janitor does; its Live Agent is what listens while a recording runs
 msgid "Read what you say while a recording runs with its Live Agent on, and do what you ask for in passing."
 msgstr "Lit ce que vous dites pendant un enregistrement dont le Live Agent est activé, et fait ce que vous demandez en passant."
+
+#. Modules, name of a janitor (noun): it listens along with a recording for the janitor Stream of Thought
+msgid "Stream of Thought listener"
+msgstr "Écoute de Fil de pensée"
+
+#. Modules, what the Stream of Thought listener does; "such a recording" is one with its Live Agent on
+msgid "Listen to every word of such a recording, and wake Stream of Thought when you may be asking for something. Switched off, Stream of Thought reads every word itself."
+msgstr "Écoute chaque mot d'un tel enregistrement et réveille Fil de pensée quand vous demandez peut-être quelque chose. Si elle est désactivée, Fil de pensée lit lui-même chaque mot."
