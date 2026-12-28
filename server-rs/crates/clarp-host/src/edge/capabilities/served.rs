@@ -5,6 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // `artifact_count`, `total_artifact_count` and `GET /artifacts?library_id=` leave out Stories.
+    ("artifact_libraries_without_stories", 331),
     // `offset` on `GET /agent-files`, `total` and `next_offset` in its answer.
     ("agent_files_pages", 330),
     // `ended_next` on `GET /background-jobs`, and `ended_before` for the jobs that ended before.

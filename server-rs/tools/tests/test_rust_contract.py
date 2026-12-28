@@ -123,6 +123,7 @@ def test_optional_features_keep_their_introduction_contract():
         309: {"proactive_audit_log"},
         310: {"fluid_call_mode"},
         311: {"oracle_agent_mind"},
+        331: {"artifact_libraries_without_stories"},
         330: {"agent_files_pages", "background_jobs_ended_pages", "limits_lifted"},
         328: {"agent_portrait_remove", "agent_portrait_replace_oldest"},
         329: {"proactive_audit_steps"},

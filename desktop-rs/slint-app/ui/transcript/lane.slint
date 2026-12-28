@@ -1,9 +1,8 @@
 import { Space } from "@beauty/tokens.slint";
-import { ChatLook, Look, ChatText } from "../theme.slint";
+import { Look } from "../theme.slint";
 import { ArtifactCard } from "../artifacts.slint";
 import { MessageRow } from "models.slint";
 import { DayDivider } from "byline.slint";
-import { PlanPreflightControls } from "cards.slint";
 
 // Stack attachments below the message, outside its
 // text insets and clock column. The list measures and selects them as one row.
@@ -32,7 +31,6 @@ export component TranscriptLane inherits HorizontalLayout {
         @children
         for artifact in root.message.artifacts: VerticalLayout {
             width: root.card-width;
-            spacing: Space.tight * ChatText.scale;
             ArtifactCard {
                 pane-id: root.pane-id;
                 artifact: artifact;
@@ -40,12 +38,6 @@ export component TranscriptLane inherits HorizontalLayout {
                 preferred-width: root.card-width;
                 view-top: root.view-top;
                 view-bottom: root.view-bottom;
-                measuring: root.measuring;
-            }
-            if artifact.kind == "plan" && artifact.action != "" && ChatLook.plan-preflight-controls: PlanPreflightControls {
-                pane-id: root.pane-id;
-                plan-id: artifact.id;
-                initial-steps: "";
                 measuring: root.measuring;
             }
         }

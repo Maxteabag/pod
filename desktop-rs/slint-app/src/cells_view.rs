@@ -80,8 +80,9 @@ pub fn shows_tool(row: &PresentedRow, tool: &Value) -> bool {
 /// For each presented row, the session's artifacts made while it was being
 /// written: an artifact belongs to the earliest reply stamped at or after
 /// its creation, or the latest reply when it came after them all. Artifacts
-/// without a creation time stay out of the transcript, as do `story`
-/// artifacts (which live in the Stories strip/viewer and Artifacts Library).
+/// without a creation time stay out of the transcript, as do Stories (their
+/// strip and viewer show them) and goals and plans (Goals, the profile,
+/// Updates and the Artifacts lists do).
 /// A row's cards are in the order they were made, not the list's (newest
 /// updated first, so a card that changed would otherwise jump ahead of its
 /// neighbours).
@@ -102,7 +103,7 @@ pub fn artifacts_by_row(rows: &[PresentedRow], artifacts: &[Value], has_more: bo
     // The latest reply (the last one stamped latest).
     let last = stamps.iter().enumerate().filter_map(|(i, s)| s.map(|s| (s, i))).max().map(|(_, i)| i);
     for artifact in artifacts {
-        if text(artifact, "type").trim().eq_ignore_ascii_case("story") {
+        if !clarp_core::artifact_summary::shows_in_chat(&text(artifact, "type")) {
             continue;
         }
         // The turn that published it, when the Host names it (Host contract
@@ -267,5 +268,27 @@ mod tests {
         assert!(placed[0].is_empty());
         let ids: Vec<String> = placed[1].iter().map(|v| text(v, "artifact_id")).collect();
         assert_eq!(ids, vec!["doc-1", "img-1", "form-1", "dec-1"]);
+    }
+
+    #[test]
+    fn goals_and_plans_never_stand_in_the_chat() {
+        let at = |t: &str| clarp_core::protocol::parse_iso_date(t).unwrap().timestamp_millis();
+        let mut rows = vec![
+            row("q1", "user", "2026-12-28T10:00:00Z"),
+            row("a1", "assistant", "2026-12-28T10:01:00Z"),
+        ];
+        rows[1].message.trace_id = "turn-1".into();
+        let made = at("2026-12-28T10:00:10Z");
+        let artifacts = [
+            json!({"artifact_id": "working", "type": "plan", "status": "active", "created_at": made, "source_trace_id": "turn-1"}),
+            json!({"artifact_id": "finished", "type": "plan", "status": "completed", "created_at": made}),
+            json!({"artifact_id": "goal", "type": "goal", "created_at": made}),
+            json!({"artifact_id": "task", "type": "live_task", "created_at": made}),
+            json!({"artifact_id": "report", "type": "html_form", "created_at": made, "source_trace_id": "turn-1"}),
+        ];
+        let placed = artifacts_by_row(&rows, &artifacts, false);
+        assert!(placed[0].is_empty());
+        let ids: Vec<String> = placed[1].iter().map(|v| text(v, "artifact_id")).collect();
+        assert_eq!(ids, vec!["report"]);
     }
 }

@@ -289,9 +289,14 @@ pub fn kind_of(artifact_type: &str, mime_type: &str) -> Kind {
     }
 }
 
+/// Who the Host says published the files it keeps for Stories: the Story
+/// tool and the Storyteller. An agent's own file shown in a Story has its own
+/// publisher and stays in the gallery.
+const STORY_PUBLISHERS: [&str; 2] = ["clarp-story", "storyteller"];
+
 fn from_media(row: &Value) -> Option<Publication> {
     let id = text(row, "asset_id");
-    if id.is_empty() {
+    if id.is_empty() || STORY_PUBLISHERS.contains(&text(row, "created_by")) {
         return None;
     }
     let caption = text(row, "caption");
@@ -323,8 +328,9 @@ fn from_artifact(row: &Value) -> Option<Publication> {
         return None;
     }
     let kind_name = text(row, "type");
-    // Questions and decisions belong to Updates and the chat, not the gallery.
-    if clarp_core::artifact_summary::asks_the_user(kind_name) {
+    // Questions and decisions belong to Updates and the chat, Stories to
+    // their strip, not the gallery.
+    if !clarp_core::artifact_summary::is_library_artifact(kind_name) {
         return None;
     }
     let mime = text(row, "mime_type");

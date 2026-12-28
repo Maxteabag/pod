@@ -111,10 +111,10 @@ impl<'a, P: ArtifactsLibraryDataPort + ?Sized>
     }
 }
 
-/// The rows an Artifacts list shows: the Updates feed without the questions,
-/// decisions and approvals put to the user, open or answered.
+/// The rows an Artifacts list shows: the Updates feed (which has no Stories)
+/// without the questions, decisions and approvals put to the user, open or answered.
 pub fn library_listed(values: &[Value]) -> impl Iterator<Item = &Object> {
-    updates_listed(values).filter(|row| !clarp_core::artifact_summary::asks_the_user(row.get("type").and_then(Value::as_str).unwrap_or_default()))
+    updates_listed(values).filter(|row| clarp_core::artifact_summary::is_library_artifact(row.get("type").and_then(Value::as_str).unwrap_or_default()))
 }
 
 fn text(object: &Object, key: &str) -> String {

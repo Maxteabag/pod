@@ -549,13 +549,15 @@ impl Engine {
     }
 
     /// Count of artifacts with non-empty `artifact_id` belonging to `session`,
-    /// without cloning `serde_json::Value` rows.
+    /// without its Stories and without cloning `serde_json::Value` rows.
     pub fn artifact_count_for_session(&self, session: &str) -> usize {
         self.session_artifacts(session)
             .filter(|a| {
-                a.get("artifact_id")
-                    .and_then(Value::as_str)
-                    .is_some_and(|id| !id.is_empty())
+                let kind = a.get("type").and_then(Value::as_str).unwrap_or_default();
+                !clarp_core::artifact_summary::is_story(kind)
+                    && a.get("artifact_id")
+                        .and_then(Value::as_str)
+                        .is_some_and(|id| !id.is_empty())
             })
             .count()
     }

@@ -36,6 +36,28 @@ pub fn asks_the_user(artifact_type: &str) -> bool {
     matches!(artifact_type, "decision" | "question")
 }
 
+/// A Story: seen in the Stories strip and its viewer, never as an artifact.
+pub fn is_story(artifact_type: &str) -> bool {
+    artifact_type.trim().eq_ignore_ascii_case("story")
+}
+
+/// A goal or plan an agent works by. It is read in Goals, the agent's profile,
+/// Updates and the Artifacts lists.
+pub fn is_goal(artifact_type: &str) -> bool {
+    matches!(artifact_type.trim().to_ascii_lowercase().as_str(), "plan" | "goal" | "live_task")
+}
+
+/// Whether an Artifacts list shows it and an Artifacts count includes it.
+pub fn is_library_artifact(artifact_type: &str) -> bool {
+    !asks_the_user(artifact_type) && !is_story(artifact_type)
+}
+
+/// Whether it stands as a card among the messages of its chat. Nobody asked
+/// for a goal's card there, and a Story has its own strip.
+pub fn shows_in_chat(artifact_type: &str) -> bool {
+    !is_story(artifact_type) && !is_goal(artifact_type)
+}
+
 /// The Host offers summary rows: the feature is listed and
 /// `contract.features` gives it a positive introduction contract. That value
 /// is whatever contract the feature landed in, not a version of the feature,

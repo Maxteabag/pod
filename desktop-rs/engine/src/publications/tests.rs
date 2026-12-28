@@ -39,6 +39,25 @@ use super::book::*;
     }
 
     #[test]
+    fn stories_and_the_files_made_for_them_stay_out_of_the_gallery() {
+        let mut made = image("made", 10);
+        made["created_by"] = json!("clarp-story");
+        let mut told = image("told", 11);
+        told["created_by"] = json!("storyteller");
+        let mut own = image("own", 12);
+        own["created_by"] = json!("agent");
+        let artifacts = [
+            artifact("s1", "story", 10, json!({"url": "/media/made", "mime_type": "image/png"})),
+            artifact("s2", "story", 11, json!({"url": "/media/told", "mime_type": "image/png"})),
+            artifact("s3", "story", 13, json!({"url": "/media/own", "mime_type": "image/png"})),
+            artifact("s4", "story", 14, json!({})),
+        ];
+        let items = merge(&[made, told, own], &artifacts, None);
+        assert_eq!(items.iter().map(|p| p.key.as_str()).collect::<Vec<_>>(), ["media:own"]);
+        assert_eq!(items[0].artifact_id, "", "the agent's own file, not the Story showing it");
+    }
+
+    #[test]
     fn two_artifacts_naming_one_recording_keep_the_newer() {
         let artifacts = [
             artifact("old", "audio", 5, json!({"url": "/media/r", "mime_type": "audio/mpeg"})),

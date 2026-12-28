@@ -32,7 +32,7 @@ fn matching_artifacts<'a>(
                         && listing.in_library(artifact)
                         && (listing.session.is_empty() || artifact.session == listing.session)
                         && (listing.agent_id.is_empty() || artifact.agent_id == listing.agent_id)
-                        && (listing.kind.is_empty() || artifact.kind == listing.kind)
+                        && listing.of_kind(artifact)
                         && (needle.is_empty()
                             || artifact.title.to_lowercase().contains(needle)
                             || artifact.summary.to_lowercase().contains(needle))

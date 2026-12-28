@@ -86,6 +86,8 @@ another custom library (up to ten deep before `limits_lifted`, contract 330):
   top; leaving the field out keeps it where it is. What is below it moves along.
 - `GET /artifact-libraries` shows `parent_library_id`, `depth`, `child_library_count`,
   `descendant_library_count` and `total_artifact_count`; `artifact_count` is what is directly in it.
+  From contract 331 (`artifact_libraries_without_stories`) neither count includes Stories, and
+  `GET /artifacts?library_id=` lists them only with `type=story`.
 - `GET /artifacts?library_id=<library_id>&include_sublibraries=true` also lists what is in the
   libraries below.
 - Deleting a library moves the libraries in it one step up. None is deleted with it.

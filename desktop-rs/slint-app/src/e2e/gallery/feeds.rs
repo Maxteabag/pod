@@ -242,6 +242,13 @@ pub(super) fn organization(w: &AppWindow) {
     org.set_active_tab("members".into());
 }
 
+/// The goal as the Host lists it, once it does.
+fn goal_row() -> Option<serde_json::Value> {
+    let app = app_now();
+    let engine = app.engine.borrow();
+    engine.library_artifact("rail-guide", "rachel").cloned()
+}
+
 /// Open a plan whose goal has an outcome and a dated history.
 pub(super) fn goal(stages: &mut Vec<Stage>, out: &str) {
     stages.push((
@@ -258,28 +265,20 @@ pub(super) fn goal(stages: &mut Vec<Stage>, out: &str) {
     ));
     stages.push(capture(
         out,
-        "goal-01-card",
+        "goal-01-chat",
+        |_| goal_row().is_some(),
         |w| {
-            rows(w).iter().any(|row| {
-                row.artifacts.iter().any(|card| {
-                    card.id == "rail-guide"
-                        && card.progress_count == "1/3"
-                        && !card.action.is_empty()
-                })
-            })
-        },
-        |w| {
+            let card = crate::artifacts_view::artifact_item(&goal_row().unwrap_or_default());
             check(
-                rows(w).iter().any(|row| {
-                    row.artifacts.iter().any(|card| {
-                        card.id == "rail-guide"
-                            && card.progress_count == "1/3"
-                            && (card.progress_value - 1.0 / 3.0).abs() < 0.001
-                            && card.current == "Verify the step-free walk to the quay with luggage"
-                            && !card.current_blocked
-                    })
-                }),
-                "the full plan shows one third and names the active step",
+                card.progress_count == "1/3"
+                    && (card.progress_value - 1.0 / 3.0).abs() < 0.001
+                    && card.current == "Verify the step-free walk to the quay with luggage"
+                    && !card.current_blocked,
+                "the full plan is one third done and names the active step",
+            );
+            check(
+                rows(w).iter().all(|row| row.artifacts.iter().all(|card| card.id != "rail-guide")),
+                "the goal puts no card in the chat",
             );
             w.global::<crate::ArtifactBridge>()
                 .invoke_open("rail-guide".into())
@@ -301,7 +300,7 @@ pub(super) fn goal(stages: &mut Vec<Stage>, out: &str) {
             let summary = w.global::<crate::ReportBridge>().get_summary();
             check(
                 summary.ends_with(", 1/3 done"),
-                &format!("the viewer agrees with the inline count {summary:?}"),
+                &format!("the viewer agrees with the plan's count {summary:?}"),
             );
             let outcome = native_ui_checks::element("reader-plan-outcome");
             check(

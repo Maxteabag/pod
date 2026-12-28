@@ -450,7 +450,20 @@ impl Listing {
         let library_id = artifact.effective_library_id();
         library_id == self.library_id || self.sublibraries.contains(&library_id)
     }
+
+    /// Whether an artifact is of the kind that is asked for. A library asked for without a kind
+    /// has no Stories in it; a list that names no library keeps them, since apps read theirs there.
+    pub fn of_kind(&self, artifact: &Artifact) -> bool {
+        if self.kind.is_empty() {
+            self.library_id.is_empty() || artifact.kind != STORY
+        } else {
+            artifact.kind == self.kind
+        }
+    }
 }
+
+/// A Story: shown in the apps' Stories, and in no library or its count.
+pub const STORY: &str = "story";
 
 /// The artifacts of one agent.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -608,7 +621,7 @@ pub fn list(shelves: &[Shelf<'_>], listing: &Listing, now: i64) -> Vec<Value> {
         artifact.listed()
             && (listing.session.is_empty() || artifact.session == listing.session)
             && (listing.agent_id.is_empty() || artifact.agent_id == listing.agent_id)
-            && (listing.kind.is_empty() || artifact.kind == listing.kind)
+            && listing.of_kind(artifact)
             && (needle.is_empty()
                 || artifact.title.to_lowercase().contains(&needle)
                 || artifact.summary.to_lowercase().contains(&needle))

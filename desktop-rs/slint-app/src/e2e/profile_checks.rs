@@ -355,7 +355,9 @@ pub(super) fn extras_check(out: String) {
     ]});
     // 09:59 UTC: made while the reply was being written.
     let artifacts = json!({"session": "rachel", "artifacts": [
-        {"artifact_id": "plan1", "type": "plan", "title": "Ship plan", "summary": "Three steps to release", "status": "active",
+        {"artifact_id": "run1", "type": "workflow_run", "title": "Release run", "summary": "Three steps to release", "status": "active",
+         "session": "rachel", "total_steps": 3, "completed_steps": 1, "created_at": 1790675940000_i64},
+        {"artifact_id": "plan1", "type": "plan", "title": "Ship plan", "status": "active",
          "session": "rachel", "plan": {"total_count": 3, "completed_count": 1}, "created_at": 1790675940000_i64},
         {"artifact_id": "old", "type": "document", "title": "Undated", "session": "rachel"}]});
     let stages: Vec<Stage> = vec![
@@ -375,8 +377,8 @@ pub(super) fn extras_check(out: String) {
             check(reply.activity_label == "2 tool calls" && !reply.expanded, &format!("display cells fold behind the reply's toggle: {:?}", reply.activity_label));
             let card = reply.artifacts.row_data(0).expect("artifact");
             check(
-                reply.artifacts.row_count() == 1 && card.title == "Ship plan" && card.label == "Plan" && card.progress == "1 / 3 completed" && card.outcome == "active",
-                "the artifact made during the reply shows as a card under it (the undated one does not)",
+                reply.artifacts.row_count() == 1 && card.title == "Release run" && card.label == "Workflow run" && card.progress == "1 / 3 completed" && card.outcome == "active",
+                "the artifact made during the reply shows as a card under it (the undated one and the plan do not)",
             );
             window.invoke_toggle_activity(app_now().active_id(), "x2".into(), "".into());
             true
@@ -394,14 +396,14 @@ pub(super) fn extras_check(out: String) {
             let tools: Vec<String> = reply.tools.iter().map(|t| t.name.to_string()).collect();
             check(tools == ["Edit"], &format!("cells stand in for the tool calls except edits: {tools:?}"));
             use i_slint_core::{item_tree::ItemRc, window::WindowInner};
-            let plan = reply.artifacts.row_data(0).expect("plan card");
+            let run = reply.artifacts.row_data(0).expect("workflow card");
             let root = ItemRc::new_root(WindowInner::from_pub(window.window()).component());
             let chat = super::chrome_layout_checks::descendant(&root, &format!("chat:{}", app_now().active_id()));
             let count = chat.and_then(|pane| super::gallery::errorbar::label_bounds(&pane, "1/3"));
             check(
-                plan.progress_count == "1/3" && (plan.progress_value - 1.0 / 3.0).abs() < 0.001
+                run.progress_count == "1/3" && (run.progress_value - 1.0 / 3.0).abs() < 0.001
                     && count.is_some(),
-                &format!("the visible plan count and bar match the summary without a step list {count:?}"),
+                &format!("the visible step count and bar match the summary without a step list {count:?}"),
             );
             shot(&out1, "extras-01-cells");
             check(crate::commands::run(&app_now(), window, "setting:showWhenReady"), "Show replies when finished turns on");

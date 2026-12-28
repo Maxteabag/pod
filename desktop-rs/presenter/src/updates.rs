@@ -130,7 +130,10 @@ pub fn updates_listed(values: &[Value]) -> impl Iterator<Item = &Object> {
     values
         .iter()
         .filter_map(Value::as_object)
-        .filter(|artifact| artifact.get("type").and_then(Value::as_str) != Some("workflow_run"))
+        .filter(|artifact| {
+            let kind = artifact.get("type").and_then(Value::as_str).unwrap_or_default();
+            kind != "workflow_run" && !clarp_core::artifact_summary::is_story(kind)
+        })
 }
 
 /// Byte offsets refer to the original source even when the target needs unescaping.

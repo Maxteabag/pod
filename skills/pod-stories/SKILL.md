@@ -9,6 +9,8 @@ description: Publish bite-sized, visual-first Pod Stories (screenshots, animated
 
 Share quick, visual-first Stories in the user's Pod Story strip whenever you have something genuinely worth seeing: a slick UI build, a before/after screenshot, an animated GIF or short video clip of an app, game, chart, or animation in action, a visual milestone, or a cool discovery.
 
+A Story is not an artifact to the user: it shows in the Stories strip and its viewer, and Pod Desktop leaves it out of every Artifacts list and count. Something they should find again later is published with its own artifact skill, not only as a Story.
+
 ## Visuals First
 
 Stories are meant to be glanced at, not read like reports. Always lead with a real visual:

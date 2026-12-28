@@ -88,6 +88,7 @@ pub(super) fn workspace_chrome(out: String) {
             let seed = serde_json::json!({"seed": [
                 {"session":"rachel", "artifact_id":"one", "type":"document", "title":"First"},
                 {"session":"rachel", "artifact_id":"two", "type":"plan", "title":"Second"},
+                {"session":"rachel", "artifact_id":"glimpse", "type":"story", "title":"A Story counts nowhere"},
                 {"session":"other", "artifact_id":"three", "type":"report", "title":"Third"}
             ]});
             control("/__control/stream", &seed).unwrap();
@@ -95,7 +96,7 @@ pub(super) fn workspace_chrome(out: String) {
             true
         })),
         ("rail before opening library", Box::new(|app, window, _| {
-            if app.engine.borrow().updates_loading() || app.engine.borrow().update_artifacts().len() != 3 {
+            if app.engine.borrow().updates_loading() || app.engine.borrow().update_artifacts().len() != 4 {
                 return false;
             }
             rail_centers(window);

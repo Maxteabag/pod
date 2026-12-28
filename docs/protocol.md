@@ -4305,7 +4305,9 @@ custom row, with what contract 316 adds after `archived_at`:
 
 - `parent_library_id` is absent at the top. `depth` is 0 there and one more for each library above.
 - `artifact_count` counts what is directly in the library, as before. `total_artifact_count` adds
-  what is in every library below it.
+  what is in every library below it. Since Host contract 331 (feature
+  `artifact_libraries_without_stories`) neither counts a Story (`type` `story`), `latest_artifact_at`
+  does not follow one, and an agent with nothing but Stories has no row.
 - `child_library_count` counts the libraries directly in it, `descendant_library_count` all below.
 - Agents' rows (`"kind": "agent"`) have none of these five.
 
@@ -4329,6 +4331,10 @@ where it stood, and its own artifacts go back to their agents' libraries. `200` 
 `include_sublibraries=true` (or `1`) it lists what is in every library below it as well, in one order and
 under the same `limit` and `offset`. Any value but `true`, `1`, `false` and `0` is `400`. Without a
 `library_id` it changes nothing. An earlier Host ignores it: ask only where the feature is.
+
+Since Host contract 331 a library lists no Stories unless `type=story` asks for them. `GET /artifacts`
+without a `library_id` still lists them among the rest, which apps read their Stories from; a client
+that shows or counts artifacts from that list leaves out `type` `story`.
 
 Every change sends `{"type": "artifact_libraries_changed"}`: read the libraries again.
 

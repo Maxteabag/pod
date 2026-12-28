@@ -333,6 +333,28 @@ fn library_filter_combines_host_category_and_library_name_search() {
 }
 
 #[test]
+fn stories_are_in_no_list_count_or_library_and_plans_still_are() {
+    use clarp_presenter::artifacts_library::library_choices;
+    let port = FakeArtifactsPort {
+        artifacts: vec![
+            json!({"artifact_id":"doc","type":"document","session":"ada","agent_id":"a","agent_name":"Ada"}),
+            json!({"artifact_id":"goal","type":"plan","session":"ada","agent_id":"a","agent_name":"Ada"}),
+            json!({"artifact_id":"glimpse","type":"story","session":"ada","agent_id":"a","agent_name":"Ada"}),
+            json!({"artifact_id":"only","type":"story","session":"bo","agent_id":"b","agent_name":"Bo"}),
+        ],
+        ..Default::default()
+    };
+    let vm = project_artifacts_library(&port, ArtifactFilter::All, "", None, Utc::now());
+    let mut ids: Vec<&str> = vm.items.iter().map(|i| i.id.as_str()).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["doc", "goal"]);
+    assert_eq!((vm.total_count, vm.count_all, vm.count_media, vm.count_plans), (2, 2, 0, 1));
+    let choices = library_choices(&port, []);
+    assert_eq!(choices.len(), 1, "an agent with nothing but Stories has no library");
+    assert_eq!(choices[0].row.artifact_count, 2);
+}
+
+#[test]
 fn choices_keep_empty_custom_libraries_and_synthesize_legacy_agent_counts() {
     use clarp_core::artifact_libraries::{Kind, Library};
     use clarp_presenter::artifacts_library::library_choices;

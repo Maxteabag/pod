@@ -11,6 +11,11 @@ route. A goal is the outcome commitment. Its plan is your current strategy.
 The native provider's goal loop is a separate execution capability, not the
 Host commitment. Host recovery yields while a native goal owns continuation.
 
+A goal is not posted in the chat. Creating or updating one draws no card among
+the messages in Pod Desktop; the user finds it in Goals, on your profile and in
+Updates. Say in your reply what they need to know, and point to the goal only
+when they ask for it.
+
 Verify your session/native binding using `pod-sessions` before creating work.
 State the authorized outcome, evidence needed to establish it, explicit limits,
 and a useful initial strategy. Choose steps, collaborators and timing yourself.

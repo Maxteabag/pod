@@ -20,6 +20,85 @@ fn ids(body: &Value) -> Vec<&str> {
         .collect()
 }
 
+/// Stories count in no library, and the lists the apps read their Stories from keep them.
+#[test]
+fn stories_are_in_no_library_and_stay_where_apps_read_them() {
+    let place = Place::new("libraries-without-stories");
+    let host = place.start();
+    let author = host.new_agent("Library Author");
+    let teller = host.new_agent("Story Teller");
+    let own = format!("agent:{}", bound_privacy::agent_id(&host, &author));
+    host.post(
+        "/artifact-libraries",
+        json!({"name":"Shelf","library_id":"lib-shelf"}),
+    );
+    let story = |session: &str, id: &str, library: Option<&str>| {
+        let mut body = json!({"session": session, "type": "story", "title": id,
+            "artifact_id": id, "status": "ready", "payload": {"content": "a glimpse"}});
+        if let Some(library) = library {
+            body["library_id"] = json!(library);
+        }
+        let (status, made) = host.ask("POST", "/artifacts", Some(&body));
+        assert_eq!(status, 201, "{made}");
+    };
+    assert_eq!(publish(&host, &author, "kept", None).0, 201);
+    assert_eq!(publish(&host, &author, "shelved", Some("lib-shelf")).0, 201);
+    story(&author, "glimpse", None);
+    story(&author, "shelved-glimpse", Some("lib-shelf"));
+    story(&teller, "only-glimpse", None);
+
+    let answer = host.get("/artifact-libraries");
+    let rows = answer["libraries"].as_array().unwrap();
+    let counts: Vec<_> = rows
+        .iter()
+        .map(|row| (row["library_id"].as_str().unwrap(), &row["artifact_count"]))
+        .collect();
+    assert_eq!(
+        counts,
+        [("lib-shelf", &json!(1)), (own.as_str(), &json!(1))],
+        "no row for an agent with nothing but Stories"
+    );
+    assert_eq!(rows[0]["total_artifact_count"], 1);
+
+    assert_eq!(
+        ids(&host.get("/artifacts?library_id=lib-shelf")),
+        ["shelved"]
+    );
+    assert_eq!(
+        ids(&host.get(&format!("/artifacts?library_id={own}"))),
+        ["kept"]
+    );
+    assert_eq!(
+        ids(&host.get("/artifacts?library_id=lib-shelf&type=story")),
+        ["shelved-glimpse"]
+    );
+    let sorted = |path: &str| {
+        let answer = host.get(path);
+        let mut found: Vec<String> = ids(&answer).into_iter().map(str::to_owned).collect();
+        found.sort_unstable();
+        found
+    };
+    assert_eq!(
+        sorted("/artifacts?type=story"),
+        ["glimpse", "only-glimpse", "shelved-glimpse"]
+    );
+    assert_eq!(
+        sorted("/artifacts"),
+        [
+            "glimpse",
+            "kept",
+            "only-glimpse",
+            "shelved",
+            "shelved-glimpse"
+        ],
+        "released apps read their Stories here"
+    );
+    assert_eq!(
+        sorted(&format!("/artifacts?session={author}")),
+        ["glimpse", "kept", "shelved", "shelved-glimpse"]
+    );
+}
+
 #[test]
 fn artifact_library_crud_keeps_assignments_and_cache_keys_consistent() {
     let place = Place::new("artifact-libraries");

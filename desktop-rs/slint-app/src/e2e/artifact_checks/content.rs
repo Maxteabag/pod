@@ -2,55 +2,47 @@ use super::*;
 
 // ---- plan
 
+/// Plans never stand among the messages. What opens one from Goals, the
+/// profile or a list shows its steps, goal and progress.
 pub(super) fn plan_stages(out: &str) -> Vec<Stage> {
     let (out, out2) = (out.to_owned(), out.to_owned());
-    let ids = ["plan-ship", "plan-done", "plan-blocked", "plan-missing", "plan-last"];
-    let before: Rc<RefCell<Vec<(String, f32)>>> = Rc::default();
-    let before2 = before.clone();
+    const IDS: [&str; 5] = ["plan-ship", "plan-done", "plan-blocked", "plan-missing", "plan-last"];
+    // The Host lists them all, and the replies they were made in are drawn.
+    let listed = |app: &crate::App, window: &crate::AppWindow| {
+        IDS.iter().all(|id| !fixture(app, id).is_null() && rows(window).iter().any(|row| row.id == format!("made-{id}").as_str()))
+    };
     let mut stages = load_chat("art-plan", &["plan"]);
     stages.extend::<Vec<Stage>>(vec![
-        ("plan cards", Box::new(move |app, window, elapsed| {
-            if !placed(window, &ids, elapsed) {
+        ("plans stay out of the chat", Box::new(move |app, window, elapsed| {
+            if !listed(app, window) || elapsed < Duration::from_millis(400) {
                 return false;
             }
-            let ship = card(window, "plan-ship").expect("ship");
+            check(cards(window).is_empty(), &format!("no plan is a card in the chat: {:?}", cards(window).iter().map(|(_, a)| a.id.to_string()).collect::<Vec<_>>()));
+            let item = |id: &str| crate::artifacts_view::artifact_item(&fixture(app, id));
+            let ship = item("plan-ship");
             // iOS counts items and subtasks completed against the plan's total.
             check(ship.label == "Plan" && ship.progress_count == "2/5" && (ship.progress_value - 0.4).abs() < 0.01, &format!("a plan's progress: {:?} {}", ship.progress_count, ship.progress_value));
             check(ship.current == "Port the transcript to Slint without changing how it scrolls for a reader who is up", &format!("and the step under way: {:?}", ship.current));
-            check(ship.action == "Open plan", &format!("it opens: {:?}", ship.action));
-            let done = card(window, "plan-done").expect("done");
+            let done = item("plan-done");
             check(done.progress_count == "1/1" && done.progress_value >= 0.99 && done.current.is_empty(), &format!("a finished plan: {:?} {:?}", done.progress_count, done.current));
-            let blocked = card(window, "plan-blocked").expect("blocked");
-            check(blocked.badge == "Failed" && blocked.failed, &format!("a blocked plan shows as failed: {:?}", blocked.badge));
-            check(blocked.current == "Wait for the DBA" && blocked.current_blocked, &format!("and names its blocked step: {:?}", blocked.current));
-            let missing = card(window, "plan-missing").expect("missing");
-            check(missing.progress_value < 0.0 && missing.current == "Plan details unavailable" && !missing.action.is_empty(), &format!("a plan without its details says so: {:?}", missing.current));
+            let blocked = item("plan-blocked");
+            check(blocked.badge == "Failed" && blocked.failed && blocked.current == "Wait for the DBA" && blocked.current_blocked, &format!("a blocked plan names its blocked step: {:?} {:?}", blocked.badge, blocked.current));
+            let missing = item("plan-missing");
+            check(missing.progress_value < 0.0 && missing.current == "Plan details unavailable", &format!("a plan without its details says so: {:?}", missing.current));
+            shot(&out, "artifacts-05-plan");
             app.focus_transcript();
             true
         })),
-        ("plan keyboard", Box::new(|_, _, _| {
+        ("open a plan", Box::new(|_, window, _| {
             if !report().transcript_focused {
                 return false;
             }
-            headless::press(slint::platform::Key::Home);
-            true
-        })),
-        ("plan first card", Box::new(move |app, _, elapsed| {
-            let shown = crate::artifacts_view::on_screen(app);
-            if shown.first().map(String::as_str) != Some("plan-ship") && elapsed < Duration::from_secs(3) {
-                if elapsed.as_millis() % 500 < 100 {
-                    headless::press(slint::platform::Key::Home);
-                }
-                return false;
-            }
-            shot(&out, "artifacts-05-plan");
-            headless::press("j");
-            headless::press("o");
+            window.global::<ArtifactBridge>().invoke_open("plan-ship".into());
             true
         })),
         ("plan opens", Box::new(move |_, window, elapsed| {
             if window.get_overlay() != "report" {
-                return elapsed > Duration::from_secs(2) && { check(false, &format!("O opens the plan: overlay {:?}", window.get_overlay())); true };
+                return elapsed > Duration::from_secs(2) && { check(false, &format!("a plan opens when asked for: overlay {:?}", window.get_overlay())); true };
             }
             check(window.global::<crate::ReportBridge>().get_title() == "Ship the Slint desktop client to the beta group before the end of the quarter", "the plan opens in the report viewer, under its title");
             check(window.global::<crate::ReportBridge>().get_summary() == "Ship 2.0, Beta testers on the Slint app, 2/5 done", &format!("with its plan, goal and progress: {:?}", window.global::<crate::ReportBridge>().get_summary()));
@@ -67,28 +59,19 @@ pub(super) fn plan_stages(out: &str) -> Vec<Stage> {
                 return false;
             }
             check(window.get_overlay().is_empty() && report().transcript_focused, "Escape closes it, back on the chat");
-            headless::press(slint::platform::Key::End);
+            check(control("/__control/artifact-settle", &json!({"session": "art-plan", "more": ""})).is_ok(), "the Host moves the plans on");
             true
         })),
-        ("plans move on", Box::new(move |app, _, elapsed| {
-            let shown = crate::artifacts_view::on_screen(app);
-            if !shown.contains(&"plan-last".to_owned()) && elapsed < Duration::from_secs(3) {
-                return false;
-            }
-            *before.borrow_mut() = crate::artifacts_view::card_heights(app);
-            let more = "";
-            check(control("/__control/artifact-settle", &json!({"session": "art-plan", "more": more})).is_ok(), "the Host moves the plans on");
-            true
-        })),
-        ("plans moved on", Box::new(move |app, window, elapsed| {
-            let moved = card(window, "plan-ship").is_some_and(|c| c.current == "Write the release notes" && c.progress_count == "4/5")
-                && card(window, "plan-last").is_some_and(|c| c.progress_count == "2/2" && c.current.is_empty());
-            if !moved || elapsed < Duration::from_millis(800) {
+        ("plans moved on", Box::new(|app, window, elapsed| {
+            let item = |id: &str| crate::artifacts_view::artifact_item(&fixture(app, id));
+            let moved = item("plan-ship").current == "Write the release notes" && item("plan-last").progress_count == "2/2";
+            if !moved {
                 return elapsed > Duration::from_secs(5) && { check(false, "the plans move on: the next step under way, the last plan done"); true };
             }
-            let changed = changed_heights(&before2.borrow(), &crate::artifacts_view::card_heights(app));
-            let measured: Vec<String> = before2.borrow().iter().map(|(id, _)| id.clone()).collect();
-            check(measured.contains(&"plan-last".to_owned()) && changed.is_empty(), &format!("a plan moving on or finishing keeps its height: {changed:?} of {measured:?}"));
+            if elapsed < Duration::from_millis(800) {
+                return false;
+            }
+            check(cards(window).is_empty(), "a plan moving on or finishing puts no card in the chat");
             true
         })),
     ]);

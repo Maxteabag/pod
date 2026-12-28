@@ -531,7 +531,7 @@ fn decision_stages(out: &str) -> Vec<Stage> {
 fn viewer_stages(out: &str) -> Vec<Stage> {
     let out = out.to_owned();
     let mut stages: Vec<Stage> = Vec::new();
-    for (id, kind) in [("plan-ship-k", "Plan"), ("doc-huge-k", ""), ("res-market-k", "Research"), ("cc-big-k", "Code change"), ("data-sales-k", "Data"), ("rel-ready-k", "Release")] {
+    for (id, kind) in [("doc-huge-k", ""), ("res-market-k", "Research"), ("cc-big-k", "Code change"), ("data-sales-k", "Data"), ("rel-ready-k", "Release")] {
         stages.extend(reach(id));
         stages.push(keys("open the viewer", vec![c("o")]));
         stages.push((Box::leak(format!("{id} viewer").into_boxed_str()), Box::new(move |_, window, elapsed| {
@@ -783,7 +783,7 @@ fn hint_stages(out: &str) -> Vec<Stage> {
         check(!ids.is_empty() && bare.is_empty(), &format!("every card with an action shows its keys as hints: without {bare:?}"));
         check(hints("dec-click-k") == ["1 Turn on", "2 Not now", "Send", "Del Discard"], &format!("an approval (Send has no key before a choice): {:?}", hints("dec-click-k")));
         check(hints("q-click-k") == ["Send", "Del Discard"], &format!("a question (its options are numbered): {:?}", hints("q-click-k")));
-        check(hints("plan-ship-k") == ["O Open plan", "Del Delete"], &format!("a plan: {:?}", hints("plan-ship-k")));
+        check(ids.iter().all(|id| !id.starts_with("plan-")), &format!("the keyboard finds no plan in the chat: {ids:?}"));
         check(hints("aud-gone-k") == ["O Play", "Shift+O Float player", "Left/Right Seek", "S Stop", "Del Delete"], &format!("audio: {:?}", hints("aud-gone-k")));
         check(hints("vid-none-k") == ["O Open canvas", "Del Delete"] && hints("cd-past-k") == ["Del Delete"], "a missing video opens its overview and an expired countdown only offers Delete");
         true
@@ -815,21 +815,21 @@ fn hint_stages(out: &str) -> Vec<Stage> {
     })));
     stages.push(wait_for("hint clicked", Duration::from_secs(3), |_, _| last_post("/decisions/d-click-k/resolve") == json!({"choice": "accepted", "expected_revision": 4}),
         "a click on a hint does what its key does: 1 Turn on approves"));
-    stages.extend(reach("plan-ship-k"));
+    stages.extend(reach("res-market-k"));
     stages.push(("click open", Box::new(|app, window, elapsed| {
         // Its place, once it has reported it since the keyboard landed.
-        if crate::artifacts_view::card_rect(app, "plan-ship-k").is_none() && elapsed < Duration::from_secs(3) {
+        if crate::artifacts_view::card_rect(app, "res-market-k").is_none() && elapsed < Duration::from_secs(3) {
             return false;
         }
-        let Some((x, y, _, height)) = crate::artifacts_view::card_rect(app, "plan-ship-k") else {
-            check(false, "the plan is on screen");
+        let Some((x, y, _, height)) = crate::artifacts_view::card_rect(app, "res-market-k") else {
+            check(false, "the research is on screen");
             return true;
         };
         super::click_at(window, x + 24.0, y + height - 19.0);
         true
     })));
-    stages.push(wait_for("plan clicked", Duration::from_secs(3), |_, window| window.get_overlay() == "report", "a click on O Open plan opens the plan"));
-    stages.push(keys("close the plan", vec![k(Key::Escape)]));
+    stages.push(wait_for("research clicked", Duration::from_secs(3), |_, window| window.get_overlay() == "report", "a click on its open hint opens the research"));
+    stages.push(keys("close the research", vec![k(Key::Escape)]));
     // A narrow pane: the hints fit.
     stages.extend(reach("dec-deploy-k"));
     stages.push(("split the chat", Box::new(|_, _, _| {

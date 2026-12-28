@@ -1,5 +1,5 @@
-//! `--check artifacts --out DIR`: every artifact type is embedded in the
-//! chat under the reply it was made in, shows what the iOS card shows and
+//! `--check artifacts --out DIR`: every artifact type but plans is embedded
+//! in the chat under the reply it was made in, shows what the iOS card shows and
 //! does what it offers. Each type's stages load a chat of that type's
 //! fixtures from the fake Host (`/__control/artifact-chat`) and check the
 //! card's model fields and the interaction; each takes a screenshot.
@@ -422,7 +422,7 @@ fn top_shot(out: &str, name: &'static str) -> Vec<Stage> {
 
 // ---- a chat full of artifacts
 
-/// Every type so far, the one ending on a clickable card last.
+/// Every type so far (plans get no card), the one ending on a clickable card last.
 const ALL_TYPES: &[&str] = &["countdown", "decision", "question", "plan", "document", "research", "code_change", "data", "audio", "video", "file", "release", "directory", "workflow_run", "html_form"];
 
 /// How far the chat's content moved down between two saved frames (rows
@@ -618,18 +618,18 @@ fn scroll_stages(out: &str) -> Vec<Stage> {
         ("reader stays put", Box::new(move |app, window, elapsed| {
             if !submission_accepted() { return false; }
             let settled = card(window, "dec-deploy-all").is_some_and(|c| c.resolved == "Approved")
-                && card(window, "plan-ship-all").is_some_and(|c| c.current == "Write the release notes")
-                && card(window, "plan-last-all").is_some_and(|c| c.progress_count == "2/2" && c.current.is_empty())
+                && fixture(app, "plan-last-all")["status"] == "completed"
                 && card(window, "cd-launch-all").is_some_and(|c| c.summary.contains("Updated by the agent"))
                 && card(window, "form-trip-all").is_some_and(|c| c.status_text == "Answers accepted")
                 && card(window, "cd-new").is_some();
             if !settled || elapsed < Duration::from_millis(1000) {
                 if elapsed > Duration::from_secs(6) {
-                    check(false, "the cards change: decisions answered, plans moved on, summaries grown, the form accepted, the new card shown");
+                    check(false, "the cards change: decisions answered, summaries grown, the form accepted, the new card shown (and the plans moved on)");
                     return true;
                 }
                 return false;
             }
+            check(cards(window).iter().all(|(_, a)| a.kind != "plan"), "the plans among them stay out of the chat");
             let moved = (report().offset - held2.get()).abs();
             let after = format!("{out3}/artifacts-91-reader-held.png");
             shot(&out3, "artifacts-91-reader-held");

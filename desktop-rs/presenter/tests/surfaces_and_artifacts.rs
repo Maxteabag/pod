@@ -118,6 +118,7 @@ fn updates_presenter_filters_ci_runs_and_projects_armed_delete() {
         artifacts: vec![
             json!({"artifact_id": "doc-1", "type": "document", "title": "Spec", "status": "completed"}),
             json!({"artifact_id": "ci-1", "type": "workflow_run", "status": "completed", "conclusion": "failure"}),
+            json!({"artifact_id": "story-1", "type": "story", "title": "New look"}),
             json!({"artifact_id": "dec-art", "type": "decision", "title": "Choice"}),
         ],
         pending_keys: vec![("decision".into(), "dec-1".into())],
