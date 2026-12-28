@@ -432,6 +432,11 @@ pub trait Backend: Send + Sync {
         None
     }
 
+    /// The answer in what the tool printed for such a question.
+    fn acted(&self, printed: &str) -> Result<String, String> {
+        self.answered(printed)
+    }
+
     /// What the tool needs of its user's home to answer one question in a home of its own
     /// ([`Backend::once`], [`Backend::reads`]). `None`: it answers in its user's home.
     fn own_home(&self) -> Option<OwnHome> {

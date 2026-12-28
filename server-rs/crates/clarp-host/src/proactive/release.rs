@@ -79,7 +79,7 @@ async fn release(app: &App) -> bool {
                 outcome: "dropped: turned off",
                 note: finding.note.clone(),
                 message: finding.message.clone(),
-                freshness: "",
+                ..Verdict::default()
             };
             released_entry(app, &settings, &finding, Instant::now(), &dropped);
             continue;

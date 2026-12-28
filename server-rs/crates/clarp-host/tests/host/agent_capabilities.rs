@@ -197,6 +197,16 @@ fn lists_leave_out_a_private_agents_rows_and_answer_the_rest() {
     let whole = at.host.get("/dashboards");
     assert!(whole.to_string().contains("Hidden title"));
 
+    // A sweep of Lingering looks into every chat, whichever it taps.
+    let sweep = json!({"track": "lingering", "session": at.open, "outcome": "spoke",
+                       "steps": [{"kind": "read", "tool": "Read", "detail": "/srv/private-home/a"}]});
+    let trail = place.root.join("data/proactive-audit.jsonl");
+    std::fs::write(trail, format!("{sweep}\n")).unwrap();
+    let whole = at.host.get("/proactive-audit");
+    assert!(whole.to_string().contains("private-home"));
+    let said = at.done("GET", "/proactive-audit", &Value::Null);
+    assert_eq!(said["entries"][0]["session"], at.open.as_str());
+
     for path in [
         "/widgets",
         "/past-sessions?scope=all",

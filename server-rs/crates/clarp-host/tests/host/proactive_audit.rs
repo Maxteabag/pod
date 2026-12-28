@@ -58,6 +58,7 @@ fn the_audit_trail_keeps_why_a_check_spoke_or_stayed_silent_only_while_the_owner
     host.send(&session, "And now?", "audit-2");
     wait_for("the silent check's entry", || count() == 1);
     std::fs::remove_file(place.root.join("silent")).unwrap();
+    std::fs::write(place.root.join("looks"), "").unwrap();
     host.send(&session, "Once more?", "audit-3");
     wait_for("the spoken check's entry", || count() == 2);
     wait_for("the entry of its deep research", || {
@@ -75,6 +76,23 @@ fn the_audit_trail_keeps_why_a_check_spoke_or_stayed_silent_only_while_the_owner
         kept[0]["message_preview"],
         "On second thought: ask for the statement first."
     );
+    assert_eq!(
+        kept[0]["steps"],
+        json!([
+            {"kind": "web_search", "tool": "WebSearch", "detail": "example form"},
+            {"kind": "fetch", "tool": "WebFetch", "detail": "https://example.com/form"},
+            {"kind": "read", "tool": "Read", "detail": "/srv/example/notes.md"},
+        ])
+    );
+    assert!(kept[1].get("steps").is_none(), "{kept}");
+    // Neither what the agent alone is told nor what a tool gave back is on the disk.
+    let written = std::fs::read_to_string(&file).unwrap();
+    assert!(written.contains("https://example.com/form"));
+    for private in ["/srv/forms", "note_for_agent", "what it gave back"] {
+        assert!(!written.contains(private), "{written}");
+    }
+    let chat = json!(taps(&host, &session, "second_thought")).to_string();
+    assert!(!chat.contains("example.com"), "{chat}");
     assert_eq!(kept[1]["outcome"], "silent");
     assert_eq!(kept[1]["private_note"], "nothing new");
     assert_eq!(kept[1]["message_preview"], "");

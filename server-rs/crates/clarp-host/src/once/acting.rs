@@ -19,6 +19,13 @@ pub(crate) struct Workspace {
     pub mcp_servers: Option<Vec<String>>,
 }
 
+/// How such a question was answered.
+pub(crate) struct Acted {
+    pub answer: String,
+    /// All the tool printed: the events its [`clarp_backend::Interpreter`] reads.
+    pub printed: String,
+}
+
 pub(crate) async fn act_on(
     app: &crate::edge::App,
     tool: &str,
@@ -26,7 +33,7 @@ pub(crate) async fn act_on(
     schema: &str,
     workspace: &Workspace,
     within: Duration,
-) -> Result<String, Unanswered> {
+) -> Result<Acted, Unanswered> {
     let _login = crate::pool::Service::use_login(app, tool)
         .await
         .map_err(|_| Unanswered::NotStarted("The login lock is unavailable".into()))?;
@@ -60,7 +67,7 @@ pub(crate) async fn act_on(
     };
     let asked = (tool, question.prompt.as_str());
     let printed = run(&app.config.shim, &launch, &workspace.cwd, within, asked).await;
-    backend
-        .answered(&routing_result(tool, within, printed)?)
-        .map_err(Unanswered::NoAnswer)
+    let printed = routing_result(tool, within, printed)?;
+    let answer = backend.acted(&printed).map_err(Unanswered::NoAnswer)?;
+    Ok(Acted { answer, printed })
 }

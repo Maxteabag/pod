@@ -332,12 +332,19 @@ impl Backend for Claude {
     }
 
     /// One `claude -p` with everything a turn has: every tool, the user's settings, skills and
-    /// MCP servers, and no permission asked for. Its conversation is not kept.
+    /// MCP servers, and no permission asked for. Its conversation is not kept. It prints the
+    /// events of a turn, so that what it looked at can be told.
     fn acts(&self, question: &crate::Question, schema: &str) -> Option<crate::Acting> {
         let mut args: Vec<String> = [
             "-p",
             "--dangerously-skip-permissions",
             "--no-session-persistence",
+            "--output-format",
+            "stream-json",
+            "--include-partial-messages",
+            "--verbose",
+            "--thinking-display",
+            "summarized",
         ]
         .iter()
         .map(|arg| (*arg).to_string())
@@ -361,6 +368,17 @@ impl Backend for Claude {
             files: Vec::new(),
             profile: None,
         })
+    }
+
+    fn acted(&self, printed: &str) -> Result<String, String> {
+        let Some(result) = crate::agy_acp::question_result(printed) else {
+            return self.answered(printed);
+        };
+        let text = text_of(&result["result"]).trim();
+        if result["is_error"] == true {
+            return Err(crate::shorten(text, 300));
+        }
+        Ok(text.to_string())
     }
 
     /// Lightweight isolated `claude -p` for read-only JSON decisions: disables MCP servers,

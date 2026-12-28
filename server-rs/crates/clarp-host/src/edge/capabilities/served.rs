@@ -5,6 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // `steps` and `steps_left_out` on an entry of `GET /proactive-audit`: what the check looked at.
+    ("proactive_audit_steps", 329),
     // `remove_portrait` on `POST /agent-portraits`: a portrait the agent does not wear is let go.
     ("agent_portrait_remove", 328),
     // `add_media_asset` with three kept takes the place of the oldest the agent does not wear.

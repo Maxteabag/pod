@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use super::audit::{self, Entry, Verdict};
 use super::held::{Held, Sweep};
 use super::second_thought::{Found, Looked, SPOKE, conclude};
+use super::steps::Steps;
 use super::{Settings, Track, exchanges, ledger};
 use crate::config::EffectiveGateway;
 use crate::edge::App;
@@ -226,6 +227,10 @@ async fn sweep(app: &App) -> Option<String> {
     let provider = &settings.provider;
     let began = Instant::now();
     let answer = once::act_on(app, provider, &question, SCHEMA, &workspace, super::WITHIN).await;
+    let steps = match &answer {
+        Ok(acted) => Steps::of(provider, acted).await,
+        Err(_) => Steps::default(),
+    };
     let audited = |about: Option<&Member>, verdict: &Verdict| {
         let about = about.map(|member| &member.record);
         let entry = Entry::of(app, &settings, Track::Lingering, about, began, verdict);
@@ -233,7 +238,10 @@ async fn sweep(app: &App) -> Option<String> {
     };
     // What was read counts as read once the model gave an answer that can be read; without one it
     // is read again. The next attempt waits its time either way.
-    let answered = answer.as_ref().ok().and_then(|answer| Answer::read(answer));
+    let answered = answer
+        .as_ref()
+        .ok()
+        .and_then(|acted| Answer::read(&acted.answer));
     let heads: BTreeMap<String, u64> = chats
         .iter()
         .map(|chat| (chat.member.record.agent_id.clone(), chat.head))
@@ -251,7 +259,11 @@ async fn sweep(app: &App) -> Option<String> {
         return Some(format!("no answer: {}", why.words()));
     }
     let Some(answered) = answered else {
-        audited(None, &"error: unreadable answer".into());
+        let unreadable = Verdict {
+            steps,
+            ..Verdict::from("error: unreadable answer")
+        };
+        audited(None, &unreadable);
         return Some("an answer that was no JSON object".to_owned());
     };
     if !answered.notebook.trim().is_empty()
@@ -264,6 +276,7 @@ async fn sweep(app: &App) -> Option<String> {
         note: answered.note.clone(),
         message: message.to_owned(),
         freshness: "",
+        steps: steps.clone(),
     };
     if answered.messages.is_empty() {
         audited(None, &verdict("silent", ""));

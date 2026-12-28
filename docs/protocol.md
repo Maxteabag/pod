@@ -3752,7 +3752,13 @@ conversation a check read. Turning it off keeps what was written until it is cle
       "message_preview": "",
       "provider": "claude",
       "model": "claude-opus-5-6",
-      "duration_ms": 18250
+      "duration_ms": 18250,
+      "steps": [
+        {"kind": "web_search", "tool": "WebSearch", "detail": "example form deadline 2026"},
+        {"kind": "fetch", "tool": "WebFetch", "detail": "https://example.com/form"},
+        {"kind": "read", "tool": "Read", "detail": "/srv/example/notes.md", "failed": true},
+        {"kind": "thought", "detail": "The page confirms the date in the answer."}
+      ]
     }
   ]
 }
@@ -3770,13 +3776,24 @@ conversation a check read. Turning it off keeps what was written until it is cle
 - `freshness` (contract 327; left out where the model was not asked again): what became of the
   finding when it was held against the chat right before it was said: `unchanged`, `recalibrated`
   (worded anew) or `dropped`.
-- `private_note`: the model's own line on why, up to 500 characters; empty where no model answered.
+- `steps` (feature `proactive_audit_steps`, contract 329; left out where there are none): what the
+  check looked at on the way to its answer, in order. `kind` is `web_search`, `fetch`, `read`,
+  `search`, `list`, `exec`, `edit`, `write`, `mcp`, `agent`, `todo`, `other` or `thought` (what the
+  tool tells of the model's reasoning; it has no `tool`). `tool` is the tool's own name, `detail` the
+  query, address, path, command or thought, up to 300 characters, without what is plainly a secret,
+  and `failed` is there and `true` where the call failed. Up to 40 are kept, calls before thoughts;
+  `steps_left_out` says how many more there were. What a tool gave back is never kept, nor what a
+  sub-agent of the run did, and a thought that quotes what the agent alone is told is left out.
+  A run that gave no answer (`error: no answer`) has no steps, nor has the later entry of a held
+  finding. Each entry of one Lingering sweep has the steps of the whole sweep; a reader that may not
+  read every agent gets them without.
+- `private_note`: the model's own line on why, up to 2000 characters (500 before contract 329); empty where no model answered.
   Where the chat went on while a check looked, or its finding was held, it has two lines:
   what the model found, then why that still matters or no longer does. Of an edit the second is the
   reason in its `edit_history`. Where the model asked for the agent to act at once, a last line says
   whether it was woken, and one that was said in a call says so. `message_preview`: up to the
   first 160 characters of what it said, or would have said where it was held or dropped; else
-  empty. What is plainly a secret is taken out of both.
+  empty. What is plainly a secret is taken out of both, and what is cut ends in `…`.
 - A Second Thought has one entry for each turn it looked at, with `turn_id`, and the deep research
   after a correction has one with the same `turn_id`. A held finding has
   another, with the same `turn_id`, each time its model judges it or it is dropped. A Lingering sweep has

@@ -1448,9 +1448,24 @@ fn a_question_it_may_act_on_has_all_a_turn_has_and_keeps_no_session() {
             "-p",
             "--dangerously-skip-permissions",
             "--no-session-persistence",
+            "--output-format",
+            "stream-json",
+            "--include-partial-messages",
+            "--verbose",
+            "--thinking-display",
+            "summarized",
             "--model",
             "claude-opus-5-6",
         ]
+    );
+    let said = |line: &str| claude.acted(&format!("{{\"type\":\"system\"}}\n{line}\n"));
+    assert_eq!(
+        said(r#"{"type":"result","is_error":false,"result":"{\"speak\":false}"}"#),
+        Ok(r#"{"speak":false}"#.to_string())
+    );
+    assert_eq!(
+        said(r#"{"type":"result","is_error":true,"result":"Not logged in"}"#),
+        Err("Not logged in".to_string())
     );
     assert_eq!(
         acting.launch.env,

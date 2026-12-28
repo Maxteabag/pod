@@ -38,6 +38,7 @@ use super::freshness::{self, Asking, Fate, NOTHING_SINCE, ReadNow, Worded};
 use super::held::{self, Held};
 use super::ledger::{self, Said};
 use super::release;
+use super::steps::Steps;
 use super::unseen::{self, Revision};
 use super::wake::{self, WAKE};
 use super::{Delivery, Settings, Track, exchanges};
@@ -308,9 +309,9 @@ async fn run(app: &App, settings: &Settings, member: &Arc<Member>, turn: &Settle
         return "error: agent unavailable".into();
     };
     let provider = &settings.provider;
-    let answer =
+    let acted =
         match once::act_on(app, provider, &question, schema, &workspace, super::WITHIN).await {
-            Ok(answer) => answer,
+            Ok(acted) => acted,
             Err(why) => {
                 eprintln!(
                     "clarp-host: a second thought was not answered: {}",
@@ -319,12 +320,18 @@ async fn run(app: &App, settings: &Settings, member: &Arc<Member>, turn: &Settle
                 return "error: no answer".into();
             }
         };
+    let steps = Steps::of(provider, &acted).await;
+    let answer = acted.answer;
     let Some(thought) = Thought::read(&answer) else {
-        return "error: unreadable answer".into();
+        return Verdict {
+            steps,
+            ..Verdict::from("error: unreadable answer")
+        };
     };
     let mut verdict = Verdict {
         outcome: "silent",
         note: thought.note,
+        steps,
         ..Verdict::default()
     };
     let revision = thought.revision.zip(unseen);

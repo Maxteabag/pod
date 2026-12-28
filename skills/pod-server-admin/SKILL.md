@@ -548,7 +548,7 @@ turns a track or a chat off. The shapes are in the Host's `docs/protocol.md`, "P
 Where `features` lists `proactive_audit_log` (Rust Host contract 309), `PUT /proactive-settings`
 also takes `audit_log`, off by default: while it is on, the Host keeps the last 300 checks with the
 model's one-line reason for speaking or staying silent; `edited_unseen` is an answer corrected in
-place, `track: "deep_research"` the pass after a correction; `held: quiet hours` and `held: the agent is answering` are findings that wait; `freshness` (contract 327) says that the chat went on before a finding could be said, and whether it was `dropped`, `recalibrated` or left `unchanged`. Turn it on only when he asks. From contract 319 (`agent_expanded_capabilities`) an agent may
+place, `track: "deep_research"` the pass after a correction; `held: quiet hours` and `held: the agent is answering` are findings that wait; `freshness` (contract 327) says that the chat went on before a finding could be said, and whether it was `dropped`, `recalibrated` or left `unchanged`. Where `features` lists `proactive_audit_steps` (contract 329), an entry's `steps` are the searches, pages, files, commands and thoughts behind it, in order (`kind`, `tool`, `detail`, `failed`; at most 40, the rest counted in `steps_left_out`): read them when he asks what a check based its answer on. No app shows them yet. Turn it on only when he asks. From contract 319 (`agent_expanded_capabilities`) an agent may
 read it, without the entries of private agents, and clear it when he asks.
 
 From contract 319 there are commands for all of this:

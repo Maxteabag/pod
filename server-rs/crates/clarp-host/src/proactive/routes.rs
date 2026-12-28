@@ -160,6 +160,15 @@ pub(crate) async fn audit_get(
     // A sweep that tapped no chat names none, and its note may be about any of them.
     entries.retain(|entry| out.reads(&entry.session));
     entries.truncate(limit);
+    // Nor are a sweep's steps of one chat alone, whichever it tapped.
+    if !out.reads("") {
+        for entry in &mut entries {
+            if entry.track == Track::Lingering.word() {
+                entry.steps.clear();
+                entry.steps_left_out = 0;
+            }
+        }
+    }
     Ok(Json(json!({
         "audit_log": Settings::of(&app.fleet.directory()).audit_log,
         "entries": entries,

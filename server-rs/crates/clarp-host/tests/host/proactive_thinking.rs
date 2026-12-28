@@ -61,7 +61,18 @@ if "--no-session-persistence" in sys.argv:
                   "wake_agent": (root / "urgent").exists(), "private_note": "a new fact"}
         if "<reply_to_revise>" in prompt and (root / "revised").exists():
             answer.update(revised_message=(root / "revised").read_text(), edit_reason="counted again")
-        print(json.dumps(answer))
+        if (root / "looks").exists():
+            for at, (name, given) in enumerate([
+                    ("WebSearch", {"query": "example form"}),
+                    ("WebFetch", {"url": "https://example.com/form", "prompt": "When?"}),
+                    ("Read", {"file_path": "/srv/example/notes.md"})]):
+                print(json.dumps({"type": "assistant", "message": {"id": f"msg_{at}", "content": [
+                    {"type": "tool_use", "id": f"toolu_{at}", "name": name, "input": given}]}}))
+                print(json.dumps({"type": "user", "message": {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": f"toolu_{at}", "content": "what it gave back"}]}}))
+            print(json.dumps({"type": "result", "is_error": False, "result": json.dumps(answer)}))
+        else:
+            print(json.dumps(answer))
     raise SystemExit(0)
 
 incoming = json.loads(sys.stdin.readline())

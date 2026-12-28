@@ -17,7 +17,7 @@ mod agent;
 mod copied;
 mod tree;
 
-pub(crate) use acting::{Workspace, act_on};
+pub(crate) use acting::{Acted, Workspace, act_on};
 pub(crate) use agent::read_for_agent;
 pub(crate) use copied::ask_copy;
 
@@ -519,15 +519,16 @@ async fn run_with(
         // the question: its own words are kept only where they hold none of it. The status as
         // the reference reads it: a signal is its negative.
         use std::os::unix::process::ExitStatusExt as _;
-        let acp_error = if launch.program == "clarp-shim"
-            && clarp_backend::canonical_id(backend) == clarp_backend::agy_acp::ID
-        {
+        let told = backend == "claude"
+            || (launch.program == "clarp-shim"
+                && clarp_backend::canonical_id(backend) == clarp_backend::agy_acp::ID);
+        let event_error = if told {
             clarp_backend::agy_acp::question_failure(&printed)
         } else {
             None
         };
         let complained = String::from_utf8_lossy(&done.stderr);
-        let said = acp_error.as_deref().unwrap_or(if complained.is_empty() {
+        let said = event_error.as_deref().unwrap_or(if complained.is_empty() {
             &printed
         } else {
             &complained

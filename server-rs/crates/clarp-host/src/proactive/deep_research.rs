@@ -13,6 +13,7 @@ use std::time::Instant;
 use super::audit::{self, Entry, Verdict};
 use super::held::Held;
 use super::second_thought::{Found, Looked, SCHEMA, Thought, conclude, limits, workspace};
+use super::steps::Steps;
 use super::wake::WAKE;
 use super::{Settings, Track, ledger};
 use crate::config::EffectiveGateway;
@@ -147,9 +148,9 @@ async fn run(
         effort: effort(settings),
     };
     let provider = &settings.provider;
-    let answer =
+    let acted =
         match once::act_on(app, provider, &question, SCHEMA, &workspace, super::WITHIN).await {
-            Ok(answer) => answer,
+            Ok(acted) => acted,
             Err(why) => {
                 eprintln!(
                     "clarp-host: deep research was not answered: {}",
@@ -158,12 +159,18 @@ async fn run(
                 return "error: no answer".into();
             }
         };
+    let steps = Steps::of(provider, &acted).await;
+    let answer = acted.answer;
     let Some(thought) = Thought::read(&answer) else {
-        return "error: unreadable answer".into();
+        return Verdict {
+            steps,
+            ..Verdict::from("error: unreadable answer")
+        };
     };
     let mut verdict = Verdict {
         outcome: "silent",
         note: thought.note,
+        steps,
         ..Verdict::default()
     };
     if thought.message.is_none() {

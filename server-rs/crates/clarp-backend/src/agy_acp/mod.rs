@@ -318,7 +318,8 @@ impl Backend for AgyAcp {
     }
 }
 
-fn question_result(printed: &str) -> Option<Value> {
+/// The last `result` line a tool printed for one question.
+pub(crate) fn question_result(printed: &str) -> Option<Value> {
     printed
         .lines()
         .rev()
@@ -326,7 +327,7 @@ fn question_result(printed: &str) -> Option<Value> {
         .find(|line| line["type"] == "result")
 }
 
-/// The provider's words when an ACP one-off process exits unsuccessfully.
+/// The provider's words when a one-off process that prints events exits unsuccessfully.
 pub fn question_failure(printed: &str) -> Option<String> {
     let result = question_result(printed)?;
     let text = text_of(&result["result"]).trim();

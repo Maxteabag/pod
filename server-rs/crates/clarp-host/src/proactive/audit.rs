@@ -4,8 +4,9 @@
 //!
 //! Off until the owner turns it on, and while it is off nothing is written. It is one private
 //! file of the Host's data folder that holds the last [`MOST_ENTRIES`] checks: the model's note
-//! and the start of a message it spoke, held or had dropped, both cut short and with what is plainly a secret taken
-//! out, and never the conversation that was read.
+//! and the start of a message it spoke, held or had dropped, and what it looked at on the way
+//! ([`super::steps`]), all cut short and with what is plainly a secret taken out, and never the
+//! conversation that was read, what a tool gave back, or what was told the agent alone.
 
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
@@ -14,6 +15,7 @@ use std::time::Instant;
 use clarp_kernel::python;
 use serde::{Deserialize, Serialize};
 
+use super::steps::{Step, Steps};
 use super::{Settings, Track, ledger};
 use crate::edge::App;
 use crate::fleet::AgentRecord;
@@ -23,7 +25,7 @@ pub(crate) const AUDIT_FILE: &str = "proactive-audit.jsonl";
 /// The most entries kept: the oldest go first.
 pub(crate) const MOST_ENTRIES: usize = 300;
 /// The most characters kept of the model's note, and of its message.
-pub(crate) const MOST_NOTE: usize = 500;
+pub(crate) const MOST_NOTE: usize = 2_000;
 pub(crate) const MOST_PREVIEW: usize = 160;
 
 /// One check: a Second Thought of one turn; the deep research after it; or a Lingering sweep that
@@ -54,6 +56,17 @@ pub(crate) struct Entry {
     pub provider: String,
     pub model: String,
     pub duration_ms: u64,
+    /// What it looked at and thought on the way, in order; empty where no model ran for it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<Step>,
+    /// How many more steps there were than are kept.
+    #[serde(skip_serializing_if = "none")]
+    pub steps_left_out: usize,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // As serde calls it.
+fn none(count: &usize) -> bool {
+    *count == 0
 }
 
 /// How a check ended.
@@ -65,6 +78,8 @@ pub(super) struct Verdict {
     pub message: String,
     /// What became of it when it was held against the chat once more.
     pub freshness: &'static str,
+    /// What its model looked at on the way.
+    pub steps: Steps,
 }
 
 impl From<&'static str> for Verdict {
@@ -100,15 +115,26 @@ impl Entry {
             provider: settings.provider.clone(),
             model: settings.model.clone(),
             duration_ms: u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),
+            steps: verdict.steps.kept.clone(),
+            steps_left_out: verdict.steps.left_out,
         }
     }
 }
 
 /// Words as the trail keeps them. Secrets go before the cut, so that no cut leaves half of one
-/// that is no longer recognised.
+/// that is no longer recognised. What is cut ends after a whole word, where there is one, and in `…`.
 pub(super) fn kept(text: &str, most: usize) -> String {
     let text = crate::redaction::without_secrets(text.trim());
-    python::first(&text, most).to_owned()
+    if python::first(&text, most).len() == text.len() {
+        return text;
+    }
+    let head = python::first(&text, most.saturating_sub(1));
+    let whole = text[head.len()..].starts_with(char::is_whitespace);
+    // One long word, such as an address, is worth more cut than left out.
+    let word = head
+        .rfind(char::is_whitespace)
+        .filter(|at| !whole && *at > head.len() / 2);
+    format!("{}…", head[..word.unwrap_or(head.len())].trim_end())
 }
 
 static FILE: Mutex<()> = Mutex::new(());
