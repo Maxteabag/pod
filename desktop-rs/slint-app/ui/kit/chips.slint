@@ -1,3 +1,4 @@
+import { ScrollView } from "std-widgets.slint";
 import { ControlLabel } from "../theme.slint";
 import { Defaults, Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
@@ -5,6 +6,75 @@ import { Design } from "../design.slint";
 import { Palette, Look, ChatText, ChatLook } from "../theme.slint";
 
 // Pure-props chip, badge, and shortcut hint primitives. Only theme tokens are read here; no bridge globals.
+
+// Keep whole controls reachable in narrow panes and at large text sizes.
+// Only reserve scrollbar space when the row would otherwise be clipped.
+export component FilterStrip inherits ScrollView {
+    in property <length> inset;
+    min-width: 0px;
+    vertical-scrollbar-policy: always-off;
+    content-width: Math.max(self.visible-width, row.preferred-width);
+    content-height: row.preferred-height;
+    height: row.preferred-height + (row.preferred-width > self.width ? Grid.u10 : 0px);
+    row := HorizontalLayout {
+        width: root.content-width;
+        height: self.preferred-height;
+        padding-left: root.inset;
+        padding-right: root.inset;
+        spacing: Space.small;
+        alignment: start;
+        cross-axis-alignment: center;
+        @children
+    }
+}
+
+// A selected mode or scope is cleared by activating any part of its label.
+export component RemovableFilter inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <length> limit: Grid.unbounded;
+    callback remove();
+    width: Math.min(row.preferred-width, root.limit);
+    height: Math.max(Grid.u12, row.preferred-height + Space.small);
+    border-radius: Look.r-control;
+    background: touch.pressed ? Palette.accent.with-alpha(0.26)
+        : touch.has-hover ? Palette.accent.with-alpha(0.20) : Palette.accent.with-alpha(0.14);
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.remove(); }
+    row := HorizontalLayout {
+        padding-left: Space.normal;
+        padding-right: Space.normal;
+        spacing: Space.small;
+        cross-axis-alignment: center;
+        if root.icon.width > 0: Image {
+            source: root.icon;
+            width: ChromeText.note;
+            height: self.width;
+            colorize: Palette.text;
+            accessible-role: none;
+        }
+        Text {
+            text: root.label;
+            min-width: 0px;
+            overflow: elide;
+            font-family: Palette.chrome-family;
+            color: Palette.text;
+            font-size: ChromeText.note;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        Image {
+            source: @image-url("../icons/close.svg");
+            width: ChromeText.small;
+            height: self.width;
+            colorize: Palette.muted;
+            accessible-role: none;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.remove(); } }
+}
 
 // An interactive toggle or filter chip with optional count suffix and leading key hint.
 export component Chip inherits Rectangle {
@@ -91,8 +161,6 @@ export component Badge inherits Rectangle {
     horizontal-stretch: 0;
     border-radius: Look.r-chip;
     background: root.fg.with-alpha(0.14);
-    border-width: Grid.pixel;
-    border-color: root.fg.with-alpha(0.32);
 
     badge-row := HorizontalLayout {
         padding-left: Space.normal;

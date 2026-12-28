@@ -92,8 +92,8 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
     }
     height: header-col.preferred-height;
     header-col := VerticalLayout {
-        padding-left: Space.room;
-        padding-right: Space.room;
+        padding-left: Look.panel-inset;
+        padding-right: Look.panel-inset;
         padding-top: Space.small;
         padding-bottom: Space.small;
         spacing: Space.small;
@@ -210,15 +210,13 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
         if root.export-menu-open && ArtifactPanelBridge.mode != "list": Rectangle {
             border-radius: Look.r-control;
             background: Glass.inset;
-            border-width: Grid.pixel;
-            border-color: Palette.rule;
             height: export-col.preferred-height;
             animate opacity { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             export-col := VerticalLayout {
                 padding: Space.small;
                 spacing: 0px;
                 options := Rectangle {
-                    width: Math.max(Grid.pixel, root.width - 2 * (Space.room + Space.small));
+                    width: Math.max(Grid.pixel, root.width - 2 * (Look.panel-inset + Space.small));
                     height: zoom.height;
                     zoom := ToolGroup {
                         room: options.width;
@@ -427,7 +425,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
         // The editor and its footer remain usable while choosing an action.
         if root.show-toolbar && !(root.export-menu-open && root.compact-actions)
                 && (root.show-tabs || root.show-switcher || (ArtifactPanelBridge.editable && !ArtifactPanelBridge.read-only) || ArtifactPanelBridge.version-count > 1): tools := Rectangle {
-            width: Math.max(0px, root.width - 2 * Space.room);
+            width: Math.max(0px, root.width - 2 * Look.panel-inset);
             property <length> line: Math.max(tabs.natural-height, edit.natural-height,
                 draft.natural-height, version.natural-height, pager.natural-height);
             height: pager.end-position.top + pager.height;
@@ -437,11 +435,9 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 if root.show-tabs: Rectangle {
                     height: tabs-row.preferred-height;
                     width: tabs-row.preferred-width;
-                    border-radius: Design.chip;
+                    border-radius: Look.r-control;
                     background: Glass.inset;
-                    border-width: Grid.pixel;
-                    border-color: Palette.border;
-                    tab-pill := GlassPill { border-radius: Design.chip; }
+                    tab-pill := GlassPill { border-radius: Look.r-segment; }
                     tabs-row := HorizontalLayout {
                         padding: Space.pin;
                         spacing: Space.pin;

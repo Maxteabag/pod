@@ -100,7 +100,7 @@ export component TabPill inherits GlassSegment {
     callback clicked();
     height: Math.max(Grid.u11, pill-text.preferred-height + Space.small);
     width: pill-text.preferred-width + Grid.u7;
-    border-radius: Math.max(0px, Design.chip - Space.pin);
+    border-radius: Look.r-segment;
     background: touch.pressed ? Palette.control.darker(0.10) : root.active ? (Glass.shared-pill ? transparent : Palette.control) : touch.has-hover ? Palette.hover : transparent;
     animate background { duration: Glass.shared-pill ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;

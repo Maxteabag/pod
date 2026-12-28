@@ -10,8 +10,8 @@ export component ArtifactListRow inherits VerticalLayout {
     in property <int> row-index;
     callback activate();
 
-    padding-left: Space.medium;
-    padding-right: Space.medium;
+    padding-left: Look.panel-inset;
+    padding-right: Look.panel-inset;
     padding-top: Space.small;
     padding-bottom: Space.pin;
     Rectangle {
@@ -22,7 +22,7 @@ export component ArtifactListRow inherits VerticalLayout {
         drop-shadow-offset-y: Glass.enabled ? Grid.u1 : 0px;
         drop-shadow-color: Glass.enabled ? Palette.accent.with-alpha(0.18 * lift.value) : transparent;
         border-radius: Look.r-control;
-        border-width: (root.entry.active || self.is-selected) ? Grid.u1 : Grid.pixel;
+        border-width: (root.entry.active || self.is-selected) ? Grid.u1 : item-touch.has-hover ? Grid.pixel : 0px;
         border-color: (root.entry.active || self.is-selected) ? Palette.accent : item-touch.has-hover ? (Glass.enabled ? Glass.glow : Palette.muted) : Palette.rule;
         background: item-touch.pressed ? Palette.control : (item-touch.has-hover || self.is-selected) ? Glass.hover : Glass.card;
         animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }

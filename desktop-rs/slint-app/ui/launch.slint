@@ -199,11 +199,11 @@ export component NewSessionHub inherits Modal {
     // A wheel can move the list without moving its keyboard selection.
     // Restore it only on a keyboard request, including Down at the last item.
     property <int> contact-request;
-    property <bool> short: !LaunchHub.connected || self.form-only || self.height - Grid.u20 < Grid.u300;
+    property <bool> short: !LaunchHub.connected || self.form-only || self.height-limit < Grid.u300;
     // Base compact padding on the height inside the modal margins.
-    property <bool> shallow: self.height - Grid.u20 < Grid.u175;
+    property <bool> shallow: self.height-limit < Grid.u175;
     property <length> section-gap: self.shallow ? Space.tight : self.short ? Space.small : Space.gutter;
-    property <length> vertical-pad: self.shallow ? Space.normal : self.short ? Space.medium : Space.section;
+    property <length> vertical-pad: self.shallow ? Space.normal : self.short ? Space.medium : root.card-inset;
     // Two names fit beside the model. More take a line of their own.
     property <bool> offers-provider: !LaunchHub.tiered || LaunchHub.providers.length > 1;
     property <bool> provider-inline: LaunchHub.providers.length <= 2 && self.width >= Grid.u300;
@@ -259,9 +259,9 @@ export component NewSessionHub inherits Modal {
             reject
         }
         content := VerticalLayout {
-            padding-left: Space.section;
+            padding-left: root.card-inset;
             // The outer rail takes the rest of the section inset.
-            padding-right: Space.section - Space.large;
+            padding-right: root.card-inset - Space.large;
             padding-top: root.vertical-pad;
             padding-bottom: root.vertical-pad;
             spacing: root.section-gap;

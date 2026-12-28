@@ -31,14 +31,12 @@ export component ArtifactPanelDiffsTab inherits VerticalLayout {
     if ArtifactPanelBridge.file-diffs.length > 0: ListView {
         vertical-stretch: 1;
         for item in root.active-body && ArtifactPanelBridge.aux-tab == "diffs" ? ArtifactPanelBridge.file-diffs : root.empty-file-diffs: VerticalLayout {
-            padding-left: Space.medium;
-            padding-right: Space.medium;
+            padding-left: Look.panel-inset;
+            padding-right: Look.panel-inset;
             padding-top: Space.small;
             padding-bottom: Space.pin;
             Rectangle {
-                border-radius: Design.chip;
-                border-width: Grid.pixel;
-                border-color: Palette.border;
+                border-radius: Look.r-control;
                 background: Glass.card;
                 VerticalLayout {
                     padding: Space.room;
@@ -141,7 +139,7 @@ export component ArtifactPanelJobsTab inherits VerticalLayout {
         vertical-stretch: 1;
         VerticalLayout {
             width: jobs-scroll.visible-width;
-            padding: Space.medium;
+            padding: Look.panel-inset;
             spacing: Space.normal;
             alignment: start;
             if ArtifactPanelBridge.aux-jobs.length > 0: Text {
@@ -153,9 +151,7 @@ export component ArtifactPanelJobsTab inherits VerticalLayout {
                 font-weight: 600;
             }
             for job in root.active-body && ArtifactPanelBridge.aux-tab == "jobs" ? ArtifactPanelBridge.aux-jobs : root.empty-jobs: Rectangle {
-                border-radius: Design.chip;
-                border-width: Grid.pixel;
-                border-color: Palette.border;
+                border-radius: Look.r-control;
                 background: Glass.card;
                 VerticalLayout {
                     padding: Space.room;
@@ -221,9 +217,7 @@ export component ArtifactPanelJobsTab inherits VerticalLayout {
                 font-weight: 600;
             }
             for helper in root.active-body && ArtifactPanelBridge.aux-tab == "jobs" ? ArtifactPanelBridge.aux-helpers : root.empty-helpers: Rectangle {
-                border-radius: Design.chip;
-                border-width: Grid.pixel;
-                border-color: Palette.border;
+                border-radius: Look.r-control;
                 background: Glass.card;
                 HorizontalLayout {
                     padding: Space.room;
@@ -272,7 +266,7 @@ export component ArtifactPanelTerminalTab inherits VerticalLayout {
     Rectangle {
         vertical-stretch: 0;
         property <length> line: Math.max(Grid.u18, launch.height + Space.normal);
-        property <bool> stacked: caption.preferred-width + launch.width + Space.normal + 2 * Space.medium > self.width;
+        property <bool> stacked: caption.preferred-width + launch.width + Space.normal + 2 * Look.panel-inset > self.width;
         height: self.stacked ? caption.height + self.line + Space.small : self.line;
         background: Glass.card;
         caption := Text {
@@ -280,7 +274,7 @@ export component ArtifactPanelTerminalTab inherits VerticalLayout {
             text: @tr("Recent shell commands & output");
             color: Palette.muted;
             font-size: ChromeText.small;
-            x: Space.medium;
+            x: Look.panel-inset;
             y: parent.stacked ? Space.small : 0px;
             width: Math.max(Grid.pixel, parent.width - 2 * self.x - (parent.stacked ? 0px : launch.width + Space.normal));
             height: parent.stacked ? self.preferred-height : parent.line;
@@ -288,8 +282,8 @@ export component ArtifactPanelTerminalTab inherits VerticalLayout {
             vertical-alignment: center;
         }
         launch := CanvasActionPill {
-            label-limit: Math.max(Grid.pixel, parent.width - 2 * Space.medium);
-            x: parent.stacked ? Space.medium : parent.width - Space.medium - self.width;
+            label-limit: Math.max(Grid.pixel, parent.width - 2 * Look.panel-inset);
+            x: parent.stacked ? Look.panel-inset : parent.width - Look.panel-inset - self.width;
             y: parent.height - (parent.line + self.height) / 2;
             // i18n: terminal tab launch interactive agent terminal button
             label: @tr(">_ Interactive terminal");
@@ -315,14 +309,12 @@ export component ArtifactPanelTerminalTab inherits VerticalLayout {
     if ArtifactPanelBridge.terminal-entries.length > 0: ListView {
         vertical-stretch: 1;
         for entry in root.active-body && ArtifactPanelBridge.aux-tab == "terminal" ? ArtifactPanelBridge.terminal-entries : root.empty-terminal: VerticalLayout {
-            padding-left: Space.room;
-            padding-right: Space.room;
+            padding-left: Look.panel-inset;
+            padding-right: Look.panel-inset;
             padding-top: Space.small;
             padding-bottom: Space.pin;
             Rectangle {
-                border-radius: Design.chip;
-                border-width: Grid.pixel;
-                border-color: Palette.border;
+                border-radius: Look.r-control;
                 background: Glass.layer;
                 VerticalLayout {
                     padding: Space.room;
@@ -385,8 +377,8 @@ export component ArtifactPanelSourcesTab inherits VerticalLayout {
         height: Grid.u18;
         background: Glass.card;
         HorizontalLayout {
-            padding-left: Space.medium;
-            padding-right: Space.medium;
+            padding-left: Look.panel-inset;
+            padding-right: Look.panel-inset;
             spacing: Space.normal;
             Text {
                 text: ArtifactPanelBridge.sources-title == ""
@@ -419,14 +411,14 @@ export component ArtifactPanelSourcesTab inherits VerticalLayout {
     if ArtifactPanelBridge.source-items.length > 0: ListView {
         vertical-stretch: 1;
         for src in root.active-body && ArtifactPanelBridge.aux-tab == "sources" ? ArtifactPanelBridge.source-items : root.empty-sources: VerticalLayout {
-            padding-left: Space.medium;
-            padding-right: Space.medium;
+            padding-left: Look.panel-inset;
+            padding-right: Look.panel-inset;
             padding-top: Space.small;
             padding-bottom: Space.pin;
             Rectangle {
-                border-radius: Design.chip;
-                border-width: Grid.pixel;
-                border-color: src-touch.has-hover ? Palette.accent : Palette.border;
+                border-radius: Look.r-control;
+                border-width: src-touch.has-hover ? Grid.pixel : 0px;
+                border-color: Palette.accent;
                 background: src-touch.has-hover ? Palette.hover : Palette.raised;
                 accessible-role: button;
                 accessible-id: "panel-source:" + src.index;

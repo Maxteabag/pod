@@ -15,11 +15,11 @@ export component ReadingSheet inherits Modal {
     in property <length> list-height;
     in property <bool> refreshable;
     in property <bool> refresh-enabled: true;
-    out property <length> list-width: Math.max(Grid.pixel, root.visible-card-width - 2 * Space.wide);
+    out property <length> list-width: root.body-width;
     callback refresh();
-    property <length> list-top: Space.wide + heading.preferred-height + Space.medium;
+    property <length> list-top: root.card-inset + heading.preferred-height + Space.medium;
     card-width: Grid.u330;
-    card-height: Math.min(Grid.u360, root.list-top + root.list-height + Space.wide);
+    card-height: Math.min(Grid.u360, root.list-top + root.list-height + root.card-inset);
 
     // Holds the keyboard while open, so typing never reaches the composer behind.
     FocusScope {
@@ -38,8 +38,8 @@ export component ReadingSheet inherits Modal {
         }
     }
     heading := HorizontalLayout {
-        x: Space.wide;
-        y: Space.wide;
+        x: root.card-inset;
+        y: root.card-inset;
         width: root.list-width;
         height: self.preferred-height;
         spacing: Space.room;
@@ -70,10 +70,10 @@ export component ReadingSheet inherits Modal {
     }
     // The scrollbar has the margin of the card, clear of the list.
     body := ScrollView {
-        x: Space.wide;
+        x: root.card-inset;
         y: root.list-top;
         width: root.list-width + Space.large;
-        height: Math.max(Grid.pixel, root.visible-card-height - self.y - Space.wide);
+        height: Math.max(Grid.pixel, root.visible-card-height - self.y - root.card-inset);
         horizontal-scrollbar-policy: always-off;
         content-width: self.visible-width;
         content-height: root.list-height;

@@ -1,3 +1,4 @@
+import { RemovableFilter, FilterStrip } from "../kit/chips.slint";
 import { Keys } from "../tooltip.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText, ChatLook } from "../theme.slint";
@@ -226,94 +227,45 @@ export component ComposerNotices inherits VerticalLayout {
             font-size: ChromeText.detail;
             overflow: elide;
             accessible-role: button;
+            accessible-action-default => { root.queue-requested(); }
             // Opens the queue dialog (launch dialogs).
             TouchArea { mouse-cursor: pointer; clicked => { root.queue-requested(); } }
         }
     }
     // Active mode toggle chips (Plan / Canvas / Deep Research) and quiet
     // Organization Policy badge (only shown when active).
-    if (root.any-mode-active || MentionBridge.policy-label != ""): HorizontalLayout {
-        padding-left: Space.small;
-        padding-right: Space.small;
-        spacing: Space.small;
-        alignment: start;
-        if MentionBridge.mode-plan: Rectangle {
-            height: Grid.u11;
-            width: mp-row.preferred-width;
-            border-radius: Design.card;
-            background: mp-touch.pressed ? Palette.accent.with-alpha(0.26) : mp-touch.has-hover ? Palette.accent.with-alpha(0.20) : Palette.accent.with-alpha(0.14);
-            border-width: Grid.pixel;
-            border-color: Palette.accent.with-alpha(0.4);
-            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-            accessible-role: button;
+    if (root.any-mode-active || MentionBridge.policy-label != ""): FilterStrip {
+        inset: Space.small;
+        if MentionBridge.mode-plan: RemovableFilter {
             accessible-id: "active-chip-plan";
-            // i18n: Message composer, accessibility label for removing planning mode from the next message
+            icon: @image-url("../icons/checklist.svg");
+            // i18n: composer, selected mode and its removal action
+            label: @tr("Plan");
             accessible-label: @tr("Remove Plan mode");
-            mp-row := HorizontalLayout {
-                padding-left: Space.normal;
-                padding-right: Space.normal;
-                spacing: Space.small;
-                // i18n: Message composer, badge showing that planning mode is selected
-                Image { source: @image-url("../icons/checklist.svg"); width: ChromeText.note; height: ChromeText.note; colorize: Palette.text; accessible-role: none; }
-                Text { text: @tr("Plan"); color: Palette.text; font-size: ChromeText.note; font-weight: 600; vertical-alignment: center; }
-                Image { source: @image-url("../icons/close.svg"); width: ChromeText.small; height: self.width; y: (parent.height - self.height) / 2; colorize: Palette.muted; accessible-role: none; }
-            }
-            mp-touch := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-plan = false; } }
+            remove => { MentionBridge.mode-plan = false; }
         }
-        if MentionBridge.mode-canvas: Rectangle {
-            height: Grid.u11;
-            width: mc-row.preferred-width;
-            border-radius: Design.card;
-            background: mc-touch.pressed ? Palette.accent.with-alpha(0.26) : mc-touch.has-hover ? Palette.accent.with-alpha(0.20) : Palette.accent.with-alpha(0.14);
-            border-width: Grid.pixel;
-            border-color: Palette.accent.with-alpha(0.4);
-            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-            accessible-role: button;
+        if MentionBridge.mode-canvas: RemovableFilter {
             accessible-id: "active-chip-canvas";
-            // i18n: Message composer, accessibility label for clearing the Canvas mode selection
+            icon: @image-url("../icons/artifacts.svg");
+            // i18n: composer, selected mode and its removal action
+            label: @tr("Canvas");
             accessible-label: @tr("Remove Canvas mode");
-            mc-row := HorizontalLayout {
-                padding-left: Space.normal;
-                padding-right: Space.normal;
-                spacing: Space.small;
-                // i18n: Message composer, selected mode badge for working on an editable canvas
-                Image { source: @image-url("../icons/artifacts.svg"); width: ChromeText.note; height: ChromeText.note; colorize: Palette.text; accessible-role: none; }
-                Text { text: @tr("Canvas"); color: Palette.text; font-size: ChromeText.note; font-weight: 600; vertical-alignment: center; }
-                Image { source: @image-url("../icons/close.svg"); width: ChromeText.small; height: self.width; y: (parent.height - self.height) / 2; colorize: Palette.muted; accessible-role: none; }
-            }
-            mc-touch := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-canvas = false; } }
+            remove => { MentionBridge.mode-canvas = false; }
         }
-        if MentionBridge.mode-research: Rectangle {
-            height: Grid.u11;
-            width: mr-row.preferred-width;
-            border-radius: Design.card;
-            background: mr-touch.pressed ? Palette.accent.with-alpha(0.26) : mr-touch.has-hover ? Palette.accent.with-alpha(0.20) : Palette.accent.with-alpha(0.14);
-            border-width: Grid.pixel;
-            border-color: Palette.accent.with-alpha(0.4);
-            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-            accessible-role: button;
+        if MentionBridge.mode-research: RemovableFilter {
             accessible-id: "active-chip-research";
-            // i18n: Message composer, accessibility label for turning off in-depth research
+            icon: @image-url("../icons/rail-search.svg");
+            // i18n: composer, selected mode and its removal action
+            label: @tr("Deep research");
             accessible-label: @tr("Remove deep research mode");
-            mr-row := HorizontalLayout {
-                padding-left: Space.normal;
-                padding-right: Space.normal;
-                spacing: Space.small;
-                // i18n: Message composer, badge showing that in-depth research is selected
-                Image { source: @image-url("../icons/rail-search.svg"); width: ChromeText.note; height: ChromeText.note; colorize: Palette.text; accessible-role: none; }
-                Text { text: @tr("Deep research"); color: Palette.text; font-size: ChromeText.note; font-weight: 600; vertical-alignment: center; }
-                Image { source: @image-url("../icons/close.svg"); width: ChromeText.small; height: self.width; y: (parent.height - self.height) / 2; colorize: Palette.muted; accessible-role: none; }
-            }
-            mr-touch := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-research = false; } }
+            remove => { MentionBridge.mode-research = false; }
         }
         Rectangle { horizontal-stretch: 1; }
         if MentionBridge.policy-label != "": Rectangle {
-            height: Grid.u11;
+            height: Math.max(Grid.u12, pol-row.preferred-height + Space.small);
             width: Math.min(pol-row.preferred-width, Grid.u90);
-            border-radius: Design.card;
+            border-radius: Look.r-control;
             background: Palette.control;
-            border-width: Grid.pixel;
-            border-color: Palette.rule;
             accessible-role: text;
             accessible-id: "composer-policy-badge";
             accessible-label: MentionBridge.policy-label;

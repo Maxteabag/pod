@@ -163,10 +163,12 @@ pub(super) fn check(element: &Node, ty: &str, report: &mut impl FnMut(&str)) {
     {
         report("K: show a state with its words or icon, not a coloured strip on the edge");
     }
-    if ty == "Rectangle"
-        && get("border-width").is_some_and(|v| length(&v) != Some(0.))
-        && get("accessible-role").as_deref() != Some("button")
-        && elements(element).any(|n| matches!(kind(&n).as_str(), "Card" | "OrgCard"))
+    let card = |name: &str| matches!(name, "Card" | "OrgCard" | "UpdateCard" | "CardFrame");
+    if (card(ty)
+        || (ty == "Rectangle"
+            && get("border-width").is_some_and(|v| length(&v) != Some(0.))
+            && get("accessible-role").as_deref() != Some("button")))
+        && elements(element).any(|n| card(&kind(&n)))
     {
         report("K: a card has the border; separate what is inside it with space or a divider");
     }

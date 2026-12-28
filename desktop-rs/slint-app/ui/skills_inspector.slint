@@ -104,16 +104,14 @@ export component SkillsInspector inherits Modal {
     changed notice-only => { if (root.visible) { root.focus-search(); } }
     card-id: "skills-card";
     card-width: Grid.u360;
-    property <length> inner-width: Math.max(Grid.pixel,
-        Math.min(root.card-width, root.width - Grid.u20) - 2 * Space.wide);
-    property <bool> stack-origin: root.inner-width < 22 * ChromeText.body;
-    property <length> column: Math.min(root.inner-width / 2, Math.max(Grid.u55, 6.5 * ChromeText.detail));
+    property <bool> stack-origin: root.body-width < 22 * ChromeText.body;
+    property <length> column: Math.min(root.body-width / 2, Math.max(Grid.u55, 6.5 * ChromeText.detail));
     card-height: root.notice-only ? content.preferred-height : Grid.u310;
     dismissed => { SkillsInspectorBridge.close(); }
 
     notice-focus := FocusScope {}
     content := VerticalLayout {
-        padding: Space.wide;
+        padding: root.card-inset;
         spacing: Space.medium;
 
         // Header
@@ -342,7 +340,7 @@ export component SkillsInspector inherits Modal {
                         }
                         if !root.stack-origin: Caption {
                             horizontal-stretch: 0;
-                            min-width: Math.min(self.preferred-width, root.inner-width * 0.4);
+                            min-width: Math.min(self.preferred-width, root.body-width * 0.4);
                             text: item.origin;
                         }
                         Image {

@@ -3,6 +3,15 @@ import { Palette, Look, ChromeText } from "../theme.slint";
 import { Glass } from "../glass.slint";
 import { IconButton } from "buttons.slint";
 
+// The same target, shortcut and tooltip on standard and custom headers.
+export component BackToChats inherits IconButton {
+    icon: @image-url("../icons/close.svg");
+    // i18n: header of a page, close button that returns to the chats
+    label: @tr("Back to chats");
+    align-tip-end: true;
+    shortcut-action: "chats";
+}
+
 // The bar at the top of a full page: its name, what the page puts beside it
 // (a search field, a menu), refresh when the page can, and the way back.
 export component PageHeader inherits Rectangle {
@@ -16,8 +25,8 @@ export component PageHeader inherits Rectangle {
     background: Glass.enabled ? Glass.layer : transparent;
     backdrop-blur: Glass.blur;
     HorizontalLayout {
-        padding-left: Space.large;
-        padding-right: Space.large;
+        padding-left: Look.page-inset;
+        padding-right: Look.page-inset;
         spacing: Space.room;
         cross-axis-alignment: center;
         Text {
@@ -31,7 +40,6 @@ export component PageHeader inherits Rectangle {
         }
         @children
         if root.refreshable: IconButton {
-            size: Grid.u15;
             icon: @image-url("../icons/refresh.svg");
             // i18n: header of a page, button that loads the page's list again (verb)
             label: @tr("Refresh");
@@ -40,15 +48,7 @@ export component PageHeader inherits Rectangle {
             shortcut-action: "refresh";
             clicked => { root.refresh(); }
         }
-        IconButton {
-            size: Grid.u15;
-            icon: @image-url("../icons/close.svg");
-            // i18n: header of a page, close button that returns to the chats
-            label: @tr("Back to chats");
-            align-tip-end: true;
-            shortcut-action: "chats";
-            clicked => { root.close(); }
-        }
+        BackToChats { clicked => { root.close(); } }
     }
     Rectangle {
         y: parent.height - Grid.pixel;

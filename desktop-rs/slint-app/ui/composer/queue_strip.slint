@@ -20,6 +20,7 @@ component ChipAction inherits Rectangle {
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-label: root.text;
+    accessible-enabled: !root.spinning;
     accessible-description: root.tip;
     accessible-action-default => { root.clicked(); }
     opacity: root.spinning ? 0.7 : 1;
@@ -45,7 +46,7 @@ component ChipAction inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    touch := TouchArea { enabled: !root.spinning; mouse-cursor: self.enabled ? pointer : default; clicked => { root.clicked(); } }
 }
 
 // The waiting line's two actions side by side, or one above the other where
@@ -135,7 +136,7 @@ export component QueueStrip inherits Rectangle {
         padding-bottom: Space.tight;
         spacing: Space.pin;
         if root.count > 0: lane := Rectangle {
-            property <length> inner-width: self.width - 2 * Space.normal;
+            property <length> inner-width: Math.max(0px, self.width - 2 * lines.padding-left);
             property <length> text-width: summary.preferred-width
                 + (root.reason != "" ? Space.small + Math.min(Grid.u130, measure-reason.preferred-width) : 0px);
             // The actions take a line of their own where the words need the width.
@@ -143,8 +144,6 @@ export component QueueStrip inherits Rectangle {
             height: lines.preferred-height;
             border-radius: Design.card;
             background: Palette.raised;
-            border-width: Grid.pixel;
-            border-color: Palette.border;
             accessible-role: groupbox;
             accessible-id: "steer-chip:" + root.pane-id;
             // i18n: chat, accessibility label of the waiting-messages line above the composer; {n} is how many of the user's messages wait behind the running turn
@@ -159,7 +158,7 @@ export component QueueStrip inherits Rectangle {
             // so they sit inside the strip's corner rather than against it.
             lines := VerticalLayout {
                 padding-left: Space.normal;
-                padding-right: Space.normal;
+                padding-right: self.padding-left;
                 padding-top: Space.small;
                 padding-bottom: Space.small;
                 spacing: Space.tight;

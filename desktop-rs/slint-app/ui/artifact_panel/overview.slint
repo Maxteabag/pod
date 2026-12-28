@@ -1,3 +1,4 @@
+import { CardFrame } from "../kit/cards.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Grid, Space } from "@beauty/tokens.slint";
 import { Palette, Look, ChromeText, ChatText } from "../theme.slint";
@@ -12,15 +13,15 @@ export component ArtifactOverview inherits ScrollView {
     accessible-label: ArtifactPanelBridge.title;
     VerticalLayout {
         alignment: start;
-        padding: Space.large;
-        Rectangle {
+        padding: Look.panel-inset;
+        CardFrame {
             height: content.preferred-height;
-            border-radius: Look.r-panel;
             background: Palette.raised;
-            border-width: Grid.pixel;
-            border-color: Palette.rule;
             content := VerticalLayout {
-                padding: Space.large;
+                padding-left: Look.card-x;
+                padding-right: Look.card-x;
+                padding-top: Look.card-y;
+                padding-bottom: Look.card-y;
                 spacing: Space.room;
                 HorizontalLayout {
                     spacing: Space.normal;

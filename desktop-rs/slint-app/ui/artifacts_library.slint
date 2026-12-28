@@ -1,3 +1,4 @@
+import { BackToChats } from "kit/page_header.slint";
 import { Glass, GlassPage } from "glass.slint";
 import { ChromeText } from "theme.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -426,11 +427,10 @@ export component ArtifactsLibrary inherits GlassPage {
             background: Glass.enabled ? Glass.layer : transparent;
             backdrop-blur: Glass.blur;
             vertical-stretch: 0;
-            // The title row matches every page header: 41 px with its rule, 16 px inset.
             // Rows that only some states add sit below it.
             VerticalLayout {
-                padding-left: Space.large;
-                padding-right: Space.large;
+                padding-left: Look.page-inset;
+                padding-right: Look.page-inset;
                 padding-bottom: root.narrow || ArtifactsLibraryBridge.creating || ArtifactsLibraryBridge.library-error != ""
                     || (ArtifactsLibraryBridge.moving-title != "" && !ArtifactsLibraryBridge.moving-in-detail) ? Space.room : 0px;
                 spacing: Space.normal;
@@ -484,12 +484,7 @@ export component ArtifactsLibrary inherits GlassPage {
                         }
                     }
                     if !root.narrow: KindMenu { width: Grid.u90; }
-                    IconButton {
-                        size: Grid.u15;
-                        icon: @image-url("icons/close.svg");
-                        // i18n: Artifacts Library page, close button that returns to chats
-                        label: @tr("Back to chats");
-                        shortcut-action: "chats";
+                    BackToChats {
                         clicked => { root.close(); }
                     }
                 }

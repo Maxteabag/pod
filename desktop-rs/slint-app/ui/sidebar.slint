@@ -1,3 +1,4 @@
+import { RemovableFilter } from "kit/chips.slint";
 import { GlassMenu } from "glass.slint";
 import { LiquidPrism } from "liquid_backdrop.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -171,9 +172,10 @@ export component Sidebar inherits Surface {
     property <bool> elevated-rows: !Design.slot && !Design.ruled && (Design.glass || (Design.lifted && !root.compact));
     // Ruled rows meet the edge. Floating rows reserve part of the common
     // gutter inside the list for their shadow.
-    property <length> list-inset: Design.ruled ? 0px : root.elevated-rows ? Space.tight : root.width < Grid.u90 ? Space.small : Space.normal;
+    property <length> scope-inset: root.width < Grid.u90 ? Space.small : root.action-inset;
+    property <length> list-inset: Design.ruled ? 0px : root.elevated-rows ? Space.tight : root.scope-inset;
     // Four filter targets still fit across the narrowest compact sidebar.
-    property <length> scope-pad: (root.width < Grid.u90 ? Space.small : Space.normal) - root.list-inset;
+    property <length> scope-pad: root.scope-inset - root.list-inset;
     // Placed (x/y/width/height bound to parent) so no lazily instantiated
     // ListView row or badge can ever propagate an intrinsic min-width up to
     // AppWindow's HorizontalLayout and widen the sidebar mid-traversal.
@@ -365,48 +367,20 @@ export component Sidebar inherits Surface {
             }
             if root.scope == "unread" || root.scope == "done" || root.scope == "watch": HorizontalLayout {
                 alignment: start;
-                spacing: Space.small;
-                Rectangle {
-                    height: Grid.u11;
-                    width: extra-scope-row.preferred-width;
-                    border-radius: Design.card;
-                    background: Palette.accent.with-alpha(0.16);
-                    border-width: Design.stroke;
-                    border-color: Palette.accent.with-alpha(0.4);
-                    accessible-role: button;
+                RemovableFilter {
+                    limit: Math.max(0px, root.width - 2 * root.scope-inset);
                     accessible-id: "scope-" + root.scope;
-                    accessible-label: extra-scope-name.text;
-                    extra-scope-row := HorizontalLayout {
-                        padding-left: Space.room;
-                        padding-right: Space.normal;
-                        spacing: Space.small;
-                        extra-scope-name := Text {
-                            font-family: Palette.chrome-family;
-                            // i18n: Sidebar, heading above unread or completed chats
-                            text: root.scope == "unread" ? @tr("Unread") : root.scope == "done" ? @tr("triage filter" => "Done")
-                                // i18n: Sidebar, heading above the agents that do not respond or are near their usage limit
-                                : @tr("Stalled or limited");
-                            color: Palette.chrome-text;
-                            font-size: ChromeText.note;
-                            font-weight: 600;
-                            vertical-alignment: center;
-                        }
-                        Image {
-                            source: @image-url("icons/close.svg");
-                            width: ChromeText.detail;
-                            height: self.width;
-                            y: (parent.height - self.height) / 2;
-                            colorize: Palette.muted;
-                            accessible-role: none;
-                        }
-                    }
-                    TouchArea { mouse-cursor: pointer; clicked => { root.choose-scope("all"); } }
+                    // i18n: Sidebar, heading above unread or completed chats
+                    label: root.scope == "unread" ? @tr("Unread") : root.scope == "done" ? @tr("triage filter" => "Done")
+                        // i18n: Sidebar, heading above the agents that do not respond or are near their usage limit
+                        : @tr("Stalled or limited");
+                    remove => { root.choose-scope("all"); }
                 }
             }
         }
         if root.roster-note != "": HorizontalLayout {
-            padding-left: Space.room;
-            padding-right: Space.room;
+            padding-left: root.scope-inset;
+            padding-right: root.scope-inset;
             vertical-stretch: 0;
             Text {
                 font-family: Palette.chrome-family;

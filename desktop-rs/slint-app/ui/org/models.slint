@@ -1,3 +1,4 @@
+import { CardFrame } from "../kit/cards.slint";
 import { Glass } from "../glass.slint";
 import { MessageBlock } from "../transcript/models.slint";
 import { SettingRow } from "../settings.slint";
@@ -375,18 +376,15 @@ export global OrgBridge {
     callback verify-audit-chain();
 }
 
-export component OrgCard inherits Rectangle {
+export component OrgCard inherits CardFrame {
     in property <string> title;
     in property <string> subtitle;
     in property <bool> compact-editor;
-    border-radius: Look.r-card;
     background: Glass.card;
-    border-width: Grid.pixel;
-    border-color: Palette.rule;
     VerticalLayout {
-        padding: Space.large;
-        padding-top: root.compact-editor ? Space.normal : Space.large;
-        padding-bottom: root.compact-editor ? Space.normal : Space.large;
+        padding: Look.card-x;
+        padding-top: root.compact-editor ? Space.normal : Look.card-y;
+        padding-bottom: root.compact-editor ? Space.normal : Look.card-y;
         spacing: root.compact-editor ? Space.tight : Space.room;
         if root.title != "": VerticalLayout {
             spacing: Space.pin;

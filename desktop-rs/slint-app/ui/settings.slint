@@ -1,3 +1,4 @@
+import { BackToChats } from "kit/page_header.slint";
 import { Glass, GlassPage } from "glass.slint";
 import { TooltipArea } from "tooltip.slint";
 import { NavEntry, SideNav } from "kit/side_nav.slint";
@@ -12,7 +13,7 @@ import { ThemeSample, ThemeSwatch } from "theme-sample.slint";
 import { Palette, Look, ChromeText, Focus } from "theme.slint";
 import { Field } from "fields.slint";
 import { SelectBox } from "agent_controls.slint";
-import { IconButton, TextButton } from "kit/buttons.slint";
+import { TextButton } from "kit/buttons.slint";
 import { Switch } from "kit/switch.slint";
 
 import { SoftwareUpdateCard, SoftwareUpdateCardData } from "settings/update.slint";
@@ -71,7 +72,7 @@ export component Settings inherits GlassPage {
     in property <[NavEntry]> categories;
     in property <[string]> category-labels;
     in property <int> category-index;
-    property <bool> wide: root.width >= Grid.u320;
+    property <bool> wide: root.width >= Look.nav-breakpoint;
     // A search covers every category of both scopes.
     property <string> shown-category: root.query != "" ? "all" : root.category;
     property <bool> editing-activity: root.scope != "host" && root.category == "activity" && root.query == "";
@@ -264,13 +265,12 @@ export component Settings inherits GlassPage {
                 background: Glass.enabled ? Glass.layer : transparent;
                 backdrop-blur: Glass.blur;
                 vertical-stretch: 0;
-                // One page-title inset (16) across the app's pages.
-                property <length> aligned-x: Math.max(Grid.u110 + Space.panel, title.x + title.width + Space.gutter);
+                property <length> aligned-x: Math.max(Look.nav-width + Look.detail-inset(root.wide), title.x + title.width + Space.gutter);
                 property <length> tight-x: title.x + title.width + Space.gutter;
                 // A narrow window starts the search beside the title rather than shrinking it first.
                 property <bool> search-tight: close-button.x - 2 * Space.normal - Grid.u100 - self.aligned-x < Grid.u120;
                 title := Text {
-                    x: Space.large;
+                    x: Look.page-inset;
                     y: (Look.header-height - self.height) / 2;
                     font-family: Palette.chrome-family;
                     // i18n: Settings, page title (noun)
@@ -281,7 +281,7 @@ export component Settings inherits GlassPage {
                     vertical-alignment: center;
                 }
                 search := Field {
-                    x: !root.wide ? Space.large : parent.search-tight ? parent.tight-x : parent.aligned-x;
+                    x: !root.wide ? Look.page-inset : parent.search-tight ? parent.tight-x : parent.aligned-x;
                     y: root.wide ? (Look.header-height - self.height) / 2 : Look.header-height;
                     width: Math.max(0px, (root.wide ? scope-menu.x : category-menu.x) - Space.normal - self.x);
                     height: Grid.u18;
@@ -308,9 +308,9 @@ export component Settings inherits GlassPage {
                 }
                 category-menu := SelectBox {
                     visible: !root.wide;
-                    x: parent.width - Space.large - self.width;
+                    x: parent.width - Look.page-inset - self.width;
                     y: Look.header-height + (search.height - self.height) / 2;
-                    width: root.wide ? 0px : Math.min(Grid.u90, (parent.width - 2 * Space.large) / 2);
+                    width: root.wide ? 0px : Math.min(Grid.u90, (parent.width - 2 * Look.page-inset) / 2);
                     accessible-id: "settings-category";
                     // i18n: Settings page, accessibility label of the menu that picks a group of settings (noun)
                     accessible-label: @tr("Category");
@@ -321,15 +321,9 @@ export component Settings inherits GlassPage {
                     }
                     init => { self.current-index = root.shown-index; }
                 }
-                close-button := IconButton {
-                    x: parent.width - self.width - Space.medium;
+                close-button := BackToChats {
+                    x: parent.width - self.width - Look.page-inset;
                     y: (Look.header-height - self.height) / 2;
-                    size: Grid.u15;
-                    icon: @image-url("icons/close.svg");
-                    // i18n: Settings page, close button that returns to chats
-                    tip: @tr("Back to chats");
-                    align-tip-end: true;
-                    shortcut-action: "chats";
                     clicked => { root.close(); }
                 }
                 Rectangle {
@@ -352,9 +346,9 @@ export component Settings inherits GlassPage {
                 horizontal-stretch: 1;
                 VerticalLayout {
                     x: 0px;
-                    width: Math.min(parent.width, Grid.u520);
+                    width: Math.min(parent.width, Look.page-limit);
                     height: parent.height;
-                    padding-left: root.wide ? Space.panel : Space.medium;
+                    padding-left: Look.detail-inset(root.wide);
                     padding-right: self.padding-left;
                     padding-top: Space.normal;
                     // Room for a short confirmation only while one shows, so it never covers

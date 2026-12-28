@@ -1,3 +1,4 @@
+import { BackToChats } from "kit/page_header.slint";
 import { FollowSelect } from "agent_controls.slint";
 import { Glass, GlassPage } from "glass.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -43,7 +44,7 @@ export component OrgView inherits GlassPage {
 
     clip: true;
 
-    property <bool> wide: root.width >= Grid.u320;
+    property <bool> wide: root.width >= Look.nav-breakpoint;
     // Signing out waits for the answer to the question at the top of the page.
     property <bool> asks-sign-out;
     // Before joining there is nothing to open but the form and the connection.
@@ -101,7 +102,6 @@ export component OrgView inherits GlassPage {
         height: parent.height;
         spacing: 0px;
 
-        // ---- Unified top header bar matching Look.header-height (44px Standard / 32px Keyboard).
         Rectangle {
             height: Look.header-height;
             background: Glass.enabled ? Glass.layer : transparent;
@@ -111,8 +111,8 @@ export component OrgView inherits GlassPage {
                 x: 0px;
                 width: parent.width;
                 height: parent.height;
-                padding-left: Space.panel;
-                padding-right: Space.medium;
+                padding-left: Look.page-inset;
+                padding-right: Look.page-inset;
                 spacing: Space.room;
                 alignment: space-between;
                 HorizontalLayout {
@@ -152,13 +152,8 @@ export component OrgView inherits GlassPage {
                         accessible-id: "org-sign-out";
                         clicked => { root.asks-sign-out = true; }
                     }
-                    IconButton {
+                    BackToChats {
                         y: (parent.height - self.height) / 2;
-                        size: Grid.u15;
-                        icon: @image-url("icons/close.svg");
-                        // i18n: Organization header, navigation button returning to conversations
-                        tip: @tr("Back to chats");
-                        shortcut-action: "chats";
                         clicked => { root.close(); }
                     }
                 }
@@ -187,9 +182,9 @@ export component OrgView inherits GlassPage {
 
             VerticalLayout {
                 x: 0px;
-                width: Math.min(parent.width, Grid.u520);
+                width: Math.min(parent.width, Look.page-limit);
                 height: parent.height;
-                padding-left: root.wide ? Space.panel : Space.medium;
+                padding-left: Look.detail-inset(root.wide);
                 padding-right: self.padding-left;
                 padding-top: Space.gutter;
                 padding-bottom: Space.gutter;

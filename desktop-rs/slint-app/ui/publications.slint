@@ -103,7 +103,7 @@ export component PublicationsPanel inherits Rectangle {
             list.content-y = -((root.selected + 1) * root.row-h - list.visible-height);
         }
     }
-    Modal {
+    sheet := Modal {
         card-id: "publications-card";
         width: parent.width;
         height: parent.height;
@@ -113,8 +113,8 @@ export component PublicationsPanel inherits Rectangle {
         Rectangle {
             x: Grid.pixel;
             y: Grid.pixel;
-            width: Math.min(Grid.u410, root.width - Grid.u20) - Grid.u1;
-            height: Math.min(Grid.u380, root.height - Grid.u20) - Grid.u1;
+            width: Math.max(0px, sheet.visible-card-width - 2 * self.x);
+            height: Math.max(0px, sheet.visible-card-height - 2 * self.y);
             border-radius: Design.fine;
             background: Glass.enabled ? transparent : Palette.raised;
         }

@@ -1,4 +1,4 @@
-import { Chip } from "kit/chips.slint";
+import { Chip, FilterStrip } from "kit/chips.slint";
 import { LiquidPrism, LiquidBackdrop } from "liquid_backdrop.slint";
 import { NavBridge } from "features/nav_bridge.slint";
 import { Glass, GlassPage } from "glass.slint";
@@ -8,7 +8,7 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView, Spinner } from "std-widgets.slint";
 import { Palette, Look } from "theme.slint";
 import { DecisionSnoozeButtons, IconTextButton, TextButton } from "kit/buttons.slint";
-import { Divider, SectionTitle } from "kit/cards.slint";
+import { CardFrame, Divider, SectionTitle } from "kit/cards.slint";
 import { Label, Caption, Meter } from "kit/labels.slint";
 import { KindIcons } from "kit/kind_icons.slint";
 import { LoadProblem } from "kit/load_problem.slint";
@@ -71,15 +71,11 @@ export struct ArtifactView {
 
 // Keep the field visible between cards. Opaque materials and Studio's
 // full-opacity setting bypass the backdrop pass entirely.
-component UpdateCard inherits Rectangle {
-    in property <bool> selected;
+component UpdateCard inherits CardFrame {
     property <bool> frost: Design.glass && Design.surface-opacity < 1;
     backdrop-blur: self.frost && LiquidPrism.gpu ? Grid.u4 : 0px;
     background: self.frost ? Palette.raised.transparentize(Math.min(0.20, 3 * (1 - Design.surface-opacity))) : Palette.raised;
-    border-radius: Math.max(Grid.u6, Design.card);
-    border-width: self.selected ? Grid.u1 : Grid.pixel;
-    border-color: self.selected ? Palette.accent
-        : self.frost ? Palette.chrome-text.with-alpha(0.24) : Palette.border;
+    border-color: self.frost ? Palette.chrome-text.with-alpha(0.24) : Palette.rule;
     animate border-color { duration: Design.feedback; easing: ease-out; }
     if root.frost: Rectangle {
         x: parent.border-radius;
@@ -107,7 +103,7 @@ component ArtifactRow inherits Rectangle {
         : root.artifact.progress != "" ? root.artifact.progress : root.artifact.countdown;
     // A generic kind word ("Artifact") says nothing the row does not; only real kinds are named.
     property <bool> generic-kind: root.artifact.raw-kind == "" || root.artifact.raw-kind == "artifact" || root.artifact.raw-kind == "item";
-    property <string> kind-word: root.generic-kind ? "" : root.artifact.kind;
+    property <string> kind-word: root.generic-kind || root.artifact.kind == root.artifact.title ? "" : root.artifact.kind;
     property <string> source: root.artifact.agent == "" ? root.kind-word
         : root.kind-word == "" ? root.artifact.agent : @tr("{0}, {1}", root.kind-word, root.artifact.agent);
     changed selected => { root.scroll-pending = root.selected; }
@@ -282,7 +278,8 @@ export component Updates inherits GlassPage {
     property <bool> show-jobs: self.filter == UpdateFilter.all || self.filter == UpdateFilter.jobs;
     property <bool> show-artifacts: self.filter == UpdateFilter.all || self.filter == UpdateFilter.artifacts;
     property <int> columns: updates-scroll.visible-width >= Math.max(Grid.u380, 54 * ChromeText.label) ? 2 : 1;
-    property <length> column-width: (feed.width - Space.medium - (root.columns - 1) * Space.gutter) / root.columns;
+    property <length> feed-span: Math.max(0px, feed.width - feed.padding-right);
+    property <length> column-width: (root.feed-span - (root.columns - 1) * feed.spacing) / root.columns;
     property <bool> empty: (self.filter != UpdateFilter.all || self.stories.length == 0)
         && (!self.show-attention || (self.attention.length == 0 && self.snoozed.length == 0))
         && (!self.show-jobs || self.jobs.length == 0)
@@ -371,7 +368,6 @@ export component Updates inherits GlassPage {
         width: parent.width;
         height: parent.height;
         spacing: 0px;
-        // The page header every page shares: 41 px with its rule, title 16 px in.
         PageHeader {
             // i18n: Updates page, title at the top (noun, plural)
             title: NavBridge.update-filter == "jobs" ? @tr("Background jobs") : NavBridge.update-filter == "decisions" ? @tr("Decisions") : @tr("Updates");
@@ -385,17 +381,15 @@ export component Updates inherits GlassPage {
         Rectangle {
             vertical-stretch: 1;
             VerticalLayout {
-                width: Math.min(parent.width, Grid.u520);
+                width: Math.min(parent.width, Look.page-limit);
                 height: parent.height;
                 x: (parent.width - self.width) / 2;
-                padding-left: Space.large;
-                padding-right: Space.large;
-                padding-top: Space.gutter;
-                padding-bottom: Space.inset;
+                padding-left: Look.page-inset;
+                padding-right: Look.page-inset;
+                padding-top: Look.page-inset;
+                padding-bottom: Look.page-inset;
                 spacing: Space.gutter;
-                HorizontalLayout {
-                    alignment: start;
-                    spacing: Space.small;
+                filters := FilterStrip {
                     for option in [
                         { value: UpdateFilter.all, key: "all", label: @tr("All") },
                         { value: UpdateFilter.attention, key: "attention", label: @tr("Needs attention") },
@@ -405,10 +399,15 @@ export component Updates inherits GlassPage {
                         label: option.label;
                         accessible-id: "updates-filter-" + option.key;
                         active: root.filter == option.value;
+                        changed active => {
+                            if (self.active) {
+                                filters.content-x = Look.reveal(filters.content-x, self.x, self.width,
+                                    filters.visible-width, filters.content-width);
+                            }
+                        }
                         // Only what waits for the user is counted.
                         count: option.value == UpdateFilter.attention ? root.attention.length : 0;
-                        chip-height: Grid.u15;
-                        chip-radius: Grid.u8;
+                        chip-height: Math.max(Grid.u15, ChromeText.label * Design.ui-leading + Space.normal);
                         label-size: ChromeText.label;
                         pad-x: Space.gutter;
                         clicked => { root.filter = option.value; }
@@ -515,12 +514,15 @@ export component Updates inherits GlassPage {
                         if root.filter == UpdateFilter.all && root.attention.length > 0: SectionTitle { color: Palette.chrome-text; text: @tr("Needs attention"); }
                         for line in (root.show-attention ? Math.ceil(root.attention.length / root.columns) : 0): HorizontalLayout {
                             alignment: start;
-                            spacing: Space.gutter;
+                            spacing: feed.spacing;
                             for column in Math.min(root.columns, root.attention.length - line * root.columns): decision := UpdateCard {
                                 property <AttentionView> item: root.attention[line * root.columns + column];
-                                width: root.attention.length == 1 ? feed.width - Space.medium : root.column-width;
+                                width: root.attention.length == 1 ? root.feed-span : root.column-width;
                                 VerticalLayout {
-                                    padding: Space.gutter;
+                                    padding-left: Look.card-x;
+                                    padding-right: Look.card-x;
+                                    padding-top: Look.card-y;
+                                    padding-bottom: Look.card-y;
                                     spacing: Space.normal;
                                     HorizontalLayout {
                                         spacing: Space.normal;
@@ -551,13 +553,13 @@ export component Updates inherits GlassPage {
                                         alignment: end;
                                         spacing: Space.normal;
                                         TextButton {
-                                            width-limit: (decision.width - 2 * Space.gutter - Space.normal) / 2;
+                                            width-limit: Math.max(0px, (decision.width - 2 * Look.card-x - parent.spacing) / 2);
                                             text: decision.item.no-label;
                                             enabled: !decision.item.pending;
                                             clicked => { root.resolve(decision.item.id, "no", decision.item.revision); }
                                         }
                                         TextButton {
-                                            width-limit: (decision.width - 2 * Space.gutter - Space.normal) / 2;
+                                            width-limit: Math.max(0px, (decision.width - 2 * Look.card-x - parent.spacing) / 2);
                                             // i18n: Updates page, decision item, the yes button while the answer is being sent (a state: the decision is being resolved)
                                             text: decision.item.pending ? @tr("Resolving…") : decision.item.yes-label;
                                             // One answer stands out: the decision waiting first.

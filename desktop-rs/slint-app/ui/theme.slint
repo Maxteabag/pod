@@ -278,11 +278,24 @@ export global Look {
     out property <length> header-note-height: Grid.u1 * Math.ceil(self.header-note-size * Design.ui-leading / Grid.u1);
     out property <length> header-stack: self.header-title-height + Space.pin + self.header-note-height;
     out property <length> header-height: Math.max(Grid.u21, self.header-target + 2 * Design.header-air, self.header-stack + 2 * Space.pin);
+    // Full pages share a title edge and a bounded reading column. SideNav
+    // and a search field aligned with its detail pane must move together.
+    out property <length> page-inset: Space.large;
+    out property <length> page-limit: Grid.u520;
+    out property <length> nav-width: Grid.u110;
+    out property <length> nav-breakpoint: Grid.u320;
+    public pure function detail-inset(wide: bool) -> length {
+        return wide ? Space.panel : self.page-inset;
+    }
+    out property <length> panel-inset: Space.medium;
+    out property <length> card-x: Space.large;
+    out property <length> card-y: Space.gutter;
     // Match nested frames to their inset.
     out property <length> r-panel: Design.radius;
     out property <length> r-card: Design.card;
     out property <length> r-control: Design.control;
     out property <length> r-chip: Design.chip;
+    out property <length> r-segment: Math.max(0px, self.r-control - Space.pin);
     // A menu has a smaller corner than a standalone panel. Its rows
     // sit one inset inside, including at the ends of the scroll range.
     out property <length> r-menu: Math.min(self.r-card, self.r-chip + Space.small);

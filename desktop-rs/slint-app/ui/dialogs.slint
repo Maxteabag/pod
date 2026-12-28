@@ -19,6 +19,11 @@ export component Modal inherits Rectangle {
     in property <string> card-id;
     in property <length> card-width: Grid.u280;
     in property <length> card-height: Grid.u210;
+    // Keep a dismissal margin outside the card. All measuring and painting
+    // inside it use the clipped span, including short windows.
+    out property <length> card-inset: Space.section;
+    out property <length> height-limit: Math.max(Grid.pixel, root.height - 2 * Space.section);
+    out property <length> body-width: Math.max(Grid.pixel, card.width - 2 * self.card-inset);
     // A Modal's content is clipped to the card inside the window overlay.
     out property <length> visible-card-width: card.width;
     out property <length> visible-card-height: card.height;
@@ -29,8 +34,8 @@ export component Modal inherits Rectangle {
         opened: root.visible;
         accessible-role: groupbox;
         accessible-id: root.card-id;
-        width: Math.min(root.card-width, root.width - Grid.u20);
-        height: Math.min(root.card-height, root.height - Grid.u20);
+        width: Math.min(root.card-width, Math.max(Grid.pixel, root.width - 2 * Space.section));
+        height: Math.min(root.card-height, root.height-limit);
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
         border-radius: Look.r-panel;
@@ -109,7 +114,7 @@ export component KeymapEditor inherits Modal {
     // Holds the keyboard while no field has it (the window reads the keys).
     list := FocusScope { width: 0; height: 0; }
     VerticalLayout {
-        padding: root.short-card ? Space.room : Space.wide;
+        padding: root.short-card ? Space.room : root.card-inset;
         spacing: root.short-card ? Space.tight : Space.room;
         HorizontalLayout {
             spacing: Space.medium;
@@ -421,12 +426,11 @@ export component ConnectionPage inherits Modal {
     card-width: Grid.u280;
     property <[SavedHostRow]> listed-hosts: root.repair-target == "" ? root.hosts : [];
     property <bool> signing-in: OrgGovBridge.managed-host-busy && root.org-domain-text != "";
-    property <length> available-height: Math.max(Grid.pixel, root.height - Grid.u20);
-    property <length> body-minimum: Math.min(Grid.u48, root.available-height / 2);
+    property <length> body-minimum: Math.min(Grid.u48, root.height-limit / 2);
     property <length> feedback-limit: Math.max(2 * ChromeText.detail, Math.min(
-        6 * ChromeText.detail, root.available-height - root.body-minimum
-            - actions.height - 2 * Space.room - Space.panel));
-    property <length> footer-height: actions.y + actions.height + Space.panel;
+        6 * ChromeText.detail, root.height-limit - root.body-minimum
+            - actions.height - 2 * Space.room - root.card-inset));
+    property <length> footer-height: actions.y + actions.height + root.card-inset;
     card-height: fields.preferred-height + root.footer-height;
     dismissed => { if (root.can-close) { root.cancel(); } }
     // Failure feedback can take space away from an already focused field.
@@ -449,9 +453,9 @@ export component ConnectionPage inherits Modal {
         fields := VerticalLayout {
             width: Math.max(Grid.pixel, root.visible-card-width);
             height: self.preferred-height;
-            padding-left: Space.panel;
-            padding-right: Space.panel;
-            padding-top: Space.panel;
+            padding-left: root.card-inset;
+            padding-right: root.card-inset;
+            padding-top: root.card-inset;
             padding-bottom: 0px;
             spacing: Space.room;
             HorizontalLayout {
@@ -614,7 +618,7 @@ export component ConnectionPage inherits Modal {
         // The message has its own scroll range and its full accessible name.
         notice := ScrollView {
             visible: feedback.text != "";
-            x: Space.panel;
+            x: root.card-inset;
             y: Space.room;
             width: actions.width;
             height: self.visible ? Math.min(feedback.preferred-height, root.feedback-limit) : 0px;
@@ -638,9 +642,9 @@ export component ConnectionPage inherits Modal {
             }
         }
         actions := Rectangle {
-            x: Space.panel;
+            x: root.card-inset;
             y: notice.y + notice.height + (notice.visible ? Space.room : 0px);
-            width: Math.max(Grid.pixel, root.visible-card-width - 2 * self.x);
+            width: root.body-width;
             property <length> gap: Space.normal;
             property <length> last-two: root.connected-here ? forget-btn.width
                 : submit-btn.width + (forget-btn.visible ? forget-btn.width + self.gap : 0px);
