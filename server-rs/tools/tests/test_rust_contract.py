@@ -123,7 +123,7 @@ def test_optional_features_keep_their_introduction_contract():
         309: {"proactive_audit_log"},
         310: {"fluid_call_mode"},
         311: {"oracle_agent_mind"},
-        328: {"agent_portrait_remove"},
+        328: {"agent_portrait_remove", "agent_portrait_replace_oldest"},
         327: {"afterthoughts_in_calls"},
         326: {"conversation_fork_front_desk"},
         325: {"stream_of_thought_settings"},

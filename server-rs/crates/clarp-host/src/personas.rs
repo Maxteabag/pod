@@ -359,11 +359,11 @@ async fn portrait(
 }
 
 /// `POST /agent-portraits` with `{action, session, ...}`: a picture the agent published is
-/// kept as one of its portraits (`add_media_asset` with `asset_id`), one of its portraits is
-/// made the picture it wears (`select_primary` with `portrait_id`), or one it does not wear
-/// is let go (`remove_portrait` with `portrait_id`). Every
-/// change first finds the picture the agent wears among its portraits, or records it. The
-/// rules and the words are the Python Host's (`clarp_kernel::kept_portraits`).
+/// kept as one of its portraits (`add_media_asset` with `asset_id`; a fourth takes the place
+/// of the oldest it does not wear), one of its portraits is made the picture it wears
+/// (`select_primary` with `portrait_id`), or one it does not wear is let go
+/// (`remove_portrait` with `portrait_id`). Every change first finds the picture the agent
+/// wears among its portraits, or records it. The rules are `clarp_kernel::kept_portraits`.
 async fn change_portraits(State(app): State<App>, body: Bytes) -> Result<Json<Value>, ApiError> {
     // Nothing at all is an empty object, as on the Python Host.
     let said = match serde_json::from_slice::<Value>(&body) {
@@ -453,7 +453,7 @@ pub(crate) async fn portraits_changed(app: &App, said: &Value) -> Result<Value, 
             },
             created_at: asset.created_at,
         };
-        kept::keep(&mut rows, published).map_err(declined)?;
+        kept::keep(&mut rows, published, record.avatar.as_deref()).map_err(declined)?;
         None
     } else if action == "remove_portrait" {
         // The picture it wears by its record, also when its bytes cannot be read now.

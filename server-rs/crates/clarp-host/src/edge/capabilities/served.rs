@@ -7,6 +7,8 @@ use super::Feature;
 pub(super) const SERVED: &[Feature] = &[
     // `remove_portrait` on `POST /agent-portraits`: a portrait the agent does not wear is let go.
     ("agent_portrait_remove", 328),
+    // `add_media_asset` with three kept takes the place of the oldest the agent does not wear.
+    ("agent_portrait_replace_oldest", 328),
     // A tap of proactive thinking is said aloud in the call the user is in with its agent: its
     // `audio` clip names the call (`call_id`). `freshness` on an entry of the audit trail.
     ("afterthoughts_in_calls", 327),

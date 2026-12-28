@@ -25259,16 +25259,12 @@ fn an_agent_keeps_portraits_and_its_user_chooses_the_one_it_wears() {
         host.get(&format!("/agent-portraits?session={session}")),
         with_one
     );
-    // Another agent's picture is not this agent's to keep; and three are kept at most.
+    // Another agent's picture is not this agent's to keep.
     assert_eq!(
         keep(&theirs),
         refused(409, "media asset belongs to another agent")
     );
     assert_eq!(keep(&second).0, 200);
-    assert_eq!(
-        keep(&third),
-        refused(409, "an agent can retain at most three portraits")
-    );
     let three = host.get(&format!("/agent-portraits?session={session}"));
     assert_eq!(three["portraits"].as_array().unwrap().len(), 3);
 
@@ -25349,8 +25345,29 @@ fn an_agent_keeps_portraits_and_its_user_chooses_the_one_it_wears() {
     );
     let face = fetch(&host, "", "GET", &format!("/avatars/{id}"), &[], b"");
     assert_eq!(face.body.as_slice(), png.as_slice());
-    // The one it wears cannot be removed. One beside it can, and then there is room for the
-    // picture that was one too many; the picture it wears stays the same.
+    // A fourth takes the place of the oldest beside the one it wears, which stays though it is
+    // older than both.
+    let from = |kept: &Value| -> Vec<Value> {
+        let listed = kept["portraits"].as_array().unwrap();
+        listed
+            .iter()
+            .map(|row| row["media_asset_id"].clone())
+            .collect()
+    };
+    // Listed oldest first after the worn one: the first of those two goes.
+    let (oldest, newer) = (from(&back)[1].clone(), from(&back)[2].clone());
+    let (status, back) = keep(&third);
+    assert_eq!(status, 200, "{back}");
+    assert_eq!(back["primary_portrait_id"], json!(portrait_id));
+    let now = from(&back);
+    assert_eq!((now.len(), &now[0]), (3, &Value::Null), "{back}");
+    assert!(
+        now.contains(&newer) && now.contains(&json!(third)),
+        "{back}"
+    );
+    assert!(!now.contains(&oldest), "{back}");
+    // The one it wears cannot be removed. One beside it can, once.
+    let beside = back["portraits"][1]["portrait_id"].as_str().unwrap();
     let remove = |portrait: &str| {
         change(json!({ "session": session, "action": "remove_portrait", "portrait_id": portrait }))
     };
@@ -25365,23 +25382,11 @@ fn an_agent_keeps_portraits_and_its_user_chooses_the_one_it_wears() {
         host.get(&format!("/agent-portraits?session={session}")),
         back
     );
-    let (status, fewer) = remove(&alternate);
-    assert_eq!(status, 200, "{fewer}");
-    let left = fewer["portraits"].as_array().unwrap();
-    assert_eq!(
-        (&fewer["primary_portrait_id"], left.len()),
-        (&json!(portrait_id), 2)
-    );
-    assert!(left.iter().all(|kept| kept["portrait_id"] != alternate));
-    assert_eq!(remove(&alternate), refused(404, "portrait not found"));
-    let (status, back) = keep(&third);
+    let (status, back) = remove(beside);
     assert_eq!(status, 200, "{back}");
-    let listed = back["portraits"].as_array().unwrap();
-    assert_eq!(
-        (&back["primary_portrait_id"], listed.len()),
-        (&json!(portrait_id), 3)
-    );
-    assert!(listed.iter().any(|kept| kept["media_asset_id"] == third));
+    assert_eq!(back["primary_portrait_id"], json!(portrait_id));
+    assert_eq!(from(&back), [now[0].clone(), now[2].clone()]);
+    assert_eq!(remove(beside), refused(404, "portrait not found"));
     // And what it keeps outlives the Host.
     host.kill();
     let host = place.start();

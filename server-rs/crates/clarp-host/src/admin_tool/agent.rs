@@ -615,7 +615,8 @@ pub(super) async fn persona(app: &App, call: &ToolCall, args: &[String]) -> Tool
 
 /// `pod-admin portrait add --session S --asset ASSET_ID` and `portrait select|remove --session S
 /// --portrait PORTRAIT_ID`: an agent keeps a picture it published as a portrait, wears one it
-/// keeps, or lets go of one it does not wear, as `POST /agent-portraits` does it; for itself or one of its own helpers only.
+/// keeps, or lets go of one it does not wear, as `POST /agent-portraits` does it; for itself or
+/// one of its own helpers only.
 pub(super) async fn portrait(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
     const USAGE: &str = "usage: pod-admin portrait {add,select,remove} [-h] --session SESSION \
                          (--asset ASSET_ID | --portrait PORTRAIT_ID)";

@@ -56,7 +56,6 @@ pub const UNKNOWN_SESSION: Refused = Refused::new(404, "unknown session");
 pub const NO_SUCH_ASSET: Refused = Refused::new(404, "media asset not found");
 pub const ANOTHERS_ASSET: Refused = Refused::new(409, "media asset belongs to another agent");
 pub const ASSET_GONE: Refused = Refused::new(409, "media asset content unavailable");
-pub const FULL: Refused = Refused::new(409, "an agent can retain at most three portraits");
 pub const NO_SUCH_PORTRAIT: Refused = Refused::new(404, "portrait not found");
 pub const PORTRAIT_GONE: Refused = Refused::new(409, "portrait content unavailable");
 pub const STILL_WORN: Refused = Refused::new(
@@ -139,8 +138,13 @@ pub fn before_a_change(
 }
 
 /// A file the agent published is kept as a portrait. One whose bytes a portrait already
-/// has is that portrait: nothing is added. `id` is the id a new portrait gets.
-pub fn keep(kept: &mut Vec<Portrait>, published: Portrait) -> Result<(), Refused> {
+/// has is that portrait: nothing is added and nothing let go. As a fourth it takes the place
+/// of the oldest the agent does not wear; `worn` is the digest of the picture it wears.
+pub fn keep(
+    kept: &mut Vec<Portrait>,
+    published: Portrait,
+    worn: Option<&str>,
+) -> Result<(), Refused> {
     if kept
         .iter()
         .any(|portrait| portrait.sha256 == published.sha256)
@@ -148,7 +152,8 @@ pub fn keep(kept: &mut Vec<Portrait>, published: Portrait) -> Result<(), Refused
         return Ok(());
     }
     if kept.len() >= MOST {
-        return Err(FULL);
+        let oldest = oldest_beside(kept, worn).ok_or(NOTHING_TO_LET_GO)?;
+        kept.remove(oldest);
     }
     kept.push(published);
     Ok(())
@@ -162,8 +167,7 @@ pub fn chosen<'a>(kept: &'a [Portrait], portrait_id: &str) -> Result<&'a Portrai
     found.ok_or(NO_SUCH_PORTRAIT)
 }
 
-/// The portrait of this id is let go, which makes room for another. The one the agent wears
-/// stays: `worn` is the digest of the picture it wears.
+/// The portrait of this id is let go. The one the agent wears stays: `worn` is the digest of the picture it wears.
 pub fn let_go(
     kept: &mut Vec<Portrait>,
     portrait_id: &str,
@@ -294,13 +298,12 @@ mod tests {
             (WORN_BY, 100)
         );
 
-        // Two that it published are kept beside it; a third is one too many, and one whose
-        // bytes a portrait already has is that portrait.
-        keep(&mut kept, published("b", "b", 300)).unwrap();
-        keep(&mut kept, published("c", "c", 200)).unwrap();
-        assert_eq!(keep(&mut kept, published("d", "d", 400)), Err(FULL));
-        keep(&mut kept, published("again", "b", 500)).unwrap();
-        assert_eq!(kept.len(), 3);
+        // Two that it published are kept beside it, and one whose bytes a portrait already
+        // has is that portrait: nothing is let go for it.
+        keep(&mut kept, published("b", "b", 300), Some(&worn)).unwrap();
+        keep(&mut kept, published("c", "c", 200), Some(&worn)).unwrap();
+        keep(&mut kept, published("again", "b", 500), Some(&worn)).unwrap();
+        assert_eq!(ids(&kept), [worn_as.as_str(), "portrait_b", "portrait_c"]);
 
         // Told: the one it wears first, then the others as they were made.
         let said = told(("claire", "agent1"), &kept, Some(&worn), all_there);
@@ -382,16 +385,31 @@ mod tests {
     }
 
     #[test]
-    fn a_full_list_has_room_again_once_a_portrait_beside_the_worn_one_is_let_go() {
+    fn a_fourth_portrait_takes_the_place_of_the_oldest_the_agent_does_not_wear() {
         let worn = "a".repeat(64);
-        let mut kept = vec![
+        let full = vec![
             published("a", "a", 1),
-            published("b", "b", 2),
             published("c", "c", 3),
+            published("b", "b", 2),
         ];
-        assert_eq!(keep(&mut kept, published("d", "d", 4)), Err(FULL));
-        // The worn one and one it has not are refused, and nothing is changed.
-        let full = kept.clone();
+        // The worn one is the oldest of all, and stays.
+        let mut kept = full.clone();
+        keep(&mut kept, published("d", "d", 4), Some(&worn)).unwrap();
+        assert_eq!(ids(&kept), ["portrait_a", "portrait_c", "portrait_d"]);
+        // The new one is kept also when it was published before the others.
+        keep(&mut kept, published("e", "e", 0), Some(&worn)).unwrap();
+        assert_eq!(ids(&kept), ["portrait_a", "portrait_d", "portrait_e"]);
+        // An agent that wears none of them lets the oldest of all go.
+        let mut kept = full;
+        keep(&mut kept, published("d", "d", 4), None).unwrap();
+        assert_eq!(ids(&kept), ["portrait_c", "portrait_b", "portrait_d"]);
+    }
+
+    #[test]
+    fn a_portrait_is_let_go_unless_the_agent_wears_it() {
+        let worn = "a".repeat(64);
+        let mut kept = vec![published("a", "a", 1), published("b", "b", 2)];
+        let before = kept.clone();
         assert_eq!(
             let_go(&mut kept, "portrait_a", Some(&worn)),
             Err(STILL_WORN)
@@ -400,13 +418,12 @@ mod tests {
             let_go(&mut kept, "portrait_x", Some(&worn)),
             Err(NO_SUCH_PORTRAIT)
         );
-        assert_eq!(kept, full);
+        assert_eq!(kept, before);
         let_go(&mut kept, "portrait_b", Some(&worn)).unwrap();
-        keep(&mut kept, published("d", "d", 4)).unwrap();
-        assert_eq!(ids(&kept), ["portrait_a", "portrait_c", "portrait_d"]);
+        assert_eq!(ids(&kept), ["portrait_a"]);
         // An agent that wears none of them may let any go.
         let_go(&mut kept, "portrait_a", None).unwrap();
-        assert_eq!(ids(&kept), ["portrait_c", "portrait_d"]);
+        assert!(kept.is_empty());
     }
 
     #[test]
