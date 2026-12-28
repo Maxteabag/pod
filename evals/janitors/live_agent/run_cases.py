@@ -44,10 +44,17 @@ def own_commands() -> list[dict]:
             for name, about, params in rows]
 
 
+def done_by_the_host() -> set[str]:
+    """What the Host does itself. It leaves a phone's command of that name out of what it offers."""
+    act = LIVE / "act.rs"
+    names = dict(re.findall(r'const (\w+): &str = "([^"]+)";', act.read_text(encoding="utf-8")))
+    return {names[name] for name in re.findall(r"\w+", source(act, r"OWN: \[&str; \d+\] =\s*\[(.*?)\]"))}
+
+
 SCHEMA = source(LIVE / "judge.rs", r'SCHEMA: &str = r#"(.*?)"#;')
 SYSTEM = source(CRATES / "clarp-backend/src/claude/mod.rs", r'READ_SYSTEM_PROMPT: &str =\s*"(.*?)";')
 LISTENS = source(LIVE / "judge.rs", r'LISTENS: &str = r#"(.*?)"#;')
-CAN = own_commands() + WORLD["can"]
+CAN = own_commands() + [row for row in WORLD["can"] if row["do"] not in done_by_the_host()]
 
 
 def shown(given: dict) -> dict:

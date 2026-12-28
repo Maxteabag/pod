@@ -335,7 +335,7 @@ fn can(phone: &Value) -> Vec<Value> {
         ),
         own(
             act::CREATE,
-            "Make a new agent. Leave out what they did not say: it then gets a free name, the usual folder and the usual tool. folder is one that exists, such as that of an agent on the same project; tool is one of tools; model is as that tool names it. task is its first message, and all that it knows. Without one it waits to be written to.",
+            "Make a new agent, which is also how a new chat is started. Leave out what they did not say: it then gets a free name, the usual folder and the usual tool. folder is one that exists, such as that of an agent on the same project; tool is one of tools; model is as that tool names it. task is its first message, and all that it knows. Without one it waits to be written to.",
             json!({"name": "string?", "folder": "string?", "tool": "string?", "model": "string?", "task": "string?"}),
         ),
         own(

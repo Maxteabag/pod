@@ -196,6 +196,9 @@ spends money, deletes something or writes to other people.
 On 28 Dec 2026, with those, two runs of the 91 cases with both models of the second line below: 91 and 91.
 The listener woke the other for all 51 requests. In one replay nothing was missed or done twice.
 
+`la-112` and `la-113` ask in the words of the phone's own `chat.new`, which the Host does itself and leaves out of
+what it offers. On 28 Dec 2026, two runs of all 93 cases with the same models: 93 and 93, and all 53 requests heard.
+
 On 28 Dec 2026, two runs each of the first 79 cases, and replays of the eight talks, which hold seven requests:
 
 - `claude-opus-5-6` alone: 79 and 79. In two replays it was asked 61 and 74 times, and did a thing twice

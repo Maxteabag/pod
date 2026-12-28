@@ -20,13 +20,16 @@ const ACTOR: &str = "live-agent";
 
 pub(super) const MESSAGE: &str = "agent.message";
 pub(super) const CREATE: &str = "agent.create";
+/// An app's own way of making an agent. It does not say which one it made, so there would be no
+/// way back: the Host makes the agent instead.
+pub(super) const NEW_CHAT: &str = "chat.new";
 pub(super) const NOTE: &str = "lockdown.note_add";
 pub(super) const NOTE_EDIT: &str = "lockdown.note_edit";
 const MESSAGE_BACK: &str = "agent.message_withdraw";
 const CREATE_BACK: &str = "agent.put_away";
 const NOTE_BACK: &str = "lockdown.note_delete";
 /// What the Host does itself. Each can be taken back.
-pub(super) const OWN: [&str; 4] = [MESSAGE, CREATE, NOTE, NOTE_EDIT];
+pub(super) const OWN: [&str; 5] = [MESSAGE, CREATE, NEW_CHAT, NOTE, NOTE_EDIT];
 
 pub(super) const CANNOT_BE_UNDONE: &str = "cannot_be_undone";
 
@@ -192,7 +195,7 @@ pub(super) async fn run(
 ) -> Done {
     let done = match action.what.as_str() {
         MESSAGE => message(app, recording, device, action).await,
-        CREATE => create(app, recording, device, action).await,
+        CREATE | NEW_CHAT => create(app, recording, device, action).await,
         NOTE => note(app, &action.params).await,
         NOTE_EDIT => edit_note(app, &action.params),
         what => {
@@ -269,7 +272,8 @@ async fn tell(
 }
 
 /// Makes an agent, and gives it its first task where there is one. What was not said is as for
-/// any new agent: a free contact, this Host's folder for agents, and its usual tool.
+/// any new agent: a free contact, this Host's folder for agents, and its usual tool. An app's
+/// command has words of its own for the same things.
 async fn create(app: &App, recording: &str, device: &str, action: &Action) -> Result<Done, String> {
     let now = app.clock.now_ms();
     let locked = app.lockdown.active_status_for_caller(now, Some(device));
@@ -278,12 +282,13 @@ async fn create(app: &App, recording: &str, device: &str, action: &Action) -> Re
     }
     let mut asked = crate::roster::Fields::new();
     for (key, said) in [
-        ("name", "name"),
-        ("cwd", "folder"),
-        ("backend", "tool"),
-        ("model", "model"),
+        ("name", ["name", "persona"]),
+        ("cwd", ["folder", "cwd"]),
+        ("backend", ["tool", "backend"]),
+        ("model", ["model", "model"]),
     ] {
-        if let Ok(said) = text(&action.params, said) {
+        let said = said.map(|said| text(&action.params, said));
+        if let [Ok(said), _] | [_, Ok(said)] = said {
             asked.insert(key.to_owned(), json!(said));
         }
     }

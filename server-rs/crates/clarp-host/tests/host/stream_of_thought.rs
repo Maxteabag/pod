@@ -159,8 +159,8 @@ fn phone_state() -> Value {
         "device_id": PHONE, "name": PHONE, "platform": "ios", "active_route": "chats", "hosts": [],
         "settings": {"appearance": {"theme": "harbor-light"}},
         "ui": {"route": "chats", "visible_tabs": ["chats", "recordings"]},
-        "supported_actions": ["setting.set", "open.video", "chat.delete"],
-        "commands": [command("setting.set"), command("open.video"), command("chat.delete")],
+        "supported_actions": ["setting.set", "open.video", "chat.delete", "chat.new"],
+        "commands": [command("setting.set"), command("open.video"), command("chat.delete"), command("chat.new")],
     })
 }
 
@@ -578,6 +578,45 @@ fn an_agent_is_made_at_once_with_its_task_and_undo_puts_it_away() {
         tools.as_array().unwrap().contains(&json!("codex")),
         "{tools}"
     );
+}
+
+/// The app has a command for it too, with no word of which agent it made. No phone answers here.
+#[test]
+fn the_apps_own_command_for_a_new_agent_is_done_by_the_host_and_can_be_taken_back() {
+    let stage = Stage::new("sot-new-chat");
+    let host = stage.start();
+    let id = record(&host, "new-chat");
+    let named = json!({"persona": "Juniper", "backend": "scripted"});
+    stage.answers(&[
+        &wants("chat.new", &json!({}), 0, false),
+        &wants("chat.new", &named, 1, false),
+        &wants("chat.new", &named, 2, true),
+    ]);
+    let bare = pause(&host, &id, 0, "Add a new agent.");
+    let bare = &bare["actions"][0];
+    assert_eq!(bare["status"], "applied", "{bare}");
+    assert_eq!(bare["asks"], Value::Null);
+    assert!(!bare["receipt"]["session"].as_str().unwrap().is_empty());
+    assert_eq!(bare["undo"]["do"], "agent.put_away");
+
+    let made = pause(&host, &id, 1, "And one called Juniper.");
+    let made = &made["actions"][1];
+    assert_eq!(made["receipt"]["name"], "Juniper", "{made}");
+    for action in [bare, made] {
+        let (code, undone) = tap(&host, &id, action, "undo");
+        assert_eq!((code, &undone["status"]), (200, &json!("undone")));
+    }
+    let away = host.get("/agents/archived?limit=100").to_string();
+    assert!(away.contains("Juniper"), "{away}");
+
+    let asked = pause(&host, &id, 2, "And one that buys the paint.");
+    assert_eq!(asked["actions"][2]["asks"], "judged", "{asked}");
+    // Nothing went to the phone, and the model is offered one way of making an agent, not two.
+    let pending = host.get(&format!("/client-control/devices/{PHONE}/pending"));
+    assert_eq!(pending["commands"], json!([]));
+    let can = stage.asked()[0]["can"].clone();
+    let offered = |what: &str| can.as_array().unwrap().iter().any(|row| row["do"] == what);
+    assert!(offered("agent.create") && !offered("chat.new"), "{can}");
 }
 
 #[test]

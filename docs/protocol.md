@@ -5057,7 +5057,8 @@ A new agent (`agent.create`, with `name`, `folder`, `tool`, `model` and `task`, 
 was not said is as for any new agent: a free contact, the Host's folder for agents and its usual tool. Its `task`
 is its first message, with the same words about what it does not approve, and waits for a tap where the model says
 that it spends, deletes or writes to other people. The undo, `agent.put_away`, stops the task and archives the agent;
-nothing is deleted. None is made during Lockdown.
+nothing is deleted. None is made during Lockdown. The Host does an app's `chat.new` the same way instead of sending
+it to the app, whose answer does not say which agent it made, and offers the model only `agent.create`.
 
 Both models are shown the stream, the phone, what was done and what can be done. The one that listens is also told
 how far the other had read when it was last awake, and answers only whether to wake it; what was said while it

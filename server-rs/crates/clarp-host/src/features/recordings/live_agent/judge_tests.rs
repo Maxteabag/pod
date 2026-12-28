@@ -51,7 +51,9 @@ fn the_model_is_told_everything_the_phone_can_do_and_what_waits_for_a_tap() {
     let can = can(&phone);
     let told = |what: &str| -> Vec<&Value> { can.iter().filter(|row| row["do"] == what).collect() };
     for what in act::OWN {
-        assert_eq!(told(what).len(), 1, "{what}");
+        // One way of making an agent is offered, not the app's beside it.
+        let offered = usize::from(what != act::NEW_CHAT);
+        assert_eq!(told(what).len(), offered, "{what}");
     }
     assert_eq!(told("open.video").len(), 1);
     assert_eq!(told("open.video")[0]["tap"], false);
