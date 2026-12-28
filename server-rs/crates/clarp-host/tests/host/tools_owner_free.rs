@@ -765,6 +765,18 @@ fn an_agent_makes_contacts_and_puts_away_its_own_helpers_from_its_own_turn() {
     let (code, _, said) = portrait(&helper);
     assert_eq!(code, 4, "{said}");
     assert!(said.contains("the Host refused it"), "{said}");
+    let args = [
+        "clarp-admin",
+        "portrait",
+        "remove",
+        "--session",
+        helper.as_str(),
+        "--portrait",
+        "no-such-portrait",
+    ];
+    let (code, _, said) = as_tools(&host, &dir, &tools, turn, &args);
+    assert_eq!(code, 4, "{said}");
+    assert!(said.contains("portrait not found"), "{said}");
 }
 
 #[test]

@@ -144,7 +144,14 @@ from your own turn (or a job it started); another agent's picture is the owner's
 3. `pod-admin portrait select --session <agent-session> --portrait <portrait_id>` makes it
    the picture worn.
 
-Both need a Rust Host with the feature `tools_owner_free` (contract 193). They do what
+If `add` answers `an agent can retain at most three portraits`, make room first:
+`pod-admin portrait remove --session <agent-session> --portrait <portrait_id>` lets go of a
+portrait that is not worn and prints the ones left (the `portrait_id`s are in
+`GET /agent-portraits?session=<agent-session>`). The worn one is refused: select another first.
+The published image stays in the gallery. `remove` needs the feature `agent_portrait_remove`
+(contract 328).
+
+These need a Rust Host with the feature `tools_owner_free` (contract 193). They do what
 `POST /agent-portraits` does; do not call that route with `[server].auth_token` from
 config.toml, which is the owner's token.
 4. Verify: `GET /agents/snapshot` shows `avatar_url` `/avatars/<agent_id>?v=...`, and fetching it returns the file you published.

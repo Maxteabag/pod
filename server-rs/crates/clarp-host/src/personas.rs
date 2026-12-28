@@ -359,8 +359,9 @@ async fn portrait(
 }
 
 /// `POST /agent-portraits` with `{action, session, ...}`: a picture the agent published is
-/// kept as one of its portraits (`add_media_asset` with `asset_id`), or one of its
-/// portraits is made the picture it wears (`select_primary` with `portrait_id`). Every
+/// kept as one of its portraits (`add_media_asset` with `asset_id`), one of its portraits is
+/// made the picture it wears (`select_primary` with `portrait_id`), or one it does not wear
+/// is let go (`remove_portrait` with `portrait_id`). Every
 /// change first finds the picture the agent wears among its portraits, or records it. The
 /// rules and the words are the Python Host's (`clarp_kernel::kept_portraits`).
 async fn change_portraits(State(app): State<App>, body: Bytes) -> Result<Json<Value>, ApiError> {
@@ -374,13 +375,16 @@ async fn change_portraits(State(app): State<App>, body: Bytes) -> Result<Json<Va
 }
 
 /// An agent's portraits are changed, as `POST /agent-portraits` changes them
-/// (`{action: add_media_asset|select_primary, session, asset_id|portrait_id}`): the portraits as
-/// they are now. Who may ask is the caller's to have checked.
+/// (`{action: add_media_asset|select_primary|remove_portrait, session, asset_id|portrait_id}`):
+/// the portraits as they are now. Who may ask is the caller's to have checked.
 pub(crate) async fn portraits_changed(app: &App, said: &Value) -> Result<Value, ApiError> {
     let app = app.clone();
     let text = |key: &str| said[key].as_str().map(python::strip).unwrap_or_default();
     let action = text("action");
-    if !matches!(action, "add_media_asset" | "select_primary") {
+    if !matches!(
+        action,
+        "add_media_asset" | "select_primary" | "remove_portrait"
+    ) {
         return Err(declined(kept::UNSUPPORTED));
     }
     let session = match text("session") {
@@ -450,6 +454,10 @@ pub(crate) async fn portraits_changed(app: &App, said: &Value) -> Result<Value, 
             created_at: asset.created_at,
         };
         kept::keep(&mut rows, published).map_err(declined)?;
+        None
+    } else if action == "remove_portrait" {
+        // The picture it wears by its record, also when its bytes cannot be read now.
+        kept::let_go(&mut rows, text("portrait_id"), record.avatar.as_deref()).map_err(declined)?;
         None
     } else {
         let chosen = kept::chosen(&rows, text("portrait_id")).map_err(declined)?;

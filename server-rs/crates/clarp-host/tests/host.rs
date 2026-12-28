@@ -25144,7 +25144,7 @@ fn an_agent_keeps_portraits_and_its_user_chooses_the_one_it_wears() {
         (status, why["error"].as_str()),
         (404, Some("unknown session"))
     );
-    // What is asked has to be one of the two changes, of an agent that is there, about
+    // What is asked has to be one of the three changes, of an agent that is there, about
     // something that is there. What kind of change it is, is read first.
     let change = |body: Value| host.ask("POST", "/agent-portraits", Some(&body));
     let refused = |status: u16, why: &str| (status, json!({ "error": why }));
@@ -25167,6 +25167,10 @@ fn an_agent_keeps_portraits_and_its_user_chooses_the_one_it_wears() {
         ),
         (
             json!({ "session": session, "action": "select_primary", "portrait_id": "portrait_nobody" }),
+            refused(404, "portrait not found"),
+        ),
+        (
+            json!({ "session": session, "action": "remove_portrait", "portrait_id": "portrait_nobody" }),
             refused(404, "portrait not found"),
         ),
         (
@@ -25345,6 +25349,39 @@ fn an_agent_keeps_portraits_and_its_user_chooses_the_one_it_wears() {
     );
     let face = fetch(&host, "", "GET", &format!("/avatars/{id}"), &[], b"");
     assert_eq!(face.body.as_slice(), png.as_slice());
+    // The one it wears cannot be removed. One beside it can, and then there is room for the
+    // picture that was one too many; the picture it wears stays the same.
+    let remove = |portrait: &str| {
+        change(json!({ "session": session, "action": "remove_portrait", "portrait_id": portrait }))
+    };
+    assert_eq!(
+        remove(&portrait_id),
+        refused(
+            409,
+            "the portrait an agent wears cannot be removed; select another first"
+        )
+    );
+    assert_eq!(
+        host.get(&format!("/agent-portraits?session={session}")),
+        back
+    );
+    let (status, fewer) = remove(&alternate);
+    assert_eq!(status, 200, "{fewer}");
+    let left = fewer["portraits"].as_array().unwrap();
+    assert_eq!(
+        (&fewer["primary_portrait_id"], left.len()),
+        (&json!(portrait_id), 2)
+    );
+    assert!(left.iter().all(|kept| kept["portrait_id"] != alternate));
+    assert_eq!(remove(&alternate), refused(404, "portrait not found"));
+    let (status, back) = keep(&third);
+    assert_eq!(status, 200, "{back}");
+    let listed = back["portraits"].as_array().unwrap();
+    assert_eq!(
+        (&back["primary_portrait_id"], listed.len()),
+        (&json!(portrait_id), 3)
+    );
+    assert!(listed.iter().any(|kept| kept["media_asset_id"] == third));
     // And what it keeps outlives the Host.
     host.kill();
     let host = place.start();

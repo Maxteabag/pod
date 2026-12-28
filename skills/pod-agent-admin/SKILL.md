@@ -20,7 +20,8 @@ not already occupied, and recognizable artwork.
 5. Give every new agent a picture without being asked. When an image-generation
    tool is available, generate a square, face-readable avatar with no text for
    the persona, publish it with `pod-media`, and set it as the agent's portrait
-   (`pod-admin portrait add`, then `portrait select`). Do not wait for the user
+   (`pod-admin portrait add`, then `portrait select`; with three kept already,
+   `portrait remove` one it does not wear first). Do not wait for the user
    to request artwork.
 6. Do not assume an OpenAI key exists on the Pod server: image generation belongs
    to the current agent/tool environment. If no image-generation tool is available,

@@ -59,6 +59,10 @@ pub const ASSET_GONE: Refused = Refused::new(409, "media asset content unavailab
 pub const FULL: Refused = Refused::new(409, "an agent can retain at most three portraits");
 pub const NO_SUCH_PORTRAIT: Refused = Refused::new(404, "portrait not found");
 pub const PORTRAIT_GONE: Refused = Refused::new(409, "portrait content unavailable");
+pub const STILL_WORN: Refused = Refused::new(
+    409,
+    "the portrait an agent wears cannot be removed; select another first",
+);
 pub const UNSUPPORTED: Refused = Refused::new(400, "unsupported portrait action");
 const NOTHING_TO_LET_GO: Refused = Refused::new(409, "portrait primary reconciliation conflict");
 
@@ -156,6 +160,20 @@ pub fn chosen<'a>(kept: &'a [Portrait], portrait_id: &str) -> Result<&'a Portrai
         .iter()
         .find(|portrait| portrait.portrait_id == portrait_id);
     found.ok_or(NO_SUCH_PORTRAIT)
+}
+
+/// The portrait of this id is let go, which makes room for another. The one the agent wears
+/// stays: `worn` is the digest of the picture it wears.
+pub fn let_go(
+    kept: &mut Vec<Portrait>,
+    portrait_id: &str,
+    worn: Option<&str>,
+) -> Result<(), Refused> {
+    if Some(chosen(kept, portrait_id)?.sha256.as_str()) == worn {
+        return Err(STILL_WORN);
+    }
+    kept.retain(|portrait| portrait.portrait_id != portrait_id);
+    Ok(())
 }
 
 /// The portraits as a reading shows them, which changes nothing: as the next change will
@@ -361,6 +379,34 @@ mod tests {
             ),
             (&Value::Null, 0)
         );
+    }
+
+    #[test]
+    fn a_full_list_has_room_again_once_a_portrait_beside_the_worn_one_is_let_go() {
+        let worn = "a".repeat(64);
+        let mut kept = vec![
+            published("a", "a", 1),
+            published("b", "b", 2),
+            published("c", "c", 3),
+        ];
+        assert_eq!(keep(&mut kept, published("d", "d", 4)), Err(FULL));
+        // The worn one and one it has not are refused, and nothing is changed.
+        let full = kept.clone();
+        assert_eq!(
+            let_go(&mut kept, "portrait_a", Some(&worn)),
+            Err(STILL_WORN)
+        );
+        assert_eq!(
+            let_go(&mut kept, "portrait_x", Some(&worn)),
+            Err(NO_SUCH_PORTRAIT)
+        );
+        assert_eq!(kept, full);
+        let_go(&mut kept, "portrait_b", Some(&worn)).unwrap();
+        keep(&mut kept, published("d", "d", 4)).unwrap();
+        assert_eq!(ids(&kept), ["portrait_a", "portrait_c", "portrait_d"]);
+        // An agent that wears none of them may let any go.
+        let_go(&mut kept, "portrait_a", None).unwrap();
+        assert_eq!(ids(&kept), ["portrait_c", "portrait_d"]);
     }
 
     #[test]

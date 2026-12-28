@@ -613,11 +613,11 @@ pub(super) async fn persona(app: &App, call: &ToolCall, args: &[String]) -> Tool
     }
 }
 
-/// `pod-admin portrait add --session S --asset ASSET_ID` and `portrait select --session S
-/// --portrait PORTRAIT_ID`: an agent keeps a picture it published as a portrait, or wears one it
-/// keeps, as `POST /agent-portraits` does it; for itself or one of its own helpers only.
+/// `pod-admin portrait add --session S --asset ASSET_ID` and `portrait select|remove --session S
+/// --portrait PORTRAIT_ID`: an agent keeps a picture it published as a portrait, wears one it
+/// keeps, or lets go of one it does not wear, as `POST /agent-portraits` does it; for itself or one of its own helpers only.
 pub(super) async fn portrait(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
-    const USAGE: &str = "usage: pod-admin portrait {add,select} [-h] --session SESSION \
+    const USAGE: &str = "usage: pod-admin portrait {add,select,remove} [-h] --session SESSION \
                          (--asset ASSET_ID | --portrait PORTRAIT_ID)";
     let usage =
         |why: &str| ToolAnswer::said(2, format!("{USAGE}\npod-admin portrait: error: {why}"));
@@ -627,9 +627,10 @@ pub(super) async fn portrait(app: &App, call: &ToolCall, args: &[String]) -> Too
     let (action, key, flag) = match verb.as_str() {
         "add" => ("add_media_asset", "asset_id", "--asset"),
         "select" => ("select_primary", "portrait_id", "--portrait"),
+        "remove" => ("remove_portrait", "portrait_id", "--portrait"),
         other => {
             return usage(&format!(
-                "argument action: invalid choice: '{other}' (choose from 'add', 'select')"
+                "argument action: invalid choice: '{other}' (choose from 'add', 'select', 'remove')"
             ));
         }
     };
