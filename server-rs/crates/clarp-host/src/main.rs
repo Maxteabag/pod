@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 
 use clarp_host::{
     config::Config,
-    edge::{self, App},
+    edge::{self, App, Parts},
     fleet::{self, Works},
     hub::Hub,
     ids,
@@ -326,7 +326,7 @@ pub(crate) async fn serve(mut config: Config) -> Result<(), String> {
     client_events.age_out(clock.clone());
     let listening =
         clarp_host::library::ListeningDesk::new(config.data_dir.join("listening.sqlite"));
-    let app = App {
+    let app = App::from(Parts {
         e2e_identity,
         managed,
         local_bridge: Arc::default(),
@@ -420,7 +420,7 @@ pub(crate) async fn serve(mut config: Config) -> Result<(), String> {
             tokio::task::spawn_blocking(move || old.forget_old());
             ears
         },
-    };
+    });
     // Every event of the roster about one agent carries how it sounds and is heard.
     let profiles = clarp_host::profile::Profiles::new(&app.mouth, &app.ears);
     app.hub

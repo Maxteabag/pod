@@ -23,9 +23,35 @@ use crate::roster;
 
 use super::*;
 
-/// Everything a handler can reach.
+/// Everything a handler can reach ([`Parts`]). Every layer and every handler of a request takes
+/// a copy of its own, so a copy is one count and not one for each of the parts.
 #[derive(Clone)]
-pub struct App {
+pub struct App(Arc<Parts>);
+
+impl From<Parts> for App {
+    fn from(parts: Parts) -> Self {
+        Self(Arc::new(parts))
+    }
+}
+
+impl std::ops::Deref for App {
+    type Target = Parts;
+
+    fn deref(&self) -> &Parts {
+        &self.0
+    }
+}
+
+/// A part that is changed is changed for this copy alone.
+impl std::ops::DerefMut for App {
+    fn deref_mut(&mut self) -> &mut Parts {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+/// What an [`App`] is made of.
+#[derive(Clone)]
+pub struct Parts {
     pub e2e_identity: Option<Arc<clarp_e2e::tunnel::HostIdentity>>,
     pub managed: Arc<crate::managed::ManagedRuntime>,
     pub local_bridge: Arc<crate::local_bridge::LocalBridge>,

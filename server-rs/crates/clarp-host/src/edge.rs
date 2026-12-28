@@ -51,7 +51,7 @@ use capabilities::features;
 pub use capabilities::{FEATURES, HOST_CONTRACT, MIN_IOS_CONTRACT};
 
 mod app;
-pub use app::{App, router};
+pub use app::{App, Parts, router};
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

@@ -121,7 +121,7 @@ impl Place {
         let table = self.engine.open(&self.dir.join("gallery.db")).unwrap();
         let gallery = crate::gallery::Store::open(table, blobs.clone()).unwrap();
         let gallery = crate::gallery::Writer::start(gallery).unwrap();
-        crate::edge::App {
+        crate::edge::App::from(crate::edge::Parts {
             e2e_identity: None,
             managed: Arc::new(crate::managed::ManagedRuntime::disabled(&self.dir)),
             local_bridge: Arc::default(),
@@ -205,7 +205,7 @@ impl Place {
             server_updates: Arc::default(),
             toolchain_updates: Arc::default(),
             org: self.org.clone(),
-        }
+        })
     }
 }
 
