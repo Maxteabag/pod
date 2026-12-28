@@ -37,7 +37,7 @@ while (root / ("hold-listener" if listens else "hold")).exists():
 answers = root / ("wakes" if listens else "answers")
 waiting = answers.read_text().splitlines() if answers.exists() else []
 answers.write_text("".join(line + "\n" for line in waiting[1:]))
-said = waiting[0] if waiting else '{"wake": true}' if listens else '{"actions": []}'
+said = waiting[0] if waiting else '{"reason": "", "wake": true}' if listens else '{"reason": "", "actions": []}'
 if said == "fail":
     sys.exit(1)
 print(json.dumps({"type": "thread.started", "thread_id": "00000000-0000-7000-8000-000000000320"}))
@@ -93,7 +93,7 @@ impl Stage {
     /// What the model that listens says of the next pauses, in order.
     fn wakes(&self, wakes: &[bool]) {
         let lines: Vec<_> = (wakes.iter())
-            .map(|wake| json!({"wake": wake}).to_string())
+            .map(|wake| json!({"reason": heard_as(*wake), "wake": wake}).to_string())
             .collect();
         std::fs::write(self.place.root.join("wakes"), lines.join("\n") + "\n").unwrap();
     }
@@ -112,8 +112,17 @@ impl Stage {
     }
 }
 
+/// Why the model that listens wakes the other, or does not.
+fn heard_as(wake: bool) -> &'static str {
+    if wake {
+        "Asks for something."
+    } else {
+        "Only thinking aloud."
+    }
+}
+
 fn wants(what: &str, params: &Value, segment: u32, ask_first: bool) -> String {
-    json!({"actions": [{
+    json!({"reason": "They asked for it.", "actions": [{
         "do": what, "params_json": params.to_string(), "segment": segment,
         "because": "the words that asked", "chip": "Doing it", "ask_first": ask_first,
     }]})
@@ -216,6 +225,25 @@ fn timeline(host: &Host, id: &str) -> Vec<String> {
     rows.map(|row| row[if row["kind"] == "words" { "text" } else { "do" }].clone())
         .map(|told| told.as_str().unwrap().to_owned())
         .collect()
+}
+
+/// The checks in short: which model, what it came to, and why.
+fn checks(answer: &Value) -> Vec<(String, String, String)> {
+    let told = |check: &Value, key: &str| check[key].as_str().unwrap().to_owned();
+    let checks = answer["checks"].as_array().unwrap().iter();
+    checks
+        .map(|check| {
+            (
+                told(check, "stage"),
+                told(check, "outcome"),
+                told(check, "reason"),
+            )
+        })
+        .collect()
+}
+
+fn check(stage: &str, outcome: &str, reason: &str) -> (String, String, String) {
+    (stage.to_owned(), outcome.to_owned(), reason.to_owned())
 }
 
 fn tap(host: &Host, id: &str, action: &Value, tap: &str) -> (u16, Value) {
@@ -1401,4 +1429,147 @@ fn a_draft_edit_cannot_follow_the_user_into_a_different_chat() {
         host.get(&format!("/client-control/devices/{PHONE}/pending"))["commands"],
         json!([])
     );
+}
+
+#[test]
+fn each_check_says_what_a_model_made_of_the_words_and_why() {
+    let stage = Stage::new("sot-checks");
+    let host = stage.start();
+    let info = host.get("/server-info");
+    assert_eq!(info["contract"]["features"]["live_agent_inspector"], 334);
+    let id = record(&host, "checks");
+    let fresh = host.get(&live_path(&id));
+    assert_eq!(
+        (&fresh["checks"], &fresh["unsettled"]),
+        (&json!([]), &json!(""))
+    );
+
+    stage.wakes(&[false, true, true]);
+    stage.answers(&[
+        r#"{"reason": "The note is\n not finished.", "actions": []}"#,
+        &wants_live("lockdown.note_add", &json!({"text": "The lamp is broken"})),
+    ]);
+    let quiet = talk(&host, &id, &[(0, "The fog is in.")], "and the");
+    let mut said = vec![check("listener", "quiet", heard_as(false))];
+    assert_eq!(checks(&quiet), said);
+    let first = &quiet["checks"][0];
+    let mut keys: Vec<_> = first.as_object().unwrap().keys().cloned().collect();
+    keys.sort();
+    let all = [
+        "action_ids",
+        "at_ms",
+        "excerpt",
+        "id",
+        "latency_ms",
+        "outcome",
+        "reason",
+        "segment",
+        "stage",
+    ];
+    assert_eq!(keys, all, "{first}");
+    assert!(first["id"].as_str().unwrap().starts_with("chk_"), "{first}");
+    assert!(first["at_ms"].is_i64() && first["latency_ms"].is_u64());
+    assert_eq!(first["segment"], 0);
+    assert_eq!(first["excerpt"], "The fog is in. and the");
+    assert_eq!(first["action_ids"], json!([]));
+
+    // Woken, the other waits for the rest, and then acts.
+    let half = talk(&host, &id, &[], "and note that the lamp");
+    said.push(check("listener", "woke", heard_as(true)));
+    said.push(check("handler", "waited", "The note is not finished."));
+    assert_eq!(checks(&half), said);
+    let whole = "and note that the lamp is broken";
+    let done = talk(&host, &id, &[], whole);
+    said.push(check("listener", "woke", heard_as(true)));
+    said.push(check("handler", "acted", "They asked for it."));
+    assert_eq!(checks(&done), said);
+    assert_eq!(done["checks"][4]["action_ids"], done["decided"], "{done}");
+    assert_eq!(done["decided"].as_array().unwrap().len(), 1);
+
+    // An app that looks in while the user talks sees the words that have not settled as well.
+    let live = host.get(&live_path(&id));
+    assert_eq!(
+        (&live["unsettled"], checks(&live)),
+        (&json!(whole), said.clone())
+    );
+    // Neither model answers: that is told too, and the words are read by the other at once.
+    std::fs::write(stage.place.root.join("wakes"), "fail\n").unwrap();
+    stage.answers(&["fail"]);
+    let failed = talk(&host, &id, &[(1, "And note that the lamp is broken.")], "");
+    assert_eq!(failed["judged"], false, "{failed}");
+    let last: Vec<_> = checks(&failed).split_off(5);
+    let last: Vec<_> = last
+        .iter()
+        .map(|(stage, outcome, _)| (&**stage, &**outcome))
+        .collect();
+    assert_eq!(last, [("listener", "error"), ("handler", "error")]);
+    assert_eq!(failed["checks"][6]["reason"], failed["error"]);
+    assert_eq!(host.get(&live_path(&id))["unsettled"], "");
+
+    // They are the recording's: a restart and the save leave them, and its deletion takes them.
+    host.kill();
+    let host = stage.start();
+    finish(&host, &id);
+    let path = format!("/recordings/{id}/live-agent");
+    let kept = host.get(&path);
+    assert_eq!(
+        (&kept["checks"], &kept["unsettled"]),
+        (&failed["checks"], &json!(""))
+    );
+    assert_eq!(
+        host.ask("DELETE", &format!("/recordings/{id}"), None).0,
+        200
+    );
+    assert_eq!(host.ask("GET", &path, None).0, 404);
+    let db = rusqlite::Connection::open_with_flags(
+        stage.place.root.join("data/recordings.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let left = db.query_row("SELECT count(*) FROM live_checks", [], |row| {
+        row.get::<_, i64>(0)
+    });
+    assert_eq!(left.unwrap(), 0);
+}
+
+#[test]
+fn a_reading_that_was_switched_off_meanwhile_is_told_as_skipped() {
+    let stage = Stage::new("sot-skipped");
+    let host = stage.start();
+    let id = record(&host, "skipped");
+    let note = wants("lockdown.note_add", &json!({"text": "Lamp"}), 0, false);
+    stage.answers(&[&note, &note]);
+    let hold = stage.place.root.join("hold");
+    // For this recording, and then for every one in the settings.
+    let off = json!({"enabled": false, "device_id": PHONE});
+    let on = json!({"enabled": true, "device_id": PHONE});
+    let ways = [
+        (live_path(&id), "PUT", "for this recording"),
+        (SETTINGS.to_owned(), "PATCH", "settings"),
+    ];
+    for (n, (path, method, why)) in ways.iter().enumerate() {
+        let field = |set: &Value| match *method {
+            "PATCH" => json!({"enabled": set["enabled"]}),
+            _ => set.clone(),
+        };
+        std::fs::write(&hold, "").unwrap();
+        std::thread::scope(|scope| {
+            let words = format!("Note the lamp, {n}.");
+            let (host, id) = (&host, &id);
+            let reading = scope.spawn(move || pause(host, id, u32::try_from(n).unwrap(), &words));
+            wait_for("the reading", || stage.asked().len() == n + 1);
+            assert_eq!(host.ask(method, path, Some(&field(&off))).0, 200);
+            std::fs::remove_file(&hold).unwrap();
+            let answer = reading.join().unwrap();
+            let last = answer["checks"].as_array().unwrap().last().unwrap().clone();
+            assert_eq!(
+                (&last["stage"], &last["outcome"]),
+                (&json!("handler"), &json!("skipped"))
+            );
+            assert!(last["reason"].as_str().unwrap().contains(why), "{last}");
+            assert_eq!(last["action_ids"], json!([]));
+        });
+        assert_eq!(host.ask(method, path, Some(&field(&on))).0, 200);
+    }
+    assert_eq!(host.get("/lockdown/notes")["notes"], json!([]));
 }

@@ -106,6 +106,11 @@ OAuth, buying sandbox credit and answering decisions still require the user's ta
 - `run_log` says what each reading came to (`worked`, `unchanged`, `error`, `skipped`), without the
   words. `worked` on the listener means that it woke the other.
 
+From Host contract 334 (`live_agent_inspector`) `GET /recordings/{id}/live-agent` also says why, for a recording
+that had it on: `checks` has every time either model was asked, with its `outcome` and its own one-line `reason`.
+Read them before you change a prompt because it acted, or stayed quiet, wrongly. A prompt of your own need not
+ask for the reason: the answer's schema does.
+
 Desktop shows it in **Settings → Connected Host → Modules → Recordings**.
 
 ## Intentions and Q&A

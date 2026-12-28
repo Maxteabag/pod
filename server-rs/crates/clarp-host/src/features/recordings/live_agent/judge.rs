@@ -27,12 +27,13 @@ use std::time::{Duration, Instant};
 /// How long an answer is waited for. The words are judged again with those of the next pause.
 const WITHIN: Duration = Duration::from_secs(45);
 
-const SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["actions"],"properties":{"actions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["do","params_json","segment","because","chip","ask_first"],"properties":{"do":{"type":"string"},"params_json":{"type":"string"},"segment":{"type":["integer","null"]},"because":{"type":"string"},"chip":{"type":"string"},"ask_first":{"type":"boolean"}}}}}}"#;
+/// The reason comes last: it says why the model decided as it did, and takes no part in that.
+const SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["actions","reason"],"properties":{"actions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["do","params_json","segment","because","chip","ask_first"],"properties":{"do":{"type":"string"},"params_json":{"type":"string"},"segment":{"type":["integer","null"]},"because":{"type":"string"},"chip":{"type":"string"},"ask_first":{"type":"boolean"}}}},"reason":{"type":"string"}}}"#;
 
 /// How long the one that listens is waited for. Without its answer the other is asked.
 const LISTENS_WITHIN: Duration = Duration::from_secs(20);
 
-const LISTENS: &str = r#"{"type":"object","additionalProperties":false,"required":["wake"],"properties":{"wake":{"type":"boolean"}}}"#;
+const LISTENS: &str = r#"{"type":"object","additionalProperties":false,"required":["reason","wake"],"properties":{"reason":{"type":"string"},"wake":{"type":"boolean"}}}"#;
 
 /// What the phone says with a pause, beside its words.
 #[derive(Default)]
@@ -55,6 +56,8 @@ struct Said {
 
 #[derive(Deserialize)]
 struct Verdict {
+    /// Shown to the user and acted on by nobody: an answer without one still counts.
+    reason: Option<String>,
     actions: Vec<Said>,
 }
 
@@ -68,11 +71,20 @@ pub(super) struct Wanted {
     pub ask_first: bool,
 }
 
+/// What the model that acts made of the words.
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct Judgment {
+    pub wanted: Vec<Wanted>,
+    /// Why, in its own words.
+    pub reason: String,
+}
+
 /// The model's answer, whole or not at all.
-fn verdict(raw: &str) -> Result<Vec<Wanted>, String> {
+fn verdict(raw: &str) -> Result<Judgment, String> {
     let object = clarp_kernel::router::extract_json(raw)?;
     let verdict: Verdict = serde_json::from_value(Value::Object(object))
         .map_err(|why| format!("not the answer that was asked for: {why}"))?;
+    let reason = verdict.reason.unwrap_or_default();
     let wanted = verdict.actions.into_iter().map(|said| {
         let params: Value = serde_json::from_str(&said.params_json)
             .ok()
@@ -87,12 +99,33 @@ fn verdict(raw: &str) -> Result<Vec<Wanted>, String> {
             ask_first: said.ask_first,
         })
     });
-    wanted.collect()
+    Ok(Judgment {
+        wanted: wanted.collect::<Result<_, String>>()?,
+        reason,
+    })
 }
 
-#[derive(Deserialize)]
-struct Heard {
-    wake: bool,
+/// What the model that listens made of the words.
+#[derive(Debug, PartialEq)]
+pub(super) struct Heard {
+    pub wake: bool,
+    /// Why, in its own words.
+    pub reason: String,
+}
+
+fn heard(raw: &str) -> Result<Heard, String> {
+    #[derive(Deserialize)]
+    struct Said {
+        reason: Option<String>,
+        wake: bool,
+    }
+    let object = clarp_kernel::router::extract_json(raw)?;
+    let said: Said = serde_json::from_value(Value::Object(object))
+        .map_err(|why| format!("not the answer that was asked for: {why}"))?;
+    Ok(Heard {
+        wake: said.wake,
+        reason: said.reason.unwrap_or_default(),
+    })
 }
 
 /// What a janitor of the settings runs on.
@@ -123,16 +156,12 @@ pub(super) async fn wakes(
     (config, runtime): (&JanitorConfig, ArbiterRuntime),
     view: &View<'_>,
     acted: Option<&(Option<u32>, String)>,
-) -> Result<bool, String> {
+) -> Result<Heard, String> {
     let mut shown = shown(app, view).await?;
     shown["read_before"] = json!(
         acted.map(|(segment, unsettled)| json!({"segment": segment, "unsettled": unsettled}))
     );
-    let raw = ask(app, (config, runtime), &shown, LISTENS, LISTENS_WITHIN).await?;
-    let object = clarp_kernel::router::extract_json(&raw)?;
-    serde_json::from_value(Value::Object(object))
-        .map(|heard: Heard| heard.wake)
-        .map_err(|why| format!("not the answer that was asked for: {why}"))
+    heard(&ask(app, (config, runtime), &shown, LISTENS, LISTENS_WITHIN).await?)
 }
 
 /// What the model that acts wants done.
@@ -140,7 +169,7 @@ pub(super) async fn read(
     app: &App,
     (config, runtime): (&JanitorConfig, ArbiterRuntime),
     view: &View<'_>,
-) -> Result<Vec<Wanted>, String> {
+) -> Result<Judgment, String> {
     let shown = shown(app, view).await?;
     verdict(&ask(app, (config, runtime), &shown, SCHEMA, WITHIN).await?)
 }
@@ -229,7 +258,7 @@ impl Conversation {
     }
 
     /// What the model wants done. The conversation is over where it gives no such answer.
-    pub async fn read(mut self, app: &App, view: &View<'_>) -> Result<(Vec<Wanted>, Self), String> {
+    pub async fn read(mut self, app: &App, view: &View<'_>) -> Result<(Judgment, Self), String> {
         let now = shown(app, view).await?;
         let news = format!("INPUT:\n{}", since(&self.knows, &now));
         let (raw, open) =

@@ -30,3 +30,5 @@ Each action:
 - because: their own words that asked for it.
 - chip: three to five words shown on their screen for a moment, in their language, such as "Playing Harbor tour".
 - ask_first: true if it should wait for their tap: it cannot be taken back, spends money, deletes something, or has an agent do such a thing or write to other people. Otherwise false. What can be undone with one tap should simply happen.
+
+Then `reason`: why you do this now, or why you wait or do nothing, in one plain sentence of about ten words, said to them ("you") in their language. They may read it to see what you made of their words.

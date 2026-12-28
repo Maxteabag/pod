@@ -2,11 +2,17 @@ use super::*;
 
 #[test]
 fn an_answer_is_taken_whole_or_not_at_all() {
-    assert_eq!(verdict(r#"{"actions":[]}"#), Ok(Vec::new()));
-    let one = r#"{"do":"open.video","params_json":"{\"id\":\"v\"}","segment":4,"because":"put it on","chip":"Playing it","ask_first":false}"#;
-    let wanted = verdict(&format!(r#"{{"actions":[{one}]}}"#)).unwrap();
+    let nothing = verdict(r#"{"reason":"Only thinking aloud.","actions":[]}"#).unwrap();
     assert_eq!(
-        wanted,
+        (nothing.wanted.len(), &*nothing.reason),
+        (0, "Only thinking aloud.")
+    );
+    let one = r#"{"do":"open.video","params_json":"{\"id\":\"v\"}","segment":4,"because":"put it on","chip":"Playing it","ask_first":false}"#;
+    // Without a reason it is an answer still: nothing asked for is lost for it.
+    let read = verdict(&format!(r#"{{"actions":[{one}]}}"#)).unwrap();
+    assert_eq!(read.reason, "");
+    assert_eq!(
+        read.wanted,
         vec![Wanted {
             what: "open.video".into(),
             params: json!({"id": "v"}),
@@ -24,9 +30,20 @@ fn an_answer_is_taken_whole_or_not_at_all() {
 }
 
 #[test]
-fn every_field_of_the_schema_is_required_and_closed() {
+fn the_one_that_listens_says_whether_to_wake_and_why() {
+    let said = heard(r#"{"reason":"Asks for the tour.","wake":true}"#).unwrap();
+    assert_eq!((said.wake, &*said.reason), (true, "Asks for the tour."));
+    let bare = heard(r#"{"wake":false}"#).unwrap();
+    assert_eq!((bare.wake, &*bare.reason), (false, ""));
+    assert!(heard(r#"{"reason":"Asks for the tour."}"#).is_err());
+}
+
+#[test]
+fn every_field_of_the_schemas_is_required_and_closed() {
     let schema: Value = serde_json::from_str(SCHEMA).unwrap();
-    for object in [&schema, &schema["properties"]["actions"]["items"]] {
+    let listens: Value = serde_json::from_str(LISTENS).unwrap();
+    let action = &schema["properties"]["actions"]["items"];
+    for object in [&schema, action, &listens] {
         let fields = object["properties"].as_object().unwrap();
         let required = object["required"].as_array().unwrap();
         assert_eq!(fields.len(), required.len());

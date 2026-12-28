@@ -5006,13 +5006,17 @@ here: a request of an agent or a peer is `403`.
     request. One sent again under its `seq` replaces the one before, so a retry is harmless.
   - `unsettled`: all the words after the last segment that the speech engine may still change. They are read as
     the settled ones are, and what is clearly asked for in them is done; the model waits where they are cut off or
-    garbled. They are not kept. Leave them out once they are sent as a segment.
+    garbled. They are not kept, but for the end of them in the `excerpt` of a check (below). Leave them out once
+    they are sent as a segment.
   - `context`: anything the model should know of this moment, such as what plays and where in it.
   - `phone_state`: the body of `PUT /client-control/devices/{device_id}/state`. It is kept as that is. Its
     `ui`, `settings` and `commands` are what the model sees and can use.
 - `GET /recordings/sessions/{id}/live-agent` and `GET /recordings/{id}/live-agent` answer
-  `{"id", "enabled", "device_id", "timeline"}`. The timeline has the segments (`"kind": "words"`) in order,
-  each followed by the actions asked for in it (`"kind": "action"`).
+  `{"id", "enabled", "device_id", "timeline", "unsettled", "checks"}`. The timeline has the segments
+  (`"kind": "words"`) in order, each followed by the actions asked for in it (`"kind": "action"`). `unsettled` is
+  a string, the words after them as the last request had them: `""` where there are none, once the recording is
+  saved or the Live Agent is off, and after the Host restarted until the next request. `checks` is below. Both
+  came with the feature `live_agent_inspector` (contract 334).
 - `POST /recordings/sessions/{id}/live-agent/actions/{action_id}/{confirm|dismiss|undo}` is the user's tap and
   answers the action. The same tap twice acts once. A tap the action is past is `409` with `error` and `action`.
 
@@ -5022,7 +5026,7 @@ to read (45 seconds at most), and up to 5 seconds for each command to the phone.
 Send it in the background and go on recording. One reading runs for a recording at a time: requests that arrive
 meanwhile wait, and the next reading takes the newest `unsettled` and `context` and every settled word for all of
 them. So an app can send the next request when the one before is answered, or sooner. The answer is
-`{"id", "judged", "decided", "actions", "error"?}`: `decided` has the ids of the actions of this reading and `actions` all of the recording's. `judged` is `false`
+`{"id", "judged", "decided", "actions", "checks", "error"?}`: `decided` has the ids of the actions of this reading, `actions` all of the recording's and `checks` the same as the timeline's `GET`. `judged` is `false`
 where there was nothing to read: no settled word was new and `unsettled` was empty or the same as the model read
 last, or the words were read with a request that waited before this one. With an `error` the model did not answer:
 the settled words are kept and read with the next request, and so are the unsettled ones if it brings them again.
@@ -5044,6 +5048,31 @@ An action:
   `undo` tap; the Host does the rest.
 - `decided_at_ms`, `changed_at_ms`.
 
+A check (feature `live_agent_inspector`, contract 334) is one time a model was asked about the words, for an app
+that shows what the Live Agent hears and why it acts, waits or stays quiet. `checks` has them oldest first:
+
+```json
+{"id": "chk_5b0c…", "at_ms": 1798460000000, "latency_ms": 1240,
+ "stage": "handler", "outcome": "acted", "reason": "You asked for the harbor tour.",
+ "segment": 4, "excerpt": "It is a fine boat. and show me the harbor tour", "action_ids": ["act_91d2…"]}
+```
+
+- `stage`: `listener`, the fast model that hears every word, or `handler`, the careful one that acts.
+- `outcome`: of the listener `quiet` (it let the words be), `woke` or `error`; of the handler `acted`, `waited` (it
+  did nothing, for now or at all), `skipped` (the Live Agent was switched off while it read, and nothing it wanted
+  was done) or `error`. After an `error` of the listener the handler reads the words itself. An app shows an
+  outcome it does not know as it shows `waited`.
+- `reason`: one line, the model's own words in the user's language. With `skipped` and `error` it is the Host's.
+  It can be `""`, where a model gave none.
+- `at_ms`: when the answer came, `latency_ms` after the model was asked.
+- `segment`: the last segment the model was shown, or `null` where none had settled. `excerpt`: the end of the words
+  it was shown, the unsettled ones too, about 120 characters and with `…` before them where there were more; `null`
+  where there were none.
+- `action_ids`: the actions it decided on, by the `id` they have in the timeline. Empty but for `acted`.
+
+Every field is always there. A check never changes. The newest 500 of each stage are kept. A request that finds
+nothing new to read, or the Live Agent switched off in the settings, asks no model and makes no check.
+
 What is done at once is only what the Host knows how to take back, or what an app's own command catalogue marks
 `"reversible": true`. Everything else waits for a tap whatever the model says, and so does, whatever the
 catalogue says, every command that deletes, resets or pays, changes the saved Hosts, or starts or changes a
@@ -5063,7 +5092,7 @@ nothing is deleted. None is made during Lockdown. The Host does an app's `chat.n
 it to the app, whose answer does not say which agent it made, and offers the model only `agent.create`.
 
 Both models are shown the stream, the phone, what was done and what can be done. The one that listens is also told
-how far the other had read when it was last awake, and answers only whether to wake it; what was said while it
+how far the other had read when it was last awake, and answers only whether to wake it, and why; what was said while it
 listened is in what the other reads. A recording it lets be answers `judged: true` with nothing in `decided`.
 The careful model reads by itself, as if it had been woken, where the listener is switched off, gives no answer,
 or would be the same tool, model and effort.
@@ -5085,8 +5114,9 @@ Only what differs from the defaults is kept, so a setting nobody chose follows t
 prompt too. A change counts from the next reading. `run_log` has each reading, without the words: `worked` (for
 the listener: it woke the other), `unchanged`, `error` or `skipped`.
 
-The event `recording.live_agent` (`{"id", "recording_id"}`) says that the timeline changed. It carries no words.
-Discarding the session or deleting the recording deletes the words and the actions.
+The event `recording.live_agent` (`{"id", "recording_id"}`) says that the timeline or the checks changed: it comes
+after every check, and again when the actions of one are done. It carries no words.
+Discarding the session or deleting the recording deletes the words, the actions and the checks.
 
 ## Lockdown Mode (feature `lockdown_mode`, Rust Host contract 286)
 

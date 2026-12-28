@@ -180,7 +180,54 @@ fn a_recording_thrown_away_leaves_no_words() {
         &[action("a", None, Status::Waiting)],
     )
     .unwrap();
+    note(&db, "r", &check("quiet", Stage::Listener)).unwrap();
     forget(&db, "r").unwrap();
     assert!(live(&db, "r").is_err());
     assert!(segments(&db, "r").unwrap().is_empty() && actions(&db, "r").unwrap().is_empty());
+    assert!(checks(&db, "r").unwrap().is_empty());
+    // A model that was still reading answers after that.
+    note(&db, "r", &check("late", Stage::Handler)).unwrap();
+    assert!(checks(&db, "r").unwrap().is_empty());
+}
+
+fn check(id: &str, stage: Stage) -> Check {
+    Check {
+        id: id.into(),
+        at_ms: 1,
+        latency_ms: 1,
+        stage,
+        outcome: Outcome::Quiet,
+        reason: "Only thinking aloud.".into(),
+        segment: Some(0),
+        excerpt: None,
+        action_ids: Vec::new(),
+    }
+}
+
+#[test]
+fn the_newest_checks_are_kept_and_the_many_of_the_listener_leave_those_of_the_other() {
+    let db = recording();
+    switch(&db, "other", true, "phone").unwrap_err();
+    note(&db, "r", &check("acted", Stage::Handler)).unwrap();
+    for n in 0..=CHECKS_KEPT {
+        note(&db, "r", &check(&n.to_string(), Stage::Listener)).unwrap();
+    }
+    let kept = checks(&db, "r").unwrap();
+    assert_eq!(kept.len(), CHECKS_KEPT as usize + 1);
+    assert_eq!(kept[0], check("acted", Stage::Handler));
+    assert_eq!((&*kept[1].id, kept[1].stage), ("1", Stage::Listener));
+}
+
+#[test]
+fn an_excerpt_is_the_end_of_what_was_said() {
+    assert_eq!(excerpt(&[], " "), None);
+    let settled = [segment(0, "One."), segment(1, "The fog\nis in.")];
+    let short = excerpt(&settled, "and the");
+    assert_eq!(short.as_deref(), Some("The fog is in. and the"));
+    let long = excerpt(&settled, &"båten kommer ".repeat(30)).unwrap();
+    assert!(
+        long.starts_with("…båten ") || long.starts_with("…kommer "),
+        "{long}"
+    );
+    assert!(long.ends_with("båten kommer") && long.chars().count() <= EXCERPT + 1);
 }

@@ -5,6 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // `checks` and `unsettled` on `GET /recordings/sessions/{id}/live-agent`: what it made of the words.
+    ("live_agent_inspector", 334),
     // Which Live Agent phone actions run at once and what their receipts can undo.
     ("live_agent_phone_actions", 333),
     // An agent that the Live Agent of a recording messages answers aloud where the phone is not muted.

@@ -34,6 +34,7 @@ pub const CAPABILITIES: &[&str] = &[
     "recording_session_discard",
     live_agent::CAPABILITY,
     live_agent::SETTINGS_CAPABILITY,
+    live_agent::INSPECTOR_CAPABILITY,
 ];
 pub const EVENT_KINDS: EventKinds = EventKinds {
     exact: &[],

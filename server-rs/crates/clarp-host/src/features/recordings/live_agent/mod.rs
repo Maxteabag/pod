@@ -6,8 +6,8 @@
 //! and wakes a careful one where something may be asked for ([`judge`]). That one reads the whole
 //! stream with what is on the phone and what can be done. What it wants is done unchanged
 //! ([`act`]), within the limits that are the Host's, and kept in the recording's timeline
-//! ([`book`]). Whether words ask for anything, and are finished enough to act on, is the models'
-//! to say.
+//! ([`book`]), with what each model made of the words it was asked about. Whether words ask for
+//! anything, and are finished enough to act on, is the models' to say.
 //!
 //! One reading runs for a recording at a time ([`turns`]). Words that arrive meanwhile are in the
 //! next, or already in what the careful model is shown. The careful model is begun when Live Agent
@@ -26,7 +26,7 @@ use axum::{
     extract::{Path, State},
     routing::{get, post},
 };
-use book::{Action, Live, Segment, Status};
+use book::{Action, Check, Live, Outcome, Segment, Stage, Status};
 use clarp_protocol::module_policy::JanitorConfig;
 use http::{HeaderMap, StatusCode};
 use judge::{Conversation, Moment};
@@ -40,6 +40,8 @@ pub(super) const CAPABILITY: &str = "stream_of_thought";
 /// Its settings are those of two janitors of the module: `/modules/recordings/janitors/live_agent`
 /// for the model that acts and `live_listener` for the one that listens.
 pub(super) const SETTINGS_CAPABILITY: &str = "stream_of_thought_settings";
+/// `checks` and `unsettled` beside the timeline: what the Live Agent hears, and why it acts or not.
+pub(super) const INSPECTOR_CAPABILITY: &str = "live_agent_inspector";
 const MODULE: &str = "recordings";
 pub(in crate::features) const JANITOR: &str = "live_agent";
 /// Switched off, the model that acts reads every word itself.
@@ -49,6 +51,7 @@ pub(in crate::features) const LISTENER: &str = "live_listener";
 const KEPT_FOR: Duration = Duration::from_secs(600);
 const BEGUN_AGAIN_AFTER: Duration = Duration::from_secs(60);
 const OFF: &str = "the Live Agent is switched off in the settings of the Recordings module";
+const STOPPED: &str = "the Live Agent was switched off for this recording while it read";
 
 pub(super) fn routes() -> Router<App> {
     Router::new()
@@ -118,14 +121,20 @@ async fn timeline(State(app): State<App>, Path(id): Path<String>) -> Answer<Json
 
 async fn told(app: &App, id: String) -> Answer<Value> {
     let key = id.clone();
-    let (live, segments) = store::access(app, move |_, db| {
-        Ok((book::live(db, &key)?, book::segments(db, &key)?))
+    let (live, segments, checks, unsettled) = store::access(app, move |app, db| {
+        let (live, segments) = (book::live(db, &key)?, book::segments(db, &key)?);
+        let library = app.features.service::<store::Library>();
+        let unsettled = library.ok_or_else(super::missing)?.turns.unsettled(&key)?;
+        Ok((live, segments, book::checks(db, &key)?, unsettled))
     })
     .await?;
     let actions = actions_of(app, &id).await?;
+    let enabled = live.enabled && live.saved_at_ms.is_none();
     Ok(json!({
-        "id": id, "enabled": live.enabled && live.saved_at_ms.is_none(), "device_id": live.device_id,
+        "id": id, "enabled": enabled, "device_id": live.device_id,
         "timeline": book::timeline(&segments, &actions),
+        "unsettled": if enabled { unsettled } else { String::new() },
+        "checks": checks,
     }))
 }
 
@@ -189,8 +198,11 @@ async fn pause(
     let judged = tokio::spawn(async move { judged(&host, &key, &turn, number).await })
         .await
         .map_err(disk)??;
+    let actions = actions_of(&app, &id).await?;
+    let key = id.clone();
+    let checks = store::access(&app, move |_, db| book::checks(db, &key)).await?;
     let mut answer = json!({
-        "id": id, "judged": false, "decided": [], "actions": actions_of(&app, &id).await?,
+        "id": id, "judged": false, "decided": [], "actions": actions, "checks": checks,
     });
     match judged {
         Judged::Nothing => {}
@@ -253,6 +265,41 @@ fn ran(app: &App, janitor: &str, began: Instant, outcome: &str, reason: Option<&
     record(app, MODULE, janitor, outcome, None, took, reason);
 }
 
+/// What a model that was asked at `began` made of the words it was shown.
+fn checked(
+    app: &App,
+    stage: Stage,
+    began: Instant,
+    (segments, moment): (&[Segment], &Moment),
+    outcome: Outcome,
+    reason: &str,
+) -> Check {
+    Check {
+        id: format!("chk_{}", crate::ids::hex(16)),
+        at_ms: app.clock.now_ms(),
+        latency_ms: u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),
+        stage,
+        outcome,
+        reason: book::one_line(reason),
+        segment: segments.last().map(|segment| segment.seq),
+        excerpt: book::excerpt(segments, &moment.unsettled),
+        action_ids: Vec::new(),
+    }
+}
+
+/// Keeps a check and has the apps read it. What the user asked for is done also where it cannot
+/// be kept.
+async fn note(app: &App, id: &str, check: Check) {
+    let key = id.to_owned();
+    match store::access(app, move |_, db| book::note(db, &key, &check)).await {
+        Ok(()) => announce(app, id),
+        Err(why) => eprintln!(
+            "clarp-host: a check of the Live Agent of {id} was not kept: {}",
+            why.message()
+        ),
+    }
+}
+
 /// Whether the model that acts is to look at what was heard. The one that listens says so. Where
 /// it is switched off, would be the same model, or gives no answer, the other looks for itself.
 async fn wakes(
@@ -271,18 +318,26 @@ async fn wakes(
         Ok(listens) => judge::wakes(app, (&config, listens), view, acted).await,
         Err(why) => Err(why),
     };
-    match answer {
-        Ok(wake) => {
-            let outcome = if wake { "worked" } else { "unchanged" };
-            ran(app, LISTENER, began, outcome, None);
-            wake
+    let (wake, outcome, reason) = match answer {
+        Ok(heard) => {
+            let (run, outcome) = if heard.wake {
+                ("worked", Outcome::Woke)
+            } else {
+                ("unchanged", Outcome::Quiet)
+            };
+            ran(app, LISTENER, began, run, None);
+            (heard.wake, outcome, heard.reason)
         }
         Err(why) => {
             ran(app, LISTENER, began, "error", Some(&why));
             eprintln!("clarp-host: nobody listened to a pause of {id}, it is read at once: {why}");
-            true
+            (true, Outcome::Error, why)
         }
-    }
+    };
+    let shown = (view.segments, view.moment);
+    let check = checked(app, Stage::Listener, began, shown, outcome, &reason);
+    note(app, id, check).await;
+    wake
 }
 
 /// Begins a conversation with the model that acts, before the first words need it, and ends it
@@ -348,14 +403,14 @@ async fn wanted(
     read: &mut Read,
     (config, acts): (&JanitorConfig, ArbiterRuntime),
     view: &judge::View<'_>,
-) -> Result<Vec<judge::Wanted>, String> {
+) -> Result<judge::Judgment, String> {
     if let Some(open) = read.conversation.take()
         && open.fits(config, &acts)
     {
         match open.read(app, view).await {
-            Ok((wanted, open)) => {
+            Ok((judgment, open)) => {
                 read.conversation = Some(open);
-                return Ok(wanted);
+                return Ok(judgment);
             }
             Err(why) => {
                 eprintln!("clarp-host: the conversation of the Live Agent of {id} ended: {why}");
@@ -415,26 +470,40 @@ async fn judged(app: &App, id: &str, turn: &Arc<Turn>, number: u64) -> Answer<Ju
         }
         wanted
     } else {
-        Ok(Vec::new())
+        Ok(judge::Judgment::default())
+    };
+    let checked = |said: &Heard, outcome: Outcome, reason: &str| {
+        let shown = (said.segments.as_slice(), &said.moment);
+        checked(app, Stage::Handler, began, shown, outcome, reason)
     };
     let ran = |outcome: &str, reason: Option<&str>| {
         if woken {
             ran(app, JANITOR, began, outcome, reason);
         }
     };
-    let wanted = match answer {
+    let judge::Judgment { wanted, reason } = match answer {
         // Switched off while the model read: nothing it wants is done.
         Ok(_) if runtime_config(app, MODULE, JANITOR).is_none() => {
             ran("skipped", Some("disabled"));
+            if woken {
+                note(app, id, checked(&said, Outcome::Skipped, OFF)).await;
+            }
             return unread(&mut read, OFF.to_owned());
         }
-        Ok(wanted) => wanted,
+        Ok(reading) => reading,
         Err(why) => {
             ran("error", Some(&why));
             eprintln!("clarp-host: the Live Agent of {id} did not read a pause: {why}");
+            note(app, id, checked(&said, Outcome::Error, &why)).await;
             return unread(&mut read, why);
         }
     };
+    let outcome = if wanted.is_empty() {
+        Outcome::Waited
+    } else {
+        Outcome::Acted
+    };
+    let mut check = checked(&said, outcome, &reason);
     let Heard {
         live,
         segments,
@@ -485,6 +554,11 @@ async fn judged(app: &App, id: &str, turn: &Arc<Turn>, number: u64) -> Answer<Ju
     .await?;
     if !go {
         ran("skipped", Some("stopped"));
+        if woken {
+            check.outcome = Outcome::Skipped;
+            check.reason = STOPPED.to_owned();
+            note(app, id, check).await;
+        }
         return Ok(Judged::Nothing);
     }
     ran(
@@ -495,11 +569,14 @@ async fn judged(app: &App, id: &str, turn: &Arc<Turn>, number: u64) -> Answer<Ju
         },
         None,
     );
+    let ids: Vec<String> = actions.iter().map(|action| action.id.clone()).collect();
     if woken {
         read.acted = Some((last, moment.unsettled.clone()));
+        // Before the actions are done: the phone may take its time.
+        check.action_ids.clone_from(&ids);
+        note(app, id, check).await;
     }
     read.unsettled = moment.unsettled;
-    let ids = actions.iter().map(|action| action.id.clone()).collect();
     // Whether an agent answers aloud is settled when it is written to: asked for in one breath,
     // the phone's sound is changed first, in whichever order the two were named.
     actions.sort_by_key(|action| !act::mutes_or_unmutes(&action.what, &action.params));
@@ -520,7 +597,9 @@ async fn judged(app: &App, id: &str, turn: &Arc<Turn>, number: u64) -> Answer<Ju
             changed(app, action, done).await?;
         }
     }
-    announce(app, id);
+    if !ids.is_empty() {
+        announce(app, id);
+    }
     Ok(Judged::Decided(ids))
 }
 

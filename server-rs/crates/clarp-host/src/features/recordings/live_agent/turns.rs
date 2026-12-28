@@ -11,9 +11,18 @@ use std::time::Instant;
 pub(in super::super) struct Turns(Mutex<HashMap<String, Arc<Turn>>>);
 
 #[derive(Default)]
+struct Newest {
+    /// How many pauses arrived.
+    pauses: u64,
+    /// What the last of them brought, until it is taken.
+    moment: Option<Moment>,
+    /// Its unsettled words, which stay until the next pause.
+    unsettled: String,
+}
+
+#[derive(Default)]
 pub(super) struct Turn {
-    /// How many pauses arrived, and what the last of them brought, until it is taken.
-    newest: Mutex<(u64, Option<Moment>)>,
+    newest: Mutex<Newest>,
     /// Held while the model reads.
     pub read: tokio::sync::Mutex<Read>,
 }
@@ -23,7 +32,7 @@ pub(super) struct Turn {
 pub(super) struct Read {
     /// The number of the last pause it took in.
     pub pauses: u64,
-    /// The unsettled words that were read last, by either model. They are kept nowhere else.
+    /// The unsettled words that were read last, by either model.
     pub unsettled: String,
     /// How far the model that acts had read when it was last asked: the last segment, and the
     /// unsettled words after it. The one that listens is told.
@@ -42,6 +51,15 @@ impl Turns {
         Ok(turns.entry(id.to_owned()).or_default().clone())
     }
 
+    /// The words of a recording that have not settled, as its last pause had them.
+    pub(super) fn unsettled(&self, id: &str) -> Answer<String> {
+        let turns = self.0.lock().map_err(disk)?;
+        let Some(turn) = turns.get(id) else {
+            return Ok(String::new());
+        };
+        Ok(turn.newest.lock().map_err(disk)?.unsettled.clone())
+    }
+
     pub(in super::super) fn forget(&self, id: &str) -> Answer<()> {
         self.0.lock().map_err(disk)?.remove(id);
         Ok(())
@@ -52,14 +70,16 @@ impl Turn {
     /// Takes in what a pause brought, and gives the pause its number.
     pub(super) fn arrived(&self, moment: Moment) -> Answer<u64> {
         let mut newest = self.newest.lock().map_err(disk)?;
-        *newest = (newest.0 + 1, Some(moment));
-        Ok(newest.0)
+        newest.pauses += 1;
+        newest.unsettled.clone_from(&moment.unsettled);
+        newest.moment = Some(moment);
+        Ok(newest.pauses)
     }
 
     /// The newest pause, where none was taken since it arrived.
     pub(super) fn newest(&self) -> Answer<Option<(u64, Moment)>> {
         let mut newest = self.newest.lock().map_err(disk)?;
-        let number = newest.0;
-        Ok(newest.1.take().map(|moment| (number, moment)))
+        let number = newest.pauses;
+        Ok(newest.moment.take().map(|moment| (number, moment)))
     }
 }
