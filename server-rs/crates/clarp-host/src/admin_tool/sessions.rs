@@ -82,8 +82,7 @@ pub(super) async fn model(
         asked.insert("effort".to_string(), json!(cleared(effort)));
     }
     if asked.len() == 1 {
-        // Which models a tool offers, this Host does not know yet: it lists none, and
-        // takes the name it is given.
+        // The models a tool offers are not listed here; a refused name says what is offered.
         return shown(&json!({
             "session": session,
             "backend": member.record.backend,

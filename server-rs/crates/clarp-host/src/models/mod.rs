@@ -41,15 +41,25 @@ const KEPT_FOR: Duration = Duration::from_secs(300);
 /// level apart from the model.
 const ACP_EFFORTS: [&str; 5] = ["minimal", "low", "medium", "high", "xhigh"];
 
+/// Whether a tool that lists these `ids` runs this `model`. Antigravity's lists name a model
+/// with its effort or without it, by where they were read, and a turn takes either.
 pub(crate) fn model_is_offered(tool: &str, model: &str, ids: &[&str]) -> bool {
     let model = model.trim();
+    let has_effort = |id: &str| {
+        id.rsplit_once('-')
+            .is_some_and(|(_, effort)| ACP_EFFORTS.contains(&effort))
+    };
+    let with_effort = |base: &str, whole: &str| {
+        whole
+            .strip_prefix(base)
+            .and_then(|rest| rest.strip_prefix('-'))
+            .is_some_and(|effort| ACP_EFFORTS.contains(&effort))
+    };
     ids.contains(&model)
         || (tool == clarp_backend::agy_acp::ID
-            && ids.iter().any(|id| {
-                id.strip_prefix(model)
-                    .and_then(|rest| rest.strip_prefix('-'))
-                    .is_some_and(|effort| ACP_EFFORTS.contains(&effort))
-            }))
+            && ids
+                .iter()
+                .any(|id| with_effort(model, id) || (!has_effort(id) && with_effort(id, model))))
 }
 
 /// Capabilities declared in the catalogue that this Host does not advertise yet.

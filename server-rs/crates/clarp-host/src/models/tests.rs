@@ -49,6 +49,15 @@ fn antigravity_is_held_to_what_it_lists_and_its_refusal_names_them() {
 }
 
 #[test]
+fn antigravity_runs_a_model_with_its_effort_where_the_list_names_it_without() {
+    let offered = |model: &str, ids: &[&str]| model_is_offered("agy-acp", model, ids);
+    assert!(offered("gemini-5-x-low", &["gemini-5-x"]));
+    assert!(!offered("gemini-5-x-extreme", &["gemini-5-x"]));
+    assert!(!offered("gemini-5-x-high-low", &["gemini-5-x-high"]));
+    assert!(!model_is_offered("codex", "gpt-x-low", &["gpt-x"]));
+}
+
+#[test]
 fn a_cold_antigravity_catalogue_defers_to_native_session_offers() {
     let shelf = Shelf::default();
     for tool in ["agy", "agy-acp"] {

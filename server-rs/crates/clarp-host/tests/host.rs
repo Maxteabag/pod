@@ -15385,6 +15385,55 @@ sys.stdout.flush()
 }
 
 #[test]
+fn an_agent_is_not_given_a_model_its_tool_does_not_list() {
+    let place = Place::new("model-not-listed");
+    let agy = place.root.join("agy");
+    program(
+        &agy,
+        "#!/bin/sh\n[ \"$1\" = --version ] && echo '1.9.9' && exit 0\n\
+         [ \"$1\" = models ] && printf 'gemini-stand-in-low\\tGemini Stand-in (Low)\\n' && exit 0\nexit 2\n",
+    );
+    let world = [
+        ("HOME", place.root.to_str().unwrap()),
+        ("CLARP_AGY_PROGRAM", agy.to_str().unwrap()),
+    ];
+    let host = place.start_in("", &[], &world);
+    let tuned = host.post("/agents", json!({ "name": "Tuned", "backend": "agy-acp" }));
+    let tuned = tuned["session"].as_str().unwrap();
+    let ask = |asked: Value| host.ask("POST", "/agent-llm", Some(&asked));
+
+    // The first thing asked of a Host that has not read the tools' lists yet: an agent's own
+    // command that names an agent instead of a model.
+    let (exit, _, err) = tool(
+        &host,
+        &place.root,
+        None,
+        &["clarp-admin", "model", "tuned", "--session", tuned],
+    );
+    assert!(
+        exit == 1
+            && err.contains("model change refused (HTTP 400)")
+            && err.contains("it offers gemini-stand-in-low"),
+        "{exit}: {err}"
+    );
+    let (status, refused) = ask(json!({ "session": tuned, "model": "tuned" }));
+    assert_eq!(
+        (status, &refused["error"], &refused["backend"]),
+        (400, &json!("invalid model for backend"), &json!("agy-acp")),
+        "{refused}"
+    );
+    // It keeps the model it has. A listed one is taken, also without its effort, and so is
+    // the tool's own choice.
+    for model in ["gemini-stand-in-low", "gemini-stand-in", ""] {
+        let (status, taken) = ask(json!({ "session": tuned, "model": model }));
+        assert_eq!((status, &taken["model"]), (200, &json!(model)), "{taken}");
+        assert_eq!(ask(json!({ "session": tuned, "model": "tuned" })).0, 400);
+        let (_, kept) = ask(json!({ "session": tuned }));
+        assert_eq!(kept["model"], model, "{kept}");
+    }
+}
+
+#[test]
 fn an_apps_picker_is_told_the_tools_and_the_models_each_can_run() {
     let place = Place::new("model-options");
     // Stand-ins for the tools: each says its version, and Codex and Antigravity list their

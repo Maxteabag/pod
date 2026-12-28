@@ -484,6 +484,34 @@ pub(crate) async fn tune(app: &App, asked: &Fields) -> Result<Value, Refusal> {
             asked_model.as_deref().unwrap_or(&member.record.model),
         )
         .map_err(bad)?;
+    // A name its tool does not list would fail every turn from here on. The model it has is
+    // sent again beside a changed effort and is let be; a provider of the agent's own has
+    // names no catalogue lists.
+    if asked_model.is_some()
+        && !selected.is_empty()
+        && selected != member.record.model
+        && !member.record.bound()
+    {
+        let now_ms = app.clock.now_ms();
+        // Before the first reading nothing is refused, so there must have been one, of the
+        // tools whose names are checked.
+        if matches!(
+            clarp_backend::canonical_id(&backend),
+            "codex" | clarp_backend::agy_acp::ID
+        ) {
+            app.models.found_once(now_ms).await;
+        }
+        if let Some(why) = app.models.model_error(&backend, selected, now_ms).await {
+            return Err(Refusal::Told(
+                StatusCode::BAD_REQUEST,
+                json!({
+                    "error": "invalid model for backend",
+                    "backend": backend,
+                    "message": why,
+                }),
+            ));
+        }
+    }
     let valid = routing.efforts(&backend, selected);
     let model = asked_model.as_ref().map(|_| selected.to_owned());
     let effort = match optional(asked, "effort", "effort must be string or null")? {
