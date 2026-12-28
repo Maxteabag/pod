@@ -581,7 +581,7 @@ mod tests {
 
     /// A week of a large fleet: `agents` agents, two of three of them made by an earlier one.
     fn week(agents: usize, turns: usize) -> (Vec<Used>, Lineage) {
-        let maker = |n: usize| (n % 3 != 0).then(|| (n / 3, format!("turn-{}", n % 7)));
+        let maker = |n: usize| (!n.is_multiple_of(3)).then(|| (n / 3, format!("turn-{}", n % 7)));
         let records = (0..turns)
             .map(|at| {
                 let n = (at * 7_919) % agents;
