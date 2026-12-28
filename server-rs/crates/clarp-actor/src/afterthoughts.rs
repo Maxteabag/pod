@@ -21,6 +21,8 @@ pub struct Tap {
     /// The check that found it, by its word.
     pub by: String,
     pub text: String,
+    /// What only the agent is told, with the tap: in no row, line or notice.
+    pub for_agent: String,
     /// It does not go ahead of an answer that is on its way.
     pub waits_for_the_answer: bool,
     /// The call it is said aloud in, in the agent's voice, besides being written.
@@ -37,13 +39,15 @@ pub enum Tapped {
     Answering,
 }
 
-/// One thing the agent has not been told: the key of its item, and the check that wrote it, where
-/// that is a row of its own.
+/// One thing the agent has not been told: the key of its item, the check that wrote it, where
+/// that is a row of its own, and what that told the agent alone.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct One {
     key: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     by: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    for_agent: String,
 }
 
 /// What a turn's prompt was given.
@@ -67,12 +71,13 @@ pub(super) struct Unseen {
 
 impl Unseen {
     /// The same with one more. A reply that was edited twice is told once, as it reads now.
-    pub(super) fn with(&self, key: &str, by: Option<&str>) -> Self {
+    pub(super) fn with(&self, key: &str, by: Option<&str>, for_agent: &str) -> Self {
         let mut next = self.clone();
         next.waiting.retain(|one| one.key != key);
         next.waiting.push(One {
             key: key.to_owned(),
             by: by.map(str::to_owned),
+            for_agent: for_agent.trim().to_owned(),
         });
         next
     }
@@ -152,7 +157,9 @@ impl Actor {
         if tap.waits_for_the_answer && self.answers_the_user()? {
             return Ok((Tapped::Answering, Outputs::default()));
         }
-        let unseen = self.afterthoughts.with(&tap.id, Some(&tap.by));
+        let unseen = self
+            .afterthoughts
+            .with(&tap.id, Some(&tap.by), &tap.for_agent);
         // The lines go into the same append as the row: a tap that is in the chat is said, and one
         // that is said is in the chat. They come after the lines that wait, and one is spoken at a
         // time, so none is said over another.
@@ -228,6 +235,7 @@ impl Actor {
                 at_ms: item.ts_ms,
                 by: one.by.clone().unwrap_or_default(),
                 text: notice.text,
+                for_agent: one.for_agent.clone(),
             }),
             Some(Entry::Edit(edit)) => Some(Afterthought::Edited {
                 at_ms: edit.edited_at_ms,
@@ -237,6 +245,7 @@ impl Actor {
                     .map(|was| was.reason.clone())
                     .unwrap_or_default(),
                 text: edit.text,
+                for_agent: one.for_agent.clone(),
             }),
             _ => None,
         })
@@ -256,10 +265,10 @@ mod tests {
     /// Told until a tool has started with it, and never after.
     #[test]
     fn what_a_turn_was_given_is_seen_once_its_tool_started_and_no_sooner() {
-        let mut unseen = Unseen::default().with("a", Some("second_thought"));
-        unseen = unseen.with("b", None);
+        let mut unseen = Unseen::default().with("a", Some("second_thought"), "");
+        unseen = unseen.with("b", None, "");
         // Its tool never started: the next turn is told, with what came since.
-        unseen = unseen.given_to(TurnId(2)).with("c", None);
+        unseen = unseen.given_to(TurnId(2)).with("c", None, "");
         assert_eq!(told(&unseen), ["a", "b"]);
         unseen = unseen.given_to(TurnId(3));
         assert_eq!(told(&unseen), ["a", "b", "c"]);
@@ -274,8 +283,8 @@ mod tests {
     /// The record is read back as it was written, also by a Host that knows more of it.
     #[test]
     fn the_record_outlives_the_process_and_a_newer_host() {
-        let unseen = Unseen::default().with("a", Some("lingering"));
-        let unseen = unseen.given_to(TurnId(2)).with("b", None);
+        let unseen = Unseen::default().with("a", Some("lingering"), "see /srv/a");
+        let unseen = unseen.given_to(TurnId(2)).with("b", None, "");
         let item = unseen.item(5).unwrap();
         assert_eq!(
             serde_json::from_slice::<Unseen>(&item.body).unwrap(),
@@ -283,14 +292,14 @@ mod tests {
         );
         let newer = br#"{"waiting": [{"key": "a", "since": 1}], "more": {}}"#;
         let read: Unseen = serde_json::from_slice(newer).unwrap();
-        assert_eq!(read, Unseen::default().with("a", None));
+        assert_eq!(read, Unseen::default().with("a", None, ""));
     }
 
     /// A reply that was edited twice is told once.
     #[test]
     fn the_same_row_is_told_once() {
-        let unseen = Unseen::default().with("a", None).with("b", None);
-        let unseen = unseen.given_to(TurnId(2)).with("a", None);
+        let unseen = Unseen::default().with("a", None, "").with("b", None, "");
+        let unseen = unseen.given_to(TurnId(2)).with("a", None, "");
         assert_eq!(told(&unseen.given_to(TurnId(3))), ["b", "a"]);
     }
 }

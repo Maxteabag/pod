@@ -27,7 +27,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "second_thought"))
-from run_cases import HOST, SYSTEM, WAKE_SOURCE, constant  # noqa: E402
+from run_cases import HOST, SYSTEM, VOICE, WAKE_SOURCE, constant  # noqa: E402
 
 FOUND = (HOST / "second_thought.rs").read_text(encoding="utf-8")
 FRESH = (HOST / "freshness.rs").read_text(encoding="utf-8")
@@ -58,7 +58,7 @@ def claude(prompt: str, schema: str, model: str) -> tuple[dict, float, str]:
 
 def ask(case: dict, trial: int, model: str) -> dict:
     given = case["input"]
-    parts = [STILL, WAKE, WEIGH] + ([IN_A_CALL] if case["call"] else [])
+    parts = [STILL, VOICE, WAKE, WEIGH] + ([IN_A_CALL] if case["call"] else [])
     asked = SHAPE.format(**{name: given[name] for name in ("checked", "found", "since")})
     if given.get("said"):
         asked += f"\n\n<call>\n{given['said']}\n</call>"

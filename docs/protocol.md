@@ -3571,8 +3571,15 @@ Since your last turn, checks that ran outside this session followed up on this c
 
 [2 h ago] Message to the user (second thought):
 On second thought: ...
+(For you alone; the user has not seen this:)
+...
 </clarp-afterthoughts>
 ```
+
+What the user reads or hears is always the agent speaking to them: "I" for the agent, "you" for the
+user, whichever check wrote it. What only the agent needs (a path, a command, which helper to steer)
+the model gives apart, in `note_for_agent` of its answer. It is kept with a finding that waits and is
+told in this block, marked as above. It is in no row, push, notification, clip or audit entry.
 
 They count as told once that turn's tool has started, and are not told again; a restart changes
 nothing of that. Only the new turn's prompt grows: the standing instruction and everything said

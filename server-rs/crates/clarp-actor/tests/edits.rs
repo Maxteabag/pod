@@ -132,6 +132,7 @@ impl Chat {
             reply: reply.to_owned(),
             text: text.to_owned(),
             reason: reason.to_owned(),
+            for_agent: format!("ALONE: {reason}, in /srv/files"),
         };
         let now = self.tick();
         let (written, out) = self

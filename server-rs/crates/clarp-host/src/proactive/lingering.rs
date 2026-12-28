@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clarp_actor::conversation::{Versioned, Which};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::audit::{self, Entry, Verdict};
 use super::held::{Held, Sweep};
@@ -60,7 +60,9 @@ they ask for more or how you found it. A tap goes into the chat it names, any of
 {chats}
 </chats>
 
-You run as no agent yourself: start a helper with `CLARP_SESSION` set to the chat it is about \
+{voice}
+
+This run is outside all of those chats: start a helper with `CLARP_SESSION` set to the chat it is about \
 (its name above, without the #).
 
 <notebook>
@@ -71,7 +73,7 @@ You run as no agent yourself: start a helper with `CLARP_SESSION` set to the cha
 {new}
 </new>";
 
-const SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["messages","notebook","private_note"],"properties":{"messages":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["chat","text"],"properties":{"chat":{"type":"string"},"text":{"type":"string"}}},"description":"taps to send the user now; usually empty"},"notebook":{"type":"string","description":"the whole notebook as it should be from now on; empty keeps it unchanged"},"private_note":{"type":"string","description":"one or two lines for the log"}}}"#;
+const SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["messages","notebook","private_note"],"properties":{"messages":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["chat","text","note_for_agent"],"properties":{"chat":{"type":"string"},"text":{"type":"string","description":"exact message to the user, as the agent of that chat says it to them"},"note_for_agent":{"type":"string","description":"for the session of that chat alone, the user never sees it; empty when there is nothing to add"}}},"description":"taps to send the user now; usually empty"},"notebook":{"type":"string","description":"the whole notebook as it should be from now on; empty keeps it unchanged"},"private_note":{"type":"string","description":"one or two lines for the log"}}}"#;
 
 /// How often it looks whether it is time to think.
 const TICK: Duration = Duration::from_secs(15 * 60);
@@ -203,6 +205,7 @@ async fn sweep(app: &App) -> Option<String> {
         .replace("{now}", &moment(&local))
         .replace("{read}", &read.to_string())
         .replace("{left_out}", &left_out)
+        .replace("{voice}", super::VOICE)
         .replace("{reach}", super::REACH)
         .replace("{chats}", &named.join("\n"))
         .replace("{notebook}", notebook.trim())
@@ -266,8 +269,8 @@ async fn sweep(app: &App) -> Option<String> {
         audited(None, &verdict("silent", ""));
     }
     let mut spoke = 0;
-    for (chat, text) in &answered.messages {
-        let name = chat.trim().trim_start_matches('#');
+    for tap in &answered.messages {
+        let name = tap.chat.trim().trim_start_matches('#');
         let Some(member) = candidates.iter().find(|m| m.record.session == name) else {
             eprintln!("clarp-host: lingering named a chat it does not follow: {name}");
             audited(None, &verdict("dropped: no such chat", ""));
@@ -287,11 +290,12 @@ async fn sweep(app: &App) -> Option<String> {
         let looked = Looked {
             since_ms: now_ms,
             checked: None,
-            found: text,
+            found: &json!({"message": tap.text, "note_for_agent": tap.for_agent}).to_string(),
         };
         let found = Found {
-            message: Some(text.clone()),
+            message: Some(tap.text.clone()),
             rewritten: None,
+            for_agent: tap.for_agent.clone(),
             wake: false,
         };
         let mut verdict = verdict("silent", "");
@@ -384,9 +388,17 @@ pub(crate) fn fresh(
         .collect()
 }
 
+/// One tap a sweep's model wants: the chat, the words for the user, and those for the agent alone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Wanted {
+    pub chat: String,
+    pub text: String,
+    pub for_agent: String,
+}
+
 /// What a sweep's model answered.
 pub(crate) struct Answer {
-    pub messages: Vec<(String, String)>,
+    pub messages: Vec<Wanted>,
     pub notebook: String,
     /// Its line on why it taps or stays silent.
     pub note: String,
@@ -401,10 +413,13 @@ impl Answer {
                 messages
                     .iter()
                     .filter_map(|message| {
-                        let chat = message["chat"].as_str()?.trim();
-                        let text = message["text"].as_str()?.trim();
-                        (!chat.is_empty() && !text.is_empty())
-                            .then(|| (chat.to_owned(), text.to_owned()))
+                        let words = |field: &str| message[field].as_str().map(str::trim);
+                        let (chat, text) = (words("chat")?, words("text")?);
+                        (!chat.is_empty() && !text.is_empty()).then(|| Wanted {
+                            chat: chat.to_owned(),
+                            text: text.to_owned(),
+                            for_agent: words("note_for_agent").unwrap_or_default().to_owned(),
+                        })
                     })
                     .collect()
             })

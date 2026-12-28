@@ -14,6 +14,7 @@ fn tap(id: &str, text: &str) -> Tap {
         id: format!("proactive-second_thought-a1-{id}"),
         by: "second_thought".into(),
         text: text.into(),
+        for_agent: String::new(),
         waits_for_the_answer: true,
         aloud_in: None,
     }
@@ -140,6 +141,40 @@ fn an_edited_reply_is_told_as_it_reads_now() {
     assert!(!told.contains("Two files."), "{told}");
     chat.turn("3", "Thanks.");
     assert!(!chat.last().contains(BLOCK));
+}
+
+/// What a check told the agent alone comes with the words the user has, marked as unseen by them,
+/// over a restart. No row of the chat has it.
+#[test]
+fn what_is_for_the_agent_alone_reaches_it_and_no_row() {
+    let mut chat = Chat::new();
+    chat.sends(&asked("u-1", "How many files?"));
+    chat.answers("a", "One file.");
+    let reply = chat.actor.correctable(TurnId(1)).unwrap().unwrap().id;
+    assert!(chat.edits(1, &reply, "Two files.", "counted again"));
+    chat.taps(&Tap {
+        for_agent: "ALONE: steer the helper `files`.".into(),
+        ..tap("1", "On second thought: I'll check the third too.")
+    });
+    chat.restarts();
+    let rows = format!("{:?}", chat.rows());
+    assert!(rows.contains("Two files.") && rows.contains("the third too"));
+    assert!(!rows.contains("ALONE"), "{rows}");
+    chat.turn("2", "Go on.");
+    let told = chat.last();
+    let marked = "(For you alone; the user has not seen this:)\nALONE: ";
+    assert!(
+        told.contains(&format!("Two files.\n{marked}counted again, in /srv/files")),
+        "{told}"
+    );
+    assert!(
+        told.contains(&format!(
+            "the third too.\n{marked}steer the helper `files`."
+        )),
+        "{told}"
+    );
+    chat.turn("3", "Thanks.");
+    assert!(!chat.last().contains("ALONE"), "{}", chat.last());
 }
 
 /// Scenario 3. What piled up is one block, in the order the user got it.
@@ -271,6 +306,7 @@ fn a_note_in_a_call_is_a_line_of_that_call_after_those_that_wait() {
     chat.answers("1", "<speak>At half past eight.</speak>");
     let note = Tap {
         aloud_in: Some("gcl_1".into()),
+        for_agent: "The timetable is in /srv/ferry.".into(),
         ..tap("1", "On second thought, **on Sundays** it leaves at nine.")
     };
     let now = chat.tick();
@@ -302,5 +338,6 @@ fn a_note_in_a_call_is_a_line_of_that_call_after_those_that_wait() {
 
     chat.turn("2", "Book it.");
     assert!(chat.last().contains("on Sundays"), "{}", chat.last());
+    assert!(chat.last().contains("in /srv/ferry"), "{}", chat.last());
     assert_eq!(chat.last().matches(BLOCK).count(), 1);
 }

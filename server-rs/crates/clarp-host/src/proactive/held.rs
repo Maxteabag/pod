@@ -30,6 +30,9 @@ pub(crate) struct Held {
     /// What held it back, as the model is told it.
     pub because: String,
     pub message: String,
+    /// What only the agent is told with it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub for_agent: String,
     /// The model's own line on why it matters.
     pub note: String,
     /// Its model is not asked again before this.

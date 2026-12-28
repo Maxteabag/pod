@@ -18,12 +18,15 @@ pub enum Afterthought {
         at_ms: i64,
         by: String,
         text: String,
+        /// What the check told the agent alone.
+        for_agent: String,
     },
     /// A reply was corrected in place: how it reads now, and why.
     Edited {
         at_ms: i64,
         text: String,
         reason: String,
+        for_agent: String,
     },
 }
 
@@ -36,7 +39,12 @@ impl Afterthought {
 
     fn written(&self, now_ms: i64) -> String {
         let when = ago(now_ms - self.at_ms());
-        match self {
+        let (Self::Said { for_agent, .. } | Self::Edited { for_agent, .. }) = self;
+        let alone = match for_agent.trim() {
+            "" => String::new(),
+            told => format!("\n(For you alone; the user has not seen this:)\n{told}"),
+        };
+        let seen = match self {
             Self::Said { by, text, .. } => {
                 let by = by.replace('_', " ");
                 format!("[{when}] Message to the user ({by}):\n{}", text.trim())
@@ -53,7 +61,8 @@ impl Afterthought {
                     text.trim()
                 )
             }
-        }
+        };
+        seen + &alone
     }
 }
 
@@ -66,9 +75,9 @@ pub fn afterthoughts(mut told: Vec<Afterthought>, now_ms: i64) -> Option<String>
     let mut block = String::from(
         "<clarp-afterthoughts>\n\
          Since your last turn, checks that ran outside this session followed up on this chat in \
-         your name. The user has what is below already, oldest first. It counts as yours: stand by \
-         it, and where it is wrong, say so. It is background for you, not a message to answer or to \
-         read aloud.",
+         your name. The user has what is below already, oldest first, but for what is marked as for \
+         you alone. It counts as yours: stand by it, and where it is wrong, say so. It is \
+         background for you, not a message to answer or to read aloud.",
     );
     for one in &told {
         let _ = write!(block, "\n\n{}", one.written(now_ms));
@@ -91,11 +100,13 @@ mod tests {
                     at_ms: 120_000,
                     by: "deep_research".into(),
                     text: " The ferry is full on Sunday. ".into(),
+                    for_agent: " Seats are in /srv/ferry/seats.csv. ".into(),
                 },
                 Afterthought::Edited {
                     at_ms: 60_000,
                     text: "The ferry leaves at nine.".into(),
                     reason: "winter timetable".into(),
+                    for_agent: String::new(),
                 },
             ],
             180_000,
@@ -108,6 +119,15 @@ mod tests {
             .find("[1 min ago] Message to the user (deep research):\nThe ferry is full on Sunday.")
             .unwrap();
         assert!(edited < said, "{block}");
+        // What is for the agent alone is marked so, once, by the message it came with.
+        assert!(
+            block.contains(
+                "full on Sunday.\n(For you alone; the user has not seen this:)\n\
+                 Seats are in /srv/ferry/seats.csv.\n</clarp-afterthoughts>"
+            ),
+            "{block}"
+        );
+        assert_eq!(block.matches("(For you alone").count(), 1, "{block}");
         assert!(
             block.contains("Why: winter timetable\nThe ferry leaves at nine."),
             "{block}"

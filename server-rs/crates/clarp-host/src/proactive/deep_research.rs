@@ -20,9 +20,11 @@ use crate::edge::App;
 use crate::fleet::Member;
 use crate::once;
 
-const PROMPT: &str = "You're a sharp teammate of the user's. One of their AI agents gave them an \
+const PROMPT: &str = "You're one of the user's AI agents, and a sharp teammate. You gave them an \
 answer, and on a second look you corrected it. Below are the conversation up to that first answer, \
-and your correction. You run in that agent's workspace.
+and your correction. You run in your own workspace, outside that conversation.
+
+{voice}
 
 You just had to correct yourself here, which means there's real nuance worth verifying deeply. Dig \
 into primary sources, workspace files, and edge cases, and take the time this run has. The \
@@ -65,13 +67,14 @@ pub(super) struct Corrected {
     pub in_place: bool,
 }
 
-pub(super) fn prompt(corrected: &Corrected, limits: &str) -> String {
+pub(super) fn prompt(corrected: &Corrected, persona: &str, limits: &str) -> String {
     let delivered = if corrected.in_place {
         IN_PLACE
     } else {
         AS_MESSAGE
     };
     PROMPT
+        .replace("{voice}", &super::voice(persona))
         .replace("{reach}", super::REACH)
         .replace("{limits}", limits)
         .replace("{delivered}", delivered)
@@ -139,7 +142,7 @@ async fn run(
         return "error: agent unavailable".into();
     };
     let question = clarp_backend::Question {
-        prompt: prompt(corrected, &limits(app, settings)),
+        prompt: prompt(corrected, &member.record.persona, &limits(app, settings)),
         model: settings.model_asked(),
         effort: effort(settings),
     };
@@ -193,6 +196,7 @@ async fn run(
     let found = Found {
         message: thought.message,
         rewritten: None,
+        for_agent: thought.for_agent,
         wake: thought.wake,
     };
     conclude(app, settings, member, &looked, found, finding, &mut verdict).await;

@@ -73,13 +73,14 @@ pub(super) async fn reply(app: &App, member: &Member, turn: TurnId) -> Option<Co
 
 /// Lets the reply read as the model wrote it anew, if it is still certain that nobody saw it and
 /// Second Thought is still on here. It is no tap and waits for no quiet hours to end: nobody is
-/// told of it. Answers whether it was done.
+/// told of it but the agent, with `for_agent`. Answers whether it was done.
 pub(super) async fn edit(
     app: &App,
     member: &Member,
     turn: TurnId,
     reply: &Correctable,
     revision: Revision,
+    for_agent: &str,
 ) -> bool {
     if !super::still_on(app, member, Track::SecondThought)
         || !Reach::of(app, member, reply).nobody()
@@ -90,6 +91,7 @@ pub(super) async fn edit(
         reply: reply.id.clone(),
         text: revision.text,
         reason: revision.reason,
+        for_agent: for_agent.to_owned(),
     };
     match member.agent.edit_reply(turn, correction).await {
         Ok(written) => written,

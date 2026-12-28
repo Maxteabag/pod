@@ -28,6 +28,8 @@ pub struct Correction {
     pub text: String,
     /// Why, in short: kept with the version it replaces.
     pub reason: String,
+    /// What only the agent is told of it.
+    pub for_agent: String,
 }
 
 impl Actor {
@@ -115,7 +117,9 @@ impl Actor {
             history,
         });
         // The tool's own record has only the words it wrote.
-        let unseen = self.afterthoughts.with(edit.id(), None);
+        let unseen = self
+            .afterthoughts
+            .with(edit.id(), None, &correction.for_agent);
         let mut batch = self.recorder.batch();
         batch.item(written(&edit, now_ms)?);
         batch.item(unseen.item(now_ms)?);

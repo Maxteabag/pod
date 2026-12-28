@@ -6,7 +6,7 @@ use serde_json::json;
 use super::exchanges::{self, Exchange, ReadTo};
 use super::held::{self, Held};
 use super::ledger::{self, Ledger};
-use super::lingering::{self, Answer};
+use super::lingering::{self, Answer, Wanted};
 use super::release::released;
 use super::second_thought::Thought;
 use super::*;
@@ -602,13 +602,17 @@ fn answers_are_read_as_silence_unless_they_speak_words_and_keep_the_models_note(
     assert!(later(r#"{"speak": false, "later": true, "message": ""}"#));
     assert!(!later(r#"{"speak": false, "message": ""}"#));
     let answer = Answer::read(
-        r##"{"messages": [{"chat": "#aquaria", "text": "Ask first."}, {"chat": "", "text": "x"}],
+        r##"{"messages": [{"chat": "#aquaria", "text": "Ask first.", "note_for_agent": " see a.txt "}, {"chat": "", "text": "x"}],
             "notebook": "", "private_note": "worth one tap"}"##,
     )
     .unwrap();
     assert_eq!(
         answer.messages,
-        vec![("#aquaria".to_owned(), "Ask first.".to_owned())]
+        [Wanted {
+            chat: "#aquaria".into(),
+            text: "Ask first.".into(),
+            for_agent: "see a.txt".into(),
+        }]
     );
     assert!(answer.notebook.is_empty());
     assert_eq!(answer.note, "worth one tap");

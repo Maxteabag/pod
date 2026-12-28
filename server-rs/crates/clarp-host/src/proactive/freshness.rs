@@ -29,7 +29,8 @@ pub(super) const WEIGH: &str = "What came since is newer than what you found, an
 two disagree. What the agent did there counts as done, whether the user asked for it or not.
 - It is moot, already answered, fixed or done, or the user was told it already: stay silent.
 - A part of it was dealt with: say only what is left, and leave out the rest.
-- It stands exactly as you wrote it: give it back word for word.
+- It stands exactly as you wrote it, and all of it is you talking to the user: give it back word for \
+word, and your `note_for_agent` with it.
 - It still matters, but the conversation is somewhere else now: write it anew so that it fits there.
 That they went on to something else does not make it moot: a mistake or a risk that nobody there has \
 noticed is still worth saying.";
@@ -147,6 +148,8 @@ pub(super) fn made(book: &ArtifactBook, since_ms: i64, now: i64) -> Vec<String> 
 #[derive(Debug, Clone)]
 pub(super) struct Worded {
     pub message: String,
+    /// What only the agent is told with it.
+    pub for_agent: String,
     /// The agent itself is to act on it at once.
     pub wake: bool,
     /// The model's line on why it still matters; empty where it was not asked.
@@ -241,6 +244,7 @@ pub(super) async fn settle(
         };
         let worded = Worded {
             message,
+            for_agent: thought.for_agent,
             wake: thought.wake,
             note,
             freshness,

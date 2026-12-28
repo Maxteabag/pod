@@ -13,7 +13,7 @@ mod proactive_self_edit;
 /// matters, it says so unless a file `moot` lies beside it. The deep research after a correction
 /// is kept apart (`research.jsonl`), and says only what a file `deeper` has. While a file `urgent`
 /// lies there, what a check says is for the agent to act on now. What a turn was sent is kept
-/// (`prompts.jsonl`), and while a file `busy` lies there it does not get to its answer.
+/// (`prompts.jsonl`). With what it says it has a word for the agent alone. While a file `busy` lies there a turn does not get to its answer.
 pub(crate) const CLAUDE: &str = r##"#!/usr/bin/env python3
 import json
 import os
@@ -44,7 +44,8 @@ if "--no-session-persistence" in sys.argv:
         speak = not (root / "moot").exists()
         print(json.dumps({"speak": speak, "wake_agent": speak and (root / "urgent").exists(),
                           "private_note": "still open" if speak else "already settled",
-                          "message": "Circling back to earlier: ask first." if speak else ""}))
+                          "message": "Circling back to earlier: ask first." if speak else "",
+                          "note_for_agent": "The new form is in /srv/anew." if speak else ""}))
         raise SystemExit(0)
     while (root / "hold").exists() and not (root / "go").exists():
         time.sleep(0.1)
@@ -56,6 +57,7 @@ if "--no-session-persistence" in sys.argv:
         print(json.dumps({"speak": False, "message": "", "private_note": "nothing new"}))
     else:
         answer = {"speak": True, "message": "On second thought: ask for the statement first.",
+                  "note_for_agent": "The form is in /srv/forms.",
                   "wake_agent": (root / "urgent").exists(), "private_note": "a new fact"}
         if "<reply_to_revise>" in prompt and (root / "revised").exists():
             answer.update(revised_message=(root / "revised").read_text(), edit_reason="counted again")

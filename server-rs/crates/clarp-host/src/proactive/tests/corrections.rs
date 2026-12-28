@@ -65,6 +65,29 @@ fn the_agent_is_woken_only_by_a_model_that_speaks_and_asks_for_it() {
     }
 }
 
+/// What is for the agent alone comes with something said or not at all, and stays with a finding
+/// that waits: its model reads it as such, apart from the message.
+#[test]
+fn words_for_the_agent_alone_stay_apart_from_the_message() {
+    let told = |answer: &str| Thought::read(answer).unwrap().for_agent;
+    assert_eq!(
+        told(r#"{"speak": true, "message": "x", "note_for_agent": " see a.txt "}"#),
+        "see a.txt"
+    );
+    assert_eq!(told(r#"{"speak": true, "message": "x"}"#), "");
+    assert_eq!(told(r#"{"speak": false, "note_for_agent": "x"}"#), "");
+
+    let waits = Held {
+        for_agent: "see a.txt".into(),
+        ..finding(1, "One is empty.")
+    };
+    let kept = serde_json::to_vec(&waits).unwrap();
+    assert_eq!(serde_json::from_slice::<Held>(&kept).unwrap(), waits);
+    let asked = |held: &Held| released(held, &[], "c", "s", "now", "limits");
+    assert!(asked(&waits).contains("One is empty.\n\nYour `note_for_agent`: see a.txt\n\n"));
+    assert!(!asked(&finding(1, "One is empty.")).contains("note_for_agent"));
+}
+
 fn corrected(in_place: bool) -> Corrected {
     Corrected {
         conversation_id: "c".into(),
@@ -79,7 +102,7 @@ fn corrected(in_place: bool) -> Corrected {
 #[test]
 fn deep_research_is_given_the_question_the_first_answer_the_correction_and_full_access() {
     for in_place in [false, true] {
-        let asked = prompt(&corrected(in_place), "THE LIMITS");
+        let asked = prompt(&corrected(in_place), "Reader", "THE LIMITS");
         for said in [
             "You just had to correct yourself here, which means there's real nuance worth \
              verifying deeply.",
@@ -89,6 +112,7 @@ fn deep_research_is_given_the_question_the_first_answer_the_correction_and_full_
             "Agent (the quick reply): 14 days.",
             "<correction>\nThree months, says your contract.\n</correction>",
             "THE LIMITS",
+            "you are called Reader",
             REACH,
         ] {
             assert!(asked.contains(said), "{said}: {asked}");
@@ -98,6 +122,7 @@ fn deep_research_is_given_the_question_the_first_answer_the_correction_and_full_
         assert_eq!(asked.contains("as a message after it"), !in_place);
         for left in [
             "{reach}",
+            "{voice}",
             "{limits}",
             "{delivered}",
             "{correction}",

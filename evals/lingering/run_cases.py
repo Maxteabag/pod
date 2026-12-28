@@ -56,6 +56,7 @@ def prompt(given: dict, folder: Path, now: datetime.datetime) -> tuple[str, str]
         "{read}": str(len({line.split("#", 1)[1].split("\n", 1)[0] for line in given["new"]})),
         "{left_out}": "",
         "{reach}": constant(shared, "REACH"),
+        "{voice}": constant(shared, "VOICE") if "const VOICE" in shared else "",
         "{chats}": "\n".join(given["chats"]),
         "{notebook}": dated(given["notebook"], now),
         "{new}": dated("\n\n".join(given["new"]) or "(no new messages)", now),

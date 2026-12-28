@@ -28,8 +28,10 @@
 //! While the user is in a call with the agent it is said aloud there too ([`deliver`]).
 //!
 //! The checks run outside the agent's session, so the agent is told of what reached the user at
-//! the head of its next turn's prompt (`clarp_actor::Actor::tap`). Where the model finds that the
-//! agent itself has to act on it now, the Host starts that turn at once ([`wake`]).
+//! the head of its next turn's prompt (`clarp_actor::Actor::tap`), with what its model had to say to
+//! the agent alone: the user reads the agent's own words to them and nothing else ([`VOICE`]).
+//! Where the model finds that the agent itself has to act on it now, the Host starts that turn at
+//! once ([`wake`]).
 //!
 //! Quiet hours limit what reaches the user (enforced in [`deliver`]). A Second Thought thinks
 //! whatever the hour; what it finds then is held ([`held`]) and judged once more when it may be
@@ -99,6 +101,23 @@ message to other people, spend money, force-push, delete or overwrite the user's
 change files a running agent is working on. The user's agents may be at work right now in the same \
 folders, so make any change in a worktree or folder of your own. When one of these is the right next \
 step, or anything else crosses a real-world boundary, say so in your message instead of doing it.";
+/// Who speaks in what the user gets, and where words for the agent's own session go. The two have
+/// different readers. While the message was the only way to reach that session, models wrote to it
+/// there, by name and past the user, who read it.
+const VOICE: &str = "You are the agent of the chat you write in: what stands there under `Agent` is \
+yours, and the user knows no other. So talk to them as you do in that chat: \"I\" for whatever you \
+said, did, missed or will do, \"you\" for the user, in their language. Only the two of you are in \
+that chat: who is to be shown, told or asked something there is the user, also where what you read \
+calls them by name. The session that does your work in that chat knows nothing of this run. What \
+only it needs (a path, a command, which helper to steer and how) goes in `note_for_agent`, which it \
+alone reads and the user never sees. Leave that empty where there is nothing to add.";
+
+/// That, to a model that writes in the chat of one agent: what it is called there is told too, since
+/// one that only judges sees no more of the agent than the chat.
+fn voice(persona: &str) -> String {
+    format!("In the chat with the user you are called {persona}. {VOICE}")
+}
+
 /// What the wire tells as `daily_budget`, always. There was a cap on taps a day once, and apps
 /// from then show the field as a number from 0 to 50 and take a missing one for 4. The highest
 /// they know is the nearest to none; what they send is ignored.
@@ -555,6 +574,8 @@ fn still_on(app: &App, member: &Member, track: Track) -> bool {
 /// track is still on for this agent and the agent still here, it is not quiet hours, and it does
 /// not go ahead of an answer that is on its way unless it waited for enough of them.
 ///
+/// `for_agent` is for the agent's next turn alone and is in nothing the user gets.
+///
 /// In a `call` the same words are said aloud. A call whose sound is clips says them as a line of the
 /// agent's, after those that wait: lines are spoken one at a time, and the phone plays none over its
 /// user. A call held live with a voice is handed them for its next pause.
@@ -564,6 +585,7 @@ async fn deliver(
     finding: &held::Held,
     name: &str,
     text: &str,
+    for_agent: &str,
     call: Option<&InCall>,
 ) -> Delivery {
     let track = finding.track();
@@ -581,6 +603,7 @@ async fn deliver(
         id: row_id.clone(),
         by: track.word().to_owned(),
         text: text.to_owned(),
+        for_agent: for_agent.trim().to_owned(),
         waits_for_the_answer: finding.waits_for_the_answer(),
         aloud_in: match call {
             Some(InCall::Clips(call_id)) => Some(call_id.clone()),

@@ -7,6 +7,9 @@ const FOUND: &str = "On second thought: ask for the statement first.";
 const ANEW: &str = "Circling back to earlier: ask first.";
 /// What a told block ends with: the prompt a woken turn has names its beginning too.
 const BLOCK: &str = "</clarp-afterthoughts>";
+/// What its model told the agent alone, first and when it was asked again.
+const ALONE: &str = "The form is in /srv/forms.";
+const ALONE_ANEW: &str = "The new form is in /srv/anew.";
 /// Longer than the Host waits between two looks at what is held.
 const A_LOOK: Duration = Duration::from_secs(17);
 
@@ -90,6 +93,7 @@ fn a_finding_of_an_earlier_turn_waits_for_the_answer_that_is_on_its_way() {
     let waits = held(&place);
     assert_eq!(waits.len(), 1, "{waits:?}");
     assert_eq!(waits[0]["message"], FOUND);
+    assert_eq!(waits[0]["for_agent"], ALONE);
     std::thread::sleep(A_LOOK);
     assert!(taps(&host, &session, "second_thought").is_empty());
     assert!(judged(&place).is_empty(), "{:?}", judged(&place));
@@ -114,6 +118,7 @@ fn a_finding_of_an_earlier_turn_waits_for_the_answer_that_is_on_its_way() {
         asked[0]
     );
     assert!(asked[0].contains("User: Never mind."), "{}", asked[0]);
+    assert!(asked[0].contains(ALONE), "{}", asked[0]);
     wait_for("the end of its wait", || held(&place).is_empty());
 
     // Nothing was started for it; the user's next turn is told, after a restart too, and the one
@@ -135,7 +140,11 @@ fn a_finding_of_an_earlier_turn_waits_for_the_answer_that_is_on_its_way() {
         "{}",
         sent[2]
     );
+    // What was for the agent alone is told with it, as it was worded last, and is in no row.
+    assert!(sent[2].contains(ALONE_ANEW), "{}", sent[2]);
+    assert!(!sent[2].contains(ALONE), "{}", sent[2]);
     let rows = host.turns(&session);
+    assert!(!json!(rows).to_string().contains("/srv/"), "{rows:#?}");
     assert!(rows.iter().any(|row| row["text"] == "Go on."), "{rows:#?}");
 }
 
@@ -163,6 +172,8 @@ fn an_urgent_finding_wakes_the_agent_once_and_is_not_told_again() {
     let woken = prompts(&place).remove(1);
     assert_eq!(woken.matches(BLOCK).count(), 1, "{woken}");
     assert!(woken.contains(FOUND), "{woken}");
+    let alone = format!("the user has not seen this:)\n{ALONE}\n");
+    assert!(woken.contains(&alone), "{woken}");
     assert!(woken.contains("wants you to act on now"), "{woken}");
     wait_for("the end of that turn", || {
         let rows = host.turns(&session);
@@ -173,6 +184,7 @@ fn an_urgent_finding_wakes_the_agent_once_and_is_not_told_again() {
         .iter()
         .find(|row| row["automation_kind"] == "afterthought");
     let woke = woke.unwrap_or_else(|| panic!("{rows:#?}"));
+    assert!(!json!(rows).to_string().contains("/srv/"), "{rows:#?}");
     assert_eq!(woke["text"], "Acting on an afterthought", "{woke}");
     assert_eq!(woke["automated"], true, "{woke}");
     let spoke = kept(&host, "spoke");

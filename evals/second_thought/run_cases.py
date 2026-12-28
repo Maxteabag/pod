@@ -40,7 +40,8 @@ def constant(source: str, name: str) -> str:
 
 
 WEIGH = constant((HOST / "freshness.rs").read_text(encoding="utf-8"), "WEIGH")
-INSTRUCTIONS = f"{constant(SOURCE, 'RELEASED')}\n\n{constant(WAKE_SOURCE, 'WAKE')}\n\n{WEIGH}"
+VOICE = constant((HOST / "mod.rs").read_text(encoding="utf-8"), "VOICE")
+INSTRUCTIONS = f"{constant(SOURCE, 'RELEASED')}\n\n{VOICE}\n\n{constant(WAKE_SOURCE, 'WAKE')}\n\n{WEIGH}"
 SCHEMA = re.search(r'const RELEASED_SCHEMA: &str = r#"(.*?)"#;', SOURCE, re.S)[1]
 CLAUDE = (HERE.parents[1] / "server-rs/crates/clarp-backend/src/claude/mod.rs").read_text(encoding="utf-8")
 SYSTEM = rust_text(re.search(r'const READ_SYSTEM_PROMPT: &str =\s*"((?:[^"\\]|\\.)*)"', CLAUDE, re.S)[1])
@@ -53,7 +54,7 @@ SHOWN = re.search(r'const SHOWN: &str = "((?:[^"\\]|\\.)*)"',
 
 def ask(case: dict, model: str) -> dict:
     given = dict(case["input"])
-    filled = {**given, "at": given["found_at"], "waiting": given["waiting"] + "\n"}
+    filled = {**given, "at": given["found_at"], "waiting": given["waiting"] + "\n", "for_agent": ""}
     asked = re.sub(r"\{(\w+)\}", lambda name: filled[name[1]], SHAPE)
     if given.get("shown"):
         asked += SHOWN.replace("{shown}", given["shown"])
