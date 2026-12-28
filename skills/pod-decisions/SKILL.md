@@ -77,8 +77,8 @@ or another's when the user asked. It answers nothing.
 The owner or a full owner-paired device can call `POST /decisions/{id}/snooze`
 with `{"duration_secs":86400}`, `{"until_ms":<future epoch milliseconds>}`, or
 `{"clear":true}` to restore attention early. An explicit `{"until_ms":null}`
-also clears the snooze. Durations are 60 seconds to 30 days and absolute
-deadlines can be up to 30 days ahead. Clients can send `expected_revision` to
+also clears the snooze. Any later moment will do; a Host without the
+feature `limits_lifted` (contract 330) takes 60 seconds to 30 days. Clients can send `expected_revision` to
 guard the action against a card changing. The request stays pending, retains
 its own expiry and can still block the asking agent. `GET /attention` lists
 snoozed decisions in `snoozed_items`, outside `items` and `count`. The artifact
@@ -95,8 +95,11 @@ pod-agent-artifacts question "$CLAUDE_PWA_SESSION" \
   --priority-reason "The navigation choice is needed before these screens can be implemented."
 ```
 
-Provide two or three distinct options with stable, unique IDs and concise,
-readable labels. Descriptions are optional. A recommendation is optional and
+Provide two or more distinct options with stable, unique IDs and concise,
+readable labels. Two or three are easiest to answer; list more when the user
+really has more to choose from. The apps show every option, but the buttons on
+a notification are there for up to three only. A Host without the feature
+`limits_lifted` (contract 330) refuses a fourth. Descriptions are optional. A recommendation is optional and
 must identify an existing option. By default the card also offers **Write my own
 answer**. Add `--no-custom` to offer only the listed options. Current Python and
 Rust Host helpers support this flag. Use `--payload JSON_OBJECT` to attach

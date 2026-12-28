@@ -146,8 +146,8 @@ pub const PROFILES_SCANNED: usize = 64;
 pub const PROFILE_BYTES: usize = 65536;
 /// How long a request id or a nonce may be.
 pub const REQUEST_ID_BYTES: usize = 128;
-/// How many agents a team may have, and how long what one of them is asked may be.
-pub const TEAM_MOST: usize = 12;
+/// How long what an agent of a team is asked may be. How many agents a team has is bounded by
+/// the size of its profile alone.
 pub const REQUEST_SIGNS: usize = 4000;
 /// Under which name the agents known to take the user's calls live are kept.
 pub const BINDINGS_KEY: &str = "agent_ring.user_call_bindings";

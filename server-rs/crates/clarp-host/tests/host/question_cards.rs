@@ -87,15 +87,22 @@ fn decision_snooze_persists_and_can_be_cleared_by_the_owner() {
     );
     for bad in [
         json!({}),
-        json!({"duration_secs": 59}),
+        json!({"duration_secs": 0}),
         json!({"clear": true, "until_ms": null}),
     ] {
         assert_eq!(host.ask("POST", &route, Some(&bad)).0, 400, "{bad}");
     }
-    let set = host.post(&route, duration);
+    // A quarter away is as good a moment as tomorrow.
+    let quarter = host.post(&route, json!({"duration_secs": 90 * 86_400}));
+    let until = quarter["artifact"]["decision"]["snoozed_until"].as_i64();
+    assert!(until.unwrap() > now_ms() + 89 * 86_400_000, "{quarter}");
+    let set = host.post(
+        &route,
+        json!({"duration_secs": 86_400, "expected_revision": 2}),
+    );
     let decision = &set["artifact"]["decision"];
     assert_eq!(decision["status"], "pending");
-    assert_eq!(decision["revision"], 2);
+    assert_eq!(decision["revision"], 3);
     let until = decision["snoozed_until"].as_i64().unwrap();
     assert_eq!(host.get("/attention")["count"], 0);
     drop(host);

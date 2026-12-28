@@ -449,7 +449,7 @@ fn source(item: &Value) -> Option<(&str, &str)> {
     Some((title, item.get("url").and_then(Value::as_str)?))
 }
 
-/// A table: named columns, rows of as many cells, and a chart that names columns it has.
+/// A table, as large as its payload may be: named columns, rows of as many cells, and a chart that names columns it has.
 fn require_table(payload: &Map<String, Value>) -> Result<(), Refused> {
     let columns: Option<Vec<&str>> = payload
         .get("columns")
@@ -460,9 +460,6 @@ fn require_table(payload: &Map<String, Value>) -> Result<(), Refused> {
     else {
         return refuse("data artifact columns must be a non-empty string array");
     };
-    if columns.len() > 30 {
-        return refuse("data artifact cannot contain more than 30 columns");
-    }
     let rows: Option<Vec<&Vec<Value>>> = payload
         .get("rows")
         .and_then(Value::as_array)
@@ -470,9 +467,6 @@ fn require_table(payload: &Map<String, Value>) -> Result<(), Refused> {
     let Some(rows) = rows else {
         return refuse("data artifact rows must be an array of arrays");
     };
-    if rows.len() > 500 {
-        return refuse("data artifact cannot contain more than 500 rows");
-    }
     if rows.iter().any(|row| row.len() != columns.len()) {
         return refuse("data artifact rows must match the column count");
     }

@@ -555,3 +555,54 @@ fn a_turn_whose_answer_failed_or_was_cut_is_never_told_as_a_whole_one() {
     let cut = |event: &Value| event["type"] == "notice" && event["code"] == "answer_cut_short";
     assert!(answered(&told) && told.iter().any(cut));
 }
+
+#[test]
+fn a_turn_that_used_its_tool_rounds_still_answers_from_what_they_found() {
+    let call = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"look\",\"arguments\":\"{}\"}}]}}]}\n\ndata: [DONE]\n\n";
+    let answer =
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Two were read.\"}}]}\n\ndata: [DONE]\n\n";
+    for (last, wanted) in [
+        (answer, Ok("Two were read.")),
+        (call, Err("max tool rounds (2)")),
+    ] {
+        let socket = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base_url = format!("http://{}", socket.local_addr().unwrap());
+        let listener = thread::spawn(move || {
+            [call, call, last].map(|stream| {
+                let (mut connection, _) = socket.accept().unwrap();
+                let request = read_http_request(&mut connection);
+                write_http_response(&mut connection, "text/event-stream", stream);
+                request
+            })
+        });
+        let request = GatewayTurnRequest {
+            base_url,
+            api_key: String::new(),
+            user_id: "synthetic".into(),
+            session: "research".into(),
+            profile: "global".into(),
+            effort: None,
+            profiles: Vec::new(),
+            dlp_fallback_profile: None,
+            system_prompt: None,
+            prompt: "Read them".into(),
+            mcp_servers: Vec::new(),
+            org_policy: None,
+            max_tool_rounds: 2,
+        };
+        let mut told = Vec::new();
+        let ended = run_gateway_turn(&request, &AtomicBool::new(false), |event| {
+            told.push(event.clone());
+        });
+        let sent = listener.join().unwrap();
+        match wanted {
+            Ok(text) => assert_eq!(ended.unwrap().final_reply, text),
+            Err(why) => assert!(ended.unwrap_err().contains(why)),
+        }
+        let messages = |at: usize| sent[at].body["messages"].as_array().unwrap().clone();
+        assert_eq!(messages(1).last().unwrap()["role"], "tool");
+        assert_eq!(messages(2).last().unwrap()["role"], "user");
+        let used = |event: &&Value| event["code"] == "tool_rounds_used";
+        assert_eq!(told.iter().filter(used).count(), 1);
+    }
+}

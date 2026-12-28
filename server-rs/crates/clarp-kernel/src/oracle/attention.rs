@@ -35,10 +35,8 @@ const OPEN_THE_CARD: &str =
     "Open the full pending decision card using artifact_id before discussing or answering it.";
 const SENT_NOT_HEARD: &str = "sent_to_oracle_context_not_heard";
 
-/// How many questions that wait are shown to a voice at most, and how many of the answers
-/// a question offers.
+/// How many questions that wait are shown to a voice at most.
 pub const PENDING_MOST: usize = 20;
-const OPTIONS_SHOWN: usize = 3;
 
 /// The questions that wait for the user, as a voice is shown them: of the Host's own list
 /// of what waits, those that are still pending, the first `most` of them, each with the
@@ -64,7 +62,6 @@ fn pending_rows(listed: &[Value], most: usize, with_author: bool) -> Vec<Value> 
         let offered = row["options"].as_array().map_or(&[][..], Vec::as_slice);
         let options: Vec<Value> = offered
             .iter()
-            .take(OPTIONS_SHOWN)
             .filter(|option| option.is_object())
             .map(|option| {
                 let mut shown = Map::new();

@@ -121,7 +121,8 @@ fn a_file_that_is_empty_or_too_large_or_of_no_kind_that_is_taken_is_refused() {
 #[test]
 fn a_caption_and_a_publisher_are_kept_short() {
     assert_eq!(kept_caption("  A chart \n"), "A chart");
-    assert_eq!(kept_caption(&"é".repeat(600)).chars().count(), 500);
+    let long = "é".repeat(6_000);
+    assert_eq!(kept_caption(&long), long);
     assert_eq!(kept_publisher("  "), "agent");
     assert_eq!(kept_publisher(" oracle "), "oracle");
     assert_eq!(kept_publisher(&"x".repeat(90)).len(), 80);

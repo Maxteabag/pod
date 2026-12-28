@@ -7,7 +7,8 @@ pub const GIVEN_UP_AFTER_MS: i64 = 2 * 60 * 60 * 1000;
 /// that are over are kept.
 pub const RUNS_MOST: usize = 100;
 pub const RUNS_SHOWN: i64 = 30;
-/// How much of why a run failed is kept, in signs.
+/// How much of why its last run failed a janitor's own row carries, in signs, the last of them `…`
+/// where it was cut. The run itself keeps all of it.
 pub(in crate::janitors) const ERROR_MOST: usize = 500;
 
 pub(in crate::janitors) const QUEUED: &str = "queued";

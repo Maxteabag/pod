@@ -76,14 +76,8 @@ pub const MAX_MARKDOWN_VALUE_LEN: usize = 65_536;
 /// Maximum characters in a `Url` field value.
 pub const MAX_URL_VALUE_LEN: usize = 2_048;
 
-/// Maximum number of tags in a `Tags` field value.
-pub const MAX_TAGS: usize = 32;
-
 /// Maximum characters in a single tag.
 pub const MAX_TAG_LEN: usize = 48;
-
-/// Maximum number of items in a `Checklist` field value.
-pub const MAX_CHECKLIST_ITEMS: usize = 100;
 
 /// Maximum characters in a single checklist item label.
 pub const MAX_CHECKLIST_LABEL_LEN: usize = 240;

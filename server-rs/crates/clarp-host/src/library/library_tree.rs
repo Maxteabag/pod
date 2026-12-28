@@ -4,9 +4,6 @@ use super::libraries::{Catalog, Row, top_level};
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The most libraries that stand in one another, the outermost included.
-pub(super) const MAX_DEPTH: usize = 10;
-
 fn bad(message: impl Into<String>) -> ApiError {
     refused(StatusCode::BAD_REQUEST, message)
 }
@@ -69,13 +66,6 @@ impl<'a> Tree<'a> {
         }
         found
     }
-
-    /// How many libraries stand in one another from this one down, itself included.
-    fn height(&self, id: &str) -> usize {
-        let own = self.depth(id);
-        let deepest = self.below(id).into_iter().map(|below| self.depth(below));
-        deepest.max().map_or(1, |deepest| deepest - own + 1)
-    }
 }
 
 /// The parent a library is to have, checked: `id` is the library that is moved, if there is one
@@ -104,11 +94,6 @@ pub(super) fn placed(
     }
     if stored.row.archived_at.is_some() {
         return Err(bad("parent library is archived"));
-    }
-    if tree.depth(parent) + 1 + id.map_or(1, |id| tree.height(id)) > MAX_DEPTH {
-        return Err(bad(format!(
-            "libraries can be nested at most {MAX_DEPTH} deep"
-        )));
     }
     Ok(Some(parent.to_owned()))
 }

@@ -223,20 +223,18 @@ impl Fleet {
                 .unwrap_or("")
         };
         let asked = |said: &Option<String>| said.as_deref().map_or("", strip).to_string();
-        let or_persona = |asked: String, key: &str, most: usize| {
-            let chosen = if asked.is_empty() {
-                strip(of_persona(key))
+        let or_persona = |asked: String, key: &str| {
+            if asked.is_empty() {
+                strip(of_persona(key)).to_string()
             } else {
-                &asked
-            };
-            python::first(chosen, most).to_string()
+                asked
+            }
         };
-        let personality = or_persona(asked(&request.personality), "personality", PERSONALITY_MOST);
-        let avatar_symbol = or_persona(
-            asked(&request.avatar_symbol),
-            "avatar_symbol",
-            personas::SYMBOL_MOST,
-        );
+        let personality = or_persona(asked(&request.personality), "personality");
+        personas::whole_personality(&personality)
+            .map_err(|why| Told::new(400, "personality_too_long", why))?;
+        let avatar_symbol = or_persona(asked(&request.avatar_symbol), "avatar_symbol");
+        let avatar_symbol = python::first(&avatar_symbol, personas::SYMBOL_MOST).to_string();
         let voice_id = voice_or_contact(asked(&request.voice_id), definition.as_ref());
         self.check_creation_voice(&file, &persona, &voice_id, definition.as_ref(), None)?;
         Self::check_creation_effort(

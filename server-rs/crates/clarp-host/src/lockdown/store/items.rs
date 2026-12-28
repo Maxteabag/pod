@@ -42,7 +42,7 @@ impl Store {
             validate_schedule_fields(days, start_time, end_time, timezone)
                 .map_err(StoreError::BadInput)?;
         let id = format!("lks-{}", crate::ids::hex(6));
-        let name: String = name.trim().chars().take(120).collect();
+        let name = name.trim().to_string();
         let days_json = serde_json::to_string(&days).unwrap_or_else(|_| "[]".to_string());
         self.conn.execute(
             "INSERT INTO lockdown_schedules
@@ -92,12 +92,7 @@ impl Store {
             .find(|s| s.id == id)
             .ok_or_else(|| StoreError::NotFound("schedule not found".to_string()))?;
 
-        let next_name: String = name
-            .unwrap_or(existing.name)
-            .trim()
-            .chars()
-            .take(120)
-            .collect();
+        let next_name = name.unwrap_or(existing.name).trim().to_string();
         let next_enabled = enabled.unwrap_or(existing.enabled);
         let raw_days = days.unwrap_or(existing.days);
         let raw_start = start_time.unwrap_or(existing.start_time);

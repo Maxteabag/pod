@@ -70,19 +70,16 @@ pub(super) fn refs(v: &Value) -> Result<Vec<String>, Refused> {
     }
     let bad = || Refused("source_refs must be a list of non-empty strings".into());
     let rows = v.as_array().ok_or_else(bad)?;
-    let texts: Vec<_> = rows
-        .iter()
+    // A reference names one exact thing: it is kept whole, and none is left out.
+    rows.iter()
         .map(|r| {
             r.as_str()
                 .map(python::strip)
                 .filter(|s| !s.is_empty())
+                .map(str::to_owned)
                 .ok_or_else(bad)
         })
-        .collect::<Result<_, _>>()?;
-    if texts.len() > 20 {
-        return Err(Refused("at most 20 source_refs".into()));
-    }
-    Ok(texts.iter().map(|s| python::first(s, 300).into()).collect())
+        .collect()
 }
 fn evidence(old: &Value, v: &Value) -> Result<Value, Refused> {
     let mut out = old.as_array().cloned().unwrap_or_default();

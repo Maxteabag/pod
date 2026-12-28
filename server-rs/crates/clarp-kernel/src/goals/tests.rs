@@ -926,3 +926,190 @@ fn explicit_user_completion_preserves_evidence_and_checks_the_revision() {
     assert_eq!(plan["items"][0]["status"], "pending");
     assert!(book.complete_by_user(&id, 2, "Mark done", 4_000).is_err());
 }
+
+fn act(
+    book: &mut GoalBook,
+    ids: &mut dyn FnMut(usize) -> String,
+    id: &str,
+    action: &str,
+    data: &Value,
+) -> Result<(), Refused> {
+    let revision = book.plan(id).unwrap().revision;
+    let now = 2_000 + revision;
+    let change = book.act(id, revision, action, data, &mut world(now, ids))?;
+    keep(book, &change, now);
+    Ok(())
+}
+
+fn steps(count: usize) -> Value {
+    (0..count)
+        .map(|n| json!({ "id": format!("s{n}"), "title": format!("Step {n}") }))
+        .collect()
+}
+
+#[test]
+fn a_plan_that_had_many_steps_takes_new_ones_and_takes_retired_ones_back() {
+    let mut ids = counter();
+    let mut book = GoalBook::new();
+    let id = a_goal(&mut book, &mut ids);
+    let many = json!({ "steps": steps(700), "reason": "All of it" });
+    act(&mut book, &mut ids, &id, "replan", &many).unwrap();
+    let one = json!({ "steps": steps(1), "reason": "Only the first is left" });
+    act(&mut book, &mut ids, &id, "replan", &one).unwrap();
+    // 701 rows are kept, and all but one of them retired.
+    let open = |book: &GoalBook| {
+        let items = &book.plan(&id).unwrap().items;
+        items.iter().filter(|item| item.status != "removed").count()
+    };
+    assert_eq!((book.plan(&id).unwrap().items.len(), open(&book)), (701, 1));
+    let new = json!({ "id": "new", "title": "A new one", "reason": "Found" });
+    act(&mut book, &mut ids, &id, "add_step", &new).unwrap();
+    let back = json!({ "id": "s650", "title": "Step 650", "reason": "Needed after all" });
+    act(&mut book, &mut ids, &id, "add_step", &back).unwrap();
+    assert_eq!((book.plan(&id).unwrap().items.len(), open(&book)), (702, 3));
+    let twice = act(&mut book, &mut ids, &id, "add_step", &back);
+    assert_eq!(twice.unwrap_err().0, "duplicate step id");
+    // A plan can begin as large.
+    let made = book.create(
+        VERA,
+        "big",
+        "Big",
+        &steps(700),
+        None,
+        &mut world(1, &mut ids),
+    );
+    assert_eq!(made.unwrap().plan.items.len(), 700);
+}
+
+#[test]
+fn a_goal_that_waits_is_found_behind_any_number_of_newer_plans() {
+    let mut ids = counter();
+    let mut book = GoalBook::new();
+    let id = a_goal(&mut book, &mut ids);
+    let wait = json!({
+        "progress": "Asked", "next_work": "Read the answer",
+        "continuation": {
+            "kind": "dependency", "key": "peer:r0123456789ab", "reason": "Their result",
+            "due_at": 9_000_000,
+        },
+    });
+    act(&mut book, &mut ids, &id, "checkpoint", &wait).unwrap();
+    for n in 0..150 {
+        let now = 10_000 + n;
+        let made = book
+            .create(
+                VERA,
+                "work",
+                "Newer",
+                &steps(1),
+                None,
+                &mut world(now, &mut ids),
+            )
+            .unwrap();
+        keep(&mut book, &made, now);
+        let made = made.plan.plan_id;
+        let over = book.finish(&made, "cancelled", "", None, now).unwrap();
+        keep(&mut book, &over, now);
+    }
+    let found = book
+        .naming_dependency("peer:r0123456789ab", 20_000)
+        .unwrap();
+    assert_eq!(found["plan_id"], id.as_str());
+    assert!(
+        book.naming_dependency("peer:rffffffffffff", 20_000)
+            .is_none()
+    );
+    // The list leaves out old plans that are over, and never one that is not.
+    let listed = book.list(20_000);
+    let listed = listed.as_array().unwrap();
+    assert_eq!(listed.len(), 101);
+    assert_eq!(listed[100]["plan_id"], id.as_str());
+    let gone = json!({ "reason": "No longer wanted" });
+    act(&mut book, &mut ids, &id, "cancel", &gone).unwrap();
+    assert!(
+        book.naming_dependency("peer:r0123456789ab", 20_000)
+            .is_none()
+    );
+}
+
+#[test]
+fn titles_references_and_documents_are_kept_whole() {
+    let mut ids = counter();
+    let mut book = GoalBook::new();
+    let long = |end: &str| format!("{} {end}", "é".repeat(600));
+    let items = json!([
+        { "id": "a", "title": long("in the north") }, { "id": "b", "title": long("in the south") },
+    ]);
+    let goal = json!({ "outcome": "It is done", "criteria": ["It runs"], "limits": "None" });
+    let made = book
+        .create(
+            VERA,
+            "ship",
+            &long("plan"),
+            &items,
+            Some(&goal),
+            &mut world(1, &mut ids),
+        )
+        .unwrap();
+    keep(&mut book, &made, 1);
+    let id = made.plan.plan_id;
+    let plan = book.plan(&id).unwrap();
+    assert_eq!(plan.title, long("plan"));
+    assert_eq!(plan.items[0].title, long("in the north"));
+    assert_eq!(plan.items[1].title, long("in the south"));
+
+    let documents: Vec<Value> = (0..60)
+        .map(|n| {
+            json!({
+                "name": format!("note-{n}"), "format": "markdown", "content": "Words",
+                "reason": "Written", "document_revision": 0,
+            })
+        })
+        .collect();
+    let sources: Vec<String> = (0..50)
+        .map(|n| format!("{}#{n}", "x".repeat(400)))
+        .collect();
+    let saved = json!({
+        "progress": "Done", "next_work": "More", "documents": documents, "source_refs": sources,
+    });
+    let before = book.plan(&id).cloned();
+    act(&mut book, &mut ids, &id, "checkpoint", &saved).unwrap();
+    assert!(book.read(&id, "note-59", None).is_ok());
+    let after = book.plan(&id).unwrap();
+    let events = ledger::changes(before.as_ref(), after, ledger::Author::System);
+    assert_eq!(events[0].1.source_refs, sources);
+    let update = Update {
+        seen_revision: after.revision,
+        steps: &[],
+        progress: "Read",
+        next_work: "",
+        model: "a-model",
+        source_refs: &sources,
+        through_ms: 0,
+        through_event: 0,
+        janitor_agent_id: "keeper",
+    };
+    let (kept, _) = book.updater(&id, &update, 5_000).unwrap();
+    let kept = &kept.plan.goal.unwrap().fields["updater"]["source_refs"];
+    assert_eq!(*kept, json!(sources));
+}
+
+#[test]
+fn a_done_step_whose_title_was_once_cut_is_the_same_step_under_its_whole_title() {
+    let mut ids = counter();
+    let mut book = GoalBook::new();
+    let id = a_goal(&mut book, &mut ids);
+    let whole = "é".repeat(600);
+    let cut: String = whole.chars().take(500).collect();
+    let one = json!({ "steps": [{ "id": "one", "title": cut }], "reason": "As it was kept" });
+    act(&mut book, &mut ids, &id, "replan", &one).unwrap();
+    let item = book.plan(&id).unwrap().items[0].item_id.clone();
+    let done = book.step(&item, Some(1), "completed", None, 3_000).unwrap();
+    keep(&mut book, &done, 3_000);
+    let again = json!({ "steps": [{ "id": "one", "title": whole }], "reason": "Same plan" });
+    act(&mut book, &mut ids, &id, "replan", &again).unwrap();
+    let item = &book.plan(&id).unwrap().items[0];
+    assert_eq!((item.status.as_str(), &item.title), ("completed", &whole));
+    let other = json!({ "steps": [{ "id": "one", "title": "Another" }], "reason": "Changed" });
+    assert!(act(&mut book, &mut ids, &id, "replan", &other).is_err());
+}

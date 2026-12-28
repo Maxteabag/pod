@@ -31,17 +31,14 @@ impl GoalBook {
         let agent_id = owner.agent_id;
         let plan_id = format!("{agent_id}:{stable}:{}", (world.token_hex)(4));
         let mut made: Vec<Item> = Vec::new();
-        let too_many = || Refused(format!("task plan exceeds {MAX_PLAN_ITEMS} items"));
+        let mut ids: HashSet<String> = HashSet::new();
         for (position, raw) in raw_items.iter().enumerate() {
-            if made.len() + 1 > MAX_PLAN_ITEMS {
-                return Err(too_many());
-            }
             let given = match plain(raw.get("id")) {
                 given if !given.is_empty() => given,
                 _ => format!("task-{}", (world.token_hex)(6)),
             };
             let item_id = item_key(&plan_id, &given, world.token_hex);
-            if made.iter().any(|item| item.item_id == item_id) {
+            if !ids.insert(item_id.clone()) {
                 return refuse("duplicate step id");
             }
             made.push(new_item(
@@ -62,15 +59,12 @@ impl GoalBook {
                 let Some(child) = child.as_object().filter(|c| !truthy(c.get("subtasks"))) else {
                     return refuse("subtasks must be objects with at most two plan levels");
                 };
-                if made.len() + 1 > MAX_PLAN_ITEMS {
-                    return Err(too_many());
-                }
                 let given = match plain(child.get("id")) {
                     given if !given.is_empty() => given,
                     _ => format!("subtask-{}", (world.token_hex)(6)),
                 };
                 let child_id = item_key(&plan_id, &given, world.token_hex);
-                if made.iter().any(|item| item.item_id == child_id) {
+                if !ids.insert(child_id.clone()) {
                     return refuse("duplicate step id");
                 }
                 let parent = Some(item_id.clone());
@@ -98,7 +92,7 @@ impl GoalBook {
                 plan_id,
                 agent_id: agent_id.to_string(),
                 session: owner.session.to_string(),
-                title: clip(title, 240),
+                title: title.to_string(),
                 status: "active".to_string(),
                 created_at: now,
                 updated_at: now,
@@ -245,7 +239,7 @@ impl GoalBook {
             item.completed_at = (status == "completed").then_some(now);
             item.status.clone_from(status);
         }
-        let sources: Vec<&String> = update.source_refs.iter().take(40).collect();
+        let sources: Vec<&String> = update.source_refs.iter().collect();
         let ids: Vec<&Value> = changed.iter().map(|step| &step["item_id"]).collect();
         let through = if update.through_ms == 0 {
             now
@@ -402,8 +396,8 @@ impl GoalBook {
         documents: &Value,
         now: i64,
     ) -> Result<Vec<Document>, Refused> {
-        let Some(list) = documents.as_array().filter(|list| list.len() <= 32) else {
-            return refuse("checkpoint supports at most 32 document changes");
+        let Some(list) = documents.as_array() else {
+            return refuse("documents must be a list of document changes");
         };
         let mut made: Vec<Document> = Vec::new();
         for document in list {

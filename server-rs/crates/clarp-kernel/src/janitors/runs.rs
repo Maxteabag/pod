@@ -530,7 +530,6 @@ impl Book {
             return Ok(());
         }
         let agent_id = self.acting_run(run_id, world)?.agent_id.clone();
-        let why = python::first(why, ERROR_MOST);
         let why = if why.is_empty() && outcome == ERROR {
             NO_RECEIPTS
         } else {
@@ -549,7 +548,7 @@ impl Book {
         }
         if let Some(config) = self.configs.get_mut(&agent_id) {
             config.last_run_at = Some(now_ms);
-            config.last_error = why.to_string();
+            config.last_error = crate::goals::cut(why, ERROR_MOST);
             config.updated_at = now_ms;
         }
         self.forget_old(&agent_id);

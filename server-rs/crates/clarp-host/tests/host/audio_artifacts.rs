@@ -113,7 +113,6 @@ fn artifact_audio_chapters_are_normalized_owned_and_projected() {
         json!({}),
         json!([{}]),
         json!([{"title": " ", "start_ms": 0}]),
-        json!([{"title": "x".repeat(241), "start_ms": 0}]),
         json!([{"title": "A", "start_ms": -1}]),
         json!([{"title": "A", "start_ms": 1.0}]),
         json!([{"title": "A", "start_ms": 9_007_199_254_740_992_i64}]),
@@ -127,7 +126,6 @@ fn artifact_audio_chapters_are_normalized_owned_and_projected() {
         json!([{"title": "A", "start_ms": 0, "url": foreign["url"]}]),
         json!([{"title": "A", "start_ms": 0, "url": text["url"]}]),
         json!([{"title": "A", "start_ms": 0, "url": first["url"], "mime_type": "audio/aac"}]),
-        json!(vec![json!({"title": "A", "start_ms": 0}); 501]),
     ] {
         invalid["payload"]["chapters"] = bad;
         let (status, answer) = host.ask("POST", "/artifacts", Some(&invalid));
@@ -146,13 +144,13 @@ fn artifact_audio_chapters_are_normalized_owned_and_projected() {
 
     let mut large = publication(&author, "large-audio", &first);
     large["payload"]["chapters"] = json!(vec![
-        json!({"title": "x".repeat(240), "start_ms": 0, "duration_ms": 10, "url": first["url"]});
-        500
+        json!({"title": "x".repeat(600), "start_ms": 0, "duration_ms": 10, "url": first["url"]});
+        1200
     ]);
     let (status, answer) = host.ask("POST", "/artifacts", Some(&large));
     assert_eq!(status, 201);
-    assert_eq!(answer["artifact"]["chapters"][499]["index"], 499);
-    assert_eq!(answer["artifact"]["duration_ms"], 5000);
+    assert_eq!(answer["artifact"]["chapters"][1199]["index"], 1199);
+    assert_eq!(answer["artifact"]["duration_ms"], 12000);
 
     let changed = host.post(
         "/artifacts/multi-audio",

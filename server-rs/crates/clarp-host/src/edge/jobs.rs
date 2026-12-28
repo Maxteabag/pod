@@ -13,23 +13,20 @@ pub(super) fn routes() -> Router<App> {
 }
 
 /// Every job the Host knows that is worth showing, with the agent it belongs to.
-async fn shown_jobs(
-    app: &App,
-    now: i64,
-) -> Result<Vec<(Option<Arc<Member>>, Job, bool)>, ApiError> {
+async fn shown_jobs(app: &App, now: i64) -> Result<Vec<(Option<Arc<Member>>, Job)>, ApiError> {
     let directory = app.fleet.directory();
-    let mut jobs: Vec<(Option<Arc<Member>>, Job, bool)> = Vec::new();
+    let mut jobs: Vec<(Option<Arc<Member>>, Job)> = Vec::new();
     for member in &directory.members {
         let view = member.agent.view();
         if view.jobs.is_empty() {
             continue;
         }
         for job in &view.jobs {
-            jobs.push((
-                Some(member.clone()),
-                job.clone(),
-                view.mirrored_provider(&job.id),
-            ));
+            // What a mirror of another tool shows already is not listed again, and never takes
+            // the place of a job that is.
+            if !view.mirrored_provider(&job.id) {
+                jobs.push((Some(member.clone()), job.clone()));
+            }
         }
     }
     jobs.extend(
@@ -40,21 +37,37 @@ async fn shown_jobs(
             .filter(|job| {
                 job.status.is_active() || job.updated_at_ms >= now - crate::agent::JOB_SHOWN_FOR_MS
             })
-            .map(|job| (None, job, false)),
+            .map(|job| (None, job)),
     );
     // What runs first, then what ended; within each, the last changed first.
-    jobs.sort_by_key(|(_, job, _)| {
-        (
-            job.status.is_terminal(),
-            std::cmp::Reverse(job.updated_at_ms),
-        )
+    jobs.sort_by(|(_, one), (_, other)| {
+        (one.status.is_terminal(), other.updated_at_ms, &other.id).cmp(&(
+            other.status.is_terminal(),
+            one.updated_at_ms,
+            &one.id,
+        ))
     });
     Ok(jobs)
+}
+
+/// How many jobs that ended one answer lists; `ended_next` is where the rest begin.
+const ENDED_PAGE: usize = 100;
+
+/// Where the jobs that ended before this one begin: its moment and its id.
+fn ended_cursor(job: &Job) -> String {
+    format!("{}:{}", job.updated_at_ms, job.id)
+}
+
+/// Whether a job comes after the one a cursor names, in the order they are listed.
+fn is_after(job: &Job, (at, id): (i64, &str)) -> bool {
+    (job.updated_at_ms, job.id.as_str()) < (at, id)
 }
 
 #[derive(Debug, Default, Deserialize)]
 struct BackgroundJobsQuery {
     after_revision: Option<u64>,
+    /// The `ended_next` of an answer: the jobs that ended before those it listed.
+    ended_before: Option<String>,
 }
 
 /// `GET /background-jobs`: what runs, and what ended within a day.
@@ -65,6 +78,29 @@ async fn background_jobs(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let now = app.clock.now_ms();
+    if let Some(cursor) = &query.ended_before {
+        let from = cursor
+            .split_once(':')
+            .and_then(|(at, id)| Some((at.parse::<i64>().ok()?, id)))
+            .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "invalid ended_before"))?;
+        let jobs = shown_jobs(&app, now).await?;
+        let older: Vec<_> = jobs
+            .iter()
+            .filter(|(_, job)| job.status.is_terminal() && is_after(job, from))
+            .collect();
+        let page = &older[..older.len().min(ENDED_PAGE)];
+        let next = page.last().filter(|_| older.len() > page.len());
+        let listed: Vec<Value> = page
+            .iter()
+            .map(|(member, job)| project_job(member.as_deref(), &app.server_id, job, now))
+            .collect();
+        return Ok(Json(json!({
+            "jobs": listed,
+            "ended_next": next.map(|(_, job)| ended_cursor(job)),
+            "observed_at": now,
+        }))
+        .into_response());
+    }
     let owner_reader = is_owner_reader(&principal, &headers);
     let limited = matches!(
         principal,
@@ -108,13 +144,13 @@ async fn background_jobs(
     }
     let jobs = shown_jobs(&app, now).await?;
     let (active, ended): (Vec<_>, Vec<_>) =
-        jobs.iter().partition(|(_, job, _)| job.status.is_active());
+        jobs.iter().partition(|(_, job)| job.status.is_active());
     let has_active = !active.is_empty();
     let ttl_ms = if has_active {
         BG_JOBS_TTL_ACTIVE_MS
     } else {
         let mut ttl = BG_JOBS_TTL_QUIET_MS;
-        for (_, job, _) in &ended {
+        for (_, job) in &ended {
             let expires_at = job
                 .updated_at_ms
                 .saturating_add(crate::agent::JOB_SHOWN_FOR_MS);
@@ -127,10 +163,10 @@ async fn background_jobs(
     };
     let listed: Vec<Value> = active
         .iter()
-        .chain(ended.iter().take(100))
-        .filter(|(_, _, hidden)| !hidden)
-        .map(|(member, job, _)| project_job(member.as_deref(), &app.server_id, job, now))
+        .chain(ended.iter().take(ENDED_PAGE))
+        .map(|(member, job)| project_job(member.as_deref(), &app.server_id, job, now))
         .collect();
+    let ended_next = (ended.len() > ENDED_PAGE).then(|| ended_cursor(&ended[ENDED_PAGE - 1].1));
     let after_revision = app.revisions.latest();
     let delta_key = format!("jobs:{limited}");
     let digests: Vec<(String, [u8; 32])> = listed
@@ -157,6 +193,7 @@ async fn background_jobs(
                 json!({
                     "jobs": changed_jobs,
                     "removed": removed,
+                    "ended_next": ended_next,
                     "revision": delta_rev,
                     "delta": true,
                     "full": false,
@@ -169,6 +206,7 @@ async fn background_jobs(
             } => json!({
                 "jobs": listed,
                 "removed": [],
+                "ended_next": ended_next,
                 "revision": delta_rev,
                 "delta": false,
                 "full": true,
@@ -184,6 +222,7 @@ async fn background_jobs(
         .observe(&delta_key, &digest_refs);
     let body = json!({
         "jobs": listed,
+        "ended_next": ended_next,
         "revision": delta_rev,
         "snapshot_revision": after_revision,
         "observed_at": now,

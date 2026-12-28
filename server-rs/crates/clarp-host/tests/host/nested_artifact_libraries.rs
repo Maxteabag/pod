@@ -179,21 +179,19 @@ fn a_library_goes_only_where_it_can_stand() {
     assert_eq!(status, 400);
     assert_eq!(stands(&host, "top"), json!([null, 0, 1, 3, 1, 3]));
 
-    // Ten in one another is the most, whether one is made at the bottom or many are moved there.
+    // As many in one another as they are put, made at the bottom or moved there.
     let mut parent = Value::Null;
-    for level in 0..10 {
+    for level in 0..15 {
         let id = format!("level-{level}");
         assert_eq!(create(&host, &id, parent).0, 201);
         parent = json!(id);
     }
-    assert_eq!(row(&host, "level-9")["depth"], 9);
-    let (status, answer) = create(&host, "too-deep", parent);
-    assert_eq!(status, 400, "{answer}");
-    assert!(answer["error"].as_str().unwrap().contains("10"), "{answer}");
-    let under = |level: u32| json!({"parent_library_id": format!("level-{level}")});
-    assert_eq!(patch(&host, "top", under(6)).0, 400);
-    assert_eq!(patch(&host, "top", under(5)).0, 200);
-    assert_eq!(row(&host, "great")["depth"], 9);
+    assert_eq!(row(&host, "level-14")["depth"], 14);
+    let under = |id: &str| json!({ "parent_library_id": id });
+    assert_eq!(patch(&host, "top", under("level-14")).0, 200);
+    assert_eq!(row(&host, "great")["depth"], 18);
+    assert_eq!(row(&host, "level-0")["total_artifact_count"], 3);
+    assert_eq!(patch(&host, "level-0", under("great")).0, 400);
 }
 
 #[test]

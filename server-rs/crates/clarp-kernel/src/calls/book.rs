@@ -307,7 +307,7 @@ impl Calls {
             .ok_or_else(|| refused(409, "principal required: no device has made a call yet"))
     }
 
-    /// `POST /calls`: a call with one to eight agents; the first has the floor. A call
+    /// `POST /calls`: a call with one or more agents; the first has the floor. A call
     /// that is up ends for it, unless it was started by the same request. `ring`: the call
     /// is an answered ring of the first agent's, and what it rang about.
     pub fn start(
@@ -329,7 +329,7 @@ impl Calls {
         let who = self.starter(asker, at, out)?;
         self.looked_at(&who, at, out);
         let live = self.live_at(&who);
-        let request_id: String = python::strip(request_id).chars().take(128).collect();
+        let request_id: String = python::strip(request_id).to_string();
         if let Some(place) = live
             && !request_id.is_empty()
             && self.books[&who][place].request_id == request_id
@@ -342,9 +342,6 @@ impl Calls {
             if resolved.iter().all(|known| known.session != agent.session) {
                 resolved.push(agent);
             }
-        }
-        if resolved.len() > MOST {
-            return Err(refused(409, &format!("a call holds at most {MOST} agents")));
         }
         if let Some(place) = live {
             let call = &mut self.books.entry(who.clone()).or_default()[place];

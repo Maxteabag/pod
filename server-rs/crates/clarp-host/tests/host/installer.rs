@@ -183,6 +183,14 @@ fn computer_jobs_can_be_seen_and_cancelled_without_an_agent_across_restart() {
     assert_eq!(list["jobs"][1]["job_id"], "long-running");
     assert_eq!(list["jobs"][2]["job_id"], "prior-000");
     assert_eq!(list["jobs"][101]["job_id"], "prior-099");
+    // The rest of those that ended within the day begin where the answer says.
+    let next = list["ended_next"].as_str().unwrap();
+    let rest = host.get(&format!("/background-jobs?ended_before={next}"));
+    assert_eq!(rest["jobs"].as_array().unwrap().len(), 1, "{rest}");
+    assert_eq!(rest["jobs"][0]["job_id"], "prior-100");
+    assert!(rest["ended_next"].is_null());
+    let wrong = host.ask("GET", "/background-jobs?ended_before=soon", None);
+    assert_eq!(wrong.0, 400);
     assert!(list["snapshot_revision"].as_u64().unwrap() >= high_water);
     assert_eq!(job["owner_kind"], "computer");
     assert_eq!(job["agent_name"], "Computer");

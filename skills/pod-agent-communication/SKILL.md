@@ -75,8 +75,11 @@ pod-admin reply --request r1a2b3c4d5e6 --from "$ME" --kind result --text "Live: 
 
 `--kind blocked` says what you wait for (an approval, say) and `--kind
 progress` shares a useful milestone; both keep the request open, and each
-distinct one starts a turn for the sender, so send few (at most five per
-request). Do not send acknowledgements, and do not answer a reply or a
+distinct one starts a turn for the sender, so send few (at most five
+`progress` notes per request; `blocked` and `result` always go through). The
+sender's goal gets a result whole. One above 1 MiB is refused: write it to a
+file and reply with its path. A Host without the feature `limits_lifted`
+(contract 330) cuts a result at 8000 characters. Do not send acknowledgements, and do not answer a reply or a
 progress note unless you need something more: that is how messages
 ping-pong. A pending approval is a real blocker: report it, never work around
 it. While the user has the requester's goal paused or blocked, a result it

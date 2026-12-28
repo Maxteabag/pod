@@ -11,9 +11,6 @@ pub const RETIRED_ARTIFACT_TYPES: [&str; 4] = ["image", "image_gallery", "live_t
 /// Largest exact IEEE-754 integer accepted as a scalar cell value (`2^53 - 1`).
 pub const SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 
-/// Maximum chapters in a single audio artifact.
-pub const MAX_AUDIO_CHAPTERS: usize = 500;
-
 /// Layers of chapters in one audio artifact: part, chapter, sub-chapter.
 pub const MAX_AUDIO_CHAPTER_DEPTH: usize = 3;
 

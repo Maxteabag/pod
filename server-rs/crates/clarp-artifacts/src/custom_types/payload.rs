@@ -7,8 +7,8 @@ use serde_json::Value;
 use super::schema::{ArtifactFieldDef, ArtifactFieldKind, ArtifactTypeSpec};
 use super::validate::{ValidationError, ValidationErrors, is_valid_currency_code};
 use super::{
-    MAX_CHECKLIST_ITEMS, MAX_CHECKLIST_LABEL_LEN, MAX_MARKDOWN_VALUE_LEN, MAX_REF_LEN, MAX_TAG_LEN,
-    MAX_TAGS, MAX_TEXT_VALUE_LEN, MAX_URL_VALUE_LEN,
+    MAX_CHECKLIST_LABEL_LEN, MAX_MARKDOWN_VALUE_LEN, MAX_REF_LEN, MAX_TAG_LEN, MAX_TEXT_VALUE_LEN,
+    MAX_URL_VALUE_LEN,
 };
 use crate::model::SAFE_INTEGER;
 
@@ -299,13 +299,6 @@ fn validate_tags_value(value: &Value, path: &str, errors: &mut Vec<ValidationErr
         ));
         return;
     };
-    if items.len() > MAX_TAGS {
-        errors.push(ValidationError::new(
-            "too_many_tags",
-            path,
-            format!("tags exceeds maximum of {MAX_TAGS} entries"),
-        ));
-    }
     let mut seen = HashSet::with_capacity(items.len());
     for (idx, item) in items.iter().enumerate() {
         let ip = format!("{path}[{idx}]");
@@ -384,13 +377,6 @@ fn validate_checklist_value(value: &Value, path: &str, errors: &mut Vec<Validati
         ));
         return;
     };
-    if items.len() > MAX_CHECKLIST_ITEMS {
-        errors.push(ValidationError::new(
-            "too_many_checklist_items",
-            path,
-            format!("checklist exceeds maximum of {MAX_CHECKLIST_ITEMS} items"),
-        ));
-    }
     for (idx, item) in items.iter().enumerate() {
         let ip = format!("{path}[{idx}]");
         let Some(obj) = item.as_object() else {

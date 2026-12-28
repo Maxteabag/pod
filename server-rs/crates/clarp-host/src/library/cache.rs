@@ -13,7 +13,7 @@ fn matching_artifacts<'a>(
     matches: impl Fn(&Artifact) -> bool,
 ) -> Vec<Listed<'a>> {
     let matches = &matches;
-    let needle_owned: String = listing.search.to_lowercase().chars().take(200).collect();
+    let needle_owned = listing.search.to_lowercase();
     let needle = needle_owned.as_str();
     let mut found: Vec<(&Arc<Member>, &Arc<View>, &Artifact)> = fleet
         .0

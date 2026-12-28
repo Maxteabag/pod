@@ -43,8 +43,10 @@ it says "not available". Outside a turn it is refused: the Host must know which 
 
 - `--voice-id` is a JSON *string*, not an object: `{"cartesia":"<uuid>"}`. Copy the
   chosen voice's `selection_value` verbatim. Without one the persona is given a free voice.
-- `--personality` is at most 4000 characters, and takes precedence over any built-in
-  clause for that name.
+- `--personality` is at most 20000 characters (Unicode characters, not bytes), and takes
+  precedence over any built-in clause for that name. A longer one is refused and nothing is
+  saved. A Host without the feature `limits_lifted` (contract 330) keeps only the first 4000
+  and does not say so: read the persona back there.
 - A picture is drawn for a persona made without a symbol, unless `--no-picture`. Pass
   `--no-picture` only when the user explicitly wants no picture. An image
   of your own goes on the agent afterwards, from its gallery (`pod-admin portrait`, see

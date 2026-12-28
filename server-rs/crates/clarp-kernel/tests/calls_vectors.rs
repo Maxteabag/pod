@@ -11,8 +11,7 @@
 use std::collections::BTreeMap;
 
 use clarp_kernel::calls::{
-    Asker, At, Call, Calls, Contact, Effects, KEPT_ENDED, MOST, QUOTED_BYTES_MOST, STALE_MS, Said,
-    named,
+    Asker, At, Call, Calls, Contact, Effects, KEPT_ENDED, QUOTED_BYTES_MOST, STALE_MS, Said, named,
 };
 use serde_json::{Value, json};
 
@@ -39,10 +38,7 @@ fn roster(vectors: &Value) -> Vec<Contact> {
 fn a_name_means_the_agent_the_python_host_takes_it_to_mean() {
     let vectors = vectors();
     let roster = roster(&vectors);
-    assert_eq!(
-        (vectors["most"].as_u64(), vectors["kept_ended"].as_u64()),
-        (Some(MOST as u64), Some(KEPT_ENDED as u64))
-    );
+    assert_eq!(vectors["kept_ended"].as_u64(), Some(KEPT_ENDED as u64));
     assert_eq!(vectors["stale_ms"], STALE_MS);
     let rows = vectors["names"].as_array().unwrap();
     let (mut one, mut two, mut nobody) = (0, 0, 0);
@@ -425,4 +421,41 @@ fn an_agent_of_a_call_is_told_what_of_it_is_missing() {
     );
     let told = told_to_mike(&[("a-mike", false, "Yes."), ("a-theo", false, "Hi.")], true);
     assert!(!told.contains("left out"), "{told}");
+}
+
+#[test]
+fn a_call_takes_every_agent_it_is_given_and_tells_long_request_ids_apart() {
+    let roster: Vec<Contact> = (0..20)
+        .map(|n| Contact {
+            session: format!("agent-{n}"),
+            agent_id: format!("id-{n}"),
+            persona: format!("Persona{n}"),
+            helper: false,
+        })
+        .collect();
+    let named: Vec<String> = roster.iter().map(|agent| agent.session.clone()).collect();
+    let mut calls = Calls::default();
+    let at = At {
+        now_ms: 1_800_000_000_000,
+        host_id: "host-1",
+    };
+    let asker = Asker {
+        caller: "device_a",
+        ..Asker::default()
+    };
+    let mut start = |agents: &[String], request: &str, id: &str| {
+        let out = &mut Effects::default();
+        calls
+            .start(asker, (agents, request, None), (&roster, id), at, out)
+            .unwrap()
+    };
+    let shared = "r".repeat(200);
+    let first = start(&named, &format!("{shared}-1"), "one");
+    assert_eq!(first["call"]["participants"].as_array().unwrap().len(), 20);
+    let again = start(&named, &format!("{shared}-1"), "two");
+    assert_eq!(again["changed"], false);
+    assert_eq!(again["call"]["call_id"], first["call"]["call_id"]);
+    let other = start(&named[..2], &format!("{shared}-2"), "three");
+    assert_eq!(other["changed"], true);
+    assert_ne!(other["call"]["call_id"], first["call"]["call_id"]);
 }

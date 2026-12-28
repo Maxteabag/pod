@@ -435,6 +435,10 @@ pub(super) fn routes() -> Router<App> {
         .layer(DefaultBodyLimit::max(512 * 1024))
 }
 
+/// How many delegations one `oracle_v2.work` event holds, and how much of each text.
+const WORK_SHOWN: usize = 50;
+const WORK_TEXT_SIGNS: usize = 1000;
+
 pub(super) fn work(rows: &[Delegation]) -> Value {
     let mut rows: Vec<_> = rows.iter().filter(|row| !row.session.is_empty()).collect();
     rows.sort_by(|left, right| {
@@ -443,9 +447,53 @@ pub(super) fn work(rows: &[Delegation]) -> Value {
             .cmp(&left.updated_at)
             .then_with(|| left.delegation_id.cmp(&right.delegation_id))
     });
-    let items: Vec<_> = rows.into_iter().take(50).map(|row| json!({
-        "id":row.delegation_id, "session":row.session, "status":row.status.word(),
-        "request":python::first(&row.request_text, 1000), "result":python::first(&row.result_text, 1000),
-    })).collect();
-    json!({"type":"oracle_v2.work","items":items})
+    let total = rows.len();
+    // One event of a data channel is small: what is not whole here says so, and is whole in
+    // `GET /oracle/delegations?all=1`.
+    let items: Vec<_> = rows
+        .into_iter()
+        .take(WORK_SHOWN)
+        .map(|row| {
+            let request = python::first(&row.request_text, WORK_TEXT_SIGNS);
+            let result = python::first(&row.result_text, WORK_TEXT_SIGNS);
+            json!({
+                "id": row.delegation_id, "session": row.session, "status": row.status.word(),
+                "request": request, "result": result,
+                "request_truncated": request.len() < row.request_text.len(),
+                "result_truncated": result.len() < row.result_text.len(),
+            })
+        })
+        .collect();
+    json!({"type":"oracle_v2.work", "omitted": total - items.len(), "items": items})
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn work_that_is_not_told_whole_says_so() {
+        let row = |n: usize, result: &str| -> Delegation {
+            serde_json::from_value(json!({
+                "delegation_id": format!("odel-{n:03}"), "owner_principal": "phone",
+                "trace_id": "trace", "client_msg_id": "message", "delivered_at": null,
+                "agent_id": "agent", "session": "demo", "backend_session_id": "backend",
+                "request_text": "Check", "status": "completed", "result_message_id": "reply",
+                "result_text": result, "error": "", "created_at": 1, "updated_at": 1_000 - n,
+            }))
+            .unwrap()
+        };
+        let long = "é".repeat(WORK_TEXT_SIGNS + 1);
+        let mut rows: Vec<Delegation> = (0..WORK_SHOWN + 7).map(|n| row(n, "Done.")).collect();
+        rows[0].result_text = long;
+        let told = work(&rows);
+        assert_eq!(told["omitted"], 7);
+        let items = told["items"].as_array().unwrap();
+        assert_eq!(items.len(), WORK_SHOWN);
+        assert_eq!(items[0]["result_truncated"], true);
+        assert_eq!(items[0]["request_truncated"], false);
+        assert_eq!(items[1]["result_truncated"], false);
+        assert_eq!(work(&rows[1..3])["omitted"], 0);
+    }
 }

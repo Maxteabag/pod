@@ -207,7 +207,7 @@ async fn abandon_wait(
         {
             return false;
         }
-        let evidence = requests::evidence(&format!("request {request_id} {NOT_DELIVERED}: {why}"));
+        let evidence = format!("request {request_id} {NOT_DELIVERED}: {why}");
         let data = json!({ "key": key, "outcome": "failed", "evidence": evidence });
         if act(&owner, &plan, "dependency", data, caller.clone())
             .await
@@ -530,15 +530,12 @@ async fn plan_reply(
     }
     // The asker's goal that names this request, whatever its state: the last changed one.
     let key = requests::dependency_key(request_id);
-    let plans = requester.agent.view().books.goals.list(app.clock.now_ms());
-    let plan = plans.as_array().and_then(|plans| {
-        plans.iter().find(|plan| {
-            matches!(
-                plan["status"].as_str(),
-                Some("active" | "paused" | "blocked")
-            ) && plan["goal"]["continuation"]["dependency_key"] == key.as_str()
-        })
-    });
+    let asker = requester.agent.view();
+    let plan = asker
+        .books
+        .goals
+        .naming_dependency(&key, app.clock.now_ms());
+    let plan = plan.as_ref();
     let wake = plan.map(|plan| &plan["goal"]["continuation"]);
     let state = wake.and_then(|wake| wake["state"].as_str()).unwrap_or("");
     let said = requests::reply_text(request_id, &who(replier), kind, text);
@@ -566,7 +563,7 @@ async fn plan_reply(
                 && !truthy(&wake["dependency_result"]));
         if holds {
             let data = json!({
-                "key": key, "outcome": "succeeded", "evidence": requests::evidence(&said),
+                "key": key, "outcome": "succeeded", "evidence": requests::evidence(&said)?,
             });
             let way = Way::Dependency {
                 owner: requester.clone(),
@@ -584,7 +581,7 @@ async fn plan_reply(
         ));
     }
     let message_to_asker = as_message(replier, &requester, request_id, kind, text).await;
-    if kind != "result" {
+    if kind == "progress" {
         // A retry of an update that did arrive is the same message, not a new one.
         let id = format!(
             "u-{}",
@@ -598,14 +595,14 @@ async fn plan_reply(
                     .iter()
                     .filter(|row| {
                         matches!(row.entry, Entry::Message(_))
-                            && requests::is_reply_to(row.entry.id(), request_id)
+                            && requests::is_progress_on(row.entry.id(), request_id)
                     })
                     .count()
             });
             if sent >= MAX_UPDATES {
                 return Err(format!(
-                    "{MAX_UPDATES} updates already went to {} for request {request_id}; send the \
-                     result, or one when something changes materially",
+                    "{MAX_UPDATES} progress updates already went to {} for request {request_id}; \
+                     send the result when you have it, or --kind blocked when you need something",
                     requester.record.persona
                 ));
             }

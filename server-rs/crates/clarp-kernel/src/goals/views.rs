@@ -123,13 +123,36 @@ impl GoalBook {
         plans
     }
 
-    /// The agent's plans as they are read, the last changed first: at most a hundred.
+    /// The agent's plans as they are read, the last changed first: every one that is not over,
+    /// and the last hundred that are.
     pub fn list(&self, now: i64) -> Value {
+        let mut over = 0;
         self.newest_first()
             .iter()
-            .take(100)
+            .filter(|plan| {
+                let open = matches!(plan.status.as_str(), "active" | "paused" | "blocked");
+                over += usize::from(!open);
+                open || over <= 100
+            })
             .map(|plan| self.view(plan, &[], now))
             .collect()
+    }
+
+    /// The plan that waits for the dependency of this name, or last did, as it is read: of every
+    /// plan that is not over, the last changed one, however many were changed since.
+    pub fn naming_dependency(&self, key: &str, now: i64) -> Option<Value> {
+        self.plans()
+            .filter(|plan| matches!(plan.status.as_str(), "active" | "paused" | "blocked"))
+            .filter(|plan| {
+                plan.goal.as_ref().is_some_and(|goal| {
+                    goal.continuation
+                        .get("dependency_key")
+                        .and_then(Value::as_str)
+                        == Some(key)
+                })
+            })
+            .max_by_key(|plan| (plan.updated_at, plan.order))
+            .map(|plan| self.view(plan, &[], now))
     }
 
     /// The plan that is being worked: the last changed active one, or nothing.

@@ -187,11 +187,11 @@ pub fn integer(value: &Value, field: &str, minimum: i64) -> Result<i64, Refused>
     }
 }
 
-/// The options of a question: two or three, each with an id of its own and a label.
+/// The options of a question: two or more, each with an id of its own and a label.
 fn decision_options(options: Option<&Value>) -> Result<Vec<Value>, Refused> {
     let list = options.and_then(Value::as_array);
-    let Some(list) = list.filter(|list| (2..=3).contains(&list.len())) else {
-        return refuse("questions require 2 or 3 options");
+    let Some(list) = list.filter(|list| list.len() >= 2) else {
+        return refuse("questions require at least 2 options");
     };
     let mut normalized: Vec<Value> = Vec::new();
     let mut ids: Vec<String> = Vec::new();
@@ -559,10 +559,8 @@ impl Decision {
                 .and_then(Value::as_str);
             if let Some(text) = text {
                 let text = text.trim();
-                if text.is_empty() || text.chars().count() > 4_000 {
-                    return refuse(
-                        "answer text must be a nonempty string of at most 4000 characters",
-                    );
+                if text.is_empty() {
+                    return refuse("answer text must be a nonempty string");
                 }
                 return Ok(("answered".to_string(), json!({ "text": text })));
             }
@@ -613,10 +611,8 @@ impl Decision {
             .and_then(|fields| fields.get("text"))
             .and_then(Value::as_str);
         match text.map(str::trim) {
-            Some(text) if !text.is_empty() && text.chars().count() <= 4_000 => {
-                Ok(("answered".to_string(), json!({ "text": text })))
-            }
-            _ => refuse("answer text must be a nonempty string of at most 4000 characters"),
+            Some(text) if !text.is_empty() => Ok(("answered".to_string(), json!({ "text": text }))),
+            _ => refuse("answer text must be a nonempty string"),
         }
     }
 }

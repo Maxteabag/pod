@@ -72,7 +72,7 @@ pub(super) fn prompt_blocks(
 ) -> io::Result<Vec<Value>> {
     let mut blocks = vec![schema::text_block(text)];
     let mut carried = 0u64;
-    for path in attachments.iter().take(shared::ATTACHED_COUNT_MOST) {
+    for path in attachments {
         let path = PathBuf::from(path);
         let refused = |why: &str| emit(&said("not_attached", json!({"path": path, "why": why})));
         let Some((kind, mime)) = shared::kind_of(&path) else {

@@ -27,9 +27,8 @@ pub const ADMINISTRATOR: &str = "administrator";
 /// What the trace of a call's opening turn begins with: the turn in which an agent that rang
 /// says its opening line.
 pub const OPENING_TRACE: &str = "callopen-";
-/// How many agents a call holds.
-pub const MOST: usize = 8;
-/// How many ended calls are kept for each phone.
+/// How many ended calls are kept for each phone. No client reads them: they say whose call the
+/// administrator starts when it names nobody, and the newest one is enough for that.
 pub const KEPT_ENDED: usize = 20;
 /// A call nothing happened to for this long is over.
 pub const STALE_MS: i64 = 12 * 60 * 60 * 1000;

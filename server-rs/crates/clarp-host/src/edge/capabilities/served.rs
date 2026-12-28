@@ -5,6 +5,13 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // `offset` on `GET /agent-files`, `total` and `next_offset` in its answer.
+    ("agent_files_pages", 330),
+    // `ended_next` on `GET /background-jobs`, and `ended_before` for the jobs that ended before.
+    ("background_jobs_ended_pages", 330),
+    // Four and more options in a question, libraries, chapters, tables, tags and checklists of any
+    // count, a snooze to any later moment, a personality of 20000 characters: `docs/compatibility.md`.
+    ("limits_lifted", 330),
     // `steps` and `steps_left_out` on an entry of `GET /proactive-audit`: what the check looked at.
     ("proactive_audit_steps", 329),
     // `remove_portrait` on `POST /agent-portraits`: a portrait the agent does not wear is let go.

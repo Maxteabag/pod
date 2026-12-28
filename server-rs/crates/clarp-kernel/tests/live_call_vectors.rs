@@ -88,7 +88,7 @@ fn the_names_and_bounds_are_the_python_hosts() {
             "context_bytes": live::CONTEXT_BYTES, "snapshot_bytes": live::SNAPSHOT_BYTES,
             "log_lines": live::LOG_LINES, "log_line_signs": live::LOG_LINE_SIGNS,
             "opening_signs": live::OPENING_SIGNS, "profiles_scanned": live::PROFILES_SCANNED,
-            "request_id_bytes": live::REQUEST_ID_BYTES, "team_most": live::TEAM_MOST,
+            "request_id_bytes": live::REQUEST_ID_BYTES,
             "request_signs": live::REQUEST_SIGNS,
         }),
         *limits
@@ -442,4 +442,20 @@ fn the_agents_that_take_the_users_calls_are_those_the_python_host_finds() {
         live::taking(None, Scan::Unreadable, true).keep.as_deref(),
         Some("[]")
     );
+}
+
+#[test]
+fn a_call_keeps_its_tools_however_many_agents_the_team_has() {
+    let team: Vec<Value> = (0..40)
+        .map(|n| json!({ "session": format!("member-{n}") }))
+        .collect();
+    let profile = json!({
+        "agent_session": "lead",
+        "live_tools": { "enabled": true, "agents": team },
+    });
+    let config = live::tools(&profile, live::USER_CALL).expect("the call has its tools");
+    assert_eq!(config["agents"].as_array().unwrap().len(), 40);
+    let offered = live::offered(&config);
+    let named = &offered[0]["parameters"]["properties"]["agent"]["enum"];
+    assert_eq!(named.as_array().unwrap().len(), 40, "{offered}");
 }

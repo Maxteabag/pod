@@ -249,3 +249,33 @@ fn the_owner_makes_changes_and_removes_personas_as_on_the_python_host() {
         "{made}, {refused_steps}, {pictures}"
     );
 }
+
+#[test]
+fn a_long_personality_is_kept_whole_and_one_over_the_bound_is_refused() {
+    use clarp_kernel::personas::{PERSONALITY_MOST, PERSONALITY_TOO_LONG};
+    let owner = Owner {
+        roster: &[],
+        cartesia: &[],
+        gemini: &[],
+    };
+    let mut book = Book::default();
+    let long = format!("{}Never skip this last rule.", "🧭é".repeat(4_000));
+    let over = "é".repeat(PERSONALITY_MOST + 1);
+    let wanted = |personality| Wanted {
+        name: "Wanda Test",
+        voice_id: "",
+        avatar_symbol: "",
+        personality,
+        picture: "",
+    };
+    let made = book.create(&owner, &wanted(&long), ("p1", ""), 1).unwrap();
+    assert_eq!(book.told(&owner, &made.kept)["personality"], long.as_str());
+    let refused = book.update(&owner, "Wanda Test", &wanted(&over), "");
+    assert_eq!(refused.unwrap_err(), PERSONALITY_TOO_LONG);
+    let kept = book.named(&owner, "Wanda Test").unwrap();
+    assert_eq!(
+        kept["personality"],
+        long.as_str(),
+        "a refusal changes nothing"
+    );
+}

@@ -4,6 +4,7 @@
 //! `until_ms` can only increase, can never be shortened or cancelled, and the active
 //! `allowed_sessions` whitelist snapshot is frozen and can never be expanded.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::Duration;
 
@@ -124,42 +125,32 @@ impl From<rusqlite::Error> for StoreError {
     }
 }
 
+/// The sessions a list allows, each once and whole. None is left out: a lock freezes the list,
+/// so a session dropped here would stay locked out until the lock ends.
 pub(crate) fn normalize_sessions(raw: &[String]) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut seen = Vec::new();
-    for item in raw {
-        let trimmed: String = item.trim().chars().take(128).collect();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let lower = trimmed.to_ascii_lowercase();
-        if seen.contains(&lower) {
-            continue;
-        }
-        seen.push(lower);
-        out.push(trimmed);
-        if out.len() >= 64 {
-            break;
-        }
-    }
-    out
+    let mut seen = HashSet::new();
+    raw.iter()
+        .map(|item| item.trim())
+        .filter(|item| !item.is_empty() && seen.insert(item.to_ascii_lowercase()))
+        .map(str::to_owned)
+        .collect()
 }
 
 fn validate_attachments(
     raw: Vec<LockdownAttachment>,
 ) -> Result<Vec<LockdownAttachment>, StoreError> {
-    if raw.len() > 20 {
-        return Err(StoreError::BadInput(
-            "a note can have at most 20 attachments".to_string(),
-        ));
-    }
     let mut out = Vec::with_capacity(raw.len());
+    let mut seen = HashSet::new();
     for mut att in raw {
-        att.upload_id = att.upload_id.trim().chars().take(128).collect();
-        att.filename = att.filename.trim().chars().take(256).collect();
-        att.url = att.url.trim().chars().take(512).collect();
-        att.mime_type = att.mime_type.trim().chars().take(128).collect();
-        att.kind = att.kind.trim().chars().take(32).collect();
+        for field in [
+            &mut att.upload_id,
+            &mut att.filename,
+            &mut att.url,
+            &mut att.mime_type,
+            &mut att.kind,
+        ] {
+            *field = field.trim().to_string();
+        }
         if att.upload_id.is_empty() || att.filename.is_empty() {
             return Err(StoreError::BadInput(
                 "attachment upload_id and filename are required".to_string(),
@@ -168,10 +159,7 @@ fn validate_attachments(
         if att.url.is_empty() {
             att.url = format!("/uploads/{}/content", att.upload_id);
         }
-        if !out
-            .iter()
-            .any(|existing: &LockdownAttachment| existing.upload_id == att.upload_id)
-        {
+        if seen.insert(att.upload_id.clone()) {
             out.push(att);
         }
     }
@@ -360,10 +348,10 @@ impl Store {
             )));
         }
         let normalized_device_id = locked_device_id
-            .map(|id| id.trim().chars().take(128).collect::<String>())
+            .map(|id| id.trim().to_string())
             .filter(|id| !id.is_empty());
         let normalized_device_name = locked_device_name
-            .map(|name| name.trim().chars().take(120).collect::<String>())
+            .map(|name| name.trim().to_string())
             .filter(|name| !name.is_empty());
 
         if requested_scope == Some(LockdownScope::Device) && normalized_device_id.is_none() {
@@ -463,7 +451,7 @@ impl Store {
         };
 
         let next_label = match label {
-            Some(l) => l.trim().chars().take(120).collect(),
+            Some(l) => l.trim().to_string(),
             None if already_active => current.label,
             None if !next_preset_name.is_empty() => next_preset_name.clone(),
             None => String::new(),

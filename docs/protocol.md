@@ -3805,6 +3805,20 @@ is. From Host 319 (`agent_expanded_capabilities`) an agent may read the trail, w
 private agents it may not read, and clear it from a verified turn on a Host no organization manages;
 before, and for a limited device, both are `403`.
 
+### Listing background jobs: `GET /background-jobs`
+
+`jobs` holds everything that runs, then what ended within the last day, the last changed first: 100 of
+those. Since Host contract 330 (feature `background_jobs_ended_pages`) `ended_next` says where the rest
+begin, and is `null` when all are listed. `GET /background-jobs?ended_before=<ended_next>` answers
+`{"jobs", "ended_next", "observed_at"}` with the next 100, and so on.
+
+### Listing a directory: `GET /agent-files`
+
+`?session=&path=&root=` lists a directory beneath where an agent works: directories first, then files, by
+name. A page is 1000 `entries`. Since Host contract 330 (feature `agent_files_pages`) `total` says how many
+there are, `next_offset` where the next page begins (`null` at the end), and `&offset=<next_offset>` asks for
+it. `truncated` is true while something is left after the page.
+
 ### Inspecting a background process: `GET /background-jobs/<job_id>`
 
 Returns 404 for an unknown job, otherwise:
@@ -4261,7 +4275,6 @@ stands before it`), and nothing is changed:
 - a `parent_index` that does not name the row above it;
 - a heading with no chapter under it, or with a `url`;
 - `chapter_sections` together with `children` or `is_section`;
-- more than 500 chapters and headings together;
 - a file that is not the agent's own published audio;
 - a `thumbnail_url` that is no text, is not `https`, or is a path on this Host other than that of an image
   the agent published (`payload chapter_sections[1].thumbnail_url must …`);
@@ -4274,8 +4287,8 @@ stands before it`), and nothing is changed:
 
 Features `artifact_libraries` (Host contract 268) and `nested_artifact_libraries` (Host contract 316).
 An artifact is in one library: its agent's (`agent:<agent_id>`) or a custom one, which is shared by the
-whole Host. A custom library can stand in another custom library, ten in one another at most. An
-agent's library holds no libraries and stands in none.
+whole Host. A custom library can stand in another custom library, as deep as they are put (ten deep
+before Host contract 330). An agent's library holds no libraries and stands in none.
 
 **`GET /artifact-libraries`** (`include_agents`, `include_archived`) answers `{"libraries": […]}`. A
 custom row, with what contract 316 adds after `archived_at`:
@@ -4304,8 +4317,7 @@ and `color`. Left out, `null` or `""`, the library stands at the top. `201` with
 where it is**. `200` with the row.
 
 Both refuse a parent with `400`: `library cannot be nested inside itself or a sub-library`, `parent
-library not found`, `parent library is archived`, an agent's library as the parent, and `libraries can be
-nested at most 10 deep`, which counts what is below the library that is moved.
+library not found`, `parent library is archived` and an agent's library as the parent.
 
 **`DELETE /artifact-libraries/<id>`** never takes other libraries along. Those directly in it move up to
 where it stood, and its own artifacts go back to their agents' libraries. `200` with

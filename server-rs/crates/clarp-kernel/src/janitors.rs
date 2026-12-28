@@ -36,10 +36,6 @@ pub mod schedule;
 
 const CATALOGUE: &str = include_str!("janitor-catalogue.json");
 
-/// The most triggers one janitor may have.
-const MOST_TRIGGERS: usize = 8;
-/// The most agents a scope may name on either side.
-const MOST_IN_SCOPE: usize = 1000;
 /// How long a text of instructions may be when its option does not say.
 const INSTRUCTIONS_MOST: u64 = 8000;
 /// How long a short text may be, and an attachment's id.
@@ -414,8 +410,8 @@ pub fn attachment_values(
     kept: &mut dyn Kept,
 ) -> Result<Vec<Attachment>, Refused> {
     let given = given.as_array().map_or(&[][..], Vec::as_slice);
-    if given.is_empty() || given.len() > MOST_TRIGGERS {
-        return Err(Refused::invalid("Choose between one and eight triggers"));
+    if given.is_empty() {
+        return Err(Refused::invalid("Choose at least one trigger"));
     }
     let mut taken: Vec<Attachment> = Vec::new();
     for value in given {
@@ -592,7 +588,7 @@ pub fn scope(given: &Value, agent: &dyn Fn(&str) -> Option<Named>) -> Result<Sco
     for (side, into) in sides.iter().zip(taken.iter_mut()) {
         let named: Option<BTreeSet<&str>> = match given.get(*side) {
             None => Some(BTreeSet::new()),
-            Some(Value::Array(entries)) if entries.len() <= MOST_IN_SCOPE => {
+            Some(Value::Array(entries)) => {
                 let named = entries.iter().map(|entry| {
                     let named = entry.as_str();
                     named.filter(|id| !crate::python::strip(id).is_empty())
@@ -602,7 +598,9 @@ pub fn scope(given: &Value, agent: &dyn Fn(&str) -> Option<Named>) -> Result<Sco
             Some(_) => None,
         };
         let Some(named) = named else {
-            return Err(Refused::invalid("Scope agent IDs must be a bounded list"));
+            return Err(Refused::invalid(
+                "Scope agent IDs must be a list of agent IDs",
+            ));
         };
         for id in named {
             let watched = *side == "agent_ids";

@@ -148,14 +148,11 @@ pub fn extract_connect_args(rest: &[String]) -> Result<(Vec<String>, Vec<String>
     Ok((connect, others))
 }
 
-/// Validates and normalizes the 2..=3 JSON choice objects for `clarp-agent-artifacts question`.
+/// Validates and normalizes the JSON choice objects (two or more) for `clarp-agent-artifacts question`.
 pub fn validate_question_options(given: &str) -> Result<(Vec<Value>, Vec<String>), String> {
     let options: Value = serde_json::from_str(given).map_err(|error| error.to_string())?;
-    let Some(list) = options
-        .as_array()
-        .filter(|list| (2..=3).contains(&list.len()))
-    else {
-        return Err("questions require two or three options".to_string());
+    let Some(list) = options.as_array().filter(|list| list.len() >= 2) else {
+        return Err("questions require at least two options".to_string());
     };
     let mut normalized = Vec::new();
     let mut ids: Vec<String> = Vec::new();

@@ -55,11 +55,10 @@ pub use replay::GoalReplay;
 
 use helpers::{
     bounded_key, check_revision, clip, close_running, freeze_running, generation, is_true,
-    new_goal, new_item, note, plain, remember, require_completion, set, sha256_hex,
+    new_goal, new_item, note, plain, remember, require_completion, same_title, set, sha256_hex,
     starting_status, step_name, stripped, text, thaw_running, truthy,
 };
 
-pub const MAX_PLAN_ITEMS: usize = 500;
 /// How much of its history a goal carries along. Older entries are counted, not carried:
 /// the log has them all.
 pub const GOAL_HISTORY_LIMIT: usize = 200;

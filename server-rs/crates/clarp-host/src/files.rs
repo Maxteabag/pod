@@ -20,9 +20,12 @@ use serde_json::{Value, json};
 
 use crate::edge::{ApiError, App};
 
-/// The largest file that is handed over, and the most entries of a directory that are listed.
+/// The largest file that is handed over.
 const FILE_MOST: u64 = 2 * 1024 * 1024;
-const ENTRIES_MOST: usize = 1000;
+/// How many entries of a directory one page lists, and how many are read to put them in order:
+/// what bounds the memory one request takes.
+const PAGE: usize = 1000;
+const ENTRIES_READ_MOST: usize = 200_000;
 
 fn refused(status: StatusCode, why: &str) -> ApiError {
     ApiError::new(status, why)
@@ -146,27 +149,37 @@ fn changed_at(found: &std::fs::Metadata) -> f64 {
 
 /// A directory beneath a root, as an app is told it: the directories first, then the files,
 /// each kind by its name whatever the case of its letters. Links, and what is neither a file
-/// nor a directory, are left out.
-pub(crate) fn listed(root: &Path, relative: &str) -> Result<Value, ApiError> {
+/// nor a directory, are left out. A page of them, from `offset` on in that order: `total` is how
+/// many there are, `truncated` whether some are left after it, `next_offset` where they begin.
+pub(crate) fn listed(root: &Path, relative: &str, offset: usize) -> Result<Value, ApiError> {
     let (resolved, directory) = open_beneath(root, relative, true)?;
     let unreadable = |error: std::io::Error| refused(StatusCode::BAD_REQUEST, &error.to_string());
     let children = std::fs::read_dir(beneath(&directory, "")).map_err(unreadable)?;
     let prefix = parts(relative)?.join("/");
-    let mut rows: Vec<(bool, String, Value)> = Vec::new();
-    let mut truncated = false;
+    let mut found: Vec<(bool, String, String, std::fs::DirEntry)> = Vec::new();
+    let mut unread = false;
     for (index, child) in children.enumerate() {
-        if index >= ENTRIES_MOST {
-            truncated = true;
+        if index >= ENTRIES_READ_MOST {
+            unread = true;
             break;
         }
         let Ok(child) = child else { continue };
-        // Fast skip via directory entry `d_type` when available to avoid unnecessary `lstat`
-        // calls on symlinks or special entries; `metadata()` below still re-verifies.
-        if let Ok(entry_type) = child.file_type()
-            && (entry_type.is_symlink() || !(entry_type.is_dir() || entry_type.is_file()))
-        {
+        // The directory entry's own `d_type` says what it is without an `lstat` each;
+        // `metadata()` below still re-verifies those that are listed.
+        let Ok(kind) = child.file_type() else {
+            continue;
+        };
+        if !(kind.is_dir() || kind.is_file()) {
             continue;
         }
+        let name = child.file_name().to_string_lossy().into_owned();
+        found.push((!kind.is_dir(), name.to_lowercase(), name, child));
+    }
+    found.sort_by(|a, b| (a.0, &a.1, &a.2).cmp(&(b.0, &b.1, &b.2)));
+    let total = found.len();
+    let next = offset.saturating_add(PAGE);
+    let mut rows: Vec<Value> = Vec::new();
+    for (_, _, name, child) in found.into_iter().skip(offset).take(PAGE) {
         let Ok(found) = child.metadata() else {
             continue;
         };
@@ -174,22 +187,19 @@ pub(crate) fn listed(root: &Path, relative: &str) -> Result<Value, ApiError> {
         if found.file_type().is_symlink() || !(is_directory || found.is_file()) {
             continue;
         }
-        let name = child.file_name().to_string_lossy().into_owned();
         let entry_path = if prefix.is_empty() {
             name.clone()
         } else {
             format!("{prefix}/{name}")
         };
-        let row = json!({
+        rows.push(json!({
             "name": name,
             "path": entry_path,
             "is_directory": is_directory,
             "size": if is_directory { 0 } else { found.len() },
             "modified_at": changed_at(&found),
-        });
-        rows.push((!is_directory, name.to_lowercase(), row));
+        }));
     }
-    rows.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
     let root_name = resolved.file_name().map_or_else(
         || resolved.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
@@ -198,8 +208,10 @@ pub(crate) fn listed(root: &Path, relative: &str) -> Result<Value, ApiError> {
         "root_name": root_name,
         "root_path": resolved.display().to_string(),
         "path": relative,
-        "entries": rows.into_iter().map(|(_, _, row)| row).collect::<Vec<Value>>(),
-        "truncated": truncated,
+        "entries": rows,
+        "total": total,
+        "truncated": next < total || unread,
+        "next_offset": (next < total).then_some(next),
     }))
 }
 
@@ -355,7 +367,24 @@ fn root_of(cwd: String, mut asked: String) -> Result<PathBuf, ApiError> {
     Ok(root)
 }
 
-/// `GET /agent-files?session=&path=&root=`: a directory beneath where an agent works, or
+/// Where the page a query asks for begins (`offset=`): at the first entry when it does not say.
+fn page_offset(query: &str) -> Result<usize, ApiError> {
+    let given = query
+        .split('&')
+        .find_map(|field| field.strip_prefix("offset="));
+    given
+        .filter(|given| !given.is_empty())
+        .map_or(Ok(0), |given| {
+            given.parse().map_err(|_| {
+                refused(
+                    StatusCode::BAD_REQUEST,
+                    "offset must be a whole number from 0",
+                )
+            })
+        })
+}
+
+/// `GET /agent-files?session=&path=&root=&offset=`: a directory beneath where an agent works, or
 /// beneath a root the owner names: `@workspace/...` and `@home/...` for what is beneath the
 /// agent's directory and the owner's home, or any directory by its whole path.
 async fn files(State(app): State<App>, RawQuery(query): RawQuery) -> Result<Json<Value>, ApiError> {
@@ -365,10 +394,11 @@ async fn files(State(app): State<App>, RawQuery(query): RawQuery) -> Result<Json
     if session.is_empty() {
         return Err(refused(StatusCode::BAD_REQUEST, "session required"));
     }
+    let offset = page_offset(&query)?;
     let cwd = working_dir(&app, session)?;
     let listed = tokio::task::spawn_blocking(move || {
         let root = root_of(cwd, asked)?;
-        listed(&root, &relative)
+        listed(&root, &relative, offset)
     })
     .await;
     listed
@@ -443,6 +473,42 @@ mod tests {
     }
 
     #[test]
+    fn a_large_directory_is_listed_whole_page_by_page_in_one_order() {
+        let root = std::env::temp_dir().join(format!("clarp-many-files-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("zz-directory")).unwrap();
+        for n in 0..2_300 {
+            std::fs::write(root.join(format!("f{n:05}.txt")), "").unwrap();
+            if n < 1_200 {
+                // Links are not listed, and take nobody's place.
+                std::os::unix::fs::symlink("nowhere", root.join(format!("a-link-{n}"))).unwrap();
+            }
+        }
+        let mut names = Vec::new();
+        let mut offset = Some(0);
+        let mut pages = 0;
+        while let Some(at) = offset {
+            let page = listed(&root, "", at).unwrap();
+            assert_eq!(page["total"], 2_301);
+            let entries = page["entries"].as_array().unwrap();
+            names.extend(
+                entries
+                    .iter()
+                    .map(|row| row["name"].as_str().unwrap().to_owned()),
+            );
+            offset = page["next_offset"].as_u64().map(|next| next as usize);
+            assert_eq!(page["truncated"], offset.is_some());
+            pages += 1;
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!((pages, names[0].as_str()), (3, "zz-directory"));
+        let wanted: Vec<String> = (0..2_300).map(|n| format!("f{n:05}.txt")).collect();
+        assert_eq!(names[1..], wanted);
+        assert_eq!(page_offset("session=a&offset=1000").unwrap(), 1_000);
+        assert_eq!(page_offset("session=a").unwrap(), 0);
+        assert_eq!(why(page_offset("offset=-1")).0, 400);
+    }
+
+    #[test]
     fn a_directory_is_listed_and_a_file_is_read_and_no_link_is_followed() {
         let root = std::env::temp_dir().join(format!("clarp-files-{}", std::process::id()));
         let work = root.join("work");
@@ -460,7 +526,7 @@ mod tests {
 
         // The directories first, then the files, each by its name whatever its case; links
         // are not there.
-        let top = listed(&work, "").unwrap();
+        let top = listed(&work, "", 0).unwrap();
         let names: Vec<&str> = top["entries"]
             .as_array()
             .unwrap()
@@ -492,7 +558,7 @@ mod tests {
         );
         assert!(file["modified_at"].as_f64().unwrap() > 1.5e9);
         // Beneath it, by a path with parts that do not count.
-        let deep = listed(&work, "src//./deep").unwrap();
+        let deep = listed(&work, "src//./deep", 0).unwrap();
         assert_eq!(deep["entries"][0]["path"], "src/deep/notes+plus.md");
         assert_eq!(deep["path"], "src//./deep");
 
@@ -527,7 +593,7 @@ mod tests {
             ("link-out", 404, "path not found"),
         ] {
             assert_eq!(
-                why(listed(&work, path)),
+                why(listed(&work, path, 0)),
                 (status, said.to_string()),
                 "{path:?}"
             );
@@ -548,7 +614,7 @@ mod tests {
             );
         }
         let gone = (404, "agent working directory is unavailable".to_string());
-        assert_eq!(why(listed(&root.join("no-such-root"), "")), gone);
+        assert_eq!(why(listed(&root.join("no-such-root"), "", 0)), gone);
         // Two megabytes are handed over, a byte more is not.
         std::fs::write(work.join("large.txt"), vec![b'x'; 2 * 1024 * 1024]).unwrap();
         assert_eq!(read(&work, "large.txt").unwrap()["size"], 2 * 1024 * 1024);

@@ -10,7 +10,7 @@
 //! marked `is_section`, or the kept form itself. All three are read into the same rows, and
 //! what is kept reads back as itself.
 
-use clarp_artifacts::model::{AUDIO_SECTIONS, MAX_AUDIO_CHAPTER_DEPTH, MAX_AUDIO_CHAPTERS};
+use clarp_artifacts::model::{AUDIO_SECTIONS, MAX_AUDIO_CHAPTER_DEPTH};
 use serde_json::{Map, Value, json};
 
 use crate::media::MediaBook;
@@ -27,12 +27,6 @@ pub(super) fn bad(message: impl Into<String>) -> Refused {
 
 fn invalid(path: &str, field: &str) -> Refused {
     bad(format!("invalid payload {path}.{field}"))
-}
-
-fn too_many() -> Refused {
-    bad(format!(
-        "payload chapters must be an array of at most {MAX_AUDIO_CHAPTERS} items"
-    ))
 }
 
 /// A chapter or a heading as it was sent, in the order of the whole book.
@@ -71,7 +65,7 @@ impl Row {
             .get("title")
             .and_then(Value::as_str)
             .map(str::trim)
-            .filter(|title| !title.is_empty() && title.chars().count() <= 240)
+            .filter(|title| !title.is_empty())
             .map(str::to_owned)
             .ok_or_else(|| invalid(&self.path, "title"))
     }
@@ -116,9 +110,6 @@ fn collect(
         None if said.is_some_and(|said| said != level) => return Err(invalid(&path, "level")),
         None => level,
     };
-    if rows.len() == MAX_AUDIO_CHAPTERS {
-        return Err(too_many());
-    }
     let children = match fields.remove("children") {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::Array(children)) => children,
@@ -153,9 +144,6 @@ fn with_sections(rows: Vec<Row>, sections: Vec<Value>) -> Result<Vec<Row>, Refus
         return Err(bad(format!(
             "send headings inside payload chapters (children or is_section) or as {AUDIO_SECTIONS}, not both"
         )));
-    }
-    if rows.len() + sections.len() > MAX_AUDIO_CHAPTERS {
-        return Err(too_many());
     }
     let mut headings = Vec::with_capacity(sections.len());
     let mut before = 0;
@@ -360,9 +348,9 @@ pub(super) fn normalize(
         };
     };
     let Value::Array(given) = given else {
-        return Err(too_many());
+        return Err(bad("payload chapters must be an array"));
     };
-    let mut rows = Vec::with_capacity(given.len().min(MAX_AUDIO_CHAPTERS));
+    let mut rows = Vec::with_capacity(given.len());
     for (at, value) in given.into_iter().enumerate() {
         collect(value, format!("chapters[{at}]"), Some(at), 0, &mut rows)?;
     }
@@ -671,16 +659,16 @@ mod tests {
                 json!([leaf, {"title": "B", "start_ms": 1, "parent_index": 0}]),
                 "parent_index",
             ),
-            (
-                json!([under(
-                    json!({"title": "B", "children": vec![leaf.clone(); 499]})
-                )]),
-                "at most 500",
-            ),
         ] {
             let why = kept(chapters.clone()).expect_err(&chapters.to_string());
             assert!(why.contains(says), "{why:?} does not say {says:?}");
         }
+        // As many as the book has, each under its whole title.
+        let title = "é".repeat(1_000);
+        let many = vec![json!({"title": title, "start_ms": 0}); 1_200];
+        let whole = kept(json!(many)).unwrap();
+        let rows = whole["chapters"].as_array().unwrap();
+        assert_eq!((rows.len(), &rows[1_199]["title"]), (1_200, &json!(title)));
         for (sections, says) in [
             (json!({}), "must be an array"),
             (

@@ -1601,7 +1601,7 @@
    "refused": [
     400,
     "invalid_janitor",
-    "Choose between one and eight triggers"
+    "Choose at least one trigger"
    ]
   },
   {
@@ -1610,7 +1610,7 @@
    "refused": [
     400,
     "invalid_janitor",
-    "Choose between one and eight triggers"
+    "Choose at least one trigger"
    ]
   },
   {
@@ -1619,7 +1619,7 @@
    "refused": [
     400,
     "invalid_janitor",
-    "Choose between one and eight triggers"
+    "Choose at least one trigger"
    ]
   },
   {
@@ -2140,10 +2140,106 @@
      "trigger_id": "schedule"
     }
    ],
-   "refused": [
-    400,
-    "invalid_janitor",
-    "Choose between one and eight triggers"
+   "taken": [
+    {
+     "attachment_id": "a0",
+     "trigger_id": "schedule",
+     "trigger_version": 1,
+     "enabled": true,
+     "config": {
+      "cron": "0 9 * * *",
+      "timezone": "UTC",
+      "max_targets": 3
+     }
+    },
+    {
+     "attachment_id": "a1",
+     "trigger_id": "schedule",
+     "trigger_version": 1,
+     "enabled": true,
+     "config": {
+      "cron": "0 9 * * *",
+      "timezone": "UTC",
+      "max_targets": 3
+     }
+    },
+    {
+     "attachment_id": "a2",
+     "trigger_id": "schedule",
+     "trigger_version": 1,
+     "enabled": true,
+     "config": {
+      "cron": "0 9 * * *",
+      "timezone": "UTC",
+      "max_targets": 3
+     }
+    },
+    {
+     "attachment_id": "a3",
+     "trigger_id": "schedule",
+     "trigger_version": 1,
+     "enabled": true,
+     "config": {
+      "cron": "0 9 * * *",
+      "timezone": "UTC",
+      "max_targets": 3
+     }
+    },
+    {
+     "attachment_id": "a4",
+     "trigger_id": "schedule",
+     "trigger_version": 1,
+     "enabled": true,
+     "config": {
+      "cron": "0 9 * * *",
+      "timezone": "UTC",
+      "max_targets": 3
+     }
+    },
+    {
+     "attachment_id": "a5",
+     "trigger_id": "schedule",
+     "trigger_version": 1,
+     "enabled": true,
+     "config": {
+      "cron": "0 9 * * *",
+      "timezone": "UTC",
+      "max_targets": 3
+     }
+    },
+    {
+     "attachment_id": "a6",
+     "trigger_id": "schedule",
+     "trigger_version": 1,
+     "enabled": true,
+     "config": {
+      "cron": "0 9 * * *",
+      "timezone": "UTC",
+      "max_targets": 3
+     }
+    },
+    {
+     "attachment_id": "a7",
+     "trigger_id": "schedule",
+     "trigger_version": 1,
+     "enabled": true,
+     "config": {
+      "cron": "0 9 * * *",
+      "timezone": "UTC",
+      "max_targets": 3
+     }
+    },
+    {
+     "attachment_id": "a8",
+     "trigger_id": "schedule",
+     "trigger_version": 1,
+     "enabled": true,
+     "config": {
+      "cron": "0 9 * * *",
+      "timezone": "UTC",
+      "max_targets": 3
+     }
+    }
    ]
   },
   {
@@ -2976,7 +3072,7 @@
    "refused": [
     400,
     "invalid_janitor",
-    "Scope agent IDs must be a bounded list"
+    "Scope agent IDs must be a list of agent IDs"
    ]
   },
   {
@@ -2988,7 +3084,7 @@
    "refused": [
     400,
     "invalid_janitor",
-    "Scope agent IDs must be a bounded list"
+    "Scope agent IDs must be a list of agent IDs"
    ]
   },
   {
@@ -3000,7 +3096,7 @@
    "refused": [
     400,
     "invalid_janitor",
-    "Scope agent IDs must be a bounded list"
+    "Scope agent IDs must be a list of agent IDs"
    ]
   },
   {
@@ -3012,7 +3108,7 @@
    "refused": [
     400,
     "invalid_janitor",
-    "Scope agent IDs must be a bounded list"
+    "Scope agent IDs must be a list of agent IDs"
    ]
   },
   {
@@ -3024,7 +3120,7 @@
    "refused": [
     400,
     "invalid_janitor",
-    "Scope agent IDs must be a bounded list"
+    "Scope agent IDs must be a list of agent IDs"
    ]
   },
   {
@@ -3138,7 +3234,7 @@
    "refused": [
     400,
     "invalid_janitor",
-    "Scope agent IDs must be a bounded list"
+    "Scope agent IDs must be a list of agent IDs"
    ]
   },
   {
@@ -3148,7 +3244,7 @@
    "refused": [
     400,
     "invalid_janitor",
-    "Scope agent IDs must be a bounded list"
+    "Scope agent IDs must be a list of agent IDs"
    ]
   }
  ],

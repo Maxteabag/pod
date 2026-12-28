@@ -12,7 +12,7 @@ longer than a quick preference. Existing delivery problems and device requests
 remain reachable. Unread chat is not automatically a completed deliverable.
 
 Both Updates and the originating conversation render the same native question
-control: two or three options with stable IDs, optional descriptions and a
+control: two or more options with stable IDs, optional descriptions and a
 recommended option, plus **Write my own answer**. Selecting an option does not
 submit it; the user explicitly sends the selected or custom answer. Existing
 Yes/No approvals remain explicit authorization requests. An ordinary question
@@ -83,7 +83,7 @@ New optional fields are:
 }
 ```
 
-`response_type` is `approval` or `single_choice`. Questions require 2–3 unique,
+`response_type` is `approval` or `single_choice`. Questions require two or more unique,
 nonempty option IDs and readable labels. Custom text is supported for questions;
 approval answers remain accepted/rejected. `urgency` is `normal` or
 `time_sensitive`; `response_effort` is `quick`, `short`, or `review`. Non-normal

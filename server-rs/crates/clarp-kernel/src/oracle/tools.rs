@@ -48,6 +48,8 @@ const STATUS_NOTE: &str =
     "Say what they are doing in one sentence; mention the age if it is more than an hour.";
 const MESSAGES_NOTE: &str =
     "Summarize in one natural sentence and say how old the newest message is.";
+const CUT_NOTE: &str = "Not everything is here: a message marked truncated goes on, and older ones may \
+    be left out. Read read_agent_transcript before you say how it ends.";
 const TRANSCRIPT_NOTE: &str = "Read without prompting the agent. Read it word for word when the \
     user asks for their words.";
 
@@ -318,13 +320,20 @@ fn newest_age(read: &[Value], rows: &[Message], now_ms: i64) -> String {
 /// [`MESSAGES_READ`] of them, the oldest first.
 pub fn messages(agent: &Agent, rows: &[Message], now_ms: i64) -> Value {
     let bounds = (MESSAGES_READ, MESSAGE_SIGNS, MESSAGES_SIGNS);
-    let (read, _) = recent(rows, bounds, false);
+    let (read, cut) = recent(rows, bounds, true);
     let age = newest_age(&read, rows, now_ms);
+    let shortened = read.iter().any(|message| message["truncated"] == true);
+    let note = if shortened {
+        format!("{MESSAGES_NOTE} {CUT_NOTE}")
+    } else {
+        MESSAGES_NOTE.to_string()
+    };
     json!({
         "agent": agent.persona,
         "messages": read,
         "newest_message_age": age,
-        "note": MESSAGES_NOTE,
+        "truncated": cut || shortened,
+        "note": note,
     })
 }
 

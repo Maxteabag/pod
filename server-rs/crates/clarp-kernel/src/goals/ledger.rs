@@ -131,8 +131,7 @@ pub fn changes(old: Option<&Plan>, plan: &Plan, author: Author<'_>) -> Vec<(u64,
             .flatten()
             .filter_map(Value::as_str)
             .filter(|s| !s.trim().is_empty())
-            .take(20)
-            .map(|s| python::first(s, 200).to_owned())
+            .map(str::to_owned)
             .collect();
         events.push((
             index,

@@ -450,9 +450,9 @@ pub fn read(blob: &[u8], name: &str, content_type: &str) -> Result<Reading, Refu
     })
 }
 
-/// A caption as it is kept: without the space around it, 500 characters at most.
+/// A caption as it is kept: whole, without the space around it.
 pub fn kept_caption(caption: &str) -> String {
-    caption.trim().chars().take(500).collect()
+    caption.trim().to_string()
 }
 
 /// Who published a file, as it is kept: 80 characters at most, and `agent` when nobody is

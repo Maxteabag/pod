@@ -436,11 +436,16 @@ impl GoalBook {
                 if reason.is_empty() {
                     return refuse("replanning requires a discovery or reason");
                 }
-                let proposed = data.get("steps").and_then(Value::as_array);
-                let Some(proposed) = proposed.filter(|steps| steps.len() <= MAX_PLAN_ITEMS) else {
-                    return refuse("replan requires a list of at most 500 steps");
+                let Some(proposed) = data.get("steps").and_then(Value::as_array) else {
+                    return refuse("replan requires a list of steps");
                 };
-                let old: Vec<String> = plan.items.iter().map(|i| i.item_id.clone()).collect();
+                // Where each step of the plan as it was stands: what is added below comes after.
+                let old: HashMap<String, usize> = plan
+                    .items
+                    .iter()
+                    .enumerate()
+                    .map(|(at, item)| (item.item_id.clone(), at))
+                    .collect();
                 let before: Vec<Value> = plan.items.iter().map(Item::row).collect();
                 let detail = json!({ "items": before });
                 remember(
@@ -451,23 +456,21 @@ impl GoalBook {
                     detail,
                     now,
                 );
-                let mut keys: Vec<String> = Vec::new();
+                let mut keys: HashSet<String> = HashSet::new();
                 let empty = Map::new();
                 for (position, raw) in proposed.iter().enumerate() {
                     let raw = raw.as_object().unwrap_or(&empty);
                     let key = item_key(plan_id, &plain(raw.get("id")), world.token_hex);
-                    if keys.contains(&key) {
+                    if !keys.insert(key.clone()) {
                         return refuse("duplicate step id");
                     }
-                    keys.push(key.clone());
-                    let Some(existing) = plan.items.iter_mut().find(|item| item.item_id == key)
-                    else {
+                    let Some(existing) = old.get(&key).map(|at| &mut plan.items[*at]) else {
                         plan.items
                             .push(new_item(plan_id, key, None, position, raw, "pending", now)?);
                         continue;
                     };
-                    let title = clip(&stripped(raw.get("title")), 500);
-                    if existing.status == "completed" && title != existing.title {
+                    let title = stripped(raw.get("title"));
+                    if existing.status == "completed" && !same_title(&existing.title, &title) {
                         return refuse(
                             "completed step meaning is immutable; use a new step id for \
                              different work",
@@ -488,7 +491,7 @@ impl GoalBook {
                     }
                 }
                 for item in &mut plan.items {
-                    if old.contains(&item.item_id)
+                    if old.contains_key(&item.item_id)
                         && !keys.contains(&item.item_id)
                         && !matches!(item.status.as_str(), "completed" | "removed")
                     {
@@ -564,9 +567,6 @@ impl GoalBook {
                 };
                 let key = item_key(plan_id, &given, world.token_hex);
                 let position = plan.items.len();
-                if position >= MAX_PLAN_ITEMS {
-                    return refuse("too many steps");
-                }
                 let empty = Map::new();
                 let raw = data.as_object().unwrap_or(&empty);
                 let made = new_item(plan_id, key, None, position, raw, "pending", now)?;

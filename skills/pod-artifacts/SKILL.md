@@ -79,7 +79,7 @@ custom and agent libraries in the global Artifacts Library.
   top-level `library_id` field.
 
 On a Host advertising `nested_artifact_libraries` (contract 316) a custom library can stand in
-another custom library, up to ten deep:
+another custom library (up to ten deep before `limits_lifted`, contract 330):
 
 - Create it there with `"parent_library_id":"lib-audiobooks"` in `POST /artifact-libraries`, or move it
   later with the same field in `PATCH /artifact-libraries/<library_id>`. `null` moves it back to the

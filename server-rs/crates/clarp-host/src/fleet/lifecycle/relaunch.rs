@@ -126,7 +126,7 @@ impl Fleet {
             gemini: &gemini,
         };
         let definition = self.book.named(&owner, &persona);
-        let presented = |request: &Option<String>, key: &str, most: usize, before: &str| {
+        let presented = |request: &Option<String>, key: &str, before: &str| {
             let Some(request) = request else {
                 return before.to_string();
             };
@@ -139,8 +139,17 @@ impl Fleet {
             } else {
                 strip(request)
             };
-            python::first(selected, most).to_string()
+            selected.to_string()
         };
+        let personality = presented(&request.personality, "personality", &before.personality);
+        personas::whole_personality(&personality)
+            .map_err(|why| Told::new(400, "personality_too_long", why))?;
+        let avatar_symbol = presented(
+            &request.avatar_symbol,
+            "avatar_symbol",
+            &before.avatar_symbol,
+        );
+        let avatar_symbol = python::first(&avatar_symbol, personas::SYMBOL_MOST).to_string();
         let imported_avatar = if request.avatar_path.is_some() {
             definition
                 .as_ref()
@@ -202,18 +211,8 @@ impl Fleet {
                 .as_ref()
                 .map(|(_, digest)| digest.clone())
                 .or(imported_avatar),
-            personality: presented(
-                &request.personality,
-                "personality",
-                PERSONALITY_MOST,
-                &before.personality,
-            ),
-            avatar_symbol: presented(
-                &request.avatar_symbol,
-                "avatar_symbol",
-                personas::SYMBOL_MOST,
-                &before.avatar_symbol,
-            ),
+            personality,
+            avatar_symbol,
             // A conversation of a new name: an app that kept the old one drops it.
             conversation_id: ids::uuid(),
             branch_from: None,

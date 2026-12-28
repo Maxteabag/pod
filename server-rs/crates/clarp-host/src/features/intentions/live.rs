@@ -216,9 +216,7 @@ pub(super) fn collect_fleet_live_state(
         }
 
         let view = member.agent.view();
-        let mut plans: Vec<&clarp_kernel::goals::Plan> = view.books.goals.plans().collect();
-        plans.sort_by_key(|plan| std::cmp::Reverse((plan.updated_at, plan.order)));
-        for plan in plans.into_iter().take(100) {
+        for plan in view.books.goals.plans() {
             let plan_id = plan.plan_id.trim();
             let title = plan.title.trim();
             if plan_id.is_empty() || title.is_empty() {

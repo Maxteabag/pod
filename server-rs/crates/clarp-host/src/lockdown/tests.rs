@@ -655,3 +655,67 @@ fn preset_default_duration_allows_up_to_seven_days_and_clamps_bounds() {
 
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
+
+#[test]
+fn a_lock_keeps_every_session_it_allows_and_every_word_of_its_names() {
+    let now = 1_700_000_000_000_i64;
+    let desk = Desk::open(temp_db("many-sessions")).unwrap();
+    let mut wanted: Vec<String> = (0..200).map(|n| format!("agent-{n}")).collect();
+    // Two that differ only after their 128th character.
+    let long = "s".repeat(150);
+    wanted.extend([format!("{long}-one"), format!("{long}-two")]);
+    let mut asked = wanted.clone();
+    asked.push(" AGENT-3 ".to_string());
+    let name = format!("{} north", "Focus ".repeat(40));
+    let preset = desk
+        .create_preset(now, name.clone(), "d".repeat(900), &asked, 60)
+        .unwrap();
+    assert_eq!(preset.allowed_sessions, wanted);
+    assert_eq!((&preset.name, preset.description.len()), (&name, 900));
+    let locked = desk
+        .start(
+            now,
+            now + 3_600_000,
+            None,
+            Some(preset.id),
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+    assert_eq!(locked.allowed_sessions, wanted);
+    assert_eq!(locked.label, name);
+    // The list is still frozen: one that is not in it is not let in.
+    let more = desk.start(
+        now + 1,
+        now + 7_200_000,
+        None,
+        None,
+        Some(vec!["agent-200".to_string()]),
+        None,
+        None,
+        None,
+    );
+    assert_eq!(more.unwrap_err(), StoreError::CannotModifyWhitelist);
+}
+
+#[test]
+fn a_note_keeps_every_attachment_and_tells_long_ids_apart() {
+    let now = 1_700_000_000_000_i64;
+    let desk = Desk::open(temp_db("many-attachments")).unwrap();
+    let attachment = |id: String| LockdownAttachment {
+        filename: format!("{}.txt", "f".repeat(300)),
+        url: format!("/uploads/{}/content?{}", id, "q".repeat(600)),
+        upload_id: id,
+        mime_type: "text/plain".to_string(),
+        kind: "file".to_string(),
+        size_bytes: 1,
+    };
+    let ids = (0..40).map(|n| format!("{}{n}", "u".repeat(130)));
+    let wanted: Vec<LockdownAttachment> = ids.map(attachment).collect();
+    let mut sent = wanted.clone();
+    sent.push(wanted[0].clone());
+    let note = desk.create_note(now, "", sent).unwrap();
+    assert_eq!(note.attachments, wanted);
+}

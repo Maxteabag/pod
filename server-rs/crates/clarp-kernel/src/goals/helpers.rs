@@ -42,6 +42,12 @@ pub(super) fn clip(value: &str, max: usize) -> String {
     value.chars().take(max).collect()
 }
 
+/// Whether a step is proposed again under the title it has. A step kept before titles were
+/// kept whole holds the first 500 characters of its own.
+pub(super) fn same_title(kept: &str, proposed: &str) -> bool {
+    kept == proposed || (kept.chars().count() == 500 && proposed.starts_with(kept))
+}
+
 /// A text in at most `max` characters, the last of them `…` where it was cut.
 pub fn cut(text: &str, max: usize) -> String {
     if text.chars().nth(max).is_none() {
@@ -125,7 +131,7 @@ pub(super) fn new_item(
         plan_id: plan_id.to_string(),
         parent_id,
         position: position as i64,
-        title: clip(&title, 500),
+        title,
         detail: cut(&plain(raw.get("detail")), 2_000),
         status: status.to_string(),
         created_at: now,

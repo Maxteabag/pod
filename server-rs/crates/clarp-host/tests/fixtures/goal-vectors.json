@@ -14753,7 +14753,17 @@
            "message:m-36",
            "message:m-37",
            "message:m-38",
-           "message:m-39"
+           "message:m-39",
+           "message:m-40",
+           "message:m-41",
+           "message:m-42",
+           "message:m-43",
+           "message:m-44",
+           "message:m-45",
+           "message:m-46",
+           "message:m-47",
+           "message:m-48",
+           "message:m-49"
           ]
          }
         }
@@ -14814,7 +14824,17 @@
          "message:m-36",
          "message:m-37",
          "message:m-38",
-         "message:m-39"
+         "message:m-39",
+         "message:m-40",
+         "message:m-41",
+         "message:m-42",
+         "message:m-43",
+         "message:m-44",
+         "message:m-45",
+         "message:m-46",
+         "message:m-47",
+         "message:m-48",
+         "message:m-49"
         ],
         "changed_steps": [
          "0007aaaabbbbcccc:ship:00000002:part"
@@ -14912,7 +14932,7 @@
       "total_count": 3,
       "server_now": 1794770008000
      },
-     "note": "long texts are cut, and no more than forty sources kept"
+     "note": "long texts are cut, and every source is kept"
     },
     {
      "argv": [
@@ -15077,7 +15097,17 @@
            "message:m-36",
            "message:m-37",
            "message:m-38",
-           "message:m-39"
+           "message:m-39",
+           "message:m-40",
+           "message:m-41",
+           "message:m-42",
+           "message:m-43",
+           "message:m-44",
+           "message:m-45",
+           "message:m-46",
+           "message:m-47",
+           "message:m-48",
+           "message:m-49"
           ]
          }
         },
@@ -15149,7 +15179,17 @@
          "message:m-36",
          "message:m-37",
          "message:m-38",
-         "message:m-39"
+         "message:m-39",
+         "message:m-40",
+         "message:m-41",
+         "message:m-42",
+         "message:m-43",
+         "message:m-44",
+         "message:m-45",
+         "message:m-46",
+         "message:m-47",
+         "message:m-48",
+         "message:m-49"
         ],
         "changed_steps": [
          "0007aaaabbbbcccc:ship:00000002:part"
@@ -15415,7 +15455,17 @@
            "message:m-36",
            "message:m-37",
            "message:m-38",
-           "message:m-39"
+           "message:m-39",
+           "message:m-40",
+           "message:m-41",
+           "message:m-42",
+           "message:m-43",
+           "message:m-44",
+           "message:m-45",
+           "message:m-46",
+           "message:m-47",
+           "message:m-48",
+           "message:m-49"
           ]
          }
         },
@@ -15487,7 +15537,17 @@
          "message:m-36",
          "message:m-37",
          "message:m-38",
-         "message:m-39"
+         "message:m-39",
+         "message:m-40",
+         "message:m-41",
+         "message:m-42",
+         "message:m-43",
+         "message:m-44",
+         "message:m-45",
+         "message:m-46",
+         "message:m-47",
+         "message:m-48",
+         "message:m-49"
         ],
         "changed_steps": [
          "0007aaaabbbbcccc:ship:00000002:part"
@@ -15761,7 +15821,17 @@
            "message:m-36",
            "message:m-37",
            "message:m-38",
-           "message:m-39"
+           "message:m-39",
+           "message:m-40",
+           "message:m-41",
+           "message:m-42",
+           "message:m-43",
+           "message:m-44",
+           "message:m-45",
+           "message:m-46",
+           "message:m-47",
+           "message:m-48",
+           "message:m-49"
           ]
          }
         },
@@ -16080,7 +16150,17 @@
            "message:m-36",
            "message:m-37",
            "message:m-38",
-           "message:m-39"
+           "message:m-39",
+           "message:m-40",
+           "message:m-41",
+           "message:m-42",
+           "message:m-43",
+           "message:m-44",
+           "message:m-45",
+           "message:m-46",
+           "message:m-47",
+           "message:m-48",
+           "message:m-49"
           ]
          }
         },
@@ -16422,7 +16502,17 @@
            "message:m-36",
            "message:m-37",
            "message:m-38",
-           "message:m-39"
+           "message:m-39",
+           "message:m-40",
+           "message:m-41",
+           "message:m-42",
+           "message:m-43",
+           "message:m-44",
+           "message:m-45",
+           "message:m-46",
+           "message:m-47",
+           "message:m-48",
+           "message:m-49"
           ]
          }
         },
@@ -16785,7 +16875,17 @@
            "message:m-36",
            "message:m-37",
            "message:m-38",
-           "message:m-39"
+           "message:m-39",
+           "message:m-40",
+           "message:m-41",
+           "message:m-42",
+           "message:m-43",
+           "message:m-44",
+           "message:m-45",
+           "message:m-46",
+           "message:m-47",
+           "message:m-48",
+           "message:m-49"
           ]
          }
         },
@@ -17156,7 +17256,17 @@
            "message:m-36",
            "message:m-37",
            "message:m-38",
-           "message:m-39"
+           "message:m-39",
+           "message:m-40",
+           "message:m-41",
+           "message:m-42",
+           "message:m-43",
+           "message:m-44",
+           "message:m-45",
+           "message:m-46",
+           "message:m-47",
+           "message:m-48",
+           "message:m-49"
           ]
          }
         },
@@ -17531,7 +17641,17 @@
            "message:m-36",
            "message:m-37",
            "message:m-38",
-           "message:m-39"
+           "message:m-39",
+           "message:m-40",
+           "message:m-41",
+           "message:m-42",
+           "message:m-43",
+           "message:m-44",
+           "message:m-45",
+           "message:m-46",
+           "message:m-47",
+           "message:m-48",
+           "message:m-49"
           ]
          }
         },
@@ -17926,7 +18046,17 @@
            "message:m-36",
            "message:m-37",
            "message:m-38",
-           "message:m-39"
+           "message:m-39",
+           "message:m-40",
+           "message:m-41",
+           "message:m-42",
+           "message:m-43",
+           "message:m-44",
+           "message:m-45",
+           "message:m-46",
+           "message:m-47",
+           "message:m-48",
+           "message:m-49"
           ]
          }
         },
@@ -18341,7 +18471,17 @@
            "message:m-36",
            "message:m-37",
            "message:m-38",
-           "message:m-39"
+           "message:m-39",
+           "message:m-40",
+           "message:m-41",
+           "message:m-42",
+           "message:m-43",
+           "message:m-44",
+           "message:m-45",
+           "message:m-46",
+           "message:m-47",
+           "message:m-48",
+           "message:m-49"
           ]
          }
         },
@@ -18778,7 +18918,17 @@
            "message:m-36",
            "message:m-37",
            "message:m-38",
-           "message:m-39"
+           "message:m-39",
+           "message:m-40",
+           "message:m-41",
+           "message:m-42",
+           "message:m-43",
+           "message:m-44",
+           "message:m-45",
+           "message:m-46",
+           "message:m-47",
+           "message:m-48",
+           "message:m-49"
           ]
          }
         },
@@ -19237,7 +19387,17 @@
            "message:m-36",
            "message:m-37",
            "message:m-38",
-           "message:m-39"
+           "message:m-39",
+           "message:m-40",
+           "message:m-41",
+           "message:m-42",
+           "message:m-43",
+           "message:m-44",
+           "message:m-45",
+           "message:m-46",
+           "message:m-47",
+           "message:m-48",
+           "message:m-49"
           ]
          }
         },
@@ -19718,7 +19878,17 @@
            "message:m-36",
            "message:m-37",
            "message:m-38",
-           "message:m-39"
+           "message:m-39",
+           "message:m-40",
+           "message:m-41",
+           "message:m-42",
+           "message:m-43",
+           "message:m-44",
+           "message:m-45",
+           "message:m-46",
+           "message:m-47",
+           "message:m-48",
+           "message:m-49"
           ]
          }
         },
@@ -20221,7 +20391,17 @@
            "message:m-36",
            "message:m-37",
            "message:m-38",
-           "message:m-39"
+           "message:m-39",
+           "message:m-40",
+           "message:m-41",
+           "message:m-42",
+           "message:m-43",
+           "message:m-44",
+           "message:m-45",
+           "message:m-46",
+           "message:m-47",
+           "message:m-48",
+           "message:m-49"
           ]
          }
         },
@@ -20732,7 +20912,17 @@
            "message:m-36",
            "message:m-37",
            "message:m-38",
-           "message:m-39"
+           "message:m-39",
+           "message:m-40",
+           "message:m-41",
+           "message:m-42",
+           "message:m-43",
+           "message:m-44",
+           "message:m-45",
+           "message:m-46",
+           "message:m-47",
+           "message:m-48",
+           "message:m-49"
           ]
          }
         },
@@ -21248,7 +21438,17 @@
            "message:m-36",
            "message:m-37",
            "message:m-38",
-           "message:m-39"
+           "message:m-39",
+           "message:m-40",
+           "message:m-41",
+           "message:m-42",
+           "message:m-43",
+           "message:m-44",
+           "message:m-45",
+           "message:m-46",
+           "message:m-47",
+           "message:m-48",
+           "message:m-49"
           ]
          }
         },
@@ -21774,7 +21974,17 @@
            "message:m-36",
            "message:m-37",
            "message:m-38",
-           "message:m-39"
+           "message:m-39",
+           "message:m-40",
+           "message:m-41",
+           "message:m-42",
+           "message:m-43",
+           "message:m-44",
+           "message:m-45",
+           "message:m-46",
+           "message:m-47",
+           "message:m-48",
+           "message:m-49"
           ]
          }
         },

@@ -42,8 +42,9 @@ the artifact's Host.
   (usually 0 for a separate file). Optional `mime_type` and `file_name`
   must match the track's asset. Include `end_ms` or `duration_ms` for every
   chapter to let the Host compute the total duration when omitted.
-- The Host accepts up to 500 chapters in playback order and assigns the
-  zero-based `index`. Titles are limited to 240 characters.
+- The Host takes the chapters in playback order and assigns the zero-based
+  `index`. A Host without the feature `limits_lifted` (contract 330) takes at
+  most 500, with titles of up to 240 characters.
 
 ### Parts, chapters and sub-chapters
 

@@ -24,8 +24,14 @@ pub use super::gateway_mcp::GatewayMcpEndpoint;
 use super::gateway_mcp::{Tools, arguments_of};
 use super::gateway_wait as wait;
 
-/// Default maximum tool-call loop iterations per gateway turn.
-const DEFAULT_MAX_TOOL_ROUNDS: usize = 8;
+/// How many rounds of tool calls a gateway turn has: a stop for a model that goes in circles,
+/// far above what ordinary work takes. After the last of them the model still gets a round to
+/// answer in, without tools.
+const DEFAULT_MAX_TOOL_ROUNDS: usize = 100;
+/// What the model is told in that round.
+const TOOL_ROUNDS_USED: &str = "The tool rounds of this turn are used up, and no more tools can be \
+    called in it. Answer now from the results above: say what was done, what was found, and what \
+    is left to do.";
 
 /// Input specification for a native gateway turn.
 #[derive(Debug, Clone)]
@@ -226,7 +232,15 @@ pub fn run_gateway_turn(
     let mut final_reply = String::new();
     let mut rpc_seq = 10u64;
 
-    for round in 0..max_rounds {
+    for round in 0..=max_rounds {
+        let answer_only = round == max_rounds;
+        if answer_only {
+            let text = format!(
+                "The turn used its {max_rounds} rounds of tool calls; the answer is made from what they found."
+            );
+            emit(&json!({"type": "notice", "code": "tool_rounds_used", "text": text}));
+            messages.push(json!({"role": "user", "content": TOOL_ROUNDS_USED}));
+        }
         if cancel.load(Ordering::Acquire) {
             return Err("gateway turn cancelled".to_string());
         }
@@ -239,7 +253,7 @@ pub fn run_gateway_turn(
             req,
             &dlp.active_profile,
             &messages,
-            tools.offered(),
+            (tools.offered(), answer_only),
             cancel,
             &mut emit,
         )?;
@@ -254,6 +268,11 @@ pub fn run_gateway_turn(
             break;
         }
 
+        if answer_only {
+            return Err(format!(
+                "gateway turn exceeded max tool rounds ({max_rounds})"
+            ));
+        }
         let assistant_calls: Vec<Value> = result
             .tool_calls
             .iter()
@@ -318,12 +337,6 @@ pub fn run_gateway_turn(
                 "content": shielded_tool,
             }));
         }
-
-        if round + 1 == max_rounds {
-            return Err(format!(
-                "gateway turn exceeded max tool rounds ({max_rounds})"
-            ));
-        }
     }
 
     if total_in > 0 || total_out > 0 {
@@ -360,7 +373,7 @@ fn stream_completion_round(
     req: &GatewayTurnRequest,
     profile: &str,
     messages: &[Value],
-    tools: &[Value],
+    (tools, answer_only): (&[Value], bool),
     cancel: &AtomicBool,
     emit: &mut impl FnMut(&Value),
 ) -> Result<Round, String> {
@@ -387,7 +400,11 @@ fn stream_completion_round(
         payload["reasoning_effort"] = json!(effort);
     }
     if !tools.is_empty() {
+        // The tools stay named in the round without them: the calls above refer to them.
         payload["tools"] = Value::Array(tools.to_vec());
+        if answer_only {
+            payload["tool_choice"] = json!("none");
+        }
     }
     let mut http_req = agent
         .post(&url)

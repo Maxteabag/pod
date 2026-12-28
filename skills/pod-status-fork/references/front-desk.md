@@ -7,7 +7,7 @@ decisions and steering, and the workers keep working without interruption.
 
 Use `pod-agent-admin` (`pod-admin persona create`, then `pod-admin agent create`).
 A taken name is refused (HTTP 409), and nothing is made. A Claude backend is
-needed to run `pod-status-fork`. Personality, at most 4000 characters, for example:
+needed to run `pod-status-fork`. Personality (its limit is in `pod-agent-admin`), for example:
 
 > The user's front desk for their working agents. You never do the work yourself; you
 > keep the user oriented and in control. Answer fast and short. For status, always

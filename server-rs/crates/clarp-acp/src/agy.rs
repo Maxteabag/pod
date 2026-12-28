@@ -28,8 +28,6 @@ pub const IMAGE_MOST: u64 = 10 * 1024 * 1024;
 pub const AUDIO_MOST: u64 = 20 * 1024 * 1024;
 /// Budget for raw bytes encoded inline. Larger attachments travel as file links.
 pub const INLINE_MOST: u64 = 50 * 1024 * 1024;
-/// How many files one message may carry.
-pub const ATTACHED_COUNT_MOST: usize = 20;
 /// How long a prompt may stay open without a word from Antigravity before the turn is ended,
 /// while no tool call of its is open.
 pub const SILENCE_MOST_SECS: u64 = 15 * 60;
@@ -92,8 +90,8 @@ pub fn kind_of(path: &Path) -> Option<(Kind, &'static str)> {
 
 /// The files a message names that may go as more than their path: absolute paths of files
 /// a user attached (they are kept under an `uploads` directory), of a kind that goes as a
-/// picture, a sound or a link. Each once, in the order named, and no more than the driver
-/// takes.
+/// picture, a sound or a link. Each once, in the order named, and all of them: what the
+/// driver may not send inline ([`INLINE_MOST`]) it sends as a link.
 pub fn attached(prompt: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     let parts = prompt.split(|c: char| {
@@ -111,9 +109,6 @@ pub fn attached(prompt: &str) -> Vec<String> {
             && kind_of(Path::new(path)).is_some();
         if named && !found.iter().any(|seen| seen == path) {
             found.push(path.to_string());
-            if found.len() == ATTACHED_COUNT_MOST {
-                break;
-            }
         }
     }
     found
@@ -516,6 +511,15 @@ pub fn bound_child_env(bound: &BoundProfile, ca_bundle: Option<&str>, over_ssh: 
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_file_a_message_names_is_attached_once() {
+        let paths: Vec<String> = (0..75)
+            .map(|n| format!("/srv/uploads/picture-{n}.png"))
+            .collect();
+        let prompt = format!("Look at {} and again {}", paths.join(", "), paths[3]);
+        assert_eq!(attached(&prompt), paths);
+    }
 
     #[test]
     fn an_order_reads_back_as_it_was_written() {

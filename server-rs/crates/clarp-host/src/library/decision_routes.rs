@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::fleet::decision_index::{self, Step, TABLE as DECISION_OWNER};
+use clarp_artifacts::model::SAFE_INTEGER;
 
 pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
     DECISION_OWNER,
@@ -559,7 +560,6 @@ pub(crate) async fn decide(
 }
 
 fn snooze_deadline(data: &Map<String, Value>, now: i64) -> Result<Option<i64>, ApiError> {
-    const MAX_SECONDS: i64 = 30 * 24 * 60 * 60;
     let until = match (
         data.get("until_ms"),
         data.get("duration_secs"),
@@ -569,8 +569,7 @@ fn snooze_deadline(data: &Map<String, Value>, now: i64) -> Result<Option<i64>, A
         (Some(at), None, None) => at.as_i64(),
         (None, Some(seconds), None) => seconds
             .as_i64()
-            .filter(|secs| (60..=MAX_SECONDS).contains(secs))
-            .map(|secs| now.saturating_add(secs * 1_000)),
+            .and_then(|secs| now.checked_add(secs.checked_mul(1_000)?)),
         _ => {
             return Err(refused(
                 StatusCode::BAD_REQUEST,
@@ -578,12 +577,14 @@ fn snooze_deadline(data: &Map<String, Value>, now: i64) -> Result<Option<i64>, A
             ));
         }
     };
-    until.filter(|at| *at > now && *at <= now.saturating_add(MAX_SECONDS * 1_000))
+    // Any later moment that every client can hold exactly.
+    until
+        .filter(|at| *at > now && *at <= SAFE_INTEGER)
         .map(Some)
         .ok_or_else(|| {
             refused(
                 StatusCode::BAD_REQUEST,
-                "snooze requires a future timestamp within 30 days or a duration of 60 seconds to 30 days",
+                "snooze requires a future timestamp or a positive duration in seconds",
             )
         })
 }

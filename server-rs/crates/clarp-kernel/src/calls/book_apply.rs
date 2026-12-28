@@ -26,10 +26,6 @@ pub(super) fn apply(
     if matches!(action, "add" | "switch" | "transfer") {
         match place {
             None => {
-                let in_it = call.participants.iter().filter(|part| part.state != LEFT);
-                if in_it.count() >= MOST {
-                    return Err(refused(409, &format!("a call holds at most {MOST} agents")));
-                }
                 call.participants.push(Participant {
                     session: session.to_string(),
                     agent_id: target.agent_id.clone(),

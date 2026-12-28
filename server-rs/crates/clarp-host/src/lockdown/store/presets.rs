@@ -64,11 +64,11 @@ impl Store {
         allowed_sessions: &[String],
         default_duration_mins: i64,
     ) -> Result<LockdownPreset, StoreError> {
-        let name: String = name.trim().chars().take(120).collect();
+        let name = name.trim().to_string();
         if name.is_empty() {
             return Err(StoreError::BadInput("preset name is required".to_string()));
         }
-        let description: String = description.trim().chars().take(500).collect();
+        let description = description.trim().to_string();
         let allowed_sessions = normalize_sessions(allowed_sessions);
         let default_duration_mins =
             default_duration_mins.clamp(MIN_PRESET_DURATION_MINS, MAX_PRESET_DURATION_MINS);
@@ -115,23 +115,16 @@ impl Store {
             .get_preset(id)?
             .ok_or_else(|| StoreError::NotFound("preset not found".to_string()))?;
 
-        let next_name: String = name
-            .unwrap_or(existing.name)
-            .trim()
-            .chars()
-            .take(120)
-            .collect();
+        let next_name = name.unwrap_or(existing.name).trim().to_string();
         if next_name.is_empty() {
             return Err(StoreError::BadInput(
                 "preset name cannot be empty".to_string(),
             ));
         }
-        let next_description: String = description
+        let next_description = description
             .unwrap_or(existing.description)
             .trim()
-            .chars()
-            .take(500)
-            .collect();
+            .to_string();
         let next_allowed = match allowed_sessions {
             Some(sessions) => {
                 let normalized = normalize_sessions(&sessions);

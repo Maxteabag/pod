@@ -183,17 +183,31 @@ pub fn builtins(owner: &Owner<'_>) -> Vec<Value> {
         .collect()
 }
 
+/// A personality as it is kept: all of it, or why it is not taken.
+pub fn whole_personality(given: &str) -> Result<&str, &'static str> {
+    if given.chars().nth(PERSONALITY_MOST).is_some() {
+        return Err(PERSONALITY_TOO_LONG);
+    }
+    Ok(given)
+}
+
 // ---- the personas the owner makes himself -------------------------------------------------
 
 /// The longest name a persona can have.
 pub const NAME_MOST: usize = 60;
 /// The largest picture a persona can be given, in bytes.
 pub const AVATAR_MOST: usize = 512_000;
-/// The most of a symbol and of a personality that is kept.
+/// The most of a symbol that is kept.
 pub const SYMBOL_MOST: usize = 64;
-pub const PERSONALITY_MOST: usize = 4_000;
+/// The longest personality, in Unicode scalar values. It goes to a tool as part of one argument
+/// of its command line, which Linux holds to 128 KiB: this many characters of four bytes each
+/// leave room for the rest of what the tool is told. A longer one is refused, never cut.
+pub const PERSONALITY_MOST: usize = 20_000;
 /// What a new persona without a name, or with too long a one, is refused with.
 pub const NAME_NEEDED: &str = "A personality name is required (maximum 60 characters).";
+/// What a personality over [`PERSONALITY_MOST`] is refused with.
+pub const PERSONALITY_TOO_LONG: &str =
+    "Personality instructions are too long (maximum 20000 characters). Nothing was saved.";
 /// The same when a persona is changed.
 pub const NAME_NEEDED_TO_CHANGE: &str = "A Contact name is required (maximum 60 characters).";
 pub const AVATAR_TOO_LARGE: &str = "Avatar is too large.";
@@ -493,6 +507,7 @@ impl Book {
         if self.built_in(&built_in, &name).is_some() || taken_by_made {
             return Err(taken(&name));
         }
+        let personality = whole_personality(wanted.personality)?.to_string();
         let picture = picture(wanted.picture)?;
         let made = Made {
             persona_id: id.to_string(),
@@ -503,7 +518,7 @@ impl Book {
             },
             avatar_symbol: python::first(wanted.avatar_symbol, SYMBOL_MOST).to_string(),
             avatar: picture.as_ref().map(|(_, digest)| digest.clone()),
-            personality: python::first(wanted.personality, PERSONALITY_MOST).to_string(),
+            personality,
             created_at_ms: now_ms,
         };
         self.made.push(made.clone());
@@ -550,6 +565,7 @@ impl Book {
         if other.is_some_and(|other| other != at) || self.built_in(&built_in, &name).is_some() {
             return Err(taken(&name));
         }
+        let personality = whole_personality(wanted.personality)?.to_string();
         let picture = picture(wanted.picture)?;
         let held = &mut self.made[at];
         held.name = name;
@@ -562,7 +578,7 @@ impl Book {
         if let Some((_, digest)) = &picture {
             held.avatar = Some(digest.clone());
         }
-        held.personality = python::first(wanted.personality, PERSONALITY_MOST).to_string();
+        held.personality = personality;
         Ok(Change {
             kept: Kept::Made(held.clone()),
             picture: picture.map(|(bytes, _)| bytes),

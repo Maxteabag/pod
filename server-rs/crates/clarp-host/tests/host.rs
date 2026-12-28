@@ -205,6 +205,8 @@ mod language_set;
 mod launch_directories;
 #[path = "host/launch_refused.rs"]
 mod launch_refused;
+#[path = "host/limits_lifted.rs"]
+mod limits_lifted;
 #[path = "host/list_etags.rs"]
 mod list_etags;
 #[path = "host/live_deaf_phone.rs"]

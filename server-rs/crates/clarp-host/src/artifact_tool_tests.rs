@@ -165,7 +165,7 @@ fn what_cannot_be_asked_is_said_before_anything_is_sent() {
             "question",
             &["vera", "T", "Q?", r#"[{"id":"a","label":"A"}]"#]
         ),
-        "questions require two or three options"
+        "questions require at least two options"
     );
     let two = r#"[{"id":"a","label":"A"},{"id":"a","label":"B"}]"#;
     assert_eq!(

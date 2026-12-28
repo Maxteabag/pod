@@ -1,7 +1,7 @@
 use std::process::Stdio;
 use std::sync::PoisonError;
 
-use clarp_artifacts::model::{MAX_AUDIO_CHAPTERS, SAFE_INTEGER};
+use clarp_artifacts::model::SAFE_INTEGER;
 use clarp_kernel::media::Asset;
 use serde_json::{Value, json};
 use tokio::io::AsyncReadExt as _;
@@ -76,10 +76,8 @@ fn chapters_from_probe(output: Value) -> Option<Vec<Value>> {
             if end < start || title.is_empty() {
                 return None;
             }
-            let title: String = title.chars().take(240).collect();
             Some(json!({"title": title, "start_ms": start, "end_ms": end, "duration_ms": end - start}))
         })
-        .take(MAX_AUDIO_CHAPTERS)
         .enumerate()
         .map(|(index, mut chapter)| {
             chapter["index"] = json!(index);
@@ -449,4 +447,27 @@ pub(super) fn wav_duration_ms(head: &[u8], total_len: u64) -> Option<i64> {
     }
     let ms = bytes.saturating_mul(1000).saturating_add(rate / 2) / rate;
     i64::try_from(ms.max(1)).ok()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_chapter_of_a_file_is_read_with_its_whole_title() {
+        let title = |n: usize| format!("{} {n}", "é".repeat(400));
+        let chapters: Vec<Value> = (0..900)
+            .map(|n| {
+                json!({
+                    "start_time": n.to_string(), "end_time": (n + 1).to_string(),
+                    "tags": { "title": title(n) },
+                })
+            })
+            .collect();
+        let read = chapters_from_probe(json!({ "chapters": chapters })).unwrap();
+        assert_eq!(read.len(), 900);
+        assert_eq!(read[899]["title"], title(899));
+        assert_eq!(read[899]["index"], 899);
+    }
 }

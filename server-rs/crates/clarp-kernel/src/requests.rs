@@ -18,13 +18,14 @@ use sha2::{Digest, Sha256};
 
 /// What a reply can be: the result, or word that the request is still open.
 pub const KINDS: [&str; 3] = ["result", "blocked", "progress"];
-/// How many `blocked` and `progress` replies one request may bring: they inform, they do
-/// not flood.
+/// How many `progress` replies one request may bring: they inform, they do not flood. A
+/// `blocked` reply is never counted or held back: the one who asked has to act on it.
 pub const MAX_UPDATES: usize = 5;
 pub const MAX_DEADLINE_S: i64 = 30 * 86_400;
 pub const DEFAULT_DEADLINE_S: i64 = 6 * 3_600;
-/// How much of an answer a goal keeps as the evidence of its dependency, in characters.
-pub const MAX_EVIDENCE: usize = 8_000;
+/// The largest answer a goal keeps as the evidence of its dependency, in bytes. An answer is
+/// kept whole or refused with this said, never cut: every read of the goal carries it.
+pub const MAX_EVIDENCE_BYTES: usize = 1024 * 1024;
 /// What a goal is told of a request the Host refused to deliver.
 pub const NOT_DELIVERED: &str = "was not delivered";
 
@@ -96,9 +97,16 @@ pub fn reply_text(request_id: &str, replier: &Who<'_>, kind: &str, text: &str) -
     format!("[Reply to request {request_id} from {persona} ({session}): {kind}.{note}]\n\n{text}")
 }
 
-/// What a goal keeps of an answer.
-pub fn evidence(said: &str) -> String {
-    said.chars().take(MAX_EVIDENCE).collect()
+/// What a goal keeps of an answer: all of it, or why it is too large to be kept.
+pub fn evidence(said: &str) -> Result<&str, String> {
+    if said.len() > MAX_EVIDENCE_BYTES {
+        return Err(format!(
+            "the reply is {} bytes and a goal keeps at most {MAX_EVIDENCE_BYTES}; write it to a \
+             file and reply with its path and the conclusion",
+            said.len()
+        ));
+    }
+    Ok(said)
 }
 
 /// The id a reply is sent under when it goes as a message: the same reply sent again is the
@@ -124,16 +132,13 @@ pub fn reply_client_id(
     }
 }
 
-/// Whether a message's id is that of an update (`blocked`, `progress`) to this request:
-/// what the limit on updates counts.
-pub fn is_reply_to(message_id: &str, request_id: &str) -> bool {
+/// Whether a message's id is that of a `progress` reply to this request: what the limit on
+/// updates counts.
+pub fn is_progress_on(message_id: &str, request_id: &str) -> bool {
     message_id
-        .strip_prefix("u-peer-")
-        .and_then(|rest| rest.split_once('-'))
-        .is_some_and(|(_, rest)| {
-            rest.strip_prefix(request_id)
-                .is_some_and(|tail| tail.starts_with('-'))
-        })
+        .strip_prefix("u-peer-progress-")
+        .and_then(|rest| rest.strip_prefix(request_id))
+        .is_some_and(|tail| tail.starts_with('-'))
 }
 
 #[cfg(test)]
@@ -144,20 +149,30 @@ mod tests {
     #[test]
     fn the_messages_of_a_request_are_told_apart_by_their_ids() {
         let id = "r0123456789ab";
-        assert!(is_reply_to(
+        assert!(is_progress_on(
             "u-peer-progress-r0123456789ab-0a1b2c3d4e5f",
             id
         ));
-        assert!(is_reply_to("u-peer-res-r0123456789ab-0a1b2c3d4e5f", id));
-        assert!(
-            !is_reply_to("u-peer-res-r0123456789ab", id),
-            "the first result has no tail"
-        );
-        assert!(!is_reply_to("u-peer-req-r0123456789ab", id));
-        assert!(!is_reply_to(
+        for other in [
+            "u-peer-res-r0123456789ab-0a1b2c3d4e5f",
+            "u-peer-res-r0123456789ab",
+            "u-peer-blocked-r0123456789ab-0a1b2c3d4e5f",
+            "u-peer-req-r0123456789ab",
+            "u-something-else",
+        ] {
+            assert!(!is_progress_on(other, id), "{other}");
+        }
+        assert!(!is_progress_on(
             "u-peer-progress-rffffffffffff-0a1b2c3d4e5f",
             id
         ));
-        assert!(!is_reply_to("u-something-else", id));
+    }
+
+    #[test]
+    fn a_goal_keeps_an_answer_whole_or_refuses_it_and_never_cuts_it() {
+        let long = format!("{}The caveat is last.", "é".repeat(20_000));
+        assert_eq!(evidence(&long), Ok(long.as_str()));
+        let huge = "x".repeat(MAX_EVIDENCE_BYTES + 1);
+        assert!(evidence(&huge).unwrap_err().contains("write it to a file"));
     }
 }

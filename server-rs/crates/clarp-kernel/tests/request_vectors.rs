@@ -8,9 +8,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use clarp_kernel::requests::{
-    DEFAULT_DEADLINE_S, KINDS, MAX_DEADLINE_S, MAX_EVIDENCE, MAX_UPDATES, NOT_DELIVERED, Who,
-    dependency_key, evidence, is_request_id, reply_client_id, reply_text, request_client_id,
-    request_text,
+    DEFAULT_DEADLINE_S, KINDS, MAX_DEADLINE_S, MAX_UPDATES, NOT_DELIVERED, Who, dependency_key,
+    evidence, is_request_id, reply_client_id, reply_text, request_client_id, request_text,
 };
 use serde_json::{Value, json};
 
@@ -29,7 +28,7 @@ fn a_request_and_its_replies_are_worded_as_the_python_host_words_them() {
         vectors["limits"],
         json!({
             "kinds": KINDS, "max_updates": MAX_UPDATES, "max_deadline_s": MAX_DEADLINE_S,
-            "default_deadline_s": DEFAULT_DEADLINE_S, "max_evidence": MAX_EVIDENCE,
+            "default_deadline_s": DEFAULT_DEADLINE_S,
             "not_delivered": NOT_DELIVERED,
         })
     );
@@ -53,7 +52,7 @@ fn a_request_and_its_replies_are_worded_as_the_python_host_words_them() {
         );
         let told = reply_text(&id, &who(&vector["replier"]), &kind, &said);
         assert_eq!(told, text(vector, "said"));
-        assert_eq!(evidence(&told), text(vector, "evidence"));
+        assert_eq!(evidence(&told), Ok(text(vector, "evidence").as_str()));
         assert_eq!(
             reply_client_id(&id, &kind, &said, false),
             text(vector, "client_id")

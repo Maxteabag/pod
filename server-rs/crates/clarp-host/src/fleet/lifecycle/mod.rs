@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use clarp_kernel::launch_directories as launches;
-use clarp_kernel::personas::{self, Owner, PERSONALITY_MOST};
+use clarp_kernel::personas::{self, Owner};
 use clarp_kernel::voice_names::Snapshot as VoiceCatalogue;
 use clarp_kernel::{helpers, python, roster};
 use clarp_protocol::requests::CreateAgentRequest;

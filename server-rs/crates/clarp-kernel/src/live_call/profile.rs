@@ -107,7 +107,7 @@ pub fn tools(profile: &Value, story: &str) -> Option<Value> {
             "session": session, "name": python::first(&name, 40), "role": python::first(&role, 200),
         }));
     }
-    if team.is_empty() || team.len() > TEAM_MOST {
+    if team.is_empty() {
         return None;
     }
     // The tools act as the profile's own agent, and as nobody else.
@@ -119,10 +119,8 @@ pub fn tools(profile: &Value, story: &str) -> Option<Value> {
         .iter()
         .filter_map(|row| row["session"].as_str())
         .collect();
-    let distinct = sessions
-        .iter()
-        .enumerate()
-        .all(|(at, session)| !sessions[..at].contains(session));
+    let mut seen = std::collections::BTreeSet::new();
+    let distinct = sessions.iter().all(|session| seen.insert(*session));
     if !distinct || sessions.contains(&sender) {
         return None;
     }

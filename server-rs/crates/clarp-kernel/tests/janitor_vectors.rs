@@ -152,7 +152,7 @@ fn attachments_are_taken_or_refused_in_the_same_words() {
         let (yes, no) = held(row, ours, &what);
         (taken, refused) = (taken + yes, refused + no);
     }
-    assert_eq!((taken, refused), (17, 49), "of {} cases", rows.len());
+    assert_eq!((taken, refused), (18, 48), "of {} cases", rows.len());
 }
 
 #[test]
