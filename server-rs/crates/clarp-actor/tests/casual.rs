@@ -398,6 +398,72 @@ fn an_answer_beside_a_turn_is_said_only_while_it_runs_and_to_the_users_last_word
 }
 
 #[test]
+fn an_answer_is_not_said_below_words_it_knows_nothing_of() {
+    let mut desk = Desk::at_work();
+    let says = |desk: &mut Desk, id: &str, seen: u64| {
+        let said = DeskReply {
+            id: reply_id(id),
+            text: "Not yet.".into(),
+            decides: vec![id.to_owned()],
+            beside: Some(TurnId(1)),
+            seen: Some(seen),
+            ..DeskReply::default()
+        };
+        let now = desk.tick();
+        desk.actor.desk_reply(&said, now).unwrap().0
+    };
+    desk.user_writes("u-1", "is it done?");
+    let seen = desk.as_seen().head_revision;
+    let now = desk.tick();
+    let noted = desk.actor.leave_note(1, "note-a1-1", "It is done.", now);
+    noted.unwrap();
+    let stale = Progress::Stale("newer_visible_reply");
+    assert_eq!(says(&mut desk, "u-1", seen), stale, "the worker told them");
+    assert_eq!(desk.actor.undecided(), ["u-1"], "it is judged again");
+
+    let seen = desk.as_seen().head_revision;
+    let update = desk.answers("progress-1-2", "Half of it is done.", &[], None);
+    assert_eq!(update, Progress::Said);
+    assert_eq!(says(&mut desk, "u-1", seen), stale, "the front desk did");
+    let seen = desk.as_seen().head_revision;
+    assert_eq!(says(&mut desk, "u-1", seen), Progress::Said);
+}
+
+#[test]
+fn what_is_said_of_a_stop_comes_before_the_worker_is_over_with_it_or_not_at_all() {
+    let mut desk = Desk::at_work();
+    desk.user_writes("u-1", "oops, stop");
+    desk.finishes();
+    desk.hands_over("u-1");
+    let says = |desk: &mut Desk, id: &str| {
+        let said = DeskReply {
+            id: id.into(),
+            text: "It had ended already.".into(),
+            ahead_of: vec!["u-1".into()],
+            ..DeskReply::default()
+        };
+        let now = desk.tick();
+        desk.actor.desk_reply(&said, now).unwrap().0
+    };
+    assert_eq!(says(&mut desk, "director-early"), Progress::Said);
+    desk.finishes();
+    let late = says(&mut desk, "director-late");
+    assert_eq!(late, Progress::Stale("over_meanwhile"));
+
+    let mut desk = Desk::at_work();
+    desk.user_writes("u-1", "oops, stop");
+    desk.finishes();
+    desk.hands_over("u-1");
+    desk.writes(Line::Shim(ShimEvent::Exited {
+        code: Some(1),
+        signal: None,
+    }));
+    let late = says(&mut desk, "director-late");
+    let failed = Progress::Stale("over_meanwhile");
+    assert_eq!(late, failed, "nobody is at work on it any more");
+}
+
+#[test]
 fn what_nobody_had_decided_about_when_the_host_went_is_the_workers_in_the_order_it_was_sent() {
     let mut desk = Desk::at_work();
     for (id, text) in [("u-1", "why?"), ("u-2", "no: blue"), ("u-3", "and larger")] {
@@ -564,7 +630,17 @@ fn the_worker_is_told_long_words_whole() {
     assert!(asked.len() > 25_000 && answer.len() > 25_000);
     desk.user_writes("u-long", &asked);
     desk.answers("u-long", &answer, &["u-long"], Some(1));
-    desk.finishes();
+    // Also far behind what is said since: no turn of the user's ever finished.
+    for n in 0..700 {
+        assert_eq!(
+            desk.answers(&format!("progress-1-{n}"), "Going on.", &[], None),
+            Progress::Said
+        );
+    }
+    desk.writes(Line::Shim(ShimEvent::Exited {
+        code: Some(1),
+        signal: None,
+    }));
     desk.hands_over("next");
     assert!(desk.prompt.contains(asked.trim()));
     assert!(desk.prompt.contains(answer.trim()));

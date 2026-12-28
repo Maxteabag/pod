@@ -8,8 +8,9 @@
 //! and it chooses again. The Host keeps what no judgement may bend: messages reach the worker
 //! in the order they were sent, and each of them does unless it was answered here; what the
 //! user writes in one go gets one judgement and one answer; an answer beside a turn is said
-//! only while that turn runs; "stopped" is said once the turn is gone, an update only while it
-//! is true; and another agent's turn is not stopped.
+//! only while that turn runs, and as long as the user was told nothing else since it was
+//! composed; "stopped" is said once the turn is gone and before the worker's next answer, an
+//! update only while it is true; and another agent's turn is not stopped.
 //!
 //! The conversation's log is the only memory. The front desk reads the chat from it
 //! ([`snapshot`]) and the worker is told from it what was said in its name
@@ -30,10 +31,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
-use clarp_actor::DeskReply;
 use clarp_kernel::chat_view::View;
 use clarp_kernel::conversation::Message;
-use clarp_kernel::front_desk;
 use clarp_kernel::while_busy::WhileBusy;
 use clarp_protocol::responses::SendResponse;
 use serde_json::{Value, json};
@@ -42,7 +41,7 @@ use crate::agent::Busy;
 use crate::edge::{ApiError, App};
 use crate::fleet::Member;
 
-use self::execute::{About, Work, carry_out, hand_over_in_order, is_settled, reply_to, say, waits};
+use self::execute::{About, Work, carry_out, hand_over_in_order, is_settled};
 use self::flights::{Flight, Flights};
 use self::patience::patience;
 use self::progress::WatchState;
@@ -54,9 +53,6 @@ const CHOICES: usize = 3;
 const MAKES_WAY_WITHIN: Duration = Duration::from_secs(10);
 /// What a send is refused with then. Nothing of it is kept.
 const STILL_BEFORE_IT: &str = "The agent has not taken your earlier message yet. Send this again.";
-/// Said when the front desk gave no decision and the message waits for the running turn: its user
-/// is told so instead of hearing nothing. Once a turn, however often the front desk fails in it.
-const NO_DECISION_ACK: &str = "Got your message. I'll come back to it as soon as I can.";
 
 /// What the front desks of all agents share. What was decided is carried out while the next words
 /// are judged, so that a question never waits for a slow stop; what is done to a worker is done
@@ -253,7 +249,7 @@ async fn take(
 async fn process_user_message(app: App, member: Arc<Member>, flight: Flight) {
     let started = Instant::now();
     let elapsed_ms = || started.elapsed().as_millis() as u64;
-    let mut reader = Reader::of(&app, &member);
+    let mut reader = Reader::of(&member);
     let mut not_carried_out: Vec<String> = Vec::new();
     let mut no_decision: Option<String> = None;
     loop {
@@ -287,21 +283,8 @@ async fn process_user_message(app: App, member: Arc<Member>, flight: Flight) {
             };
             emit_trace(&app, &member, &reader, newest, trace);
             // Nobody read them, so it is not known that they can wait: a worker that takes words
-            // while it runs is given them now.
-            let handed =
-                hand_over_in_order(&app, &member, &flight, &messages, Work::WhenItCan).await;
-            if handed
-                && no_decision.is_some()
-                && let Some(turn) = runs
-                && waits(&member, newest).await
-            {
-                let ack = DeskReply {
-                    id: front_desk::reply_id(&format!("received-{}", turn.0)),
-                    beside: runs,
-                    ..reply_to(&app, &member, newest, NO_DECISION_ACK.to_owned())
-                };
-                say(&app, &member, ack).await;
-            }
+            // while it runs is given them now. The answer is its own, and nothing is said before.
+            hand_over_in_order(&app, &member, &flight, &messages, Work::WhenItCan).await;
             return;
         }
         let question = Question {
@@ -336,6 +319,7 @@ async fn process_user_message(app: App, member: Arc<Member>, flight: Flight) {
                         live_turn: live.turn,
                         live_message_id: live.message_id,
                         live_trace_id: live.trace_id,
+                        seen: snapshot.seen,
                         worker: snapshot.worker,
                         chose_before: not_carried_out.len(),
                         started,

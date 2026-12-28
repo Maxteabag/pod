@@ -53,6 +53,8 @@ pub(super) struct About<'a> {
     pub(super) live_turn: TurnId,
     pub(super) live_message_id: String,
     pub(super) live_trace_id: Option<String>,
+    /// How far the conversation had got then.
+    pub(super) seen: u64,
     pub(super) worker: WorkerSnapshot,
     /// How many choices before this one could not be carried out.
     pub(super) chose_before: usize,
@@ -110,6 +112,7 @@ pub(super) async fn carry_out(
     emit_trace(app, member, about.reader, about.newest, trace);
     let reply = decision.say.map(|say| DeskReply {
         beside: Some(about.live_turn),
+        seen: Some(about.seen),
         ..reply_to(app, member, about.newest, say)
     });
     match (decision.act, decision.when) {
@@ -122,12 +125,13 @@ pub(super) async fn carry_out(
             if !say(app, member, reply).await {
                 return Err(
                     "It was not said: the running turn came to its end meanwhile, the user wrote \
-                     more, or the chat could not be written to. What you took back stays out of \
-                     the queue."
+                     more or was told something else in your name, or the chat could not be \
+                     written to. What you took back stays out of the queue."
                         .to_owned(),
                 );
             }
         }
+        // Where it is out of date only the words are dropped: the worker has the message.
         // Said first, so that the turn is told of it with the message, which the log keeps as
         // undecided until the worker has it.
         (Act::HandOver, When::Now) => {
@@ -253,7 +257,7 @@ async fn withdraw(member: &Member, ids: &[String]) -> TakenBack {
 }
 
 /// The front desk's answer to this message.
-pub(super) fn reply_to(app: &App, member: &Member, message: &Message, text: String) -> DeskReply {
+fn reply_to(app: &App, member: &Member, message: &Message, text: String) -> DeskReply {
     DeskReply {
         id: front_desk::reply_id(&message.id),
         text,
@@ -264,7 +268,7 @@ pub(super) fn reply_to(app: &App, member: &Member, message: &Message, text: Stri
 }
 
 /// Says it, unless it is out of date. `false`: it is not in the chat.
-pub(super) async fn say(app: &App, member: &Member, reply: DeskReply) -> bool {
+async fn say(app: &App, member: &Member, reply: DeskReply) -> bool {
     match until_it_answers(patience(), || member.agent.desk_reply(reply.clone())).await {
         Ok(Progress::Stale(_)) => false,
         Ok(Progress::Said | Progress::IdTaken) => {
@@ -366,9 +370,17 @@ async fn stop_and_take_up(
         let unsaid = &say_when_stopped.text;
         say_when_stopped.text = words_for(app, member, about, outcome, unsaid).await;
     }
-    // The turn it was beside is gone, and it is true from now on.
+    // The turn it was beside is gone, and it is true until the worker is over with the message.
     say_when_stopped.beside = None;
-    say(app, member, say_when_stopped).await;
+    say_when_stopped.seen = None;
+    say_when_stopped.ahead_of = ids(about.messages);
+    if !say(app, member, say_when_stopped).await {
+        let trace = Trace {
+            decision: "stop_words_dropped",
+            ..Trace::default()
+        };
+        emit_trace(app, member, about.reader, about.newest, trace);
+    }
 }
 
 /// How stopping a turn went.
@@ -588,12 +600,6 @@ fn any_of(messages: &[Message], ids: &[String]) -> bool {
     messages.iter().any(|message| ids.contains(&message.id))
 }
 
-/// Whether the worker has this message and has not begun on it.
-pub(super) async fn waits(member: &Member, message: &Message) -> bool {
-    let became = member.agent.became(vec![message.id.clone()]).await;
-    became.is_ok_and(|became| became.get(&message.id) == Some(&Became::Waiting))
-}
-
 /// The user hears that what they sent reached nobody, whatever was said of it before. `false`:
 /// that could not be told.
 async fn tell_not_handed_over(app: &App, member: &Member, messages: &[Message], why: &str) -> bool {
@@ -618,7 +624,7 @@ async fn tell_not_handed_over(app: &App, member: &Member, messages: &[Message], 
         detail: Some(why),
         ..Trace::default()
     };
-    emit_trace(app, member, &Reader::of(app, member), newest, trace);
+    emit_trace(app, member, &Reader::of(member), newest, trace);
     true
 }
 

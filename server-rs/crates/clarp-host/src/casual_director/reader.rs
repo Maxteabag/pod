@@ -1,15 +1,8 @@
 //! Whose judgement the front desk has, and how it is asked.
 //!
 //! It is the agent's own: a copy of its session, on its model, effort and provider
-//! ([`clarp_actor::fork::reading`]). The owner may have the Fast tier of the Janitor Defaults
-//! judge instead, which can be quicker and knows only what it is given here:
-//!
-//! ```toml
-//! [casual]
-//! front_desk = "fast"   # or "own", the default
-//! ```
-//!
-//! An agent bound to a provider of its own always judges itself: its chat goes nowhere else.
+//! ([`clarp_actor::fork::reading`]). A tool whose sessions cannot be copied is asked in a new one,
+//! which is given the chat and the running turn.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -18,7 +11,6 @@ use clarp_backend::Reading;
 use serde_json::{Value, json};
 
 use crate::edge::App;
-use crate::features::janitor_defaults::{self, Tier};
 use crate::fleet::Member;
 use crate::once::{self, Unanswered};
 
@@ -35,7 +27,7 @@ enum By {
     Copy,
     /// The agent's own tool, in a session that knows only what it is given.
     Fresh,
-    /// Another tool, or one that has no copies to ask.
+    /// The same, of a tool that has no copies to ask.
     Apart,
 }
 
@@ -53,30 +45,9 @@ fn set(text: &str) -> Option<String> {
     (!text.is_empty()).then(|| text.to_owned())
 }
 
-/// Whether the owner's `[casual]` setting gives the front desk to the Fast tier.
-fn wants_fast(config: Option<&toml::Table>) -> bool {
-    config
-        .and_then(|table| table.get("casual"))
-        .and_then(|casual| casual.get("front_desk"))
-        .and_then(toml::Value::as_str)
-        .is_some_and(|who| who.trim() == "fast")
-}
-
 impl Reader {
-    pub(super) fn of(app: &App, member: &Member) -> Self {
+    pub(super) fn of(member: &Member) -> Self {
         let record = &member.record;
-        let config = crate::owner::OwnerFile::new(crate::config::host_config_file()).read_shared();
-        if !record.bound() && wants_fast(config.as_deref()) {
-            let fast = janitor_defaults::resolve(app, Tier::Fast, "", "", "");
-            if once::supports_read_only(&fast.backend) {
-                return Self {
-                    by: By::Apart,
-                    backend: clarp_backend::canonical_id(&fast.backend).to_owned(),
-                    model: set(&fast.model),
-                    effort: set(&fast.effort),
-                };
-            }
-        }
         let backend = clarp_backend::canonical_id(&record.backend).to_owned();
         let tool = clarp_backend::by_id(&backend);
         let has_session = member.agent.view().status.backend_session.is_some();
@@ -104,7 +75,7 @@ impl Reader {
             let view = member.agent.view();
             let snapshot = collect_snapshot(
                 member,
-                view.status.live.as_ref(),
+                &view.status,
                 self.by == By::Copy,
                 question.about_files,
                 app.clock.now_ms(),
@@ -182,26 +153,5 @@ impl Question<'_> {
             told["not_carried_out"] = json!(self.not_carried_out);
         }
         told.to_string()
-    }
-}
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_agent_judges_itself_unless_its_owner_says_otherwise() {
-        let wants = |text: &str| wants_fast(Some(&toml::from_str(text).unwrap()));
-        assert!(!wants_fast(None));
-        for own in [
-            "",
-            "[casual]\n",
-            "[casual]\nfront_desk = \"own\"\n",
-            "casual = 3\n",
-        ] {
-            assert!(!wants(own), "{own}");
-        }
-        assert!(wants("[casual]\nfront_desk = \"fast\"\n"));
     }
 }

@@ -359,10 +359,12 @@ fn a_question_handed_over_is_the_workers_and_a_silent_front_desk_loses_nothing()
     assert_eq!(desk.reply("how"), "I'll find out.");
     desk.host.send(SESSION, "thanks", "thanks");
     assert_eq!(desk.reply("thanks"), "Any time!");
-    // A front desk that fails says so too, and the message waits for the worker.
+    // Where the front desk fails the message waits for the worker, and nothing is made up.
     desk.host.send(SESSION, "WHAT IS GOING ON", "broken");
-    let told = desk.reply_under("director-received-1");
-    assert!(told.starts_with("Got your message."), "{told}");
+    wait_for("both to wait", || {
+        let queue = desk.host.get(&format!("/turn-queue?session={SESSION}"));
+        queue["items"].as_array().unwrap().len() == 2
+    });
     assert!(!desk.worker_did(0, "stopped"));
     desk.touch("finish");
     wait_for("the question at the worker", || {
@@ -375,6 +377,41 @@ fn a_question_handed_over_is_the_workers_and_a_silent_front_desk_loses_nothing()
             .iter()
             .any(|(_, text)| text == "It is a plain algorithm.")
     );
+    let said = desk.chat().into_iter();
+    let said = said.filter(|(id, _)| id.starts_with("director-")).count();
+    assert_eq!(
+        said,
+        2,
+        "no words but the front desk's own: {:?}",
+        desk.chat()
+    );
+}
+
+#[test]
+fn an_answer_that_comes_after_the_turn_is_the_workers_to_give_in_casual_view_too() {
+    let desk = Desk::new(
+        "casual-late",
+        json!([
+            [["until", "finish"], ["say", "It was full."]],
+            [["say", "Yes, since Monday."]]
+        ]),
+        json!({"late": with(replies("Maybe."), "until", json!("decide"))}),
+        "600000",
+    );
+    desk.host.send(SESSION, "Why did the export fail?", "ask");
+    desk.began(1);
+    desk.host.send(SESSION, "Since when?", "late");
+    wait_for("the front desk to read it", || {
+        !desk.lines("given.jsonl").is_empty()
+    });
+    desk.touch("finish");
+    desk.settled();
+    desk.touch("decide");
+    desk.began(2);
+    desk.settled();
+    let chat: Vec<String> = desk.chat().into_iter().map(|(_, text)| text).collect();
+    assert!(!chat.contains(&"Maybe.".to_owned()), "{chat:?}");
+    assert_eq!(chat.last().unwrap(), "Yes, since Monday.", "{chat:?}");
 }
 
 #[test]
@@ -583,11 +620,17 @@ fn a_stop_that_came_too_late_is_never_said_to_have_been_one() {
         "casual-stop-too-late",
         json!([
             [["until", "finish"], ["say", "Pushed."]],
-            [["say", "Put it back."]]
+            [["until", "put-back"], ["say", "Put it back."]],
+            [["until", "finish-2"], ["say", "Pushed again."]],
+            [["say", "Put that back too."]]
         ]),
         json!({
             "oops": with(stops("Stopped it in time."), "until", json!("decide")),
-            "outcome": {"say": "It was pushed already. I'm putting it back."},
+            "oops-2": with(stops("Stopped it in time."), "until", json!("decide-2")),
+            "outcome": [
+                {"say": "It was pushed already. I'm putting it back."},
+                {"say": "Never said.", "until": "never"},
+            ],
         }),
         "600000",
     );
@@ -609,8 +652,44 @@ fn a_stop_that_came_too_late_is_never_said_to_have_been_one() {
     let asked = desk.lines("given.jsonl")[1]["incoming"].to_string();
     assert!(asked.contains("Nothing was stopped"), "{asked}");
     desk.began(2);
+    desk.touch("put-back");
     desk.settled();
     assert!(!desk.worker_did(0, "stopped"));
+
+    // The worker is done with it before the front desk has its words: they come too late.
+    let heard = desk.host.listen();
+    desk.host.send(SESSION, "Push it again", "ask-2");
+    desk.began(3);
+    desk.host.send(SESSION, "Oops, once more", "oops-2");
+    wait_for("the front desk to read it", || {
+        desk.lines("given.jsonl").len() == 3
+    });
+    desk.touch("finish-2");
+    wait_for("the work to be over", || {
+        desk.chat().iter().any(|(_, text)| text == "Pushed again.")
+    });
+    desk.touch("decide-2");
+    wait_for("the worker's answer", || {
+        desk.chat()
+            .iter()
+            .any(|(_, text)| text == "Put that back too.")
+    });
+    desk.settled();
+    wait_for("the front desk to be asked how it went", || {
+        desk.lines("given.jsonl").len() == 4
+    });
+    desk.touch("never");
+    wait_for("its words to be dropped", || {
+        let heard = heard.lock().unwrap();
+        heard
+            .iter()
+            .any(|event| event["decision"] == "stop_words_dropped")
+    });
+    let late = desk
+        .chat()
+        .into_iter()
+        .any(|(id, _)| id == "director-u-oops-2");
+    assert!(!late, "{:?}", desk.chat());
 }
 
 /// What a Claude Code stand-in answers when it is a copy that is only asked, as [`CODEX`] does. It

@@ -15,8 +15,6 @@ use serde::{Deserialize, Serialize};
 use super::{Actor, ActorError, Admission, Marks, NewItem, Outputs, conversation, record_item};
 
 const ROWS_AT_A_TIME: usize = 64;
-/// How far back the thread is read when no turn of the user's ever finished.
-const ROWS_MOST: usize = 640;
 
 /// Where the prompt goes that the thread is told with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -206,8 +204,7 @@ impl Actor {
         let floor = self.recorder.floor();
         let (mut lines, mut users, mut replies) = (Vec::new(), BTreeSet::new(), Vec::new());
         let mut before = Seq::MAX;
-        let mut read = 0;
-        'back: while read < ROWS_MOST {
+        'back: loop {
             let rows = log.read_before(
                 before,
                 Kinds::range(kind::MESSAGE, kind::REPLY),
@@ -215,7 +212,6 @@ impl Actor {
             )?;
             let Some(oldest) = rows.first() else { break };
             before = oldest.seq;
-            read += rows.len();
             for row in rows.iter().rev() {
                 if row.seq <= floor {
                     break 'back;

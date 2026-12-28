@@ -20,8 +20,7 @@ SESSION = "shop"
 class Lab:
     """A disposable Host on a port of its own, with data, home and checkout of its own.
 
-    `front_desk` is the Host's own setting: "own" asks a copy of the worker's session, "fast" the
-    Fast tier of the Janitor Defaults. Both are the model and effort of `director`.
+    The front desk is a copy of the worker's session, on the model and effort of `director`.
     """
 
     def __init__(self, binaries, director, progress_ms=600_000, seed=None):
@@ -35,8 +34,6 @@ class Lab:
         (self.root / "director.json").write_text(json.dumps({
             "program": director["program"], "env": machine,
             "model": director["model"], "effort": director["effort"]}))
-        (self.root / "config" / "config.toml").write_text(
-            f'[casual]\nfront_desk = "{director["front_desk"]}"\n')
         env = {
             "PATH": os.environ["PATH"], "LANG": "C.UTF-8",
             "HOME": str(self.root / "home"),

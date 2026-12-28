@@ -790,17 +790,18 @@ Rules:
   given the chat and the running turn. It chooses one of:
   - it answers, and the turn goes on. The answer is an ordinary assistant row with
     `audience: "user"`, no turn and the trace of the message. It is written only while that turn
-    still runs and the user has written nothing newer; otherwise the message is judged again, or is
-    the agent's own where it is idle.
+    still runs and the user has neither written nor been told anything newer; otherwise the message
+    is judged again, or is the agent's own where it is idle.
   - it hands the message to the agent: into the running turn where that takes words, or to run
     by itself when the turn ends. It may say so in the chat, or leave the answer to the agent.
   - it stops the turn, and the agent goes on with the message. What it says of that is written
-    once the turn is gone.
+    once the turn is gone, and not once the agent is over with the message: not below its answer.
 
   The send is answered at once (`queued: false`, and `while_busy: "steer"` where it asked for
   that). Messages sent before anything is chosen are judged together, as one, and get one answer.
   A message that is not answered there reaches the agent word for word and in the order it was sent,
-  also where the front desk's model fails, or the Host restarts before it has chosen.
+  also where the front desk's model fails, or the Host restarts before it has chosen: the answer
+  is then the agent's, and nothing is written before it.
   Something the user sends past the front desk meanwhile (with `after_turn` or `take_over`, in
   Session view, in a call) first gives those messages to the agent. Where the agent cannot take
   them within 10 seconds, the send is `503` and nothing of it is kept: send it again.

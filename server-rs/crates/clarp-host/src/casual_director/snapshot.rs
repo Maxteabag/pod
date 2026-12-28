@@ -104,6 +104,9 @@ pub(super) struct Snapshot {
     /// The running turn all this is of.
     #[serde(skip)]
     pub(super) live: Option<clarp_actor::LiveStatus>,
+    /// How far the conversation had got before any of this was read.
+    #[serde(skip)]
+    pub(super) seen: u64,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -238,10 +241,10 @@ fn turn_so_far<'a>(
 }
 
 /// How things stand. `of_session`: the reader is a copy of the agent's session, and needs only
-/// what that has not got. `live` is the running turn, where there is one.
+/// what that has not got. `status` says which turn runs, where one does.
 pub(super) async fn collect_snapshot(
     member: &Member,
-    live: Option<&clarp_actor::LiveStatus>,
+    status: &clarp_actor::Status,
     of_session: bool,
     with_files: bool,
     now_ms: i64,
@@ -251,6 +254,7 @@ pub(super) async fn collect_snapshot(
     } else {
         ALL_THERE_IS
     };
+    let live = status.live.as_ref();
     let mut worker = WorkerSnapshot::default();
     if let Ok((waiting, state)) = until_it_answers(patience(), || member.agent.queue()).await {
         worker.queued_requests = waiting
@@ -293,7 +297,7 @@ pub(super) async fn collect_snapshot(
     let (published_chat_turns, older_chat_turns_left_out) =
         published_chat(member, room.chat, now_ms).await;
     let cwd = member.record.cwd.clone();
-    let (status, files) = tokio::task::spawn_blocking(move || {
+    let (git, files) = tokio::task::spawn_blocking(move || {
         let cwd = Path::new(&cwd);
         let files = if with_files {
             of_checkout(cwd)
@@ -304,13 +308,14 @@ pub(super) async fn collect_snapshot(
     })
     .await
     .unwrap_or_default();
-    worker.git_status_short = status;
+    worker.git_status_short = git;
     Snapshot {
         published_chat_turns,
         older_chat_turns_left_out,
         worker,
         files,
         live: live.cloned(),
+        seen: status.head_revision,
     }
 }
 

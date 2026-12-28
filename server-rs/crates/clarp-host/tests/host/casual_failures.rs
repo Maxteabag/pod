@@ -1,7 +1,7 @@
 //! A casual chat whose agent's log fails for a moment, or for good: no message of the user's is
 //! lost without a word, and nothing is said or stopped on the strength of a failure.
 
-use super::casual_front_desk::{Desk, SESSION, hands_on, later, replies, stops, with};
+use super::casual_front_desk::{Desk, LATER, SESSION, hands_on, later, replies, stops, with};
 use super::*;
 
 /// The agent's log refuses rows that `when` holds for, until the trigger is dropped.
@@ -246,6 +246,50 @@ fn a_message_that_is_tried_again_holds_up_no_other_message_that_need_not_wait_fo
     });
     desk.touch("finish");
     desk.began(2);
+    desk.settled();
+}
+
+#[test]
+fn an_answer_that_knows_nothing_of_what_was_said_meanwhile_is_judged_again() {
+    let desk = Desk::new(
+        "casual-crossed",
+        json!([[["until", "finish"], ["say", "First."]]]),
+        json!({
+            "wish": later(),
+            "ask-2": [
+                with(replies("Nothing is planned."), "until", json!("decide")),
+                replies("The changelog is next."),
+            ],
+        }),
+        "600000",
+    );
+    desk.host.send(SESSION, "Write the report", "ask");
+    desk.began(1);
+    let log = desk.log();
+    refuse(&log, "NEW.key = 'director-work-u-wish'");
+    desk.host.send(SESSION, "then the CHANGELOG", "wish");
+    wait_for("the first to be read", || {
+        desk.lines("given.jsonl").len() == 1
+    });
+    let_it_fail();
+    wait_for("the second to be taken", || {
+        let sent = json!({"session": SESSION, "text": "what is next?",
+                          "client_msg_id": "ask-2"});
+        desk.host.ask("POST", "/send", Some(&sent)).0 == 200
+    });
+    wait_for("the second to be read", || {
+        desk.lines("given.jsonl").len() == 2
+    });
+    accept(&log);
+    assert_eq!(said(&desk, "director-u-wish"), LATER);
+    desk.touch("decide");
+    assert_eq!(said(&desk, "director-u-ask-2"), "The changelog is next.");
+    let again = desk.lines("given.jsonl").pop().unwrap();
+    let why = again["not_carried_out"].to_string();
+    assert!(why.contains("told something else in your name"), "{why}");
+    let chat = again["snapshot"]["published_chat_turns"].to_string();
+    assert!(chat.contains(LATER), "{chat}");
+    desk.touch("finish");
     desk.settled();
 }
 

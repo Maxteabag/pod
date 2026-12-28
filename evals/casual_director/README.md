@@ -71,13 +71,10 @@ was given and what the worker did.
 
     python3 -B evals/casual_director/run.py --binaries <folder with clarp-host and clarp-shim> \
         --out <folder> [--trials 3] [--jobs 6] [--only S14,S17,S02] [--model ...] [--effort ...] \
-        [--front-desk own|fast] [--more-files 300]
+        [--more-files 300]
 
-`--front-desk` is the Host's setting `front_desk` under `[casual]` in its `config.toml`. `own`, the
-default, asks a copy of the agent's session on the agent's own model and effort. `fast` asks the
-Fast tier of the Janitor Defaults, which knows only what it is given. `--more-files` adds so many
-files to the checkout: the front desk then gets their names and has to open the ones it needs,
-where it is given a small checkout whole.
+`--more-files` adds so many files to the checkout: the front desk then gets their names and has to
+open the ones it needs, where it is given a small checkout whole.
 
 Build the two binaries on the build machine (`server-rs/tools/build`), never here.
 

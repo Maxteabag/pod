@@ -3,7 +3,7 @@
 
     python3 -B run.py --binaries <folder with clarp-host and clarp-shim> --out <folder> \
         [--trials 3] [--jobs 6] [--only S14,S17] [--model claude-sonnet-5-6] [--effort low] \
-        [--front-desk own|fast] [--more-files 300]
+        [--more-files 300]
 """
 
 import argparse
@@ -59,8 +59,6 @@ def main():
                      default=os.environ.get("CLARP_CLAUDE_PROGRAM") or shutil.which("claude"))
     ask.add_argument("--model", default="claude-sonnet-5-6")
     ask.add_argument("--effort", default="low")
-    ask.add_argument("--front-desk", choices=("own", "fast"), default="own",
-                     help="the Host's own setting: a copy of the worker's session, or the Fast tier")
     ask.add_argument("--more-files", type=int, default=0,
                      help="so many more files in the checkout, which is then not given whole")
     args = ask.parse_args()
@@ -81,7 +79,7 @@ def main():
     summary = {name: {"passed": sum(r["passed"] for r in records if r["scenario"] == name),
                       "of": args.trials} for name in names}
     (args.out / "summary.json").write_text(json.dumps(
-        {"model": args.model, "effort": args.effort, "front_desk": args.front_desk,
+        {"model": args.model, "effort": args.effort,
          "more_files": args.more_files, "scenarios": summary}, indent=1))
     for name, tally in summary.items():
         print(f"{name}: {tally['passed']}/{tally['of']}")

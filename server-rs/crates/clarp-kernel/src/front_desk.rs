@@ -13,12 +13,14 @@ use crate::turn::{FRONT_DESK, Origin};
 const REPLY: &str = "director-";
 const WORK: &str = "director-work-";
 
-/// The longest text of a line that only points at a text the worker has.
-const POINTER_MOST: usize = 240;
 /// The most the lines come to together, in bytes: past what any conversation comes to, and
-/// within what a tool reads. The newest are whole. An older one that does not fit says how long
-/// it is and under which id it stands in the chat, so nothing is left out unsaid.
+/// within what a tool reads. Every line is whole. Where they do not all fit, one says how long
+/// its words are and under which id they stand in the chat, so nothing is left out unsaid: first
+/// the words the worker has elsewhere, then the oldest.
 const ALL_MOST: usize = 1_000_000;
+/// The most of it, in bytes, that repeats words the worker has whole elsewhere: twice in one
+/// prompt, a very long message could be more than its model reads.
+const KNOWN_MOST: usize = 32_000;
 
 /// The id of the front desk's reply to the message with this id.
 pub fn reply_id(message: &str) -> String {
@@ -104,6 +106,11 @@ impl Line {
         )
     }
 
+    /// Whether the worker has these words also without the note: in the prompt, or read before.
+    fn is_known(&self) -> bool {
+        matches!(self.said, Said::AskedNow | Said::Finished)
+    }
+
     /// The same line with where its words stand instead of them.
     fn referred_to(&self) -> Self {
         let long = self.text.trim().len();
@@ -118,10 +125,7 @@ impl Line {
 
     fn written(&self, now_ms: i64) -> String {
         let ago = ago(now_ms.saturating_sub(self.at_ms));
-        let text = match self.said {
-            Said::AskedNow | Said::Finished => pointer(self.text.trim()),
-            _ => self.text.trim().to_owned(),
-        };
+        let text = self.text.trim();
         match &self.said {
             Said::FrontDesk => format!("- {ago}, said to the user in your name: {text}"),
             Said::Finished => format!("- {ago}, you finished your turn on: {text}"),
@@ -164,21 +168,27 @@ pub fn note(
         return None;
     }
     lines.sort_by_key(|line| line.at_ms);
-    let mut kept = Vec::new();
-    let mut size = 0;
-    for line in lines.iter().rev() {
+    let mut kept = vec![String::new(); lines.len()];
+    let (mut size, mut repeated) = (0, 0);
+    let newest_first = || lines.iter().enumerate().rev();
+    let told_here_only = newest_first().filter(|(_, line)| !line.is_known());
+    let known = newest_first().filter(|(_, line)| line.is_known());
+    for (at, line) in told_here_only.chain(known) {
         let mut written = line.written(now_ms);
-        if size + written.len() > most {
+        let twice = if line.is_known() { written.len() } else { 0 };
+        if size + written.len() > most || repeated + twice > KNOWN_MOST {
             written = line.referred_to().written(now_ms);
+        } else {
+            repeated += twice;
         }
         size += written.len();
-        kept.push(written);
+        kept[at] = written;
     }
     let mut note = String::from(
         "What was said in this chat since your last finished turn, oldest first. To the user, \
          whoever answers here is you.\n",
     );
-    for line in kept.iter().rev() {
+    for line in &kept {
         note.push_str(line);
         note.push('\n');
     }
@@ -197,13 +207,6 @@ pub fn note(
     }
     note.push_str("Where the user's words conflict, the newest count.");
     Some(note)
-}
-
-fn pointer(text: &str) -> String {
-    match text.char_indices().nth(POINTER_MOST) {
-        Some((end, _)) => format!("{}…", text[..end].trim_end()),
-        None => text.to_owned(),
-    }
 }
 
 pub(crate) fn ago(ms: i64) -> String {
@@ -280,15 +283,27 @@ mod tests {
             vec![
                 line(1, Said::User(None), &long("ASKED")),
                 line(2, Said::FrontDesk, &long("SAID")),
+                line(3, Said::AskedNow, &"n".repeat(2_000)),
+                line(4, Said::AskedNow, &long("NOW")),
+                line(5, Said::Finished, &"d".repeat(2_000)),
             ],
             false,
             None,
-            3_000,
+            6_000,
         )
         .unwrap();
-        for words in [long("ASKED"), long("SAID")] {
+        for words in [
+            long("ASKED"),
+            long("SAID"),
+            "n".repeat(2_000),
+            "d".repeat(2_000),
+        ] {
             assert!(told.contains(&words), "every sign of it is told");
         }
+        assert!(
+            told.contains("too long to repeat: row u-4 of this chat) [asked of you now, below]"),
+            "it stands whole in the prompt itself"
+        );
 
         let extreme = "x".repeat(ALL_MOST);
         let told = note(
@@ -305,6 +320,22 @@ mod tests {
         assert!(told.contains("the user: EARLIER") && told.contains("SAID"));
         assert!(
             told.contains("(1000000 bytes, too long to repeat: row u-2 of this chat)"),
+            "{told}"
+        );
+
+        // Where a tool has little room, what it reads nowhere else has it first.
+        let told = note(
+            vec![
+                line(1, Said::FrontDesk, "ONLY HERE"),
+                line(2, Said::AskedNow, &"y".repeat(100)),
+            ],
+            false,
+            Some(120),
+            4_000,
+        )
+        .unwrap();
+        assert!(
+            told.contains("ONLY HERE") && told.contains("(100 bytes, too long to repeat"),
             "{told}"
         );
     }

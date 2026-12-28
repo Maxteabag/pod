@@ -166,18 +166,13 @@ fn a_front_desk_that_fails_leaves_every_message_to_the_worker_in_order() {
         desk.host.send(SESSION, text, &format!("burst-{n}"));
     }
     wait_for("all of them to wait", || waiting(&desk.host) == burst);
-    let acks = |desk: &Desk| {
-        let said = answers(&desk.host).into_iter();
-        said.filter(|text| text.starts_with("Got your message"))
-            .count()
-    };
-    wait_for("the user to be told", || acks(&desk) > 0);
     desk.touch("finish");
     desk.began(2);
     desk.settled();
     assert_eq!(desk.prompts().len(), 2, "one turn reads them all");
     in_order(&desk.prompts()[1], &burst);
-    assert_eq!(acks(&desk), 1, "once is enough");
+    let told = answers(&desk.host);
+    assert_eq!(told, ["It was full.", "Done."], "the worker's words alone");
 }
 
 #[test]
@@ -431,7 +426,11 @@ fn the_setting_is_on_unless_the_owner_says_otherwise() {
         ("fork-one", "agents = [\"oak\"]\n", [true, false, false]),
         ("fork-none", "agents = []\n", [false; 3]),
         // What an older Host read is no error, and changes nothing.
-        ("fork-old-key", "own_turns = false\n", [true; 3]),
+        (
+            "fork-old-key",
+            "own_turns = false\n[casual]\nfront_desk = \"fast\"\n",
+            [true; 3],
+        ),
     ] {
         let config = format!("{section}{line}");
         assert_eq!(forks(name, Some(&config)), allowed, "{line}");

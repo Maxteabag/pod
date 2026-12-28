@@ -8,6 +8,7 @@
 use clarp_kernel::conversation::{Edit, Replaced};
 
 use super::super::*;
+use super::casual::SaidBy;
 
 /// A reply that can still be corrected in place, as far as the agent's own log knows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,7 +69,7 @@ impl Actor {
         // would go on saying the first version.
         let spoken = |line: &Spoken| line.state != LineState::Dropped;
         if self.speech.of_reply(&reply.id).any(spoken)
-            || self.chat_went_on_after(written.seq * REVISION_STEP)?
+            || self.chat_went_on_after(written.seq * REVISION_STEP, |by| by != SaidBy::Worker)?
         {
             return Ok(None);
         }

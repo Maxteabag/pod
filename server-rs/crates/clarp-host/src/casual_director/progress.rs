@@ -139,7 +139,7 @@ async fn look(app: &App, member: &Arc<Member>, live: &clarp_actor::LiveStatus) -
     // Of where the chat stood, so that a Host started again does not use an id a second time.
     let of_this = format!("progress-{}-{}", live.turn.0, seen.head_revision);
     let trace_id = live.trace_id.clone();
-    let mut reader = Reader::of(app, member);
+    let mut reader = Reader::of(member);
     let question = Question {
         incoming: json!({"event": "progress_check"}),
         not_carried_out: &[],

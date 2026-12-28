@@ -45,6 +45,13 @@ pub struct DeskReply {
     /// nothing after the messages it decides. Else it would cross the turn's own answer, or
     /// answer half of what they said.
     pub beside: Option<TurnId>,
+    /// How far the conversation had got when it was composed ([`Status::head_revision`]). Where
+    /// the user was told something in the agent's name since, it is not said: it knows nothing
+    /// of that.
+    pub seen: Option<u64>,
+    /// It is about the worker's start on these messages of the user's, and is said while that is
+    /// still to come or at work: not below its answer, nor once it was stopped or failed.
+    pub ahead_of: Vec<String>,
 }
 
 /// What became of requests the user took back.
@@ -58,6 +65,15 @@ pub struct TookBack {
     pub too_late: bool,
     /// One of them could not be taken out and still waits, and why.
     pub refused: Option<String>,
+}
+
+/// Who said something in the chat, as its user reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SaidBy {
+    User,
+    FrontDesk,
+    /// The worker, to the user in the middle of its turn.
+    Worker,
 }
 
 /// Which waiting message takes the running turn's place.
@@ -92,6 +108,19 @@ impl Actor {
                 }
                 _ => {}
             }
+        }
+        if let Some(seen) = said.seen
+            && self.chat_went_on_after(seen, |by| by != SaidBy::User)?
+        {
+            return quiet(Progress::Stale("newer_visible_reply"));
+        }
+        let mut is_over = !said.ahead_of.is_empty();
+        for id in &said.ahead_of {
+            let became = self.became_of(id)?;
+            is_over &= !matches!(became, None | Some(Became::Waiting | Became::InWork));
+        }
+        if is_over {
+            return quiet(Progress::Stale("over_meanwhile"));
         }
         if said.id.is_empty() || said.text.trim().is_empty() || self.row(&said.id)?.is_some() {
             self.now_undecided(self.undecided_without(&said.decides), now_ms)?;
@@ -180,29 +209,40 @@ impl Actor {
             return Ok(Some("running_tool_exited"));
         }
         Ok(self
-            .chat_went_on_after(seen.head_revision)?
+            .chat_went_on_after(seen.head_revision, |_| true)?
             .then_some("newer_visible_message"))
     }
 
-    /// Whether the user wrote, or the front desk said something, after this revision.
-    pub(super) fn chat_went_on_after(&self, revision: u64) -> Result<bool, ActorError> {
+    /// Whether somebody who `counts` said something in the chat after this revision.
+    pub(super) fn chat_went_on_after(
+        &self,
+        revision: u64,
+        counts: impl Fn(SaidBy) -> bool,
+    ) -> Result<bool, ActorError> {
         let mut after = revision / REVISION_STEP;
         loop {
             let rows = self.recorder.log().read_after(
                 after,
-                Kinds::range(kind::MESSAGE, kind::REPLY),
+                Kinds::range(kind::MESSAGE, kind::AGENT_NOTE),
                 ROWS_AT_A_TIME,
             )?;
             for row in &rows {
                 let entry = Entry::from_item(row).map_err(|error| {
                     ActorError::Corrupt(format!("log item {}: {error}", row.seq))
                 })?;
-                let said = match entry {
-                    Some(Entry::Message(message)) => message.origin.is_users_words(),
-                    Some(Entry::Reply(reply)) => reply.turn == 0 && front_desk::is_reply(&reply.id),
-                    _ => false,
+                let by = match entry {
+                    Some(Entry::Message(message)) if message.origin.is_users_words() => {
+                        SaidBy::User
+                    }
+                    Some(Entry::Reply(reply))
+                        if reply.turn == 0 && front_desk::is_reply(&reply.id) =>
+                    {
+                        SaidBy::FrontDesk
+                    }
+                    Some(Entry::Note(_)) => SaidBy::Worker,
+                    _ => continue,
                 };
-                if said {
+                if counts(by) {
                     return Ok(true);
                 }
             }
