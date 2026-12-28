@@ -150,7 +150,7 @@ impl Book {
             asked.insert("model".to_string(), model);
             asked.insert("effort".to_string(), job["recommended_effort"].clone());
         }
-        self.configure(key, expected_revision, &asked, world, now_ms)
+        self.save(key, expected_revision, &asked, world, now_ms, Save::Reset)
     }
 
     /// Takes over, once, the choice a device made of how tools are explained before the

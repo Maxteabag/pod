@@ -2,9 +2,8 @@
 //! agent, changed, turned on and off, and removed.
 //!
 //! Every change that could let an old run act on a new configuration moves the janitor's
-//! generation and its revision, and pauses it where the Python Host pauses it: a save
-//! pauses, and so does a removal. An app that changes a janitor says which revision it saw;
-//! one that saw another is told to read again.
+//! generation and its revision. Edits preserve the enabled state. Reset and removal pause
+//! the janitor. An app that saw another revision is told to read again.
 //!
 //! The book knows nothing of how an agent is kept. What it has to know of one it asks the
 //! [`World`] around it, and what has to become of an agent it says as an [`Effect`], for
@@ -48,6 +47,10 @@ pub struct Agent {
 
 /// What the book asks of the Host around it.
 pub trait World {
+    /// A Host may only run some of the jobs in the catalogue.
+    fn check_runtime(&self, _job: &str) -> Result<(), Refused> {
+        Ok(())
+    }
     /// The agent a session name or an id names.
     fn agent(&self, key: &str) -> Option<Agent>;
     /// Whether a time zone of this name is one the machine has.
@@ -256,6 +259,11 @@ pub(super) fn default_trigger(template_id: &str) -> Result<Value, Refused> {
     Ok(json!([{ "trigger_id": template(template_id)?["default_trigger_id"] }]))
 }
 
+enum Save {
+    Edit,
+    Reset,
+}
+
 impl Book {
     fn config(&self, agent_id: &str) -> Result<&Config, Refused> {
         self.configs
@@ -443,7 +451,7 @@ impl Book {
     }
 
     /// Changes a janitor: its job, scope, attachments, options, how it is run, its tool,
-    /// model or effort. A change pauses it and moves its generation and its revision.
+    /// model or effort. A save moves its generation and revision without toggling it.
     pub fn configure(
         &mut self,
         key: &str,
@@ -452,9 +460,21 @@ impl Book {
         world: &mut dyn World,
         now_ms: i64,
     ) -> Result<Vec<Effect>, Refused> {
+        self.save(key, expected_revision, asked, world, now_ms, Save::Edit)
+    }
+
+    fn save(
+        &mut self,
+        key: &str,
+        expected_revision: &Value,
+        asked: &Asked,
+        world: &mut dyn World,
+        now_ms: i64,
+        mode: Save,
+    ) -> Result<Vec<Effect>, Refused> {
         let agent = agent_of(key, world)?;
         let id = agent.agent_id.clone();
-        let config = self.config(&id)?.clone();
+        let mut config = self.config(&id)?.clone();
         if expected_revision.as_u64() != Some(config.revision) {
             return Err(conflict());
         }
@@ -511,9 +531,22 @@ impl Book {
             }
             None => None,
         };
+        let changed_work = scope != config.scope || !same_job;
+        config.template_id = template_id;
+        config.scope = scope;
+        config.execution = run;
+        config.options = options;
+        config.last_error.clear();
+        // Reset may clear required instructions. An edit must still be runnable before
+        // we cut off any work or touch the current triggers.
+        if matches!(mode, Save::Reset) {
+            config.enabled = false;
+        } else if config.enabled {
+            world.check_runtime(&config.template_id)?;
+            self.validate_enabled(&agent, &config, taken.as_deref(), world)?;
+        }
         self.fence(&id, now_ms);
-        // Watching other agents, or doing another job: what the runner kept is void.
-        if scope != config.scope || !same_job {
+        if changed_work {
             let triggers = &self.triggers;
             self.progress.retain(|attachment_id, _| {
                 triggers
@@ -521,22 +554,8 @@ impl Book {
                     .is_none_or(|kept| kept.agent_id != id)
             });
         }
-        let tuning_only = asked
-            .iter()
-            .any(|(key, value)| matches!(key.as_str(), "model" | "effort") && !value.is_null())
-            && asked
-                .iter()
-                .all(|(key, value)| matches!(key.as_str(), "model" | "effort") || value.is_null());
-        if let Some(kept) = self.moved(&id, now_ms) {
-            if !tuning_only {
-                kept.enabled = false;
-            }
-            kept.template_id = template_id;
-            kept.scope = scope;
-            kept.execution = run;
-            kept.options = options;
-            kept.last_error = String::new();
-        }
+        self.configs.insert(id.clone(), config);
+        self.moved(&id, now_ms);
         if let Some(taken) = taken {
             self.keep_triggers(&id, taken, now_ms);
         }
@@ -578,57 +597,73 @@ impl Book {
             return Ok(());
         }
         if enabled {
-            if !agent.is_janitor {
-                let why = "This Janitor was released; convert it again before enabling";
-                return Err(refused(409, "janitor_released", why));
-            }
-            if agent.archived {
-                let why = "Archived maintenance cannot be enabled";
-                return Err(refused(409, "agent_archived", why));
-            }
-            let kept = Value::Object(config.options.clone());
-            let in_force = option_values(&config.template_id, Some(&kept))?;
-            let scheduled = config.template_id == "scheduled-prompt";
-            let instructed = in_force.get("instructions").and_then(Value::as_str);
-            if scheduled && instructed.is_none_or(|text| crate::python::strip(text).is_empty()) {
-                let why = "Give the scheduled task its instructions first";
-                return Err(refused(400, "invalid_option", why));
-            }
-            let effects = |template_id: &str| -> Result<Vec<Value>, Refused> {
-                let effects = template(template_id)?["allowed_effects"].as_array();
-                Ok(effects.cloned().unwrap_or_default())
-            };
-            let own = effects(&config.template_id)?;
-            for (other_id, other) in &self.configs {
-                // Another janitor that is on, of an agent that is there and not put away.
-                let lives = world.agent(other_id).is_some_and(|other| !other.archived);
-                if other_id == id || !other.enabled || !lives {
-                    continue;
-                }
-                // A scheduled task acts where it works, not on the agents it watches.
-                if scheduled || other.template_id == "scheduled-prompt" {
-                    continue;
-                }
-                // Retired templates removed from the catalogue cannot run or conflict with
-                // active janitors, so skip them instead of blocking enable on other jobs.
-                let Ok(theirs) = effects(&other.template_id) else {
-                    continue;
-                };
-                let same_work = own.iter().any(|effect| theirs.contains(effect));
-                if same_work && overlap(&config.scope, &other.scope) {
-                    let why = "Another enabled Janitor already maintains this job in this scope";
-                    return Err(refused(409, "scope_conflict", why));
-                }
-            }
-            if !self.triggers_of(id).iter().any(|(_, kept)| kept.enabled) {
-                let why = "Enable at least one trigger first";
-                return Err(Refused::new(400, "invalid_janitor", why));
-            }
+            self.validate_enabled(&agent, &config, None, world)?;
         }
         self.fence(id, now_ms);
         if let Some(kept) = self.moved(id, now_ms) {
             kept.enabled = enabled;
             kept.last_error = String::new();
+        }
+        Ok(())
+    }
+
+    fn validate_enabled(
+        &self,
+        agent: &Agent,
+        config: &Config,
+        attachments: Option<&[Attachment]>,
+        world: &dyn World,
+    ) -> Result<(), Refused> {
+        let id = &agent.agent_id;
+        if !agent.is_janitor {
+            let why = "This Janitor was released; convert it again before enabling";
+            return Err(refused(409, "janitor_released", why));
+        }
+        if agent.archived {
+            let why = "Archived maintenance cannot be enabled";
+            return Err(refused(409, "agent_archived", why));
+        }
+        let kept = Value::Object(config.options.clone());
+        let in_force = option_values(&config.template_id, Some(&kept))?;
+        let scheduled = config.template_id == "scheduled-prompt";
+        let instructed = in_force.get("instructions").and_then(Value::as_str);
+        if scheduled && instructed.is_none_or(|text| crate::python::strip(text).is_empty()) {
+            let why = "Give the scheduled task its instructions first";
+            return Err(refused(400, "invalid_option", why));
+        }
+        let effects = |template_id: &str| -> Result<Vec<Value>, Refused> {
+            let effects = template(template_id)?["allowed_effects"].as_array();
+            Ok(effects.cloned().unwrap_or_default())
+        };
+        let own = effects(&config.template_id)?;
+        for (other_id, other) in &self.configs {
+            // Another janitor that is on, of an agent that is there and not put away.
+            let lives = world.agent(other_id).is_some_and(|other| !other.archived);
+            if other_id == id || !other.enabled || !lives {
+                continue;
+            }
+            // A scheduled task acts where it works, not on the agents it watches.
+            if scheduled || other.template_id == "scheduled-prompt" {
+                continue;
+            }
+            // Retired templates removed from the catalogue cannot run or conflict with
+            // active janitors, so skip them instead of blocking enable on other jobs.
+            let Ok(theirs) = effects(&other.template_id) else {
+                continue;
+            };
+            let same_work = own.iter().any(|effect| theirs.contains(effect));
+            if same_work && overlap(&config.scope, &other.scope) {
+                let why = "Another enabled Janitor already maintains this job in this scope";
+                return Err(refused(409, "scope_conflict", why));
+            }
+        }
+        let has_trigger = attachments.map_or_else(
+            || self.triggers_of(id).iter().any(|(_, kept)| kept.enabled),
+            |taken| taken.iter().any(|one| one.enabled),
+        );
+        if !has_trigger {
+            let why = "Enable at least one trigger first";
+            return Err(Refused::new(400, "invalid_janitor", why));
         }
         Ok(())
     }

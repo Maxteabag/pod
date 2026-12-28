@@ -13490,7 +13490,7 @@ fn a_janitors_scheduled_task_runs_when_its_schedule_says_and_closes_itself_with_
     assert_eq!(code, 0, "{err}");
     let (code, _, err) = word(&["clarp-agent-bg", &keeper, "off"]);
     assert_eq!(code, 0, "{err}");
-    // A change of its options by the tool, read from a file: saved, which pauses it.
+    // Saving the options from a file keeps it on and clears the old deadline.
     let more = r#"{"options": {"instructions": "Count the windows."}}"#;
     std::fs::write(place.root.join("more.json"), more).unwrap();
     let (code, out, err) = admin(&["configure", &keeper, "--config", "@more.json"]);
@@ -13504,7 +13504,7 @@ fn a_janitors_scheduled_task_runs_when_its_schedule_says_and_closes_itself_with_
             &set["janitor"]["attachments"][0]["next_run_at"]
         ),
         (
-            &json!(false),
+            &json!(true),
             &json!(3),
             &json!("Count the windows."),
             &Value::Null
@@ -13520,11 +13520,8 @@ fn a_janitors_scheduled_task_runs_when_its_schedule_says_and_closes_itself_with_
         )
     );
 
-    // Turned on again by the tool it starts anew, in another generation, with its run of
-    // before still told.
-    let (code, out, _) = admin(&["enable", &keeper, "--expected-revision", "3"]);
-    let turned: Value = serde_json::from_str(&out).unwrap();
-    assert_eq!((code, &turned["janitor"]["generation"]), (0, &json!(4)));
+    // The runner arms the new generation without another enable request.
+    assert_eq!(set["janitor"]["generation"], 3);
     wait_for("the task to be due again", || {
         janitor()["attachments"][0]["next_run_at"].is_i64()
     });
@@ -13536,11 +13533,100 @@ fn a_janitors_scheduled_task_runs_when_its_schedule_says_and_closes_itself_with_
     let back = host.get(&format!("/janitors/{keeper}"))["janitor"].clone();
     assert_eq!(
         (&back["enabled"], &back["generation"], &back["last_run_at"]),
-        (&json!(true), &json!(4), &json!(ended)),
+        (&json!(true), &json!(3), &json!(ended)),
         "{back}"
     );
     let kept = host.get(&format!("/janitors/{keeper}/runs"));
     assert_eq!(kept["runs"][0]["run_id"], json!(run_id));
+}
+
+#[test]
+fn janitor_configure_and_attach_keep_the_switch_and_reject_stale_or_unrunnable_edits() {
+    let place = Place::new("janitor-edit");
+    let host = place.start();
+    assert_eq!(
+        host.get("/server-info")["contract"]["features"]["janitor_preserve_enabled_on_save"],
+        323
+    );
+    let made = host.post("/agents", json!({"name":"Sorter","backend":"claude"}));
+    let session = made["session"].as_str().unwrap();
+    let path = format!("/janitors/{session}");
+    let read = || host.get(&path)["janitor"].clone();
+    let admin = |action: &str, args: &[&str]| {
+        let mut line = vec!["clarp-admin", "janitor", action, session];
+        line.extend_from_slice(args);
+        let (code, out, err) = tool(&host, &place.root, None, &line);
+        assert_eq!(code, 0, "{err}");
+        let reply: Value = serde_json::from_str(&out).unwrap();
+        reply["janitor"].clone()
+    };
+
+    let created = host.post("/janitors", every_minute(session, 0));
+    assert_eq!(created["janitor"]["enabled"], false);
+    let paused = admin(
+        "configure",
+        &[
+            "--config",
+            r#"{"options":{"instructions":"Sort the blocks."}}"#,
+        ],
+    );
+    assert_eq!(paused["enabled"], false);
+    assert_eq!(paused["revision"], 2);
+    let paused = admin(
+        "attach",
+        &["--trigger", "capture-ready@1", "--replace-schedule"],
+    );
+    assert_eq!(paused["enabled"], false);
+    assert_eq!(paused["attachments"][0]["trigger_id"], "capture-ready");
+    assert_eq!(paused["revision"], 3);
+    let active = admin("enable", &["--expected-revision", "3"]);
+    assert_eq!(active["enabled"], true);
+    // Keep the deadline well outside the test, even across an hour boundary.
+    let cron = format!("{} * * * *", (now_ms() / 60_000 + 30) % 60);
+    let config = json!({"cron":cron,"timezone":"UTC"}).to_string();
+    let active = admin("attach", &["--trigger", "schedule@1", "--config", &config]);
+    assert_eq!(active["enabled"], true);
+    assert_eq!(active["revision"], 5);
+    assert_eq!(active["attachments"].as_array().unwrap().len(), 2);
+    let schedule = |j: &Value| {
+        j["attachments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["trigger_id"] == "schedule")
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(schedule(&active)["config"]["cron"], cron);
+    wait_for("the attached schedule to arm", || {
+        schedule(&read())["next_run_at"].is_i64()
+    });
+
+    let before = read();
+    for (body, status, code) in [
+        (
+            json!({"expected_revision":4,"options":{"instructions":"Stale."}}),
+            409,
+            "revision_conflict",
+        ),
+        (
+            json!({"expected_revision":5,"template_id":"task-labels"}),
+            503,
+            "janitor_runtime_unavailable",
+        ),
+        (
+            json!({"expected_revision":5,"attachments":[{"trigger_id":"capture-ready","enabled":false}]}),
+            400,
+            "invalid_janitor",
+        ),
+    ] {
+        let (actual, error) = host.ask("POST", &format!("{path}/configure"), Some(&body));
+        assert_eq!((actual, &error["code"]), (status, &json!(code)), "{error}");
+        assert_eq!(read(), before);
+    }
+    let reset = admin("reset-defaults", &["--expected-revision", "5"]);
+    assert_eq!(reset["enabled"], false);
+    assert_eq!(reset["revision"], 6);
 }
 
 #[test]

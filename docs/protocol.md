@@ -4546,6 +4546,21 @@ checkpoint with a `continuation` answers 409 and saves nothing. The Janitor
 itself is listed and controlled like any other (`/janitors`), template
 `goal-keeper`, effect `goal_update`.
 
+### Saving a Janitor (`janitor_preserve_enabled_on_save`, Rust Host contract 323)
+
+`POST /janitors/<session>/configure` preserves the Janitor's enabled state.
+`pod-admin janitor attach` uses this same route to save the updated attachments.
+Show “Save” on Hosts advertising this feature. Older Hosts may pause on save.
+Creation and conversion still start paused, and `reset-defaults` pauses the Janitor.
+Use `POST /janitors/<session>/enabled` to change the switch explicitly.
+
+Send the current `expected_revision`. A successful save advances the revision
+and generation once, cancels superseded work and lets the runner arm the new
+triggers. A stale revision returns `409 revision_conflict`. An active Janitor
+must still meet the requirements for enabling it, including at least one enabled
+trigger and, for a scheduled task, nonblank instructions. A rejected edit leaves
+the previous configuration and runs intact.
+
 ### Host Janitor Defaults: `GET /janitors/defaults` and `PATCH /janitors/defaults`
 
 Added in contract 285 (`janitor_defaults`); two tiers since contract 313

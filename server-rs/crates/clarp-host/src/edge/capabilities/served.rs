@@ -5,6 +5,7 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    ("janitor_preserve_enabled_on_save", 323),
     // The owner's `[conversation_forks] own_turns` setting is read (`conversation_forks.rs`).
     ("conversation_fork_own_turns", 322),
     ("janitor_capture_ready", 321),

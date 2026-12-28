@@ -187,6 +187,10 @@ impl<'a> Around<'a> {
 }
 
 impl World for Around<'_> {
+    fn check_runtime(&self, job: &str) -> Result<(), Refused> {
+        port::check_runtime(self.app, job)
+    }
+
     fn agent(&self, key: &str) -> Option<Agent> {
         let member = self.directory.anyone(key)?;
         let record = &member.record;

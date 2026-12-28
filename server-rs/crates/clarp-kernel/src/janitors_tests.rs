@@ -200,7 +200,7 @@ fn enabling_delegator_skips_retired_templates_and_tuning_preserves_enabled() {
         }]
     );
 
-    // Changing a structural field (options) still pauses the janitor as before.
+    // Saving options also preserves the switch and advances the revision once.
     let structural: Asked = json!({ "options": { "timeout_ms": 45_000 } })
         .as_object()
         .unwrap()
@@ -213,5 +213,8 @@ fn enabling_delegator_skips_retired_templates_and_tuning_preserves_enabled() {
         now,
     )
     .expect("structural configure should succeed");
-    assert!(!book.configs[&delegator_id].enabled);
+    let saved = &book.configs[&delegator_id];
+    assert!(saved.enabled);
+    assert_eq!(saved.options["timeout_ms"], 45_000);
+    assert_eq!((saved.revision, saved.generation), (4, 4));
 }

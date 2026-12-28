@@ -170,8 +170,6 @@ async fn set(State(app): State<App>, body: Bytes) -> Response {
         }
         let mut effects = Vec::new();
         if !asked.is_empty() {
-            // A janitor that is set anew is paused: it is turned on again below, when it
-            // is to be on.
             let seen = json!(kept.revision);
             effects = book.configure(&session, &seen, &asked, world, now_ms)?;
         }

@@ -239,12 +239,8 @@ impl JanitorsPort for App {
                         return bad("enabled must be true or false");
                     };
                     let on = *on;
-                    let seats = self.config.accounts == clarp_kernel::recovery::Accounts::Select
-                        && self.seats.told();
                     let job = agent["template_id"].as_str().unwrap_or_default();
-                    if on && !rules::runs_here(job, seats) {
-                        let why = rules::cannot_run(seats);
-                        let told = Refused::new(503, "janitor_runtime_unavailable", why);
+                    if on && let Err(told) = check_runtime(self, job) {
                         return refusal(&told);
                     }
                     if on && let Err(why) = settle(self, &key).await {
@@ -425,6 +421,19 @@ impl JanitorsPort for App {
                 ))),
             }
         })
+    }
+}
+
+pub(super) fn check_runtime(app: &App, job: &str) -> Result<(), Refused> {
+    let seats = app.config.accounts == clarp_kernel::recovery::Accounts::Select && app.seats.told();
+    if rules::runs_here(job, seats) {
+        Ok(())
+    } else {
+        Err(Refused::new(
+            503,
+            "janitor_runtime_unavailable",
+            rules::cannot_run(seats),
+        ))
     }
 }
 

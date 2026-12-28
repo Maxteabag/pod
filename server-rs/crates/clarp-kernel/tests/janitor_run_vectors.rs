@@ -2,6 +2,8 @@
 //! (`tests/fixtures/janitor-run-vectors.json`, written by
 //! `server-rs/tools/janitor-run-vectors.py`, which drives `JanitorRunner` with a clock, an
 //! ending of the turn and an answer of the queue that each step sets).
+//! The two edits during a run now leave the task enabled. A second save replaces each
+//! obsolete re-enable step so later generations and run IDs remain comparable.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -405,6 +407,77 @@ fn a_run_whose_models_changed_while_it_was_out_ends_and_its_task_goes_on() {
     assert!(next > now);
     // And at that time it runs.
     assert!(book.look(&id, None, &host, next).is_some());
+}
+
+#[test]
+fn a_live_edit_validates_before_fencing_and_rearms_only_the_new_schedule() {
+    let mut host = Host::of(&json!({"agents":[
+        {"agent_id":"id-box","session":"box","persona":"Box","backend":"codex"}
+    ]}));
+    let mut book = Book::default();
+    let request = json!({
+        "template_id":"scheduled-prompt","options":{"instructions":"Count blocks."},
+        "attachments":[{"attachment_id":"clock","trigger_id":"schedule",
+            "config":{"cron":"* * * * *","timezone":"UTC"}}]
+    });
+    let effects = book
+        .create("box", request.as_object().unwrap(), &mut host, 0)
+        .unwrap();
+    host.becomes(effects);
+    book.set_enabled("box", &json!(1), true, &host, 1).unwrap();
+    assert!(book.look("clock", None, &host, 2).is_none());
+    let old = book.look("clock", None, &host, 60_000).unwrap();
+    let before = book.clone();
+    for (edit, code) in [
+        (json!({"options":{"instructions":"  "}}), "invalid_option"),
+        (json!({"attachments":[]}), "invalid_janitor"),
+        (
+            json!({"attachments":[{"trigger_id":"capture-ready","enabled":false}]}),
+            "invalid_janitor",
+        ),
+        (
+            json!({"attachments":[{"trigger_id":"schedule","config":{"cron":"bad"}}]}),
+            "invalid_janitor",
+        ),
+    ] {
+        let err = book
+            .configure(
+                "box",
+                &json!(2),
+                edit.as_object().unwrap(),
+                &mut host,
+                61_000,
+            )
+            .unwrap_err();
+        assert_eq!(err.code, code);
+        assert_eq!(book, before);
+    }
+
+    let edit = json!({
+        "options":{"instructions":"Sort blocks."},"model":"test-model",
+        "attachments":[{"attachment_id":"clock","trigger_id":"schedule",
+            "config":{"cron":"*/5 * * * *","timezone":"UTC"}}]
+    });
+    let effects = book
+        .configure(
+            "box",
+            &json!(2),
+            edit.as_object().unwrap(),
+            &mut host,
+            62_000,
+        )
+        .unwrap();
+    assert!(
+        matches!(effects.as_slice(), [Effect::Tune { model: Some(name), .. }] if name == "test-model")
+    );
+    assert_eq!(book.runs[&old.run_id].status, "cancelled");
+    assert_eq!(book.scheduled(&host), ["clock"]);
+    assert!(book.look("clock", None, &host, 62_001).is_none());
+    assert_eq!(book.triggers["clock"].next_run_at, Some(300_000));
+    assert!(book.look("clock", None, &host, 120_000).is_none());
+    let next = book.look("clock", None, &host, 300_000).unwrap();
+    assert!(next.prompt.contains("Sort blocks."));
+    assert_eq!(book.runs.len(), 2);
 }
 
 #[test]

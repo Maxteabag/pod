@@ -24,6 +24,7 @@ use crate::modules::Module;
 pub const CAPABILITIES: &[&str] = &[
     "janitor_scheduled_tasks",
     "janitor_capture_ready",
+    "janitor_preserve_enabled_on_save",
     "janitor_adaptive_intervals",
     "janitor_defaults",
     "janitor_default_tiers",
