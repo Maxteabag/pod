@@ -1645,4 +1645,17 @@ fn a_fork_is_told_what_a_front_desk_said_in_the_agents_name() {
     let asked = world.stdin(world.forks[0].turn.0, FORK_ATTEMPT);
     assert!(asked.contains(line), "{asked}");
     assert!(asked.contains("said to the user in your name"), "{asked}");
+
+    // The agent's own session does not know it by that: its next turn for the user is told too.
+    let fork = world.fork(2);
+    world.answers(&fork, "f1", "That your screenshot is next.");
+    world.ends(&fork, "That your screenshot is next.");
+    world.hint(&mut actor);
+    let main = world.main(1);
+    world.answers(&main, "m1", "Done.");
+    world.ends(&main, "Done.");
+    world.hint(&mut actor);
+    assert!(!world.user(&mut actor, "u-2", "And?"), "nothing runs");
+    let asked = world.stdin(3, 1);
+    assert!(asked.contains(line), "{asked}");
 }

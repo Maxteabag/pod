@@ -275,6 +275,10 @@ def trace(lab):
     say("switched", "I switched to conversation mode cus casual is broken", busy=False)
     lab.wait(lambda: any(sent[-1] in p for p in prompts(lab)), 60)
     lab.settled(180)
+    # What the front desk said last is told at the next turn, so there has to be one.
+    say("last", "ok, carry on then", busy=False)
+    lab.wait(lambda: any(sent[-1] in p for p in prompts(lab)), 60)
+    lab.settled(60)
     rows = lab.rows()
     desk = [row["text"] for row in rows if row["id"].startswith("director-")]
     given = "\n".join(prompts(lab))

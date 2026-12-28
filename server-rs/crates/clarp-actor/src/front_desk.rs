@@ -79,6 +79,11 @@ impl Actor {
                     Some(Entry::Message(message))
                         if message.origin.is_user_send() && message.sender.is_none() =>
                     {
+                        // What a fork answered, its own note tells; the session has not heard of
+                        // what was said before it for that.
+                        if self.a_fork_read(row)? {
+                            continue;
+                        }
                         let turn = self.turn_that_read(row)?;
                         let end = turn.map(|turn| self.turn_end(turn)).transpose()?.flatten();
                         if let Some(end) = end.filter(|end| end.status == "completed") {
@@ -173,6 +178,14 @@ impl Actor {
 
     fn live_number(&self) -> Option<u64> {
         self.live_turn().map(|turn| turn.0)
+    }
+
+    fn a_fork_read(&self, row: &Item) -> Result<bool, ActorError> {
+        let Some(turn) = row.turn else {
+            return Ok(false);
+        };
+        let record = self.recorder.log().find(&crate::fork::turn_key(turn))?;
+        Ok(record.is_some_and(|record| record.kind == kind::FORK))
     }
 
     /// The turn whose tool read this message: its own, or the one it was read into, whose own
