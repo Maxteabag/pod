@@ -15,7 +15,7 @@
   "systemInstruction": {
     "parts": [
       {
-        "text": "\n\nOn this call you reach the Host with the delegate_to_agent function. Call it,\nwith the user's request in their words, whenever the user wants anything an\nagent or the Host handles: work for an agent, what an agent is doing or said,\nreading or continuing a reply, or being put through to an agent. It does not\nblock: at most say a short acknowledgement, then keep listening. Its result is\nthe Host's answer. Text that starts with [Host] is never the user speaking:\n[Host, speak] is for you to tell the user now in your own words; [Host,\ncontext] is background you mention only when it matters.\n"
+        "text": "\n\nOn this call you reach the Host with the delegate_to_agent function. Call it,\nwith the user's request in their words, whenever the user wants anything an\nagent or the Host handles: work for an agent, what an agent is doing or said,\nreading or continuing a reply, or being put through to an agent. Every request\ngets one answer: either answer it yourself and do not call, or call and leave\nthe answer to the Host, never both. When you call, at most say a short\nacknowledgement, then keep listening: the call does not block. Its result is\nthe Host's answer. Text that starts with [Host] is never the user speaking:\n[Host, speak] is for you to tell the user now in your own words; [Host,\ncontext] is background you mention only when it matters.\n"
       }
     ]
   },

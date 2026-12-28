@@ -377,3 +377,89 @@ fn oracle_gemini_duplex_reports_setup_rejection_and_abnormal_close() {
             })
     });
 }
+
+#[test]
+fn oracle_gemini_that_answered_and_handed_on_is_not_told_to_answer_again() {
+    let place = Place::new("oracle-gemini-answers-once");
+    let (address, calls) = upstream(false, 1);
+    let router = stand_in_oracle_router();
+    let host = place.start_in(
+        "admin",
+        &[],
+        &[
+            ("CLARP_GEMINI_LIVE_ENDPOINT", &address),
+            ("GEMINI_API_KEY", "fixture-gemini"),
+            ("OPENAI_API_KEY", "fixture-openai"),
+            ("CLARP_ROUTER_ENDPOINT", &router.address),
+        ],
+    );
+    let scripted = json!({ "backend": "scripted" });
+    assert_eq!(host.ask("POST", "/oracle/primary", Some(&scripted)).0, 200);
+    select(&host, GEMINI_LIVE_MODEL);
+    let (key, _) = pair(&host, "Phone", "full");
+    let device = End::of_a_phone(socket_at(&host, &key, "/oracle/v2").unwrap());
+    let provider = calls.recv_timeout(Duration::from_secs(10)).unwrap();
+    let setup = received(&provider, |v| v["setup"].is_object());
+    let rule = setup["setup"]["systemInstruction"]["parts"][0]["text"]
+        .as_str()
+        .unwrap()
+        .replace('\n', " ");
+    assert!(
+        rule.contains("either answer it yourself and do not call, or call and leave the answer"),
+        "{rule}"
+    );
+    device.told_of("session.started", 1);
+    // Nothing is taken for the user's words before their microphone was heard.
+    device.says(&json!({"type":"session.input_audio.append","audio":loud()}));
+    received(&provider, |v| v["realtimeInput"]["audio"].is_object());
+
+    // The Host's own words to the voice that it is to speak, in the order they came.
+    let to_speak = || -> Vec<String> {
+        provider
+            .told()
+            .iter()
+            .filter(|v| v["clientContent"]["turnComplete"] == true)
+            .map(|v| said_to_gemini(v))
+            .collect()
+    };
+    for (n, question, answer) in [
+        (0, "Why do leaves turn red?", Some("The green fades first.")),
+        (1, "How many moons has Mars?", None),
+    ] {
+        router.wants(json!([tool_wanted(
+            "investigate_with_oracle",
+            &format!("look-{n}"),
+            &json!({ "request": question })
+        )]));
+        provider.says(&json!({"serverContent":{"inputTranscription":{"text":question}}}));
+        provider.says(&json!({"toolCall":{"functionCalls":[{
+            "id":format!("route-{n}"),"name":"delegate_to_agent","args":{"request":question}
+        }]}}));
+        if let Some(answer) = answer {
+            provider.says(&json!({"serverContent":{
+                "outputTranscription":{"text":answer},
+                "modelTurn":{"parts":[{"inlineData":{"data":loud()}}]}
+            }}));
+            provider.says(&json!({"serverContent":{"turnComplete":true}}));
+        }
+        wait_for("the handed on answer reaches the voice", || {
+            to_speak().len() > n
+        });
+        let told = to_speak().remove(n);
+        assert!(told.contains("Oracle's reply"), "{told}");
+        assert_eq!(
+            told.contains("You have already spoken to the user since this request."),
+            answer.is_some(),
+            "{told}"
+        );
+    }
+    device.says(&json!({"type":"session.close"}));
+    device.ends();
+}
+
+fn said_to_gemini(message: &Value) -> String {
+    message["clientContent"]["turns"][0]["parts"][0]["text"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}

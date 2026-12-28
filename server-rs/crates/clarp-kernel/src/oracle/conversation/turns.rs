@@ -4,6 +4,13 @@ use super::*;
 
 mod handoffs;
 
+/// Said with an answer whose request the voice has already spoken to. Whether what it said
+/// was the answer or only an acknowledgement is for the voice to judge.
+const SPOKEN_ALREADY: &str = "You have already spoken to the user since this request. If you \
+    answered it then, do not answer it again: say only what the text below corrects or adds \
+    that matters, and nothing if it adds nothing. If you only acknowledged it, tell the answer \
+    now.\n\n";
+
 /// A pending part refers to existing relay text by key. A new tool
 /// answer moves into the queue with its first part.
 #[derive(Debug, Clone)]
@@ -237,6 +244,26 @@ impl Conversation {
         Some(next)
     }
 
+    /// Gemini can hand a request on and go on talking in the same turn. Whether it said
+    /// anything in this call between the user's words this work came of and their next ones.
+    fn spoken_to(&self, row: &Delegation) -> bool {
+        if self.voice_protocol != VoiceProtocol::Gemini {
+            return false;
+        }
+        let live = self.fragments.get(self.history_len..).unwrap_or_default();
+        let asked = live.iter().rposition(|said| {
+            said.of_user()
+                && said.says_something()
+                && said.at.is_some_and(|at| at <= row.created_at)
+        });
+        asked.is_some_and(|asked| {
+            live[asked + 1..]
+                .iter()
+                .take_while(|said| !said.of_user())
+                .any(Fragment::says_something)
+        })
+    }
+
     /// A second read in the same function sees the text of the first one.
     fn reading_relay(&mut self, key: &str) -> Option<&mut Relay> {
         if let Some(relay) = self
@@ -268,6 +295,7 @@ impl Conversation {
         else {
             return;
         };
+        let announced = matches!(reading, Reading::Announce);
         let (index, auto, served, resumed, verbatim) = match reading {
             Reading::Announce => (relay.next, 1, false, relay.next > 0, relay.verbatim),
             Reading::Continue => (relay.next, relay.auto + 1, false, false, relay.verbatim),
@@ -294,7 +322,11 @@ impl Conversation {
             stopped: false,
             replacement,
         };
-        let event = self.append_event("commentary", &text);
+        let mut event = self.append_event("commentary", &text);
+        // Put before the text once that has its size: no word of the answer gives way to it.
+        if announced && index == 0 && result.is_some_and(|row| self.spoken_to(row)) {
+            event["content"] = json!(format!("{SPOKEN_ALREADY}{}", said(&event["content"])));
+        }
         if let Some(write) = wire.readout(event) {
             self.bind_gemini_readout(&write);
             let author = result
@@ -590,5 +622,7 @@ fn finding_identity(row: &Delegation) -> Option<String> {
         .then(|| digest(&python::dumps_ascii(&json!(parts))))
 }
 
+#[cfg(test)]
+mod answered_twice;
 #[cfg(test)]
 mod oracle_readout_receipts;

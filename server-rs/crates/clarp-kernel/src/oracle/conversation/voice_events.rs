@@ -66,7 +66,15 @@ impl Conversation {
                 // The voice stopped for the user: what the phone still holds of its reply
                 // is no longer the answer.
                 self.speaking = false;
-                if let Some(relay) = self.active_mut() {
+                // Text from the Host cuts a turn Gemini still had open, though it was silent.
+                // The user broke into no reading then: the voice has yet to begin it.
+                let (gemini, spoke) = (
+                    self.voice_protocol == VoiceProtocol::Gemini,
+                    self.last_output,
+                );
+                if let Some(relay) = self.active_mut()
+                    && !(gemini && spoke <= relay.sent_at_ms)
+                {
                     relay.held = true;
                 }
                 wire.phone(json!({ "type": "oracle_v2.playback_flush" }));
