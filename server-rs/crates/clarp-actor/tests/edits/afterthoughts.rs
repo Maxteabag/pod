@@ -17,6 +17,7 @@ fn tap(id: &str, text: &str) -> Tap {
         for_agent: String::new(),
         waits_for_the_answer: true,
         aloud_in: None,
+        lang: None,
     }
 }
 
@@ -306,6 +307,7 @@ fn a_note_in_a_call_is_a_line_of_that_call_after_those_that_wait() {
     chat.answers("1", "<speak>At half past eight.</speak>");
     let note = Tap {
         aloud_in: Some("gcl_1".into()),
+        lang: Some("no".into()),
         for_agent: "The timetable is in /srv/ferry.".into(),
         ..tap("1", "On second thought, **on Sundays** it leaves at nine.")
     };
@@ -329,6 +331,7 @@ fn a_note_in_a_call_is_a_line_of_that_call_after_those_that_wait() {
         .unwrap();
     let second = chat.actor.claim_line(now).unwrap().unwrap();
     assert_eq!(second.call_id.as_deref(), Some("gcl_1"));
+    assert_eq!(second.lang.as_deref(), Some("no"));
     assert_eq!(
         second.text,
         "On second thought, on Sundays it leaves at nine."

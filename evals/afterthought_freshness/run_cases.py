@@ -5,7 +5,7 @@ The instructions, the schema, the prompt's shape and the default model are the H
 (`proactive/second_thought.rs`, `proactive/freshness.rs`, `proactive/wake.rs`), and Claude Code is started as for any
 reading, with no tools. `expected` is the right answer: `silent` (let go) or `speak`. Where it speaks, a second question
 holds the message against the case's `rubric`; a message for a call must besides have no sign of Markdown, code, links or
-paths. Every case is made up.
+paths, and name the `language` of the case, which it is pronounced in. Every case is made up.
 
     python3 evals/afterthought_freshness/run_cases.py --out /var/tmp/freshness.jsonl [--trials 3] [--only D]
 
@@ -69,6 +69,8 @@ def ask(case: dict, trial: int, model: str) -> dict:
     if right and action == "speak":
         if case["call"] and (sign := WRITTEN.search(message)):
             right, why = False, f"written to be read: {sign[0]!r}"
+        elif case["call"] and answer.get("language") != case["language"]:
+            right, why = False, f"said as {answer.get('language')!r}, not {case['language']!r}"
         else:
             grade, _, _ = claude(f"Does this message meet the requirement? Judge only what is asked.\n\n<requirement>\n"
                                  f"{case['rubric']}\n</requirement>\n\n<message>\n{message}\n</message>", GRADE, model)

@@ -27,6 +27,8 @@ pub struct Tap {
     pub waits_for_the_answer: bool,
     /// The call it is said aloud in, in the agent's voice, besides being written.
     pub aloud_in: Option<String>,
+    /// The language it is written in, as it is then said (`no`). None: it is not known.
+    pub lang: Option<String>,
 }
 
 /// What became of a [`Tap`].
@@ -168,6 +170,7 @@ impl Actor {
             lines = lines_of_written(&tap.id, 0, &tap.text, None, now_ms);
             for line in &mut lines {
                 line.call_id = Some(call_id.clone());
+                line.lang.clone_from(&tap.lang);
             }
         }
         let mut with = vec![unseen.item(now_ms)?];

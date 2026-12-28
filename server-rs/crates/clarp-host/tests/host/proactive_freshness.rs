@@ -1,6 +1,6 @@
 //! What a check found is held against the chat as it is right before it is said: said as it was
 //! written where nothing came since, let go or worded anew where something did, and said aloud where
-//! the user is in a call with the agent.
+//! the user is in a call with the agent, in the language it was written in.
 
 use super::proactive_thinking::{CLAUDE, checks, taps};
 use super::*;
@@ -215,12 +215,18 @@ fn a_chat_without_a_pause_does_not_hold_a_finding_for_ever() {
     unmark(&place, "busy-4");
 }
 
-/// In a call with the agent the finding is worded for the ear although nothing else came, said in
-/// the agent's voice as a clip of that call, kept in the chat in the same words, and told to the
-/// agent in its next turn.
-#[test]
-fn a_finding_is_said_aloud_in_the_call_and_kept_in_the_chat() {
-    let place = Place::new("fresh-call");
+/// A phone in a call with an agent whose lines the stand-in for Cartesia speaks.
+struct Called {
+    place: Place,
+    host: Host,
+    voice: StandInVoice,
+    session: String,
+    phone: String,
+    call_id: String,
+}
+
+fn called(name: &str) -> Called {
+    let place = Place::new(name);
     let claude = place.root.join("claude");
     program(&claude, CLAUDE);
     let voice = cartesia_stand_in(vec![23; 2000]);
@@ -250,6 +256,29 @@ fn a_finding_is_said_aloud_in_the_call_and_kept_in_the_chat() {
     let (status, call) = host.ask_as(&phone, "POST", "/calls", Some(&asked));
     assert_eq!(status, 200, "{call}");
     let call_id = call["call"]["call_id"].as_str().unwrap().to_owned();
+    Called {
+        place,
+        host,
+        voice,
+        session,
+        phone,
+        call_id,
+    }
+}
+
+/// In a call with the agent the finding is worded for the ear although nothing else came, said in
+/// the agent's voice as a clip of that call, kept in the chat in the same words, and told to the
+/// agent in its next turn.
+#[test]
+fn a_finding_is_said_aloud_in_the_call_and_kept_in_the_chat() {
+    let Called {
+        place,
+        host,
+        voice,
+        session,
+        phone,
+        call_id,
+    } = called("fresh-call");
     let heard = host.listen_at(&format!("/events?token={phone}"));
     let clips = || -> Vec<Value> {
         let heard = heard.lock().unwrap();
@@ -300,6 +329,34 @@ fn a_finding_is_said_aloud_in_the_call_and_kept_in_the_chat() {
     assert_eq!(clips().len(), 1, "{:?}", clips());
 }
 
+/// What is said in a call is pronounced as the language its model wrote it in, whatever language the
+/// agent is set to be spoken to in; only where the model names none is it that one.
+#[test]
+fn a_finding_is_said_in_the_language_its_model_wrote_it_in() {
+    let norwegian = "Forresten, den første ferja går klokka ni på søndager.";
+    let english = "By the way, the first ferry leaves at nine on Sundays.";
+    for (name, set, message, language, spoken) in [
+        ("no", "en", norwegian, "no", "no"),
+        ("en", "no", english, "en", "en"),
+        ("unnamed", "no", norwegian, "", "no"),
+    ] {
+        let call = called(&format!("fresh-call-in-{name}"));
+        call.host
+            .post("/transcription-providers", json!({ "language": set }));
+        let said = json!({ "message": message, "language": language });
+        std::fs::write(call.place.root.join("said"), said.to_string()).unwrap();
+        call.host
+            .send(&call.session, "When does it leave?", "call-1");
+        wait_for("the words at the engine", || !call.voice.asked().is_empty());
+        let asked = call.voice.asked().remove(0);
+        assert!(
+            asked["transcript"].as_str().unwrap().contains(message),
+            "{asked}"
+        );
+        assert_eq!(asked["language"], spoken, "{name}: {asked}");
+    }
+}
+
 /// A call that a voice holds live plays no clips: the voice is handed the words, in a pause.
 #[test]
 fn a_finding_is_handed_to_the_voice_of_a_live_call() {
@@ -321,6 +378,8 @@ fn a_finding_is_handed_to_the_voice_of_a_live_call() {
     let calls = json!({ "user_call_default": "live", "user_call_opening": "Hei." });
     live_profile(&place, "theo", &session, calls);
     turn_on(&host, json!({}));
+    let said = json!({ "language": "no" }).to_string();
+    std::fs::write(place.root.join("said"), said).unwrap();
     let (phone, _) = pair(&host, "Phone", "full");
     let token = json!({ "token": "a1".repeat(32), "supported_conversation_modes": [LIVE] });
     let left = host.ask_as(&phone, "POST", "/calls/ring/voip-token", Some(&token));
@@ -343,6 +402,11 @@ fn a_finding_is_handed_to_the_voice_of_a_live_call() {
     };
     wait_for("the words at the voice", || !handed().is_empty());
     assert!(handed()[0].ends_with(ANEW), "{:?}", handed());
+    assert!(
+        handed()[0].contains("in its own language: no."),
+        "{:?}",
+        handed()
+    );
     assert!(judged(&place)[0].contains(IN_A_CALL));
     assert_eq!(taps(&host, &session, "second_thought").len(), 1);
     std::thread::sleep(Duration::from_secs(2));

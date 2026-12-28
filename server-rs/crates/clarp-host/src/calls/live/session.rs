@@ -249,7 +249,7 @@ async fn session(app: &App, line: &mut Line, joined: Joined) -> bool {
     let agent_id = joined.agent_id.clone();
     let mut machine = Session::new(joined, &ids::hex(16), seconds(began));
     let (stops, mut stopped) = mpsc::unbounded_channel::<String>();
-    let (asides, mut new_asides) = mpsc::unbounded_channel::<(String, String)>();
+    let (asides, mut new_asides) = mpsc::unbounded_channel::<(String, String, Option<String>)>();
     // What the agent came to think of beside the call, said in its pauses.
     let mut afterthoughts = live_call::answers::Answers::default();
     let words = std::sync::Arc::<super::Words>::default();
@@ -423,12 +423,12 @@ async fn session(app: &App, line: &mut Line, joined: Joined) -> bool {
             biased;
             // A request ended the call on its ring: that is why the session is over.
             Some(reason) = stopped.recv() => machine.stopped(&mut told, &reason),
-            Some((id, text)) = new_asides.recv() => {
+            Some((id, text, lang)) = new_asides.recv() => {
                 // Who spoke last is only followed while something waits for a pause.
                 if !configured && !afterthoughts.waits() {
                     (last_user, last_output) = (seconds(began), seconds(began));
                 }
-                if afterthoughts.queue_aside(&id, &text).is_err() {
+                if afterthoughts.queue_aside(&id, &text, lang.as_deref()).is_err() {
                     eprintln!("agentLiveAfterthoughtNotSaid id={id}");
                 }
             }

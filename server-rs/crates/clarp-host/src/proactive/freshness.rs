@@ -41,8 +41,10 @@ you speak, `message` is said aloud in that call in the agent's voice, and the sa
 the chat. So write it to be heard, once, by someone in the middle of a conversation: one to three \
 short sentences, the way a person would say it on the phone, with the point first. No Markdown, \
 lists, headings, emoji, code, links or file paths; say what a thing is called instead of where it \
-is, and that the details are in the chat only if you know that they are there. What you found was \
-written to be read, so word it anew even where nothing else changed.";
+is, and that the details are in the chat only if you know that they are there. Write it in the \
+language the two of you are speaking in that call now, whatever language you found it in, and name \
+that one in `language`. What you found was written to be read, so word it anew even where nothing \
+else changed.";
 
 /// The chat as it stands where nothing came since.
 pub(super) const NOTHING_SINCE: &str = "(Nothing was said in the chat since.)";
@@ -148,6 +150,8 @@ pub(super) fn made(book: &ArtifactBook, since_ms: i64, now: i64) -> Vec<String> 
 #[derive(Debug, Clone)]
 pub(super) struct Worded {
     pub message: String,
+    /// The language the model says it wrote it in, which it is said aloud in.
+    pub language: Option<String>,
     /// What only the agent is told with it.
     pub for_agent: String,
     /// The agent itself is to act on it at once.
@@ -244,6 +248,7 @@ pub(super) async fn settle(
         };
         let worded = Worded {
             message,
+            language: thought.language,
             for_agent: thought.for_agent,
             wake: thought.wake,
             note,

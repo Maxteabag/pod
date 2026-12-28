@@ -170,12 +170,13 @@ impl Desk {
         Some(InCall::Clips(call.call_id.clone()))
     }
 
-    /// Hands the voice of a live call something of its agent's to say in the next pause. Where the
-    /// call is over by now it is not said.
-    pub(crate) async fn say_live(&self, call_id: &str, id: &str, text: &str) {
+    /// Hands the voice of a live call something of its agent's to say in the next pause, and
+    /// the language it is in (`lang`) where that is known. Where the call is over by now it is not
+    /// said.
+    pub(crate) async fn say_live(&self, call_id: &str, id: &str, text: &str, lang: Option<&str>) {
         let held = self.books.lock().await;
         if let Some(running) = held.as_ref().and_then(|books| books.sessions.get(call_id)) {
-            running.say(id, text);
+            running.say(id, text, lang);
         }
     }
 

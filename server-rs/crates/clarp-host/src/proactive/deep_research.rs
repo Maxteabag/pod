@@ -202,6 +202,7 @@ async fn run(
     };
     let found = Found {
         message: thought.message,
+        language: thought.language,
         rewritten: None,
         for_agent: thought.for_agent,
         wake: thought.wake,

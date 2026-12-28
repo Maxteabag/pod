@@ -575,9 +575,9 @@ fn still_on(app: &App, member: &Member, track: Track) -> bool {
 /// track is still on for this agent and the agent still here, it is not quiet hours, and it does
 /// not go ahead of an answer that is on its way unless it waited for enough of them.
 ///
-/// `for_agent` is for the agent's next turn alone and is in nothing the user gets.
+/// Its `for_agent` is for the agent's next turn alone and is in nothing the user gets.
 ///
-/// In a `call` the same words are said aloud. A call whose sound is clips says them as a line of the
+/// In a `call` the same words are said aloud, in the language their model says they are in. A call whose sound is clips says them as a line of the
 /// agent's, after those that wait: lines are spoken one at a time, and the phone plays none over its
 /// user. A call held live with a voice is handed them for its next pause.
 async fn deliver(
@@ -585,8 +585,7 @@ async fn deliver(
     member: &Member,
     finding: &held::Held,
     name: &str,
-    text: &str,
-    for_agent: &str,
+    worded: &freshness::Worded,
     call: Option<&InCall>,
 ) -> Delivery {
     let track = finding.track();
@@ -599,17 +598,18 @@ async fn deliver(
         return Delivery::Quiet;
     }
     let row_id = format!("{ROW_PREFIX}{}-{agent_id}-{name}", track.word());
-    let text = text.trim();
+    let text = worded.message.trim();
     let tap = Tap {
         id: row_id.clone(),
         by: track.word().to_owned(),
         text: text.to_owned(),
-        for_agent: for_agent.trim().to_owned(),
+        for_agent: worded.for_agent.trim().to_owned(),
         waits_for_the_answer: finding.waits_for_the_answer(),
         aloud_in: match call {
             Some(InCall::Clips(call_id)) => Some(call_id.clone()),
             Some(InCall::Live(_)) | None => None,
         },
+        lang: worded.language.clone(),
     };
     match member.agent.tap(tap).await {
         Ok(Tapped::Written) => {
@@ -621,7 +621,8 @@ async fn deliver(
             };
             ledger::said(app, &day_of(&local_now(app)), said);
             if let Some(InCall::Live(call_id)) = call {
-                app.calls.say_live(call_id, &row_id, text).await;
+                let lang = worded.language.as_deref();
+                app.calls.say_live(call_id, &row_id, text, lang).await;
             }
             Delivery::Said
         }

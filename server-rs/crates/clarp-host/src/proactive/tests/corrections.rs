@@ -65,6 +65,22 @@ fn the_agent_is_woken_only_by_a_model_that_speaks_and_asks_for_it() {
     }
 }
 
+/// The language is the model's word. One that is no language code, or none, is not known, and is
+/// never taken for English.
+#[test]
+fn the_language_of_a_message_is_the_one_its_model_names() {
+    let named = |answer: &str| Thought::read(answer).unwrap().language;
+    let said = |language: &str| {
+        named(&json!({"speak": true, "message": "x", "language": language}).to_string())
+    };
+    assert_eq!(said("no").as_deref(), Some("no"));
+    assert_eq!(said(" nb-NO ").as_deref(), Some("nb-no"));
+    assert_eq!(said("en").as_deref(), Some("en"));
+    assert_eq!(said("Norwegian"), None);
+    assert_eq!(said(""), None);
+    assert_eq!(named(r#"{"speak": true, "message": "x"}"#), None);
+}
+
 /// What is for the agent alone comes with something said or not at all, and stays with a finding
 /// that waits: its model reads it as such, apart from the message.
 #[test]

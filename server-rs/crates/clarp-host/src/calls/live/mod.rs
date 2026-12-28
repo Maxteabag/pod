@@ -194,8 +194,9 @@ pub struct Running {
     active: std::sync::Arc<std::sync::atomic::AtomicBool>,
     stops: mpsc::UnboundedSender<String>,
     over: watch::Receiver<bool>,
-    /// What the agent came to think of beside the call, for its voice to say: an id and the words.
-    asides: mpsc::UnboundedSender<(String, String)>,
+    /// What the agent came to think of beside the call, for its voice to say: an id, the words, and the
+    /// language they are in where that is known.
+    asides: mpsc::UnboundedSender<(String, String, Option<String>)>,
     words: std::sync::Arc<Words>,
 }
 
@@ -228,8 +229,9 @@ impl Running {
         self.agent_id == agent_id && self.active.load(std::sync::atomic::Ordering::Acquire)
     }
 
-    pub(super) fn say(&self, id: &str, text: &str) {
-        let _ = self.asides.send((id.to_owned(), text.to_owned()));
+    pub(super) fn say(&self, id: &str, text: &str, lang: Option<&str>) {
+        let aside = (id.to_owned(), text.to_owned(), lang.map(str::to_owned));
+        let _ = self.asides.send(aside);
     }
 
     pub(super) fn said(&self) -> String {

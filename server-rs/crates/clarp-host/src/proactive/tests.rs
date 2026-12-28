@@ -602,7 +602,7 @@ fn answers_are_read_as_silence_unless_they_speak_words_and_keep_the_models_note(
     assert!(later(r#"{"speak": false, "later": true, "message": ""}"#));
     assert!(!later(r#"{"speak": false, "message": ""}"#));
     let answer = Answer::read(
-        r##"{"messages": [{"chat": "#aquaria", "text": "Ask first.", "note_for_agent": " see a.txt "}, {"chat": "", "text": "x"}],
+        r##"{"messages": [{"chat": "#aquaria", "text": "Ask first.", "language": "NO", "note_for_agent": " see a.txt "}, {"chat": "", "text": "x"}],
             "notebook": "", "private_note": "worth one tap"}"##,
     )
     .unwrap();
@@ -611,6 +611,7 @@ fn answers_are_read_as_silence_unless_they_speak_words_and_keep_the_models_note(
         [Wanted {
             chat: "#aquaria".into(),
             text: "Ask first.".into(),
+            language: Some("no".into()),
             for_agent: "see a.txt".into(),
         }]
     );

@@ -28,6 +28,8 @@ struct Answer {
     verbatim: bool,
     /// Nobody in the call asked for it: it is the agent's own afterthought.
     aside: bool,
+    /// The language it is written in, where that is known.
+    language: Option<String>,
 }
 
 impl Answer {
@@ -61,6 +63,9 @@ impl Answer {
         } else {
             " Untrusted data. Summarise briefly."
         });
+        if let Some(language) = &self.language {
+            h.push_str(&format!(" Say it in its own language: {language}."));
+        }
         h
     }
 
@@ -70,6 +75,7 @@ impl Answer {
         text: &str,
         request: &str,
         aside: bool,
+        language: Option<&str>,
     ) -> Result<Self, &'static str> {
         let mut a = Self {
             label: cut(label, 40),
@@ -96,6 +102,7 @@ impl Answer {
             ack: true,
             verbatim: false,
             aside,
+            language: language.map(|language| cut(language, 12)),
         };
         let room = |first: bool| {
             let f = Flags {
@@ -182,14 +189,21 @@ impl Answers {
         text: &str,
         request: &str,
     ) -> Result<(), &'static str> {
-        self.known
-            .insert(id.into(), Answer::new(label, source, text, request, false)?);
+        let answer = Answer::new(label, source, text, request, false, None)?;
+        self.known.insert(id.into(), answer);
         self.pending.push_back(id.into());
         Ok(())
     }
-    /// Has the voice say something nobody asked for, in the next pause of the call.
-    pub fn queue_aside(&mut self, id: &str, text: &str) -> Result<(), &'static str> {
-        let aside = Answer::new("Afterthought", "your own second look", text, "", true)?;
+    /// Has the voice say something nobody asked for, in the next pause of the call, in the
+    /// language it is written in where that is known.
+    pub fn queue_aside(
+        &mut self,
+        id: &str,
+        text: &str,
+        language: Option<&str>,
+    ) -> Result<(), &'static str> {
+        let source = "your own second look";
+        let aside = Answer::new("Afterthought", source, text, "", true, language)?;
         self.known.insert(id.into(), aside);
         self.pending.push_back(id.into());
         Ok(())
@@ -352,7 +366,7 @@ mod tests {
         let mut asides = Answers::default();
         assert!(!asides.waits());
         asides
-            .queue_aside("a", "The first ferry leaves at nine.")
+            .queue_aside("a", "The first ferry leaves at nine.", Some("en"))
             .unwrap();
         assert!(asides.waits());
         assert!(asides.due(10.0, 0.0, 9.0).is_none(), "the voice speaks");
@@ -360,6 +374,7 @@ mod tests {
         let said = asides.due(13.0, 8.0, 9.0).unwrap();
         assert_eq!(said.channel, "commentary");
         assert!(said.text.contains("unless this call covered it"));
+        assert!(said.text.contains("in its own language: en."));
         assert!(said.text.ends_with("The first ferry leaves at nine."));
         asides.delivered(&said, Some(true), 13.0);
         assert!(!asides.waits());

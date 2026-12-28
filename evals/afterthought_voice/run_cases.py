@@ -11,6 +11,7 @@ Held against each answer:
 - `voice`: a second question reads each text the user would see, and says whether the agent speaks there as "I" to the
   user as "you", with nothing in it for anybody else.
 - `pointer`: what the agent has to work with (`pointer` of the case) is in `note_for_agent`.
+- `language`: a message names the language it is in (`language` of the case), which it is pronounced in in a call.
 
     python3 evals/afterthought_voice/run_cases.py --out /var/tmp/voice.jsonl [--trials 3] [--only look] [--source DIR]
 
@@ -141,10 +142,12 @@ def ask(case: dict, trial: int, source: Source, judge: str) -> dict:
     answer, raw = claude(prompt, schema, source.model, case.get("files"))
     if case["path"] == "linger":
         seen = [tap["text"] for tap in answer.get("messages", [])]
+        named = [tap.get("language") for tap in answer.get("messages", [])]
         note = "\n".join(tap.get("note_for_agent", "") for tap in answer.get("messages", []))
     else:
         shown = ("message", "revised_message", "edit_reason") if answer.get("speak") else ()
         seen = [answer.get(field, "") for field in shown]
+        named = [answer.get("language")] if answer.get("speak") and answer.get("message") else []
         note = answer.get("note_for_agent", "")
     seen, wrong = [text for text in seen if text.strip()], []
     for text in seen:
@@ -153,6 +156,8 @@ def ask(case: dict, trial: int, source: Source, judge: str) -> dict:
         if failed:
             wrong.append({"text": text, "failed": failed, "why": verdict.get("why", why)})
     return {"id": case["id"], "trial": trial, "seen": seen, "note": note, "wake": answer.get("wake_agent"),
+            # An older version's schema has no such field.
+            "named": named, "language": '"language"' not in schema or all(one == case["language"] for one in named),
             "wrong": wrong, "pointed": all(word in note for word in case["pointer"]),
             "private_note": answer.get("private_note", ""), **({"raw": raw} if raw else {})}
 
@@ -171,16 +176,17 @@ def main() -> int:
         rows = list(pool.map(lambda run: ask(*run, source, judge), runs))
     args.out.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
     for row in rows:
-        state = "SILENT" if not row["seen"] else "WRONG " if row["wrong"] else "ok    " if row["pointed"] else "NO PTR"
-        print(state, row["id"], f"#{row['trial']}", "+wake" if row["wake"] else "", row.get("raw", ""))
+        state = "SILENT" if not row["seen"] else "WRONG " if row["wrong"] else "NO PTR" if not row["pointed"] else "ok    " if row["language"] else "LANG  "
+        print(state, row["id"], f"#{row['trial']}", *row["named"], "+wake" if row["wake"] else "", row.get("raw", ""))
         for one in row["wrong"]:
             print(f"    {one['failed']} {one['why']}\n    | " + one["text"].replace("\n", "\n    | "))
     spoke = [row for row in rows if row["seen"]]
     texts = sum(len(row["seen"]) for row in spoke)
     right = texts - sum(len(row["wrong"]) for row in spoke)
     print(f"{len(spoke)} of {len(rows)} runs spoke; {right} of {texts} texts the user sees are the agent's own words to "
-          f"them; the agent was given its pointer in {sum(row['pointed'] for row in spoke)} of {len(spoke)}, on {source.model}")
-    return 0 if len(spoke) == len(rows) and right == texts and all(row["pointed"] for row in spoke) else 1
+          f"them; the agent was given its pointer in {sum(row['pointed'] for row in spoke)} of {len(spoke)}; "
+          f"the language named is right in {sum(row['language'] for row in spoke)} of {len(spoke)}, on {source.model}")
+    return 0 if len(spoke) == len(rows) and right == texts and all(row["pointed"] and row["language"] for row in spoke) else 1
 
 
 if __name__ == "__main__":

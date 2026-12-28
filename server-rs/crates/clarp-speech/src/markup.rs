@@ -395,7 +395,13 @@ pub fn speak_blocks(text: &str) -> Vec<SpeakBlock> {
 fn language_marked(attributes: &str) -> Option<String> {
     let found = LANG_ATTRIBUTE.captures(attributes)?;
     let value = found.iter().skip(1).flatten().next()?;
-    let tag = value.as_str().trim().to_ascii_lowercase();
+    language_tag(value.as_str())
+}
+
+/// The language a writer names for its own words, in small letters: nothing unless its first part
+/// has the form of a language code (`en`, `nb-NO`).
+pub fn language_tag(named: &str) -> Option<String> {
+    let tag = named.trim().to_ascii_lowercase();
     let code = tag.split(['-', '_']).next().unwrap_or("");
     let is_code = (2..=3).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_lowercase());
     is_code.then_some(tag)

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clarp_actor::conversation::{Versioned, Which};
+use clarp_speech::markup::language_tag;
 use serde_json::{Value, json};
 
 use super::audit::{self, Entry, Verdict};
@@ -74,7 +75,7 @@ This run is outside all of those chats: start a helper with `CLARP_SESSION` set 
 {new}
 </new>";
 
-const SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["messages","notebook","private_note"],"properties":{"messages":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["chat","text","note_for_agent"],"properties":{"chat":{"type":"string"},"text":{"type":"string","description":"exact message to the user, as the agent of that chat says it to them"},"note_for_agent":{"type":"string","description":"for the session of that chat alone, the user never sees it; empty when there is nothing to add"}}},"description":"taps to send the user now; usually empty"},"notebook":{"type":"string","description":"the whole notebook as it should be from now on; empty keeps it unchanged"},"private_note":{"type":"string","description":"one or two lines for the log"}}}"#;
+const SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["messages","notebook","private_note"],"properties":{"messages":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["chat","text","language","note_for_agent"],"properties":{"chat":{"type":"string"},"text":{"type":"string","description":"exact message to the user, as the agent of that chat says it to them"},"language":{"type":"string","description":"ISO 639-1 code of the language `text` is written in, like `en` or `no`: said aloud, it is pronounced as that language"},"note_for_agent":{"type":"string","description":"for the session of that chat alone, the user never sees it; empty when there is nothing to add"}}},"description":"taps to send the user now; usually empty"},"notebook":{"type":"string","description":"the whole notebook as it should be from now on; empty keeps it unchanged"},"private_note":{"type":"string","description":"one or two lines for the log"}}}"#;
 
 /// How often it looks whether it is time to think.
 const TICK: Duration = Duration::from_secs(15 * 60);
@@ -303,10 +304,12 @@ async fn sweep(app: &App) -> Option<String> {
         let looked = Looked {
             since_ms: now_ms,
             checked: None,
-            found: &json!({"message": tap.text, "note_for_agent": tap.for_agent}).to_string(),
+            found: &json!({"message": tap.text, "language": tap.language, "note_for_agent": tap.for_agent})
+                .to_string(),
         };
         let found = Found {
             message: Some(tap.text.clone()),
+            language: tap.language.clone(),
             rewritten: None,
             for_agent: tap.for_agent.clone(),
             wake: false,
@@ -406,6 +409,8 @@ pub(crate) fn fresh(
 pub(crate) struct Wanted {
     pub chat: String,
     pub text: String,
+    /// The language its model says the text is in.
+    pub language: Option<String>,
     pub for_agent: String,
 }
 
@@ -431,6 +436,7 @@ impl Answer {
                         (!chat.is_empty() && !text.is_empty()).then(|| Wanted {
                             chat: chat.to_owned(),
                             text: text.to_owned(),
+                            language: words("language").and_then(language_tag),
                             for_agent: words("note_for_agent").unwrap_or_default().to_owned(),
                         })
                     })
