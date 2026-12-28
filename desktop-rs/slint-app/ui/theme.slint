@@ -284,10 +284,12 @@ export global Look {
     out property <length> page-limit: Grid.u520;
     out property <length> nav-width: Grid.u110;
     out property <length> nav-breakpoint: Grid.u320;
-    public pure function detail-inset(wide: bool) -> length {
-        return wide ? Space.panel : self.page-inset;
-    }
     out property <length> panel-inset: Space.medium;
+    // Below the navigation breakpoint the results are a compact panel.
+    // The extra width keeps wrapped rows within keyboard page distances.
+    public pure function detail-inset(wide: bool) -> length {
+        return wide ? Space.panel : self.panel-inset;
+    }
     out property <length> card-x: Space.large;
     out property <length> card-y: Space.gutter;
     // Match nested frames to their inset.
