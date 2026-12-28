@@ -26198,15 +26198,14 @@ fn an_agent_that_asked_for_it_is_given_a_heartbeat_and_what_it_answers_is_counte
     wait_for("the heartbeat", || {
         !rows("heartbeat", "assistant").is_empty() && host.state(&echo) == "done"
     });
-    // A chat shows neither the prompt nor an answer that carries the word: both are the
-    // Host's own business. What the agent answered is in its profile as it was said (the
-    // scripted agent says the first line of what it was told: the prompt's own words).
+    // The scripted agent echoes a sentence containing the marker. The
+    // incoming wake is private, but the answer must remain visible.
     let asked = rows("heartbeat", "user");
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0]["text"], "Automated heartbeat check");
     let answers = rows("heartbeat", "assistant");
     assert_eq!(answers.len(), 1);
-    assert_eq!(answers[0]["text"], NOTHING_TO_DO);
+    assert_eq!(answers[0]["text"], PROMPT);
     assert!(rows("user", "user").is_empty() && rows("user", "assistant").is_empty());
     let shown = status();
     let schedule = &shown["schedule"];
