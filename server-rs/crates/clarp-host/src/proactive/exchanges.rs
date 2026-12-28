@@ -234,20 +234,25 @@ pub(crate) fn transcript(
     }
     let this = &exchanges[at];
     lines.push(format!("[{}] User: {}", when(this.ts_ms), this.user));
-    if !this.tools.is_empty() {
-        let left_out = (this.tools_before > 0).then(|| {
-            let before = this.tools_before;
-            format!("- (the {before} calls before these are not shown)")
-        });
-        let shown = this.tools.iter().map(|line| format!("- {line}"));
-        let tools: Vec<String> = left_out.into_iter().chain(shown).collect();
-        lines.push(format!(
-            "(Agent tool calls during this turn, abbreviated:)\n{}",
-            tools.join("\n")
-        ));
-    }
+    lines.extend(tools_told(this));
     lines.push(format!("Agent (the quick reply): {}", this.reply()));
     lines.join("\n\n")
+}
+
+/// The tools the agent used in an exchange, as a part of what is told of it; `None` for none.
+fn tools_told(exchange: &Exchange) -> Option<String> {
+    if exchange.tools.is_empty() {
+        return None;
+    }
+    let before = exchange.tools_before;
+    let left_out =
+        (before > 0).then(|| format!("- (the {before} calls before these are not shown)"));
+    let shown = exchange.tools.iter().map(|line| format!("- {line}"));
+    let tools: Vec<String> = left_out.into_iter().chain(shown).collect();
+    Some(format!(
+        "(Agent tool calls during this turn, abbreviated:)\n{}",
+        tools.join("\n")
+    ))
 }
 
 fn shortened(exchange: &Exchange, when: impl Fn(i64) -> String) -> String {
@@ -264,41 +269,157 @@ fn shortened(exchange: &Exchange, when: impl Fn(i64) -> String) -> String {
     )
 }
 
-/// What came into the chat after the turn `turn`, which ended at `ended_ms`: what later turns
-/// answered to the same words of the user's, the exchanges since, shortened, and the taps the user
-/// was given meanwhile, in the order they came. `None` where the chat still stands at that turn.
+/// How far a reader of a chat had read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReadTo {
+    /// To the end of this turn, which ended then.
+    Turn { turn: u64, ended_ms: i64 },
+    /// To this revision.
+    Revision(u64),
+}
+
+/// What came into the chat after what was read of it, whole and in the order it came: what later
+/// turns answered to the same words of the user's, the exchanges since with the tools the agent
+/// used, what the agent did when no user asked (a job of its own that ended, a schedule), and the
+/// taps the user was given meanwhile. `None` where the chat still stands where it was read to.
 pub(crate) fn since(
     rows: &[Versioned],
-    turn: u64,
-    ended_ms: i64,
+    read: ReadTo,
     when: impl Fn(i64) -> String,
 ) -> Option<String> {
-    let all = pair(rows);
+    let is_new = |revision: u64, ts_ms: i64| match read {
+        ReadTo::Turn { ended_ms, .. } => ts_ms >= ended_ms,
+        ReadTo::Revision(to) => revision > to,
+    };
     let mut lines: Vec<(i64, String)> = Vec::new();
-    // A turn no longer among the newest rows has only newer ones after it.
-    let mut from = 0;
-    if let Some(at) = all.iter().rposition(|exchange| exchange.has_turn(turn)) {
-        from = at + 1;
-        let more = all[at].replies.iter().filter(|(of, _, _)| *of > turn);
-        lines.extend(more.map(|(_, text, _)| {
-            let text = cut(text, 2500);
-            (
-                ended_ms,
-                format!("Agent, to the rest of the same words: {text}"),
-            )
-        }));
+    let mut all = pair(rows);
+    match read {
+        ReadTo::Turn { turn, ended_ms } => {
+            // A turn no longer among the newest rows has only newer ones after it.
+            if let Some(at) = all.iter().rposition(|exchange| exchange.has_turn(turn)) {
+                let more = all[at].replies.iter().filter(|(of, _, _)| *of > turn);
+                lines.extend(more.map(|(_, text, _)| {
+                    let said = format!("Agent, to the rest of the same words: {text}");
+                    (ended_ms, said)
+                }));
+                all.drain(..=at);
+            }
+        }
+        ReadTo::Revision(to) => all.retain(|exchange| exchange.revision > to),
     }
-    let after = all[from..].iter();
-    lines.extend(after.map(|exchange| (exchange.ts_ms, shortened(exchange, &when))));
-    let told = rows.iter().filter(|row| row.ts_ms >= ended_ms);
-    lines.extend(told.filter_map(|row| {
-        let (_, text) = tap(row)?;
-        let said = format!("[{}] You told the user: {text}", when(row.ts_ms));
+    let new_rows = || rows.iter().filter(|row| is_new(row.revision, row.ts_ms));
+    let beside: Vec<(i64, String)> = new_rows().filter_map(beside_its_turns).collect();
+    lines.extend(all.iter().map(|exchange| {
+        let at = when(exchange.ts_ms);
+        let mut told = vec![format!("[{at}] User: {}", exchange.user)];
+        told.extend(tools_told(exchange));
+        let reply = exchange.reply();
+        if !reply.is_empty() {
+            told.push(format!("Agent: {reply}"));
+        } else if !beside.iter().any(|(at, _)| *at >= exchange.ts_ms) {
+            told.push("Agent: (has not answered this yet)".to_owned());
+        }
+        (exchange.ts_ms, told.join("\n\n"))
+    }));
+    lines.extend(beside.iter().map(|(at, text)| {
+        let said = format!("[{}] Agent, beside its work: {text}", when(*at));
+        (*at, said)
+    }));
+    lines.extend(unasked(new_rows()).iter().map(|own| {
+        let mut told = vec![format!(
+            "[{}] (The agent worked without being asked by the user.)",
+            when(own.ts_ms)
+        )];
+        told.extend(tools_told(own));
+        told.extend(
+            Some(own.reply())
+                .filter(|reply| !reply.is_empty())
+                .map(|reply| format!("Agent: {reply}")),
+        );
+        (own.ts_ms, told.join("\n\n"))
+    }));
+    lines.extend(new_rows().filter_map(|row| {
+        let at = when(row.ts_ms);
+        let said = match (&row.entry, tap(row)) {
+            (_, Some((_, text))) => format!("[{at}] You told the user: {text}"),
+            (Entry::Note(note), _) if row.coordination.is_none() && !row.live => {
+                format!("[{at}] Agent, in a note: {}", note.text.trim())
+            }
+            _ => return None,
+        };
         Some((row.ts_ms, said))
     }));
     lines.sort_by_key(|(at, _)| *at);
     let lines: Vec<String> = lines.into_iter().map(|(_, line)| line).collect();
     (!lines.is_empty()).then(|| lines.join("\n\n"))
+}
+
+/// What the front desk told the user in the agent's name: a reply of no turn (`turn: 0`), which no
+/// exchange has.
+fn beside_its_turns(row: &Versioned) -> Option<(i64, String)> {
+    match &row.entry {
+        Entry::Reply(reply) if reply.turn == 0 && !row.live && row.coordination.is_none() => {
+            let text = clean_for_display(&reply.text, false).trim().to_owned();
+            (!text.is_empty()).then_some((row.ts_ms, text))
+        }
+        _ => None,
+    }
+}
+
+/// What the agent did and said in turns that neither the user nor another agent asked for, a turn
+/// each. Such a turn is no exchange of the user's, and may still have settled what was open.
+fn unasked<'a>(rows: impl Iterator<Item = &'a Versioned>) -> Vec<Exchange> {
+    let mut out: Vec<Exchange> = Vec::new();
+    for row in rows.filter(|row| !row.live && row.coordination.is_none()) {
+        let (turn, origin) = match &row.entry {
+            Entry::Reply(reply) => (reply.turn, &reply.origin),
+            Entry::Tool(tool) => (tool.turn, &tool.origin),
+            _ => continue,
+        };
+        if origin.is_user_send() || turn == 0 {
+            continue;
+        }
+        let at = out.iter().rposition(|own| own.has_turn(turn));
+        let at = at.unwrap_or_else(|| {
+            out.push(Exchange {
+                turns: vec![turn],
+                ts_ms: row.ts_ms,
+                ..Exchange::default()
+            });
+            out.len() - 1
+        });
+        let own = &mut out[at];
+        match &row.entry {
+            Entry::Reply(reply) => {
+                let text = clean_for_display(&reply.text, false).trim().to_owned();
+                if !text.is_empty() {
+                    own.said(turn, text, row.commentary);
+                }
+                for tool in &row.tools {
+                    used(own, tool);
+                }
+            }
+            Entry::Tool(tool) => used(own, tool),
+            _ => {}
+        }
+    }
+    out.retain(Exchange::answered);
+    out
+}
+
+/// The exchange a finding is about, with those before it, as its check read them: the newest one
+/// the reader had read. `None` where it is no longer among `rows`.
+pub(crate) fn checked(
+    rows: &[Versioned],
+    read: ReadTo,
+    when: impl Fn(i64) -> String,
+) -> Option<String> {
+    let all = pair(rows);
+    let at = all.iter().rposition(|exchange| match read {
+        ReadTo::Turn { turn, .. } => exchange.has_turn(turn),
+        ReadTo::Revision(to) => exchange.revision <= to,
+    })?;
+    Some(transcript(&all, at, when))
 }
 
 /// The track that delivered this row as a tap, and its words.

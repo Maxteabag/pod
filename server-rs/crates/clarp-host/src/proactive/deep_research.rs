@@ -161,7 +161,7 @@ async fn run(
     let mut verdict = Verdict {
         outcome: "silent",
         note: thought.note,
-        message: String::new(),
+        ..Verdict::default()
     };
     if thought.message.is_none() {
         return verdict;
@@ -178,10 +178,8 @@ async fn run(
         return verdict;
     };
     let looked = Looked {
-        conversation_id: &corrected.conversation_id,
-        turn: corrected.turn,
         since_ms,
-        checked: &corrected.checked,
+        checked: Some(&corrected.checked),
         found: &answer,
     };
     let finding = Held {

@@ -21,9 +21,11 @@
 //! and the time a run may take ([`WITHIN`]). No number of taps a day is too many: the model is told
 //! what the user heard today ([`ledger`]) and judges whether this is worth another.
 //!
-//! What a check says goes into the chat after the answer it is about, never ahead of a newer one
-//! that is on its way: while the agent answers the user, a Second Thought and its deep research
-//! wait ([`held`]) and are judged once more when the answer is there.
+//! What a check says goes into the chat after the answer it is about, and not into the middle of a
+//! newer one: while the agent answers the user, a finding waits ([`held`]) for that answer, and for
+//! one more at most. Right before it is said it is held against the chat as it is by then: where
+//! anything came since, its model lets it go, words it anew or says it as it is ([`freshness`]).
+//! While the user is in a call with the agent it is said aloud there too ([`deliver`]).
 //!
 //! The checks run outside the agent's session, so the agent is told of what reached the user at
 //! the head of its next turn's prompt (`clarp_actor::Actor::tap`). Where the model finds that the
@@ -31,13 +33,14 @@
 //!
 //! Quiet hours limit what reaches the user (enforced in [`deliver`]). A Second Thought thinks
 //! whatever the hour; what it finds then is held ([`held`]) and judged once more when it may be
-//! said. Lingering sweeps outside quiet hours only.
+//! said. Lingering begins its sweeps outside quiet hours only.
 //!
 //! Where the owner asks for it, why each check spoke or stayed silent is kept ([`audit`]).
 
 pub(crate) mod audit;
 mod deep_research;
 pub(crate) mod exchanges;
+mod freshness;
 pub(crate) mod held;
 pub(crate) mod ledger;
 mod lingering;
@@ -55,6 +58,7 @@ use clarp_actor::{Tap, Tapped};
 use clarp_kernel::python;
 use serde_json::{Value, json};
 
+use crate::calls::InCall;
 use crate::edge::App;
 use crate::features::janitor_defaults::JanitorDefaults;
 use crate::fleet::{AgentRecord, Directory, Member};
@@ -514,6 +518,12 @@ async fn answering(member: &Member) -> bool {
     member.agent.answers_the_user().await.unwrap_or(false)
 }
 
+/// The turn of the agent's that ended last.
+fn last_turn(member: &Member) -> Option<u64> {
+    let view = member.agent.view();
+    view.status.last.as_ref().map(|turn| turn.id.0)
+}
+
 /// What became of a tap handed to [`deliver`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Delivery {
@@ -542,9 +552,21 @@ fn still_on(app: &App, member: &Member, track: Track) -> bool {
 
 /// Writes a tap into the agent's chat as a quiet row of the Host's, once under `name`, after the
 /// last checks of the hard boundaries, any of which may have changed since the run began: the
-/// track is still on for this agent and the agent still here, it is not quiet hours, and what is
-/// about an earlier turn does not go ahead of an answer that is on its way.
-async fn deliver(app: &App, member: &Member, track: Track, name: &str, text: &str) -> Delivery {
+/// track is still on for this agent and the agent still here, it is not quiet hours, and it does
+/// not go ahead of an answer that is on its way unless it waited for enough of them.
+///
+/// In a `call` the same words are said aloud. A call whose sound is clips says them as a line of the
+/// agent's, after those that wait: lines are spoken one at a time, and the phone plays none over its
+/// user. A call held live with a voice is handed them for its next pause.
+async fn deliver(
+    app: &App,
+    member: &Member,
+    finding: &held::Held,
+    name: &str,
+    text: &str,
+    call: Option<&InCall>,
+) -> Delivery {
+    let track = finding.track();
     if !still_on(app, member, track) {
         return Delivery::Off;
     }
@@ -559,8 +581,11 @@ async fn deliver(app: &App, member: &Member, track: Track, name: &str, text: &st
         id: row_id.clone(),
         by: track.word().to_owned(),
         text: text.to_owned(),
-        // A sweep of Lingering is about no one turn, and what it says now is not kept for later.
-        waits_for_the_answer: track != Track::Lingering,
+        waits_for_the_answer: finding.waits_for_the_answer(),
+        aloud_in: match call {
+            Some(InCall::Clips(call_id)) => Some(call_id.clone()),
+            Some(InCall::Live(_)) | None => None,
+        },
     };
     match member.agent.tap(tap).await {
         Ok(Tapped::Written) => {
@@ -571,6 +596,9 @@ async fn deliver(app: &App, member: &Member, track: Track, name: &str, text: &st
                 text: text.to_owned(),
             };
             ledger::said(app, &day_of(&local_now(app)), said);
+            if let Some(InCall::Live(call_id)) = call {
+                app.calls.say_live(call_id, &row_id, text).await;
+            }
             Delivery::Said
         }
         // It was said before the Host went away: nobody hears it twice.

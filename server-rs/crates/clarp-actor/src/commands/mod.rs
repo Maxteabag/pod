@@ -422,15 +422,15 @@ impl Actor {
         text: &str,
         now_ms: i64,
     ) -> Result<(bool, Outputs), ActorError> {
-        self.note_with(id, text, None, now_ms)
+        self.note_with(id, text, Vec::new(), now_ms)
     }
 
-    /// [`Actor::note`], with another item in the same append.
+    /// [`Actor::note`], with other items in the same append.
     pub(super) fn note_with(
         &mut self,
         id: &str,
         text: &str,
-        with: Option<NewItem>,
+        with: Vec<NewItem>,
         now_ms: i64,
     ) -> Result<(bool, Outputs), ActorError> {
         if id.is_empty() || text.trim().is_empty() || self.row(id)?.is_some() {
@@ -452,8 +452,8 @@ impl Actor {
         });
         let mut batch = self.recorder.batch();
         batch.item(written(&notice, now_ms)?);
-        if let Some(with) = with {
-            batch.item(with);
+        for item in with {
+            batch.item(item);
         }
         batch.commit()?;
         let out = Outputs {

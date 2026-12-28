@@ -98,9 +98,15 @@ fn row(host: &Host, session: &str) -> Value {
 }
 
 pub(crate) fn checks(place: &Place) -> Vec<Value> {
-    std::fs::read_to_string(place.root.join("checks.jsonl"))
-        .unwrap_or_default()
-        .lines()
+    kept(place, "checks.jsonl")
+}
+
+/// What the stand-in wrote into this file, but for a line it is still writing.
+pub(crate) fn kept(place: &Place, name: &str) -> Vec<Value> {
+    let kept = std::fs::read_to_string(place.root.join(name)).unwrap_or_default();
+    let whole = kept.rfind('\n').map_or("", |end| &kept[..end]);
+    let lines = whole.lines();
+    lines
         .map(|line| serde_json::from_str(line).unwrap())
         .collect()
 }

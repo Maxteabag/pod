@@ -131,6 +131,10 @@ then enforces the record, so a stale phone cannot reach a held agent:
 5. The participant that received the utterance takes the floor, and an
    `invited` participant becomes `active` (a `route` change with an event).
 
+A tap of [proactive thinking](protocol.md#right-before-a-finding-is-said) in the chat of an agent
+that takes speech in the call is said in that agent's voice too (feature `afterthoughts_in_calls`):
+an `audio` event with the call's `call_id`. The other agents in the call are told of it in their block.
+
 Replies are ordinary turns: `audio` events carry the agent's own voice, and
 `agent-state` drives the speaking and thinking indicators.
 

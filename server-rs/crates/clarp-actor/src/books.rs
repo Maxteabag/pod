@@ -296,8 +296,12 @@ impl Actor {
     }
 
     /// A spoken line answers the owner if its durable reply says so. This also
-    /// reads lines kept before the current Host version, without reprojecting a chat.
+    /// reads lines kept before the current Host version, without reprojecting a chat. A line said in
+    /// a call is the owner's to hear as an answer is.
     pub fn line_answers_owner(&self, line: &Spoken) -> bool {
+        if line.call_id.is_some() {
+            return true;
+        }
         let Some(item) = self.recorder.log().find(&line.reply).ok().flatten() else {
             return false;
         };

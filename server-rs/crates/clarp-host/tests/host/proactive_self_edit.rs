@@ -9,11 +9,7 @@ const REVISED: &str = "Two files: a.txt and b.txt.";
 
 /// What the deep research was asked, and how each run was started.
 fn research(place: &Place) -> Vec<Value> {
-    std::fs::read_to_string(place.root.join("research.jsonl"))
-        .unwrap_or_default()
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect()
+    kept(place, "research.jsonl")
 }
 
 fn asked(check: &Value) -> &str {

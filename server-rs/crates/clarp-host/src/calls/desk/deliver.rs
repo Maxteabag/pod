@@ -412,7 +412,7 @@ impl Desk {
         .await;
         let mut said: Vec<(i64, usize, String, bool, String)> = Vec::new();
         let mut older_unread = false;
-        for ((agent_id, _), page) in targets.into_iter().zip(pages) {
+        for ((agent_id, member), page) in targets.into_iter().zip(pages) {
             let Ok(page) = page else {
                 older_unread = true;
                 continue;
@@ -422,7 +422,13 @@ impl Desk {
                     .entries
                     .first()
                     .is_some_and(|oldest| oldest.ts_ms >= call.started_at);
-            for (at, by_user, text) in said_in_the_call(&page.entries, call.started_at) {
+            let mut heard = said_in_the_call(&page.entries, call.started_at);
+            // An afterthought is said aloud in the agent's voice: the others in the call are told of
+            // it. The agent itself has it in a block of its own (`<clarp-afterthoughts>`).
+            if member.record.session != session {
+                heard.extend(afterthoughts(&page.entries, call.started_at));
+            }
+            for (at, by_user, text) in heard {
                 let text = markup::clean_for_display(text, true);
                 if !text.is_empty() {
                     said.push((at, said.len(), agent_id.to_owned(), by_user, text));
@@ -487,6 +493,22 @@ pub(in crate::calls) fn said_in_the_call(
         }
     }
     said
+}
+
+/// What the Host's checks told the user in this agent's chat since a call began.
+fn afterthoughts(
+    rows: &[clarp_actor::conversation::Versioned],
+    since_ms: i64,
+) -> impl Iterator<Item = (i64, bool, &str)> {
+    rows.iter()
+        .filter(move |row| row.ts_ms >= since_ms)
+        .filter_map(|row| match &row.entry {
+            clarp_kernel::conversation::Entry::Notice(notice) => {
+                crate::proactive::delivered_kind(&notice.id)?;
+                Some((row.ts_ms, false, notice.text.as_str()))
+            }
+            _ => None,
+        })
 }
 
 /// The opening line of a call the agent placed: its answer in the turn the Host began with the

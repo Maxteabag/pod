@@ -21,8 +21,10 @@ pub struct Tap {
     /// The check that found it, by its word.
     pub by: String,
     pub text: String,
-    /// It is about an earlier turn, and does not go ahead of an answer that is on its way.
+    /// It does not go ahead of an answer that is on its way.
     pub waits_for_the_answer: bool,
+    /// The call it is said aloud in, in the agent's voice, besides being written.
+    pub aloud_in: Option<String>,
 }
 
 /// What became of a [`Tap`].
@@ -151,12 +153,29 @@ impl Actor {
             return Ok((Tapped::Answering, Outputs::default()));
         }
         let unseen = self.afterthoughts.with(&tap.id, Some(&tap.by));
-        let with = unseen.item(now_ms)?;
-        let (written, out) = self.note_with(&tap.id, &tap.text, Some(with), now_ms)?;
+        // The lines go into the same append as the row: a tap that is in the chat is said, and one
+        // that is said is in the chat. They come after the lines that wait, and one is spoken at a
+        // time, so none is said over another.
+        let mut lines = Vec::new();
+        if let Some(call_id) = &tap.aloud_in {
+            lines = lines_of_written(&tap.id, 0, &tap.text, None, now_ms);
+            for line in &mut lines {
+                line.call_id = Some(call_id.clone());
+            }
+        }
+        let mut with = vec![unseen.item(now_ms)?];
+        for line in &lines {
+            with.push(record_item(kind::LINE, line.id.clone(), line, now_ms)?);
+        }
+        let (written, mut out) = self.note_with(&tap.id, &tap.text, with, now_ms)?;
         if !written {
             return Ok((Tapped::Again, out));
         }
         self.afterthoughts = unseen;
+        for line in &lines {
+            self.speech.apply(line);
+        }
+        out.changed.speech = !lines.is_empty();
         Ok((Tapped::Written, out))
     }
 

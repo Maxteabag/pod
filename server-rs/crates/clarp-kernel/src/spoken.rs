@@ -95,6 +95,10 @@ pub struct Line {
     /// The trace of the turn that said it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trace_id: Option<String>,
+    /// It is said in this call and nowhere else: a note of the Host's checks, which no turn of the
+    /// agent's said. Its clip names the call, so an app that is not in it plays nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_id: Option<String>,
     pub state: LineState,
     /// The clip it became: its number on this Host.
     #[serde(default, skip_serializing_if = "Option::is_none")]

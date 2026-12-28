@@ -30,7 +30,7 @@ pub use events::{
 pub(crate) use events::{mark_stall, queue_sender_name, waits_for};
 pub use media_jobs::{
     announcement, artifact_updated, attention_updated, audio, audio_across, audio_kept, audio_of,
-    computer_job, herald, job, job_timeline, job_updated, tts_error,
+    computer_job, herald, in_its_call, job, job_timeline, job_updated, tts_error,
 };
 pub use messages::{
     LOG_PAGE_BUDGET_BYTES, LOG_ROW_PREVIEW_FIELD_LIMIT_BYTES, LOG_ROW_PREVIEW_THRESHOLD_BYTES,

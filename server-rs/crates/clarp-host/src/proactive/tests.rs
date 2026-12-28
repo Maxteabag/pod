@@ -3,7 +3,7 @@ use clarp_kernel::conversation::{Entry, Message, Notice, Reply, ToolCall, ToolSt
 use clarp_kernel::turn::Origin;
 use serde_json::json;
 
-use super::exchanges::{self, Exchange};
+use super::exchanges::{self, Exchange, ReadTo};
 use super::held::{self, Held};
 use super::ledger::{self, Ledger};
 use super::lingering::{self, Answer};
@@ -12,6 +12,7 @@ use super::second_thought::Thought;
 use super::*;
 
 mod corrections;
+mod freshness;
 mod limits;
 mod trail;
 
@@ -149,8 +150,7 @@ fn finding(turn: u64, message: &str) -> Held {
         because: "quiet hours".into(),
         message: message.into(),
         note: "a new fact".into(),
-        not_before_ms: 0,
-        deep_research: false,
+        ..Held::default()
     }
 }
 
@@ -194,7 +194,22 @@ fn a_held_finding_is_judged_by_what_it_checked_what_else_waits_and_what_was_said
     let mut found = finding(1, "Your contract says three months.");
     found.ended_at_ms = 2_000;
     let others = [finding(7, "The invoice is due.")];
-    let read = released(&found, &others, &rows, true, "Saturday 08:00", "LIMITS");
+    let of = |same_chat: bool| {
+        let read = found.read_to(same_chat, found.ended_at_ms);
+        let checked = exchanges::checked(&rows, read, |ms| format!("{ms}"));
+        let since = exchanges::since(&rows, read, |ms| format!("{ms}"));
+        (checked, since.unwrap())
+    };
+    let (checked, since) = of(true);
+    let checked = checked.unwrap();
+    let read = released(
+        &found,
+        &others,
+        &checked,
+        &since,
+        "Saturday 08:00",
+        "LIMITS",
+    );
     let part = |name: &str| {
         let after = read.split(&format!("<{name}")).nth(1).unwrap();
         after.split(&format!("</{name}>")).next().unwrap()
@@ -215,11 +230,11 @@ fn a_held_finding_is_judged_by_what_it_checked_what_else_waits_and_what_was_said
     assert!(!part("since").contains("Can I cancel now?"), "{read}");
 
     // In a conversation begun since, its turn is none of the turns with the same number.
-    let read = released(&found, &[], &rows, false, "Saturday 08:00", "LIMITS");
+    let (checked, since) = of(false);
+    assert_eq!(checked, None);
+    assert!(since.contains("I sent the letter."), "{since}");
+    let read = released(&found, &[], "", &since, "Saturday 08:00", "LIMITS");
     assert!(read.contains("(nothing)"), "{read}");
-    assert!(read.contains("(No longer among the newest messages of the chat.)"));
-    assert!(read.contains("(The user began a new conversation with this agent.)"));
-    assert!(read.contains("Can I cancel now?"), "{read}");
 }
 
 fn row(entry: Entry, revision: u64, turn: Option<u64>) -> Versioned {
@@ -492,8 +507,9 @@ fn what_came_after_a_checked_turn_is_the_exchanges_and_taps_since() {
         row(call, 0, None),
         said("m3", "Now the tests", 3),
     ]);
-    let since =
-        |rows: &[Versioned], turn, ended| exchanges::since(rows, turn, ended, |ms| format!("{ms}"));
+    let since = |rows: &[Versioned], turn, ended_ms| {
+        exchanges::since(rows, ReadTo::Turn { turn, ended_ms }, |ms| format!("{ms}"))
+    };
     assert_eq!(since(&rows[..4], 2, 4000), None);
     // What a later turn answered to the same words came after the turn that is checked.
     assert_eq!(

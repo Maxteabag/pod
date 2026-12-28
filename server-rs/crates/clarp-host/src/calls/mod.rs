@@ -27,6 +27,7 @@ use clarp_kernel::calls::{At, Call, Calls, Contact};
 use clarp_kernel::rings::{self, Rings};
 use serde_json::Value;
 
+use crate::edge::App;
 use crate::fleet::Directory;
 
 /// What this desk keeps, declared once (`kept.rs`: the registry walks it at every start).
@@ -145,7 +146,50 @@ pub struct Desk {
     waited_for: std::sync::Mutex<clarp_calls::state::WaitTracker>,
 }
 
+/// The call a user is in with an agent, by how what the agent says reaches them there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum InCall {
+    /// The agent's lines are played as clips. The call's id.
+    Clips(String),
+    /// A voice holds the call live and says what it is handed. The call's id.
+    Live(String),
+}
+
 impl Desk {
+    /// The call the user is in with this agent now, where the agent can be heard. Nothing is changed
+    /// by asking; calls that cannot be read are none.
+    pub(crate) async fn call_with(&self, app: &App, agent_id: &str) -> Option<InCall> {
+        let now_ms = app.clock.now_ms();
+        let mut held = self.books.lock().await;
+        let books = Self::read(&mut held, app).await.ok()?;
+        let mut live = books.sessions.iter();
+        if let Some((call_id, _)) = live.find(|(_, running)| running.is_with(agent_id)) {
+            return Some(InCall::Live(call_id.clone()));
+        }
+        let call = books.calls.call_with(agent_id, now_ms)?;
+        Some(InCall::Clips(call.call_id.clone()))
+    }
+
+    /// Hands the voice of a live call something of its agent's to say in the next pause. Where the
+    /// call is over by now it is not said.
+    pub(crate) async fn say_live(&self, call_id: &str, id: &str, text: &str) {
+        let held = self.books.lock().await;
+        if let Some(running) = held.as_ref().and_then(|books| books.sessions.get(call_id)) {
+            running.say(id, text);
+        }
+    }
+
+    /// What was said so far in a call a voice holds live: no chat has it while the call is up.
+    /// Empty for every other call, whose words are in the chat.
+    pub(crate) async fn said_live(&self, call: &InCall) -> String {
+        let InCall::Live(call_id) = call else {
+            return String::new();
+        };
+        let held = self.books.lock().await;
+        let running = held.as_ref().and_then(|books| books.sessions.get(call_id));
+        running.map(live::Running::said).unwrap_or_default()
+    }
+
     /// Non-blocking check for whether any live voice call session is currently active.
     pub fn has_active_call(&self) -> bool {
         self.books

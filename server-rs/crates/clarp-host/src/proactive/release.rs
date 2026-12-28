@@ -4,24 +4,20 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use clarp_actor::conversation::{Versioned, Which};
-
 use super::audit::{self, Entry, Verdict};
 use super::deep_research::{self, Corrected};
+use super::freshness::{self, Asking, Fate, NOTHING_SINCE, ReadNow};
 use super::held::{self, Held};
-use super::second_thought::{
-    AGAIN_AFTER_MS, JUDGED_WITHIN, NEW_CHAT, ROWS, SPOKE, Thought, limits, shown,
-};
+use super::second_thought::{AGAIN_AFTER_MS, ALOUD, NOT_THERE, SPOKE, add_line, limits};
 use super::wake::{self, WAKE};
-use super::{Delivery, Settings, exchanges};
+use super::{Delivery, Settings, Track, exchanges};
 use crate::config::EffectiveGateway;
 use crate::edge::App;
 use crate::fleet::Member;
-use crate::once;
 
 /// What the model is asked of a finding that was held, once it may be said.
-const RELEASED: &str = "You're a sharp teammate of the user's. A while ago you checked an answer one \
-of their AI agents gave them and found something to say, but it had to wait. Now it may be said. \
+const RELEASED: &str = "You're a sharp teammate of the user's. A while ago you looked into something in \
+one of their chats with an AI agent and found something to say, but it had to wait. Now it may be said. \
 Judge, as a good colleague would, whether it is still worth saying.
 
 If it still matters, speak: write the exact message anew so that it fits the time it is and where \
@@ -35,22 +31,34 @@ const RELEASED_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"
 
 /// How often it looks whether something held may be said by now, while something is held.
 const RELEASE_EVERY: Duration = Duration::from_secs(15);
+/// The same while something held waits for no more than an answer: it is to come right after that
+/// answer, and not into whatever they talk of a while later.
+const ANSWER_LOOKED_FOR_EVERY: Duration = Duration::from_secs(1);
 
 pub(super) fn start(app: &App) {
     let app = app.clone();
     tokio::spawn(async move {
         loop {
             held::any(&app.config.data_dir).await;
-            release(&app).await;
-            tokio::time::sleep(RELEASE_EVERY).await;
+            let every = if release(&app).await {
+                ANSWER_LOOKED_FOR_EVERY
+            } else {
+                RELEASE_EVERY
+            };
+            tokio::select! {
+                () = tokio::time::sleep(every) => {}
+                () = held::another() => {}
+            }
         }
     });
 }
 
 /// Says what was held and may be said by now, where its model still finds it worth saying: the
-/// oldest first, one at a time, until it is quiet again.
-async fn release(app: &App) {
+/// oldest first, one at a time, until it is quiet again. Answers whether one of them waits for an
+/// answer that is on its way.
+async fn release(app: &App) -> bool {
     let dir = &app.config.data_dir;
+    let mut awaits_an_answer = false;
     for finding in held::all(dir) {
         let directory = app.fleet.directory();
         let settings = Settings::of(&directory);
@@ -71,24 +79,37 @@ async fn release(app: &App) {
                 outcome: "dropped: turned off",
                 note: finding.note.clone(),
                 message: finding.message.clone(),
+                freshness: "",
             };
             released_entry(app, &settings, &finding, Instant::now(), &dropped);
             continue;
         };
         if EffectiveGateway::for_app(app).profiles_only() || super::quiet_now(app, &settings) {
-            return;
+            return false;
         }
-        // What was found of an earlier turn waits for the answer that is on its way, and is judged
-        // with it: nothing is asked before.
-        if app.clock.now_ms() < finding.not_before_ms || super::answering(&member).await {
+        if app.clock.now_ms() < finding.not_before_ms {
+            continue;
+        }
+        // It waits for the answer that is on its way, and is judged with it: nothing is asked
+        // before. How many it waited for is kept with it.
+        let answering = super::answering(&member).await;
+        let looked = finding.looked_at(answering, super::last_turn(&member));
+        if looked != finding {
+            held::keep(dir, looked.clone());
+        }
+        let finding = looked;
+        if answering && finding.waits_for_the_answer() {
+            awaits_an_answer = true;
             continue;
         }
         let began = Instant::now();
         let Some(verdict) = say_held(app, &settings, &member, &finding).await else {
+            awaits_an_answer |= super::answering(&member).await;
             continue;
         };
         released_entry(app, &settings, &finding, began, &verdict);
     }
+    awaits_an_answer
 }
 
 /// Logs and records what became of a held finding.
@@ -109,7 +130,7 @@ fn released_entry(
         verdict.outcome
     );
     let mut entry = Entry::of(app, settings, finding.track(), about, began, verdict);
-    entry.turn_id = Some(finding.turn);
+    entry.turn_id = finding.sweep.is_none().then_some(finding.turn);
     audit::record(app, &entry);
 }
 
@@ -125,90 +146,89 @@ async fn say_held(
     let wait_until = |not_before_ms: i64| {
         let waits = Held {
             not_before_ms,
+            awaits: None,
             ..finding.clone()
         };
         held::keep(dir, waits);
     };
     let again = app.clock.now_ms() + AGAIN_AFTER_MS;
-    let which = Which::WithoutAutomatedOrCoordination;
-    let Ok(page) = member.agent.tail(ROWS, which).await else {
-        wait_until(again);
-        return None;
-    };
     let others: Vec<Held> = held::all(dir)
         .into_iter()
         .filter(|other| other.found_at_ms != finding.found_at_ms || other.turn != finding.turn)
         .collect();
     let same_chat = member.record.conversation_id == finding.conversation_id;
-    let now = app.clock.now_ms();
-    let mut asked = released(
-        finding,
-        &others,
-        &page.entries,
-        same_chat,
-        &super::written(now),
-        &limits(app, settings),
-    );
-    // Another janitor may have brought the user the same while it waited.
-    asked.push_str(&shown(member, finding.ended_at_ms, now));
-    let reading = clarp_backend::Reading {
+    let limits = limits(app, settings);
+    let asking = |now: &ReadNow| Asking {
         instructions: format!("{RELEASED}\n\n{WAKE}"),
-        asked,
-        schema: RELEASED_SCHEMA.to_owned(),
-        model: settings.model_asked(),
-        effort: settings.effort_asked(),
-        ..clarp_backend::Reading::default()
+        asked: released(
+            finding,
+            &others,
+            &checked(finding, now, same_chat),
+            now.stands.since.as_deref().unwrap_or(NOTHING_SINCE),
+            &super::written(app.clock.now_ms()),
+            &limits,
+        ),
+        schema: RELEASED_SCHEMA,
     };
-    let answer = once::read_on(app, &settings.provider, &reading, JUDGED_WITHIN).await;
-    let judged = match answer {
-        Ok(answer) => Thought::read(&answer),
-        Err(why) => {
-            eprintln!(
-                "clarp-host: whether a held second thought still matters was not answered: {}",
-                why.words()
-            );
-            None
-        }
-    };
-    let Some(judged) = judged else {
-        wait_until(again);
-        return None;
-    };
+    // It waited: the time it is has changed, whatever the chat did, so its model is always asked.
+    let since_ms = finding.ended_at_ms;
+    let settled = freshness::settle(app, settings, member, finding, since_ms, None, asking).await;
     let mut verdict = Verdict {
-        outcome: "silent: no longer matters",
-        note: format!("{}\n{}", finding.note.trim(), judged.note.trim()),
-        message: String::new(),
+        outcome: SPOKE,
+        note: finding.note.clone(),
+        ..Verdict::default()
     };
-    let Some(message) = judged.message else {
-        if judged.later {
-            wait_until(tomorrow_ms(app));
-            verdict.outcome = "held: for another day";
-            verdict.message.clone_from(&finding.message);
-        } else {
-            held::let_go(dir, finding);
+    let (worded, call) = match settled {
+        Fate::Say(worded, call) => (worded, call),
+        Fate::Silent { note, later } => {
+            add_line(&mut verdict.note, &note);
+            if later {
+                wait_until(tomorrow_ms(app));
+                verdict.outcome = "held: for another day";
+                verdict.message.clone_from(&finding.message);
+            } else {
+                held::let_go(dir, finding);
+                verdict.outcome = "silent: no longer matters";
+                verdict.freshness = freshness::DROPPED;
+            }
+            return Some(verdict);
         }
-        return Some(verdict);
+        // The agent began to answer the user: it waits on, and is judged again.
+        Fate::Answering => return None,
+        Fate::Unanswered | Fate::Unreadable => {
+            wait_until(again);
+            return None;
+        }
     };
-    let name = finding.row_name(same_chat);
-    verdict.outcome = match super::deliver(app, member, finding.track(), &name, &message).await {
+    add_line(&mut verdict.note, &worded.note);
+    verdict.freshness = worded.freshness;
+    let (name, message) = (finding.row_name(same_chat), worded.message);
+    let said = super::deliver(app, member, finding, &name, &message, call.as_ref());
+    match said.await {
         Delivery::Said => {
             held::let_go(dir, finding);
-            if judged.wake {
+            if call.is_some() {
+                verdict.note.push_str(ALOUD);
+            }
+            if worded.wake {
                 wake::now(app, member, finding.track(), &name, &mut verdict.note).await;
             }
-            // Deep research is followed by nothing.
-            if !finding.deep_research {
+            // Deep research and a sweep are followed by nothing.
+            if finding.track() == Track::SecondThought {
+                let now = ReadNow::of(app, member, finding, since_ms).await;
                 let corrected = Corrected {
                     conversation_id: finding.conversation_id.clone(),
                     turn: finding.turn,
                     ended_at_ms: finding.ended_at_ms,
-                    checked: checked(finding, &page.entries, same_chat),
+                    checked: now.map_or_else(
+                        || NOT_THERE.to_owned(),
+                        |now| checked(finding, &now, same_chat),
+                    ),
                     correction: message.clone(),
                     in_place: false,
                 };
                 deep_research::follow(app, member, corrected);
             }
-            SPOKE
         }
         // It became quiet while the model judged, or the agent began to answer the user: it waits
         // on, and is judged again.
@@ -219,9 +239,9 @@ async fn say_held(
         }
         Delivery::Off => {
             held::let_go(dir, finding);
-            "dropped: turned off"
+            verdict.outcome = "dropped: turned off";
         }
-    };
+    }
     verdict.message = message;
     Some(verdict)
 }
@@ -236,35 +256,22 @@ fn tomorrow_ms(app: &App) -> i64 {
 }
 
 /// The exchange a held finding is about, with those before it, as its check read them.
-fn checked(finding: &Held, rows: &[Versioned], same_chat: bool) -> String {
-    let all = exchanges::pair(rows);
-    let at = all
-        .iter()
-        .rposition(|exchange| same_chat && exchange.has_turn(finding.turn));
-    at.map_or_else(
-        || "(No longer among the newest messages of the chat.)".to_owned(),
-        |at| exchanges::transcript(&all, at, super::written),
-    )
+fn checked(finding: &Held, now: &ReadNow, same_chat: bool) -> String {
+    let read = finding.read_to(same_chat, finding.ended_at_ms);
+    let checked = exchanges::checked(&now.rows, read, super::written);
+    checked.unwrap_or_else(|| NOT_THERE.to_owned())
 }
 
 /// What the model reads of a held finding: the time, the limits, what else waits, the exchange it
-/// checked, what it found, and all that was said since.
+/// checked, what it found, and all that came since.
 pub(super) fn released(
     finding: &Held,
     others: &[Held],
-    rows: &[Versioned],
-    same_chat: bool,
+    checked: &str,
+    since: &str,
     now: &str,
     limits: &str,
 ) -> String {
-    let checked = checked(finding, rows, same_chat);
-    // The turns of another conversation are none of this one's: all of it came since.
-    let turn = if same_chat { finding.turn } else { u64::MAX };
-    let since = exchanges::since(rows, turn, finding.ended_at_ms, super::written);
-    let mut since = since.unwrap_or_else(|| "(Nothing was said in the chat since.)".to_owned());
-    if !same_chat {
-        since.insert_str(0, &format!("{NEW_CHAT}\n\n"));
-    }
     let mut waiting = String::new();
     for other in others {
         let (at, text) = (super::written(other.found_at_ms), &other.message);

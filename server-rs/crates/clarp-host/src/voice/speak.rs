@@ -554,7 +554,8 @@ impl Mouth {
         let (begun, raised) = if direct {
             // The file is reachable as it grows. Give the listener its event before
             // waiting for the agent's clip write or beginning synthesis.
-            let mut event = wire::audio(record, clip, &name, line.trace_id.as_deref());
+            let event = wire::audio(record, clip, &name, line.trace_id.as_deref());
+            let mut event = wire::in_its_call(event, &line);
             if let Some(tag) = &opening {
                 add_opening_tag(&mut event, tag);
             }

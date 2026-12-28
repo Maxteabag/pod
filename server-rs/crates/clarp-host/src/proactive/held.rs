@@ -1,7 +1,7 @@
-//! What a Second Thought, or the deep research after it, found and could not say yet, because it
-//! was quiet hours or the agent was answering a newer message. They hold back what is said, never
-//! what is thought. A finding waits here, in one private file of the Host's data folder, until it
-//! may be said; then its model judges it once more ([`super::release`]).
+//! What a check found and could not say yet, because it was quiet hours or the agent was answering
+//! a newer message. They hold back what is said, never what is thought. A finding waits here, in one
+//! private file of the Host's data folder, until it may be said; then its model judges it once more
+//! ([`super::release`]).
 //!
 //! The finding is kept, not the conversation it is about: that is read again from the chat.
 
@@ -36,11 +36,67 @@ pub(crate) struct Held {
     pub not_before_ms: i64,
     /// The deep research after a correction found it, not the check that corrected.
     pub deep_research: bool,
+    /// Set where a sweep of Lingering found it, which is about no one turn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sweep: Option<Sweep>,
+    /// Set once an answer of the agent's held it back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub awaits: Option<Awaits>,
 }
 
+/// What tells a sweep's finding from its others, and how far it had read the chat.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Sweep {
+    pub name: String,
+    pub revision: u64,
+}
+
+/// The answers a finding waited for.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Awaits {
+    /// The turn that had ended last when this was looked at.
+    pub last_turn: Option<u64>,
+    /// How many ended since the finding began to wait.
+    pub ended: u32,
+}
+
+/// How many answers a finding waits for. In a chat where each answer is followed by the next
+/// message at once there is never a pause: after these it is weighed against the chat as it is,
+/// and said though the agent is at work again.
+const ANSWERS_WAITED_FOR: u32 = 2;
+
 impl Held {
+    /// Whether it still waits while the agent answers the user.
+    pub(super) fn waits_for_the_answer(&self) -> bool {
+        let ended = self.awaits.as_ref().map_or(0, |awaits| awaits.ended);
+        ended < ANSWERS_WAITED_FOR
+    }
+
+    /// The same as the chat is looked at again, where `last_turn` ended last.
+    pub(super) fn looked_at(&self, answering: bool, last_turn: Option<u64>) -> Self {
+        let awaits = match &self.awaits {
+            Some(awaits) if awaits.last_turn != last_turn => Some(Awaits {
+                last_turn,
+                ended: awaits.ended.saturating_add(1),
+            }),
+            None if answering => Some(Awaits {
+                last_turn,
+                ended: 0,
+            }),
+            same => same.clone(),
+        };
+        Self {
+            awaits,
+            ..self.clone()
+        }
+    }
+
     pub(super) fn track(&self) -> Track {
-        if self.deep_research {
+        if self.sweep.is_some() {
+            Track::Lingering
+        } else if self.deep_research {
             Track::DeepResearch
         } else {
             Track::SecondThought
@@ -50,7 +106,9 @@ impl Held {
     /// What the row it is said in is told apart by from the agent's others: a turn of another
     /// conversation may have one under the same number.
     pub(super) fn row_name(&self, same_chat: bool) -> String {
-        if same_chat {
+        if let Some(sweep) = &self.sweep {
+            sweep.name.clone()
+        } else if same_chat {
             self.turn.to_string()
         } else {
             format!("{}-{}", self.turn, self.conversation_id)
@@ -62,7 +120,9 @@ impl Held {
     }
 
     fn same(&self, other: &Self) -> bool {
+        let name = |held: &Self| held.sweep.as_ref().map(|sweep| sweep.name.clone());
         self.deep_research == other.deep_research
+            && name(self) == name(other)
             && self.is(&other.agent_id, &other.conversation_id, other.turn)
     }
 }
@@ -128,6 +188,11 @@ pub(crate) async fn any(dir: &Path) {
         }
         kept.await;
     }
+}
+
+/// Returns when a finding is kept.
+pub(crate) async fn another() {
+    KEPT.notified().await;
 }
 
 /// Keeps a finding, in place of what was kept of the same turn.

@@ -289,6 +289,8 @@ mod plan_closed;
 mod polling_and_payloads;
 #[path = "host/privacy_e2e/mod.rs"]
 mod privacy_e2e;
+#[path = "host/proactive_freshness.rs"]
+mod proactive_freshness;
 #[path = "host/proactive_held.rs"]
 mod proactive_held;
 #[path = "host/proactive_thinking.rs"]

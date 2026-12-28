@@ -47,6 +47,10 @@ pub(crate) struct Entry {
     pub private_note: String,
     /// The start of what it said, or would have said where it was held or dropped; else empty.
     pub message_preview: String,
+    /// Where the chat went on, or a call was up, before it could be said, what the model made of
+    /// it then: `unchanged`, `recalibrated` (worded anew) or `dropped`. Empty where it was not asked.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub freshness: String,
     pub provider: String,
     pub model: String,
     pub duration_ms: u64,
@@ -59,6 +63,8 @@ pub(super) struct Verdict {
     pub note: String,
     /// What was delivered, held or dropped; empty where it had nothing to say.
     pub message: String,
+    /// What became of it when it was held against the chat once more.
+    pub freshness: &'static str,
 }
 
 impl From<&'static str> for Verdict {
@@ -90,6 +96,7 @@ impl Entry {
             outcome: verdict.outcome.to_owned(),
             private_note: kept(&verdict.note, MOST_NOTE),
             message_preview: kept(&verdict.message, MOST_PREVIEW),
+            freshness: verdict.freshness.to_owned(),
             provider: settings.provider.clone(),
             model: settings.model.clone(),
             duration_ms: u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),

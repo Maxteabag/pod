@@ -15,6 +15,7 @@ fn tap(id: &str, text: &str) -> Tap {
         by: "second_thought".into(),
         text: text.into(),
         waits_for_the_answer: true,
+        aloud_in: None,
     }
 }
 
@@ -255,4 +256,51 @@ fn a_command_of_the_tools_own_stays_whole_and_the_next_turn_is_told() {
     assert!(!chat.last().contains(BLOCK), "{}", chat.last());
     chat.turn("3", "Book it.");
     assert_eq!(chat.last().matches(BLOCK).count(), 1, "{}", chat.last());
+}
+
+/// In a call a note is said in the agent's voice too, once: in the same append as its row, after
+/// what the agent had to say already, as one line at a time is. Its next turn is told as ever.
+#[test]
+fn a_note_in_a_call_is_a_line_of_that_call_after_those_that_wait() {
+    let mut chat = Chat::new();
+    let aloud = Message {
+        speak: true,
+        ..asked("u-1", "When does the ferry leave?")
+    };
+    chat.sends(&aloud);
+    chat.answers("1", "<speak>At half past eight.</speak>");
+    let note = Tap {
+        aloud_in: Some("gcl_1".into()),
+        ..tap("1", "On second thought, **on Sundays** it leaves at nine.")
+    };
+    let now = chat.tick();
+    let (tapped, out) = chat.actor.tap(&note, now).unwrap();
+    assert_eq!(tapped, Tapped::Written);
+    assert!(out.changed.speech && out.changed.conversation);
+    assert_eq!(chat.taps(&note), Tapped::Again);
+    chat.restarts();
+
+    let now = chat.tick();
+    let first = chat.actor.claim_line(now).unwrap().unwrap();
+    assert_eq!(
+        (first.text.as_str(), &first.call_id),
+        ("At half past eight.", &None)
+    );
+    // Nothing is said over it.
+    assert!(chat.actor.claim_line(now).unwrap().is_none());
+    chat.actor
+        .line_ended(&first.id, None, Err("no engine"), now)
+        .unwrap();
+    let second = chat.actor.claim_line(now).unwrap().unwrap();
+    assert_eq!(second.call_id.as_deref(), Some("gcl_1"));
+    assert_eq!(
+        second.text,
+        "On second thought, on Sundays it leaves at nine."
+    );
+    assert!(chat.actor.line_answers_owner(&second));
+    assert!(chat.actor.claim_line(now).unwrap().is_none());
+
+    chat.turn("2", "Book it.");
+    assert!(chat.last().contains("on Sundays"), "{}", chat.last());
+    assert_eq!(chat.last().matches(BLOCK).count(), 1);
 }

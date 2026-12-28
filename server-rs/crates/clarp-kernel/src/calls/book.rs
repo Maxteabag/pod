@@ -115,6 +115,18 @@ impl Calls {
         })
     }
 
+    /// The call that is up in which this agent can be heard now, whoever was spoken to last. A
+    /// call nobody touched for half a day is not found.
+    pub fn call_with(&self, agent_id: &str, now_ms: i64) -> Option<&Call> {
+        self.books.keys().find_map(|principal| {
+            let call = &self.books[principal][self.live_at(principal)?];
+            let fresh = now_ms - call.changed_at <= STALE_MS;
+            let mut parts = call.participants.iter();
+            let there = parts.any(|part| part.agent_id == agent_id && part.reachable());
+            (fresh && there).then_some(call)
+        })
+    }
+
     fn live_at(&self, principal: &str) -> Option<usize> {
         let calls = self.books.get(principal)?;
         calls.iter().rposition(Call::is_live)

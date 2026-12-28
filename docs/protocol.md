@@ -1498,7 +1498,7 @@ Event types and payloads:
 | `queue-updated` | `agent_id`, `session`, `queue_depth`, `queue_paused`, `queue_started`, `queue_revision`, optional `client_msg_id`, `queue_change`, `text`, `origin`, `sender`, `read_together` | The agent's pending-turn queue changed (a send while busy was queued, started, or the queue was paused by `/stop`). `queue_change` (Host contract 115, feature `waited_send_order`): `edited` (with the item's new `text`) or `deleted`, for the item `client_msg_id`. An event that names an item (edited, deleted, a retired goal wake) also carries its `origin` and `sender` as `GET /turn-queue` does (R182). `read_together` (Rust Host contract 169, feature `queued_read_together`), on the event a message joined the queue with: as on its `GET /turn-queue` item. |
 | `delivery-updated` | `agent_id`, `session`, `message_id` | F4 (feature `send_delivery_state`, Host contract 78): a user send's delivery state may have changed. An invalidation hint only, carrying NO state: clients re-read `GET /log` (`delivery_since`) and merge from there, and never merge the hint itself into history or cursors. Replay emits only these three fields (plus `type`, `event_id`, `ts`): any older stored `delivery` field is dropped, and a stored event whose identity is missing or invalid is left out of replay entirely (stored history is not rewritten; replay continues past it). |
 | `user-notification` | `notification_id`, `agent_id`, `session`, `persona`, `done_ts`, `source_message_id`, `cause_message_id`, `origin`, `push`, `badge`, `unread`, `muted`, `preview`, `reason` | The server decided this completed turn deserves the user's attention. Honor the badge and unread flags. Apply ordered `chat-unread` events and durable chat cursors when available. Never infer unread from state changes. An agent's note (`POST /agent-notes`) notifies with `reason` `agent-note` (`agent-note-muted` when muted), `origin: note`, `source_message_id` the note's row, empty `cause_message_id` (contract 108). |
-| `audio` | `clip_id`, `url`, `name`, `session`, `agent_id`, `persona`, `trace_id`, `streamable`, `delivery`, `stream_url`, `playlist_url`, `complete_url`, `audio_format`, `preview`; a cross-agent clip adds `herald`; a cached phrase adds `voice_id`, `phrase_key`, `cached_phrase`; a replayed clip adds `voice_id`, `replay`; a message replay adds `ts`; a clip of a listen-first opening turn adds `call_id` and `opening` (ring id, token, epoch, kind and admission id; see agent-rings.md) | A voice clip is ready. See §6. |
+| `audio` | `clip_id`, `url`, `name`, `session`, `agent_id`, `persona`, `trace_id`, `streamable`, `delivery`, `stream_url`, `playlist_url`, `complete_url`, `audio_format`, `preview`; a cross-agent clip adds `herald`; a cached phrase adds `voice_id`, `phrase_key`, `cached_phrase`; a replayed clip adds `voice_id`, `replay`; a message replay adds `ts`; a clip of a listen-first opening turn adds `call_id` and `opening` (ring id, token, epoch, kind and admission id; see agent-rings.md); a tap of proactive thinking said in a call adds `call_id` (feature `afterthoughts_in_calls`) and has no `trace_id` | A voice clip is ready. See §6. |
 | `tts-error` | `session`, `agent_id`, `persona`, `message`, `error`, and with the speech_outcome feature `reason`, `provider`, `trace_id` | A reply was not spoken; tell the user instead of playing silence. With speech_outcome: once per turn and reason, `trace_id` names the turn whose reply it is (write the line under that reply), `reason` is an open set (below). |
 | `server-version` | `version` | Server restarted on a new version; reload the client when it differs from the last one seen. |
 | `remote-action` | `action` ∈ record, record-toggle, stop-agent, controller-event; `ts`; a controller event adds `controller_event_id`, `button`, `controller_event`, `duration_ms`, `age_ms`, `queued` and optionally `controller_id` | A live shortcut/controller asked the client to act. These input events are never replayed after reconnect. |
@@ -3488,8 +3488,8 @@ finds something worth saying.
   tools the agent used and what they gave back. It runs in the agent's folder and under its name,
   and speaks into that chat only when it found a new, verified fact, a real mistake or a clearly
   better option. The user and the agent can go on while it looks: a new message does not end it. When
-  something was said meanwhile, the same model is shown it and judges whether the finding still
-  matters: it is reworded for where the chat is now ("Circling back to earlier…"), or not said. It is
+  anything came meanwhile, the same model is shown it and judges
+  [what is to become of the finding](#right-before-a-finding-is-said). It is
   also told which cards, questions about a goal and Stories the user was shown from that chat. An
   answer nobody has seen yet is corrected in place instead
   ([below](#an-answer-corrected-in-place-edited_at_ms-and-edit_history-feature-message_self_edit-rust-host-contract-314)),
@@ -3531,14 +3531,34 @@ disk (`proactive-held.json` in its data folder, mode `0600`), and a restart keep
 over, the same model reads the finding, what else waits and what was said since, and rewords it,
 lets it go, or leaves it for another day. One held finding is said at a time. What an older Host held
 because the day's taps were spent is judged the same way, as soon as it is not quiet. Turning the
-track off drops what is held. Lingering does not sweep in quiet hours, and holds nothing.
+track off drops what is held. Lingering begins no sweep in quiet hours; what one that ran into them
+found is held as well.
 
-What is said of an earlier turn never goes ahead of an answer that is on its way. While the agent
-answers a newer message (a turn of the user's runs or waits for its next attempt, their message
-waits behind another turn, or the front desk has it), a Second Thought and its deep research are held
-in the same way. Nothing is asked of the model until that answer is in the chat; then it judges the
-finding with the answer before it. A turn that works for another agent, hidden from the user's chat,
-holds nothing up, and Lingering, which is about no one turn, does not wait.
+#### Right before a finding is said
+
+A check, its deep research and a sweep take minutes, and the chat goes on meanwhile. So each of their
+findings is held against the chat as it is by then:
+
+- **The agent answers the user** (a turn of theirs runs or waits for its next attempt, their message
+  waits behind another turn, or the front desk has it): the finding is held in the same way, and nothing
+  is asked of the model. It is looked at within about a second of that answer. In a chat where each
+  answer is followed by the next message at once it waits for two answers at most; then it is judged
+  against the chat as it is and said, though the agent is at work. A turn that works for another
+  agent, hidden from the user's chat, holds nothing up.
+- **Nothing came since, and no call is up**: it is said as it was written, and no model is asked.
+- **Anything came since**: the same model reads all of it whole, in the order it came: the
+  exchanges with the tools the agent used, what the agent did in turns nobody asked for (a job of its
+  own that ended), other taps, and what it made for the user or the user decided. It lets the finding
+  go, says only what is left of it, words it anew, or says it as it is. What it answers is held against
+  the chat once more, since that went on while the model read, and the model is asked again where it
+  did, three times at most.
+- **The user is in a call with the agent** (feature `afterthoughts_in_calls`, Rust Host contract 327):
+  the model is always asked, words it to be heard, and is given what was said in a call that a voice
+  holds live. The tap is a row in the chat as ever, and the same words are said in the call. In a call
+  of `docs/group-calls.md` they are a line of the agent's own: an `audio` event with the `call_id` of
+  the call, after the lines that wait. An app plays it as any clip of that call, never over its user,
+  and an app that is in no such call plays nothing. In a ring held live the voice is handed the words
+  for the next pause of both sides, and no clip is sent. Quiet hours hold in a call too.
 
 The checks run outside the agent's session, so the agent is told what they said. Every delivered tap,
 and every answer corrected in place, is written down as untold in the agent's own log, in the same
@@ -3557,7 +3577,8 @@ On second thought: ...
 They count as told once that turn's tool has started, and are not told again; a restart changes
 nothing of that. Only the new turn's prompt grows: the standing instruction and everything said
 before stay byte for byte as they were, so what the provider has cached of the session stays good,
-on every tool. The block is no part of the user's message in the chat and is not spoken. The opening
+on every tool. The block is no part of the user's message in the chat and is not spoken (a tap that
+came during a call was said there when it came). The opening
 of a call and a command of the tool's own (`/compact`) go without it, and the turn after them has it.
 
 A tap costs no turn of the agent's. The model may ask for one (`wake_agent` in its answer) where it
@@ -3734,16 +3755,19 @@ conversation a check read. Turning it off keeps what was written until it is cle
 - `outcome`: `spoke`, `silent`, `edited_unseen` (contract 314: the answer was corrected in place,
   and nobody was notified), or `held`, `skipped`, `dropped` or `error` followed by a colon and the
   reason (`held: quiet hours`, `held: the agent is answering`, `held: not written`, `held: for another day`, `dropped: turned off`,
-  `error: no answer`; for Lingering also `dropped: quiet hours`). Entries an older Host kept can
-  also say `held: daily budget spent`, `dropped: daily budget spent` and `skipped: no taps allowed`.
-  A Second Thought whose finding the model judged moot because the chat went on, or by the time it
+  `error: no answer`). Entries an older Host kept can
+  also say `dropped: quiet hours`, `dropped: the agent is answering`, `held: daily budget spent`, `dropped: daily budget spent` and `skipped: no taps allowed`.
+  A finding the model judged moot because the chat went on, or by the time it
   could be said, is `silent: no longer matters`. An app reads the word before the colon and shows an
   unknown one as it is.
+- `freshness` (contract 327; left out where the model was not asked again): what became of the
+  finding when it was held against the chat right before it was said: `unchanged`, `recalibrated`
+  (worded anew) or `dropped`.
 - `private_note`: the model's own line on why, up to 500 characters; empty where no model answered.
-  Where the chat went on while a Second Thought looked, or its finding was held, it has two lines:
+  Where the chat went on while a check looked, or its finding was held, it has two lines:
   what the model found, then why that still matters or no longer does. Of an edit the second is the
   reason in its `edit_history`. Where the model asked for the agent to act at once, a last line says
-  whether it was woken. `message_preview`: up to the
+  whether it was woken, and one that was said in a call says so. `message_preview`: up to the
   first 160 characters of what it said, or would have said where it was held or dropped; else
   empty. What is plainly a secret is taken out of both.
 - A Second Thought has one entry for each turn it looked at, with `turn_id`, and the deep research

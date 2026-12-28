@@ -5,6 +5,9 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // A tap of proactive thinking is said aloud in the call the user is in with its agent: its
+    // `audio` clip names the call (`call_id`). `freshness` on an entry of the audit trail.
+    ("afterthoughts_in_calls", 327),
     // What is sent in Conversation view while a turn runs is judged (`casual_director`).
     ("conversation_fork_front_desk", 326),
     // The janitors `live_agent` and `live_listener` of `recordings`, with `effort` and `default_tier`.

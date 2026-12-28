@@ -3,7 +3,7 @@
 and whether the agent itself has to act on them at once.
 
 The instructions, the schema, the prompt's shape and the default model are the Host's own
-(`proactive/release.rs`, `proactive/wake.rs`, `proactive/mod.rs`, `claude/mod.rs`), and Claude Code is started as for
+(`proactive/release.rs`, `proactive/freshness.rs`, `proactive/wake.rs`, `proactive/mod.rs`, `claude/mod.rs`), and Claude Code is started as for
 any reading, with no tools. `expected` holds the answers that are right: `speak`, `silent` or `later`. `wake`, where a
 case has it, is whether the agent is to be woken. `shown` is what the user was brought besides the chat's messages. Every case is made up.
 
@@ -36,10 +36,11 @@ def rust_text(source: str) -> str:
 
 def constant(source: str, name: str) -> str:
     text = re.search(rf'const {name}: &str\s*=\s*"((?:[^"\\]|\\.)*)"', source, re.S)[1]
-    return rust_text(text.replace("\n\n", "\\n\\n"))
+    return rust_text(re.sub(r"(?<!\\)\n", r"\\n", text))
 
 
-INSTRUCTIONS = f"{constant(SOURCE, 'RELEASED')}\n\n{constant(WAKE_SOURCE, 'WAKE')}"
+WEIGH = constant((HOST / "freshness.rs").read_text(encoding="utf-8"), "WEIGH")
+INSTRUCTIONS = f"{constant(SOURCE, 'RELEASED')}\n\n{constant(WAKE_SOURCE, 'WAKE')}\n\n{WEIGH}"
 SCHEMA = re.search(r'const RELEASED_SCHEMA: &str = r#"(.*?)"#;', SOURCE, re.S)[1]
 CLAUDE = (HERE.parents[1] / "server-rs/crates/clarp-backend/src/claude/mod.rs").read_text(encoding="utf-8")
 SYSTEM = rust_text(re.search(r'const READ_SYSTEM_PROMPT: &str =\s*"((?:[^"\\]|\\.)*)"', CLAUDE, re.S)[1])

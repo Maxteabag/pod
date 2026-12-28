@@ -14,7 +14,9 @@ use clarp_actor::conversation::{Versioned, Which};
 use serde_json::Value;
 
 use super::audit::{self, Entry, Verdict};
-use super::{Delivery, Settings, Track, exchanges, ledger};
+use super::held::{Held, Sweep};
+use super::second_thought::{Found, Looked, SPOKE, conclude};
+use super::{Settings, Track, exchanges, ledger};
 use crate::config::EffectiveGateway;
 use crate::edge::App;
 use crate::fleet::Member;
@@ -135,6 +137,14 @@ async fn sweep(app: &App) -> Option<String> {
     if now_ms - last_sweep < SWEEP_EVERY_MS {
         return None;
     }
+    // How far each chat had come when it was read: what comes after that, its taps are held against.
+    let mut read_to: BTreeMap<String, u64> = candidates
+        .iter()
+        .map(|member| {
+            let head = member.agent.view().status.head_revision;
+            (member.record.agent_id.clone(), head)
+        })
+        .collect();
     let chats = new_exchanges(&candidates, &cursors, now_ms).await;
     let dir = app.config.data_dir.clone();
     let notebook = ledger::notebook(&dir);
@@ -225,6 +235,7 @@ async fn sweep(app: &App) -> Option<String> {
         .iter()
         .map(|chat| (chat.member.record.agent_id.clone(), chat.head))
         .collect();
+    read_to.extend(heads.clone());
     ledger::with(app, |ledger| {
         ledger.last_sweep_ms = now_ms;
         if answered.is_some() {
@@ -249,6 +260,7 @@ async fn sweep(app: &App) -> Option<String> {
         outcome,
         note: answered.note.clone(),
         message: message.to_owned(),
+        freshness: "",
     };
     if answered.messages.is_empty() {
         audited(None, &verdict("silent", ""));
@@ -261,19 +273,40 @@ async fn sweep(app: &App) -> Option<String> {
             audited(None, &verdict("dropped: no such chat", ""));
             continue;
         };
-        let id = crate::ids::hex(6);
-        let outcome = match super::deliver(app, member, Track::Lingering, &id, text).await {
-            Delivery::Said => {
-                spoke += 1;
-                "spoke"
-            }
-            Delivery::Quiet => "dropped: quiet hours",
-            // A sweep waits for no answer.
-            Delivery::Answering => "dropped: the agent is answering",
-            Delivery::Off => "dropped: turned off",
-            Delivery::Failed => "error: not written",
+        let agent_id = &member.record.agent_id;
+        let finding = Held {
+            agent_id: agent_id.clone(),
+            conversation_id: member.record.conversation_id.clone(),
+            ended_at_ms: now_ms,
+            sweep: Some(Sweep {
+                name: crate::ids::hex(6),
+                revision: read_to.get(agent_id).copied().unwrap_or_default(),
+            }),
+            ..Held::default()
         };
-        audited(Some(member), &verdict(outcome, text));
+        let looked = Looked {
+            since_ms: now_ms,
+            checked: None,
+            found: text,
+        };
+        let found = Found {
+            message: Some(text.clone()),
+            rewritten: None,
+            wake: false,
+        };
+        let mut verdict = verdict("silent", "");
+        conclude(
+            app,
+            &settings,
+            member,
+            &looked,
+            found,
+            finding,
+            &mut verdict,
+        )
+        .await;
+        spoke += u32::from(verdict.outcome == SPOKE);
+        audited(Some(member), &verdict);
     }
     Some(format!(
         "read {} exchanges in {read} chats, {spoke} of {} taps delivered",

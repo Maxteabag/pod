@@ -21,6 +21,7 @@
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::PoisonError;
 use std::time::{Duration, SystemTime};
 
 use axum::body::Bytes;
@@ -189,12 +190,52 @@ pub(super) fn androids(directory: &Directory) -> Vec<Android> {
 /// A session that runs: how it is told that its call was ended beside it, and how it is
 /// known that it is over.
 pub struct Running {
+    agent_id: String,
     active: std::sync::Arc<std::sync::atomic::AtomicBool>,
     stops: mpsc::UnboundedSender<String>,
     over: watch::Receiver<bool>,
+    /// What the agent came to think of beside the call, for its voice to say: an id and the words.
+    asides: mpsc::UnboundedSender<(String, String)>,
+    words: std::sync::Arc<Words>,
+}
+
+/// What was said in a call so far, in memory alone and gone with it.
+#[derive(Default)]
+struct Words(std::sync::Mutex<Vec<(&'static str, String)>>);
+
+impl Words {
+    /// Adds a piece of what `who` says to what they were saying.
+    fn add(&self, who: &'static str, piece: &str) {
+        let mut said = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        match said.last_mut() {
+            Some((last, words)) if *last == who => words.push_str(piece),
+            _ => said.push((who, piece.to_owned())),
+        }
+    }
+
+    fn told(&self) -> String {
+        let said = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let lines = said
+            .iter()
+            .map(|(who, words)| format!("{who}: {}", words.trim()));
+        lines.collect::<Vec<_>>().join("\n")
+    }
 }
 
 impl Running {
+    /// Whether it is a call with this agent that is not ended.
+    pub(super) fn is_with(&self, agent_id: &str) -> bool {
+        self.agent_id == agent_id && self.active.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    pub(super) fn say(&self, id: &str, text: &str) {
+        let _ = self.asides.send((id.to_owned(), text.to_owned()));
+    }
+
+    pub(super) fn said(&self) -> String {
+        self.words.told()
+    }
+
     /// The call was retired on its ring: its session is to stop, for this reason.
     pub(super) fn stop(&self, reason: &str) {
         self.active

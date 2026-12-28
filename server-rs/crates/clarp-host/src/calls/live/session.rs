@@ -246,8 +246,13 @@ async fn session(app: &App, line: &mut Line, joined: Joined) -> bool {
         Option<Vec<Value>>,
     )>();
     let transcript = transcript::Transcript::start(app, &joined);
+    let agent_id = joined.agent_id.clone();
     let mut machine = Session::new(joined, &ids::hex(16), seconds(began));
     let (stops, mut stopped) = mpsc::unbounded_channel::<String>();
+    let (asides, mut new_asides) = mpsc::unbounded_channel::<(String, String)>();
+    // What the agent came to think of beside the call, said in its pauses.
+    let mut afterthoughts = live_call::answers::Answers::default();
+    let words = std::sync::Arc::<super::Words>::default();
     let (is_over, over) = watch::channel(false);
     // Register the running session and dial the voice endpoint concurrently.
     let key = app.ears.key("openai");
@@ -255,9 +260,12 @@ async fn session(app: &App, line: &mut Line, joined: Joined) -> bool {
         desk.began(
             &call_id,
             Running {
+                agent_id,
                 stops,
                 over,
                 active: active.clone(),
+                asides,
+                words: words.clone(),
             },
         ),
         async {
@@ -394,6 +402,17 @@ async fn session(app: &App, line: &mut Line, joined: Joined) -> bool {
                 }
             }
         }
+        if let Some(append) = afterthoughts.due(now, last_user, last_output) {
+            let sent = if machine.accepts_tool_note() && voice.is_some() {
+                let msg = json!({"type":format!("session.{}.append",append.channel),"content":append.text,"delegation_id":Value::Null});
+                voice_takes(&mut voice, python::dumps_ascii(&msg), idle, &mut voice_deaf)
+                    .await
+                    .map(|()| true)
+            } else {
+                Some(false)
+            };
+            afterthoughts.delivered(&append, sent, seconds(began));
+        }
         let from_voice = async {
             match voice.as_mut() {
                 Some(voice) => voice.next().await,
@@ -404,6 +423,15 @@ async fn session(app: &App, line: &mut Line, joined: Joined) -> bool {
             biased;
             // A request ended the call on its ring: that is why the session is over.
             Some(reason) = stopped.recv() => machine.stopped(&mut told, &reason),
+            Some((id, text)) = new_asides.recv() => {
+                // Who spoke last is only followed while something waits for a pause.
+                if !configured && !afterthoughts.waits() {
+                    (last_user, last_output) = (seconds(began), seconds(began));
+                }
+                if afterthoughts.queue_aside(&id, &text).is_err() {
+                    eprintln!("agentLiveAfterthoughtNotSaid id={id}");
+                }
+            }
             Some((msg,done))=replays.recv()=> {
                 let sent=if machine.accepts_tool_note() && active.load(std::sync::atomic::Ordering::Acquire) && voice.is_some() {
                     voice_takes(&mut voice,python::dumps_ascii(&msg),idle,&mut voice_deaf).await.map(|()|true)
@@ -458,7 +486,7 @@ async fn session(app: &App, line: &mut Line, joined: Joined) -> bool {
                         && frame.kind == "session.output_audio.delta"
                         && let Some(piece) = frame.delta
                     {
-                        if configured
+                        if (configured || afterthoughts.waits())
                             && decode_b64_into(piece, &mut audible_scratch)
                             && clarp_kernel::oracle::conversation::audible(&audible_scratch)
                         {
@@ -478,6 +506,8 @@ async fn session(app: &App, line: &mut Line, joined: Joined) -> bool {
                         }
                         if configured {
                             routing.observe(&event, seconds(began));
+                        }
+                        if configured || afterthoughts.waits() {
                             if event["type"] == "session.input_transcript.delta"
                                 && event["delta"]
                                     .as_str()
@@ -494,10 +524,9 @@ async fn session(app: &App, line: &mut Line, joined: Joined) -> bool {
                                 last_output = seconds(began);
                             }
                         }
-                        if let Some(transcript) = &transcript
-                            && let Some(delta) = event["delta"]
-                                .as_str()
-                                .filter(|text| !python::strip(text).is_empty())
+                        if let Some(delta) = event["delta"]
+                            .as_str()
+                            .filter(|text| !python::strip(text).is_empty())
                         {
                             let role = match event["type"].as_str() {
                                 Some("session.input_transcript.delta") => Some("user"),
@@ -505,6 +534,9 @@ async fn session(app: &App, line: &mut Line, joined: Joined) -> bool {
                                 _ => None,
                             };
                             if let Some(role) = role {
+                                words.add(if role == "user" { "User" } else { "Agent" }, delta);
+                            }
+                            if let (Some(role), Some(transcript)) = (role, &transcript) {
                                 transcript.add(
                                     "text",
                                     json!({"role":role,"text":delta}),

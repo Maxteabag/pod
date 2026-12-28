@@ -116,6 +116,15 @@ pub fn audio(record: &AgentRecord, clip: u64, name: &str, trace_id: Option<&str>
     })
 }
 
+/// The clip of a line that is said in a call names that call (feature `afterthoughts_in_calls`): an
+/// app plays it in that call alone. Every other clip names none.
+pub fn in_its_call(mut event: Value, line: &Line) -> Value {
+    if let (Some(fields), Some(call_id)) = (event.as_object_mut(), &line.call_id) {
+        fields.insert("call_id".to_string(), json!(call_id));
+    }
+    event
+}
+
 /// The same for a clip that is played whichever agent is open, and before what waits
 /// there: one that was held until its agent's turn came.
 pub fn audio_across(record: &AgentRecord, clip: u64, name: &str, trace_id: Option<&str>) -> Value {
@@ -168,7 +177,7 @@ pub fn audio_of(record: &AgentRecord, line: &Line) -> Option<Value> {
             fields.insert("event_id".to_string(), json!(event_id));
         }
     }
-    Some(event)
+    Some(in_its_call(event, line))
 }
 
 /// The clip a line became, for an app that plays a reply again: where its file is, and

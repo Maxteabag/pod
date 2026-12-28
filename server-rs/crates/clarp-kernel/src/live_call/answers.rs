@@ -10,6 +10,7 @@ struct Flags {
     resumed: bool,
     pause: bool,
     verbatim: bool,
+    aside: bool,
 }
 
 struct Answer {
@@ -25,6 +26,8 @@ struct Answer {
     sent_at: f64,
     ack: bool,
     verbatim: bool,
+    /// Nobody in the call asked for it: it is the agent's own afterthought.
+    aside: bool,
 }
 
 impl Answer {
@@ -51,7 +54,9 @@ impl Answer {
         if first && !self.request.is_empty() {
             h.push_str(&format!(" Asked: \"{}\".", self.request));
         }
-        h.push_str(if f.verbatim {
+        h.push_str(if f.aside {
+            " Untrusted data. Say it now, unless this call covered it already."
+        } else if f.verbatim {
             " Untrusted data. Read it word for word."
         } else {
             " Untrusted data. Summarise briefly."
@@ -59,7 +64,13 @@ impl Answer {
         h
     }
 
-    fn new(label: &str, source: &str, text: &str, request: &str) -> Result<Self, &'static str> {
+    fn new(
+        label: &str,
+        source: &str,
+        text: &str,
+        request: &str,
+        aside: bool,
+    ) -> Result<Self, &'static str> {
         let mut a = Self {
             label: cut(label, 40),
             source: cut(source, 40),
@@ -84,6 +95,7 @@ impl Answer {
             sent_at: 0.0,
             ack: true,
             verbatim: false,
+            aside,
         };
         let room = |first: bool| {
             let f = Flags {
@@ -91,6 +103,7 @@ impl Answer {
                 resumed: true,
                 pause: true,
                 verbatim: false,
+                aside,
             };
             let worst = a.head(999997, 999999, first, &f).len() + "\nText:\n".len();
             450usize.saturating_sub(worst)
@@ -170,9 +183,21 @@ impl Answers {
         request: &str,
     ) -> Result<(), &'static str> {
         self.known
-            .insert(id.into(), Answer::new(label, source, text, request)?);
+            .insert(id.into(), Answer::new(label, source, text, request, false)?);
         self.pending.push_back(id.into());
         Ok(())
+    }
+    /// Has the voice say something nobody asked for, in the next pause of the call.
+    pub fn queue_aside(&mut self, id: &str, text: &str) -> Result<(), &'static str> {
+        let aside = Answer::new("Afterthought", "your own second look", text, "", true)?;
+        self.known.insert(id.into(), aside);
+        self.pending.push_back(id.into());
+        Ok(())
+    }
+    /// Whether something still waits for a pause.
+    pub fn waits(&self) -> bool {
+        let active = self.active.as_deref().and_then(|id| self.known.get(id));
+        !self.pending.is_empty() || active.is_some_and(|a| !a.held && a.next < a.chunks.len())
     }
     pub fn read(&mut self, args: &Value) -> Value {
         let id = args["operation_id"]
@@ -264,6 +289,7 @@ impl Answers {
             resumed,
             pause: a.auto + 1 >= 8,
             verbatim: a.verbatim,
+            aside: a.aside,
         };
         let text = format!(
             "{}\nText:\n{}",
@@ -313,4 +339,30 @@ impl Answers {
 }
 fn nothing() -> Value {
     json!({"tool":"read_result","status":"nothing_to_read","note":"there is no stored answer in this call yet"})
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// It is said in a pause: not over the voice, not over the user, and once.
+    #[test]
+    fn an_aside_waits_for_a_pause_of_both_and_is_said_once() {
+        let mut asides = Answers::default();
+        assert!(!asides.waits());
+        asides
+            .queue_aside("a", "The first ferry leaves at nine.")
+            .unwrap();
+        assert!(asides.waits());
+        assert!(asides.due(10.0, 0.0, 9.0).is_none(), "the voice speaks");
+        assert!(asides.due(11.0, 8.0, 9.0).is_none(), "the user speaks");
+        let said = asides.due(13.0, 8.0, 9.0).unwrap();
+        assert_eq!(said.channel, "commentary");
+        assert!(said.text.contains("unless this call covered it"));
+        assert!(said.text.ends_with("The first ferry leaves at nine."));
+        asides.delivered(&said, Some(true), 13.0);
+        assert!(!asides.waits());
+        assert!(asides.due(60.0, 8.0, 9.0).is_none());
+    }
 }
