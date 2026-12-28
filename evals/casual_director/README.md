@@ -30,8 +30,22 @@ given and when:
 - **TRACE**: the whole thread, with the user's own messages, held against all of these at once. It
   takes about two minutes.
 
+`conversation.py` has what the user writes in Conversation view while a turn runs, with conversation
+forks on (the failures of 28 December 2026):
+
+- **V1**: the rest of a question whose answer is on its way gets no second answer beside it.
+- **V7**: a nudge meanwhile may be told that it is being looked into, never a guess at the answer.
+- **V2**, **V5**: a change of mind or an instruction reaches the worker by itself; it is never only
+  agreed to.
+- **V3**: "stop" ends the work before it changes anything.
+- **V4**: one thought in three messages gets one answer, to all of it.
+- **V6**: a plain question is answered at once and leaves the work alone.
+- **V8**: a limit for the work and a question in one go: the answer does not swallow the limit.
+
 `core.py` has the lab's established scenarios S02, S07, S09, S11 and S13, to see that a change
-did not cost speed or routing.
+did not cost speed or routing. Messages written before a choice is made are chosen for together,
+under the newest one; S13 reads its answers as one, and S07 sends each ping once the one
+before it is decided.
 
 ## What is real
 

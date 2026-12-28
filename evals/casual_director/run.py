@@ -15,12 +15,13 @@ import shutil
 import time
 import traceback
 
+from conversation import CONVERSATION
 from core import CORE
 from lab import Lab
 from scenarios import SCENARIOS
 from thread import THREAD
 
-LIVE = {**SCENARIOS, **THREAD}
+LIVE = {**SCENARIOS, **THREAD, **CONVERSATION}
 ALL = {**LIVE, **CORE}
 
 

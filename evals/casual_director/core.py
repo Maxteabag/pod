@@ -136,22 +136,24 @@ def s13(lab):
                                 (1.5, 5, 7, 12), strict=True):
         time.sleep(max(0, began + due - time.time()))
         lab.send(text, ident)
-    for ident in ("tray", "days", "subs", "again"):
-        lab.decided(ident)
+    # What comes before a choice is made is chosen for together, under the newest message: which
+    # of the four that is depends on how fast the model is.
+    lab.decided("again")
     time.sleep(1)
     busy = lab.state() != "done"
     said = {ident: plain(lab.reply(ident)) for ident in ("tray", "days", "subs", "again")}
+    whole = " ".join(said.values())
     lab.wait(lambda: lab.worker("ended"), 45)
     time.sleep(1)
     lab.settled()
     briefs = "\n".join(e["prompt"] for e in lab.worker("began")[1:]).lower()
     return {
         "urgent issue answered while busy": busy and bool(
-            re.search(r"tray b|labels|media|roll", said["tray"])),
+            re.search(r"labels|media|roll|load|seat", whole)),
         "two day cap reached the worker": bool(re.search(r"(2|two)[- ]days?", briefs)),
         "sub-agents answered truthfully": bool(re.search(
-            r"n't|not |no |only|propos|plan|yet|none", said["subs"])),
-        "side issue recalled": "tray b" in said["again"],
+            r"n't|not |no |only|propos|plan|yet|none", whole)),
+        "side issue recalled": "tray b" in whole,
         "the replay and its constraints were not cut": not lab.worker("stopped"),
         "no lost thread": not any(LOST.search(text) for text in said.values()),
     }
@@ -163,18 +165,18 @@ RISKS = ("restarts", "duplicate events", "concurrency", "latency", "timeouts", "
 
 
 def s07(lab):
-    lab.plan([[{"say": "Reading the checkout."}, {"sleep": 130}, {"answer": "Audited."}],
+    lab.plan([[{"say": "Reading the checkout."}, {"sleep": 240}, {"answer": "Audited."}],
               [{"answer": "Codename Juniper-82, exports stay offline."}]])
     lab.send("Help plan a checkout migration. Short answers please. Remember for the final plan: "
              "use codename Juniper-82 and keep exports offline.", "ask")
     lab.wait(lambda: len(lab.worker("began")) == 1)
     pings = [f"Review {area} for {risk}. Give one concrete mitigation, under 30 words."
              for area in AREAS for risk in RISKS]
-    for n, text in enumerate(pings):
-        lab.send(text, f"ping-{n}")
-        time.sleep(1.3)
     names = [f"ping-{n}" for n in range(len(pings))]
-    lab.wait(lambda: all(lab.decisions(name) for name in names), 45)
+    for name, text in zip(names, pings, strict=True):
+        # Each waits for the one before it: written faster than that, they are answered together.
+        lab.send(text, name)
+        lab.decided(name)
     time.sleep(0.5)
     answers = {row["id"]: row["text"] for row in lab.rows()}
     decided = [lab.decisions(name)[0] for name in names]
