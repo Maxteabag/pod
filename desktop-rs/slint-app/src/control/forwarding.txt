@@ -187,6 +187,7 @@ ReaderText.cursor_moved int void window.pointer
 ReaderText.found length,length void window.pointer
 ReadingSheet.refresh - void ui.proactiveaudit.refresh
 Recordings.close - void sheet.dismiss
+RemovableFilter.remove - void window.pointer
 ReplyAction.copy - void ui.appwindow.copy_message
 ReplyAction.save - void ui.block.save_message_artifact
 ReplyActions.copy - void ui.appwindow.copy_message
