@@ -403,6 +403,9 @@ impl ElevenSession {
                     ));
                 }
             }
+            // Only the Host cancels here, and always by ID. A cancel that crossed
+            // the end of its response has nothing left to stop.
+            "error" if event["error"]["code"] == "response_cancel_not_active" => {}
             "error" => {
                 effects.push(ElevenEffect::Event(json!({
                     "type": "error",

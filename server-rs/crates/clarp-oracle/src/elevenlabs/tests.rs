@@ -142,3 +142,33 @@ fn replayed_commentary_and_silent_receipts_never_queue_another_reply() {
     assert!(s.receive(&done("host"), 2).is_empty());
     assert!(s.send(&update).is_empty());
 }
+
+#[test]
+fn a_cancel_that_crosses_the_end_of_an_answer_does_not_end_the_call() {
+    let refused = |code: &str| json!({"type":"error","error":{"code":code}});
+    let mut s = ready(false);
+    s.receive(
+        &json!({"type":"input_audio_buffer.committed","item_id":"u"}),
+        1,
+    );
+    s.receive(
+        &json!({"type":"conversation.item.input_audio_transcription.completed",
+            "item_id":"u","transcript":"Find the fixture code."}),
+        2,
+    );
+    say(&mut s);
+    assert_eq!(s.receive(&created("auto"), 3), [Send(cancel("auto"))]);
+    // The automatic answer was already complete when the cancel arrived, so the
+    // provider refuses the cancel after the Host has asked for its own answer.
+    assert!(matches!(&s.receive(&done("auto"), 4)[..], [Send(v)] if v["type"]=="response.create"));
+    assert_eq!(s.receive(&refused("response_cancel_not_active"), 5), []);
+    s.receive(&created("host"), 6);
+    assert!(matches!(&s.receive(&delta("host", "FURU"), 7)[..], [Event(t)] if t["delta"]=="FURU"));
+    s.receive(&done("host"), 8);
+    // Any other refusal of a requested answer still ends the call with a reason.
+    say(&mut s);
+    assert!(
+        matches!(&s.receive(&refused("invalid_request_error"), 9)[..], [Event(e), Event(c)]
+            if e["type"]=="error" && c["reason"]=="provider_error")
+    );
+}

@@ -303,8 +303,24 @@ fn eleven_realtime_preserves_oracle_audio_routing_and_interruptions() {
         &json!({"type":"response.done","response":{"id":"max-automatic","status":"cancelled"}}),
     );
     max_provider.told_of("response.create", 1);
+    // The cancel crossed the end of that answer. Its refusal must not end the call.
+    max_provider.says(
+        &json!({"type":"error","error":{"type":"invalid_request_error",
+        "code":"response_cancel_not_active","message":"private upstream diagnostics"}}),
+    );
+    max_provider.says(&json!({"type":"response.created","response":{"id":"max-read"}}));
+    max_provider.says(&json!({"type":"response.output_audio_transcript.delta",
+        "response_id":"max-read","delta":"GRAN"}));
+    assert_eq!(
+        second.told_of("session.output_transcript.delta", 1)[0]["delta"],
+        "GRAN"
+    );
+    assert!(second.of_kind("error").is_empty());
+    max_provider
+        .says(&json!({"type":"response.done","response":{"id":"max-read","status":"completed"}}));
+    committed(&max_provider, "max-refused");
     refuses_response(&max_provider, &second);
-    assert!(second.of_kind("session.output_transcript.delta").is_empty());
+    assert_eq!(second.of_kind("session.output_transcript.delta").len(), 1);
     assert_eq!(max_provider.of_kind("response.create").len(), 1);
 
     for (path, transcription) in [
