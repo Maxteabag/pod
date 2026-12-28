@@ -322,20 +322,24 @@ pub(super) async fn begin_new(app: &App, member: &Arc<Member>, body: &Bytes) -> 
         return busy_response();
     }
 
+    let revision = member.agent.view().status.head_revision;
     let messages = match extract_messages(&member.agent).await {
         Ok(messages) => messages,
         Err(err) => return err.into_response(),
     };
     let now_ms = app.clock.now_ms();
     let compacted_summary = if mode == NewSessionMode::Compacted && !messages.is_empty() {
-        Some(produce_compacted_summary(app, member, &messages).await)
+        match produce_compacted_summary(app, member, &messages).await {
+            Ok(summary) => Some(summary),
+            Err(err) => return err.into_response(),
+        }
     } else {
         None
     };
 
-    // Re-check after async summarization in case a turn started meanwhile.
-    if is_agent_busy(member) {
-        return busy_response();
+    // A whole turn can start and finish during summarization.
+    if is_agent_busy(member) || member.agent.view().status.head_revision != revision {
+        return conflict_response("Conversation changed while preparing the new session.");
     }
 
     let dir = history_dir(app, &member.record.agent_id);

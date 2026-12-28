@@ -51,17 +51,14 @@ fn derive_title_and_preview_prefer_user_messages() {
 }
 
 #[test]
-fn deterministic_digest_captures_initial_topic_and_recent_turns() {
-    let msgs = vec![
-        msg("m1", "user", "Refactor the billing service", 100),
-        msg("m2", "assistant", "Updated invoice calculation", 200),
-        msg("m3", "user", "Check tax rounding edge cases", 300),
-        msg("m4", "assistant", "Verified half-even rounding", 400),
-    ];
-    let digest = deterministic_digest(&msgs);
-    assert!(digest.contains("Refactor the billing service"));
-    assert!(digest.contains("Verified half-even rounding"));
-    assert!(digest.chars().count() <= SUMMARY_DIGEST_MAX_CHARS);
+fn summary_input_includes_the_middle_and_long_messages() {
+    let mut messages = vec![msg("a", "user", &"x".repeat(600), 1)];
+    messages.extend((2..20).map(|i| msg("b", "assistant", "detail", i)));
+    let said = messages_to_transit_said(&messages);
+    assert_eq!(said.len(), 19);
+    let (_, asked, _) = clarp_backend::transit::summary_reading(&said, usize::MAX);
+    assert!(asked.contains(&"x".repeat(600)));
+    assert_eq!(asked.matches("detail").count(), 18);
 }
 
 /// A chat's line made of its stretches is the line of the whole, wherever it is cut.

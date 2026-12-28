@@ -90,7 +90,9 @@ fn quiet_wake(row: &mut Value, kind: &str) {
 /// to do.
 pub(crate) fn automated_reply(kind: &str, said: &str) -> Option<&'static str> {
     match kind {
-        "heartbeat" if said.contains("HEARTBEAT_OK") => Some("Heartbeat check: no action needed."),
+        "heartbeat" if clarp_kernel::heartbeat::only_the_word(said) => {
+            Some("Heartbeat check: no action needed.")
+        }
         "leader_tick" if said.contains("LEADER_NOOP") => Some("Leader check: no action needed."),
         _ => None,
     }

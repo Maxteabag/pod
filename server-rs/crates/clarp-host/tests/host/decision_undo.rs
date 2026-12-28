@@ -214,7 +214,28 @@ fn an_answer_waiting_in_the_queue_is_taken_back_from_it() {
 #[test]
 fn a_spoken_answer_is_matched_against_the_request() {
     let place = Place::new("decision-match");
-    let host = place.start();
+    let codex = place.root.join("codex");
+    program(
+        &codex,
+        r#"#!/usr/bin/env python3
+import json, sys
+p=json.load(sys.stdin)
+if p["type"]=="single_choice": assert p["options"][1]["label"]=="Granite"
+a={"approve":("accepted",None),"velg B":("option","b"),"videre":("next",None),"B men bare for prod":("custom",None)}
+action,option_id=a[p["transcript"]]
+print(json.dumps({"type":"item.completed","item":{"type":"agent_message","id":"1","text":json.dumps(dict(action=action,option_id=option_id))}}))
+"#,
+    );
+    let host = place.start_in("", &[], &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())]);
+    assert_eq!(
+        host.ask(
+            "PATCH",
+            "/janitors/defaults",
+            Some(&json!({"fast":{"backend":"codex"}}))
+        )
+        .0,
+        200
+    );
     host.post(
         "/agents",
         json!({ "name": "Match Fixture", "session": "matcher", "backend": "scripted" }),
@@ -260,6 +281,22 @@ fn a_spoken_answer_is_matched_against_the_request() {
     let shown = &host.get(&format!("/artifacts/{artifact_id}"))["artifact"];
     assert_eq!(shown["decision"]["status"], "pending");
     assert_eq!(shown["decision"]["revision"], 1);
+    let (_,card)=host.ask("POST","/decisions",Some(&json!({"session":"matcher","title":"Delete","question":"Delete the synthetic copy?","response_type":"approval"})));
+    let approval = card["artifact"]["decision"]["decision_id"]
+        .as_str()
+        .unwrap();
+    let path = format!("/decisions/{approval}/match");
+    assert_eq!(
+        host.ask("POST", &path, Some(&json!({"text":"approve"}))).0,
+        409
+    );
+    let answer = host.post(
+        &path,
+        json!({"text":"approve","supports_confirmation":true}),
+    );
+    assert_eq!(answer["kind"], "confirmation_required");
+    assert_eq!(answer["choice"], "accepted");
+    assert_eq!(answer["revision"], 1);
 }
 
 /// Answers to a native form held with `undo_ms` are taken back and the form opens again; their

@@ -51,40 +51,35 @@ fn the_words_and_the_numbers_are_the_python_hosts() {
         Some(heartbeat::FLOOD_WINDOW_S)
     );
     assert_eq!(numbers["flood_threshold"], heartbeat::FLOOD_THRESHOLD);
-    assert_eq!(numbers["ack_max_chars"], heartbeat::ACK_MAX_CHARS);
 }
 
 #[test]
-fn an_answer_to_a_heartbeat_is_shown_or_not_as_the_python_host_decides() {
-    let vectors = vectors();
-    let (mut hidden, mut neutral) = (0, 0);
-    for row in rows(&vectors, "replies") {
-        let text = row["text"].as_str().unwrap();
-        let (skip, clean) = heartbeat::answered(text);
-        assert_eq!(json!(skip), row["skip"], "{text:?}");
-        assert_eq!(json!(clean), row["clean"], "{text:?}");
-        let is_neutral = heartbeat::is_neutral_status(text);
-        assert_eq!(json!(is_neutral), row["neutral"], "{text:?}");
-        hidden += usize::from(skip);
-        neutral += usize::from(is_neutral);
+fn only_a_standalone_ack_is_silent() {
+    for text in ["HEARTBEAT_OK", "  HEARTBEAT_OK\n"] {
         assert_eq!(
-            json!(heartbeat::only_the_word(text)),
-            row["only"],
-            "{text:?}"
+            heartbeat::kept(text, true),
+            (heartbeat::NOTHING_TO_DO.into(), Counted::Nothing)
         );
-        // What the conversation keeps of it, in a heartbeat's turn and in any other.
-        for (in_its_turn, theirs) in [(true, &row["in_its_turn"]), (false, &row["in_another"])] {
-            let (kept, counted) = heartbeat::kept(text, in_its_turn);
-            let counted = match counted {
-                Counted::Neither => "",
-                Counted::Nothing => "noop",
-                Counted::Activity => "activity",
-            };
-            assert_eq!(json!(kept), theirs["text"], "{text:?} {in_its_turn}");
-            assert_eq!(json!(counted), theirs["counted"], "{text:?} {in_its_turn}");
-        }
+        assert_eq!(heartbeat::kept(text, false).1, Counted::Neither);
+        assert!(heartbeat::is_neutral_status(text));
     }
-    assert_eq!((hidden, neutral), (24, 45));
+    for text in [
+        "HEARTBEAT_OK. The backup disk is 96% full.",
+        "Warning! HEARTBEAT_OK",
+        "HEARTBEAT_OK ⚠",
+        "Checking heartbeat. Stuck.",
+        "Heartbeat check failed",
+    ] {
+        assert_eq!(
+            heartbeat::kept(text, true),
+            (text.into(), Counted::Activity)
+        );
+        assert_eq!(
+            heartbeat::kept(text, false),
+            (text.into(), Counted::Neither)
+        );
+        assert!(!heartbeat::is_neutral_status(text));
+    }
 }
 
 #[test]

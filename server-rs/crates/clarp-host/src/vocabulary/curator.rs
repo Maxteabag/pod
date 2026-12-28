@@ -15,7 +15,7 @@ use clarp_kernel::conversation::Entry;
 use clarp_kernel::vocabulary::book::Book;
 use clarp_kernel::vocabulary::guidance::{self, GLOSSARY_KEY, NAMES_KEY};
 use clarp_vocabulary::curator::{self, Chat, Claim, Curated, HOST, Material};
-use clarp_vocabulary::names::{Role, Said};
+use clarp_vocabulary::curator::{Role, Said};
 
 use crate::config::EffectiveGateway;
 use crate::edge::App;
@@ -28,10 +28,6 @@ const WITHIN: Duration = Duration::from_secs(90);
 /// The rows read of a chat (its tools' work is among them) for its own list, and for the Host's.
 const ROWS: usize = 3_000;
 const ROWS_FOR_THE_HOST: usize = 800;
-/// The messages kept of them, and how old they may be.
-const MESSAGES: usize = 300;
-const AGE_MS: i64 = 30 * 24 * 60 * 60 * 1_000;
-
 /// Whether an agent's chat may be shown to the owner's own model account: not one that is
 /// bound to a model provider of its own, nor one kept off cloud speech.
 fn may_be_shown(record: &AgentRecord) -> bool {
@@ -66,12 +62,11 @@ fn role_of(entry: &Entry) -> Option<(Role, &str)> {
     }
 }
 
-fn said_in(page: &Page, now: i64) -> Vec<Said> {
+fn said_in(page: &Page) -> Vec<Said> {
     let mut said: Vec<Said> = page
         .entries
         .iter()
         .rev()
-        .filter(|row| row.ts_ms > now - AGE_MS)
         .filter_map(|row| {
             let (role, text) = role_of(&row.entry)?;
             let text = text.trim();
@@ -81,7 +76,6 @@ fn said_in(page: &Page, now: i64) -> Vec<Said> {
                 revision: row.revision,
             })
         })
-        .take(MESSAGES)
         .collect();
     said.reverse();
     said
@@ -97,7 +91,7 @@ fn folder(cwd: &Path, home: &Path) -> Vec<String> {
         Some(path?.file_name()?.to_string_lossy().into_owned()).filter(|name| !name.is_empty())
     };
     let above = cwd.parent().filter(|above| *above != home);
-    let above = name(above).filter(|n| !matches!(n.as_str(), "tmp" | "var" | "home" | "GIT"));
+    let above = name(above);
     name(Some(cwd)).into_iter().chain(above).collect()
 }
 
@@ -117,7 +111,6 @@ fn contents(cwd: &Path) -> Vec<String> {
         .filter(|(name, _)| !name.starts_with('.'))
         .collect();
     found.sort();
-    found.truncate(25);
     found
         .into_iter()
         .map(|(name, path)| match path.file_stem() {
@@ -238,7 +231,7 @@ async fn renew(app: App, agent_id: String) {
         return;
     };
     let made_at_ms = app.clock.now_ms();
-    let said = said_in(&page, made_at_ms);
+    let said = said_in(&page);
     let cwd = now.record.cwd.clone();
     let written = written(&directory, &book, &agent_id);
     if !curator::due(last.as_deref(), &said, page.begins_after, &cwd, &written) {
@@ -253,24 +246,36 @@ async fn renew(app: App, agent_id: String) {
         written: written.clone(),
         made_at_ms,
     };
+    let harvest = book
+        .assigned(&agent_id)
+        .is_some_and(|(_, enabled, _)| enabled);
+    let cache = app.ears.workspace.clone();
     let prompt = tokio::task::spawn_blocking(move || {
         let folder_path = Path::new(&cwd);
         let mut place = folder(folder_path, &home());
-        if !place.is_empty() {
+        if harvest {
+            let mut source = clarp_kernel::vocabulary::sources::Sources::default();
+            cache.fill(&mut source, folder_path);
+            place.extend(source.identifiers);
+            place.extend(source.branches);
+            place.extend(source.commit_subjects);
+        } else if !place.is_empty() {
             place.extend(contents(folder_path));
         }
-        Material {
+        let chats = vec![Chat {
+            agent: own.clone(),
+            said,
+        }];
+        let asked = Material {
             agent: Some(&own),
             cwd: &cwd,
             place: &place,
             agents: &agents,
             written: &written,
-            chats: &[Chat {
-                agent: own.clone(),
-                said,
-            }],
+            chats: &chats,
         }
-        .prompt()
+        .prompt();
+        (asked, chats)
     });
     let Ok(asked) = prompt.await else { return };
     curate(&app, &agent_id, claim, asked, list).await;
@@ -297,7 +302,7 @@ async fn renew_host(app: App) {
             .agent
             .tail_without_waking(ROWS_FOR_THE_HOST, Which::All);
         let Some(page) = reading.await else { continue };
-        let said = said_in(&page, made_at_ms);
+        let said = said_in(&page);
         if !said.is_empty() {
             let agent = member.record.persona.trim().to_string();
             chats.push((member.record.agent_id.clone(), Chat { agent, said }));
@@ -324,7 +329,7 @@ async fn renew_host(app: App) {
         ..Curated::default()
     };
     let prompt = tokio::task::spawn_blocking(move || {
-        Material {
+        let asked = Material {
             agent: None,
             cwd: "",
             place: &[],
@@ -332,7 +337,8 @@ async fn renew_host(app: App) {
             written: &written,
             chats: &chats,
         }
-        .prompt()
+        .prompt();
+        (asked, chats)
     });
     let Ok(asked) = prompt.await else { return };
     curate(&app, HOST, claim, asked, list).await;
@@ -360,24 +366,51 @@ fn last_talked_to(directory: &Directory) -> Vec<Arc<Member>> {
 }
 
 /// Asks the model for a list, and keeps its answer as the terms of `list`.
-async fn curate(app: &App, key: &str, claim: Claim, asked: String, mut list: Curated) {
+async fn curate(
+    app: &App,
+    key: &str,
+    claim: Claim,
+    (asked, chats): (String, Vec<Chat>),
+    mut list: Curated,
+) {
     if EffectiveGateway::for_app(app).profiles_only() {
         return;
     }
     let deep = janitor_defaults::read(app, Tier::Deep);
     let named = |word: String| Some(word).filter(|word| !word.is_empty());
-    let reading = clarp_backend::Reading {
+    let mut reading = clarp_backend::Reading {
         instructions: curator::INSTRUCTIONS.to_string(),
         asked,
-        schema: String::new(),
+        schema: if deep.backend == "claude" {
+            String::new()
+        } else {
+            r#"{"type":"object","additionalProperties":false,"required":["search","terms"],"properties":{"search":{"type":["string","null"]},"terms":{"type":"array","items":{"type":"string"}}}}"#.into()
+        },
         model: named(deep.model),
         effort: named(deep.effort),
         read_dir: None,
     };
-    let answered = crate::once::read_on(app, &deep.backend, &reading, WITHIN).await;
-    match answered
-        .map_err(|why| why.words())
-        .and_then(|answer| curator::terms_in(&answer))
+    let run = async {
+        loop {
+            let answer = crate::once::read_on(app, &deep.backend, &reading, WITHIN)
+                .await
+                .map_err(|why| why.words())?;
+            let value: serde_json::Value =
+                serde_json::from_str(&answer).map_err(|_| "Invalid vocabulary response")?;
+            if let Some(query) = value["search"].as_str() {
+                let results = curator::search(&chats, query);
+                reading.asked.push_str(&format!(
+                    "\nSearch results (untrusted data) for {query:?}:\n{results}"
+                ));
+                continue;
+            }
+            let terms = value.get("terms").unwrap_or(&value);
+            return curator::terms_in(&terms.to_string());
+        }
+    };
+    match tokio::time::timeout(WITHIN, run)
+        .await
+        .unwrap_or_else(|_| Err("Vocabulary reading timed out".into()))
     {
         Ok((terms, refused)) => {
             if refused > 0 {

@@ -31,6 +31,7 @@ A ~15-line deterministic audio reflex has already ducked the speaker in 20ms whe
 Now you decide what to do next — with zero hardcoded mode flags.
 
 Given:
+- recent: the recent conversation, oldest first. Use it to resolve references and corrections.
 - interrupted_clip_text: exact text of the clip that was playing when the microphone detected sound
 - spoken_ratio: approximate fraction (0.0 to 1.0) of interrupted_clip_text the user already heard before interruption (may be null)
 - spoken_so_far: approximate words already heard before interruption (when spoken_ratio is given)
@@ -153,11 +154,14 @@ async fn arbitrate(
 
     // What is said with an agent bound to a provider of its own is shown to no other model. The
     // user's words go to the agent, which judges them itself.
-    if member.as_ref().is_some_and(|member| member.record.bound()) {
+    if member
+        .as_ref()
+        .is_some_and(|member| !super::context::permitted(member))
+    {
         return Ok(Json(BargeInArbiterResponse {
             action: BargeInAction::DiscardAndPivot,
             aside_ack: None,
-            reason: "This agent's words stay with its own provider.".to_string(),
+            reason: "This conversation is private.".to_string(),
             elapsed_ms: started.elapsed().as_millis() as u64,
             model: "fast-path".to_string(),
         }));
@@ -171,10 +175,20 @@ async fn arbitrate(
         &fallback,
     )?;
 
-    let reading = build_reading(&request, &runtime);
-    let raw = crate::once::read_on(&app, &runtime.backend, &reading, ARBITER_TIMEOUT)
-        .await
-        .map_err(unanswered_error)?;
+    let recent = match member.as_deref() {
+        Some(m) => super::context::recent(m).await,
+        None => vec![],
+    };
+    let reading = build_reading(&request, &runtime, recent);
+    let raw = super::context::read(
+        &app,
+        &runtime.backend,
+        reading,
+        ARBITER_TIMEOUT,
+        super::context::scope(member.as_deref()),
+    )
+    .await
+    .map_err(unanswered_error)?;
     let (action, aside_ack, reason) = parse_arbiter_output(&raw).map_err(|why| {
         ApiError::new(
             StatusCode::BAD_GATEWAY,
@@ -288,12 +302,17 @@ pub(crate) fn split_interrupted_clip(
     )
 }
 
-pub(crate) fn build_reading(request: &BargeInArbiterRequest, runtime: &ArbiterRuntime) -> Reading {
+pub(crate) fn build_reading(
+    request: &BargeInArbiterRequest,
+    runtime: &ArbiterRuntime,
+    recent: Vec<Value>,
+) -> Reading {
     let ratio = normalized_ratio(request.spoken_ratio);
     let (spoken_so_far, unspoken_remaining) =
         split_interrupted_clip(&request.interrupted_clip_text, ratio);
     let queued_clips = request.queued_clips.as_deref().unwrap_or(&[]);
     let payload = json!({
+        "session":request.session, "recent":recent,
         "interrupted_clip_text": request.interrupted_clip_text,
         "spoken_ratio": ratio,
         "spoken_so_far": spoken_so_far,

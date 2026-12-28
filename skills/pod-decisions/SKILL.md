@@ -227,3 +227,7 @@ Updates is only useful if every card in it still matters. You own your cards:
   an `--expires-at` matching the window, so they disappear on their own.
 - Do not file CI results as attention. If a failing workflow blocks your work,
   ask a question that says what is blocked and what you propose.
+
+## Spoken proposals
+
+On Host contract 324 (`voice_decision_confirmation`), a voice match is a proposal. The Fast janitor tier reads the card, options and transcript on eligible chats. A client declaring `supports_confirmation` must show the proposed approval response for confirmation at the returned revision. Older clients must use the card for approvals. Only the resolved card records the user's answer.

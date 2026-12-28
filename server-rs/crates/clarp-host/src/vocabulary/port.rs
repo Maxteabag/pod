@@ -1,14 +1,13 @@
-//! SOLID port trait and concrete `App` adapter for the Vocabulary & Judgments HTTP router.
+//! SOLID port trait and concrete `App` adapter for the Vocabulary HTTP router.
 
 use axum::http::StatusCode;
-use clarp_vocabulary::judge as judge_domain;
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 
-use super::{audio, compile, judge};
+use super::{audio, compile};
 use crate::edge::{ApiError, App};
 
-/// Narrow port backing `/vocab/*`, `/judgments/settings`, and `/transcription-audio`.
+/// Narrow port backing `/vocab/*` and `/transcription-audio`.
 pub trait VocabularyPort: Clone + Send + Sync + 'static {
     fn perform(
         &self,
@@ -18,13 +17,6 @@ pub trait VocabularyPort: Clone + Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<Value, ApiError>>;
 
     fn preview(&self, session: String, model: String) -> BoxFuture<'_, Result<Value, ApiError>>;
-
-    fn judgment_settings(&self) -> BoxFuture<'_, Value>;
-
-    fn update_judgment_settings(
-        &self,
-        changes: Vec<(String, String)>,
-    ) -> BoxFuture<'_, Result<Value, ApiError>>;
 
     fn load_retained_audio(&self, trace_id: String) -> BoxFuture<'_, Option<(Value, Vec<u8>)>>;
 }
@@ -70,31 +62,6 @@ impl VocabularyPort for App {
                 .await
                 .map(|(audit, _)| audit)
                 .map_err(|(status, why)| ApiError::new(status, why))
-        })
-    }
-
-    fn judgment_settings(&self) -> BoxFuture<'_, Value> {
-        Box::pin(async move {
-            judge_domain::build_settings_response(
-                judge::status(self),
-                judge::provider_availability(self),
-            )
-        })
-    }
-
-    fn update_judgment_settings(
-        &self,
-        changes: Vec<(String, String)>,
-    ) -> BoxFuture<'_, Result<Value, ApiError>> {
-        Box::pin(async move {
-            self.fleet.set(changes).await?;
-            self.ears.judge.record(true, false);
-            Ok(json!({
-                "ok": true,
-                "settings": judge::status(self),
-                "available_providers": judge_domain::available_providers(judge::provider_availability(self)),
-                "recommended_models": judge_domain::recommended_models()
-            }))
         })
     }
 

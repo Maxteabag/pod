@@ -293,9 +293,42 @@ pub async fn read(
     reading: &Reading,
     within: Duration,
 ) -> Result<String, Unanswered> {
-    read_answer(shim, backend, reading, within, false)
+    read_answer(shim, backend, reading, within, false, None)
         .await
         .map(|(answer, _)| answer)
+}
+
+/// A private conversation must never go through the shared login.
+pub(crate) async fn read_for_agent(
+    app: &crate::edge::App,
+    record: &crate::fleet::AgentRecord,
+    reading: &Reading,
+    within: Duration,
+) -> Result<String, Unanswered> {
+    use crate::fleet::AgentBinding;
+    let Some(binding) = record.binding().map_err(Unanswered::NotStarted)? else {
+        return read_on(app, &record.backend, reading, within).await;
+    };
+    let tool = tokio::task::spawn_blocking(move || {
+        binding.admits()?;
+        Ok::<_, String>(match binding {
+            AgentBinding::Codex(own) => clarp_backend::codex_bound(own),
+            AgentBinding::Agy(own) => clarp_backend::agy_acp_bound(own),
+        })
+    })
+    .await
+    .map_err(|e| Unanswered::NotStarted(e.to_string()))?
+    .map_err(Unanswered::NotStarted)?;
+    read_answer(
+        &app.config.shim,
+        &record.backend,
+        reading,
+        within,
+        false,
+        Some(tool),
+    )
+    .await
+    .map(|(text, _)| text)
 }
 
 async fn read_answer(
@@ -304,9 +337,12 @@ async fn read_answer(
     reading: &Reading,
     within: Duration,
     measure: bool,
+    bound: Option<std::sync::Arc<dyn clarp_backend::Backend>>,
 ) -> Result<(String, Option<(u64, u64)>), Unanswered> {
     let none = || Unanswered::NoSuchTool(backend.to_string());
-    let tool = clarp_backend::by_id(backend).ok_or_else(none)?;
+    let tool = bound
+        .or_else(|| clarp_backend::by_id(backend))
+        .ok_or_else(none)?;
     // These tools auto-approve actions for agent turns. A scratch cwd alone cannot
     // make a janitor's reading of somebody else's text read-only.
     if matches!(backend, "grok" | "muse") {

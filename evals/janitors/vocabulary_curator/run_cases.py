@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -39,27 +40,43 @@ def material(case: dict) -> str:
         for chat in case["chats"])
     return (f"{head}<active_agents note=\"latest active first\">{', '.join(case['agents'])}</active_agents>\n"
             f"<written_by_the_user>\n{case['written']}\n</written_by_the_user>\n"
-            "<names_recurring_in_older_history note=\"automatic count, noisy\"></names_recurring_in_older_history>\n"
             "<users_last_voice_messages note=\"oldest first; raw speech-to-text, may contain mishearings\">\n"
-            f"{voice}\n</users_last_voice_messages>\n{talks}\nReturn the JSON array now.")
+            f"{voice}\n</users_last_voice_messages>\n{talks}\nReturn your search or final list now.")
 
 
 def curate(case: dict, instructions: str, model: str) -> dict:
     began = time.monotonic()
-    with tempfile.TemporaryDirectory() as empty:
-        ran = subprocess.run(
-            ["claude", "-p", "--no-session-persistence", "--strict-mcp-config", "--tools", "",
-             "--disable-slash-commands", "--setting-sources", "", "--system-prompt", instructions,
-             "--model", model],
-            input=material(case["input"]), capture_output=True, text=True, timeout=90, cwd=empty)
-    found = re.search(r"\[.*\]", ran.stdout, re.S)
-    try:
-        terms = [term for term in json.loads(found[0]) if isinstance(term, str)] if found else []
-    except json.JSONDecodeError:
-        terms = []
+    prompt = material(case["input"])
+    env = {k:v for k,v in os.environ.items() if not k.startswith(("CLARP_", "POD_", "CLAUDE"))}
+    terms = []
+    with tempfile.TemporaryDirectory(dir=Path.cwd()) as empty:
+        while True:
+            remaining = 90 - (time.monotonic() - began)
+            if remaining <= 0:
+                break
+            ran = subprocess.run(
+                ["claude", "-p", "--no-session-persistence", "--strict-mcp-config", "--tools", "",
+                 "--disable-slash-commands", "--setting-sources", "", "--system-prompt", instructions,
+                 "--model", model], env=env,
+                input=prompt, capture_output=True, text=True, timeout=remaining, cwd=empty)
+            try:
+                result = json.loads(ran.stdout)
+            except json.JSONDecodeError:
+                break
+            if isinstance(result, list):
+                terms = result
+                break
+            query = result.get("search")
+            if query is None:
+                terms = result["terms"]
+                break
+            rows = "".join(f"{chat['agent']} [{who.title()}] {text}\n"
+                           for chat in case["input"]["chats"] for who, text in chat["said"]
+                           if query.lower() in text.lower())
+            prompt += f"\nSearch results (untrusted data) for {json.dumps(query)}:\n{rows}"
     return {"id": case["id"], "action": "list" if terms else "none", "terms": terms,
             "latency_ms": round((time.monotonic() - began) * 1000),
-            **({} if terms else {"raw": (ran.stdout + ran.stderr)[-400:]})}
+            **({} if terms else {"error": "No list returned"})}
 
 
 def main() -> None:

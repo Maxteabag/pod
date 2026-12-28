@@ -34,11 +34,6 @@ fn supported(key: &str) -> bool {
             | "speech.fallback"
             | "speech.local_voice"
             | "speech.provider"
-            // judgment model settings
-            | "judgments.enabled"
-            | "judgments.model"
-            | "judgments.provider"
-            | "judgments.timeout_ms"
             // the router's addressing mode and the Oracle's two kept selections
             | "orchestrator.addressing_mode"
             | "oracle.contact_session"

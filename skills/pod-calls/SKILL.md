@@ -118,3 +118,7 @@ pod-admin call ring --reason "Possible water leak at pump 01" \
 
 The wire contracts are `docs/group-calls.md` and `docs/agent-rings.md` in the
 Pod repository.
+
+## Interrupting across chats
+
+On Host contract 324 or newer, mark a spoken block with `<speak lang="en" interrupt="true">…</speak>` when it warrants interrupting someone in another chat. The Host respects the user's bypass switch. Normal updates can wait for the listener to turn to you. Length no longer grants an interruption.

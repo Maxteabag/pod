@@ -5,7 +5,7 @@
 //! milliseconds to verify status codes, JSON wire contracts, input validation, byte-range
 //! framing, auth/conflict/503 error mapping, and disabled-module 404 isolation.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use axum::body::{Body, Bytes};
@@ -99,7 +99,6 @@ type AudioClipMap = HashMap<String, (Value, Vec<u8>)>;
 #[derive(Clone, Default)]
 struct MockVocabularyPort {
     packs: Arc<Mutex<Vec<Value>>>,
-    settings: Arc<Mutex<BTreeMap<String, String>>>,
     audio: Arc<Mutex<AudioClipMap>>,
     fail: Option<String>,
 }
@@ -137,29 +136,6 @@ impl VocabularyPort for MockVocabularyPort {
                 "model": model,
                 "terms": []
             }))
-        })
-    }
-
-    fn judgment_settings(&self) -> BoxFuture<'_, Value> {
-        Box::pin(async move {
-            let map = self.settings.lock().unwrap().clone();
-            json!({"settings": map})
-        })
-    }
-
-    fn update_judgment_settings(
-        &self,
-        changes: Vec<(String, String)>,
-    ) -> BoxFuture<'_, Result<Value, ApiError>> {
-        Box::pin(async move {
-            if let Some(err) = &self.fail {
-                return Err(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, err));
-            }
-            let mut map = self.settings.lock().unwrap();
-            for (k, v) in changes {
-                map.insert(k, v);
-            }
-            Ok(json!({"ok": true, "settings": map.clone()}))
         })
     }
 
@@ -227,16 +203,6 @@ async fn vocabulary_port_router_crud_validation_ranges_and_errors() {
         (&json!("ada"), &json!("gpt"))
     );
 
-    // Judgments settings validation (bad provider -> 400; valid -> 200)
-    let (status, _) = send(
-        &router,
-        Method::POST,
-        "/judgments/settings",
-        Some(r#"{"provider":"bogus-provider"}"#),
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-
     let (status, updated) = send(
         &router,
         Method::POST,
@@ -246,7 +212,7 @@ async fn vocabulary_port_router_crud_validation_ranges_and_errors() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(updated["ok"], true);
-    assert_eq!(updated["settings"]["judgments.provider"], "openai");
+    assert_eq!(updated["settings"]["enabled"], false);
 
     // Retained audio: 404 missing, 200 whole, 206 partial, 416 out-of-range
     let (status, _, _) = send_raw(

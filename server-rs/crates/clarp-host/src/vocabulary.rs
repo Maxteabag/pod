@@ -15,7 +15,6 @@ use std::collections::HashMap;
 pub(crate) mod audio;
 mod compile;
 mod curator;
-pub(crate) mod judge;
 mod port;
 pub(crate) mod store;
 pub(crate) mod workspace;
@@ -93,21 +92,23 @@ async fn edit<P: VocabularyPort>(
         .map(Json)
 }
 
-async fn get_judgment_settings<P: VocabularyPort>(State(port): State<P>) -> Json<Value> {
-    Json(port.judgment_settings().await)
+/// Compatibility only. Never read credentials or persist these settings.
+async fn retired_judgments() -> Json<Value> {
+    Json(json!({
+        "ok":true, "retired":true, "sites":[],
+        "settings":{"enabled":false,"sites":{},"credential":"","credential_present":false,
+            "timeout_ms":900,"breaker_open_seconds":0.0,"provider":"auto","model":"",
+            "effective_provider":null,"effective_model":null},
+        "defaults":{"enabled":false,"timeout_ms":900,"provider":"auto","model":""},
+        "limits":{"timeout_ms":[100,30000]},"available_providers":[],"recommended_models":{}
+    }))
 }
 
-async fn set_judgment_settings<P: VocabularyPort>(
-    State(port): State<P>,
-    body: Bytes,
-) -> Result<Json<Value>, ApiError> {
-    let data: Value = serde_json::from_slice(&body)
-        .ok()
-        .filter(Value::is_object)
-        .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "bad json"))?;
-    let changes = clarp_vocabulary::judge::validate_settings_patch(&data)
-        .map_err(|why| ApiError::new(StatusCode::BAD_REQUEST, why))?;
-    port.update_judgment_settings(changes).await.map(Json)
+async fn ignore_judgment_settings(body: Bytes) -> Result<Json<Value>, ApiError> {
+    if !serde_json::from_slice::<Value>(&body).is_ok_and(|v| v.is_object()) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "bad json"));
+    }
+    Ok(retired_judgments().await)
 }
 
 async fn get_transcription_audio<P: VocabularyPort>(
@@ -129,7 +130,7 @@ pub fn routes_for<P: VocabularyPort>() -> Router<P> {
     let mut routes = Router::new()
         .route(
             "/judgments/settings",
-            get(get_judgment_settings::<P>).post(set_judgment_settings::<P>),
+            get(retired_judgments).post(ignore_judgment_settings),
         )
         .route("/transcription-audio", get(get_transcription_audio::<P>));
     for path in ["/vocab/packs", "/vocab/terms", "/vocab/profiles"] {

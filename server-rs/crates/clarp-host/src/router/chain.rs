@@ -122,9 +122,15 @@ impl Asking {
         };
         let runtime = resolve_frontier_runtime(&own, &self.defaults).map_err(refused)?;
         let reading = build_reading(&self.utterance, &self.requested, &self.roster, &runtime);
-        let raw = once::read_on(&self.app, &runtime.backend, &reading, self.within)
-            .await
-            .map_err(Failure::routing)?;
+        let raw = context::read(
+            &self.app,
+            &runtime.backend,
+            reading,
+            self.within,
+            scope(&self.roster),
+        )
+        .await
+        .map_err(Failure::routing)?;
         let verdict = parse_verdict(&raw)
             .map_err(|why| Failure::model("parse_error", invalid(&why)).because("ValueError"))?;
         Ok(Told::placed(verdict, runtime))

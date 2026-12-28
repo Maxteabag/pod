@@ -1,23 +1,9 @@
-//! Shift-Left Stateless Frontier Message Delegator.
-//!
-//! Replaces hardcoded English/Norwegian phrase tables, 25-second `recall` subprocesses,
-//! multi-pass packet state machines, and `confidence_threshold` heuristics with:
-//!   1. Pure Physics: live in-memory roster + last 3 messages per active non-archived agent
-//!      read directly from each actor's SQLite/in-memory tail in <5ms.
-//!   2. Single stateless read-only frontier call (`once::read_on` / `Backend::reads`)
-//!      inheriting `clarp-message-delegator` / `janitors/defaults` with strict weak-model
-//!      rejection (`flash`, `flash-lite`, `mini`, `nano`, `haiku`).
-//!
-//! Preserves 100% of external HTTP contracts (`/orchestrator/route-delegation`,
-//! `/orchestrator/settings`, `/orchestrator/decisions`, `/orchestrator/addressing`,
-//! `clarp-message-delegator` janitor visibility/toggle, and `quick_chat_unrouted` fallback).
+//! Read-only message delegation with scoped conversation history.
 
 use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
-use clarp_actor::conversation::Which;
 use clarp_backend::Reading;
-use clarp_kernel::conversation::Entry;
 use clarp_kernel::janitors::Refused;
 use clarp_kernel::janitors::book::Asked;
 use clarp_kernel::janitors::routing_input::public_error;
@@ -34,7 +20,8 @@ use crate::edge::{self, ApiError, App};
 use crate::features::janitor_defaults::{self, JanitorDefaults, Tier};
 use crate::fleet::{AgentRecord, Member as Fellow};
 use crate::once::supports_read_only;
-use crate::{logins, once, wire};
+use crate::voice::context;
+use crate::{logins, wire};
 
 /// Kept-store declaration walked at Host start (`kept_registry.rs`).
 pub(crate) const KEPT: &[crate::kept::Kind] =
@@ -47,10 +34,6 @@ const MAX_DECISIONS: usize = 100;
 /// How many agents are shown with their last messages: each is read from its own log while the
 /// user waits. Every other agent is on the roster all the same, by its name and its folder.
 const AGENTS_WITH_MESSAGES: usize = 25;
-const RECENT_MESSAGES_PER_AGENT: usize = 3;
-const TAIL_SCAN_LIMIT: usize = 16;
-const MAX_PREVIEW_CHARS: usize = 240;
-
 const ADDRESSING: &str = "orchestrator.addressing_mode";
 const MODES: [&str; 4] = ["off", "first_name", "most_names", "ai"];
 const TOOLS: [(&str, &str); 7] = [
@@ -69,7 +52,7 @@ pub(crate) const DELEGATOR_SCHEMA: &str = r#"{"type":"object","additionalPropert
 const DELEGATOR_INSTRUCTIONS: &str = "\
 You are Pod's Stateless Frontier Message Delegator.
 A user dictated a hands-free voice message (English, Norwegian, or mixed, possibly with STT misspellings) without locking a target agent.
-You are given the user's message and the live roster of active Pod agents (with session id, persona name, working directory, and last 2-3 recent messages).
+You are given the user's message and the live roster of active Pod agents (with session id, persona name, working directory, and recent conversation previews).
 
 Choose EXACTLY ONE action:
 - \"route\": The message belongs to agents on the roster (by name, phonetic/STT misspelling, topic, project/cwd, or recent conversation). List them in dispatches and set clarify_question to null.
@@ -200,7 +183,9 @@ struct RosterEntry {
     name: String,
     cwd: String,
     focused: bool,
-    recent_messages: Vec<String>,
+    recent_messages: Vec<Value>,
+    #[serde(skip)]
+    source: Option<String>,
 }
 
 /// Resolved frontier runtime `(backend, model, effort)` for a single read-only routing call.
@@ -288,57 +273,13 @@ pub(crate) fn resolve_frontier_runtime(
     Err(not_a_tool(&configured_provider))
 }
 
-fn compact_preview(text: &str) -> String {
-    let flattened: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if flattened.chars().count() <= MAX_PREVIEW_CHARS {
-        flattened
-    } else {
-        let mut out: String = flattened.chars().take(MAX_PREVIEW_CHARS).collect();
-        out.push('…');
-        out
-    }
+fn scope(roster: &[RosterEntry]) -> context::Scope {
+    roster
+        .iter()
+        .filter_map(|r| Some((r.session.clone(), r.source.clone()?)))
+        .collect()
 }
 
-async fn recent_messages(member: &Fellow) -> Vec<String> {
-    let Ok(page) = member
-        .agent
-        .tail(TAIL_SCAN_LIMIT, Which::WithoutAutomated)
-        .await
-    else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for version in page.entries.iter().rev() {
-        if version.entry.is_wake() {
-            continue;
-        }
-        let (role, text) = match &version.entry {
-            Entry::Message(m) => ("user", m.text.as_str()),
-            Entry::Reply(r) => ("assistant", r.text.as_str()),
-            Entry::Imported(imported) => {
-                let text = imported.row["text"].as_str().unwrap_or_default();
-                match imported.row["role"].as_str() {
-                    Some("user") => ("user", text),
-                    Some("assistant") => ("assistant", text),
-                    _ => continue,
-                }
-            }
-            _ => continue,
-        };
-        let preview = compact_preview(text);
-        if !preview.is_empty() {
-            out.push(format!("{role}: {preview}"));
-            if out.len() >= RECENT_MESSAGES_PER_AGENT {
-                break;
-            }
-        }
-    }
-    out.reverse();
-    out
-}
-
-/// Pure Physics <5ms live roster builder from in-memory `Fleet::directory()` + actor tails.
-/// Zero `recall` subprocesses, zero keyword stopword tables, zero bound-agent transcript leaks.
 async fn build_roster(app: &App, requested: &str, only: Option<&[String]>) -> Vec<RosterEntry> {
     let directory = app.fleet.directory();
     let focus = directory.focus.as_deref();
@@ -371,7 +312,7 @@ async fn build_roster(app: &App, requested: &str, only: Option<&[String]>) -> Ve
         let recent = if at >= AGENTS_WITH_MESSAGES || r.bound() {
             Vec::new()
         } else {
-            recent_messages(fellow).await
+            context::recent(fellow).await
         };
         roster.push(RosterEntry {
             session: r.session.clone(),
@@ -379,6 +320,7 @@ async fn build_roster(app: &App, requested: &str, only: Option<&[String]>) -> Ve
             cwd: r.cwd.clone(),
             focused: focus == Some(r.session.as_str()),
             recent_messages: recent,
+            source: context::permitted(fellow).then(|| r.agent_id.clone()),
         });
     }
     roster
@@ -510,7 +452,8 @@ pub(crate) async fn route(
             Ok(runtime) => {
                 let reading = build_reading(text, requested, &roster, &runtime);
                 let within = patience(&settings);
-                let answer = once::read_on(app, &runtime.backend, &reading, within).await;
+                let answer =
+                    context::read(app, &runtime.backend, reading, within, scope(&roster)).await;
                 let verdict = answer
                     .map_err(|why| why.words())
                     .and_then(|raw| parse_verdict(&raw).map_err(|why| invalid(&why)));

@@ -1,9 +1,9 @@
 //! The vocabulary an engine is given: a list a model curated, as it is, or the packs of what
 //! the user wrote down.
-use super::{Pack, Term, WORD, rarity};
+use super::{Pack, Term, rarity};
 use crate::python;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Sources {
@@ -46,12 +46,6 @@ pub fn curated_pack(name: &str, terms: &[String]) -> Pack {
     }
 }
 
-fn salient(s: &str) -> impl Iterator<Item = &str> {
-    WORD.find_iter(s)
-        .map(|m| m.as_str())
-        .filter(|w| w.len() >= 3 && rarity(w) >= 0.8)
-}
-
 fn unique(words: Vec<Term>) -> Vec<Term> {
     let mut seen = HashSet::new();
     words
@@ -92,34 +86,17 @@ impl Sources {
             })
             .collect();
         append("corrections", 3.0, 2, unique(corrections));
-        let mut workspace = Vec::new();
-        let project = python::strip(&self.project_name);
-        if !project.is_empty() {
-            let mut t = term(project, "workspace");
-            t.rarity = t.rarity.max(0.95);
-            workspace.push(t);
-        }
-        for ident in &self.identifiers {
-            let id = python::strip(ident);
-            if !id.is_empty() {
-                workspace.push(term(id, "workspace"));
-            }
-        }
-        for branch in &self.branches {
-            let parts: Vec<_> = python::strip(branch)
-                .split(['/', '_', '-'])
-                .filter(|s| {
-                    !s.is_empty() && !python::isdigit(s) && !s.eq_ignore_ascii_case("worktree")
-                })
-                .take(6)
-                .collect();
-            if !parts.is_empty() {
-                workspace.push(term(&parts.join(" "), "workspace"));
-            }
-        }
-        for s in &self.commit_subjects {
-            workspace.extend(salient(s).map(|w| term(w, "workspace")));
-        }
+        // While waiting for curation, preserve the explicitly enabled workspace
+        // source without inferring which words are names from spelling or rarity.
+        let workspace = std::iter::once(&self.project_name)
+            .chain(&self.identifiers)
+            .map(|name| name.trim())
+            .filter(|name| !name.is_empty())
+            .map(|name| Term {
+                rarity: 1.0,
+                ..term(name, "workspace")
+            })
+            .collect();
         append("workspace", 1.2, 0, unique(workspace));
         packs
     }
@@ -146,53 +123,16 @@ pub const SKIP: &[&str] = &[
     "target/debug/",
     "target/release/",
 ];
-const NOISE: &str = "src lib test tests spec index main utils util common core base types config readme license docs static public assets dist build node_modules vendor init setup package requirements makefile dockerfile";
-
 pub fn identifiers(paths: &[String]) -> Vec<String> {
-    let mut counts = BTreeMap::new();
-    for path in paths.iter().take(3000) {
-        if SKIP.iter().any(|s| path.contains(s)) {
-            continue;
-        }
-        let stem = std::path::Path::new(path)
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("");
-        let mut take = |t: &str| {
-            let low = t.to_ascii_lowercase();
-            if t.len() < 4
-                || NOISE.split_whitespace().any(|s| s == low)
-                || t.bytes().all(|b| b.is_ascii_digit())
-                || (low.starts_with("lib") && low.len() >= 5)
-                || t.as_bytes()
-                    .windows(2)
-                    .any(|p| p[0].is_ascii_alphabetic() && p[1].is_ascii_digit())
-            {
-                return;
-            }
-            counts.entry(low).or_insert_with(|| (0, t.to_string())).0 += 1;
-        };
-        for chunk in stem
-            .split(|c: char| !c.is_ascii_alphanumeric())
-            .filter(|s| !s.is_empty())
-        {
-            take(chunk);
-            let mut start = 0;
-            for (i, p) in chunk.as_bytes().windows(2).enumerate() {
-                if (p[0].is_ascii_lowercase() || p[0].is_ascii_digit()) && p[1].is_ascii_uppercase()
-                {
-                    take(&chunk[start..i + 1]);
-                    start = i + 1;
-                }
-            }
-            if start > 0 {
-                take(&chunk[start..]);
-            }
-        }
-    }
-    let mut ranked: Vec<_> = counts.into_values().collect();
-    ranked.sort_by_key(|r| std::cmp::Reverse(r.0));
-    ranked.into_iter().take(400).map(|(_, s)| s).collect()
+    paths
+        .iter()
+        .filter_map(|path| {
+            std::path::Path::new(path)
+                .file_stem()?
+                .to_str()
+                .map(str::to_owned)
+        })
+        .collect()
 }
 
 #[cfg(test)]

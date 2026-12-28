@@ -452,3 +452,5 @@ answer's `goals_paused` is above 0, and each goal needs `pod-goal resume`.
 
 To resume an existing terminal conversation as a Pod agent, use the
 `pod-adopt` skill.
+
+On Host contract 324 or newer a compacted chat uses the current agent's backend and provider binding. If the summary fails the current conversation stays open. A fresh chat would discard the context, so do not substitute one for a failed compaction.

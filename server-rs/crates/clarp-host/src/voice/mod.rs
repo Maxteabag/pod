@@ -30,6 +30,7 @@ mod names;
 
 mod catalog;
 pub(crate) mod central;
+pub(crate) mod context;
 mod herald;
 pub(crate) mod herald_answer;
 pub(crate) mod organization;

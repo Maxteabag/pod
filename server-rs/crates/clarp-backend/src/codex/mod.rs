@@ -365,6 +365,14 @@ impl Backend for Codex {
         if let Some(effort) = given(&reading.effort) {
             settings.push(setting("model_reasoning_effort", &effort));
         }
+        let mut env = Vec::new();
+        if let Some(own) = &self.own {
+            // The provider definition lives in the admitted home. Pin the provider
+            // just as for a turn while keeping the read-only sandbox and tool bans.
+            args.retain(|arg| arg != "--ignore-user-config");
+            env.push((CODEX_HOME.to_owned(), own.home.display().to_string()));
+            settings.push(setting("model_provider", &own.provider));
+        }
         for setting in settings {
             args.push("-c".to_string());
             args.push(setting);
@@ -382,7 +390,7 @@ impl Backend for Codex {
                 before_stop: None,
                 program: self.program.clone(),
                 args,
-                env: Vec::new(),
+                env,
                 stdin: reading.asked.clone().into_bytes(),
             },
             files: vec![

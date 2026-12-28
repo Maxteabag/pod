@@ -123,6 +123,7 @@ def test_optional_features_keep_their_introduction_contract():
         309: {"proactive_audit_log"},
         310: {"fluid_call_mode"},
         311: {"oracle_agent_mind"},
+        324: {"voice_decision_confirmation"},
         323: {"janitor_preserve_enabled_on_save"},
         322: {"conversation_fork_own_turns"},
         320: {"stream_of_thought"},

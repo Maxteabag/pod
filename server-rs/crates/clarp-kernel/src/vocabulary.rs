@@ -271,11 +271,3 @@ pub fn compile(packs: &[Pack], budget: &Budget) -> Value {
 pub mod book;
 pub mod guidance;
 pub mod sources;
-
-pub fn judged_text(text: &str, probability: Option<f64>) -> String {
-    match probability {
-        None => crate::heard::kept(text),
-        Some(value) if value >= 0.6 => String::new(),
-        Some(_) => text.trim().into(),
-    }
-}

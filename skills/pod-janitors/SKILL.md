@@ -146,8 +146,9 @@ capture prompts can use these actions or reset to the factory default.
 ## Message Delegator
 
 Message Delegator places a hands-free message that names no agent. It asks one
-model once, with the live roster (session, persona, working directory and the
-last few messages of each agent that is not bound), and the model routes the
+model with the live roster and conversation previews. From contract 324 the
+reader can ask for older messages in eligible chats within the same timeout.
+Chats kept off cloud speech and bound conversations supply no messages. The model routes the
 message, asks the user whom it was for, or lets filler be. Bound-provider chats
 are excluded. Set `timeout_ms` from the Message Delegator's Janitor options. It
 defaults to 30,000 ms and accepts up to 180,000 ms per model attempt.

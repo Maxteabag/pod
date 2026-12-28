@@ -314,7 +314,7 @@ impl Backend for AgyAcp {
     }
 
     fn own_home(&self) -> Option<OwnHome> {
-        Some(agy::OWN_HOME)
+        self.own.is_none().then_some(agy::OWN_HOME)
     }
 }
 
@@ -335,7 +335,7 @@ pub fn question_failure(printed: &str) -> Option<String> {
 
 impl AgyAcp {
     fn question(&self, question: &Question, read_only: bool) -> Launch {
-        let order = Order {
+        let mut order = Order {
             prompt: question.prompt.clone(),
             model: question
                 .model
@@ -351,6 +351,12 @@ impl AgyAcp {
                 .to_lowercase(),
             ..Order::default()
         };
+        if let Some(own) = &self.own {
+            match own.load() {
+                Ok(profile) => order.bound_profile = Some(profile),
+                Err(why) => order.bound_error = Some(why),
+            }
+        }
         let mut args = vec![shared::DRIVER.to_string(), self.program.clone()];
         if read_only {
             args.push(shared::READ_ONLY.to_string());

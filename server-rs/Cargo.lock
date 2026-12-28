@@ -706,7 +706,6 @@ dependencies = [
 name = "clarp-vocabulary"
 version = "0.0.1"
 dependencies = [
- "regex",
  "serde",
  "serde_json",
 ]

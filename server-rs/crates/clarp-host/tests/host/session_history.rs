@@ -191,6 +191,11 @@ if "haiku" in sys.argv:
     raise SystemExit(1)
 
 root = pathlib.Path(__file__).resolve().parent
+if "--no-session-persistence" in sys.argv:
+    prompt = sys.stdin.read()
+    if "AURORA-42" in prompt and not (root / "fail-summary").exists():
+        print(json.dumps({"summary":"Remember deployment AURORA-42"}))
+    raise SystemExit(0)
 incoming = json.loads(sys.stdin.readline())
 blocks = [
     block["text"]
@@ -249,6 +254,17 @@ fn compacted_new_session_writes_handoff_row_and_carries_context_into_next_turn()
             && host.state(&session) == "done"
     });
 
+    let fail = place.root.join("fail-summary");
+    std::fs::write(&fail, "").unwrap();
+    let before = host.turns(&session);
+    let (status, _) = host.ask(
+        "POST",
+        &format!("/agents/{session}/sessions/new"),
+        Some(&json!({"mode":"compacted"})),
+    );
+    assert_eq!(status, 502);
+    assert_eq!(host.turns(&session), before);
+    std::fs::remove_file(fail).unwrap();
     let compacted = host.post(
         &format!("/agents/{session}/sessions/new"),
         json!({ "mode": "compacted" }),
@@ -807,4 +823,32 @@ fn conversation_branch_does_not_steer_a_running_source_or_claim_its_queue() {
     }
     assert_eq!(host.turns(&session).len(), rows.len());
     host.post("/stop", json!({"session":session}));
+}
+
+#[test]
+fn compaction_uses_only_the_bound_read_only_provider() {
+    let place = Place::new("bound-summary");
+    let codex = place.root.join("codex");
+    let home = bound_privacy::own_home(&place, "summary-home");
+    let probe=bound_privacy::CODEX.replace("told = sys.stdin.read().split()",r#"told = sys.stdin.read().split()
+if "--output-schema" in sys.argv:
+    assert home.name=="summary-home"
+    assert "--ignore-user-config" not in sys.argv
+    assert "read-only" in sys.argv and "a-deployment-name" in sys.argv
+    assert any(a.startswith("model_provider=") and "stand-in" in a for a in sys.argv)
+    assert "synthetic-bound-context" in told
+    print(json.dumps(dict(type="item.completed",item=dict(type="agent_message",text=json.dumps(dict(summary="bound summary"))))))
+    raise SystemExit(0)"#);
+    program(&codex, &probe);
+    let host = place.start_in(
+        "bound-summary-owner",
+        &[],
+        &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())],
+    );
+    let session = bound_privacy::bound_agent(&host, "Synthetic", &home);
+    host.send(&session, "synthetic-bound-context", "bound-test");
+    wait_for("bound reply", || host.state(&session) == "done");
+    let path = format!("/agents/{session}/sessions/new");
+    let result = host.post(&path, json!({"mode":"compacted"}));
+    assert_eq!(result["compacted_summary"], "bound summary", "{result}");
 }

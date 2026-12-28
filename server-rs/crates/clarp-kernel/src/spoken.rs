@@ -83,6 +83,8 @@ pub struct Line {
     pub reply: String,
     /// What is said: the piece as the agent wrote it, as an engine is handed it.
     pub text: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub interrupt: bool,
     /// The language the agent says it wrote it in (`en`, `nb-no`). None: it did not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
@@ -154,6 +156,7 @@ pub fn lines_of_written(
 ) -> Vec<Line> {
     let written = SpeakBlock {
         text: written_for_the_ear(text),
+        interrupt: false,
         lang: None,
     };
     lines_of_blocks(reply, turn, vec![written], trace_id, now_ms)
@@ -179,6 +182,7 @@ fn lines_of_blocks(
                 reply: reply.to_string(),
                 text: piece,
                 lang: block.lang.clone(),
+                interrupt: block.interrupt,
                 first: place == 0,
                 trace_id: trace_id.map(str::to_string),
                 queued_at_ms: now_ms,

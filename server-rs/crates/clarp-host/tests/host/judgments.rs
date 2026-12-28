@@ -1,94 +1,17 @@
-//! Judgment model provider settings and OpenAI decision-model dispatch.
-//! One file a piece, declared in `host.rs`.
-
 use super::*;
 
 #[test]
-fn judgments_settings_and_openai_decision_model_dispatch() {
-    let place = Place::new("judgments-openai");
-    let host = place.start_in(
-        "judgments-openai-token",
-        &[],
-        &[("OPENAI_API_KEY", "sk-unit-test"), ("TYPESAFE_API_KEY", "")],
+fn retired_judgment_settings_are_inert() {
+    let place = Place::new("judgments-retired");
+    let host = place.start_in("judgments-token", &[], &[("OPENAI_API_KEY", "synthetic")]);
+    let path = "/judgments/settings";
+    let initial = host.get(path);
+    assert_eq!(initial["settings"]["enabled"], false);
+    assert_eq!(initial["settings"]["credential_present"], false);
+    assert_eq!(initial["recommended_models"], json!({}));
+    assert_eq!(
+        host.post(path, json!({"enabled":true,"model":"unused"})),
+        initial
     );
-    let initial = host.get("/judgments/settings");
-    assert_eq!(initial["settings"]["provider"], "auto");
-    assert_eq!(initial["settings"]["effective_provider"], "openai");
-    assert_eq!(initial["settings"]["effective_model"], "gpt-4.1-nano");
-    assert_eq!(initial["settings"]["credential"], "OPENAI_API_KEY");
-    assert_eq!(initial["settings"]["credential_present"], true);
-    let providers = initial["available_providers"].as_array().unwrap();
-    let openai = providers.iter().find(|p| p["id"] == "openai").unwrap();
-    assert_eq!(openai["available"], true);
-    let typesafe = providers.iter().find(|p| p["id"] == "typesafe").unwrap();
-    assert_eq!(typesafe["available"], false);
-    assert!(
-        !typesafe["label"].as_str().unwrap().contains("Jev"),
-        "user-facing label should not expose Jev: {typesafe}"
-    );
-    let models = initial["recommended_models"].as_array().unwrap();
-    assert!(models.iter().any(|m| m["id"] == "gpt-4.1-nano"));
-    assert!(
-        models
-            .iter()
-            .any(|m| m["id"] == "claude-haiku-4-5" && m["recommended"] == true)
-    );
-    assert!(models.iter().any(|m| {
-        m["provider"] == "anthropic"
-            && m["id"] == "claude-opus-5-6"
-            && m["label"] == "Claude Opus 5.6"
-            && m["recommended"] == false
-    }));
-    assert!(models.iter().any(|m| {
-        m["provider"] == "anthropic"
-            && m["id"] == "claude-sonnet-5-6"
-            && m["label"] == "Claude Sonnet 5.6"
-            && m["recommended"] == false
-    }));
-    assert!(models.iter().any(|m| m["id"] == "gemini-2.5-flash-lite"));
-
-    let (status, bad) = host.ask(
-        "POST",
-        "/judgments/settings",
-        Some(&json!({"provider": "bogus"})),
-    );
-    assert_eq!(status, 400);
-    assert_eq!(bad["error"], "unknown judgment provider: bogus");
-
-    let aliased = host.post("/judgments/settings", json!({"provider": "jev"}));
-    assert_eq!(aliased["settings"]["provider"], "typesafe");
-    assert_eq!(aliased["settings"]["credential_present"], false);
-
-    let (labels_status, labels_err) = host.ask(
-        "POST",
-        "/judgments/settings",
-        Some(&json!({"sites": { "labels": true }})),
-    );
-    assert_eq!(labels_status, 400);
-    assert_eq!(labels_err["error"], "unknown judgment site: labels");
-
-    let (junk_status, junk_err) = host.ask(
-        "POST",
-        "/judgments/settings",
-        Some(&json!({"sites": { "junk": true }})),
-    );
-    assert_eq!(junk_status, 400);
-    assert_eq!(junk_err["error"], "unknown judgment site: junk");
-
-    let updated = host.post(
-        "/judgments/settings",
-        json!({
-            "enabled": true,
-            "provider": "openai",
-            "model": "gpt-4o-mini",
-            "sites": {}
-        }),
-    );
-    assert_eq!(updated["ok"], true);
-    assert_eq!(updated["settings"]["provider"], "openai");
-    assert_eq!(updated["settings"]["effective_provider"], "openai");
-    assert_eq!(updated["settings"]["model"], "gpt-4o-mini");
-    assert_eq!(updated["settings"]["effective_model"], "gpt-4o-mini");
-    assert_eq!(updated["settings"]["credential_present"], true);
-    drop(host);
+    assert_eq!(host.get(path), initial);
 }

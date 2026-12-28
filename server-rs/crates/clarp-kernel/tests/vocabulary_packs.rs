@@ -30,22 +30,22 @@ fn budgets_and_compilations_match_the_python_reference() {
             "{case}"
         );
     }
-    for case in v["sources"].as_array().unwrap() {
-        let sources: vocabulary::sources::Sources =
-            serde_json::from_value(case["input"].clone()).unwrap();
-        assert_eq!(json!(sources.packs()), case["packs"]);
-    }
-    for case in v["workspaces"].as_array().unwrap() {
-        let paths: Vec<String> = serde_json::from_value(case["paths"].clone()).unwrap();
-        assert_eq!(json!(vocabulary::sources::identifiers(&paths)), case["ids"]);
-    }
-    for case in v["verdicts"].as_array().unwrap() {
-        let text = case["transcript"].as_str().unwrap();
-        assert_eq!(
-            case["discard"],
-            vocabulary::judged_text(text, case["probability"].as_f64()).is_empty()
-        );
-    }
+    let paths = vec![
+        "src/main.rs".into(),
+        "lib2.py".into(),
+        "Will.txt".into(),
+        "小.rs".into(),
+    ];
+    let identifiers = vocabulary::sources::identifiers(&paths);
+    assert_eq!(identifiers, ["main", "lib2", "Will", "小"]);
+    let sources = vocabulary::sources::Sources {
+        identifiers,
+        corrections: vec![("wrong".into(), "right".into())],
+        ..Default::default()
+    };
+    let packs = sources.packs();
+    assert_eq!(packs[0].terms[0].text, "right");
+    assert_eq!(packs[1].terms.len(), 4);
 }
 
 #[test]

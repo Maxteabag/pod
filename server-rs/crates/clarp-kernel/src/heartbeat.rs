@@ -12,12 +12,9 @@
 //! why not, why an agent gets no heartbeat at a moment or that it is due, and how long its
 //! interval is.
 
-use std::borrow::Cow;
-use std::sync::LazyLock;
-
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::borrow::Cow;
 
 use crate::python;
 
@@ -55,8 +52,6 @@ pub const MIN_WAKE_SPACING_S: f64 = 30.0;
 /// More than this many starts within the window, and the agent is left alone for now.
 pub const FLOOD_WINDOW_S: f64 = 60.0;
 pub const FLOOD_THRESHOLD: usize = 5;
-/// An answer with the word in it and no more than this beside it is no answer to show.
-pub const ACK_MAX_CHARS: usize = 300;
 /// How many lines of a plan an agent is shown. It is told how many more there are.
 const PLAN_LINES_MOST: usize = 12;
 
@@ -159,57 +154,12 @@ pub fn is_prompt(text: &str) -> bool {
         || clean.starts_with(INTERRUPTED_PREFIX)
 }
 
-/// The word at the beginning of an answer with what follows it that is no word, or at its
-/// end with what stands around it that is no word.
-static WORD_AT_AN_EDGE: LazyLock<Regex> = LazyLock::new(|| {
-    // Written here, not read from anywhere: one that does not compile is a mistake in this
-    // file, which the tests of this module would not get past.
-    #[allow(clippy::expect_used)]
-    Regex::new(r"(?:^HEARTBEAT_OK\W*|\W*HEARTBEAT_OK\W*$)")
-        .expect("a pattern of this module compiles")
-});
-
-/// A text with every run of blanks as one space.
-fn spaced(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut in_blanks = false;
-    for sign in text.chars() {
-        if python::blank(sign) {
-            in_blanks = true;
-        } else {
-            if in_blanks {
-                out.push(' ');
-            }
-            in_blanks = false;
-            out.push(sign);
-        }
-    }
-    if in_blanks {
-        out.push(' ');
-    }
-    out
-}
-
-/// What an answer to a heartbeat is: whether it says no more than that nothing is to be
-/// done, and so is not shown, and the answer as it is shown otherwise.
-///
-/// The word at the beginning or at the end is taken off. When what is left is nothing, or
-/// short enough to be a remark beside it, the whole answer is not shown. The word in the
-/// middle of an answer is left where it is.
+/// Only a standalone acknowledgement is silent.
 pub fn answered(text: &str) -> (bool, String) {
-    if !text.contains(OK) {
-        return (false, text.to_string());
-    }
-    let stripped = python::strip(text);
-    if !stripped.starts_with(OK) && !stripped.ends_with(OK) {
-        return (false, text.to_string());
-    }
-    let remaining = WORD_AT_AN_EDGE.replace_all(stripped, "");
-    let remaining = spaced(python::strip(&remaining));
-    if remaining.chars().count() <= ACK_MAX_CHARS {
+    if only_the_word(text) {
         (true, String::new())
     } else {
-        (false, remaining)
+        (false, text.to_owned())
     }
 }
 
@@ -217,11 +167,8 @@ pub fn answered(text: &str) -> (bool, String) {
 /// to be done.
 pub const NOTHING_TO_DO: &str = "Heartbeat check: no action needed.";
 
-/// Whether an answer is the word and nothing else: no letter or digit beside it.
 pub fn only_the_word(text: &str) -> bool {
-    let beside = text.replace(OK, "");
-    let of_a_word = |sign: char| sign.is_alphanumeric() || sign == '_';
-    text.contains(OK) && !beside.chars().any(of_a_word)
+    text.trim() == OK
 }
 
 /// What an answer counts as for its agent's heartbeat.
@@ -235,15 +182,9 @@ pub enum Counted {
     Activity,
 }
 
-/// What the conversation keeps of an answer, and what the answer counts as. In a
-/// heartbeat's own turn the word at an edge of the answer is the heartbeat's; in any other
-/// turn an answer is kept as it is, unless it is nothing but the word.
+/// Outside a heartbeat turn an acknowledgement does not affect scheduling.
 pub fn kept(text: &str, in_its_turn: bool) -> (String, Counted) {
-    let (nothing_to_do, said) = if in_its_turn {
-        answered(text)
-    } else {
-        (only_the_word(text), text.to_string())
-    };
+    let (nothing_to_do, said) = answered(text);
     if nothing_to_do {
         let counted = if in_its_turn {
             Counted::Nothing
@@ -260,20 +201,8 @@ pub fn kept(text: &str, in_its_turn: bool) -> (String, Counted) {
     (said, counted)
 }
 
-/// Whether what an agent says while it answers a heartbeat is no more than a word about the
-/// heartbeat itself: nothing, the word, or a short line that begins as such lines do.
 pub fn is_neutral_status(text: &str) -> bool {
-    let clean = python::strip(text);
-    let normalized = spaced(clean).to_lowercase();
-    if normalized.is_empty() || normalized.contains(&OK.to_lowercase()) {
-        return true;
-    }
-    if clean.chars().count() > ACK_MAX_CHARS {
-        return false;
-    }
-    ["checking heartbeat", "heartbeat check", "heartbeat pass"]
-        .iter()
-        .any(|begin| normalized.starts_with(begin))
+    text.trim().is_empty() || only_the_word(text)
 }
 
 /// One thing of a plan an agent is shown with its heartbeat: how it stands, and what it is.

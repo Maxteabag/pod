@@ -209,21 +209,16 @@ impl Room {
             }
             "clip" => {
                 let (session, n) = (said("session"), step["n"].as_u64().unwrap());
-                // How long what it says is: a number, a text that is one, or not known.
-                let signs = match &step["len"] {
-                    Value::Number(signs) => signs.as_i64(),
-                    Value::String(signs) => signs.parse().ok(),
-                    _ => None,
-                };
+                let interrupt = step["interrupt"] == true;
                 let known = self.names.contains_key(&session);
                 let open = self.open.clone();
                 let at = Moment {
                     open: &open,
                     now_ms: self.now_ms,
                 };
-                let taken = self
-                    .herald
-                    .ingest((&session, n), (signs, known), at, self.settings);
+                let taken =
+                    self.herald
+                        .ingest((&session, n), (interrupt, known), at, self.settings);
                 let mut heard = Vec::new();
                 match taken {
                     Taken::Decided(plays) => heard.extend(heard_here(plays)),
@@ -353,7 +348,7 @@ fn focused_session_suppresses_herald_even_while_awaiting_another_agent() {
         open: "rachel",
         now_ms: now + 5_000,
     };
-    let taken = herald.ingest(("rachel", 1), (Some(400), true), at, settings);
+    let taken = herald.ingest(("rachel", 1), (false, true), at, settings);
     assert_eq!(
         taken,
         Taken::Decided(vec![Play::Clip {
@@ -366,7 +361,7 @@ fn focused_session_suppresses_herald_even_while_awaiting_another_agent() {
     assert!(herald.held("rachel").is_empty());
 
     // A third agent (Bella) that is neither focused nor awaited still raises a herald.
-    let taken = herald.ingest(("bella", 2), (Some(400), true), at, settings);
+    let taken = herald.ingest(("bella", 2), (false, true), at, settings);
     let Taken::Raise(attempt) = taken else {
         panic!("expected Bella to raise a herald");
     };
@@ -397,7 +392,7 @@ fn who_is_put_off_keeps_the_hand_up_and_can_be_heard_later() {
         now_ms: 1_000_000,
     };
     for (session, clip) in [("mike", 1), ("bella", 2)] {
-        let taken = herald.ingest((session, clip), (Some(400), true), at, Settings::default());
+        let taken = herald.ingest((session, clip), (false, true), at, Settings::default());
         let Taken::Raise(attempt) = taken else {
             panic!("expected {session} to raise a hand");
         };
@@ -433,4 +428,21 @@ fn who_is_put_off_keeps_the_hand_up_and_can_be_heard_later() {
     assert!(herald.answered(&[bella], &[], 1_006_000).is_empty());
     assert_eq!(herald.answered(&[mike], &[], 1_007_000).len(), 1);
     assert!(herald.waiting().is_empty());
+}
+
+#[test]
+fn the_speaker_marks_interruptions_independently_of_length() {
+    use clarp_kernel::spoken::lines_of;
+    let text = format!(
+        r#"<speak>Hi.</speak><speak interrupt="true" lang="en">{}</speak>"#,
+        "Urgent. ".repeat(500)
+    );
+    let lines = lines_of("r-1", 1, &text, None, 0);
+    assert!(!lines[0].interrupt);
+    assert!(lines.len() > 1);
+    assert!(
+        lines[1..]
+            .iter()
+            .all(|l| l.interrupt && l.lang.as_deref() == Some("en"))
+    );
 }

@@ -12,9 +12,7 @@
 
 use std::time::Duration;
 
-use clarp_actor::conversation::Which;
 use clarp_backend::Reading;
-use clarp_kernel::conversation::Entry;
 use clarp_kernel::herald::Reply;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -27,9 +25,6 @@ use crate::fleet::Member;
 
 /// How long the user's words wait for the model: the app has nothing to send until then.
 const WITHIN: Duration = Duration::from_secs(10);
-/// How many of the last things said in the open chat are shown, and how much of one of them or
-/// of what an agent wants to say, in signs. What is cut says how much is missing.
-const RECENT: usize = 4;
 const SHOWN: usize = 4_000;
 
 const INSTRUCTIONS: &str = include_str!("herald-answer-prompt.txt");
@@ -102,9 +97,15 @@ async fn read(
     let asked = async {
         let shown = shown(app, words, up, open).await;
         let reading = reading(&shown, &runtime);
-        crate::once::read_on(app, &runtime.backend, &reading, WITHIN)
-            .await
-            .map_err(|why| why.words())
+        super::context::read(
+            app,
+            &runtime.backend,
+            reading,
+            WITHIN,
+            super::context::scope(open),
+        )
+        .await
+        .map_err(|why| why.words())
     };
     // The whole of it: also what is read of the open chat, and a wait for the tool's login.
     let raw = tokio::time::timeout(WITHIN, asked)
@@ -136,7 +137,7 @@ async fn shown(app: &App, words: &str, up: &[Reply<HeldClip>], open: Option<&Mem
         })
         .collect();
     let recent = match open {
-        Some(open) => recent(open).await,
+        Some(open) => super::context::recent(open).await,
         None => Vec::new(),
     };
     json!({
@@ -147,33 +148,6 @@ async fn shown(app: &App, words: &str, up: &[Reply<HeldClip>], open: Option<&Mem
         })),
         "recent": recent,
     })
-}
-
-/// The last things said in a chat, the oldest first. One that cannot be read shows none.
-async fn recent(open: &Member) -> Vec<Value> {
-    let Ok(page) = open.agent.tail(RECENT * 4, Which::WithoutAutomated).await else {
-        return Vec::new();
-    };
-    let mut said: Vec<Value> = page
-        .entries
-        .iter()
-        .rev()
-        .filter_map(|row| match &row.entry {
-            Entry::Message(message) if message.origin.is_user_send() => {
-                Some(("user", message.text.as_str()))
-            }
-            Entry::Reply(reply) if !row.commentary => {
-                Some((open.record.persona.as_str(), reply.text.as_str()))
-            }
-            _ => None,
-        })
-        .map(|(who, text)| (who, clarp_speech::markup::clean_for_display(text, true)))
-        .filter(|(_, text)| !text.is_empty())
-        .take(RECENT)
-        .map(|(who, text)| json!({ "who": who, "text": within(&text) }))
-        .collect();
-    said.reverse();
-    said
 }
 
 /// A text, or its end where it is long: a question to the user stands last.

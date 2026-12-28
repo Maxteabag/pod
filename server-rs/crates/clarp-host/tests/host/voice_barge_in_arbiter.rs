@@ -297,3 +297,65 @@ fn voice_barge_in_arbiter_enforces_full_device_scope_and_bound_privacy() {
     assert_eq!(answer["action"], "discard_and_pivot", "{answer}");
     assert_eq!(answer["model"], "fast-path", "{answer}");
 }
+
+#[test]
+fn barge_in_can_read_past_a_preview_only_in_the_active_chat() {
+    let place = Place::new("arbiter-history");
+    let codex = place.root.join("codex");
+    program(
+        &codex,
+        r#"#!/usr/bin/env python3
+import sys,json
+data=json.loads(sys.stdin.read().split("INPUT:\n",1)[1])
+assert "unrelated-secret" not in str(data)
+assert "two routes" in str(data["recent"])
+if "history" not in data:
+    assert "hidden-ending" not in str(data["recent"])
+    read="elsewhere" if data["user_utterance"]=="wrong chat" else "route"
+else:
+    assert "hidden-ending" in str(data["history"])
+    read=None
+answer=dict(action="discard_and_pivot",aside_ack=None,reason="correction",read_more=read)
+print(json.dumps(dict(type="item.completed",item=dict(type="agent_message",text=json.dumps(answer)))))
+"#,
+    );
+    let host = place.start_in(
+        "context-test",
+        &[],
+        &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())],
+    );
+    assert_eq!(
+        host.ask(
+            "PATCH",
+            "/janitors/defaults",
+            Some(&json!({"fast":{"backend":"codex"}}))
+        )
+        .0,
+        200
+    );
+    for (name, words) in [
+        (
+            "route",
+            format!("two routes {} hidden-ending", "x".repeat(1500)),
+        ),
+        ("elsewhere", "unrelated-secret".into()),
+    ] {
+        host.post(
+            "/agents",
+            json!({"name":name,"session":name,"backend":"scripted"}),
+        );
+        host.send(name, &words, &format!("send-{name}"));
+        wait_for("scripted reply", || host.state(name) == "done");
+    }
+    let ask = |words: &str| {
+        host.ask(
+            "POST",
+            "/voice/barge-in-arbiter",
+            Some(&json!({"session":"route","user_utterance":words})),
+        )
+    };
+    let (status, answer) = ask("No, the other one.");
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["action"], "discard_and_pivot");
+    assert_ne!(ask("wrong chat").0, 200);
+}

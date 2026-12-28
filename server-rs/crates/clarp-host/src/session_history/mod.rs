@@ -28,7 +28,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use clarp_actor::ImportedRow;
 use clarp_actor::conversation::{Versioned, Which};
-use clarp_backend::transit::{CARRIED_MOST, Role as TransitRole, Said as TransitSaid};
+use clarp_backend::transit::{Role as TransitRole, Said as TransitSaid};
 use clarp_kernel::conversation::Entry;
 use clarp_kernel::turn::{COMPACTION, Origin, TRANSIT_SUMMARY};
 use clarp_speech::markup;
@@ -44,7 +44,6 @@ const HISTORY_DIR: &str = "session-history";
 const INDEX_FILE: &str = "index.json";
 const TITLE_MAX_CHARS: usize = 72;
 const PREVIEW_MAX_CHARS: usize = 160;
-const SUMMARY_DIGEST_MAX_CHARS: usize = 3_500;
 const EXTRACT_PAGE_SIZE: usize = 200;
 const EXTRACT_MAX_PAGES: usize = 500;
 
@@ -365,32 +364,39 @@ async fn extract_messages(agent: &AgentHandle) -> Result<Vec<SessionMessage>, Ap
         .tail(EXTRACT_PAGE_SIZE, Which::All)
         .await
         .map_err(ApiError::from)?;
-    let mut pages_read = 0usize;
-    let mut prev_oldest: Option<String> = None;
+    let incomplete = || {
+        ApiError::new(
+            StatusCode::CONFLICT,
+            "Could not read the complete conversation. Session unchanged.",
+        )
+    };
+    let mut cursors = HashSet::new();
     loop {
-        pages_read += 1;
         for row in page.entries.iter().rev() {
             if let Some(msg) = versioned_to_message(row) {
                 reversed.push(msg);
             }
         }
-        if !page.has_more || pages_read >= EXTRACT_MAX_PAGES {
+        if !page.has_more {
             break;
         }
-        let Some(oldest) = page.entries.first().map(|row| row.entry.id().to_string()) else {
-            break;
-        };
-        if prev_oldest.as_deref() == Some(oldest.as_str()) {
-            break;
+        let oldest = page
+            .entries
+            .first()
+            .ok_or_else(incomplete)?
+            .entry
+            .id()
+            .to_string();
+        if !cursors.insert(oldest.clone()) {
+            return Err(incomplete());
         }
-        prev_oldest = Some(oldest.clone());
         match agent
             .before(oldest, EXTRACT_PAGE_SIZE, Which::All)
             .await
             .map_err(ApiError::from)?
         {
             Some(older) if !older.entries.is_empty() => page = older,
-            _ => break,
+            _ => return Err(incomplete()),
         }
     }
     reversed.reverse();
@@ -406,6 +412,11 @@ fn messages_to_transit_said(messages: &[SessionMessage]) -> Vec<TransitSaid> {
                 msg.text.clone(),
                 msg.timestamp_ms,
             )),
+            "system" if msg.id.starts_with("session-compacted-") => Some(TransitSaid::new(
+                TransitRole::Assistant,
+                msg.text.clone(),
+                msg.timestamp_ms,
+            )),
             "assistant" => Some(TransitSaid::new(
                 TransitRole::Assistant,
                 msg.text.clone(),
@@ -416,77 +427,15 @@ fn messages_to_transit_said(messages: &[SessionMessage]) -> Vec<TransitSaid> {
         .collect()
 }
 
-/// Deterministic transcript digest used when no external summarizer model is configured,
-/// when the agent is bound to an isolated provider, or in offline/scripted test environments.
-fn deterministic_digest(messages: &[SessionMessage]) -> String {
-    let conversational: Vec<&SessionMessage> = messages
-        .iter()
-        .filter(|m| m.role == "user" || m.role == "assistant")
-        .collect();
-    if conversational.is_empty() {
-        let preview = derive_preview(messages);
-        return if preview.is_empty() {
-            "Previous session compacted.".to_string()
-        } else {
-            format!("Previous session summary: {preview}")
-        };
-    }
-
-    let user_count = conversational.iter().filter(|m| m.role == "user").count();
-    let assistant_count = conversational.len().saturating_sub(user_count);
-
-    let mut lines: Vec<String> = Vec::new();
-    lines.push(format!(
-        "Compacted from {} previous messages ({} user, {} assistant).",
-        conversational.len(),
-        user_count,
-        assistant_count
-    ));
-
-    if let Some(first_user) = conversational.iter().find(|m| m.role == "user") {
-        let topic = truncate_chars(&collapse_whitespace(&first_user.text), 260);
-        lines.push(format!("- Initial topic: {topic}"));
-    }
-
-    // Keep up to the 8 most recent conversational messages (skipping duplicate if already the
-    // single initial user message).
-    let recent_start = conversational.len().saturating_sub(8);
-    let recent = &conversational[recent_start..];
-    if !recent.is_empty() {
-        lines.push("Recent context:".to_string());
-        for msg in recent {
-            let speaker = if msg.role == "user" {
-                "User"
-            } else {
-                "Assistant"
-            };
-            let snippet = truncate_chars(&collapse_whitespace(&msg.text), 360);
-            lines.push(format!("- {speaker}: {snippet}"));
-        }
-    }
-
-    let joined = lines.join("\n");
-    truncate_chars(&joined, SUMMARY_DIGEST_MAX_CHARS)
-}
-
 async fn produce_compacted_summary(
     app: &App,
     member: &Member,
     messages: &[SessionMessage],
-) -> String {
-    // Bound agents never send conversation words to Host background LLM summarizers.
-    if !member.record.bound() {
-        let said = match member.agent.said_so_far(CARRIED_MOST).await {
-            Ok(said) if !said.is_empty() => said,
-            _ => messages_to_transit_said(messages),
-        };
-        if let Some(summary) =
-            crate::agent_transit::summarize_for_session_compaction(app, &said).await
-        {
-            return summary;
-        }
-    }
-    deterministic_digest(messages)
+) -> Result<String, ApiError> {
+    let said = messages_to_transit_said(messages);
+    crate::agent_transit::summarize_for_session_compaction(app,&member.record,&said).await
+        .ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY,
+            "The agent could not summarize this conversation. The current session is unchanged."))
 }
 
 fn build_compacted_opening(summary: &str) -> String {

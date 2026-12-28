@@ -574,7 +574,6 @@ impl Mouth {
                 trace_id: line.trace_id.clone(),
                 words: text.clone(),
             };
-            let signs = i64::try_from(text.chars().count()).unwrap_or(i64::MAX);
             let mut heralding = self.herald.lock().await;
             let directory = self.fleet.directory();
             let open = open_session(&directory);
@@ -583,8 +582,12 @@ impl Mouth {
                 now_ms: self.now_ms(),
             };
             let settings = herald_settings(&directory);
-            let taken =
-                heralding.ingest((&record.session, ours), (Some(signs), true), at, settings);
+            let taken = heralding.ingest(
+                (&record.session, ours),
+                (line.interrupt, true),
+                at,
+                settings,
+            );
             let (event_id, raised) = match taken {
                 Taken::Decided(plays) => (self.tell(&directory, plays, Some(clip), None), None),
                 Taken::Raise(attempt) => (None, Some(attempt)),

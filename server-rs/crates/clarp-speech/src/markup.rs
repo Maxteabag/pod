@@ -58,6 +58,7 @@ patterns! {
     // see `emotion_tags`.
     EMOTION_TAG = r"\[[a-z][a-z' -]{2,30}\]";
     SPEAK_BLOCK = r"(?is)<speak\b([^>]*)>(.*?)</speak>";
+    INTERRUPT_ATTRIBUTE = r#"(?i)(?:^|\s)interrupt\s*=\s*(?:"true"|'true'|true)(?:\s|$)"#;
     LANG_ATTRIBUTE = r#"(?i)(?:^|\s)(?:xml:)?lang\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'/]+))"#;
     SPEAK_REGION = r"(?is)(<speak\b[^>]*>)(.*?)(</speak>|$)";
     TTS_DROP_SSML = r"(?i)</?(?:speed|volume|emotion)\b[^>]*/?>";
@@ -365,6 +366,8 @@ pub fn written_part(text: &str) -> String {
 /// A part of a reply that is for the ear.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SpeakBlock {
+    /// Explicit request from the speaker to interrupt across chats.
+    pub interrupt: bool,
     /// What is inside the tags, as written.
     pub text: String,
     /// The language the agent says it wrote the block in (`<speak lang="en">`), in small
@@ -382,6 +385,7 @@ pub fn speak_blocks(text: &str) -> Vec<SpeakBlock> {
         .map(|caps| SpeakBlock {
             text: caps[2].to_string(),
             lang: language_marked(&caps[1]),
+            interrupt: INTERRUPT_ATTRIBUTE.is_match(&caps[1]),
         })
         .collect()
 }

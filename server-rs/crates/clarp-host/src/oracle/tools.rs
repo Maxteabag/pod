@@ -12,7 +12,6 @@ use std::time::Duration;
 use clarp_actor::conversation::Which;
 use clarp_kernel::oracle::INTERNAL_PRIMARY_SESSION;
 use clarp_kernel::oracle::tools::{self as rules, Agent, Message, Plan, State as Doing};
-use clarp_kernel::python;
 use serde_json::{Value, json};
 
 use super::delegations;
@@ -26,8 +25,6 @@ const VOICE_ROSTER_MOST: usize = clarp_oracle::VOICE_ROSTER_MOST;
 const ROUTER_ROSTER_MOST: usize = clarp_oracle::ROUTER_ROSTER_MOST;
 /// Compact character cap for personality and each recent message snippet in the router roster.
 const ROUTER_SNIPPET_SIGNS: usize = clarp_oracle::ROUTER_SNIPPET_SIGNS;
-/// How many raw non-automated rows to tail to find recent talk rows.
-const ROUTER_TAIL_ROWS: usize = clarp_oracle::ROUTER_TAIL_ROWS;
 /// How long an agent has to say what it last talked of: the user waits in the call.
 const ROSTER_ANSWERS_WITHIN: Duration = Duration::from_secs(1);
 
@@ -162,9 +159,9 @@ pub(super) async fn router_roster(app: &App, contact: &str) -> Value {
     let asked = ranked.iter().map(|(member, _, _)| {
         let member = member.clone();
         async move {
-            let rows = said(&member, ROUTER_TAIL_ROWS);
+            let rows = crate::voice::context::recent(&member);
             let rows = tokio::time::timeout(ROSTER_ANSWERS_WITHIN, rows).await;
-            rows.ok().flatten().unwrap_or_default()
+            rows.unwrap_or_default()
         }
     });
     let talks = futures_util::future::join_all(asked).await;
@@ -172,18 +169,7 @@ pub(super) async fn router_roster(app: &App, contact: &str) -> Value {
     for ((member, last_ms, focused), rows) in ranked.into_iter().zip(talks) {
         let record = &member.record;
         let last_activity_age = rules::age_text((last_ms > 0).then_some(last_ms), now_ms);
-        let recent_messages = if permits_transcript(&member) {
-            let talk: Vec<clarp_oracle::TalkMessage<'_>> = rows
-                .iter()
-                .map(|row| clarp_oracle::TalkMessage {
-                    role: &row.role,
-                    text: &row.text,
-                })
-                .collect();
-            clarp_oracle::format_router_recent_messages(&talk, python::strip)
-        } else {
-            Vec::new()
-        };
+        let recent_messages = rows;
         shown.push(json!({
             "name": record.persona,
             "session": record.session,
@@ -208,7 +194,7 @@ struct Said {
 }
 
 pub(super) fn permits_transcript(member: &Member) -> bool {
-    member.record.speaks_to_cloud() && !member.record.bound()
+    crate::voice::context::permitted(member)
 }
 
 /// The newest messages of an agent's own talk, the oldest first: without what a watcher or

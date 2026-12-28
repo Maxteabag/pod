@@ -56,9 +56,9 @@ pub fn words(persona: &str, session: &str) -> String {
 pub struct Settings {
     /// Off: every agent is heard at once.
     pub disabled: bool,
-    /// A reply of this many signs or fewer is said at once.
+    /// Legacy setting. Preserve zero as an opt-out from interruptions.
     pub short: i64,
-    /// Whether short replies are said at once at all.
+    /// Whether a speaker can request an interruption.
     pub bypass: bool,
 }
 
@@ -352,12 +352,11 @@ impl<C: Clone> Herald<C> {
         plays
     }
 
-    /// A clip of what an agent said arrived. `signs` is how long what it says is, when
-    /// that is known; `known` whether the Host has an agent of this session.
+    /// An explicit interrupt request applies to every chunk of a marked block.
     pub fn ingest(
         &mut self,
         (session, clip): (&str, C),
-        (signs, known): (Option<i64>, bool),
+        (interrupt, known): (bool, bool),
         at: Moment,
         settings: Settings,
     ) -> Taken<C> {
@@ -367,8 +366,7 @@ impl<C: Clone> Herald<C> {
         if self.with(session, at) {
             return Taken::Decided(self.direct(session, clip, true));
         }
-        let short = settings.bypass && signs.is_some_and(|signs| signs <= settings.short);
-        if settings.disabled || short || !known {
+        if settings.disabled || (settings.bypass && settings.short != 0 && interrupt) || !known {
             return Taken::Decided(self.direct(session, clip, false));
         }
         // Held before the herald's clip is made, so that a user who turns to the agent

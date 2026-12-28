@@ -21020,7 +21020,7 @@ print(json.dumps({{"type": "item.completed", "item": said}}))
         host.post(
             "/send",
             json!({
-                "session": session, "text": format!("<speak>{words}</speak>"), "client_msg_id": id,
+                "session": session, "text": format!("<speak interrupt=\"{}\">{words}</speak>", matches!(words,"Done."|"Two words.")), "client_msg_id": id,
                 "origin": "schedule", "synthesize_audio": true,
             }),
         );
@@ -21177,7 +21177,7 @@ print(json.dumps({{"type": "item.completed", "item": said}}))
     assert_eq!(hear()["herald_consumed"], false);
     assert_eq!(shown().len(), asked);
 
-    // A few words are said at once.
+    // The agent marks this block for immediate playback.
     says(&mike, "Done.");
     wait_for("the short reply", || audio().len() == 4);
     let short = audio()[3].clone();
@@ -26247,7 +26247,7 @@ fn an_agent_that_asked_for_it_is_given_a_heartbeat_and_what_it_answers_is_counte
     );
     // Asked again, it is counted once.
     assert_eq!(status()["schedule"]["noop_streak"], 1);
-    let nothing = says("  HEARTBEAT_OK - all quiet.  ", "heartbeat");
+    let nothing = says("  HEARTBEAT_OK  ", "heartbeat");
     assert_eq!(nothing["text"], NOTHING_TO_DO);
     let schedule = status()["schedule"].clone();
     assert_eq!(
@@ -26261,8 +26261,8 @@ fn an_agent_that_asked_for_it_is_given_a_heartbeat_and_what_it_answers_is_counte
 
     // Something it did wakes it; so does a person who speaks to it. And the word alone in
     // a turn that is no heartbeat's is kept as the line too, and counts as nothing.
-    let did = says("The build was red and is fixed.", "heartbeat");
-    assert_eq!(did["text"], "The build was red and is fixed.");
+    let did = says("HEARTBEAT_OK. The backup disk is 96% full.", "heartbeat");
+    assert_eq!(did["text"], "HEARTBEAT_OK. The backup disk is 96% full.");
     let schedule = status()["schedule"].clone();
     assert_eq!(
         (&schedule["noop_streak"], &schedule["dormant"]),
@@ -36187,40 +36187,7 @@ fn vocabulary_packs_are_managed_compiled_recorded_and_heard() {
             .unwrap()
             .is_empty()
     );
-    for (body, why) in [
-        (json!({"enabled":"true"}), "enabled must be a boolean"),
-        (json!({"timeout_ms":"100"}), "timeout_ms must be an integer"),
-        (
-            json!({"timeout_ms":99}),
-            "timeout_ms must be between 100 and 30000",
-        ),
-        (
-            json!({"timeout_ms":30001}),
-            "timeout_ms must be between 100 and 30000",
-        ),
-        (json!({"sites":[]}), "sites must be an object"),
-        (
-            json!({"sites":{"missing":true}}),
-            "unknown judgment site: missing",
-        ),
-        (
-            json!({"sites":{"errors":true}}),
-            "unknown judgment site: errors",
-        ),
-        (
-            json!({"sites":{"junk":"yes"}}),
-            "unknown judgment site: junk",
-        ),
-    ] {
-        let (status, response) = host.ask("POST", "/judgments/settings", Some(&body));
-        assert_eq!((status, response["error"].as_str()), (400, Some(why)));
-    }
-    for limit in [100, 30000] {
-        assert_eq!(
-            host.post("/judgments/settings", json!({"timeout_ms":limit}))["settings"]["timeout_ms"],
-            limit
-        );
-    }
+    assert_eq!(judged_settings["settings"]["enabled"], false);
     assert_eq!(
         host.post("/transcription-providers", json!({"retain_audio":false}))["retain_audio"],
         false

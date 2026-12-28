@@ -236,11 +236,6 @@ pub(super) fn codex_window(config: &toml::Table, model: &str) -> Option<usize> {
 
 /// How long another model is given to summarize older conversation.
 const MODEL_WITHIN: Duration = Duration::from_secs(180);
-/// How much of the older part of the conversation another model is given to summarize.
-const MODEL_READS: usize = 300_000;
-/// Summary calls run outside the mailbox so they cannot delay its first turn by joining it.
-const SUMMARIZERS: [(&str, &str); 2] = [("codex", ""), ("claude", "")];
-
 async fn summarized(
     app: &App,
     member: &crate::fleet::Member,
@@ -251,71 +246,50 @@ async fn summarized(
     if fitted.from == 0 {
         return None;
     }
-    by_a_model(app, &said[..fitted.from]).await
+    by_a_model(app, &member.record, &said[..fitted.from]).await
 }
 
-/// A summary by a cheap model, of the older part of the conversation as the Host recorded it.
-async fn by_a_model(app: &App, older: &[transit::Said]) -> Option<transit::Summary> {
+/// The originating agent's provider, model and effort, with no cross-provider retry.
+async fn by_a_model(
+    app: &App,
+    record: &AgentRecord,
+    older: &[transit::Said],
+) -> Option<transit::Summary> {
     if crate::config::EffectiveGateway::for_app(app).profiles_only() {
         return None;
     }
-    let (instructions, asked, schema) = transit::summary_reading(older, MODEL_READS);
-    for (backend, model) in SUMMARIZERS {
-        let reading = clarp_backend::Reading {
-            instructions: instructions.clone(),
-            asked: asked.clone(),
-            schema: schema.clone(),
-            model: (!model.is_empty()).then(|| model.to_string()),
-            effort: None,
-            read_dir: None,
-        };
-        match crate::once::read_on(app, backend, &reading, MODEL_WITHIN).await {
-            Ok(answer) => {
-                let text = clarp_kernel::router::extract_json(&answer)
-                    .ok()
-                    .and_then(|object| object.get("summary")?.as_str().map(str::to_string))
-                    .filter(|text| !text.trim().is_empty());
-                if let Some(text) = text {
-                    let tool = clarp_backend::catalogue::declared(backend)["shown"]["label"]
-                        .as_str()
-                        .unwrap_or(backend)
-                        .to_string();
-                    let by = if model.is_empty() {
-                        tool
-                    } else {
-                        format!("{tool} ({model})")
-                    };
-                    return Some(transit::Summary {
-                        text,
-                        by: transit::SummaryBy::Model(by),
-                    });
-                }
-                eprintln!("clarp-host: {backend} gave no summary of a moving conversation");
-            }
-            Err(why) => eprintln!(
-                "clarp-host: {backend} could not summarize a moving conversation: {}",
-                why.words()
-            ),
-        }
+    let (instructions, asked, schema) = transit::summary_reading(older, usize::MAX);
+    let named = |s: &str| (!s.is_empty()).then(|| s.to_owned());
+    let reading = clarp_backend::Reading {
+        instructions,
+        asked,
+        schema,
+        model: named(&record.model),
+        effort: named(&record.effort),
+        read_dir: None,
+    };
+    let answer = crate::once::read_for_agent(app, record, &reading, MODEL_WITHIN)
+        .await
+        .ok()?;
+    let row = clarp_kernel::router::extract_json(&answer).ok()?;
+    let text = row.get("summary")?.as_str()?;
+    if text.trim().is_empty() || text.chars().count() > transit::SUMMARY_MOST {
+        return None;
     }
-    None
+    let by = format!("{} {}", record.backend, record.model);
+    Some(transit::Summary {
+        text: text.to_owned(),
+        by: transit::SummaryBy::Model(by.trim().to_owned()),
+    })
 }
 
-/// Formats a `transit::Summary` into clean markdown prose for session compaction handoffs.
-pub(crate) fn format_summary_markdown(summary: &transit::Summary) -> String {
-    clarp_transit::truncate_summary_markdown(&summary.text, transit::SUMMARY_MOST)
-}
-
-/// Summarizes a conversation transcript with the Host's configured summarizer model, returning
-/// clean markdown prose when a summarizer succeeded (or `None` when none is available).
 pub(crate) async fn summarize_for_session_compaction(
     app: &App,
+    record: &AgentRecord,
     said: &[transit::Said],
 ) -> Option<String> {
     if said.is_empty() {
         return None;
     }
-    let summary = by_a_model(app, said).await?;
-    let markdown = format_summary_markdown(&summary);
-    (!markdown.trim().is_empty()).then_some(markdown)
+    Some(by_a_model(app, record, said).await?.text)
 }
