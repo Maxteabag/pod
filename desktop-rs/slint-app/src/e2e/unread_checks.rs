@@ -243,11 +243,11 @@ pub(super) fn unread_check(out: String) {
             "1 ulest samtale",
             "123 uleste samtaler",
             [
-                "Ny samtale",
+                "Ny chat",
                 "Søk i chatter…",
                 "Melding til Rachel",
                 "Alle",
-                "Jobber",
+                "I gang",
                 "Trenger deg",
                 "Slumrer",
             ],
