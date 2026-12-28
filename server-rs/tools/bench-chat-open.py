@@ -359,7 +359,7 @@ def measure(binary, root, figures, rounds, idle_s):
 
 
 def measure_resting(binary, root, figures, chats):
-    """The chats of agents at rest, as most of a fleet is: opened, and read back page by page."""
+    """The chats of agents at rest, as most of a fleet is: opened again, and read back page by page."""
     host = Host(binary, root, rest_after_s=1)
     try:
         for session in chats:
@@ -367,7 +367,7 @@ def measure_resting(binary, root, figures, chats):
         host.rested()
         for session in chats:
             took, _, body = host.client.ask("GET", log_path(session, "&delivery_since=0"))
-            figures.add("agent at rest: chat, first open", took, len(body))
+            figures.add("agent at rest: chat, open again", took, len(body))
             for back in range(5):
                 page = json.loads(body)
                 if not page["has_more"]:
