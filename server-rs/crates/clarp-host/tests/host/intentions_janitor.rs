@@ -61,8 +61,9 @@ if session == "clarp-intentions-janitor":
         record["history_exit"] = hist["exit"]
         if hist["exit"] == 0:
             record["history_count"] = json.loads(hist["stdout"])["count"]
-        searched = run_admin(["intention", "history", "oak", "--search", "number 15"])
-        assert searched["exit"] == 0 and json.loads(searched["stdout"])["count"] == 1, f"history --search failed: {searched}"
+        if "Turn message number 15" in hist["stdout"]:
+            searched = run_admin(["intention", "history", "oak", "--search", "number 15"])
+            assert searched["exit"] == 0 and json.loads(searched["stdout"])["count"] == 1, f"history --search failed: {searched}"
         if (root / "do_hygiene_mutations").exists():
             (root / "do_hygiene_mutations").unlink()
             for argv in [
@@ -313,13 +314,43 @@ fn capture_and_idle_trigger_real_pod_agent_janitor() {
         "Investigate staging build failure"
     );
 
-    // Idle check still flags stale open items as possibly_dropped.
+    // When the work on it goes quiet the timer wakes the hygiene sweep, once, with how long it has
+    // been quiet. It judges nothing: the intention is as it was.
+    patch_janitor(
+        &host,
+        "hygiene",
+        json!({"enabled": true, "interval_seconds": 86400}),
+    );
     patch_janitor(
         &host,
         "idle",
         json!({"enabled": true, "interval_seconds": 1, "idle_threshold_seconds": 0}),
     );
-    wait_for("idle check flags staging task", || {
-        host.get("/intentions/int-staging-1")["status"] == "possibly_dropped"
-    });
+    let sweeps = || -> Vec<String> {
+        let turns = std::fs::read_to_string(place.root.join("janitor_turns.jsonl"));
+        let turns = turns.unwrap_or_default();
+        let turns = turns
+            .lines()
+            .map(|turn| serde_json::from_str::<Value>(turn).unwrap());
+        let texts = turns.map(|turn| turn["text"].as_str().unwrap().to_owned());
+        texts
+            .filter(|text| text.contains("Trigger: hygiene"))
+            .collect()
+    };
+    wait_for("the idle check to wake the sweep", || !sweeps().is_empty());
+    std::thread::sleep(Duration::from_millis(2500));
+    let told = sweeps();
+    assert_eq!(told.len(), 1, "{told:?}");
+    for fact in [
+        "Trigger: hygiene (idle)",
+        "\"working_now\": false",
+        "\"quiet_minutes\": 0",
+    ] {
+        assert!(told[0].contains(fact), "{fact}: {}", told[0]);
+    }
+    assert_eq!(host.get("/intentions/int-staging-1")["status"], "active");
+    let module = host.get("/modules/intentions");
+    let mut janitors = module["janitors"].as_array().unwrap().iter();
+    let idle = janitors.find(|janitor| janitor["id"] == "idle").unwrap();
+    assert_eq!(idle["run_log"][0]["reason"], "woke_hygiene", "{idle}");
 }

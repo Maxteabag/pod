@@ -102,16 +102,19 @@ def lay_out(case: dict, root: Path) -> str:
     shutil.copy(root / "state.json", root / "before.json")
 
     still_open = [i for i in items if i["status"] not in FINISHED]
-    if given["trigger"] == "hygiene":
-        name, blanks = "hygiene", {"{source}": "interval"}
+    if given["trigger"] in ("hygiene", "idle"):
+        source = "idle" if given["trigger"] == "idle" else "interval"
+        name, blanks = "hygiene", {"{source}": source}
         payload = {
-            "trigger": "interval",
+            "trigger": source,
             "open_intentions_count": len(still_open),
             "open_intentions": [
                 {"id": i["id"], "kind": i["kind"], "status": i["status"],
                  "owner_session": i["owner_session"], "owner_name": i["owner_name"],
                  "owner_cwd": str(cwd), "worker_sessions": i["worker_sessions"], "title": i["title"],
                  "summary": i["summary"], "updated_age_minutes": (now - i["updated_at"]) // MINUTE,
+                 "working_now": given.get("working_now", False),
+                 "quiet_minutes": min((m["minutes_ago"] for m in given["messages"]), default=0),
                  "prompts": i["source_prompts"]}
                 for i in still_open
             ],

@@ -500,20 +500,22 @@ async fn real_process_modules_and_intentions() {
         json!({"interval_seconds":1,"idle_threshold_seconds":1}),
     )
     .await;
-    host.wait(ITEMS, |v| {
-        v["items"]
+    // The timer looks and uses no tokens. What it finds is for the hygiene janitor to judge.
+    host.wait(MODULE, |m| {
+        m["janitors"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|i| i["owner_session"] == beta && i["status"] == "possibly_dropped")
+            .filter(|j| j["id"] == "idle")
+            .flat_map(|j| j["run_log"].as_array().unwrap())
+            .any(|r| r["tokens_used"] == 0)
     })
     .await;
-    let idle = host.get(MODULE).await;
-    assert!(idle["janitors"][1]["run_log"]
+    assert!(host.get(ITEMS).await["items"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|r| r["outcome"] == "flagged" && r["tokens_used"] == 0));
+        .all(|i| i["owner_session"] != beta || i["status"] != "possibly_dropped"));
     host.patch(
         "capture",
         json!({"hook":"on_turn_finished","debounce_seconds":0}),

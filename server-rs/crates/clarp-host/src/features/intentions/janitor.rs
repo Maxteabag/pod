@@ -1,17 +1,17 @@
 //! Chat-scoped debounce and trigger dispatch for the real Pod-Agent Intentions Janitor,
-//! plus the zero-token idle check that flags quiet open intentions as `possibly_dropped`.
+//! plus the zero-token idle check that wakes the hygiene sweep when open intentions go quiet.
 
 pub(super) mod agent;
 mod context;
 pub(super) mod hygiene;
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use clarp_intentions::model::{TrackedIntentionRecord, UpsertIntentionRequest};
-use clarp_intentions::ops::apply_upsert_record;
-use clarp_intentions::store::{load_tracked_records, lock_store, save_tracked_records};
+use clarp_intentions::model::TrackedIntentionRecord;
+use clarp_intentions::store::{load_tracked_records, lock_store};
 use clarp_intentions::text::normalize_status;
 use clarp_kernel::conversation::Note;
 use clarp_protocol::module_policy::Hook;
@@ -244,11 +244,11 @@ pub(super) fn shown_end(text: &str, count: usize) -> Cow<'_, str> {
     Cow::Owned(format!("[{left} earlier characters not shown] …{kept}"))
 }
 
-/// Who the idle check signs its flags as.
-const IDLE_ACTOR: &str = "intention-idle";
-
+/// Wakes the hygiene sweep when nobody works on an open intention any more. That it is quiet says
+/// nothing of whether it was dropped: that is the janitor's to find out.
 pub(super) async fn idle_loop(app: App, hygiene: Arc<hygiene::Worker>) {
     let mut last_check = Instant::now();
+    let mut told = HashMap::new();
     loop {
         tokio::time::sleep(Duration::from_secs(1)).await;
         let Some((cfg, _)) = runtime_config(&app, "intentions", "idle") else {
@@ -260,112 +260,49 @@ pub(super) async fn idle_loop(app: App, hygiene: Arc<hygiene::Worker>) {
             continue;
         }
         last_check = Instant::now();
-        if let Ok(ids) = flag_idle(&app, cfg.idle_threshold_seconds)
-            && !ids.is_empty()
-        {
-            for id in &ids {
-                record(
-                    &app,
-                    "intentions",
-                    "idle",
-                    "flagged",
-                    Some(0),
-                    0,
-                    Some("chat_and_helpers_idle"),
-                );
-                app.hub.publish(
-                    json!({"type": "intention-updated", "id": id}),
-                    app.clock.now_ms(),
-                );
-            }
-            // If hygiene is enabled on an automatic hook, wake the Intentions Janitor
-            // so it can investigate the newly flagged items (history, git, status-fork).
-            if let Some((hygiene_cfg, _)) = runtime_config(&app, "intentions", "hygiene")
-                && !matches!(hygiene_cfg.hook, Hook::Manual)
-            {
-                let worker = hygiene.clone();
-                let app_clone = app.clone();
-                tokio::spawn(async move {
-                    worker.trigger(&app_clone, "idle_flagged").await;
-                });
-            }
+        if !newly_quiet(&mut told, quiet_now(&app, cfg.idle_threshold_seconds)) {
+            continue;
         }
+        let sweeps = runtime_config(&app, "intentions", "hygiene")
+            .is_some_and(|(hygiene, _)| !matches!(hygiene.hook, Hook::Manual));
+        let (outcome, reason) = if sweeps {
+            let (worker, app) = (hygiene.clone(), app.clone());
+            tokio::spawn(async move { worker.trigger(&app, "idle").await });
+            ("completed", "woke_hygiene")
+        } else {
+            ("skipped", "hygiene_off")
+        };
+        let reason = Some(reason);
+        record(&app, "intentions", "idle", outcome, Some(0), 0, reason);
     }
 }
 
-/// Whether the last time the idle check flagged this intention was answered, and nothing was
-/// written on it since. Flagged again it would only be answered the same way again, each time
-/// by a whole janitor turn; the periodic sweep still looks at it.
-fn flag_answered(r: &TrackedIntentionRecord) -> bool {
-    let after_flag = r
-        .status_history
-        .iter()
-        .rposition(|entry| entry.actor == IDLE_ACTOR)
-        .map(|at| &r.status_history[at + 1..]);
-    matches!(after_flag, Some([answer]) if r.updated_at <= answer.at_ms)
-}
-
-fn flag_idle(app: &App, threshold: u64) -> Result<Vec<String>, clarp_intentions::Error> {
+/// The open intentions nobody has worked on for `threshold` seconds, each with when somebody last
+/// did.
+fn quiet_now(app: &App, threshold: u64) -> HashMap<String, i64> {
     let now = app.clock.now_ms();
     let cutoff = now.saturating_sub(i64::try_from(threshold * 1000).unwrap_or(i64::MAX));
     let directory = app.fleet.directory();
-    let root = super::root(app);
-    let _lock = lock_store();
-    let mut records = load_tracked_records(&root, now);
-    let mut ids = Vec::new();
-    for r in &records {
-        if r.updated_at > cutoff
-            || flag_answered(r)
-            || matches!(
-                normalize_status(&r.status),
-                "done"
-                    | "verified_done"
-                    | "closed"
-                    | "possibly_dropped"
-                    | "waiting_on_you"
-                    | "blocked"
-            )
-        {
-            continue;
-        }
-        let Some(owner) = directory.anyone(&r.owner_session) else {
-            continue;
-        };
-        let idle = |member: &crate::fleet::Member| {
-            let view = member.agent.view();
-            view.status.live.is_none()
-                && view.status.waiting.is_empty()
-                && view.last_activity_ms <= cutoff
-        };
-        if idle(owner)
-            && directory
-                .members
-                .iter()
-                .filter(|member| {
-                    member.record.parent_agent_id.as_ref() == Some(&owner.record.agent_id)
-                        || r.worker_sessions.contains(&member.record.session)
-                })
-                .all(|member| idle(member))
-        {
-            ids.push(r.id.clone());
-        }
-    }
-    for id in &ids {
-        apply_upsert_record(
-            &mut records,
-            id,
-            UpsertIntentionRequest {
-                status: Some("possibly_dropped".into()),
-                actor: Some(IDLE_ACTOR.into()),
-                ..Default::default()
-            },
-            now,
-        )?;
-    }
-    if !ids.is_empty() {
-        save_tracked_records(&root, &records)?;
-    }
-    Ok(ids)
+    let records = {
+        let _lock = lock_store();
+        load_tracked_records(&super::root(app), now)
+    };
+    let still_open = records.iter().filter(|r| open(r, &r.owner_session));
+    still_open
+        .filter(|r| r.updated_at <= cutoff)
+        .filter_map(|r| {
+            let work = hygiene::Work::on(r, &directory)?;
+            (!work.now && work.last_ms <= cutoff).then(|| (r.id.clone(), work.last_ms))
+        })
+        .collect()
+}
+
+/// Whether one of these has gone quiet since the last time. An intention is told of once for each
+/// time the work on it stops; what the janitor writes on it is no work.
+fn newly_quiet(told: &mut HashMap<String, i64>, quiet: HashMap<String, i64>) -> bool {
+    let newly = quiet.iter().any(|(id, since)| told.get(id) != Some(since));
+    *told = quiet;
+    newly
 }
 
 #[cfg(test)]
@@ -415,34 +352,18 @@ mod tests {
     }
 
     #[test]
-    fn an_answered_idle_flag_is_not_raised_again_until_the_intention_is_written_on() {
-        let mut records = vec![TrackedIntentionRecord {
-            id: "int-1".into(),
-            status: "active".into(),
-            ..Default::default()
-        }];
-        let mut write = |status: Option<&str>, actor: &str, now: i64| {
-            apply_upsert_record(
-                &mut records,
-                "int-1",
-                UpsertIntentionRequest {
-                    status: status.map(Into::into),
-                    actor: Some(actor.into()),
-                    checkpoint: status.is_none().then(|| "Tests written".into()),
-                    ..Default::default()
-                },
-                now,
-            )
-            .unwrap();
-            flag_answered(&records[0])
+    fn an_intention_is_told_of_once_each_time_the_work_on_it_stops() {
+        let mut told = HashMap::new();
+        let mut newly = |quiet: &[(&str, i64)]| {
+            let quiet = quiet.iter().map(|(id, since)| ((*id).to_owned(), *since));
+            newly_quiet(&mut told, quiet.collect())
         };
-        assert!(!write(None, "agent:oak", 1), "never flagged");
-        assert!(!write(Some("possibly_dropped"), IDLE_ACTOR, 2), "no answer");
-        assert!(write(Some("active"), "agent:janitor", 3));
-        assert!(!write(None, "agent:oak", 4), "written on since");
-        assert!(!write(Some("possibly_dropped"), IDLE_ACTOR, 5), "flagged");
-        assert!(write(Some("active"), "user", 6));
-        assert!(!write(Some("planned"), "agent:oak", 7), "moved on since");
+        assert!(newly(&[("int-1", 5)]));
+        assert!(!newly(&[("int-1", 5)]));
+        assert!(newly(&[("int-1", 5), ("int-2", 7)]));
+        assert!(!newly(&[("int-2", 7)]), "one is closed");
+        assert!(!newly(&[]), "its owner works");
+        assert!(newly(&[("int-2", 9)]));
     }
 
     #[test]

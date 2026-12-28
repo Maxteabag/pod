@@ -24,7 +24,7 @@ use super::super::root;
 use super::{agent, open, shown, trigger_prompt};
 use crate::edge::{ApiError, App, Principal};
 use crate::features::package_control::{may_change, record, runtime_config};
-use crate::fleet::Member;
+use crate::fleet::{Directory, Member};
 
 const ID: &str = "hygiene";
 
@@ -164,12 +164,8 @@ impl Worker {
             open: open
                 .iter()
                 .map(|r| {
-                    let active = std::iter::once(&r.owner_session)
-                        .chain(&r.worker_sessions)
-                        .filter_map(|session| directory.by_session(session))
-                        .map(|member| member.agent.view().last_activity_ms)
-                        .max();
-                    (r.id.clone(), r.updated_at, active.unwrap_or_default())
+                    let last = Work::on(r, &directory).map_or(0, |work| work.last_ms);
+                    (r.id.clone(), r.updated_at, last)
                 })
                 .collect(),
         };
@@ -188,7 +184,7 @@ impl Worker {
 
         let open_items: Vec<Value> = open
             .iter()
-            .map(|r| summarize_open(r, directory.by_session(&r.owner_session), now_ms))
+            .map(|r| summarize_open(r, &directory, now_ms))
             .collect();
         let prompt = build_hygiene_prompt(&cfg.prompt, source, &open_items);
         let receipt = agent::run_trigger(app, ID, prompt, &cfg.model).await;
@@ -221,8 +217,40 @@ fn eligible(member: &Member) -> bool {
         && member.agent.view().status.moved.is_none()
 }
 
-fn summarize_open(r: &TrackedIntentionRecord, member: Option<&Arc<Member>>, now_ms: i64) -> Value {
-    let age_minutes = now_ms.saturating_sub(r.updated_at).max(0) / 60_000;
+/// The work on an intention, by its owner, the owner's helpers and the agents it was handed to.
+pub(super) struct Work {
+    /// Whether one of them works, or has something waiting.
+    pub(super) now: bool,
+    /// When one of them last did anything.
+    pub(super) last_ms: i64,
+}
+
+impl Work {
+    /// `None` where its owner is not here.
+    pub(super) fn on(r: &TrackedIntentionRecord, directory: &Directory) -> Option<Work> {
+        let owner = directory.by_session(&r.owner_session)?;
+        let owner_id = Some(&owner.record.agent_id);
+        let others = directory.members.iter().filter(|member| {
+            let chat = &member.record;
+            chat.parent_agent_id.as_ref() == owner_id || r.worker_sessions.contains(&chat.session)
+        });
+        let mut work = Work {
+            now: false,
+            last_ms: 0,
+        };
+        for member in std::iter::once(owner).chain(others) {
+            let view = member.agent.view();
+            work.now |= view.status.live.is_some() || !view.status.waiting.is_empty();
+            work.last_ms = work.last_ms.max(view.last_activity_ms);
+        }
+        Some(work)
+    }
+}
+
+fn summarize_open(r: &TrackedIntentionRecord, directory: &Directory, now_ms: i64) -> Value {
+    let member = directory.by_session(&r.owner_session);
+    let work = Work::on(r, directory);
+    let minutes = |since_ms: i64| now_ms.saturating_sub(since_ms).max(0) / 60_000;
     let prompts: Vec<_> = r
         .prompt_entries
         .iter()
@@ -238,7 +266,9 @@ fn summarize_open(r: &TrackedIntentionRecord, member: Option<&Arc<Member>>, now_
         "worker_sessions": r.worker_sessions,
         "title": shown(&r.title, 240),
         "summary": shown(&r.summary, 4000),
-        "updated_age_minutes": age_minutes,
+        "updated_age_minutes": minutes(r.updated_at),
+        "working_now": work.as_ref().is_some_and(|work| work.now),
+        "quiet_minutes": work.map(|work| minutes(work.last_ms)),
         "prompts": prompts,
     })
 }

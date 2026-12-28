@@ -125,7 +125,7 @@ pub(super) const INTENTIONS: Package = Package {
         JanitorSpec {
             id: "idle",
             name: "Idle intention check",
-            description: "Flag open intentions after the owner agent and its helpers have been idle.",
+            description: "Wake the hygiene sweep when the owner agent and its helpers have gone idle with intentions still open.",
             scope: "chat_and_helpers",
             hook: Hook::IdleCheck,
             debounce_seconds: 0,

@@ -149,19 +149,11 @@ def qa(h):
                 "main turn capture barrier",
             )
         h.turns(s, True)
-    h.api(
-        "/intentions/control",
-        {"title": "Idle control", "owner_session": s, "status": "active"},
-        "PUT",
-    )
+    # With hygiene off the timer has nobody to wake, and leaves every intention as it is.
     h.patch("idle", enabled=True, interval_seconds=1, idle_threshold_seconds=0)
-    wait(
-        lambda: (
-            h.api("/intentions/control", record=False)["status"] == "possibly_dropped"
-        ),
-        "idle sweep",
-    )
-    saved = [x for x in items(h, s) if x["id"] != "control"]
+    if h.case == 3:
+        wait(lambda: h.runs("idle"), "idle check")
+    saved = items(h, s)
     check(len(saved) == 1 and saved[0]["kind"] == "question", "unexpected capture set")
     row = saved[0]
     check(
@@ -170,7 +162,7 @@ def qa(h):
     )
     if h.case == 3:
         check(
-            row["status"] == "possibly_dropped" and not row.get("answer"),
+            row["status"] not in ("done", "verified_done", "closed") and not row.get("answer"),
             "promise credited",
         )
     else:

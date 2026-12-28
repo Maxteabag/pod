@@ -375,7 +375,7 @@ tests rather than starting a second listener or custom scheduler.
 
 ## Janitors owned by a module
 
-Host contract 257 with `first_class_modules` includes these janitors in the owner's module catalogue. An Intentions janitor evaluates committed chat activity outside the agent's prompt. Its Rust idle check records a zero-token flag when an open intention has gone quiet. Once that flag has been answered, the intention is not flagged again until something is written on it. Module settings report the trigger, execution mode, and run receipts. The owner can edit or reset them through the module API described in `pod-server-admin`. The host-wide janitor commands above continue to inspect janitor agents.
+Host contract 257 with `first_class_modules` includes these janitors in the owner's module catalogue. An Intentions janitor evaluates committed chat activity outside the agent's prompt. Its Rust idle check judges nothing and uses no tokens: when an open intention's owner, helpers and workers have gone quiet it wakes the hygiene janitor, once for each time the work stops. The hygiene janitor is told how long it has been quiet and decides whether the intention is `possibly_dropped`. With hygiene off or set to manual, nothing marks quiet intentions. Module settings report the trigger, execution mode, and run receipts. The owner can edit or reset them through the module API described in `pod-server-admin`. The host-wide janitor commands above continue to inspect janitor agents.
 
 With Intentions enabled and `intentions_transparency` (Host contract 271),
 Desktop opens on Open. Undelivered Quick-Chat messages appear under Needs
