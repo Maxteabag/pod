@@ -33,6 +33,7 @@ pub const CAPABILITIES: &[&str] = &[
     "oracle_internal_primary",
     "oracle_eleven_realtime",
     "oracle_muse_voice",
+    "oracle_work_timestamps",
     "oracle_transcript_history",
     "oracle_agent_mind",
     "oracle_eleven_norwegian_transcription",

@@ -123,6 +123,7 @@ def test_optional_features_keep_their_introduction_contract():
         309: {"proactive_audit_log"},
         310: {"fluid_call_mode"},
         311: {"oracle_agent_mind"},
+        336: {"oracle_work_timestamps"},
         335: {"browser_handoff"},
         334: {"live_agent_inspector"},
         333: {"live_agent_phone_actions"},

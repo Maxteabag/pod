@@ -2417,6 +2417,12 @@ answers only for the caller's own threads:
 `limit` is 1 to 500 and 100 where it is not said. An unknown thread, or another caller's,
 is HTTP 404. Work the Oracle handed to agents is in `GET /oracle/delegations?all=1`.
 
+With Host contract 336 (feature `oracle_work_timestamps`), each item in the
+`oracle_v2.work` event includes `created_at_ms` and `updated_at_ms`. These are the
+delegation's stored `created_at` and `updated_at` from `GET /oracle/delegations?all=1`
+in epoch milliseconds. Work from earlier calls keeps its original timestamps when
+sent again. Older Hosts may omit both fields.
+
 #### Oracle OpenAI GPT-Live audio
 
 Host contract 264 advertises `oracle_openai_live_model` when the Oracle is enabled.

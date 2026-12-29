@@ -458,6 +458,7 @@ pub(super) fn work(rows: &[Delegation]) -> Value {
             let result = python::first(&row.result_text, WORK_TEXT_SIGNS);
             json!({
                 "id": row.delegation_id, "session": row.session, "status": row.status.word(),
+                "created_at_ms": row.created_at, "updated_at_ms": row.updated_at,
                 "request": request, "result": result,
                 "request_truncated": request.len() < row.request_text.len(),
                 "result_truncated": result.len() < row.result_text.len(),
@@ -471,6 +472,35 @@ pub(super) fn work(rows: &[Delegation]) -> Value {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn work_preserves_historical_delegation_times_in_milliseconds() {
+        let completed: Delegation = serde_json::from_value(json!({
+            "delegation_id": "odel-old", "owner_principal": "phone", "trace_id": "trace",
+            "client_msg_id": "message", "agent_id": "agent", "session": "demo",
+            "backend_session_id": "backend", "request_text": "Check", "status": "completed",
+            "result_message_id": "reply", "result_text": "Done.", "error": "",
+            "created_at": 1_796_515_200_123_i64, "updated_at": 1_796_515_245_678_i64,
+            "delivered_at": 1_796_515_300_000_i64,
+        }))
+        .unwrap();
+        let mut failed = completed.clone();
+        failed.delegation_id = "odel-new".into();
+        failed.status = clarp_kernel::oracle::delegations::Status::Failed;
+        failed.created_at = 1_798_329_600_111;
+        failed.updated_at = 1_798_329_607_222;
+
+        let event = work(&[completed, failed]);
+        assert_eq!(event["type"], "oracle_v2.work");
+        let items = event["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["status"], "failed");
+        assert_eq!(items[0]["created_at_ms"], 1_798_329_600_111_i64);
+        assert_eq!(items[0]["updated_at_ms"], 1_798_329_607_222_i64);
+        assert_eq!(items[1]["status"], "completed");
+        assert_eq!(items[1]["created_at_ms"], 1_796_515_200_123_i64);
+        assert_eq!(items[1]["updated_at_ms"], 1_796_515_245_678_i64);
+    }
 
     #[test]
     fn work_that_is_not_told_whole_says_so() {
