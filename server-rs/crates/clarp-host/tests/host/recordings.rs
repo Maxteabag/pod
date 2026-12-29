@@ -853,5 +853,268 @@ fn capture_ready_arms_on_committed_notes_attachments_and_both_recording_paths() 
     reset();
     save();
     assert!(!armed());
+
+    // The audio of a call wakes nobody until the user keeps it, and then once.
+    let id = saved_call(&host, "call", &audio);
+    assert!(!armed());
+    let url = format!("/recordings/{id}");
+    let settled = json!({"turns_settled": true});
+    assert_eq!(host.ask("PATCH", &url, Some(&settled)).0, 200);
+    assert!(!armed());
+    host.post(&format!("{url}/keep"), json!({}));
+    reset();
+    host.post(&format!("{url}/keep"), json!({}));
+    host.post(
+        &format!("/recordings/sessions/{id}/finalize"),
+        json!({"total_chunks": 1}),
+    );
+    assert!(!armed());
     assert_eq!(host.get(&format!("{path}/runs"))["runs"], json!([]));
+}
+
+fn open_call(host: &Host, client_id: &str) -> String {
+    let (code, session) = host.ask(
+        "POST",
+        "/recordings/sessions",
+        Some(&json!({"client_id": client_id, "kind": "call", "call": about_call()})),
+    );
+    assert_eq!(code, 201, "{session}");
+    session["id"].as_str().unwrap().to_string()
+}
+
+fn about_call() -> Value {
+    json!({"call_id": "call-1", "call_epoch": 3, "agent_ids": ["ada", "ben"], "style": "fluid"})
+}
+
+fn saved_call(host: &Host, client_id: &str, audio: &[u8]) -> String {
+    let id = open_call(host, client_id);
+    let path = format!("/recordings/sessions/{id}");
+    let put = fetch(host, OWNER, "PUT", &format!("{path}/chunks/0"), &[], audio);
+    assert_eq!(put.status, 200, "{}", put.text());
+    host.post(&format!("{path}/finalize"), json!({"total_chunks": 1}));
+    id
+}
+
+fn ids(page: &Value, of: &str) -> Vec<String> {
+    let rows = page[of].as_array().unwrap();
+    assert_eq!(page["total"], rows.len(), "{page}");
+    rows.iter()
+        .map(|row| row["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn call_audio_is_listed_only_when_asked_for_until_it_is_kept() {
+    let place = Place::new("recordings-calls");
+    let host = place.start_with_token(OWNER);
+    let info = host.get("/server-info");
+    assert_eq!(info["contract"]["features"]["call_audio_backup"], 337);
+    let (code, recording) = host.ask(
+        "POST",
+        "/recordings/sessions",
+        Some(&json!({"client_id": "take"})),
+    );
+    assert_eq!(code, 201, "{recording}");
+    assert_eq!(recording["kind"], "recording");
+    let take = recording["id"].as_str().unwrap().to_owned();
+
+    // A create or a chunk sent again is the same call and the same file.
+    let id = open_call(&host, "call");
+    let again = json!({"client_id": "call", "kind": "call", "call": {"call_id": "other"}});
+    let (code, session) = host.ask("POST", "/recordings/sessions", Some(&again));
+    assert_eq!((code, &session["id"]), (200, &json!(id)), "{session}");
+    assert_eq!(session["kind"], "call");
+    assert_eq!(session["call"], about_call());
+    let chunk = format!("/recordings/sessions/{id}/chunks/0");
+    for _ in 0..2 {
+        let put = fetch(&host, OWNER, "PUT", &chunk, &[], b"spoken words");
+        assert_eq!(put.status, 200, "{}", put.text());
+    }
+    let sessions = |query: &str| {
+        ids(
+            &host.get(&format!("/recordings/sessions{query}")),
+            "sessions",
+        )
+    };
+    assert_eq!(sessions(""), [take.as_str()]);
+    assert_eq!(sessions("?kind=call"), [id.as_str()]);
+    assert_eq!(sessions("?kind=all").len(), 2);
+
+    let one = json!({"total_chunks": 1});
+    let finalize = format!("/recordings/sessions/{id}/finalize");
+    let saved = host.post(&finalize, one.clone());
+    assert_eq!(saved["kind"], "call");
+    assert_eq!(saved["call"], about_call());
+    assert_eq!(host.post(&finalize, one)["id"], id);
+    let file = std::path::PathBuf::from(saved["file_path"].as_str().unwrap());
+    assert_eq!(files_under(file.parent().unwrap()), 1);
+
+    let listed = |query: &str| ids(&host.get(&format!("/recordings{query}")), "recordings");
+    let none: [String; 0] = [];
+    assert_eq!(listed(""), none);
+    assert_eq!(listed(&format!("?q={id}")), none);
+    assert_eq!(listed("?kind=call"), [id.as_str()]);
+    assert_eq!(listed("?kind=all"), [id.as_str()]);
+    assert_eq!(host.ask("GET", "/recordings?kind=song", None).0, 400);
+    let said = |args: &[&str]| {
+        let args = [&["pod-recordings"], args].concat();
+        let (code, out, err) = tool(&host, &place.root, None, &args);
+        assert_eq!(code, 0, "{err}");
+        out
+    };
+    assert_eq!(said(&["list"]).trim(), "");
+    assert!(said(&["list", "--calls"]).contains(&id));
+    assert_ne!(
+        tool(&host, &place.root, None, &["pod-recordings", "latest"]).0,
+        0
+    );
+    let audio = format!("/recordings/{id}/audio");
+    assert_eq!(
+        fetch(&host, OWNER, "GET", &audio, &[], &[]).body,
+        b"spoken words"
+    );
+
+    // Kept, it is a recording like any other, also after a restart.
+    let keep = format!("/recordings/{id}/keep");
+    let kept = host.post(&keep, json!({}));
+    assert_eq!(kept["kind"], "recording");
+    assert_eq!(kept["call"], about_call());
+    assert_eq!(host.post(&keep, json!({})), kept);
+    assert_eq!(listed(""), [id.as_str()]);
+    assert_eq!(listed("?kind=call"), none);
+    let session = host.get(&format!("/recordings/sessions/{id}"));
+    assert_eq!(session["kind"], "recording");
+    host.kill();
+    let host = place.start_with_token(OWNER);
+    assert_eq!(host.get("/recordings")["recordings"], json!([kept]));
+    assert_eq!(std::fs::read(file).unwrap(), b"spoken words");
+    let unknown = host.ask("POST", "/recordings/rec_unknown/keep", Some(&json!({})));
+    assert_eq!(unknown.0, 404);
+}
+
+#[test]
+fn settled_turns_are_kept_with_the_call_and_never_delete_it() {
+    let place = Place::new("recordings-settled");
+    let host = place.start_with_token(OWNER);
+    let id = saved_call(&host, "call", b"spoken words");
+    let url = format!("/recordings/{id}");
+    let settled = json!({"turns_settled": true});
+    let (code, answer) = host.ask("PATCH", &url, Some(&settled));
+    assert_eq!(code, 200, "{answer}");
+    let mut call = about_call();
+    call["turns_settled"] = json!(true);
+    assert_eq!(answer["call"], call);
+    host.kill();
+    let host = place.start_with_token(OWNER);
+    let kept = host.get(&url);
+    assert_eq!((&kept["kind"], &kept["call"]), (&json!("call"), &call));
+    let audio = fetch(&host, OWNER, "GET", &format!("{url}/audio"), &[], &[]);
+    assert_eq!(audio.body, b"spoken words");
+
+    // A recording has no turns, and what is said of a call is not taken for one.
+    let headers = [("Content-Type", "audio/wav")];
+    let made = fetch(&host, OWNER, "POST", "/recordings", &headers, b"music");
+    let made: Value = serde_json::from_slice(&made.body).unwrap();
+    let url = format!("/recordings/{}", made["id"].as_str().unwrap());
+    assert_eq!(host.ask("PATCH", &url, Some(&settled)).0, 400);
+    assert_eq!(host.get(&url), made);
+    let unnamed = json!({"client_id": "unnamed", "call": about_call()});
+    let (code, _) = host.ask("POST", "/recordings/sessions", Some(&unnamed));
+    assert_eq!(code, 400);
+}
+
+#[test]
+fn a_call_has_no_live_agent() {
+    let place = Place::new("recordings-call-live-agent");
+    let host = place.start_with_token(OWNER);
+    let id = open_call(&host, "call");
+    let (code, why) = host.ask(
+        "PUT",
+        &format!("/recordings/sessions/{id}/live-agent"),
+        Some(&json!({"enabled": true, "device_id": "phone"})),
+    );
+    assert_eq!(code, 409, "{why}");
+}
+
+#[test]
+fn a_library_from_before_calls_opens_with_every_row_a_recording() {
+    let place = Place::new("recordings-before-calls");
+    let host = place.start_with_token(OWNER);
+    let headers = [("Content-Type", "audio/wav"), ("X-Filename", "Song.wav")];
+    let made = fetch(&host, OWNER, "POST", "/recordings", &headers, b"music");
+    assert_eq!(made.status, 201, "{}", made.text());
+    let made: Value = serde_json::from_slice(&made.body).unwrap();
+    let (code, session) = host.ask(
+        "POST",
+        "/recordings/sessions",
+        Some(&json!({"client_id": "unfinished"})),
+    );
+    assert_eq!(code, 201, "{session}");
+    host.kill();
+    let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
+    db.execute_batch(
+        "ALTER TABLE recordings DROP COLUMN kind;
+         ALTER TABLE recordings DROP COLUMN context_json;
+         ALTER TABLE recording_sessions DROP COLUMN kind;
+         ALTER TABLE recording_sessions DROP COLUMN context_json;
+         UPDATE recordings SET body = json_remove(body, '$.kind');",
+    )
+    .unwrap();
+    drop(db);
+    // Twice: the second start finds the columns there.
+    for _ in 0..2 {
+        let host = place.start_with_token(OWNER);
+        assert_eq!(host.get("/recordings")["recordings"], json!([made]));
+        assert_eq!(
+            host.get("/recordings/sessions")["sessions"],
+            json!([session])
+        );
+        assert_eq!(host.get("/recordings?kind=call")["total"], 0);
+        host.kill();
+    }
+    let host = place.start_with_token(OWNER);
+    let id = saved_call(&host, "call", b"spoken words");
+    assert_eq!(host.get("/recordings")["recordings"], json!([made]));
+    assert_eq!(host.get("/recordings?kind=call")["recordings"][0]["id"], id);
+}
+
+/// Whoever is refused the recordings is refused the calls, on every route.
+#[test]
+fn call_audio_is_guarded_as_recordings_are() {
+    let place = Place::new("recordings-call-guard");
+    let host = place.start_with_token(OWNER);
+    let id = saved_call(&host, "call", b"spoken words");
+    let agent = clarp_host::tool_token(OWNER);
+    let (limited, _) = pair(&host, "Watch", "limited");
+    let (full, _) = pair(&host, "Phone", "full");
+    let url = format!("/recordings/{id}");
+    let (keep, audio) = (format!("{url}/keep"), format!("{url}/audio"));
+    let settled = json!({"turns_settled": true});
+    let create = json!({"client_id": "call", "kind": "call"});
+    let empty = json!({});
+    for (token, status) in [
+        ("", 401),
+        ("guessed", 401),
+        (limited.as_str(), 403),
+        (agent.as_str(), 200),
+        (full.as_str(), 200),
+    ] {
+        for (method, path, body) in [
+            ("GET", "/recordings", None),
+            ("GET", "/recordings?kind=call", None),
+            ("GET", "/recordings/sessions?kind=call", None),
+            ("GET", url.as_str(), None),
+            ("POST", "/recordings/sessions", Some(&create)),
+            ("PATCH", url.as_str(), Some(&settled)),
+            ("POST", keep.as_str(), Some(&empty)),
+        ] {
+            let (code, answer) = host.ask_as(token, method, path, body);
+            assert_eq!(code, status, "{method} {path} as {token:?}: {answer}");
+        }
+        let heard = fetch(&host, token, "GET", &audio, &[], &[]);
+        assert_eq!(heard.status, status, "audio as {token:?}");
+        if status != 200 {
+            assert_eq!(host.get(&url)["kind"], "call", "as {token:?}");
+        }
+    }
 }

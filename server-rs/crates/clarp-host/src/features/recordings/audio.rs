@@ -247,6 +247,8 @@ pub(super) async fn create(
         notes: c.notes.unwrap_or_default(),
         tags: c.tags.unwrap_or_default(),
         audio_url: format!("/recordings/{id}/audio"),
+        kind: calls::Kind::Recording,
+        call: None,
         id,
     };
     store::publish(&app, r, tmp, c.upload_id, c.client_id).await

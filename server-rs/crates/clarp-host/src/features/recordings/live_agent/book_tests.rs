@@ -33,8 +33,10 @@ fn recording() -> Connection {
     let db = Connection::open_in_memory().unwrap();
     db.execute_batch(
         "CREATE TABLE recording_sessions(id TEXT, client_id TEXT, title TEXT, mime TEXT,
-            status TEXT, recording_id TEXT, created_at_ms INTEGER, updated_at_ms INTEGER);
-         INSERT INTO recording_sessions VALUES('r', 'c', '', '', 'recording', NULL, 0, 0);",
+            status TEXT, recording_id TEXT, created_at_ms INTEGER, updated_at_ms INTEGER,
+            kind TEXT NOT NULL DEFAULT 'recording', context_json TEXT);
+         INSERT INTO recording_sessions VALUES(
+            'r', 'c', '', '', 'recording', NULL, 0, 0, 'recording', NULL);",
     )
     .unwrap();
     db.execute_batch(TABLES).unwrap();

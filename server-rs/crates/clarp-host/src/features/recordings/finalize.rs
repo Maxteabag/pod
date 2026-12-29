@@ -304,15 +304,18 @@ fn commit(
             .map_err(disk)?;
         let tx = db.unchecked_transaction()?;
         tx.execute(
-            "INSERT INTO recordings(id,upload_id,client_id,recorded,body,searchable,tags)
-             VALUES(?,NULL,?,?,?,?,?)",
+            "INSERT INTO recordings(
+                id,upload_id,client_id,recorded,body,searchable,tags,kind,context_json)
+             VALUES(?,NULL,?,?,?,?,?,?,?)",
             params![
                 r.id,
                 plan.session.client_id,
                 r.recorded_at_ms,
                 body,
                 words,
-                tags
+                tags,
+                r.kind,
+                calls::context_json(r.call.as_ref())?
             ],
         )?;
         tx.execute(
@@ -396,13 +399,15 @@ async fn save(app: &App, id: String, req: FinalizeRequest) -> Answer<Recording> 
             notes: String::new(),
             tags: Vec::new(),
             audio_url: format!("/recordings/{id}/audio"),
+            kind: plan.session.kind,
+            call: plan.session.call.clone(),
         };
         let saved = store::access(app, move |app, db| commit(app, db, &plan, &audio, draft));
         let Some((recording, created)) = saved.await? else {
             continue;
         };
 
-        if created {
+        if created && recording.kind == calls::Kind::Recording {
             crate::janitors::capture_ready(app).await;
         }
         // Only remove the chunks AFTER the recording and its row are in place.

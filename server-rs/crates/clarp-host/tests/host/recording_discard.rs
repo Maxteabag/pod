@@ -106,3 +106,29 @@ fn a_discard_finds_the_session_by_its_client_id_and_leaves_a_saved_recording_alo
     let file = recording["file_path"].as_str().unwrap();
     assert_eq!(std::fs::read(file).unwrap(), b"kept words");
 }
+
+#[test]
+fn a_discarded_call_leaves_neither_audio_nor_what_was_said_of_it() {
+    let place = Place::new("recordings-discard-call");
+    let host = place.start_with_token(OWNER);
+    let (code, session) = host.ask(
+        "POST",
+        "/recordings/sessions",
+        Some(&json!({"client_id": "call", "kind": "call", "call": {"call_id": "call-1"}})),
+    );
+    assert_eq!(code, 201, "{session}");
+    let id = session["id"].as_str().unwrap();
+    assert_eq!(put_chunk(&host, id, 0, b"spoken words").status, 200);
+    let path = format!("/recordings/sessions/{id}");
+    assert_eq!(host.ask("DELETE", &path, None).0, 200);
+    assert_eq!(host.get("/recordings/sessions?kind=all")["total"], 0);
+    assert!(!place.root.join("data/recordings/chunks").join(id).exists());
+    host.kill();
+    let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
+    let context: Option<String> = db
+        .query_row("SELECT context_json FROM recording_sessions", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(context, None);
+}

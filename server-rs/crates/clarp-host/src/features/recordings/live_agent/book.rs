@@ -3,7 +3,7 @@
 //! It is kept beside the recording's session and under its id, which the finished recording has
 //! too, and is deleted with either.
 use super::super::{
-    Answer, Error, StatusCode, conflict, discard, discarded, disk, missing_session, sessions,
+    Answer, Error, StatusCode, calls, conflict, discard, discarded, disk, missing_session, sessions,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -200,7 +200,9 @@ pub(super) fn live(db: &Connection, id: &str) -> Answer<Live> {
 
 pub(super) fn switch(db: &Connection, id: &str, enabled: bool, device: &str) -> Answer<()> {
     let session = sessions::load_session(db, id)?.ok_or_else(missing_session)?;
-    session.open()?;
+    if session.open()?.kind == calls::Kind::Call {
+        return Err(conflict(json!({"error": "a call has no Live Agent"})));
+    }
     db.execute(
         "INSERT INTO live_agent VALUES(?, ?, ?, 0, 0)
          ON CONFLICT(session_id) DO UPDATE SET

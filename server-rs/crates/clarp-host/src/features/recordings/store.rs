@@ -57,7 +57,8 @@ fn open(dir: &std::path::Path) -> Answer<Connection> {
         "CREATE TABLE IF NOT EXISTS recordings(
             id TEXT PRIMARY KEY, upload_id TEXT UNIQUE, client_id TEXT UNIQUE,
             recorded INTEGER NOT NULL, body TEXT NOT NULL,
-            searchable TEXT NOT NULL, tags TEXT NOT NULL);
+            searchable TEXT NOT NULL, tags TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'recording', context_json TEXT);
          CREATE INDEX IF NOT EXISTS newest ON recordings(recorded DESC);
          CREATE TABLE IF NOT EXISTS unlink_audio(path TEXT PRIMARY KEY);
          CREATE TABLE IF NOT EXISTS recording_sessions(
@@ -68,7 +69,9 @@ fn open(dir: &std::path::Path) -> Answer<Connection> {
             status TEXT NOT NULL,
             recording_id TEXT,
             created_at_ms INTEGER NOT NULL,
-            updated_at_ms INTEGER NOT NULL);
+            updated_at_ms INTEGER NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'recording',
+            context_json TEXT);
          CREATE INDEX IF NOT EXISTS recording_sessions_status
             ON recording_sessions(status, updated_at_ms DESC);
          CREATE TABLE IF NOT EXISTS recording_chunks(
@@ -82,6 +85,7 @@ fn open(dir: &std::path::Path) -> Answer<Connection> {
             PRIMARY KEY (session_id, seq),
             FOREIGN KEY (session_id) REFERENCES recording_sessions(id) ON DELETE CASCADE);",
     )?;
+    calls::add_columns(&mut db)?;
     db.execute_batch(live_agent::book::TABLES)?;
     live_agent::book::after_a_stop(&db)?;
     // Contract 277 cached extra words in searchable. Decode through Recording to
@@ -154,7 +158,7 @@ pub(super) fn unlink(db: &Connection, path: &str) -> Answer<()> {
 pub(super) fn event(app: &App, r: &Recording, kind: &str) {
     let event = json!({
         "type":kind, "id":r.id, "recording_id":r.id,
-        "updated_at_ms":r.updated_at_ms
+        "kind":r.kind, "updated_at_ms":r.updated_at_ms
     });
     app.hub.publish(event, app.clock.now_ms());
 }
@@ -167,17 +171,22 @@ pub(super) fn index(r: &Recording) -> (String, String) {
         json!(tags).to_string(),
     )
 }
-fn decode(s: String) -> Answer<Recording> {
-    serde_json::from_str(&s).map_err(disk)
+/// What [`decode`] reads.
+const COLUMNS: &str = "body, kind, context_json";
+fn decode(row: &rusqlite::Row<'_>) -> rusqlite::Result<Recording> {
+    let body: String = row.get(0)?;
+    let mut r: Recording = serde_json::from_str(&body).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
+    })?;
+    r.kind = row.get(1)?;
+    r.call = calls::context(row, 2)?;
+    Ok(r)
 }
 pub(super) fn find(db: &Connection, id: &str) -> Answer<Recording> {
-    let body = db
-        .query_row("SELECT body FROM recordings WHERE id=?", [id], |row| {
-            row.get(0)
-        })
+    let sql = format!("SELECT {COLUMNS} FROM recordings WHERE id=?");
+    db.query_row(&sql, [id], decode)
         .optional()?
-        .ok_or_else(missing)?;
-    decode(body)
+        .ok_or_else(missing)
 }
 pub(super) async fn one(app: &App, id: String) -> Answer<Recording> {
     access(app, move |_, db| find(db, &id)).await
@@ -188,14 +197,10 @@ pub(super) fn existing(
     upload: &Option<String>,
     client: &Option<String>,
 ) -> Answer<Option<Recording>> {
-    db.query_row(
-        "SELECT body FROM recordings WHERE upload_id=? OR client_id=?",
-        params![upload, client],
-        |row| row.get(0),
-    )
-    .optional()?
-    .map(decode)
-    .transpose()
+    let sql = format!("SELECT {COLUMNS} FROM recordings WHERE upload_id=? OR client_id=?");
+    Ok(db
+        .query_row(&sql, params![upload, client], decode)
+        .optional()?)
 }
 pub(super) async fn publish(
     app: &App,
@@ -250,36 +255,45 @@ pub(super) async fn list(app: &App, filter: Filter) -> Answer<Page> {
     access(app, move |_, db| {
         let q = filter.q.unwrap_or_default().to_lowercase();
         let tag = filter.tag.unwrap_or_default().to_lowercase();
+        let kind = filter.kind.only();
         let clause = " FROM recordings WHERE instr(searchable,?1)>0
-            AND (?2='' OR EXISTS(SELECT 1 FROM json_each(tags) WHERE value=?2))";
+            AND (?2='' OR EXISTS(SELECT 1 FROM json_each(tags) WHERE value=?2))
+            AND (?3 IS NULL OR kind=?3)";
         let total = db.query_row(
             &format!("SELECT count(*){clause}"),
-            params![q, tag],
+            params![q, tag, kind],
             |row| row.get(0),
         )?;
         let mut stmt = db.prepare(&format!(
-            "SELECT body{clause} ORDER BY recorded DESC,rowid DESC LIMIT ?3 OFFSET ?4"
+            "SELECT {COLUMNS}{clause} ORDER BY recorded DESC,rowid DESC LIMIT ?4 OFFSET ?5"
         ))?;
         let values = params![
             q,
             tag,
+            kind,
             filter.limit.unwrap_or(50),
             filter.offset.unwrap_or_default()
         ];
         let recordings = stmt
-            .query_map(values, |row| row.get(0))?
-            .map(|body| decode(body?))
-            .collect::<Answer<_>>()?;
+            .query_map(values, decode)?
+            .collect::<rusqlite::Result<_>>()?;
         Ok(Page { recordings, total })
     })
     .await
 }
 
-fn save(db: &Connection, r: &Recording) -> Answer<()> {
+pub(super) fn save(db: &Connection, r: &Recording) -> Answer<()> {
     let (words, tags) = index(r);
     db.execute(
-        "UPDATE recordings SET body=?, searchable=?,tags=? WHERE id=?",
-        params![serde_json::to_string(r).map_err(disk)?, words, tags, r.id],
+        "UPDATE recordings SET body=?, searchable=?, tags=?, kind=?, context_json=? WHERE id=?",
+        params![
+            serde_json::to_string(r).map_err(disk)?,
+            words,
+            tags,
+            r.kind,
+            calls::context_json(r.call.as_ref())?,
+            r.id
+        ],
     )?;
     Ok(())
 }
@@ -297,6 +311,9 @@ pub(super) async fn edit(app: &App, id: String, edit: Edit) -> Answer<Recording>
         }
         if let Some(tags) = edit.tags {
             r.tags = tags;
+        }
+        if let Some(settled) = edit.turns_settled {
+            calls::settle(&mut r, settled)?;
         }
         r.updated_at_ms = app.clock.now_ms();
         save(db, &r)?;

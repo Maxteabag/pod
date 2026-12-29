@@ -23,6 +23,16 @@ pub(super) struct CreateSessionRequest {
     title: Option<String>,
     #[serde(default)]
     mime: Option<String>,
+    #[serde(default)]
+    kind: calls::Kind,
+    #[serde(default)]
+    call: Option<calls::Context>,
+}
+
+#[derive(Default, Deserialize)]
+pub(super) struct SessionFilter {
+    #[serde(default)]
+    kind: calls::Which,
 }
 
 #[derive(Serialize)]
@@ -36,6 +46,9 @@ pub(super) struct SessionView {
     total_bytes: u64,
     created_at: i64,
     updated_at: i64,
+    kind: calls::Kind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    call: Option<calls::Context>,
     #[serde(skip_serializing_if = "Option::is_none")]
     recording: Option<Recording>,
 }
@@ -66,6 +79,8 @@ pub(super) struct SessionRow {
     pub(super) recording_id: Option<String>,
     pub(super) created_at_ms: i64,
     pub(super) updated_at_ms: i64,
+    pub(super) kind: calls::Kind,
+    pub(super) call: Option<calls::Context>,
 }
 
 impl SessionRow {
@@ -101,48 +116,31 @@ fn chunk_filename(seq: u32, ext: &str) -> String {
     format!("seg_{seq:05}.{ext}")
 }
 
+const SESSION_COLUMNS: &str = "id, client_id, title, mime, status, recording_id, created_at_ms,
+    updated_at_ms, kind, context_json";
+fn session_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRow> {
+    Ok(SessionRow {
+        id: row.get(0)?,
+        client_id: row.get(1)?,
+        title: row.get(2)?,
+        mime: row.get(3)?,
+        status: row.get(4)?,
+        recording_id: row.get(5)?,
+        created_at_ms: row.get(6)?,
+        updated_at_ms: row.get(7)?,
+        kind: row.get(8)?,
+        call: calls::context(row, 9)?,
+    })
+}
+
 pub(super) fn load_session(db: &Connection, id: &str) -> Answer<Option<SessionRow>> {
-    db.query_row(
-        "SELECT id, client_id, title, mime, status, recording_id, created_at_ms, updated_at_ms
-         FROM recording_sessions WHERE id=?",
-        [id],
-        |row| {
-            Ok(SessionRow {
-                id: row.get(0)?,
-                client_id: row.get(1)?,
-                title: row.get(2)?,
-                mime: row.get(3)?,
-                status: row.get(4)?,
-                recording_id: row.get(5)?,
-                created_at_ms: row.get(6)?,
-                updated_at_ms: row.get(7)?,
-            })
-        },
-    )
-    .optional()
-    .map_err(Error::from)
+    let sql = format!("SELECT {SESSION_COLUMNS} FROM recording_sessions WHERE id=?");
+    Ok(db.query_row(&sql, [id], session_row).optional()?)
 }
 
 fn load_session_by_client(db: &Connection, client_id: &str) -> Answer<Option<SessionRow>> {
-    db.query_row(
-        "SELECT id, client_id, title, mime, status, recording_id, created_at_ms, updated_at_ms
-         FROM recording_sessions WHERE client_id=?",
-        [client_id],
-        |row| {
-            Ok(SessionRow {
-                id: row.get(0)?,
-                client_id: row.get(1)?,
-                title: row.get(2)?,
-                mime: row.get(3)?,
-                status: row.get(4)?,
-                recording_id: row.get(5)?,
-                created_at_ms: row.get(6)?,
-                updated_at_ms: row.get(7)?,
-            })
-        },
-    )
-    .optional()
-    .map_err(Error::from)
+    let sql = format!("SELECT {SESSION_COLUMNS} FROM recording_sessions WHERE client_id=?");
+    Ok(db.query_row(&sql, [client_id], session_row).optional()?)
 }
 
 pub(super) fn load_chunks(db: &Connection, session_id: &str) -> Answer<Vec<ChunkRow>> {
@@ -201,6 +199,8 @@ fn build_view(db: &Connection, s: SessionRow) -> Answer<SessionView> {
         total_bytes: summary.total_bytes,
         created_at: s.created_at_ms,
         updated_at: s.updated_at_ms,
+        kind: s.kind,
+        call: s.call,
         recording,
     })
 }
@@ -220,6 +220,11 @@ pub(super) async fn create(
         .unwrap_or(DEFAULT_MIME);
     let (_, canonical_mime) = audio::format_for("", raw_mime)?;
     let title = req.title.unwrap_or_default().trim().to_string();
+    // Saved as a recording, the call would show in the library and wake its janitors.
+    if req.call.is_some() && req.kind != calls::Kind::Call {
+        return Err(bad("call is for a session of kind call"));
+    }
+    let (kind, context) = (req.kind, calls::context_json(req.call.as_ref())?);
     let mime = canonical_mime.to_string();
 
     let (status, view) = store::access(&app, move |app, db| {
@@ -241,6 +246,8 @@ pub(super) async fn create(
                 total_bytes: recording.size_bytes,
                 created_at: recording.created_at_ms,
                 updated_at: now.max(recording.updated_at_ms),
+                kind: recording.kind,
+                call: recording.call.clone(),
                 recording: Some(recording),
             };
             return Ok((StatusCode::OK, view));
@@ -249,9 +256,10 @@ pub(super) async fn create(
         let now = app.clock.now_ms();
         db.execute(
             "INSERT INTO recording_sessions(
-                id, client_id, title, mime, status, recording_id, created_at_ms, updated_at_ms)
-             VALUES(?, ?, ?, ?, 'recording', NULL, ?, ?)",
-            params![id, client_id, title, mime, now, now],
+                id, client_id, title, mime, status, recording_id, created_at_ms, updated_at_ms,
+                kind, context_json)
+             VALUES(?, ?, ?, ?, 'recording', NULL, ?, ?, ?, ?)",
+            params![id, client_id, title, mime, now, now, kind, context],
         )?;
         let session = load_session(db, &id)?.ok_or_else(missing_session)?;
         Ok((StatusCode::CREATED, build_view(db, session)?))
@@ -266,27 +274,18 @@ pub(super) async fn create(
     Ok((status, Json(view)))
 }
 
-pub(super) async fn list(State(app): State<App>) -> Answer<Json<SessionList>> {
+pub(super) async fn list(
+    State(app): State<App>,
+    Query(filter): Query<SessionFilter>,
+) -> Answer<Json<SessionList>> {
     let list = store::access(&app, move |_, db| {
-        let mut stmt = db.prepare(
-            "SELECT id, client_id, title, mime, status, recording_id, created_at_ms, updated_at_ms
-             FROM recording_sessions
-             WHERE status='recording'
-             ORDER BY updated_at_ms DESC, rowid DESC",
-        )?;
+        let mut stmt = db.prepare(&format!(
+            "SELECT {SESSION_COLUMNS} FROM recording_sessions
+             WHERE status='recording' AND (?1 IS NULL OR kind=?1)
+             ORDER BY updated_at_ms DESC, rowid DESC"
+        ))?;
         let rows = stmt
-            .query_map([], |row| {
-                Ok(SessionRow {
-                    id: row.get(0)?,
-                    client_id: row.get(1)?,
-                    title: row.get(2)?,
-                    mime: row.get(3)?,
-                    status: row.get(4)?,
-                    recording_id: row.get(5)?,
-                    created_at_ms: row.get(6)?,
-                    updated_at_ms: row.get(7)?,
-                })
-            })?
+            .query_map([filter.kind.only()], session_row)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         drop(stmt);
         let mut sessions = Vec::with_capacity(rows.len());

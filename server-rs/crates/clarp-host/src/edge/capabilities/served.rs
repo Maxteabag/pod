@@ -5,6 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // `kind: "call"` on `POST /recordings/sessions`, `?kind=` on the lists, `POST /recordings/{id}/keep`.
+    ("call_audio_backup", 337),
     ("oracle_work_timestamps", 336),
     // `/browser-handoffs`: an agent's live private browser, seen and worked by its owner.
     ("browser_handoff", 335),

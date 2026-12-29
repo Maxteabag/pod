@@ -5066,6 +5066,30 @@ An app sends the `DELETE` when the user discards a take, and only then: a take c
 lost connection stays, to be recovered. An app that is offline keeps the discard and sends it when the
 Host is back, and does not offer the session for recovery in the meantime.
 
+## Call audio (feature `call_audio_backup`, Rust Host contract 337)
+
+An app can back up the user's side of a call while the call runs, in a
+[recording session](#recording-sessions-features-recordings_chunked-and-recording_session_discard) of its own kind.
+Chunks, finalize, discard and `GET /recordings/{id}/audio` are the same as for a recording.
+
+- `POST /recordings/sessions` with `"kind": "call"` opens one. `call` is an optional object with what the app knows
+  of the call: `call_id`, `call_epoch`, `agent_ids`, `style`. It is kept as it came. `call` without
+  `"kind": "call"` is `400`. A `client_id` sent again answers the first session, with its `kind` and `call`.
+- Sessions and recordings answer `kind` (`recording` or `call`), and `call` where there is one.
+- `GET /recordings` and `GET /recordings/sessions` list recordings only. `?kind=call` lists calls, `?kind=all` both.
+- `PATCH /recordings/{id}` with `{"turns_settled": true}` says that every turn of the call was delivered. It is
+  answered as `call.turns_settled` and starts nothing. For a recording that never was a call it is `400`.
+- `POST /recordings/{id}/keep` makes a saved call an ordinary recording and answers it. It keeps its `id`, `call`
+  and audio, and is then in the default lists. Sent again it changes nothing. A session that is not finalized is `404`.
+
+A call wakes no Janitor that waits for new captures until it is kept. It has no Live Agent: switching one on is `409`.
+
+The Host never deletes call audio by itself, whatever `turns_settled` says. `DELETE /recordings/{id}` does. Like
+recordings, call audio is shared with all agents of the Host.
+
+A Host without the feature ignores `kind` and would list the call as a recording. An app keeps the audio on the
+device there.
+
 ## Stream of Thought: the Live Agent of a recording (feature `stream_of_thought`, Rust Host contract 320)
 
 The user thinks aloud into a recording. While they talk a fast model listens to everything said so far, to the

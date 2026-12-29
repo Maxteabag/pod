@@ -1,7 +1,8 @@
 //! A take the user threw away on purpose.
 //!
 //! What was streamed of it is deleted here too, and it is never offered for recovery. Its row
-//! stays, without a title, as the answer to a chunk or a finalize that was already on its way.
+//! stays, without its title or the details of a call, as the answer to a chunk or a finalize that
+//! was already on its way.
 use super::sessions::{chunks_dir, load_session};
 use super::*;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -69,7 +70,8 @@ pub(super) async fn discard(
         tx.execute("DELETE FROM recording_chunks WHERE session_id=?", [&id])?;
         live_agent::book::forget(&tx, &id)?;
         tx.execute(
-            "UPDATE recording_sessions SET status=?, title='', updated_at_ms=? WHERE id=?",
+            "UPDATE recording_sessions SET status=?, title='', context_json=NULL, updated_at_ms=?
+             WHERE id=?",
             params![STATUS, app.clock.now_ms(), id],
         )?;
         tx.commit()?;

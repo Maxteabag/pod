@@ -1,5 +1,6 @@
 //! Host-wide recordings. The feature owns the HTTP routes, audio library and agent tool.
 mod audio;
+mod calls;
 mod cli;
 mod discard;
 mod finalize;
@@ -32,6 +33,7 @@ pub const CAPABILITIES: &[&str] = &[
     "recordings_audio_only",
     "recordings_chunked",
     "recording_session_discard",
+    calls::CAPABILITY,
     live_agent::CAPABILITY,
     live_agent::SETTINGS_CAPABILITY,
     live_agent::INSPECTOR_CAPABILITY,
@@ -86,6 +88,7 @@ impl PodHostFeature for Recordings {
             )
             .route("/recordings/{id}", get(one).patch(edit).delete(remove))
             .route("/recordings/{id}/audio", get(audio::play))
+            .route("/recordings/{id}/keep", post(calls::keep))
             .merge(live_agent::routes())
     }
     fn service(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
@@ -164,11 +167,18 @@ struct Recording {
     notes: String,
     tags: Vec<String>,
     audio_url: String,
+    // Read from the columns `kind` and `context_json`, never from the stored body.
+    #[serde(skip_deserializing)]
+    kind: calls::Kind,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    call: Option<calls::Context>,
 }
 #[derive(Default, Deserialize)]
 struct Filter {
     q: Option<String>,
     tag: Option<String>,
+    #[serde(default)]
+    kind: calls::Which,
     limit: Option<u32>,
     offset: Option<u32>,
 }
@@ -182,6 +192,7 @@ struct Edit {
     title: Option<String>,
     notes: Option<String>,
     tags: Option<Vec<String>>,
+    turns_settled: Option<bool>,
 }
 
 async fn list(State(app): State<App>, Query(filter): Query<Filter>) -> Answer<Json<Page>> {

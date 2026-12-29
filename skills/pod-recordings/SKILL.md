@@ -26,6 +26,20 @@ List returns newest first. Search matches title, notes, tags and filename.
 JSON lists contain `recordings` and `total`. Use `pod-recordings latest --path`
 to print the absolute local filename of the newest clip.
 
+## Audio of calls
+
+With the feature `call_audio_backup` (Host contract 337) an app can back up the user's side of a call here. These
+are not recordings: `list` and `latest` leave them out. No app sends them yet, so expect an empty list.
+
+```sh
+pod-recordings list --calls --json
+```
+
+`call` has what the app knew of the call, such as `call_id`, `agent_ids` and `turns_settled`. `get`, `path` and
+`delete` take the id as for a recording. Look here only when the user asks about the audio of a call. The Host
+keeps it until the user deletes it; never tidy it away. `POST /recordings/{id}/keep` moves one into the library,
+when the user asks for that.
+
 ## Use the original audio
 
 ```sh

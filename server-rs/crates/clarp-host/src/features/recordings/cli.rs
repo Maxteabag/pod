@@ -1,6 +1,7 @@
 use super::*;
 
-const USAGE: &str = "pod-recordings list [--search QUERY] [--tag TAG] [--limit N] [--json]
+const USAGE: &str =
+    "pod-recordings list [--search QUERY] [--tag TAG] [--limit N] [--calls] [--json]
 pod-recordings get ID [--json] | latest [--path|--json]
 pod-recordings path ID | delete ID
 pod-recordings rename ID TITLE | notes ID TEXT | tag ID TAGS";
@@ -49,6 +50,7 @@ async fn execute(app: &App, args: &[String]) -> Answer<String> {
                                 .map_err(|_| bad("invalid limit"))?,
                         )
                     }
+                    "--calls" => filter.kind = calls::Which::Call,
                     "--json" => json = true,
                     _ => return Err(bad(USAGE)),
                 }
