@@ -125,6 +125,14 @@ thread_local! {
     static PINNED_SOURCES: RefCell<Option<(String, Vec<Citation>)>> = const { RefCell::new(None) };
 }
 
+#[cfg(feature = "e2e")]
+pub(crate) fn test_preview_bounds(window: &AppWindow) -> panel_webview::PhysicalBounds {
+    let size = window.window().size();
+    panel_webview::to_physical_bounds(
+        PREVIEW_BOUNDS.get(), window.window().scale_factor().into(), size.width, size.height,
+    )
+}
+
 pub fn is_open(window: &AppWindow) -> bool {
     window.global::<ArtifactPanelBridge>().get_open()
 }

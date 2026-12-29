@@ -5,30 +5,60 @@ use super::*;
 use crate::e2e::native_ui_checks::element;
 use std::process::Command;
 
-fn capture(out: &str, name: &str, native: bool) {
-    if !native {
-        shot(out, name);
-        return;
-    }
-    let saved = Command::new("ffmpeg")
+// A mounted child can still have a black/white initial surface. Capture
+// without the pointer and wait for content inside the actual child bounds,
+// excluding the rim, scrollbars and parent window. Save the verified frame.
+fn capture(out: &str, name: &str, window: &crate::AppWindow, live: bool) -> bool {
+    let raw = Command::new("ffmpeg")
         .args([
             "-nostdin",
             "-loglevel",
             "error",
-            "-y",
             "-f",
             "x11grab",
+            "-draw_mouse",
+            "0",
             "-video_size",
             "1440x900",
             "-i",
             &std::env::var("DISPLAY").unwrap(),
             "-frames:v",
             "1",
-            &format!("{out}/{name}.png"),
+            "-threads",
+            "1",
+            "-pix_fmt",
+            "rgb24",
+            "-f",
+            "rawvideo",
+            "-",
         ])
-        .status()
-        .is_ok_and(|s| s.success());
-    check(saved, &format!("captured {name}"));
+        .output()
+        .expect("capture the private display");
+    assert!(
+        raw.status.success(),
+        "{}",
+        String::from_utf8_lossy(&raw.stderr)
+    );
+    let image = image::RgbImage::from_raw(1440, 900, raw.stdout).expect("full display frame");
+    if live {
+        let b = crate::artifact_panel::test_preview_bounds(window);
+        if b.width <= 32 || b.height <= 32 {
+            return false;
+        }
+        let x = b.x as u32 + 16;
+        let y = b.y as u32 + 16;
+        let first = image.get_pixel(x, y);
+        let painted = (y..y + b.height - 32)
+            .any(|row| (x..x + b.width - 32).any(|col| image.get_pixel(col, row) != first));
+        if !painted {
+            return false;
+        }
+    }
+    image
+        .save(format!("{out}/{name}.png"))
+        .expect("save display frame");
+    check(true, &format!("captured {name}"));
+    true
 }
 
 pub(in crate::e2e) fn inline_html_check(out: String, native: bool) {
@@ -99,14 +129,18 @@ pub(in crate::e2e) fn inline_html_check(out: String, native: bool) {
         ),
         (
             "click preview",
-            Box::new(move |_, _, elapsed| {
+            Box::new(move |_, window, elapsed| {
                 if elapsed < Duration::from_millis(500) {
                     return false;
                 }
                 let Some(node) = element("html-card:inline-budget") else {
                     return false;
                 };
-                capture(&chat, "inline", native);
+                if native {
+                    capture(&chat, "inline", window, false);
+                } else {
+                    shot(&chat, "inline");
+                }
                 let p = node.absolute_position();
                 let s = node.size();
                 let (x, y) = (p.x + s.width / 2., p.y + s.height / 2.);
@@ -136,7 +170,8 @@ pub(in crate::e2e) fn inline_html_check(out: String, native: bool) {
                 let panel = window.global::<crate::ArtifactPanelBridge>();
                 if !panel.get_open()
                     || (native && !panel.get_webview_active())
-                    || elapsed < Duration::from_secs(2)
+                    || elapsed < Duration::from_millis(500)
+                    || (native && !capture(&out, "live", window, true))
                 {
                     return false;
                 }
@@ -150,7 +185,6 @@ pub(in crate::e2e) fn inline_html_check(out: String, native: bool) {
                         crate::panel_webview::is_alive(),
                         "the native web view is mounted",
                     );
-                    capture(&out, "live", true);
                 }
                 true
             }),
