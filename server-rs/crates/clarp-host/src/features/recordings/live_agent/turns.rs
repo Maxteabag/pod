@@ -1,7 +1,7 @@
 //! Whose turn it is to be read. Words come faster than a model reads them, so one reading runs for
 //! a recording at a time, and the next takes the newest words for every pause that waits.
 use super::super::{Answer, disk};
-use super::judge::{Conversation, Moment};
+use super::judge::{Conversation, Moment, Role};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -25,6 +25,8 @@ pub(super) struct Turn {
     newest: Mutex<Newest>,
     /// Held while the model reads.
     pub read: tokio::sync::Mutex<Read>,
+    listens: tokio::sync::Mutex<Kept>,
+    acts: tokio::sync::Mutex<Kept>,
 }
 
 /// The last reading of a recording.
@@ -39,7 +41,11 @@ pub(super) struct Read {
     pub acted: Option<(Option<u32>, String)>,
     /// Why the model did not answer, where it did not.
     pub failed: Option<String>,
-    /// The model that acts, where it is kept at hand.
+}
+
+/// A model that is kept at hand.
+#[derive(Default)]
+pub(super) struct Kept {
     pub conversation: Option<Conversation>,
     /// When one was last begun, whatever came of it.
     pub begun: Option<Instant>,
@@ -67,6 +73,14 @@ impl Turns {
 }
 
 impl Turn {
+    /// Held while that model answers, or reads what it is shown first.
+    pub(super) fn kept(&self, role: Role) -> &tokio::sync::Mutex<Kept> {
+        match role {
+            Role::Listens => &self.listens,
+            Role::Acts => &self.acts,
+        }
+    }
+
     /// Takes in what a pause brought, and gives the pause its number.
     pub(super) fn arrived(&self, moment: Moment) -> Answer<u64> {
         let mut newest = self.newest.lock().map_err(disk)?;

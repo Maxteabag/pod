@@ -58,6 +58,7 @@ impl Place {
             attachments: Vec::new(),
             silence_ms: 0,
             uuid: String::new(),
+            stays: false,
             bound_profile: None,
             bound_error: None,
         }
@@ -1855,5 +1856,53 @@ fn bound_profile_launches_with_isolated_dirs_telemetry_and_adc_env_and_fails_clo
             .starts_with("provider_mismatch:"),
         "{:?}",
         failed[0]
+    );
+}
+
+#[test]
+fn a_driver_that_stays_asks_each_message_in_a_conversation_of_its_own_until_its_input_closes() {
+    let place = Place::new("stays", "turn");
+    let picture = place.dir.join("uploads/a.png");
+    std::fs::create_dir_all(place.dir.join("uploads")).unwrap();
+    std::fs::write(&picture, "png").unwrap();
+    let order = Order {
+        prompt: String::new(),
+        headed: String::new(),
+        stays: true,
+        ..place.order("")
+    };
+    let (mut child, mut input) = place.open(&order, &[]);
+    let mut printed = Printed::of(&mut child);
+    printed.until("the conversation", |line| line["clarp"] == "model");
+    let named = format!("It says {}.", picture.display());
+    for (uuid, words) in [("u-1", named.as_str()), ("u-2", "And now?")] {
+        let before = settled(&printed.seen).len();
+        steer(&mut input, uuid, words);
+        printed.until("its answer", |line| {
+            line["type"] == "result" && line["user_message_uuids"] == json!([uuid])
+        });
+        assert_eq!(settled(&printed.seen).len(), before + 1);
+    }
+    drop(input);
+    assert!(child.wait().unwrap().success());
+    // One for each message, and one that was open for the next.
+    let opened = place.sent_of("session/new");
+    assert_eq!(opened.len(), 3);
+    for opened in &opened {
+        let added = &opened["params"]["_meta"]["antigravity"]["systemPrompt"]["append"];
+        assert_eq!(added, "HEAD");
+    }
+    let told: Vec<Value> = place
+        .sent_of("session/prompt")
+        .iter()
+        .map(|sent| sent["params"]["prompt"].clone())
+        .collect();
+    // A file that is named in what it reads is not opened for it.
+    assert_eq!(
+        told,
+        [
+            json!([{"type": "text", "text": named}]),
+            json!([{"type": "text", "text": "And now?"}]),
+        ]
     );
 }

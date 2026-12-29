@@ -1,14 +1,13 @@
 //! What the user wants done, read by two models while they speak.
 //!
-//! One listens ([`wakes`]): it is asked at every word and says only whether the other should look.
-//! The other ([`read`]) says what is done. Both are given the whole stream and everything that
+//! One listens: it is asked at every word and says only whether the other should look. The other
+//! says what is done. Both are given the whole stream and everything that
 //! could be acted on, and their answers are taken as they are or not at all. Nothing here looks at
 //! the words. The one that listens is the owner's Fast Janitor Default and the one that acts their
 //! Deep one, unless they chose otherwise in the settings of the Recordings module.
 //!
-//! The one that acts is kept in a [`Conversation`] while the recording runs, where its tool can do
-//! that: it reads everything once and is then told what is new, which takes it about a second.
-//! Asked anew, a tool starts and reads all of it again each time.
+//! Each is kept at hand while the recording runs, where its tool can do that ([`Conversation`]).
+//! Asked by itself, a tool starts and signs in for every question, which takes seconds.
 use super::act;
 use super::book::{Action, Live, Segment};
 use crate::bound_privacy::{LeftOut, Reader};
@@ -80,7 +79,7 @@ pub(super) struct Judgment {
 }
 
 /// The model's answer, whole or not at all.
-fn verdict(raw: &str) -> Result<Judgment, String> {
+pub(super) fn verdict(raw: &str) -> Result<Judgment, String> {
     let object = clarp_kernel::router::extract_json(raw)?;
     let verdict: Verdict = serde_json::from_value(Value::Object(object))
         .map_err(|why| format!("not the answer that was asked for: {why}"))?;
@@ -113,7 +112,7 @@ pub(super) struct Heard {
     pub reason: String,
 }
 
-fn heard(raw: &str) -> Result<Heard, String> {
+pub(super) fn heard(raw: &str) -> Result<Heard, String> {
     #[derive(Deserialize)]
     struct Said {
         reason: Option<String>,
@@ -147,49 +146,69 @@ pub(super) struct View<'a> {
     pub segments: &'a [Segment],
     pub actions: &'a [Action],
     pub moment: &'a Moment,
+    /// How far the model that acts had read when it was last asked. The one that listens is told.
+    pub acted: Option<&'a (Option<u32>, String)>,
 }
 
-/// Whether the model that listens wants the one that acts to look. `acted` is how far that one had
-/// read when it was last asked.
-pub(super) async fn wakes(
-    app: &App,
-    (config, runtime): (&JanitorConfig, ArbiterRuntime),
-    view: &View<'_>,
-    acted: Option<&(Option<u32>, String)>,
-) -> Result<Heard, String> {
+/// Which of the two is asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Role {
+    Listens,
+    Acts,
+}
+
+impl Role {
+    fn schema(self) -> &'static str {
+        match self {
+            Self::Listens => LISTENS,
+            Self::Acts => SCHEMA,
+        }
+    }
+
+    fn within(self) -> Duration {
+        match self {
+            Self::Listens => LISTENS_WITHIN,
+            Self::Acts => WITHIN,
+        }
+    }
+
+    /// How long one that is kept at hand is waited for.
+    fn kept_within(self) -> Duration {
+        match self {
+            Self::Listens => Duration::from_secs(10),
+            Self::Acts => Duration::from_secs(20),
+        }
+    }
+}
+
+/// Everything a model is shown at this moment.
+pub(super) async fn told(app: &App, role: Role, view: &View<'_>) -> Result<Value, String> {
     let mut shown = shown(app, view).await?;
-    shown["read_before"] = json!(
-        acted.map(|(segment, unsettled)| json!({"segment": segment, "unsettled": unsettled}))
-    );
-    heard(&ask(app, (config, runtime), &shown, LISTENS, LISTENS_WITHIN).await?)
+    if role == Role::Listens {
+        let acted = view.acted;
+        shown["read_before"] = json!(
+            acted.map(|(segment, unsettled)| json!({"segment": segment, "unsettled": unsettled}))
+        );
+    }
+    Ok(shown)
 }
 
-/// What the model that acts wants done.
-pub(super) async fn read(
+/// Asks a model by itself: its tool starts, and it is shown everything.
+pub(super) async fn ask(
     app: &App,
-    (config, runtime): (&JanitorConfig, ArbiterRuntime),
-    view: &View<'_>,
-) -> Result<Judgment, String> {
-    let shown = shown(app, view).await?;
-    verdict(&ask(app, (config, runtime), &shown, SCHEMA, WITHIN).await?)
-}
-
-async fn ask(
-    app: &App,
+    role: Role,
     (config, runtime): (&JanitorConfig, ArbiterRuntime),
     shown: &Value,
-    schema: &str,
-    within: Duration,
 ) -> Result<String, String> {
     let reading = Reading {
         instructions: config.prompt.clone(),
         asked: format!("INPUT:\n{shown}"),
-        schema: schema.to_owned(),
+        schema: role.schema().to_owned(),
         model: runtime.model,
         effort: runtime.effort,
         read_dir: None,
     };
-    crate::once::read_on(app, &runtime.backend, &reading, within)
+    crate::once::read_on(app, &runtime.backend, &reading, role.within())
         .await
         .map_err(|why| why.words())
 }
@@ -201,16 +220,23 @@ it leaves out is as it was. `stream` then holds only the segments that came or w
 and a list given as `changed` and `gone` names only those entries. Answer each message with what \
 they want done now that has not been done.";
 
-/// How long an answer is waited for in a conversation. Then the question is asked by itself.
-const GOES_ON_WITHIN: Duration = Duration::from_secs(20);
-
 /// How much a conversation is told, in bytes, before another takes its place: well inside the
 /// 200,000 tokens a model holds, at the two bytes and a quarter that JSON has to a token.
 const FULL: usize = 330_000;
 
-/// The model that acts, kept at hand for one recording: it has read everything once, and is told
-/// what is new.
+/// The same for a tool that has each question in a conversation of its own. It writes them all to
+/// its home until it ends, at some thirteen bytes for each it is told: 130 MB, after about ninety
+/// questions of a busy owner's.
+const FULL_APART: usize = 10_000_000;
+
+/// A model that is kept at hand for one recording. One that remembers has read everything once,
+/// and is told what is new. Another is told everything each time, and only need not start for it.
+///
+/// The one that listens is never one that remembers. Having said a dozen times that nothing was
+/// asked, it went on saying so when something was, or did not wake the other again for a request
+/// it had woken it for too early (replays of 28 Dec 2026).
 pub(super) struct Conversation {
+    role: Role,
     open: Open,
     prompt: String,
     runtime: ArbiterRuntime,
@@ -221,16 +247,26 @@ pub(super) struct Conversation {
 }
 
 impl Conversation {
-    /// Starts it and lets it read everything but the words. `None` where the tool of this
-    /// janitor cannot go on reading.
+    /// Starts it, and lets one that remembers read everything but the words. `None` where the
+    /// tool of this janitor cannot be kept for it.
     pub async fn begin(
         app: &App,
+        role: Role,
         (config, runtime): (&JanitorConfig, ArbiterRuntime),
         view: &View<'_>,
     ) -> Result<Option<Self>, String> {
+        let tool = clarp_backend::by_id(&runtime.backend);
+        let remembers = tool.is_some_and(|tool| tool.remembers());
+        if remembers && role == Role::Listens {
+            return Ok(None);
+        }
+        let mut instructions = config.prompt.clone();
+        if remembers {
+            instructions = format!("{instructions}\n\n{GOES_ON}");
+        }
         let reading = Reading {
-            instructions: format!("{}\n\n{GOES_ON}", config.prompt),
-            schema: SCHEMA.to_owned(),
+            instructions,
+            schema: role.schema().to_owned(),
             model: runtime.model.clone(),
             effort: runtime.effort.clone(),
             ..Reading::default()
@@ -239,35 +275,64 @@ impl Conversation {
         else {
             return Ok(None);
         };
-        let knows = shown(app, view).await?;
-        let first = format!("INPUT:\n{knows}");
-        let (_, open) = (open.ask(app, &first, WITHIN).await).map_err(|why| why.words())?;
-        Ok(Some(Self {
+        let mut begun = Self {
+            role,
             open,
             prompt: config.prompt.clone(),
             runtime,
-            told: first.len(),
-            knows,
+            told: 0,
+            knows: Value::Null,
             used: Instant::now(),
-        }))
+        };
+        if remembers {
+            let everything = told(app, role, view).await?;
+            (_, begun) = begun.tell(app, everything, role.within()).await?;
+        }
+        Ok(Some(begun))
     }
 
     /// Whether it is still what the settings say, and has room.
     pub fn fits(&self, config: &JanitorConfig, runtime: &ArbiterRuntime) -> bool {
-        self.prompt == config.prompt && self.runtime == *runtime && self.told < FULL
+        let full = if self.open.remembers() {
+            FULL
+        } else {
+            FULL_APART
+        };
+        self.prompt == config.prompt && self.runtime == *runtime && self.told < full
     }
 
-    /// What the model wants done. The conversation is over where it gives no such answer.
-    pub async fn read(mut self, app: &App, view: &View<'_>) -> Result<(Judgment, Self), String> {
-        let now = shown(app, view).await?;
-        let news = format!("INPUT:\n{}", since(&self.knows, &now));
-        let (raw, open) =
-            (self.open.ask(app, &news, GOES_ON_WITHIN).await).map_err(|why| why.words())?;
+    /// Has it read `now`, and gives its answer as `reads` reads it. It is ended where it gives no
+    /// such answer.
+    pub async fn ask<T>(
+        self,
+        app: &App,
+        now: Value,
+        reads: fn(&str) -> Result<T, String>,
+    ) -> Result<(T, Self), String> {
+        let within = self.role.kept_within();
+        let (raw, kept) = self.tell(app, now, within).await?;
+        Ok((reads(&raw)?, kept))
+    }
+
+    async fn tell(
+        mut self,
+        app: &App,
+        now: Value,
+        within: Duration,
+    ) -> Result<(String, Self), String> {
+        let told = if self.knows.is_null() {
+            format!("INPUT:\n{now}")
+        } else {
+            format!("INPUT:\n{}", since(&self.knows, &now))
+        };
+        let (raw, open) = (self.open.ask(app, &told, within).await).map_err(|why| why.words())?;
         self.open = open;
-        self.told += news.len() + raw.len();
-        self.knows = now;
+        self.told += told.len() + raw.len();
+        if self.open.remembers() {
+            self.knows = now;
+        }
         self.used = Instant::now();
-        Ok((verdict(&raw)?, self))
+        Ok((raw, self))
     }
 }
 
@@ -326,6 +391,7 @@ async fn shown(app: &App, view: &View<'_>) -> Result<Value, String> {
         segments,
         actions,
         moment,
+        ..
     } = *view;
     let now = app.clock.now_ms();
     let directory = app.fleet.directory();

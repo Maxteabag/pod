@@ -141,3 +141,42 @@ fn a_question_it_may_act_on_uses_the_drivers_turn_in_a_profile_of_its_own() {
     let kept = [profile.linked, profile.copied].concat();
     assert!(!kept.iter().any(|path| path.contains("conversations")));
 }
+
+#[test]
+fn a_reading_that_goes_on_uses_a_read_only_driver_that_stays() {
+    let reading = Reading {
+        instructions: "Keep the books.".to_string(),
+        schema: r#"{"type":"object"}"#.to_string(),
+        model: Some("gemini-4-hydrogen-low".to_string()),
+        ..Reading::default()
+    };
+    let acp = AgyAcp::with_program("/opt/agy");
+    let (once, on) = (
+        acp.reads(&reading).unwrap(),
+        acp.reads_on(&reading).unwrap(),
+    );
+    assert_eq!(
+        (&on.launch.args, &on.keeps),
+        (&once.launch.args, &once.keeps)
+    );
+    let order = Order::from_json(&serde_json::from_slice(&on.launch.stdin).unwrap());
+    assert!(order.stays && order.prompt.is_empty());
+    assert_eq!(order.model, "gemini-4-hydrogen-low");
+    assert!(order.append.contains("Keep the books.") && order.append.contains(&reading.schema));
+
+    // The driver sends a message once by its id, so no two have the same.
+    let id = |message: &[u8]| -> String {
+        let line: Value = serde_json::from_slice(message).unwrap();
+        shared::steer::steered(&line).unwrap().0
+    };
+    assert_ne!(id(&acp.next_message("a")), id(&acp.next_message("a")));
+    let settled = |failed| shared::steer::settled_line(failed, "{\"wake\":true}", &[]).to_string();
+    assert_eq!(
+        acp.next_answer(&settled(false)),
+        Some(Ok("{\"wake\":true}".to_string()))
+    );
+    assert!(matches!(acp.next_answer(&settled(true)), Some(Err(_))));
+    let refused = r#"{"type":"steer_refused","uuid":"reading-0","reason":"empty_answer"}"#;
+    assert!(matches!(acp.next_answer(refused), Some(Err(_))));
+    assert_eq!(acp.next_answer(r#"{"clarp":"steer","sent":true}"#), None);
+}

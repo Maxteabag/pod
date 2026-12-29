@@ -194,6 +194,10 @@ struct Turn {
     waiting: Vec<Value>,
     /// The Host has closed the driver's input: no more messages come.
     owner_done: bool,
+    /// The driver stays for the Host's next message ([`Order::stays`]).
+    stays: bool,
+    /// What goes before each message then, where Antigravity takes no addition to its instructions.
+    head: String,
     /// Isolated bound profile for this turn, if any (keeps poisoned marks inside the profile).
     bound_profile: Option<shared::BoundProfile>,
 }
@@ -478,6 +482,30 @@ fn run_turn(turn: &mut Turn, order: &Order, cwd: &str) -> Result<Outcome> {
     }
     let meta = (appends && !order.append.trim().is_empty())
         .then(|| json!({"antigravity": {"systemPrompt": {"append": order.append}}}));
+    let silence = match order.silence_ms {
+        0 => Duration::from_secs(shared::SILENCE_MOST_SECS),
+        ms => Duration::from_millis(ms),
+    };
+    let prompt_caps = &capabilities["promptCapabilities"];
+    if order.stays {
+        if meta.is_none() {
+            turn.head = format!("{}\n\n", order.append);
+        }
+        loop {
+            // Opened before its message comes, which then waits for nothing but its answer.
+            let (session, opened) = match open(turn, order, cwd, meta.as_ref())? {
+                Ok(open) => open,
+                Err(outcome) => return Ok(outcome),
+            };
+            if let Err(outcome) = configure(turn, &session, order, &opened)? {
+                return Ok(outcome);
+            }
+            let outcome = prompts::converse(turn, &session, "", None, prompt_caps, silence)?;
+            if turn.owner_done || !matches!(outcome, Outcome::Answered) {
+                return Ok(outcome);
+            }
+        }
+    }
     let session = if warm {
         emit(&bound(&order.session, true, &order.uuid))?;
         order.session.clone()
@@ -496,17 +524,12 @@ fn run_turn(turn: &mut Turn, order: &Order, cwd: &str) -> Result<Outcome> {
     } else {
         &order.headed
     };
-    let prompt_caps = &capabilities["promptCapabilities"];
     let prompt = prompt_blocks(&order.attachments, text, prompt_caps)?;
-    let silence = match order.silence_ms {
-        0 => Duration::from_secs(shared::SILENCE_MOST_SECS),
-        ms => Duration::from_millis(ms),
-    };
     let outcome = prompts::converse(
         turn,
         &session,
         order.uuid.trim(),
-        prompt,
+        Some(prompt),
         prompt_caps,
         silence,
     )?;
@@ -629,6 +652,8 @@ pub fn run(program: &str, read_only: bool) -> Result<u8> {
         stopping: None,
         waiting: Vec::new(),
         owner_done: false,
+        stays: order.stays,
+        head: String::new(),
         bound_profile: order.bound_profile.clone(),
     };
     let outcome = run_turn(&mut turn, &order, &cwd.display().to_string());

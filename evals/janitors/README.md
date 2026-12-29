@@ -171,6 +171,8 @@ Two models work together in the Host: a fast one listens to every word and says 
 the careful one, which decides what is done. `--listener-model` runs both as the Host does, and the score
 is about what comes of it; the last line says how often the listener woke the other, and the requests it
 slept through. Without it one model reads every case itself. `--tool agy` runs that one on `agy`.
+`--kept` asks a model that is running already, as the Host does while a recording runs, and `--large` shows
+it as much as a busy owner has: together they give the seconds of real use.
 
 ```bash
 python3 evals/janitors/live_agent/run_cases.py --model <the Deep Janitor Default> --listener-model <the Fast one> --out /var/tmp/loop1.jsonl
@@ -246,6 +248,28 @@ On 28 Dec 2026, `gemini-helium-medium` listening and `claude-opus-5-6` acting:
 - The 79 cases, each its own conversation with `claude-opus-5-6`: 79, a median of 1.7 seconds.
 - As the CLI reckons it, a question in the conversation costs 1.2 cents and one asked by itself 46: its
   text starts with the time and the words, so nothing of it is in the provider's cache.
+
+On 29 Dec 2026, with the listener kept running as well. Each pair or group ran in the same minutes:
+
+- `gemini-helium-medium` listening and `claude-opus-5-6` acting, every talk, 11 requests, twice. Listener started
+  for each question: median 7.3 and 8.7 seconds, worst 12.2 and 11.6. Kept running: 4.8 and 4.9, worst 6.4
+  and 7.6. Nothing was missed with either. An answer of the listener took 2.2 to 2.4 seconds instead of 3.5.
+- A listener that remembers, told only what is new, answered in 1.5 seconds but missed 2 of 6 requests: having
+  said no many times it went on saying no. So each of its questions is a conversation of its own.
+- Three requests of the app out at a time instead of one, 8 requests: median 5.0 instead of 6.3, worst 10.6
+  instead of 8.0. Listening on while the other model reads, three out in both, 15 requests: 5.6 against 5.7,
+  worst 11.7 against 9.3. Neither was kept.
+- One model that reads everything, 20 requests, none missed: `claude-opus-5-6` median 2.4, worst 3.8;
+  `claude-sonnet-5-6` 2.3 and 3.7; `gemini-helium-low` 3.3 and 6.2; `gemini-helium-medium` 4.6 and 11.2. Twice
+  sent for the opening hours: 1, 0, 2 and 1 of 2 talks.
+- The 93 cases with `--kept --large`: Opus 93 (1.3 seconds), Sonnet 92 (1.4), Helium medium 90 (2.6), Helium
+  low 91 (2.1), `claude-haiku-5-5` 87 (1.5). Both Heliums acted on a request to send an email that was still being
+  said (`la-68`), and Haiku missed three requests: those three do not pass.
+- Later that day both models also say why, which is more to write. The pair, 20 requests: median 5.7, worst
+  10.4. Opus alone, 10 requests: 2.8 and 6.3. Nothing was missed or done twice. Opus with `--kept --large`: 93 cases, 1.5
+  seconds; Helium medium 90, the same three wrong.
+- A question to `claude-opus-5-6` by itself: 2.6 seconds, of which 1.1 start the CLI and 0.6 read what a busy
+  owner has. To one that is kept: 0.8.
 
 The cases were written together with the prompts, and no real recording is among them. Two of the new
 ones were rewritten after the first run: the request in them could still go on, and every model waited.

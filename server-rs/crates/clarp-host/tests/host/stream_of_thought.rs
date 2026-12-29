@@ -1573,3 +1573,75 @@ fn a_reading_that_was_switched_off_meanwhile_is_told_as_skipped() {
     }
     assert_eq!(host.get("/lockdown/notes")["notes"], json!([]));
 }
+
+/// Put after the stand-in for `agy acp`: it answers with the next of `wakes`, or not to wake. The
+/// answer `leave` is one that ends it. A conversation is named by the process that has it.
+const LISTENS_ON: &str = r#"
+def listen(mid, sid, _):
+    path = os.path.join(here, "wakes")
+    waiting = open(path).read().splitlines() if os.path.exists(path) else []
+    with open(path, "w") as left:
+        left.write("".join(line + "\n" for line in waiting[1:]))
+    said = waiting[0] if waiting else '{"wake": false}'
+    if said == "leave":
+        os._exit(1)
+    text(sid, "agent_message_chunk", said)
+    result(mid, {"stopReason": "end_turn"})
+
+
+opened = iter(range(1000))
+serve(listen, lambda: f"{os.getpid()}-{next(opened)}")
+"#;
+
+#[test]
+fn the_model_that_listens_stays_too_and_hears_everything_anew_each_time() {
+    let stage = Stage::new("sot-listener-stays");
+    let root = &stage.place.root;
+    let agy = root.join("agy");
+    let (fake, _) = (super::agy_acp::FAKE.split_once("\nif __name__ ==")).unwrap();
+    program(&agy, &format!("{fake}{LISTENS_ON}"));
+    let world = [
+        ("HOME", root.to_str().unwrap()),
+        ("CLARP_CODEX_PROGRAM", &stage.codex),
+        ("CLARP_AGY_PROGRAM", agy.to_str().unwrap()),
+    ];
+    let host = stage.place.start_in(OWNER, &[], &world);
+    let both = json!({
+        "deep": {"backend": "codex", "model": "gpt-5.4"},
+        "fast": {"backend": "agy-acp", "model": "gemini-4-neon"},
+    });
+    let (status, set) = host.ask("PATCH", "/janitors/defaults", Some(&both));
+    assert_eq!(status, 200, "{set}");
+
+    let id = record(&host, "listener-stays");
+    let wakes = |next: &str| std::fs::write(root.join("wakes"), next).unwrap();
+    pause(&host, &id, 0, "The fog is in.");
+    pause(&host, &id, 1, "The pier is quiet.");
+    assert_eq!(stage.asked().len(), 0);
+    wakes(r#"{"wake": true}"#);
+    pause(&host, &id, 2, "Note that the lamp is broken.");
+    assert_eq!(stage.asked().len(), 1);
+    // It is gone in the middle: the one that acts looks for itself.
+    wakes("leave");
+    let read = pause(&host, &id, 3, "And that the door sticks.");
+    assert_eq!(read["judged"], true, "{read}");
+    assert_eq!(stage.asked().len(), 2);
+
+    let sent = stage.logged("acp.log");
+    let heard: Vec<(&str, Vec<u64>)> = (sent.iter())
+        .filter(|sent| sent["method"] == "session/prompt")
+        .map(|sent| {
+            let said = sent["params"]["prompt"][0]["text"].as_str().unwrap();
+            let shown: Value = serde_json::from_str(&said[said.find('{').unwrap()..]).unwrap();
+            let stream = shown["stream"].as_array().unwrap().iter();
+            let words = stream.map(|row| row["segment"].as_u64().unwrap()).collect();
+            (sent["params"]["sessionId"].as_str().unwrap(), words)
+        })
+        .collect();
+    let (process, _) = heard[0].0.split_once('-').unwrap();
+    let anew = |n: u64| (format!("{process}-{n}"), (0..=n).collect::<Vec<_>>());
+    let heard: Vec<_> = (heard.into_iter())
+        .map(|(conversation, words)| (conversation.to_owned(), words))
+        .collect();
+    assert_eq!(heard, [anew(0), anew(1), anew(2), anew(3)]);
+}

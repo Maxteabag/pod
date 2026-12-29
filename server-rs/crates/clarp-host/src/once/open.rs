@@ -1,8 +1,8 @@
 //! A tool that stays to read on ([`clarp_backend::Backend::reads_on`]).
 //!
 //! Asked one question, a tool starts, signs in and reads everything anew each time, which takes
-//! several times as long as its model. Here it is started once and told one thing after another,
-//! in one conversation. It is as apart as for one question: a directory of its own, nothing to
+//! several times as long as its model. Here it is started once and told one thing after another.
+//! It is as apart as for one question: a directory of its own, nothing to
 //! act with, none of the Host's secrets.
 
 use std::process::Stdio;
@@ -13,7 +13,7 @@ use clarp_backend::{Backend, Reading};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout};
 
-use super::{ChildGroup, Scratch, Unanswered, a_place, command_of};
+use super::{ChildGroup, Scratch, Unanswered, a_place, command_of, own_home};
 use crate::edge::App;
 
 pub(crate) struct Open {
@@ -22,6 +22,8 @@ pub(crate) struct Open {
     _child: Child,
     says: Lines<BufReader<ChildStdout>>,
     hears: ChildStdin,
+    /// What it is given to start with, until it has been written.
+    order: Vec<u8>,
     tool: Arc<dyn Backend>,
     name: String,
     _place: Scratch,
@@ -49,7 +51,14 @@ impl Open {
         for arg in &mut launch.args {
             *arg = arg.replace("{dir}", &here);
         }
-        let mut child = command_of(&app.config.shim, &launch, &place.0, Some(&apart.keeps))?
+        // A tool that keeps what it is told in its user's home is given one of its own here.
+        let mut works_in = place.0.clone();
+        if let Some(given) = tool.own_home() {
+            let home = own_home(&place.0, &given)?;
+            launch.env.push(("HOME".to_string(), home));
+            works_in.push("work");
+        }
+        let mut child = command_of(&app.config.shim, &launch, &works_in, Some(&apart.keeps))?
             .stderr(Stdio::null())
             .spawn()
             .map_err(not_started)?;
@@ -65,10 +74,16 @@ impl Open {
             _child: child,
             says: BufReader::new(says).lines(),
             hears,
+            order: launch.stdin,
             tool,
             name: name.to_string(),
             _place: place,
         }))
+    }
+
+    /// Whether it has what it was told before in mind ([`Backend::remembers`]).
+    pub(crate) fn remembers(&self) -> bool {
+        self.tool.remembers()
     }
 
     /// Tells it something and waits for its answer. One that does not answer, in time or at all,
@@ -90,7 +105,8 @@ impl Open {
 
     async fn answer(&mut self, message: &str) -> Result<String, Unanswered> {
         let gone = |why: std::io::Error| Unanswered::NoAnswer(format!("the tool is gone: {why}"));
-        let message = self.tool.next_message(message);
+        let mut message = self.tool.next_message(message);
+        message.splice(0..0, std::mem::take(&mut self.order));
         self.hears.write_all(&message).await.map_err(gone)?;
         self.hears.flush().await.map_err(gone)?;
         while let Some(line) = self.says.next_line().await.map_err(gone)? {

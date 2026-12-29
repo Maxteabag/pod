@@ -8,6 +8,7 @@ commands of the app are listed. So they are here too: the app's own command cata
 
 from __future__ import annotations
 
+import copy
 import json
 import random
 from pathlib import Path
@@ -85,7 +86,7 @@ def phone(device: str) -> dict:
             for one in agents()[3:28]]
     return {
         "device_id": device, "name": "Invented phone", "platform": "ios", "active_route": "recordings", "hosts": [],
-        "settings": {**SMALL["settings"], "voice": {"muted": True, "speed": 1.0, "engine": "local", "captions": True},
+        "settings": {**copy.deepcopy(SMALL["settings"]), "voice": {"muted": True, "speed": 1.0, "engine": "local", "captions": True},
                      "recordings": {"keep_local": True, "live_agent": True},
                      "notifications": {name.lower(): {"enabled": n % 2 == 0, "sound": "tide"} for n, name in enumerate(NAMES[:18])}},
         "ui": {"route": "recordings", "visible_tabs": ["chats", "recordings", "dashboards", "settings"],

@@ -440,6 +440,10 @@ impl Backend for Claude {
         })
     }
 
+    fn remembers(&self) -> bool {
+        true
+    }
+
     fn next_message(&self, message: &str) -> Vec<u8> {
         let said = json!({"type": "user", "message": {"role": "user", "content": message}});
         format!("{said}\n").into_bytes()

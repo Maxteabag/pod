@@ -10,11 +10,12 @@
 //! anything, and are finished enough to act on, is the models' to say.
 //!
 //! One reading runs for a recording at a time ([`turns`]). Words that arrive meanwhile are in the
-//! next, or already in what the careful model is shown. The careful model is begun when Live Agent
-//! is switched on for a recording, and kept until the recording is saved or falls silent.
+//! next, or already in what the careful model is shown. Both models are begun when Live
+//! Agent is switched on for a recording, and kept until it is saved or falls silent.
 mod act;
 pub(super) mod book;
 mod judge;
+mod kept;
 pub(super) mod turns;
 
 use super::{Answer, Error, bad, conflict, disk, store};
@@ -27,13 +28,13 @@ use axum::{
     routing::{get, post},
 };
 use book::{Action, Check, Live, Outcome, Segment, Stage, Status};
-use clarp_protocol::module_policy::JanitorConfig;
 use http::{HeaderMap, StatusCode};
-use judge::{Conversation, Moment};
+use judge::{Moment, Role};
+use kept::{asked, converse};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use turns::{Read, Turn};
 
 pub(super) const CAPABILITY: &str = "stream_of_thought";
@@ -46,10 +47,6 @@ const MODULE: &str = "recordings";
 pub(in crate::features) const JANITOR: &str = "live_agent";
 /// Switched off, the model that acts reads every word itself.
 pub(in crate::features) const LISTENER: &str = "live_listener";
-/// How long a conversation with the model that acts is kept while nothing is said, and how soon
-/// after one was begun another may be.
-const KEPT_FOR: Duration = Duration::from_secs(600);
-const BEGUN_AGAIN_AFTER: Duration = Duration::from_secs(60);
 const OFF: &str = "the Live Agent is switched off in the settings of the Recordings module";
 const STOPPED: &str = "the Live Agent was switched off for this recording while it read";
 
@@ -158,10 +155,13 @@ async fn switch(
     .await?;
     let library = app.features.service::<store::Library>();
     let turn = library.ok_or_else(super::missing)?.turns.of(&id)?;
-    if asked.enabled {
-        tokio::spawn(converse(app.clone(), id.clone(), turn));
-    } else {
-        tokio::spawn(async move { turn.read.lock().await.conversation = None });
+    for role in [Role::Listens, Role::Acts] {
+        if asked.enabled {
+            tokio::spawn(converse(app.clone(), id.clone(), turn.clone(), role));
+        } else {
+            let turn = turn.clone();
+            tokio::spawn(async move { turn.kept(role).lock().await.conversation = None });
+        }
     }
     told(&app, id).await.map(Json)
 }
@@ -233,13 +233,19 @@ struct Heard {
 }
 
 impl Heard {
-    fn view<'a>(&'a self, phone: &'a Value, actions: &'a [Action]) -> judge::View<'a> {
+    fn view<'a>(
+        &'a self,
+        phone: &'a Value,
+        actions: &'a [Action],
+        acted: Option<&'a (Option<u32>, String)>,
+    ) -> judge::View<'a> {
         judge::View {
             live: &self.live,
             phone,
             segments: &self.segments,
             actions,
             moment: &self.moment,
+            acted,
         }
     }
 }
@@ -305,9 +311,9 @@ async fn note(app: &App, id: &str, check: Check) {
 async fn wakes(
     app: &App,
     id: &str,
+    turn: &Arc<Turn>,
     acts: &ArbiterRuntime,
     view: &judge::View<'_>,
-    acted: Option<&(Option<u32>, String)>,
 ) -> bool {
     let Some((config, _)) = runtime_config(app, MODULE, LISTENER) else {
         return true;
@@ -315,7 +321,10 @@ async fn wakes(
     let began = Instant::now();
     let answer = match judge::runtime(app, &config) {
         Ok(listens) if listens == *acts => return true,
-        Ok(listens) => judge::wakes(app, (&config, listens), view, acted).await,
+        Ok(listens) => {
+            let runs = (&config, listens);
+            asked(app, id, turn, Role::Listens, runs, view, judge::heard).await
+        }
         Err(why) => Err(why),
     };
     let (wake, outcome, reason) = match answer {
@@ -338,86 +347,6 @@ async fn wakes(
     let check = checked(app, Stage::Listener, began, shown, outcome, &reason);
     note(app, id, check).await;
     wake
-}
-
-/// Begins a conversation with the model that acts, before the first words need it, and ends it
-/// when nothing was said for long. Words that come while it reads what it is shown first wait for
-/// it: they would wait as long for a model that starts for them.
-async fn converse(app: App, id: String, turn: Arc<Turn>) {
-    let mut read = turn.read.lock().await;
-    let lately = |begun: Instant| begun.elapsed() < BEGUN_AGAIN_AFTER;
-    if read.conversation.is_some() || read.begun.is_some_and(lately) {
-        return;
-    }
-    read.begun = Some(Instant::now());
-    match begun(&app, &id).await {
-        Ok(Some(conversation)) => read.conversation = Some(conversation),
-        Ok(None) => return,
-        Err(why) => {
-            eprintln!("clarp-host: the Live Agent of {id} is asked anew for each pause: {why}");
-            return;
-        }
-    }
-    drop(read);
-    loop {
-        tokio::time::sleep(KEPT_FOR / 10).await;
-        let mut read = turn.read.lock().await;
-        match &read.conversation {
-            Some(open) if open.used.elapsed() < KEPT_FOR => {}
-            _ => {
-                read.conversation = None;
-                return;
-            }
-        }
-    }
-}
-
-async fn begun(app: &App, id: &str) -> Result<Option<Conversation>, String> {
-    let Some((config, _)) = runtime_config(app, MODULE, JANITOR) else {
-        return Ok(None);
-    };
-    let runtime = judge::runtime(app, &config)?;
-    let said = |why: Error| why.1.to_string();
-    let key = id.to_owned();
-    let live = store::access(app, move |_, db| book::live(db, &key))
-        .await
-        .map_err(said)?;
-    let actions = actions_of(app, id).await.map_err(said)?;
-    let phone = phone_of(app, &live.device_id).await.map_err(said)?;
-    // No words: what it says to this first message is not acted on.
-    let view = judge::View {
-        live: &live,
-        phone: &phone,
-        segments: &[],
-        actions: &actions,
-        moment: &Moment::default(),
-    };
-    Conversation::begin(app, (&config, runtime), &view).await
-}
-
-/// What the model that acts wants done: asked in its conversation, or by itself where there is
-/// none or it gives no answer there.
-async fn wanted(
-    app: &App,
-    id: &str,
-    read: &mut Read,
-    (config, acts): (&JanitorConfig, ArbiterRuntime),
-    view: &judge::View<'_>,
-) -> Result<judge::Judgment, String> {
-    if let Some(open) = read.conversation.take()
-        && open.fits(config, &acts)
-    {
-        match open.read(app, view).await {
-            Ok((judgment, open)) => {
-                read.conversation = Some(open);
-                return Ok(judgment);
-            }
-            Err(why) => {
-                eprintln!("clarp-host: the conversation of the Live Agent of {id} ended: {why}");
-            }
-        }
-    }
-    judge::read(app, (config, acts), view).await
 }
 
 async fn judged(app: &App, id: &str, turn: &Arc<Turn>, number: u64) -> Answer<Judged> {
@@ -450,8 +379,8 @@ async fn judged(app: &App, id: &str, turn: &Arc<Turn>, number: u64) -> Answer<Ju
     };
     let mut before = actions_of(app, id).await?;
     let mut phone = phone_of(app, &said.live.device_id).await?;
-    let view = said.view(&phone, &before);
-    let woken = wakes(app, id, &acts, &view, read.acted.as_ref()).await;
+    let view = said.view(&phone, &before, read.acted.as_ref());
+    let woken = wakes(app, id, turn, &acts, &view).await;
     if woken && let Some(later) = heard(app, id, turn).await? {
         // What was said while the other listened is read with it.
         read.pauses = later.pauses;
@@ -461,14 +390,9 @@ async fn judged(app: &App, id: &str, turn: &Arc<Turn>, number: u64) -> Answer<Ju
     }
     let began = Instant::now();
     let answer = if woken {
-        let view = said.view(&phone, &before);
-        let wanted = wanted(app, id, &mut read, (&config, acts), &view).await;
-        if said.live.saved_at_ms.is_some() {
-            read.conversation = None;
-        } else if read.conversation.is_none() {
-            tokio::spawn(converse(app.clone(), id.to_owned(), turn.clone()));
-        }
-        wanted
+        let view = said.view(&phone, &before, read.acted.as_ref());
+        let runs = (&config, acts);
+        asked(app, id, turn, Role::Acts, runs, &view, judge::verdict).await
     } else {
         Ok(judge::Judgment::default())
     };

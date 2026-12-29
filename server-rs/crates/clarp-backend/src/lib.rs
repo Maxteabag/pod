@@ -31,6 +31,7 @@ pub mod opencode;
 pub mod opencode_store;
 pub mod own_provider;
 pub mod past;
+mod reading;
 pub mod scripted;
 pub mod transit;
 
@@ -40,6 +41,7 @@ pub use clarp_child::MANAGED_CLAUDE_ENV;
 /// The environment variable that tells a tool, its hooks and its skills which agent they work for.
 /// The name is the Python Host's: every skill written for it reads this.
 pub use clarp_child::SESSION_ENV;
+pub use reading::{Apart, OwnHome, Reading};
 
 /// How a running turn of a tool takes another message of the user's ([`Backend::steers`]).
 /// A message it does not read runs as a turn of its own afterwards.
@@ -91,51 +93,6 @@ pub struct Question {
     pub prompt: String,
     pub model: Option<String>,
     pub effort: Option<String>,
-}
-
-/// Something a tool's model is to read and say something of, and must never act on: a
-/// janitor that explains what agents do is shown what they did, which is whatever stood in
-/// their work.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Reading {
-    /// How to answer: for whom, how long.
-    pub instructions: String,
-    /// What is to be read.
-    pub asked: String,
-    /// The shape the answer has to have, as a JSON schema. Empty: the instructions say it
-    /// themselves, and Claude Code is given them alone as its system prompt.
-    pub schema: String,
-    pub model: Option<String>,
-    pub effort: Option<String>,
-    /// Optional workspace directory for strictly read-only file inspection.
-    /// When `None`, the tool runs in an empty scratch directory with all tools disabled.
-    pub read_dir: Option<PathBuf>,
-}
-
-/// How to start a tool for a [`Reading`]: in a directory of its own that holds these files
-/// and nothing else, with nothing to act with, and with no more of the Host's environment
-/// than is named.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Apart {
-    /// `{dir}` in an argument stands for the directory the tool is started in.
-    pub launch: Launch,
-    /// The files it is given there, each by its name.
-    pub files: Vec<(String, String)>,
-    /// The variables of the environment it is left with.
-    pub keeps: Vec<&'static str>,
-}
-
-/// What a tool is given of its user's home when it answers one question in a home of its
-/// own: a tool that keeps every conversation it ever had in its user's home, and lets go
-/// of the oldest, would otherwise forget its agents' conversations for the questions a
-/// Host asks it all day.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct OwnHome {
-    /// What is linked there from the user's home, by its place in it: the tool's login, so
-    /// that a login that is made anew reaches it.
-    pub linked: &'static [&'static str],
-    /// What is copied there: the settings the tool would otherwise ask its user for.
-    pub copied: &'static [&'static str],
 }
 
 /// How to start the tool for one turn.
@@ -428,10 +385,16 @@ pub trait Backend: Send + Sync {
 
     /// How to start the tool so that it goes on reading: it is given the instructions and the
     /// shape of the answer as it starts, and then one message at a time on its standard input
-    /// ([`Backend::next_message`]), each answered before the next. The conversation is kept
+    /// ([`Backend::next_message`]), each answered before the next. What is said is kept
     /// nowhere and ends with the tool. `None` for a tool that has no such way.
     fn reads_on(&self, _reading: &Reading) -> Option<Apart> {
         None
+    }
+
+    /// Whether a tool that was started so has the messages before in mind, as one conversation.
+    /// One that has not is told everything each time.
+    fn remembers(&self) -> bool {
+        false
     }
 
     /// A message to a tool that was started so, as it is written to it.

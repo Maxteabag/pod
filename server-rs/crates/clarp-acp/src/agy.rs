@@ -228,6 +228,10 @@ pub struct Order {
     /// that answers it (`clarp_kernel::steering`): what tells the Host which answer is the
     /// turn's own and which one answers a message it was given while it ran.
     pub uuid: String,
+    /// The driver stays for whatever is asked next: it sends no message of its own, but each of
+    /// the Host's as it comes, for as long as the Host keeps the input open. Each is asked in a
+    /// new conversation, which knows `append` and nothing of the others.
+    pub stays: bool,
     /// Isolated per-agent profile configuration for a bound `agy-acp` agent.
     pub bound_profile: Option<BoundProfile>,
     /// Pre-flight provider mismatch error when a bound `agy-acp` profile failed validation;
@@ -249,6 +253,9 @@ impl Order {
             "silence_ms": self.silence_ms,
             "uuid": self.uuid,
         });
+        if self.stays {
+            value["stays"] = json!(true);
+        }
         if let Some(profile) = &self.bound_profile {
             value["bound_profile"] = profile.to_json();
         }
@@ -280,6 +287,7 @@ impl Order {
                 .unwrap_or_default(),
             silence_ms: value["silence_ms"].as_u64().unwrap_or(0),
             uuid: text("uuid"),
+            stays: value["stays"] == true,
             bound_profile: value.get("bound_profile").and_then(BoundProfile::from_json),
             bound_error: value
                 .get("bound_error")
@@ -534,6 +542,7 @@ mod tests {
             attachments: vec!["/d/uploads/a.png".into()],
             silence_ms: 250,
             uuid: "u-1".into(),
+            stays: true,
             bound_profile: None,
             bound_error: None,
         };

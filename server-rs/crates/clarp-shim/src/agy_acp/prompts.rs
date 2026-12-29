@@ -46,6 +46,8 @@ use super::{
 /// the Host wrote before it read the last answer is still taken up; one that comes later is
 /// left unread, and the Host runs it as a turn of its own.
 const INPUT_CLOSES_WITHIN: Duration = Duration::from_secs(5);
+/// How long it waits where it stays for the Host's next message: until the input closes.
+const STAYS_FOR: Duration = Duration::from_secs(u32::MAX as u64);
 
 /// A prompt sent and not answered.
 struct Sent {
@@ -99,39 +101,43 @@ struct Prompts<'a> {
     given: BTreeSet<String>,
 }
 
-/// Sends the turn's own prompt and every message the Host sends while it runs, and waits until
+/// Sends the turn's own prompt (`first`; none where the driver stays) and every message the Host sends while it runs, and waits until
 /// each is answered or refused: how the turn's own message went.
 pub(super) fn converse(
     turn: &mut Turn,
     session: &str,
     own: &str,
-    first: Vec<Value>,
+    first: Option<Vec<Value>>,
     capabilities: &Value,
     silence: Duration,
 ) -> Result<Outcome> {
-    let id = turn.client.send_request(
-        method::SESSION_PROMPT,
-        json!({"sessionId": session, "prompt": first}),
-    )?;
+    let id = match first {
+        Some(first) => Some(turn.client.send_request(
+            method::SESSION_PROMPT,
+            json!({"sessionId": session, "prompt": first}),
+        )?),
+        None => None,
+    };
     super::phase("prompt", turn.record.launched)?;
     turn.record.prompting = true;
-    turn.record.fresh = true;
+    turn.record.fresh = id.is_some();
+    let own_prompt = id.map(|id| Sent {
+        id,
+        uuid: own.to_string(),
+        covers: (!own.is_empty())
+            .then(|| own.to_string())
+            .into_iter()
+            .collect(),
+        unread: Vec::new(),
+        since: turn.record.work,
+        spent: Value::Null,
+        cut: false,
+    });
     let mut prompts = Prompts {
         session,
         own,
         capabilities,
-        flight: VecDeque::from([Sent {
-            id,
-            uuid: own.to_string(),
-            covers: (!own.is_empty())
-                .then(|| own.to_string())
-                .into_iter()
-                .collect(),
-            unread: Vec::new(),
-            since: turn.record.work,
-            spent: Value::Null,
-            cut: false,
-        }]),
+        flight: own_prompt.into_iter().collect(),
         held: None,
         cut: None,
         after_cut: Vec::new(),
@@ -149,14 +155,21 @@ pub(super) fn converse(
     loop {
         prompts.took(turn);
         if prompts.flight.is_empty() {
+            if turn.stays && (turn.owner_done || !prompts.given.is_empty()) {
+                // The one message of this conversation has its answer, or none will come.
+                turn.record.prompting = false;
+                return Ok(Outcome::Answered);
+            }
             if turn.owner_done || turn.stopping.is_some() {
                 break;
             }
-            let until = *closing.get_or_insert_with(|| Instant::now() + INPUT_CLOSES_WITHIN);
-            match turn
-                .client
-                .wait_any(&[], INPUT_CLOSES_WITHIN, Some(until), &mut turn.record)?
-            {
+            let (within, until) = if turn.stays {
+                (STAYS_FOR, None)
+            } else {
+                let until = *closing.get_or_insert_with(|| Instant::now() + INPUT_CLOSES_WITHIN);
+                (INPUT_CLOSES_WITHIN, Some(until))
+            };
+            match turn.client.wait_any(&[], within, until, &mut turn.record)? {
                 Err(Ended::Owner(Some(line))) => prompts.owner(turn, &line)?,
                 Err(Ended::Owner(None)) => turn.owner_done = true,
                 Err(Ended::Interrupted) => turn.stop(session)?,
@@ -276,6 +289,11 @@ impl Prompts<'_> {
         }
         if self.cuts(turn) {
             return self.hold(turn, uuid, text);
+        }
+        if turn.stays {
+            // What it is given to read names files that are not for it to open.
+            let text = turn.head.clone() + &text;
+            return self.send(turn, uuid, &text, &[]);
         }
         let attachments = shared::attached(&text);
         self.send(turn, uuid, &text, &attachments)

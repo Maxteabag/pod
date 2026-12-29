@@ -47,6 +47,7 @@ use clarp_kernel::told;
 use clarp_kernel::turn::{Activity, Origin, RunOutcome};
 use clarp_spool::{Entry, Record, ShimEvent};
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::agy;
 use crate::{
@@ -160,6 +161,7 @@ pub fn order(spec: &TurnSpec) -> Order {
         // Only the new message's files: a record carried before it names old ones.
         attachments: attached(&told::without_restored(&spec.prompt)),
         silence_ms: 0,
+        stays: false,
         uuid: takeover::attempt_prompt_uuid(
             &spec.agent_id,
             spec.turn,
@@ -289,6 +291,48 @@ impl Backend for AgyAcp {
         })
     }
 
+    /// The driver stays for each message, and asks it in a conversation of its own. The
+    /// instructions are an addition to Antigravity's own.
+    fn reads_on(&self, reading: &Reading) -> Option<Apart> {
+        let order = Order {
+            append: format!(
+                "{}\n\nReturn only a JSON answer matching this schema: {}",
+                reading.instructions, reading.schema
+            ),
+            stays: true,
+            ..self.ordered(reading.model.as_deref(), reading.effort.as_deref())
+        };
+        Some(Apart {
+            launch: self.launched(&order, true),
+            files: Vec::new(),
+            keeps: agy::KEPT_APART.to_vec(),
+        })
+    }
+
+    fn next_message(&self, message: &str) -> Vec<u8> {
+        static GIVEN: AtomicU64 = AtomicU64::new(0);
+        let line = json!({
+            "type": "user",
+            "uuid": format!("reading-{}", GIVEN.fetch_add(1, Ordering::Relaxed)),
+            "message": {"role": "user", "content": message},
+        });
+        format!("{line}\n").into_bytes()
+    }
+
+    fn next_answer(&self, line: &str) -> Option<Result<String, String>> {
+        let said: Value = serde_json::from_str(line).ok()?;
+        let text = text_of(&said["result"]).trim();
+        match said["type"].as_str()? {
+            "steer_refused" => Some(Err(format!(
+                "Antigravity did not read it: {}",
+                said["reason"]
+            ))),
+            "result" if said["is_error"] == true => Some(Err(shorten(text, 300))),
+            "result" => Some(Ok(text.to_string())),
+            _ => None,
+        }
+    }
+
     /// The driver as a turn runs it: every tool, no permission asked for, the user's own
     /// customizations. Antigravity keeps every conversation, so this one is kept in a profile
     /// that is taken away with it, never among its agents' conversations.
@@ -335,21 +379,11 @@ pub fn question_failure(printed: &str) -> Option<String> {
 }
 
 impl AgyAcp {
-    fn question(&self, question: &Question, read_only: bool) -> Launch {
+    /// An order without a message, for this model.
+    fn ordered(&self, model: Option<&str>, effort: Option<&str>) -> Order {
         let mut order = Order {
-            prompt: question.prompt.clone(),
-            model: question
-                .model
-                .as_deref()
-                .unwrap_or_default()
-                .trim()
-                .to_string(),
-            effort: question
-                .effort
-                .as_deref()
-                .unwrap_or_default()
-                .trim()
-                .to_lowercase(),
+            model: model.unwrap_or_default().trim().to_string(),
+            effort: effort.unwrap_or_default().trim().to_lowercase(),
             ..Order::default()
         };
         if let Some(own) = &self.own {
@@ -358,6 +392,18 @@ impl AgyAcp {
                 Err(why) => order.bound_error = Some(why),
             }
         }
+        order
+    }
+
+    fn question(&self, question: &Question, read_only: bool) -> Launch {
+        let order = Order {
+            prompt: question.prompt.clone(),
+            ..self.ordered(question.model.as_deref(), question.effort.as_deref())
+        };
+        self.launched(&order, read_only)
+    }
+
+    fn launched(&self, order: &Order, read_only: bool) -> Launch {
         let mut args = vec![shared::DRIVER.to_string(), self.program.clone()];
         if read_only {
             args.push(shared::READ_ONLY.to_string());

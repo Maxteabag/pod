@@ -10,6 +10,10 @@ is done: what the model wants is written as predictions for `run_eval.py`.
 
 Without `--listener-model` one model reads every case itself. It needs a signed-in `claude`, and `agy`
 for a listener, and takes about a minute.
+
+With `--kept` the model that acts is kept at hand as in a running recording: it has read everything but the words
+before, and only its answer to them is timed. `--large` shows it as many agents, artifacts and commands as a busy
+owner has (`latency/world.py`). Without `--kept` that is dear: nothing of the question is in the provider's cache.
 """
 
 from __future__ import annotations
@@ -22,10 +26,15 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from kept import Kept, since  # noqa: E402
+
+ALL: list[Kept] = []
 CRATES = HERE.parents[2] / "server-rs/crates"
 LIVE = CRATES / "clarp-host/src/features/recordings/live_agent"
 WORLD = json.loads((HERE / "world.json").read_text(encoding="utf-8"))
@@ -55,6 +64,19 @@ SCHEMA = source(LIVE / "judge.rs", r'SCHEMA: &str = r#"(.*?)"#;')
 SYSTEM = source(CRATES / "clarp-backend/src/claude/mod.rs", r'READ_SYSTEM_PROMPT: &str =\s*"(.*?)";')
 LISTENS = source(LIVE / "judge.rs", r'LISTENS: &str = r#"(.*?)"#;')
 CAN = own_commands() + [row for row in WORLD["can"] if row["do"] not in done_by_the_host()]
+GOES_ON = source(LIVE / "judge.rs", r'GOES_ON: &str = "(.*?)";').replace("\\\n", "")
+
+
+def enlarge() -> None:
+    """Makes the world as large as a busy owner's. What the cases are about stands first, as it was."""
+    from latency import world
+    known = {row["do"] for row in CAN} | done_by_the_host()
+    CAN.extend({"do": one["id"], "about": one["description"], "params": one["params_schema"].get("properties", {}),
+                "tap": not one.get("reversible", False)} for one in world.commands() if one["id"] not in known)
+    small = {one["session"] for one in WORLD["agents"]}
+    WORLD["agents"] += [{"session": one["session"], "name": one["name"], "folder": f"/srv/{one['cwd']}",
+                         **({"helper": True} if "parent" in one else {})} for one in world.agents() if one["session"] not in small]
+    WORLD["playable"], WORLD["dashboards"] = world.artifacts(), world.dashboards()
 
 
 def shown(given: dict) -> dict:
@@ -112,6 +134,40 @@ def answer(tool: str, model: str, effort: str, instructions: Path, schema: str, 
             "tokens_in": read, "tokens_out": usage.get("output_tokens") or 0}
 
 
+MINE = threading.local()
+
+
+def kept_for(args: argparse.Namespace) -> Kept:
+    """A model that knows nothing yet. Each thread keeps its `agy`, and has it begin another conversation."""
+    if args.tool == "agy" and getattr(MINE, "kept", None):
+        MINE.kept.anew()
+        return MINE.kept
+    told = args.instructions.read_text(encoding="utf-8") + ("" if args.tool == "agy" else f"\n\n{GOES_ON}")
+    MINE.kept = Kept(args.tool, args.model, args.effort, told, SCHEMA, SYSTEM)
+    ALL.append(MINE.kept)
+    return MINE.kept
+
+
+def answer_kept(args: argparse.Namespace, given: dict) -> dict:
+    """The same question to a model that is running already. `claude` has read everything but the words."""
+    before, raw, took, found = shown({"stream": []}), "", args.timeout * 1000, None
+    try:
+        kept = kept_for(args)
+        if args.tool == "agy":
+            # It has each question in a conversation of its own, and is shown everything.
+            raw, took = kept.tell(given, 20)
+        else:
+            kept.tell(before, args.timeout)
+            raw, took = kept.tell(since(before, given), 20)
+        found = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
+    except (ValueError, RuntimeError, OSError, EOFError, KeyError) as why:
+        raw = raw or repr(why)
+    if MINE.kept and (args.tool != "agy" or found is None):
+        MINE.kept.end()
+        MINE.kept = None
+    return {"raw": raw, "found": found, "ms": took}
+
+
 def ask(case: dict, args: argparse.Namespace) -> dict:
     """What comes of a case: with a listener, the model that acts is asked only where it wakes it."""
     given = shown(case["input"])
@@ -124,7 +180,8 @@ def ask(case: dict, args: argparse.Namespace) -> dict:
         got.update(listener=heard, listener_failed=not isinstance(wake, bool), woken=wake is not False)
     if not got["woken"]:
         return {**got, "action": "silent", "wanted": [], "latency_ms": got["listener"]["ms"]}
-    acted = answer(args.tool, args.model, args.effort, args.instructions, SCHEMA, given, args.timeout)
+    acted = (answer_kept(args, given) if args.kept else
+             answer(args.tool, args.model, args.effort, args.instructions, SCHEMA, given, args.timeout))
     got.update(actor=acted, latency_ms=acted["ms"] + got.get("listener", {}).get("ms", 0))
     try:
         tap = {row["do"]: row["tap"] for row in CAN}
@@ -167,7 +224,11 @@ def options(about: str) -> argparse.ArgumentParser:
 def main() -> int:
     parser = options(__doc__)
     parser.add_argument("--out", type=Path, required=True, help="predictions JSONL to write")
+    parser.add_argument("--kept", action="store_true", help="the model that acts is kept at hand, as in a recording")
+    parser.add_argument("--large", action="store_true", help="show it a busy owner's agents, artifacts and commands")
     args = parser.parse_args()
+    if args.large:
+        enlarge()
     lines = (HERE / "cases.jsonl").read_text(encoding="utf-8").splitlines()
     cases = [case for case in map(json.loads, filter(None, lines)) if not args.only or case["id"] in args.only]
     results = []
@@ -177,6 +238,8 @@ def main() -> int:
             print(got["id"], got["action"], "" if got["woken"] else "(not woken)", *(one["do"] for one in got["wanted"]),
                   f"{got['latency_ms'] / 1000:.1f}s", file=sys.stderr, flush=True)
             out.write(json.dumps(got, ensure_ascii=False) + "\n")
+    for kept in ALL:
+        kept.end()
     if args.listener_model:
         print(told_of(cases, results), file=sys.stderr)
     return 0

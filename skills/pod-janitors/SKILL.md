@@ -98,8 +98,9 @@ OAuth, buying sandbox credit and answering decisions still require the user's ta
   where its own are empty), `model`, `effort`, `prompt` (the whole instructions). Others are refused.
 - `live_listener` off: the Live Agent reads every word itself. On Claude, which is kept at hand for
   the whole recording, things are then done about 2 to 3 seconds after they were asked for instead of
-  about 9, at some 45 short questions to it a minute of talk. On other tools each question starts
-  the tool anew. `live_agent` off: nothing is read. For one fast model alone, set `live_agent` to
+  about 5, at some 45 short questions to it a minute of talk. Antigravity is kept running too, for
+  either of the two, and takes about 3 to 5 seconds alone. On other tools each question starts the
+  tool anew. `live_agent` off: nothing is read. For one fast model alone, set `live_agent` to
   `fast` as well.
 - `--reset` instead of `--set` puts all of them back. A field that was not changed follows the
   Host's own, later built-in instructions too.
