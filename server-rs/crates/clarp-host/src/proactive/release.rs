@@ -12,8 +12,10 @@ use super::deep_research::{self, Corrected};
 use super::freshness::{self, Asking, Fate, NOTHING_SINCE, ReadNow, Worded};
 use super::held::{self, Held};
 use super::second_thought::{AGAIN_AFTER_MS, NOT_THERE, SPOKE, add_line, limits};
+use super::together;
 use super::wake::{self, WAKE};
 use super::{Delivery, Settings, Track, exchanges};
+use crate::calls::InCall;
 use crate::config::EffectiveGateway;
 use crate::edge::App;
 use crate::fleet::Member;
@@ -63,6 +65,8 @@ async fn release(app: &App) -> bool {
     let dir = &app.config.data_dir;
     let mut awaits_an_answer = false;
     let mut all = held::all(dir);
+    let mut calls: Vec<(Arc<Member>, InCall)> = Vec::new();
+    let mut unbound: Vec<(Settings, Arc<Member>, Held)> = Vec::new();
     // What only waits for its moment in a call is looked at before any model is asked: that takes
     // a while, and the moment passes.
     all.sort_by_key(|finding| finding.bound.is_none());
@@ -94,14 +98,33 @@ async fn release(app: &App) -> bool {
         if let Some(bound) = finding.bound.clone() {
             match call::next(app, &member, &finding, &bound).await {
                 Next::Judge(stands) => finding = *stands,
-                other => {
-                    awaits_an_answer = true;
-                    moved_on(app, &settings, &member, &finding, &bound.name, other).await;
+                Next::Undecided(call) => {
+                    let known = |(member, _): &(Arc<Member>, InCall)| {
+                        member.record.agent_id == finding.agent_id
+                    };
+                    if !calls.iter().any(known) {
+                        calls.push((member, call));
+                    }
                     continue;
                 }
+                Next::Log(verdict) => {
+                    released_entry(app, &settings, &finding, Instant::now(), &verdict);
+                    continue;
+                }
+                Next::Wait | Next::Gone => continue,
             }
         }
-        if EffectiveGateway::for_app(app).profiles_only() || super::quiet_now(app, &settings) {
+        unbound.push((settings, member, finding));
+    }
+    let settings = Settings::of(&app.fleet.directory());
+    if EffectiveGateway::for_app(app).profiles_only() || super::quiet_now(app, &settings) {
+        return false;
+    }
+    for (member, call) in calls {
+        together::look(app, &settings, &member, &call).await;
+    }
+    for (settings, member, finding) in unbound {
+        if super::quiet_now(app, &settings) {
             return false;
         }
         if app.clock.now_ms() < finding.not_before_ms {
@@ -116,8 +139,13 @@ async fn release(app: &App) -> bool {
         }
         let finding = looked;
         let agent_id = &finding.agent_id;
-        let in_call = app.calls.call_with(app, agent_id).await.is_some();
-        if answering && finding.waits_for_the_answer() && !in_call {
+        if let Some(call) = app.calls.call_with(app, agent_id).await {
+            let same_chat = member.record.conversation_id == finding.conversation_id;
+            let name = finding.row_name(same_chat);
+            call::bring(app, &name, finding, &call);
+            continue;
+        }
+        if answering && finding.waits_for_the_answer() {
             awaits_an_answer = true;
             continue;
         }
@@ -131,39 +159,9 @@ async fn release(app: &App) -> bool {
     awaits_an_answer || held::all(dir).iter().any(|finding| finding.bound.is_some())
 }
 
-/// Logs what came of a finding in its call, and does what follows once it reached the user.
-async fn moved_on(
-    app: &App,
-    settings: &Settings,
-    member: &Arc<Member>,
-    finding: &Held,
-    name: &str,
-    next: Next,
-) {
-    let began = Instant::now();
-    let verdict = match next {
-        Next::Wait | Next::Judge(_) | Next::Gone => return,
-        Next::Log(verdict) => verdict,
-        Next::Said(worded, carried) => {
-            let mut verdict = Verdict {
-                outcome: carried.outcome,
-                note: finding.note.clone(),
-                message: worded.message.clone(),
-                reached: carried.reached,
-                ..Verdict::default()
-            };
-            if carried.reached {
-                follow_up(app, member, finding, name, &worded, &mut verdict.note).await;
-            }
-            verdict
-        }
-    };
-    released_entry(app, settings, finding, began, &verdict);
-}
-
 /// What follows once a held finding is in the chat, or with the agent: a turn of the agent's where
 /// its model asked for one, and the research a correction calls for.
-async fn follow_up(
+pub(super) async fn follow_up(
     app: &App,
     member: &Arc<Member>,
     finding: &Held,
@@ -174,12 +172,19 @@ async fn follow_up(
     if worded.wake {
         wake::now(app, member, finding.track(), name, note).await;
     }
-    // Deep research and a sweep are followed by nothing.
+    for one in std::iter::once(finding).chain(&finding.with) {
+        research(app, member, one, &worded.message).await;
+    }
+}
+
+/// Starts the research a correction calls for, once for each. Deep research and a sweep are followed
+/// by nothing.
+async fn research(app: &App, member: &Arc<Member>, finding: &Held, correction: &str) {
     if finding.track() != Track::SecondThought {
         return;
     }
     let same_chat = member.record.conversation_id == finding.conversation_id;
-    let now = ReadNow::of(app, member, finding, finding.ended_at_ms).await;
+    let now = ReadNow::of(app, member, finding, finding.ended_at_ms, &[]).await;
     let corrected = Corrected {
         conversation_id: finding.conversation_id.clone(),
         turn: finding.turn,
@@ -188,14 +193,14 @@ async fn follow_up(
             || NOT_THERE.to_owned(),
             |now| checked(finding, &now, same_chat),
         ),
-        correction: worded.message.clone(),
+        correction: correction.to_owned(),
         in_place: false,
     };
     deep_research::follow(app, member, corrected);
 }
 
 /// Logs and records what became of a held finding.
-fn released_entry(
+pub(super) fn released_entry(
     app: &App,
     settings: &Settings,
     finding: &Held,
@@ -261,8 +266,14 @@ async fn say_held(
         note: finding.note.clone(),
         ..Verdict::default()
     };
-    let (worded, talk) = match settled {
-        Fate::Say(worded, talk) => (worded, talk),
+    let name = finding.row_name(same_chat);
+    let worded = match settled {
+        Fate::Say(worded) => worded,
+        // It is judged with all that waits for that call.
+        Fate::InCall(call) => {
+            call::bring(app, &name, finding.clone(), &call);
+            return None;
+        }
         Fate::Silent { note, later } => {
             add_line(&mut verdict.note, &note);
             if later {
@@ -278,28 +289,13 @@ async fn say_held(
         }
         // The agent began to answer the user: it waits on, and is judged again.
         Fate::Answering => return None,
-        Fate::Unanswered(_) | Fate::Unreadable => {
+        Fate::Unanswered | Fate::Unreadable => {
             wait_until(again);
             return None;
         }
     };
     add_line(&mut verdict.note, &worded.note);
     verdict.freshness = worded.freshness;
-    let name = finding.row_name(same_chat);
-    if let Some(talk) = &talk {
-        let judged = Held {
-            message: worded.message.clone(),
-            for_agent: worded.for_agent.clone(),
-            ..finding.clone()
-        };
-        let carried = call::carry(app, member, &name, judged, &worded, talk).await;
-        (verdict.outcome, verdict.reached) = (carried.outcome, carried.reached);
-        if carried.reached {
-            follow_up(app, member, finding, &name, &worded, &mut verdict.note).await;
-        }
-        verdict.message = worded.message;
-        return Some(verdict);
-    }
     match super::deliver(app, member, finding, &name, &worded, (Way::Chat, None)).await {
         Delivery::Said => {
             held::let_go(dir, finding);
@@ -332,7 +328,7 @@ fn tomorrow_ms(app: &App) -> i64 {
 }
 
 /// The exchange a held finding is about, with those before it, as its check read them.
-fn checked(finding: &Held, now: &ReadNow, same_chat: bool) -> String {
+pub(super) fn checked(finding: &Held, now: &ReadNow, same_chat: bool) -> String {
     let read = finding.read_to(same_chat, finding.ended_at_ms);
     let checked = exchanges::checked(&now.rows, read, super::written);
     checked.unwrap_or_else(|| NOT_THERE.to_owned())

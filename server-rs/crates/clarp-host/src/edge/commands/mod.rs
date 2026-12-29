@@ -131,6 +131,7 @@ pub(crate) async fn send(
             return crate::lockdown::locked_response(&summary);
         }
     }
+    let asked_of = agent_id.clone();
     made.text_chat = user_send
         && !principal.is_agent_request(&headers)
         && crate::text_turn_ack::is_text(&request);
@@ -142,6 +143,10 @@ pub(crate) async fn send(
         user_send.then_some(&mut agent_id),
     )
     .await;
+    if user_send && response.status().is_success() {
+        app.calls.words_came(&asked_of);
+        app.calls.words_came(&agent_id);
+    }
     if user_send && response.status().is_client_error() {
         app.experience.refused(&agent_id, app.clock.now_ms());
     }

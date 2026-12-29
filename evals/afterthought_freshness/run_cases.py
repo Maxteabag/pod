@@ -4,7 +4,8 @@
 The instructions, the schema, the prompt's shape and the default model are the Host's own
 (`proactive/second_thought.rs`, `proactive/freshness.rs`, `proactive/wake.rs`), and Claude Code is started as for any
 reading, with no tools. `expected` is the right answer: `silent` (let go) or `speak`. Where it speaks, a second question
-holds the message against the case's `rubric`; a message for a call must besides have no sign of Markdown, code, links or
+holds the message against the case's `rubric`. What is found while a call is up is asked as the Host asks of all that
+waits for it (`afterthought_delivery/asking.py`), here in a pause of the call; a message for a call must besides have no sign of Markdown, code, links or
 paths, and name the `language` of the case, which it is pronounced in. Every case is made up.
 
     python3 evals/afterthought_freshness/run_cases.py --out /var/tmp/freshness.jsonl [--trials 3] [--only D]
@@ -32,11 +33,14 @@ from run_cases import HOST, SYSTEM, VOICE, WAKE_SOURCE, constant  # noqa: E402
 FOUND = (HOST / "second_thought.rs").read_text(encoding="utf-8")
 FRESH = (HOST / "freshness.rs").read_text(encoding="utf-8")
 STILL, WAKE = constant(FOUND, "STILL"), constant(WAKE_SOURCE, "WAKE")
-WEIGH, IN_A_CALL = constant(FRESH, "WEIGH"), constant(FRESH, "IN_A_CALL")
+WEIGH = constant(FRESH, "WEIGH")
 SCHEMA = re.search(r'const SCHEMA: &str = r#"(.*?)"#;', FOUND, re.S)[1]
 SHAPE = "<checked>\n{checked}\n</checked>\n\n<found>\n{found}\n</found>\n\n<since>\n{since}\n</since>"
 # A sign that a message was written to be read, not heard.
 WRITTEN = re.compile(r"[*_`#|]{2,}|`|https?:|www\.|^\s*(?:[-*•]|\d+[.)])\s|\w+/\w+\.\w+|\*\w", re.M)
+# A pause of a call, in the sentences of `Moment::told`.
+PAUSE = ["The user is not talking, and has not been for 9 s.", "Your session is not at work on an answer to them.",
+         "Nothing your session said aloud is left to be played.", "You were last heard, or cut off, 4 s ago."]
 GRADE = '{"type":"object","additionalProperties":false,"required":["meets","why"],"properties":{"meets":{"type":"boolean"},"why":{"type":"string"}}}'
 
 
@@ -56,13 +60,27 @@ def claude(prompt: str, schema: str, model: str) -> tuple[dict, float, str]:
         return {}, took, ran.stdout[-400:]
 
 
+def in_the_call(given: dict, model: str) -> tuple[dict, float, str]:
+    """The answer of one that is judged in a call, as a check gives it."""
+    sys.path.insert(0, str(HERE.parent / "afterthought_delivery"))
+    from asking import Source
+
+    note = json.loads(given["found"]).get("private_note", "")
+    finding = {"checked": given["checked"], "message": given["message"], "note": note}
+    messages, note, took = Source().judge([finding], given["since"], PAUSE, "Monday 2026-12-28 18:15",
+                                          given.get("said", ""), model=model)
+    if messages is None:
+        return {}, took, note
+    return ({**messages[0], "speak": True} if messages else {"speak": False, "private_note": note}), took, ""
+
+
 def ask(case: dict, trial: int, model: str) -> dict:
     given = case["input"]
-    parts = [STILL, VOICE, WAKE, WEIGH] + ([IN_A_CALL] if case["call"] else [])
-    asked = SHAPE.format(**{name: given[name] for name in ("checked", "found", "since")})
-    if given.get("said"):
-        asked += f"\n\n<call>\n{given['said']}\n</call>"
-    answer, took, raw = claude("\n\n".join(parts) + "\n" + asked, SCHEMA, model)
+    if case["call"]:
+        answer, took, raw = in_the_call(given, model)
+    else:
+        asked = SHAPE.format(**{name: given[name] for name in ("checked", "found", "since")})
+        answer, took, raw = claude("\n\n".join([STILL, VOICE, WAKE, WEIGH]) + "\n" + asked, SCHEMA, model)
     message = str(answer.get("message") or "").strip()
     action = "error" if not answer else "speak" if answer.get("speak") is True and message else "silent"
     right, why = action == case["expected"], ""

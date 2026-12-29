@@ -419,7 +419,8 @@ const ANSWERING: &str = "the agent was answering a newer message of the user's";
 
 /// Brings what a run found to its chat, as the chat is by now, and says in `verdict` how that
 /// went. While the agent answers the user nothing is said and nothing asked: what is worth saying
-/// depends on that answer, so the finding is judged once it is there.
+/// depends on that answer, so the finding is judged once it is there. While the user is in a call with
+/// the agent it is handed on to be judged with all that waits for that call.
 pub(super) async fn conclude(
     app: &App,
     settings: &Settings,
@@ -474,8 +475,14 @@ pub(super) async fn conclude(
     let settled = freshness::settle(app, settings, member, &finding, since_ms, draft, asking);
     let same_chat = member.record.conversation_id == finding.conversation_id;
     let name = finding.row_name(same_chat);
-    let (worded, talk) = match settled.await {
-        Fate::Say(worded, talk) => (worded, talk),
+    let worded = match settled.await {
+        Fate::Say(worded) => worded,
+        Fate::InCall(call) => {
+            verdict.message.clone_from(&finding.message);
+            verdict.outcome = "held: for the call";
+            call::bring(app, &name, finding, &call);
+            return;
+        }
         Fate::Silent { note, .. } => {
             add_line(&mut verdict.note, &note);
             verdict.freshness = freshness::DROPPED;
@@ -487,13 +494,7 @@ pub(super) async fn conclude(
             verdict.outcome = hold_for_the_answer(app, member, finding);
             return;
         }
-        Fate::Unanswered(Some(talk)) => {
-            verdict.message.clone_from(&finding.message);
-            verdict.outcome = "held: not judged";
-            call::not_judged(app, &name, finding, &talk);
-            return;
-        }
-        Fate::Unanswered(None) => {
+        Fate::Unanswered => {
             verdict.outcome = "error: chat went on, not judged";
             return;
         }
@@ -509,16 +510,8 @@ pub(super) async fn conclude(
     verdict.message.clone_from(&worded.message);
     verdict.freshness = worded.freshness;
     let track = finding.track();
-    (verdict.outcome, verdict.reached) = match &talk {
-        Some(talk) => {
-            let carried = call::carry(app, member, &name, finding, &worded, talk).await;
-            (carried.outcome, carried.reached)
-        }
-        None => {
-            let outcome = say_or_hold(app, member, &name, finding, &worded).await;
-            (outcome, outcome == SPOKE)
-        }
-    };
+    verdict.outcome = say_or_hold(app, member, &name, finding, &worded).await;
+    verdict.reached = verdict.outcome == SPOKE;
     if verdict.reached && worded.wake {
         wake::now(app, member, track, &name, &mut verdict.note).await;
     }
@@ -629,8 +622,6 @@ pub(super) struct Thought {
     pub note: String,
     /// Silent for today only: a held finding is asked about again tomorrow.
     pub later: bool,
-    /// How it is to reach a user who is in a call, where it was asked that.
-    pub when: When,
 }
 
 impl Thought {
@@ -653,7 +644,6 @@ impl Thought {
                 .to_owned(),
             wake: speaks && answer["wake_agent"] == true,
             later: answer["later"] == true,
-            when: When::read(&words("delivery")),
         })
     }
 }

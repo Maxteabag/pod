@@ -105,7 +105,8 @@ with `candidates`, `not in the call`, `several live calls`, or a full call).
 *user* talks, which is not the `floor` of the record (the agent that takes speech). Say it when the
 app begins to take the user's words and when it has them all, not at each breath, and again every
 20 s while they talk. `for_ms` is for how long it has been so by the phone's own clock. The Host
-makes no clip of a check's finding while they talk, and tells its model how the call stands
+makes no clip of a check's finding while they talk, and tells its model how the call stands. Where an
+app does not say it, its live audio streams are told of as a sign
 ([protocol](protocol.md#a-finding-in-a-call-feature-call_floor_state-rust-host-contract-338)). It
 answers 400 for a missing or wrong field and 404 (`no live call`) for a call that is over or another
 phone's.

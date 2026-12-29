@@ -181,6 +181,10 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
         .or_else(|| recorded_for.map(|m| m.record.session.as_str()))
         .unwrap_or("");
 
+    if let Some(member) = directory.named(session) {
+        app.calls.words_came(&member.record.agent_id);
+    }
+
     // Durably save raw audio BEFORE any routing plan or STT engine runs so a recording
     // can never be lost on upstream billing/auth/network errors, conflicts, or crashes.
     {

@@ -463,3 +463,27 @@ fn a_note_that_was_not_heard_is_told_as_unheard_and_can_be_said_again() {
     assert!(block.contains("- Not played: \"On Sundays"), "{told}");
     assert!(!told.contains("The user has what is below"), "{told}");
 }
+
+/// A note that is being played when the user's words come is ahead of the agent's answer: it is told
+/// not to say it as well. One no app said anything of for ten minutes was not heard.
+#[test]
+fn a_note_that_still_plays_is_not_to_be_said_again() {
+    for (later_ms, told) in [
+        (0, "before your answer is: do not say it again"),
+        (11 * 60 * 1_000, "so they have not heard all of it"),
+    ] {
+        let mut chat = Chat::new();
+        chat.turn("1", "When does the ferry leave?");
+        let aloud = Tap {
+            way: Way::Aloud {
+                call_id: "gcl_1".into(),
+                again: 0,
+            },
+            ..tap("1", "On Sundays it leaves at nine.")
+        };
+        assert_eq!(chat.taps(&aloud), Tapped::Written);
+        chat.now_ms += later_ms;
+        chat.turn("2", "Book it.");
+        assert!(chat.last().contains(told), "{}", chat.last());
+    }
+}

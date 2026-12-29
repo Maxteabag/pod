@@ -1,7 +1,8 @@
 //! A finding while the user is in a call with the agent.
 //!
 //! In a call the moment matters as much as the words, and only the model can weigh it. So it is
-//! told how the call stands ([`Moment`]) and says how the finding is to reach the user ([`When`]).
+//! told how the call stands ([`Moment`]), of all that waits for that call at once
+//! ([`super::together`]), and says how it is to reach the user ([`When`]).
 //! The Host does that and no more. It never plays anything over the user, it waits where the model
 //! asked it to, and it counts nothing as said before it was heard: what a clip came to is taken
 //! from its receipts, and one that was not heard goes back to the model with that fact.
@@ -9,22 +10,21 @@
 //! What waits here is kept with the other findings that wait ([`super::held`]), so a restart
 //! forgets none of it.
 
-use std::sync::Arc;
-
 use clarp_actor::Way;
 use clarp_actor::conversation::Versioned;
 use clarp_kernel::conversation::Entry;
 use clarp_kernel::spoken::{Aloud, Line, OFFERED_AGAIN_WITHIN_MS, latest_saying};
 use serde::{Deserialize, Serialize};
 
+use super::Delivery;
 use super::audit::Verdict;
 use super::freshness::Worded;
 use super::held::{self, Held};
+pub(super) use super::moment::Talk;
+pub(crate) use super::moment::{Moment, row_heard};
+use super::moment::{id_of, lasted};
 use super::second_thought::{AGAIN_AFTER_MS, ALOUD, SPOKE};
-use super::{Delivery, answering, last_turn};
-use crate::audio::playback::Receipts;
 use crate::calls::InCall;
-use crate::calls::floor::Floor;
 use crate::edge::App;
 use crate::fleet::Member;
 
@@ -54,173 +54,6 @@ impl When {
     }
 }
 
-/// The field a call adds to what the model answers with.
-pub(super) const DELIVERY: &str = r#"{"type":"string","enum":["now","next_pause","with_next_reply","chat_only"],"description":"how it reaches the user while they are in the call; `chat_only` when silent"}"#;
-
-/// `schema` with [`DELIVERY`] as a field that has to be answered.
-pub(super) fn with_delivery(schema: &str) -> String {
-    let read = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap_or_default();
-    let mut schema = read(schema);
-    schema["properties"]["delivery"] = read(DELIVERY);
-    if let Some(required) = schema["required"].as_array_mut() {
-        required.push("delivery".into());
-    }
-    schema.to_string()
-}
-
-/// How a call stands at one moment. Two that are equal mean that nothing moved in it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub(crate) struct Moment {
-    /// Whether the user talks, and since when; `None` where their app does not say.
-    pub floor: Option<Floor>,
-    /// The voice that holds a live call is talking.
-    pub voice_speaks: bool,
-    /// The agent is at work on an answer to the user.
-    pub answering: bool,
-    /// How many of the agent's clips are still to be played, or are playing.
-    pub to_play: usize,
-    /// The turn that ended last.
-    pub last_turn: Option<u64>,
-    /// When the agent was last heard, or cut off.
-    pub last_sound_ms: Option<i64>,
-}
-
-/// The call a finding is judged in, and how it stood then.
-#[derive(Debug, Clone)]
-pub(super) struct Talk {
-    pub call: InCall,
-    pub moment: Moment,
-}
-
-fn id_of(call: &InCall) -> &str {
-    match call {
-        InCall::Clips(call_id) | InCall::Live(call_id) => call_id,
-    }
-}
-
-/// How far a line reached the ear, by its receipts.
-fn heard(receipts: Option<&Arc<Receipts>>, agent_id: &str, line: &Line) -> Aloud {
-    receipts.map_or_else(
-        || Aloud::of(line),
-        |receipts| Aloud::of(&receipts.shown(agent_id, line)),
-    )
-}
-
-/// How far the row `row_id` was heard when it was last said aloud; `None` where it never was to be.
-pub(crate) fn row_heard(
-    receipts: Option<&Arc<Receipts>>,
-    member: &Member,
-    row_id: &str,
-) -> Option<Aloud> {
-    let view = member.agent.view();
-    let lines: Vec<&Line> = view.speech.of_reply(row_id).collect();
-    let agent_id = &member.record.agent_id;
-    let latest = latest_saying(&lines).into_iter();
-    Aloud::of_all(latest.map(|line| heard(receipts, agent_id, line)))
-}
-
-impl Moment {
-    pub(super) async fn of(app: &App, member: &Member, call: &InCall) -> Self {
-        let now_ms = app.clock.now_ms();
-        let sounding = app.calls.sounding(call, now_ms);
-        let mut moment = Self {
-            floor: sounding.floor,
-            voice_speaks: sounding.voice_speaks,
-            answering: answering(member).await,
-            to_play: 0,
-            last_turn: last_turn(member),
-            last_sound_ms: sounding.voice_ms,
-        };
-        let InCall::Clips(call_id) = call else {
-            return moment;
-        };
-        let receipts = app.audio.playback_if_kept(app).await;
-        let (view, agent_id) = (member.agent.view(), &member.record.agent_id);
-        for line in view.speech.lines() {
-            let of_call = line.call_id.as_ref().is_none_or(|id| id == call_id);
-            // One no app said anything of for so long is offered to none again: it is gone.
-            let made_ms = line.claimed_at_ms.unwrap_or(line.queued_at_ms);
-            if !of_call || now_ms - made_ms > OFFERED_AGAIN_WITHIN_MS {
-                continue;
-            }
-            if heard(receipts, agent_id, line) == Aloud::Waiting {
-                moment.to_play += 1;
-            } else if let Some(at_ms) = receipts.and_then(|all| all.told_at(agent_id, line)) {
-                moment.last_sound_ms = moment.last_sound_ms.max(Some(at_ms));
-            }
-        }
-        moment
-    }
-
-    fn user_speaks(&self) -> bool {
-        self.floor.is_some_and(|floor| floor.user_speaking)
-    }
-
-    /// Nobody talks, as far as is known, and nothing is left to be played.
-    pub(super) fn pause(&self) -> bool {
-        !self.user_speaks() && !self.voice_speaks && self.to_play == 0
-    }
-
-    /// The moment as the model is told it.
-    pub(super) fn told(&self, now_ms: i64, live: bool) -> Vec<String> {
-        let ago = |at_ms: i64| lasted(now_ms - at_ms);
-        let user = match self.floor {
-            None if live => "The user has not been heard in the call yet.".to_owned(),
-            None => "Whether the user is talking right now is not known: their app does not say."
-                .to_owned(),
-            Some(floor) if live && floor.user_speaking => {
-                "The user is talking, or was a moment ago.".to_owned()
-            }
-            Some(floor) if live => format!("The user was last heard {} ago.", ago(floor.since_ms)),
-            Some(floor) if floor.user_speaking => format!(
-                "The user is talking right now, and has been for {}. What they say is not known \
-                 before they are done.",
-                ago(floor.since_ms)
-            ),
-            Some(floor) => format!(
-                "The user is not talking, and has not been for {}.",
-                ago(floor.since_ms)
-            ),
-        };
-        let work = if self.answering {
-            "Your session is at work on an answer to them, which they get when it is done. What it \
-             will say is not known yet, and it cannot be told of this, or of what you say now."
-        } else {
-            "Your session is not at work on an answer to them."
-        };
-        let mut told = vec![user, work.to_owned()];
-        told.push(match (live, self.to_play) {
-            (true, _) if self.voice_speaks => {
-                "The voice that speaks for you is talking.".to_owned()
-            }
-            (true, _) => "The voice that speaks for you is not talking.".to_owned(),
-            (false, 0) => "Nothing your session said aloud is left to be played.".to_owned(),
-            (false, count) => format!(
-                "Of what your session said aloud, {count} clip{} still to be played or playing.",
-                if count == 1 { " is" } else { "s are" }
-            ),
-        });
-        if let Some(at_ms) = self.last_sound_ms.filter(|_| self.to_play == 0) {
-            told.push(format!(
-                "You were last heard, or cut off, {} ago.",
-                ago(at_ms)
-            ));
-        }
-        told
-    }
-}
-
-/// How long something lasted, in words.
-fn lasted(ms: i64) -> String {
-    let seconds = ms.max(0) / 1_000;
-    if seconds < 60 {
-        format!("{seconds} s")
-    } else {
-        format!("{} min {} s", seconds / 60, seconds % 60)
-    }
-}
-
 /// One saying of a finding in a call that was not heard to its end.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Try {
@@ -235,6 +68,8 @@ pub(crate) struct Try {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Step {
+    /// Its model has not been asked in this call yet.
+    New,
     /// A pause that was not there when its model was asked last; then it is asked again.
     Pause,
     /// The user's last word: it is said as it stands as soon as they are done.
@@ -261,41 +96,135 @@ pub(crate) struct Bound {
     /// The call as it stood when its model was asked last.
     #[serde(default)]
     pub seen: Moment,
-    /// How many times its model put it off to a pause.
+    /// How many times its model put it off to a pause. While it waits for one it is judged again
+    /// with what else came, which counts once.
     #[serde(default)]
     pub put_off: u32,
-    /// When it was said last.
+    /// When its model was asked last, or it was said.
     #[serde(default)]
     pub said_ms: i64,
 }
 
-/// What the model is told of the call it judges in: how it stands, and what was tried.
-pub(super) fn told(
+impl Bound {
+    /// Bound to a call it was not judged in yet.
+    pub(super) fn new(call: &InCall, name: &str) -> Self {
+        Self {
+            call_id: id_of(call).to_owned(),
+            live: matches!(call, InCall::Live(_)),
+            step: Step::New,
+            name: name.to_owned(),
+            language: None,
+            wake: false,
+            seen: Moment::default(),
+            put_off: 0,
+            said_ms: 0,
+        }
+    }
+
+    pub(super) fn is_of(&self, call: &InCall) -> bool {
+        self.call_id == id_of(call)
+    }
+
+    /// Whether what is to become of it is still to be judged, or may be judged anew.
+    pub(super) fn undecided(&self) -> bool {
+        matches!(self.step, Step::New | Step::Pause | Step::Floor)
+    }
+}
+
+/// Keeps a finding for the call the user is in, where it is judged with all that waits there.
+pub(super) fn bring(app: &App, name: &str, finding: Held, call: &InCall) {
+    let kept = Held {
+        found_at_ms: match finding.found_at_ms {
+            0 => app.clock.now_ms(),
+            found => found,
+        },
+        because: "the user is in a call with you".to_owned(),
+        not_before_ms: 0,
+        awaits: None,
+        bound: Some(Bound::new(call, name)),
+        ..finding
+    };
+    held::keep(&app.config.data_dir, kept);
+}
+
+/// What the user said, the newest first.
+fn messages(rows: &[Versioned]) -> impl Iterator<Item = &clarp_kernel::conversation::Message> {
+    rows.iter().rev().filter_map(|row| match &row.entry {
+        Entry::Message(message) if message.origin.is_user_send() => Some(message),
+        _ => None,
+    })
+}
+
+/// What the model is told of the call it judges in. `on_its_way` is what was decided before and is
+/// not known to have reached the user.
+pub(super) fn call_told(
     now_ms: i64,
     talk: &Talk,
-    finding: &Held,
+    on_its_way: &[Held],
     rows: &[Versioned],
     last_time: bool,
 ) -> String {
     let live = matches!(talk.call, InCall::Live(_));
     let mut told = talk.moment.told(now_ms, live);
-    let messages = || {
-        rows.iter().rev().filter_map(|row| match &row.entry {
-            Entry::Message(message) if message.origin.is_user_send() => Some(message),
-            _ => None,
-        })
-    };
-    if !live && messages().next().is_some_and(|said| said.fluid.is_some()) {
+    if !live
+        && messages(rows)
+            .next()
+            .is_some_and(|said| said.fluid.is_some())
+    {
         told.push("They may talk over you, and what plays then stops.".to_owned());
     }
+    for finding in on_its_way {
+        let Some(bound) = &finding.bound else {
+            continue;
+        };
+        let (ago, words) = (lasted(now_ms - bound.said_ms), &finding.message);
+        told.push(if bound.step == Step::Answer {
+            format!(
+                "{ago} ago you gave your session this to say in its next answer. Whether it has, \
+                 the chat shows: \"{words}\""
+            )
+        } else {
+            format!("{ago} ago you had this said aloud, and it is not known to be heard yet: \"{words}\"")
+        });
+    }
+    if last_time {
+        told.push(
+            "The chat went on each time you were asked. What you answer now is done as you say."
+                .to_owned(),
+        );
+    }
+    told.join("\n")
+}
+
+/// What the model is told of one finding at this moment of the call: how long it waits, and what was
+/// tried.
+pub(super) fn finding_told(
+    now_ms: i64,
+    finding: &Held,
+    moment: &Moment,
+    rows: &[Versioned],
+) -> Vec<String> {
+    let mut told = Vec::new();
     if finding.found_at_ms > 0 {
         let found = lasted(now_ms - finding.found_at_ms);
         told.push(format!("You found this {found} ago."));
     }
+    let left = |bound: &Bound| bound.step == Step::Pause && bound.put_off > 0;
     match finding.bound.as_ref().map_or(0, |bound| bound.put_off) {
         0 => {}
+        _ if finding.bound.as_ref().is_some_and(left) && !moment.pause() => told.push(
+            "You left it for the next pause of the call, and none is known to have come since."
+                .to_owned(),
+        ),
         1 => told.push("You put it off to the next pause once.".to_owned()),
         times => told.push(format!("You put it off to the next pause {times} times.")),
+    }
+    let bound = finding.bound.as_ref();
+    if bound.is_some_and(|bound| bound.step == Step::Floor) {
+        told.push(
+            "You chose to say it as soon as the user is done, in these words. It was not said yet."
+                .to_owned(),
+        );
     }
     for tried in &finding.tries {
         let how = match tried.heard {
@@ -307,19 +236,13 @@ pub(super) fn told(
              they may not have read, and your session is told all this with their next words.",
             super::written(tried.at_ms)
         ));
-        let measured = messages()
+        let measured = messages(rows)
             .filter_map(|said| said.fluid.as_ref())
             .flat_map(|fluid| &fluid.heard)
             .filter(|clip| clip.clip_id.is_some_and(|id| tried.clips.contains(&id)));
         told.extend(measured.map(clarp_kernel::fluid::Heard::written));
     }
-    if last_time {
-        told.push(
-            "The chat went on each time you were asked. What you answer now is done as you say."
-                .to_owned(),
-        );
-    }
-    told.join("\n")
+    told
 }
 
 /// What became of a finding that was brought to a call.
@@ -329,6 +252,7 @@ pub(super) struct Carried {
     pub reached: bool,
 }
 
+pub(super) const PUT_OFF: &str = "held: for the next pause in the call";
 const IN_CHAT: &str = "spoke: in the chat only";
 const UNHEARD: &str = "spoke: in the chat, not heard in the call";
 
@@ -356,7 +280,7 @@ pub(super) async fn carry(
         bound: None,
         ..finding
     };
-    let waits = |step: Step, because: &str, not_before_ms: i64| {
+    let waits = |step: Step, because: &str| {
         let bound = Bound {
             call_id: id_of(&talk.call).to_owned(),
             live,
@@ -365,12 +289,11 @@ pub(super) async fn carry(
             language: worded.language.clone(),
             wake: worded.wake,
             seen: talk.moment.clone(),
-            put_off: before + u32::from(step == Step::Pause),
+            put_off: before,
             said_ms: now_ms,
         };
         let kept = Held {
             because: because.to_owned(),
-            not_before_ms,
             bound: Some(bound),
             ..finding.clone()
         };
@@ -378,13 +301,11 @@ pub(super) async fn carry(
     };
     let done = |outcome, reached| Carried { outcome, reached };
     let way = match worded.when {
-        When::NextPause => {
-            waits(Step::Pause, "you left it for the next pause of the call", 0);
-            return done("held: for the next pause in the call", false);
-        }
+        // It was put off before this ([`put_off`]).
+        When::NextPause => return done(PUT_OFF, false),
         // The phone could not play it, and drops what waits once the user is done.
         When::Now if !live && Moment::of(app, member, &talk.call).await.user_speaks() => {
-            waits(Step::Floor, "the user was talking", 0);
+            waits(Step::Floor, "the user was talking");
             return done("held: until the user stops talking", false);
         }
         When::Now => match &talk.call {
@@ -404,12 +325,12 @@ pub(super) async fn carry(
     let delivered = super::deliver(app, member, &finding, name, worded, (way, Some(&talk.call)));
     match (delivered.await, worded.when) {
         (Delivery::Said, When::Now) => {
-            waits(Step::Playing, "it is being said in the call", 0);
+            waits(Step::Playing, "it is being said in the call");
             done("held: playing in the call", true)
         }
         // A row that stands is told in the agent's next turn like any other.
         (Delivery::Said, When::WithNextReply) if !written => {
-            waits(Step::Answer, "your session was to say it", 0);
+            waits(Step::Answer, "your session was to say it");
             done("passed on: for the agent's next answer", true)
         }
         (Delivery::Said, When::WithNextReply) => {
@@ -447,27 +368,30 @@ pub(super) async fn carry(
 }
 
 /// Keeps a finding whose model gave no answer in a call: nothing is said that it did not choose.
-pub(super) fn not_judged(app: &App, name: &str, finding: Held, talk: &Talk) {
-    let now_ms = app.clock.now_ms();
-    let bound = finding.bound.clone().unwrap_or(Bound {
-        call_id: id_of(&talk.call).to_owned(),
-        live: matches!(talk.call, InCall::Live(_)),
-        step: Step::Pause,
-        name: name.to_owned(),
-        language: None,
-        wake: false,
-        seen: Moment::default(),
-        put_off: 0,
-        said_ms: 0,
-    });
+pub(super) fn not_judged(app: &App, finding: Held) {
     let kept = Held {
-        found_at_ms: match finding.found_at_ms {
-            0 => now_ms,
-            found => found,
-        },
         because: "you were asked and gave no answer".to_owned(),
-        not_before_ms: now_ms + AGAIN_AFTER_MS,
-        bound: Some(bound),
+        not_before_ms: app.clock.now_ms() + AGAIN_AFTER_MS,
+        ..finding
+    };
+    held::keep(&app.config.data_dir, kept);
+}
+
+/// Puts a finding off to the next pause, as it was found: it is worded for the moment it is said in.
+pub(super) fn put_off(app: &App, finding: Held, talk: &Talk) {
+    let kept = Held {
+        because: "you left it for the next pause of the call".to_owned(),
+        not_before_ms: 0,
+        bound: finding.bound.clone().map(|bound| Bound {
+            step: Step::Pause,
+            seen: talk.moment.clone(),
+            put_off: match bound.step {
+                Step::Pause if !talk.moment.pause() => bound.put_off.max(1),
+                _ => bound.put_off + 1,
+            },
+            said_ms: app.clock.now_ms(),
+            ..bound
+        }),
         ..finding
     };
     held::keep(&app.config.data_dir, kept);
@@ -482,7 +406,8 @@ pub(super) enum Next {
     /// It is over, or stands otherwise, and this is what is logged of it. `wake`: the agent is to
     /// act on what was just said under this name.
     Log(Verdict),
-    Said(Worded, Carried),
+    /// It is judged with all that waits for this call.
+    Undecided(InCall),
     /// It is over, and that was logged before.
     Gone,
 }
@@ -555,34 +480,27 @@ pub(super) async fn next(app: &App, member: &Member, finding: &Held, bound: &Bou
             Err(_) => Next::Wait,
         },
         (_, None) => unbound("the call ended first"),
-        (Step::Floor, Some(call)) => {
-            let moment = Moment::of(app, member, &call).await;
-            if moment.user_speaks() {
-                return Next::Wait;
-            }
-            let worded = Worded {
-                message: finding.message.clone(),
-                language: bound.language.clone(),
-                for_agent: finding.for_agent.clone(),
-                wake: bound.wake,
-                note: String::new(),
-                freshness: "",
-                when: When::Now,
-            };
-            let talk = Talk { call, moment };
-            let finding = finding.clone();
-            let carried = carry(app, member, &bound.name, finding, &worded, &talk).await;
-            Next::Said(worded, carried)
-        }
-        (Step::Pause, Some(call)) => {
-            let moment = Moment::of(app, member, &call).await;
-            if moment.pause() && moment != bound.seen {
-                Next::Judge(Box::new(finding.clone()))
-            } else {
-                Next::Wait
-            }
-        }
+        (_, Some(call)) => Next::Undecided(call),
     }
+}
+
+/// What was chosen to be said at once while the user talked, now that they are done: nobody is asked
+/// again.
+pub(super) fn as_chosen(finding: &Held) -> Option<(String, Worded)> {
+    let bound = finding
+        .bound
+        .as_ref()
+        .filter(|bound| bound.step == Step::Floor)?;
+    let worded = Worded {
+        message: finding.message.clone(),
+        language: bound.language.clone(),
+        for_agent: finding.for_agent.clone(),
+        wake: bound.wake,
+        note: String::new(),
+        freshness: "",
+        when: When::Now,
+    };
+    Some((bound.name.clone(), worded))
 }
 
 /// What became of the latest saying of a row; `None` while that is not known yet. Where the call

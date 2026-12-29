@@ -11,7 +11,7 @@
 //! A tap may also be left for the agent to say in its next answer. Then it is in no row: only the
 //! agent is told of it, and it can be taken back for as long as it was not.
 
-use clarp_kernel::spoken::{Aloud, latest_saying};
+use clarp_kernel::spoken::{Aloud, OFFERED_AGAIN_WITHIN_MS, latest_saying};
 use clarp_kernel::told::{Afterthought, Reached};
 use serde::{Deserialize, Serialize};
 
@@ -295,7 +295,7 @@ impl Actor {
         let mut told = Vec::new();
         // A turn that ran before this one has what it was given, and is no turn of now.
         for one in next.given.iter().flat_map(|given| &given.items) {
-            told.extend(self.afterthought(one, asked)?);
+            told.extend(self.afterthought(one, asked, now_ms)?);
         }
         let Some(block) = told::afterthoughts(told, now_ms) else {
             return Ok(prompt);
@@ -318,6 +318,7 @@ impl Actor {
         &self,
         one: &One,
         asked: &[&Message],
+        now_ms: i64,
     ) -> Result<Option<Afterthought>, ActorError> {
         if let Some(left) = &one.left {
             return Ok(
@@ -343,7 +344,7 @@ impl Actor {
                 at_ms: item.ts_ms,
                 by: one.by.clone().unwrap_or_default(),
                 text: notice.text,
-                reached: self.reached(one, asked),
+                reached: self.reached(one, asked, now_ms),
                 for_agent: one.for_agent.clone(),
             }),
             Some(Entry::Edit(edit)) => Some(Afterthought::Edited {
@@ -362,7 +363,7 @@ impl Actor {
 
     /// How a tap that has a row reached the user, by the receipts of its clips and by what the
     /// phone measured of them.
-    fn reached(&self, one: &One, asked: &[&Message]) -> Reached {
+    fn reached(&self, one: &One, asked: &[&Message], now_ms: i64) -> Reached {
         let lines: Vec<&Spoken> = self.speech.of_reply(&one.key).collect();
         let measured: Vec<&clarp_kernel::fluid::Heard> = asked
             .iter()
@@ -375,7 +376,12 @@ impl Actor {
                 .iter()
                 .find(|clip| clip.clip_id.is_some() && clip.clip_id == line.clip_id);
             let Some(clip) = clip else {
-                return Aloud::of(line);
+                // One no app said anything of for so long is offered to none again: it is gone.
+                let made_ms = line.claimed_at_ms.unwrap_or(line.queued_at_ms);
+                return match Aloud::of(line) {
+                    Aloud::Waiting if now_ms - made_ms > OFFERED_AGAIN_WITHIN_MS => Aloud::Cut,
+                    known => known,
+                };
             };
             parts.push(clip.written());
             match (clip.completed, clip.played_ms) {

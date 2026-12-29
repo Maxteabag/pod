@@ -139,6 +139,7 @@ fn hooks(gemini_url: String, scribe_url: String, engines: Vec<&'static str>) -> 
             })
         }),
         finish_run: Box::new(|_, _, _| Box::pin(async {})),
+        floor: crate::calls::stream::Listening::default(),
         start_timeout: Duration::from_secs(5),
         handshake_timeout: Duration::from_secs(5),
         post_eof_wait: Duration::from_secs(3),

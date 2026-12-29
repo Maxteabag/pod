@@ -61,6 +61,7 @@ pub mod opening;
 pub mod opening_launch;
 mod port;
 mod routes;
+pub(crate) mod stream;
 pub(crate) mod tools;
 mod transcript;
 
@@ -148,6 +149,8 @@ pub struct Desk {
     waited_for: std::sync::Mutex<clarp_calls::state::WaitTracker>,
     /// Who is heard in the calls that are up.
     floors: floor::Floors,
+    /// The live audio streams of phones that wait for their words.
+    streams: stream::Streams,
 }
 
 /// The call a user is in with an agent, by how what the agent says reaches them there.

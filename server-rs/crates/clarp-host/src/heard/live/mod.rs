@@ -31,6 +31,7 @@ use serde_json::{Value, json};
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 
+use crate::calls::stream::Listening as Floor;
 use crate::edge::{ApiError, App};
 use crate::heard::hears_locally_only;
 use crate::line::{ENDED_WELL, Heard, Line, Socket, Told, WAITING_MOST};
@@ -75,6 +76,8 @@ pub(crate) struct LiveHooks {
     pub is_local_only: LocalOnlyCheck,
     pub vocabulary: VocabularyLookup,
     pub finish_run: RunFinish,
+    /// Told how the stream goes, as a sign of whether the user talks.
+    pub floor: Floor,
     pub start_timeout: Duration,
     pub handshake_timeout: Duration,
     pub post_eof_wait: Duration,
@@ -93,6 +96,7 @@ impl LiveHooks {
         let app_key = app.clone();
         let app_privacy = app.clone();
         let app_vocab = app.clone();
+        let floor = Floor::on(app.clone());
         let app_runs = app;
         Self {
             gemini_url,
@@ -129,6 +133,7 @@ impl LiveHooks {
                     }
                 })
             }),
+            floor,
             start_timeout: START_TIMEOUT,
             handshake_timeout: HANDSHAKE_TIMEOUT,
             post_eof_wait: POST_EOF_WAIT,
@@ -175,6 +180,8 @@ struct Early {
     said: Vec<Said>,
     bytes: usize,
     ended: bool,
+    /// The client took the stream back.
+    cancelled: bool,
 }
 
 impl Early {
@@ -410,6 +417,7 @@ pub(crate) async fn serve_live(mut line: Line, hooks: LiveHooks) {
         }
     };
 
+    hooks.floor.opened(&start.session);
     if (hooks.is_local_only)(&start.session) {
         send_error_and_close(
             &line,
@@ -440,7 +448,11 @@ pub(crate) async fn serve_live(mut line: Line, hooks: LiveHooks) {
                 Err(why) => why,
             }
         };
+        if early.ended {
+            hooks.floor.ended();
+        }
         match unopened {
+            Unopened::Gone if early.cancelled => return hooks.floor.taken_back(),
             Unopened::Gone => return,
             Unopened::Failed(code, message) => match order.get(at + 1) {
                 Some(next) => eprintln!(
@@ -491,6 +503,7 @@ where
                 match heard {
                     Some(Heard::Text(raw)) => match kind_of(&raw).as_deref() {
                         Some("cancel") => {
+                            early.cancelled = true;
                             let _ = line.tell(Told::Close(ENDED_WELL, String::new())).await;
                             return Err(Unopened::Gone);
                         }
@@ -558,6 +571,9 @@ async fn stream<E: Engine>(
     let mut cancelled = false;
     let mut upstream_failed: Option<(&'static str, String)> = None;
 
+    if early.ended {
+        hooks.floor.ended();
+    }
     // What the client said before the engine opened goes first, in its order.
     let mut streaming = true;
     for said in early.said {
@@ -615,8 +631,12 @@ async fn stream<E: Engine>(
                     let said = match heard {
                         Some(Heard::Bytes(pcm)) => Said::Audio(pcm),
                         Some(Heard::Text(raw)) => match kind_of(&raw).as_deref() {
-                            Some("end") => Said::End,
+                            Some("end") => {
+                                hooks.floor.ended();
+                                Said::End
+                            }
                             Some("cancel") => {
+                                hooks.floor.taken_back();
                                 cancelled = true;
                                 break;
                             }

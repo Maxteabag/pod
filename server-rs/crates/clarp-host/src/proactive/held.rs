@@ -52,6 +52,9 @@ pub(crate) struct Held {
     /// The times it was said aloud and not heard to its end. Its row stands in the chat then.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tries: Vec<Try>,
+    /// The other findings its message takes care of too, where its model made one of several.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub with: Vec<Held>,
 }
 
 /// What tells a sweep's finding from its others, and how far it had read the chat.

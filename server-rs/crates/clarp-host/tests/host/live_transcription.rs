@@ -19,7 +19,7 @@ fi
 
 /// A stand-in Gemini Live for `legs` streams: it takes the setup and, after `audioStreamEnd`,
 /// says it heard a turn. Each stream is an end the test holds.
-fn stand_in_gemini_live(legs: usize) -> (String, std::sync::mpsc::Receiver<End>) {
+pub(crate) fn stand_in_gemini_live(legs: usize) -> (String, std::sync::mpsc::Receiver<End>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("ws://{}/bidi", listener.local_addr().unwrap());
     let (send, recv) = std::sync::mpsc::channel();

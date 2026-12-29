@@ -232,6 +232,10 @@ fn called(name: &str) -> Called {
 }
 
 fn called_with(name: &str, program_text: &str) -> Called {
+    called_in(name, program_text, &[])
+}
+
+fn called_in(name: &str, program_text: &str, more: &[(&str, &str)]) -> Called {
     let place = Place::new(name);
     let claude = place.root.join("claude");
     program(&claude, program_text);
@@ -242,15 +246,14 @@ fn called_with(name: &str, program_text: &str) -> Called {
         "[tts]\nprovider='cartesia'\nfallback='none'\n[cartesia]\napi_key='fixture'\n",
     )
     .unwrap();
-    let host = place.start_in(
-        "test-only",
-        &["--speech-keys", owners.to_str().unwrap()],
-        &[
-            ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
-            ("CLARP_CARTESIA_ENDPOINT", voice.address.as_str()),
-            ("CLARP_MODULES_DISABLE", "stories,intentions"),
-        ],
-    );
+    let mut world = vec![
+        ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
+        ("CLARP_CARTESIA_ENDPOINT", voice.address.as_str()),
+        ("CLARP_MODULES_DISABLE", "stories,intentions"),
+    ];
+    world.extend(more);
+    let speech = ["--speech-keys", owners.to_str().unwrap()];
+    let host = place.start_in("test-only", &speech, &world);
     let made = host.post(
         "/agents",
         json!({"name": "Reader", "backend": "claude", "voice_id": "{\"cartesia\":\"fixture\"}"}),
@@ -309,11 +312,11 @@ fn a_finding_is_said_aloud_in_the_call_and_kept_in_the_chat() {
     let tap = rows.iter().find(|row| row["proactive"] == "second_thought");
     assert_eq!(tap.unwrap()["text"], ANEW);
     // It counts as said once the phone played it to its end, and not before.
-    wait_for("the trail", || trail(&host).len() == 1);
+    wait_for("the trail", || trail(&host).len() == 2);
     assert_eq!(trail(&host)[0]["outcome"], "held: playing in the call");
     let played = json!({ "clip_id": clip["clip_id"], "status": "play-ok" });
     assert_eq!(host.ask("POST", "/clips/ack", Some(&played)).0, 200);
-    wait_for("the trail of its being heard", || trail(&host).len() == 2);
+    wait_for("the trail of its being heard", || trail(&host).len() == 3);
     assert_eq!(trail(&host)[0]["outcome"], "spoke");
     let note = trail(&host)[0]["private_note"].clone();
     assert!(
@@ -425,14 +428,14 @@ fn a_finding_is_handed_to_the_voice_of_a_live_call() {
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(handed().len(), 1, "{:?}", handed());
     // Handed over is not said: it is once the voice was heard after that.
-    assert_eq!(trail(&host).len(), 1);
+    assert_eq!(trail(&host).len(), 2);
     assert_eq!(trail(&host)[0]["outcome"], "held: playing in the call");
     let asks = clarp_kernel::python::b64encode(&[9u8; 640]);
     says(
         &mut door,
         &json!({ "type": "session.input_audio.append", "audio": asks }),
     );
-    wait_for("the voice to be heard", || trail(&host).len() == 2);
+    wait_for("the voice to be heard", || trail(&host).len() == 3);
     assert_eq!(trail(&host)[0]["outcome"], "spoke");
     drop(door);
 }

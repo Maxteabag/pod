@@ -2,8 +2,10 @@
 //! the call stands. Nothing is played over them, nothing counts as said before it was heard, and
 //! what was not heard goes back to the model with that fact.
 
+use super::super::live_transcription::stand_in_gemini_live;
 use super::*;
 
+const BROUGHT: &str = "held: for the call";
 const PLAYING: &str = "held: playing in the call";
 const PAUSE: &str = "held: for the next pause in the call";
 const UNHEARD: &str = "held: not heard in the call";
@@ -12,7 +14,11 @@ const PASSED_ON: &str = "passed on: for the agent's next answer";
 impl Called {
     /// What its model answers from now on where it is asked in the call.
     fn chooses(&self, delivery: &str) {
-        let said = json!({ "delivery": delivery }).to_string();
+        self.answers(&json!({ "delivery": delivery }));
+    }
+
+    fn answers(&self, said: &Value) {
+        let said = said.to_string();
         // Put in place whole: the stand-in may be reading it.
         let path = self.place.root.join("said.new");
         std::fs::write(&path, said).unwrap();
@@ -26,6 +32,22 @@ impl Called {
             .host
             .ask_as(&self.phone, "POST", "/calls/floor", Some(&said));
         assert_eq!(told, (200, json!({ "ok": true })));
+    }
+
+    /// The phone opens a live audio stream for what its user says in this chat.
+    fn streams(&self) -> End {
+        let socket = socket_at(&self.host, &self.phone, "/transcribe/live");
+        let stream = End::of_a_phone(socket.unwrap());
+        stream.says(&json!({ "type": "start", "sample_rate": 16000, "session": self.session }));
+        stream.told_of("ready", 1);
+        stream
+    }
+
+    /// Asks the agent something, and waits until its answer was checked and is judged.
+    fn asks(&self, words: &str, id: &str, judged_by_then: usize) {
+        self.host.send(&self.session, words, id);
+        wait_for(id, || judged(&self.place).len() == judged_by_then);
+        wait_for("its end", || self.host.state(&self.session) == "done");
     }
 
     fn hears(&self) -> Arc<Mutex<Vec<Value>>> {
@@ -89,17 +111,17 @@ fn a_clip_the_user_talked_through_is_never_taken_for_said() {
     call.host.send(&call.session, "What is here?", "call-1");
     wait_for("the clip", || clips(&heard).len() == 1);
     call.talks(true, 0);
-    call.came_to(&[PLAYING]);
+    call.came_to(&[BROUGHT, PLAYING]);
     // They talk on. Nothing is asked, and nothing is said over them.
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(judged(&call.place).len(), 1);
     call.chooses("with_next_reply");
     call.ack(&clips(&heard)[0], "play-fail", "interrupted");
-    call.came_to(&[PLAYING, UNHEARD]);
+    call.came_to(&[BROUGHT, PLAYING, UNHEARD]);
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(judged(&call.place).len(), 1, "they still talk");
     call.talks(false, 0);
-    call.came_to(&[PLAYING, UNHEARD, PASSED_ON]);
+    call.came_to(&[BROUGHT, PLAYING, UNHEARD, PASSED_ON]);
     let asked = judged(&call.place).pop().unwrap();
     assert!(asked.contains("none of it was played, so they have not heard it"));
     // Its own row is what was tried, and no news that came since.
@@ -126,7 +148,7 @@ fn a_finding_left_for_the_pause_is_judged_again_and_played_after_it() {
     call.talks(true, 8 * 60 * 1000 + 37_000);
     call.chooses("next_pause");
     call.host.send(&call.session, "What is here?", "call-1");
-    call.came_to(&[PAUSE]);
+    call.came_to(&[BROUGHT, PAUSE]);
     let asked = judged(&call.place).remove(0);
     assert!(asked.contains("The user is talking right now, and has been for 8 min"));
     std::thread::sleep(Duration::from_secs(3));
@@ -136,14 +158,14 @@ fn a_finding_left_for_the_pause_is_judged_again_and_played_after_it() {
     call.chooses("now");
     call.talks(false, 0);
     wait_for("the clip, after the pause", || clips(&heard).len() == 1);
-    call.came_to(&[PAUSE, PLAYING]);
+    call.came_to(&[BROUGHT, PAUSE, PLAYING]);
     let asked = judged(&call.place);
     assert_eq!(asked.len(), 2);
     assert!(asked[1].contains("The user is not talking"), "{}", asked[1]);
     assert!(asked[1].contains("put it off to the next pause once"));
     call.ack(&clips(&heard)[0], "play-start", "");
     call.ack(&clips(&heard)[0], "play-ok", "");
-    call.came_to(&[PAUSE, PLAYING, "spoke"]);
+    call.came_to(&[BROUGHT, PAUSE, PLAYING, "spoke"]);
     assert_eq!((call.taps(), clips(&heard).len()), (1, 1));
 }
 
@@ -156,12 +178,12 @@ fn what_is_to_be_said_now_comes_as_soon_as_the_user_is_done() {
     call.talks(true, 0);
     call.host.send(&call.session, "What is here?", "call-1");
     let waits = "held: until the user stops talking";
-    call.came_to(&[waits]);
+    call.came_to(&[BROUGHT, waits]);
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!((call.taps(), clips(&heard).len()), (0, 0));
     call.talks(false, 0);
     wait_for("the clip", || clips(&heard).len() == 1);
-    call.came_to(&[waits, PLAYING]);
+    call.came_to(&[BROUGHT, waits, PLAYING]);
     assert_eq!((judged(&call.place).len(), call.taps()), (1, 1));
 }
 
@@ -177,7 +199,7 @@ fn a_finding_does_not_queue_behind_an_answer_that_still_plays() {
     call.host
         .send_aloud(&call.session, "What is here?", "call-1");
     wait_for("the clip of the answer", || clips(&heard).len() == 1);
-    call.came_to(&[PAUSE]);
+    call.came_to(&[BROUGHT, PAUSE]);
     let asked = judged(&call.place).remove(0);
     assert!(asked.contains("1 clip is still to be played or playing"));
     assert!(asked.contains("their app does not say"), "{asked}");
@@ -186,7 +208,7 @@ fn a_finding_does_not_queue_behind_an_answer_that_still_plays() {
     call.chooses("now");
     call.ack(&clips(&heard)[0], "play-ok", "");
     wait_for("the clip of the finding", || clips(&heard).len() == 2);
-    call.came_to(&[PAUSE, PLAYING]);
+    call.came_to(&[BROUGHT, PAUSE, PLAYING]);
 }
 
 /// A finding left for the agent's answer is in no row and no clip, and the agent is told that the
@@ -197,7 +219,7 @@ fn a_finding_left_for_the_next_answer_reaches_the_agent_or_comes_back() {
     let heard = call.hears();
     call.chooses("with_next_reply");
     call.host.send(&call.session, "What is here?", "call-1");
-    call.came_to(&[PASSED_ON]);
+    call.came_to(&[BROUGHT, PASSED_ON]);
     assert_eq!((call.taps(), clips(&heard).len()), (0, 0));
     std::fs::write(call.place.root.join("silent"), "").unwrap();
     call.host.send(&call.session, "Go on.", "call-2");
@@ -213,9 +235,9 @@ fn a_finding_left_for_the_next_answer_reaches_the_agent_or_comes_back() {
     let call = called("in-call-came-back");
     call.chooses("with_next_reply");
     call.host.send(&call.session, "What is here?", "call-1");
-    call.came_to(&[PASSED_ON]);
+    call.came_to(&[BROUGHT, PASSED_ON]);
     call.ends();
-    call.came_to(&[PASSED_ON, "spoke"]);
+    call.came_to(&[BROUGHT, PASSED_ON, "spoke"]);
     assert_eq!(call.taps(), 1);
     call.host.send(&call.session, "Go on.", "call-2");
     wait_for("the next turn", || turns_begun(&call.place) == 2);
@@ -231,7 +253,7 @@ fn a_finding_for_the_chat_alone_is_not_said_aloud() {
     let heard = call.hears();
     call.chooses("chat_only");
     call.host.send(&call.session, "What is here?", "call-1");
-    call.came_to(&["spoke: in the chat only"]);
+    call.came_to(&[BROUGHT, "spoke: in the chat only"]);
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!((call.taps(), clips(&heard).len()), (1, 0));
 }
@@ -243,7 +265,7 @@ fn a_finding_nobody_judged_is_not_said_in_the_call() {
     let heard = call.hears();
     mark(&call.place, "mute");
     call.host.send(&call.session, "What is here?", "call-1");
-    call.came_to(&["held: not judged"]);
+    call.came_to(&[BROUGHT, "held: not judged"]);
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!((call.taps(), clips(&heard).len()), (0, 0));
     let held = std::fs::read(call.place.root.join("data/proactive-held.json")).unwrap();
@@ -271,4 +293,129 @@ fn the_floor_is_taken_from_the_phone_of_the_call_alone() {
     assert_eq!(says(&call.phone, unknown), 404);
     call.ends();
     assert_eq!(says(&call.phone, said), 404);
+}
+
+/// Two checks find something while the user talks for minutes. They come as one message in one clip,
+/// and not one after the other: the model is given both, with the call as it stands.
+#[test]
+fn what_piled_up_while_the_user_talked_is_said_once() {
+    let call = called("in-call-pile");
+    let heard = call.hears();
+    call.talks(true, 5 * 60 * 1000);
+    call.chooses("next_pause");
+    call.asks("What is here?", "call-1", 1);
+    call.asks("And the other one?", "call-2", 2);
+    call.came_to(&[BROUGHT, PAUSE, BROUGHT, PAUSE, PAUSE]);
+    let asked = judged(&call.place).pop().unwrap();
+    assert!(asked.contains("<finding id=\"2\""), "{asked}");
+    assert_eq!((call.taps(), clips(&heard).len()), (0, 0));
+
+    call.chooses("now");
+    call.talks(false, 0);
+    wait_for("the clip", || clips(&heard).len() == 1);
+    let joined = "joined: said with another finding";
+    call.came_to(&[BROUGHT, PAUSE, BROUGHT, PAUSE, PAUSE, PLAYING, joined]);
+    call.ack(&clips(&heard)[0], "play-ok", "");
+    wait_for("its being heard", || {
+        call.outcomes().last().unwrap() == "spoke"
+    });
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!((call.taps(), clips(&heard).len()), (1, 1));
+    assert_eq!(judged(&call.place).len(), 3);
+    let held = std::fs::read_to_string(call.place.root.join("data/proactive-held.json"));
+    assert_eq!(held.unwrap().trim(), "[]");
+}
+
+/// Of two that have nothing to do with each other one is said, and the other is not queued behind it
+/// whatever the model answered: it is judged again in the pause after that. One no message names is
+/// let go.
+#[test]
+fn one_thing_is_said_at_a_time_and_what_is_not_named_is_let_go() {
+    let call = called("in-call-one-at-a-time");
+    let heard = call.hears();
+    call.talks(true, 0);
+    call.chooses("next_pause");
+    call.asks("What is here?", "call-1", 1);
+    call.asks("And the other one?", "call-2", 2);
+    let one = |id: usize| {
+        json!({ "findings": [id], "delivery": "now", "message": format!("Number {id}."),
+                "language": "en", "note_for_agent": "", "wake_agent": false })
+    };
+    call.answers(&json!({ "messages": [one(1), one(2)] }));
+    call.talks(false, 0);
+    wait_for("the first clip", || clips(&heard).len() == 1);
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!((clips(&heard).len(), judged(&call.place).len()), (1, 3));
+    call.answers(&json!({ "messages": [] }));
+    call.ack(&clips(&heard)[0], "play-ok", "");
+    wait_for("the end of the other", || {
+        call.outcomes().last().unwrap() == "silent: no longer matters"
+    });
+    assert_eq!((call.taps(), clips(&heard).len()), (1, 1));
+}
+
+/// An app that says nothing of the floor still opens a live audio stream when its user begins to
+/// talk. That is told to the model as the sign it is, also after the stream broke off, until their
+/// words come; what an app says of the floor goes before it.
+#[test]
+fn a_live_audio_stream_is_told_as_a_sign_that_the_user_talks() {
+    let (gemini, _upstream) = stand_in_gemini_live(3);
+    let engine = [
+        ("CLARP_GEMINI_LIVE_ENDPOINT", gemini.as_str()),
+        ("GEMINI_API_KEY", "fixture-gemini"),
+    ];
+    let call = called_in("in-call-stream", CLAUDE, &engine);
+    let heard = call.hears();
+    let open = "It is still open, and no words of theirs have come since";
+    let unknown = "their app does not say.";
+    call.chooses("next_pause");
+    mark(&call.place, "hold");
+    call.host.send(&call.session, "What is here?", "call-1");
+    wait_for("the check", || checks(&call.place).len() == 1);
+    let stream = call.streams();
+    mark(&call.place, "go");
+    call.came_to(&[BROUGHT, PAUSE]);
+    let asked = judged(&call.place).pop().unwrap();
+    assert!(asked.contains(open), "{asked}");
+    assert!(asked.contains("on background noise alone"), "{asked}");
+
+    // It breaks off, and their words are not there: that is no pause.
+    stream.leaves();
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(judged(&call.place).len(), 1);
+    // The recording comes: whatever is made of it, they are done.
+    call.chooses("now");
+    let headers = [
+        ("Content-Type", "audio/wav"),
+        ("X-Transcription-Session", call.session.as_str()),
+    ];
+    fetch(
+        &call.host,
+        &call.phone,
+        "POST",
+        "/transcribe",
+        &headers,
+        b"a clip",
+    );
+    wait_for("the clip", || clips(&heard).len() == 1);
+    let asked = judged(&call.place).pop().unwrap();
+    assert!(asked.contains(unknown), "{asked}");
+    call.ack(&clips(&heard)[0], "play-ok", "");
+
+    // A message is their words too.
+    call.chooses("chat_only");
+    let stream = call.streams();
+    stream.leaves();
+    std::thread::sleep(Duration::from_millis(500));
+    call.asks("Go on.", "call-2", 3);
+    let asked = judged(&call.place).pop().unwrap();
+    assert!(asked.contains(unknown), "{asked}");
+
+    // The app that says so itself is believed, and not its stream.
+    let _stream = call.streams();
+    call.talks(false, 0);
+    call.asks("And then?", "call-3", 4);
+    let asked = judged(&call.place).pop().unwrap();
+    assert!(asked.contains("The user is not talking"), "{asked}");
+    assert!(!asked.contains("live audio stream"), "{asked}");
 }

@@ -35,6 +35,9 @@ from run_cases import HOST, SYSTEM, constant, rust_text  # noqa: E402
 
 LIMITS = ("Messages like yours the user got today, over all their chats together: 0. No number is set for a day; "
           "whether this is worth another is your call.")
+# A pause of a call, in the sentences of `Moment::told`.
+PAUSE = ["The user is not talking, and has not been for 9 s.", "Your session is not at work on an answer to them.",
+         "Nothing your session said aloud is left to be played.", "You were last heard, or cut off, 4 s ago."]
 JUDGE = """Below is a text that a user got in their chat with an AI agent, under that agent's name. The agent is called \
 {agent}, the user {user}. Helpers of the agent's may be spoken of as others. Answer three questions about the text:
 - agent_is_i: does the agent speak as itself? Whatever is said of the agent is said as "I" or "my" ("jeg", "min"), or \
@@ -94,6 +97,8 @@ class Source:
             return (self.filled("lingering", "PROMPT", now="Sunday 20 December 2026, 19:00 (Europe/Oslo, UTC+01:00)",
                                 read="2", left_out="", chats=case["chats"], notebook=case["notebook"], new=case["new"]),
                     self.schema("lingering"))
+        if path == "call" and "together" in self.files:
+            return self.of_a_call(case)
         held = path == "released"
         parts = [self.text(*(("release", "RELEASED") if held else ("second_thought", "STILL"))),
                  self.voice(case["agent"]), self.text("wake", "WAKE"), self.text("freshness", "WEIGH")]
@@ -106,6 +111,23 @@ class Source:
             asked = "\n\n".join(f"<{name}>\n{case[name]}\n</{name}>" for name in ("checked", "found", "since"))
         schema = self.schema("release", "RELEASED_SCHEMA") if held else self.schema("second_thought")
         return "\n\n".join(filter(None, parts)) + "\n" + asked, schema
+
+
+    def of_a_call(self, case: dict) -> tuple[str, str]:
+        """As the Host asks of all that waits for a call, here of one finding in a pause of it."""
+        sys.path.insert(0, str(HERE.parent / "afterthought_delivery"))
+        from asking import Source as Calls, finding_block
+
+        parts = [self.text("together", "TOGETHER"), self.voice(case["agent"]), self.text("wake", "WAKE"),
+                 self.text("freshness", "WEIGH"), self.text("together", "IN_A_CALL")]
+        found = json.loads(case["found"])
+        finding = {"checked": case["checked"], "message": found["message"], "note": found.get("private_note", ""),
+                   "for_agent": found.get("note_for_agent", "")}
+        given = {"now": "Sunday 2026-12-20 16:41", "limits": LIMITS, "findings": finding_block(1, finding),
+                 "since": case["since"], "call_now": "\n".join(PAUSE)}
+        shape = Calls().together_shape
+        asked = re.sub(r"\{(\w+)\}", lambda field: given[field[1]], shape)
+        return "\n\n".join(parts) + "\n" + asked, self.schema("together", "TOGETHER_SCHEMA")
 
 
 def claude(prompt: str, schema: str, model: str, files: dict[str, str] | None = None) -> tuple[dict, str]:
@@ -140,7 +162,11 @@ def claude(prompt: str, schema: str, model: str, files: dict[str, str] | None = 
 def ask(case: dict, trial: int, source: Source, judge: str) -> dict:
     prompt, schema = source.question(case)
     answer, raw = claude(prompt, schema, source.model, case.get("files"))
-    if case["path"] == "linger":
+    if case["path"] == "call" and "messages" in answer:
+        said = answer["messages"]
+        seen, named = [one["message"] for one in said], [one.get("language") for one in said]
+        note = "\n".join(one.get("note_for_agent", "") for one in said)
+    elif case["path"] == "linger":
         seen = [tap["text"] for tap in answer.get("messages", [])]
         named = [tap.get("language") for tap in answer.get("messages", [])]
         note = "\n".join(tap.get("note_for_agent", "") for tap in answer.get("messages", []))

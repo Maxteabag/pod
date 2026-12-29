@@ -213,6 +213,7 @@ async fn live_stream_handles_interim_multi_turn_accumulation_and_audio_stream_en
         is_local_only: Box::new(|_| false),
         vocabulary: listening_to(&["Maximus", "Clarp"]),
         finish_run: no_run(),
+        floor: crate::calls::stream::Listening::default(),
         start_timeout: Duration::from_secs(5),
         handshake_timeout: Duration::from_secs(5),
         post_eof_wait: Duration::from_secs(2),
@@ -353,6 +354,7 @@ async fn live_stream_refuses_hears_locally_only_without_contacting_upstream() {
         is_local_only: Box::new(|session| session == "private-agent"),
         vocabulary: listening_to(&[]),
         finish_run: no_run(),
+        floor: crate::calls::stream::Listening::default(),
         start_timeout: Duration::from_secs(5),
         handshake_timeout: Duration::from_secs(5),
         post_eof_wait: Duration::from_secs(1),
@@ -409,6 +411,7 @@ async fn live_stream_silence_emits_empty_final_text_cleanly() {
         is_local_only: Box::new(|_| false),
         vocabulary: listening_to(&[]),
         finish_run: no_run(),
+        floor: crate::calls::stream::Listening::default(),
         start_timeout: Duration::from_secs(5),
         handshake_timeout: Duration::from_secs(5),
         post_eof_wait: Duration::from_secs(1),
@@ -480,6 +483,7 @@ async fn live_stream_keeps_audio_and_end_sent_before_ready() {
         is_local_only: Box::new(|_| false),
         vocabulary: listening_to(&[]),
         finish_run: no_run(),
+        floor: crate::calls::stream::Listening::default(),
         start_timeout: Duration::from_secs(5),
         handshake_timeout: Duration::from_secs(5),
         post_eof_wait: Duration::from_secs(2),
@@ -558,6 +562,7 @@ async fn live_stream_listens_for_the_named_chat_and_its_run_keeps_what_was_heard
             finished_by_hook.lock().unwrap().push((run, transcript));
             Box::pin(async {})
         }),
+        floor: crate::calls::stream::Listening::default(),
         start_timeout: Duration::from_secs(5),
         handshake_timeout: Duration::from_secs(5),
         post_eof_wait: Duration::from_secs(2),
@@ -645,6 +650,7 @@ async fn live_stream_compiles_the_vocabulary_while_the_upstream_socket_opens() {
             })
         }),
         finish_run: no_run(),
+        floor: crate::calls::stream::Listening::default(),
         start_timeout: Duration::from_secs(5),
         handshake_timeout: Duration::from_secs(5),
         post_eof_wait: Duration::from_secs(2),

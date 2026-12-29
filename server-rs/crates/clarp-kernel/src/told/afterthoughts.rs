@@ -70,8 +70,9 @@ impl Reached {
                      heard it. It is text in the chat, which they may not have read:"
                 }
                 Aloud::Waiting => {
-                    "It is to be said aloud in the call, and no playback of it was reported yet. \
-                     It is text in the chat, which they may not have read:"
+                    "It is being said aloud in the call right now, before your answer is: do not say \
+                     it again. Should they not hear it after all, that is seen to. It is also text \
+                     in the chat:"
                 }
             },
             Self::LeftToSay => "They were not told it:",
@@ -228,7 +229,7 @@ mod tests {
         assert!(unheard.contains("they have not heard it"), "{unheard}");
         assert!(unheard.contains("- Not played: "), "{unheard}");
         assert!(call(Aloud::Cut).contains("have not heard all of it"));
-        assert!(call(Aloud::Waiting).contains("no playback of it was reported yet"));
+        assert!(call(Aloud::Waiting).contains("before your answer is: do not say it again"));
         let heard = call(Aloud::Heard);
         assert!(heard.contains("They heard it in the call"), "{heard}");
         assert!(!heard.contains("- Not played"), "{heard}");

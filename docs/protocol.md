@@ -3594,7 +3594,7 @@ nothing of that. Only the new turn's prompt grows: the standing instruction and 
 before stay byte for byte as they were, so what the provider has cached of the session stays good,
 on every tool. The block is no part of the user's message in the chat and is not spoken. Each tap is
 told with how it reached the user: as text in the chat, heard in the call to its end, cut off, never
-played, not reported yet, or left for the agent to say. The opening
+played, being said right now (which it is not to repeat), or left for the agent to say. The opening
 of a call and a command of the tool's own (`/compact`) go without it, and the turn after them has it.
 
 A tap costs no turn of the agent's. The model may ask for one (`wake_agent` in its answer) where it
@@ -3621,15 +3621,27 @@ POST /calls/floor
 - `404 no live call`: the call is over, or not this phone's. `400`: a field is missing or wrong. The
   floor is kept in memory alone, so say it again after a reconnect.
 
-The model that found something is told how the call stands: whether the user talks and for how long
-(or that their app does not say), whether the agent is at work on an answer, how many of its clips
-are still to be played, when it was last heard, how often the finding was put off, and what became of
-it where it was said before. It answers with `delivery`:
+An app that does not say so still gives a sign: it opens `GET /transcribe/live` with its `session` when it
+hears its user begin. The Host remembers when that stream opened, and whether it is still open, was ended
+by the phone (`end`: the words are on their way, for 30 s) or broke off, until the user's words come for that
+agent (`POST /transcribe` or `POST /send`) or the phone takes it back (`cancel`). An engine may close a stream
+while the user talks on, so one that broke off counts for 15 minutes from its opening. It is told to the model as
+that, with how sure it is, and blocks nothing by itself; what `POST /calls/floor` says goes before it.
+
+All findings that wait for a call are judged together, in one question: none is said as it comes, and what
+piled up while the user talked is not played one after the other. The model is told of each finding what was
+checked, how long ago it was found, how often it was put off and what became of it where it was said before;
+and of the call whether the user talks and for how long, whether the agent is at work on an answer, how many
+of its clips are still to be played, when it was last heard, and which findings are on their way already. It
+answers with `messages`, each for one finding or several: what belongs together is one message, and a finding
+that is in none is let go. Each message has a `delivery`:
 
 - `now`: aloud, in these words, at the first moment the phone can play it. While the user is known to
-  talk the Host makes no clip; it does once they are done, and asks nobody again.
+  talk the Host makes no clip; it does once they are done, and asks nobody again where nothing else
+  waits. One message at most is `now`: another waits for the pause after it.
 - `next_pause`: nothing yet. When nobody talks and no clip is left to be played, and that was not so
-  when it was judged, the model is asked again with what was said by then.
+  when it was judged, the model is asked again with what was said by then. Where a live audio stream is all
+  that says the user talks, it is asked again after five minutes.
 - `with_next_reply`: the agent is told it in its next turn, as not said to the user yet, and there is
   no row and no clip. Where the call ends before such a turn it is judged as a finding out of a call.
 - `chat_only`: a row, and no clip.
@@ -3817,7 +3829,8 @@ conversation a check read. Turning it off keeps what was written until it is cle
   reason (`held: quiet hours`, `held: the agent is answering`, `held: not written`, `held: for another day`, `dropped: turned off`,
   `error: no answer`). Entries an older Host kept can
   also say `dropped: quiet hours`, `dropped: the agent is answering`, `held: daily budget spent`, `dropped: daily budget spent` and `skipped: no taps allowed`.
-  In a call (contract 338) there are also `held: playing in the call`, `held: for the next pause in
+  In a call (contract 338) there are also `held: for the call` (found, and judged next with all that waits
+  there), `joined: said with another finding`, `held: playing in the call`, `held: for the next pause in
   the call`, `held: until the user stops talking`, `held: not heard in the call`, `held: not judged`,
   `passed on: for the agent's next answer`, `spoke: in the chat only` and `spoke: in the chat, not
   heard in the call`; there a plain `spoke` means that it was heard to its end.
