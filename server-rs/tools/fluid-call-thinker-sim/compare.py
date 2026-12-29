@@ -113,12 +113,12 @@ class Neon:
                 return result
         raise RuntimeError("unexpected ACP EOF")
 
-    def session(self):
+    def session(self, model=NEON):
         s = self.rpc("session/new", cwd=str(self.work), mcpServers=[])
-        if NEON not in [m["modelId"] for m in s["models"]["availableModels"]]:
+        if model not in [m["modelId"] for m in s["models"]["availableModels"]]:
             raise RuntimeError("Neon unavailable")
         sid = s["sessionId"]
-        self.rpc("session/set_model", sessionId=sid, modelId=NEON)
+        self.rpc("session/set_model", sessionId=sid, modelId=model)
         return lambda text: self.rpc(
             "session/prompt", sessionId=sid, prompt=[{"type": "text", "text": text}]
         )
