@@ -267,12 +267,14 @@ export component DecisionBody inherits VerticalLayout {
         color: Palette.muted;
         font-size: ChatText.note;
     }
-    if root.artifact.pending && root.artifact.approval: HorizontalLayout {
+    // Approvals always have two choices. Bound each caption to half the
+    // available line, including its insets, so long labels wrap in a split.
+    if root.artifact.pending && root.artifact.approval && root.artifact.options.length == 2: HorizontalLayout {
         alignment: start;
         cross-axis-alignment: center;
         spacing: Space.normal;
         padding-top: Space.tight;
-        for option[index] in root.artifact.options: TextButton {
+        for option[index] in [root.artifact.options[0], root.artifact.options[1]]: TextButton {
             chat: true;
             accessible-id: root.measuring ? "" : "decision-choice:" + root.artifact.id + ":" + index;
             text: (root.live ? (index + 1) + "  " : "") + option.label;
