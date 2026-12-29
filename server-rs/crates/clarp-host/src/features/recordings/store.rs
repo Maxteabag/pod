@@ -188,19 +188,30 @@ pub(super) fn find(db: &Connection, id: &str) -> Answer<Recording> {
         .optional()?
         .ok_or_else(missing)
 }
-pub(super) async fn one(app: &App, id: String) -> Answer<Recording> {
-    access(app, move |_, db| find(db, &id)).await
+/// As [`find`], refused where this reader may not have it.
+pub(super) fn readable(db: &Connection, id: &str, out: &LeftOut) -> Answer<Recording> {
+    let r = find(db, id)?;
+    calls::allow(out, r.kind, r.call.as_ref())?;
+    Ok(r)
+}
+pub(super) async fn one(app: &App, id: String, out: LeftOut) -> Answer<Recording> {
+    access(app, move |_, db| readable(db, &id, &out)).await
 }
 
 pub(super) fn existing(
     db: &Connection,
     upload: &Option<String>,
     client: &Option<String>,
+    out: &LeftOut,
 ) -> Answer<Option<Recording>> {
     let sql = format!("SELECT {COLUMNS} FROM recordings WHERE upload_id=? OR client_id=?");
-    Ok(db
+    let old = db
         .query_row(&sql, params![upload, client], decode)
-        .optional()?)
+        .optional()?;
+    if let Some(old) = &old {
+        calls::allow(out, old.kind, old.call.as_ref())?;
+    }
+    Ok(old)
 }
 pub(super) async fn publish(
     app: &App,
@@ -208,10 +219,11 @@ pub(super) async fn publish(
     tmp: audio::Stage,
     upload: Option<String>,
     client: Option<String>,
+    out: LeftOut,
 ) -> Answer<(StatusCode, Json<Recording>)> {
     let saved = access(app, move |app, db| {
         // Two concurrent requests can both pass the check before streaming.
-        if let Some(old) = existing(db, &upload, &client)? {
+        if let Some(old) = existing(db, &upload, &client, &out)? {
             return Ok((StatusCode::OK, Json(old)));
         }
         let (words, tags) = index(&r);
@@ -251,26 +263,29 @@ pub(super) async fn publish(
     Ok(saved)
 }
 
-pub(super) async fn list(app: &App, filter: Filter) -> Answer<Page> {
+pub(super) async fn list(app: &App, filter: Filter, out: LeftOut) -> Answer<Page> {
     access(app, move |_, db| {
         let q = filter.q.unwrap_or_default().to_lowercase();
         let tag = filter.tag.unwrap_or_default().to_lowercase();
         let kind = filter.kind.only();
+        let hidden = calls::hidden(db, &out)?;
         let clause = " FROM recordings WHERE instr(searchable,?1)>0
             AND (?2='' OR EXISTS(SELECT 1 FROM json_each(tags) WHERE value=?2))
-            AND (?3 IS NULL OR kind=?3)";
+            AND (?3 IS NULL OR kind=?3)
+            AND id NOT IN (SELECT value FROM json_each(?4))";
         let total = db.query_row(
             &format!("SELECT count(*){clause}"),
-            params![q, tag, kind],
+            params![q, tag, kind, hidden],
             |row| row.get(0),
         )?;
         let mut stmt = db.prepare(&format!(
-            "SELECT {COLUMNS}{clause} ORDER BY recorded DESC,rowid DESC LIMIT ?4 OFFSET ?5"
+            "SELECT {COLUMNS}{clause} ORDER BY recorded DESC,rowid DESC LIMIT ?5 OFFSET ?6"
         ))?;
         let values = params![
             q,
             tag,
             kind,
+            hidden,
             filter.limit.unwrap_or(50),
             filter.offset.unwrap_or_default()
         ];
@@ -297,9 +312,9 @@ pub(super) fn save(db: &Connection, r: &Recording) -> Answer<()> {
     )?;
     Ok(())
 }
-pub(super) async fn edit(app: &App, id: String, edit: Edit) -> Answer<Recording> {
+pub(super) async fn edit(app: &App, id: String, edit: Edit, out: LeftOut) -> Answer<Recording> {
     access(app, move |app, db| {
-        let mut r = find(db, &id)?;
+        let mut r = readable(db, &id, &out)?;
         if let Some(title) = edit.title {
             if title.trim().is_empty() {
                 return Err(bad("empty title"));
@@ -322,9 +337,9 @@ pub(super) async fn edit(app: &App, id: String, edit: Edit) -> Answer<Recording>
     })
     .await
 }
-pub(super) async fn remove(app: &App, id: String) -> Answer<Value> {
+pub(super) async fn remove(app: &App, id: String, out: LeftOut) -> Answer<Value> {
     access(app, move |app, db| {
-        let r = find(db, &id)?;
+        let r = readable(db, &id, &out)?;
         let tx = db.unchecked_transaction()?;
         tx.execute("DELETE FROM recordings WHERE id=?", [&id])?;
         live_agent::book::forget(&tx, &id)?;

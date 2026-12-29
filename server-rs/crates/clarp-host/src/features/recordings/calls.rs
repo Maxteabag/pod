@@ -4,6 +4,7 @@
 //! list that does not ask for calls has none, and none wakes a janitor. The Host never deletes
 //! it by itself. It goes when the user deletes it, and joins the library when they keep it.
 use super::*;
+use crate::bound_privacy::REFUSED;
 use rusqlite::{
     Connection, Row, ToSql, params,
     types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, Type, ValueRef},
@@ -100,6 +101,50 @@ pub(super) fn add_columns(db: &mut Connection) -> Answer<()> {
     Ok(())
 }
 
+/// Whether this reader may have it. What is said in a call belongs to the chats of its agents:
+/// where one of them is withheld from the reader, so is the audio, also once it is kept. One that
+/// does not say whose it is goes the way of any row whose maker cannot be told.
+fn reads(out: &LeftOut, kind: Kind, call: Option<&Context>) -> bool {
+    if !out.anything() || (kind == Kind::Recording && call.is_none()) {
+        return true;
+    }
+    let agents = call.and_then(|call| call.get("agent_ids")?.as_array());
+    agents.is_some_and(|agents| {
+        !agents.is_empty()
+            && agents
+                .iter()
+                .all(|agent| agent.as_str().is_some_and(|agent| out.reads(agent)))
+    })
+}
+pub(super) fn allow(out: &LeftOut, kind: Kind, call: Option<&Context>) -> Answer<()> {
+    if reads(out, kind, call) {
+        return Ok(());
+    }
+    let message = "This is the audio of a call with a private agent, or of one that does not say \
+                   which agents were in it. The owner can open it.";
+    Err(Error(
+        StatusCode::FORBIDDEN,
+        json!({"error": REFUSED, "message": message}),
+    ))
+}
+/// The ids of the recordings this reader may not have, as a JSON list.
+pub(super) fn hidden(db: &Connection, out: &LeftOut) -> Answer<String> {
+    let mut hidden: Vec<String> = Vec::new();
+    if out.anything() {
+        let mut stmt = db.prepare(
+            "SELECT id, kind, context_json FROM recordings
+             WHERE kind<>'recording' OR context_json IS NOT NULL",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            if !reads(out, row.get(1)?, context(row, 2)?.as_ref()) {
+                hidden.push(row.get(0)?);
+            }
+        }
+    }
+    Ok(json!(hidden).to_string())
+}
+
 /// The app has every turn of the call confirmed as delivered, or finds that it has not.
 pub(super) fn settle(r: &mut Recording, settled: bool) -> Answer<()> {
     if r.kind != Kind::Call && r.call.is_none() {
@@ -114,10 +159,11 @@ pub(super) fn settle(r: &mut Recording, settled: bool) -> Answer<()> {
 /// that is a recording already nothing changes, so a retry is harmless.
 pub(super) async fn keep(
     State(app): State<App>,
+    Extension(out): Extension<LeftOut>,
     Path(id): Path<String>,
 ) -> Answer<Json<Recording>> {
     let (kept, joined) = store::access(&app, move |app, db| {
-        let mut r = store::find(db, &id)?;
+        let mut r = store::readable(db, &id, &out)?;
         if r.kind == Kind::Recording {
             return Ok((r, false));
         }

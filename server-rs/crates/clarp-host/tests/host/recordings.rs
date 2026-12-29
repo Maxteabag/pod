@@ -1,3 +1,6 @@
+use super::bound_privacy::{
+    CODEX, agent_id, bound_agent, first_turn_token, heard_as, own_home, read_as, tool_as,
+};
 use super::*;
 
 const OWNER: &str = "recordings-owner";
@@ -1117,4 +1120,217 @@ fn call_audio_is_guarded_as_recordings_are() {
             assert_eq!(host.get(&url)["kind"], "call", "as {token:?}");
         }
     }
+}
+
+/// Ada is a private agent, Tia is bound as she is, and Ben may read neither.
+#[test]
+fn the_audio_of_a_call_with_a_private_agent_is_withheld_from_who_may_not_read_her() {
+    let place = Place::new("recordings-private-call");
+    let codex = place.root.join("codex");
+    program(&codex, CODEX);
+    let host = place.start_in(
+        OWNER,
+        &["--launcher", "direct"],
+        &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())],
+    );
+    let home = own_home(&place, "private-home");
+    let (ada, tia) = (
+        bound_agent(&host, "Ada", &home),
+        bound_agent(&host, "Tia", &home),
+    );
+    let ben = host.new_agent("Ben");
+    for who in [&ada, &tia, &ben] {
+        host.send(who, "hello", who);
+    }
+    for who in [&ada, &tia, &ben] {
+        wait_for("each first turn", || host.state(who) == "done");
+    }
+    let turn = |who: &str| first_turn_token(&place, &agent_id(&host, who));
+    let (ada_turn, tia_turn, ben_turn) = (turn(&ada), turn(&tia), turn(&ben));
+    let as_ben = [("X-Clarp-Turn", ben_turn.as_str())];
+
+    let open = |name: &str, about: Value| {
+        let (code, made) = host.ask(
+            "POST",
+            "/recordings/sessions",
+            Some(&json!({"client_id": name, "title": name, "kind": "call", "call": about})),
+        );
+        assert_eq!(code, 201, "{made}");
+        let id = made["id"].as_str().unwrap().to_owned();
+        let chunk = format!("/recordings/sessions/{id}/chunks/0");
+        assert_eq!(
+            fetch(&host, OWNER, "PUT", &chunk, &[], b"spoken words").status,
+            200
+        );
+        id
+    };
+    let save = |id: &str| {
+        host.post(
+            &format!("/recordings/sessions/{id}/finalize"),
+            json!({"total_chunks": 1}),
+        )
+    };
+    let bens = open("bens", json!({"agent_ids": [agent_id(&host, &ben)]}));
+    save(&bens);
+    // An app may name an agent by its id or by its session.
+    let private = open(
+        "private",
+        json!({"agent_ids": [ben, agent_id(&host, &ada)]}),
+    );
+    let heard = heard_as(&host, &as_ben, || {
+        save(&private);
+    });
+    let unsaid = open("unsaid", json!({"call_id": "call-1"}));
+    save(&unsaid);
+    let running = open("running", json!({"agent_ids": [ada]}));
+
+    // An event tells Ben that there is something, and nothing of whose it is or what it is called.
+    let created: Vec<Value> = heard
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line.strip_prefix("data:")?).ok())
+        .filter(|event| event["id"] == private)
+        .collect();
+    assert!(!created.is_empty(), "{heard}");
+    for event in created {
+        let mut told: Vec<&str> = event
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        told.sort_unstable();
+        let nothing_of_it = [
+            "event_id",
+            "id",
+            "kind",
+            "recording_id",
+            "type",
+            "updated_at_ms",
+        ];
+        assert_eq!(told, nothing_of_it, "{event}");
+    }
+
+    let url = |id: &str| format!("/recordings/{id}");
+    let session = |id: &str| format!("/recordings/sessions/{id}");
+    let everyone_else = [
+        &as_ben[..],
+        &[("X-Clarp-Turn", "guessed")],
+        &[("X-Clarp-Peer", "elsewhere")],
+    ];
+    let listed = |headers: &[(&str, &str)], path: &str, of: &str| {
+        let (code, page) = read_as(&host, headers, path);
+        assert_eq!(code, 200, "{page}");
+        let mut found = ids(&page, of);
+        found.sort();
+        found
+    };
+    let sorted = |ids: &[&String]| {
+        let mut ids: Vec<String> = ids.iter().map(|id| (*id).clone()).collect();
+        ids.sort();
+        ids
+    };
+    let none: [String; 0] = [];
+    let before = host.get(&url(&private));
+    for headers in everyone_else {
+        for query in ["?kind=call", "?kind=all", "?kind=call&limit=1"] {
+            let path = format!("/recordings{query}");
+            assert_eq!(listed(headers, &path, "recordings"), [bens.as_str()]);
+        }
+        let path = "/recordings/sessions?kind=call";
+        assert_eq!(listed(headers, path, "sessions"), none);
+        for path in [
+            url(&private),
+            format!("{}/audio", url(&private)),
+            url(&unsaid),
+            session(&private),
+            session(&running),
+        ] {
+            let (code, why) = read_as(&host, headers, &path);
+            assert_eq!(code, 403, "{path}: {why}");
+            assert_eq!(why["error"], "bound_conversation", "{why}");
+        }
+        let json_of = |value: Value| serde_json::to_vec(&value).unwrap();
+        for (method, path, body) in [
+            ("PATCH", url(&private), json!({"title": "Mine"})),
+            ("PATCH", url(&private), json!({"turns_settled": true})),
+            ("POST", format!("{}/keep", url(&private)), json!({})),
+            ("DELETE", url(&private), json!({})),
+            // A create sent again answers what there is.
+            ("POST", session(""), json!({"client_id": "private"})),
+            ("POST", url(""), json!({"client_id": "private"})),
+            ("PUT", format!("{}/chunks/0", session(&running)), json!({})),
+            (
+                "POST",
+                format!("{}/finalize", session(&running)),
+                json!({"recover": true}),
+            ),
+            (
+                "POST",
+                format!("{}/finalize", session(&private)),
+                json!({"total_chunks": 1}),
+            ),
+            ("DELETE", session(&running), json!({})),
+            ("DELETE", session("running"), json!({})),
+        ] {
+            let path = path.trim_end_matches('/');
+            let body = json_of(body);
+            let headers = [headers, &[("Content-Type", "application/json")]].concat();
+            let answered = fetch(&host, OWNER, method, path, &headers, &body);
+            assert_eq!(answered.status, 403, "{method} {path}: {}", answered.text());
+        }
+    }
+    // The tools say the same, through either command.
+    let (code, out, err) = tool_as(
+        &host,
+        &place.root,
+        &ben_turn,
+        &["pod-recordings", "list", "--calls"],
+    );
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains(&bens) && !out.contains(&private) && !out.contains(&unsaid),
+        "{out}"
+    );
+    for (args, refused) in [
+        (["pod-recordings", "path", private.as_str()].as_slice(), 77),
+        (&["pod-recordings", "get", &private], 77),
+        (&["pod-recordings", "notes", &private, "mine"], 77),
+        (&["pod-recordings", "delete", &private], 77),
+        (&["pod-admin", "recording", "delete", &private], 1),
+    ] {
+        let (code, out, err) = tool_as(&host, &place.root, &ben_turn, args);
+        assert_eq!(code, refused, "{args:?}: {out} {err}");
+        assert!(err.contains("bound_conversation"), "{args:?}: {err}");
+    }
+    assert_eq!(host.get(&url(&private)), before, "nothing was changed");
+    assert_eq!(host.get(&session(&running))["received_seqs"], json!([0]));
+
+    // The owner has them all. Ada and Tia have those that say whose they are.
+    let calls = "/recordings?kind=call";
+    let all = sorted(&[&bens, &private, &unsaid]);
+    assert_eq!(listed(&[], calls, "recordings"), all);
+    for turn in [&ada_turn, &tia_turn] {
+        let headers = [("X-Clarp-Turn", turn.as_str())];
+        let readable = listed(&headers, calls, "recordings");
+        assert!(readable.contains(&private), "{readable:?}");
+        let audio = format!("{}/audio", url(&private));
+        let audio = fetch(&host, OWNER, "GET", &audio, &headers, &[]);
+        assert_eq!((audio.status, &*audio.body), (200, &b"spoken words"[..]));
+        let headers = [headers[0], ("Content-Type", "application/json")];
+        let settled = br#"{"turns_settled": true}"#;
+        let settled = fetch(&host, OWNER, "PATCH", &url(&private), &headers, settled);
+        assert_eq!(settled.status, 200, "{}", settled.text());
+    }
+
+    // Kept, it is in the owner's library and still not Ben's to hear.
+    host.post(&format!("{}/keep", url(&private)), json!({}));
+    assert_eq!(listed(&[], "/recordings", "recordings"), [private.as_str()]);
+    assert_eq!(listed(&as_ben, "/recordings", "recordings"), none);
+    assert_eq!(read_as(&host, &as_ben, &url(&private)).0, 403);
+    // The owner lets Ben read Ada.
+    let let_in = ["pod-admin", "agent", "provider", "--session", &ada];
+    let let_in = [&let_in[..], &["--reader", &ben]].concat();
+    let (code, _, err) = tool_as(&host, &place.root, "", &let_in);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(read_as(&host, &as_ben, &url(&private)).0, 200);
 }

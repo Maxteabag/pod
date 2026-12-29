@@ -86,14 +86,19 @@ pub(crate) fn first_turn_token(place: &Place, id: &str) -> String {
 }
 
 /// A read as an agent's turn (the administrator's token with the turn's), or as another Host.
-fn read_as(host: &Host, headers: &[(&str, &str)], path: &str) -> (u16, Value) {
+pub(crate) fn read_as(host: &Host, headers: &[(&str, &str)], path: &str) -> (u16, Value) {
     let answered = fetch(host, &host.token, "GET", path, headers, b"");
     let said = serde_json::from_slice(&answered.body).unwrap_or(Value::Null);
     (answered.status, said)
 }
 
 /// An agent's own tool, called from its turn.
-fn tool_as(host: &Host, dir: &std::path::Path, turn: &str, args: &[&str]) -> (i32, String, String) {
+pub(crate) fn tool_as(
+    host: &Host,
+    dir: &std::path::Path,
+    turn: &str,
+    args: &[&str],
+) -> (i32, String, String) {
     let mut command = sealed_command(dir, env!("CARGO_BIN_EXE_clarp-host"));
     command
         .arg("tool")

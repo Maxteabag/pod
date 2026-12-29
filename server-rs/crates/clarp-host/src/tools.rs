@@ -183,7 +183,7 @@ async fn answered(
     // A tool of an optional feature is answered by the feature that claims it, when the Host
     // was composed with it; otherwise it is a tool this Host does not have.
     if let Some(feature) = app.features.agent_tool(&call.tool) {
-        return feature.run_agent_tool(app, call).await;
+        return feature.run_agent_tool(app, call, reader).await;
     }
     match call.tool.as_str() {
         "pod-app" | "clarp-app" => crate::client_control::tool(app, call, reader).await,

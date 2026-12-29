@@ -338,9 +338,11 @@ fn commit(
 
 pub(super) async fn finalize(
     State(app): State<App>,
+    Extension(out): Extension<LeftOut>,
     Path(id): Path<String>,
     Json(req): Json<FinalizeRequest>,
 ) -> Answer<Json<Recording>> {
+    sessions::allow(&app, &id, out).await?;
     let saved = save(&app, id.clone(), req).await;
     discard::settle(&app, id, saved).await.map(Json)
 }

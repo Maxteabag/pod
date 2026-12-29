@@ -10,12 +10,13 @@ mod store;
 
 use super::{EventKinds, FeatureBuild, PodHostFeature};
 use crate::{
+    bound_privacy::{LeftOut, Reader},
     edge::App,
     modules::Module,
     tools::{ToolAnswer, ToolCall},
 };
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{DefaultBodyLimit, Path, Query, State},
     response::{IntoResponse, Response},
     routing::{get, post, put},
@@ -64,8 +65,13 @@ impl PodHostFeature for Recordings {
     fn agent_tool(&self) -> Option<&'static str> {
         Some(TOOL)
     }
-    fn run_agent_tool<'a>(&'a self, app: &'a App, call: &'a ToolCall) -> BoxFuture<'a, ToolAnswer> {
-        Box::pin(cli::run(app, &call.argv))
+    fn run_agent_tool<'a>(
+        &'a self,
+        app: &'a App,
+        call: &'a ToolCall,
+        reader: &'a Reader,
+    ) -> BoxFuture<'a, ToolAnswer> {
+        Box::pin(cli::run(app, &call.argv, LeftOut::of(app, reader.clone())))
     }
     fn routes(&self) -> Router<App> {
         Router::new()
@@ -195,19 +201,32 @@ struct Edit {
     turns_settled: Option<bool>,
 }
 
-async fn list(State(app): State<App>, Query(filter): Query<Filter>) -> Answer<Json<Page>> {
-    store::list(&app, filter).await.map(Json)
+async fn list(
+    State(app): State<App>,
+    Extension(out): Extension<LeftOut>,
+    Query(filter): Query<Filter>,
+) -> Answer<Json<Page>> {
+    store::list(&app, filter, out).await.map(Json)
 }
-async fn one(State(app): State<App>, Path(id): Path<String>) -> Answer<Json<Recording>> {
-    store::one(&app, id).await.map(Json)
+async fn one(
+    State(app): State<App>,
+    Extension(out): Extension<LeftOut>,
+    Path(id): Path<String>,
+) -> Answer<Json<Recording>> {
+    store::one(&app, id, out).await.map(Json)
 }
 async fn edit(
     State(app): State<App>,
+    Extension(out): Extension<LeftOut>,
     Path(id): Path<String>,
     Json(edit): Json<Edit>,
 ) -> Answer<Json<Recording>> {
-    store::edit(&app, id, edit).await.map(Json)
+    store::edit(&app, id, edit, out).await.map(Json)
 }
-async fn remove(State(app): State<App>, Path(id): Path<String>) -> Answer<Json<Value>> {
-    store::remove(&app, id).await.map(Json)
+async fn remove(
+    State(app): State<App>,
+    Extension(out): Extension<LeftOut>,
+    Path(id): Path<String>,
+) -> Answer<Json<Value>> {
+    store::remove(&app, id, out).await.map(Json)
 }

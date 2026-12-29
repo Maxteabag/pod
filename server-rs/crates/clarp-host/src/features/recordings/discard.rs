@@ -3,7 +3,7 @@
 //! What was streamed of it is deleted here too, and it is never offered for recovery. Its row
 //! stays, without its title or the details of a call, as the answer to a chunk or a finalize that
 //! was already on its way.
-use super::sessions::{chunks_dir, load_session};
+use super::sessions::{SessionRow, chunks_dir, load_session};
 use super::*;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::{fs, path::Path as FsPath};
@@ -37,18 +37,28 @@ fn remove_files(data_dir: &FsPath, id: &str) -> Answer<()> {
 /// answer to its create, by its `client_id`. An unknown session is already gone.
 pub(super) async fn discard(
     State(app): State<App>,
+    Extension(out): Extension<LeftOut>,
     Path(key): Path<String>,
 ) -> Answer<Json<Discarded>> {
     store::access(&app, move |app, db| {
-        let known: Option<(String, String, Option<String>)> = db
+        let known: Option<String> = db
             .query_row(
-                "SELECT id, status, recording_id FROM recording_sessions
+                "SELECT id FROM recording_sessions
                  WHERE id=?1 OR client_id=?1 ORDER BY id=?1 DESC LIMIT 1",
                 [&key],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| row.get(0),
             )
             .optional()?;
-        let Some((id, status, recording_id)) = known else {
+        let session = known.map(|id| load_session(db, &id)).transpose()?.flatten();
+        let Some(SessionRow {
+            id,
+            status,
+            recording_id,
+            kind,
+            call,
+            ..
+        }) = session
+        else {
             return Ok(Json(Discarded {
                 ok: true,
                 id: key,
@@ -56,6 +66,7 @@ pub(super) async fn discard(
                 recording_id: None,
             }));
         };
+        calls::allow(&out, kind, call.as_ref())?;
         if status == "finalized" {
             let recording_id = Some(recording_id.unwrap_or_else(|| id.clone()));
             return Ok(Json(Discarded {

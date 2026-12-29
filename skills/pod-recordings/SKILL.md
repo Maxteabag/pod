@@ -40,6 +40,9 @@ pod-recordings list --calls --json
 keeps it until the user deletes it; never tidy it away. `POST /recordings/{id}/keep` moves one into the library,
 when the user asks for that.
 
+A call with a private agent that you may not read is left out of the list, and its id is refused
+(`bound_conversation`, exit code 77). Do not look for another way to it; the user can open it.
+
 ## Use the original audio
 
 ```sh

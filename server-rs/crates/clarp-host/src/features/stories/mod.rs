@@ -68,7 +68,12 @@ impl PodHostFeature for Stories {
         Some(TOOL)
     }
 
-    fn run_agent_tool<'a>(&'a self, app: &'a App, call: &'a ToolCall) -> BoxFuture<'a, ToolAnswer> {
+    fn run_agent_tool<'a>(
+        &'a self,
+        app: &'a App,
+        call: &'a ToolCall,
+        _: &'a crate::bound_privacy::Reader,
+    ) -> BoxFuture<'a, ToolAnswer> {
         Box::pin(tool::run(app, call))
     }
 }

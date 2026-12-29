@@ -207,6 +207,7 @@ fn build_view(db: &Connection, s: SessionRow) -> Answer<SessionView> {
 
 pub(super) async fn create(
     State(app): State<App>,
+    Extension(out): Extension<LeftOut>,
     Json(req): Json<CreateSessionRequest>,
 ) -> Answer<(StatusCode, Json<SessionView>)> {
     let client_id = media::upload_id(&req.client_id)
@@ -229,12 +230,13 @@ pub(super) async fn create(
 
     let (status, view) = store::access(&app, move |app, db| {
         if let Some(existing) = load_session_by_client(db, &client_id)? {
+            calls::allow(&out, existing.kind, existing.call.as_ref())?;
             if existing.status == discard::STATUS {
                 return Err(discarded());
             }
             return Ok((StatusCode::OK, build_view(db, existing)?));
         }
-        if let Some(recording) = store::existing(db, &None, &Some(client_id.clone()))? {
+        if let Some(recording) = store::existing(db, &None, &Some(client_id.clone()), &out)? {
             let now = app.clock.now_ms();
             let view = SessionView {
                 id: recording.id.clone(),
@@ -276,6 +278,7 @@ pub(super) async fn create(
 
 pub(super) async fn list(
     State(app): State<App>,
+    Extension(out): Extension<LeftOut>,
     Query(filter): Query<SessionFilter>,
 ) -> Answer<Json<SessionList>> {
     let list = store::access(&app, move |_, db| {
@@ -290,7 +293,9 @@ pub(super) async fn list(
         drop(stmt);
         let mut sessions = Vec::with_capacity(rows.len());
         for row in rows {
-            sessions.push(build_view(db, row)?);
+            if calls::allow(&out, row.kind, row.call.as_ref()).is_ok() {
+                sessions.push(build_view(db, row)?);
+            }
         }
         let total = sessions.len() as u64;
         Ok(SessionList { sessions, total })
@@ -299,12 +304,24 @@ pub(super) async fn list(
     Ok(Json(list))
 }
 
+/// Refuses a reader who may not have the call this session is of.
+pub(super) async fn allow(app: &App, id: &str, out: LeftOut) -> Answer<()> {
+    let id = id.to_owned();
+    store::access(app, move |_, db| match load_session(db, &id)? {
+        Some(s) => calls::allow(&out, s.kind, s.call.as_ref()),
+        None => Ok(()),
+    })
+    .await
+}
+
 pub(super) async fn get(
     State(app): State<App>,
+    Extension(out): Extension<LeftOut>,
     Path(id): Path<String>,
 ) -> Answer<Json<SessionView>> {
     let view = store::access(&app, move |_, db| {
         let session = load_session(db, &id)?.ok_or_else(missing_session)?;
+        calls::allow(&out, session.kind, session.call.as_ref())?;
         if session.status == discard::STATUS {
             return Err(discarded());
         }
@@ -316,10 +333,12 @@ pub(super) async fn get(
 
 pub(super) async fn upload_chunk(
     State(app): State<App>,
+    Extension(out): Extension<LeftOut>,
     Path((id, seq)): Path<(String, u32)>,
     headers: HeaderMap,
     body: Body,
 ) -> Answer<Json<ChunkReceipt>> {
+    allow(&app, &id, out).await?;
     let receipt = receive_chunk(&app, id.clone(), seq, headers, body).await;
     discard::settle(&app, id, receipt).await.map(Json)
 }

@@ -5084,8 +5084,15 @@ Chunks, finalize, discard and `GET /recordings/{id}/audio` are the same as for a
 
 A call wakes no Janitor that waits for new captures until it is kept. It has no Live Agent: switching one on is `409`.
 
-The Host never deletes call audio by itself, whatever `turns_settled` says. `DELETE /recordings/{id}` does. Like
-recordings, call audio is shared with all agents of the Host.
+The Host never deletes call audio by itself, whatever `turns_settled` says. `DELETE /recordings/{id}` does.
+
+All agents of the Host can read recordings. A call is read by an agent only where it may read every agent in
+`call.agent_ids` (ids or sessions): a call with a private agent, one bound to a model provider of its own, is left out
+of the lists for the others, and every other request for it is `403` with `"error": "bound_conversation"`. This also
+holds after the call is kept. While the Host has an agent that the reader may not read, a call without `agent_ids`,
+or with one the Host does not know, is withheld too. An app should therefore always send `agent_ids`. The owner's
+apps read every call. The events `recording.created`, `recording.updated` and `recording.deleted` name no agent
+and carry no words; they have `id`, `kind` and `updated_at_ms`.
 
 A Host without the feature ignores `kind` and would list the call as a recording. An app keeps the audio on the
 device there.

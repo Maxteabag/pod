@@ -46,12 +46,14 @@ use Names::{Artifact, Clip, Media, Nobody, Plan, Query, Segment};
 /// Every `GET` route declared by the Host and its privacy class.
 pub const CLASSES: &[(&str, Class)] = &[
     ("/", NoWords),
-    // Owner recordings are shared with all agents, independent of chat history.
-    ("/recordings", NoWords),
-    ("/recordings/{id}", NoWords),
-    ("/recordings/{id}/audio", NoWords),
-    ("/recordings/sessions", NoWords),
-    ("/recordings/sessions/{id}", NoWords),
+    // Owner recordings are shared with all agents, independent of chat history. The audio of a
+    // call is left out for a reader who may not read one of its agents.
+    ("/recordings", Rows),
+    ("/recordings/{id}", Rows),
+    ("/recordings/{id}/audio", Rows),
+    ("/recordings/sessions", Rows),
+    ("/recordings/sessions/{id}", Rows),
+    // A call has no Live Agent.
     ("/recordings/{id}/live-agent", NoWords),
     ("/recordings/sessions/{id}/live-agent", NoWords),
     ("/lockdown", NoWords),
@@ -265,7 +267,17 @@ pub const CLASSES: &[(&str, Class)] = &[
 
 /// The routes that write one of a [`Class::Rows`] list and answer it, or run what it holds:
 /// their handlers are told who asks and what is left out, as those that read are.
-const ROW_WRITES: &[&str] = &["/dashboards/{id}", "/dashboards/{id}/action"];
+const ROW_WRITES: &[&str] = &[
+    "/dashboards/{id}",
+    "/dashboards/{id}/action",
+    "/recordings",
+    "/recordings/{id}",
+    "/recordings/{id}/keep",
+    "/recordings/sessions",
+    "/recordings/sessions/{id}",
+    "/recordings/sessions/{id}/chunks/{seq}",
+    "/recordings/sessions/{id}/finalize",
+];
 
 /// Whether a write of `route` is told what its answer leaves out.
 pub fn writes_rows(route: &str) -> bool {

@@ -13,19 +13,27 @@ pub(super) fn tags(s: &str) -> Vec<String> {
         .map(String::from)
         .collect()
 }
-pub(super) async fn run(app: &App, argv: &[String]) -> ToolAnswer {
+pub(super) async fn run(app: &App, argv: &[String], out: LeftOut) -> ToolAnswer {
     if !super::super::package_control::module_allowed(app, "recordings") {
         return ToolAnswer::said(1, "recordings unavailable");
     }
-    match execute(app, argv).await {
+    match execute(app, argv, out).await {
         Ok(s) => ToolAnswer::printed(0, s),
+        Err(Error(StatusCode::FORBIDDEN, why)) => ToolAnswer::said(
+            crate::bound_privacy::TOOL_REFUSED,
+            format!(
+                "{TOOL}: {}: {}",
+                why["error"].as_str().unwrap_or_default(),
+                why["message"].as_str().unwrap_or_default()
+            ),
+        ),
         Err(e) => ToolAnswer::said(1, e.message()),
     }
 }
 fn summary(r: &Recording) -> String {
     format!("{}\t{}\t{}", r.id, r.title, r.tags.join(","))
 }
-async fn execute(app: &App, args: &[String]) -> Answer<String> {
+async fn execute(app: &App, args: &[String], out: LeftOut) -> Answer<String> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let (r, output) = match args.as_slice() {
         [] | ["help" | "--help" | "-h"] => return Ok(USAGE.into()),
@@ -55,7 +63,7 @@ async fn execute(app: &App, args: &[String]) -> Answer<String> {
                     _ => return Err(bad(USAGE)),
                 }
             }
-            let page = store::list(app, filter).await?;
+            let page = store::list(app, filter, out).await?;
             return if json {
                 serde_json::to_string(&page).map_err(disk)
             } else {
@@ -74,6 +82,7 @@ async fn execute(app: &App, args: &[String]) -> Answer<String> {
                     limit: Some(1),
                     ..Filter::default()
                 },
+                out,
             )
             .await?;
             (
@@ -81,9 +90,9 @@ async fn execute(app: &App, args: &[String]) -> Answer<String> {
                 args.get(1).copied().unwrap_or("get"),
             )
         }
-        [op @ ("path" | "get"), id] => (store::one(app, id.to_string()).await?, *op),
-        ["get", id, "--json"] => (store::one(app, id.to_string()).await?, "--json"),
-        ["delete", id] => return Ok(store::remove(app, id.to_string()).await?.to_string()),
+        [op @ ("path" | "get"), id] => (store::one(app, id.to_string(), out).await?, *op),
+        ["get", id, "--json"] => (store::one(app, id.to_string(), out).await?, "--json"),
+        ["delete", id] => return Ok(store::remove(app, id.to_string(), out).await?.to_string()),
         [op, id, text] => {
             let mut edit = Edit::default();
             match *op {
@@ -92,7 +101,10 @@ async fn execute(app: &App, args: &[String]) -> Answer<String> {
                 "tag" => edit.tags = Some(tags(text)),
                 _ => return Err(bad(USAGE)),
             }
-            (store::edit(app, id.to_string(), edit).await?, "summary")
+            (
+                store::edit(app, id.to_string(), edit, out).await?,
+                "summary",
+            )
         }
         _ => return Err(bad(USAGE)),
     };

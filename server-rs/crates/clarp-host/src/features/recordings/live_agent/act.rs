@@ -5,6 +5,7 @@
 //! Host needs none, never the other way round. A command the Host does not know waits too,
 //! unless the app that has it says in its catalogue that it is `reversible`.
 use super::book::{Action, Status, Undo};
+use crate::bound_privacy::{LeftOut, Reader};
 use crate::edge::App;
 use crate::features::janitor_defaults;
 use crate::fleet::{AgentRecord, ArchivedBy};
@@ -406,7 +407,8 @@ pub(super) async fn run(
             if what == "recording.rename"
                 && undo.is_none()
                 && let Some(id) = action.params["id"].as_str()
-                && let Ok(clip) = super::store::one(app, id.to_owned()).await
+                && let Ok(clip) =
+                    super::store::one(app, id.to_owned(), LeftOut::of(app, Reader::Unknown)).await
             {
                 undo = Some(Undo {
                     what: what.to_owned(),

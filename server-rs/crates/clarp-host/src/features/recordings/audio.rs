@@ -149,6 +149,7 @@ pub(super) fn format_for(name: &str, mime: &str) -> Answer<(&'static str, &'stat
 
 pub(super) async fn create(
     State(app): State<App>,
+    Extension(out): Extension<LeftOut>,
     request: Request,
 ) -> Answer<(StatusCode, Json<Recording>)> {
     let is_json = request
@@ -180,9 +181,11 @@ pub(super) async fn create(
     }
     if c.upload_id.is_some() || c.client_id.is_some() {
         let (upload, client) = (c.upload_id.clone(), c.client_id.clone());
-        if let Some(r) =
-            store::access(&app, move |_, db| store::existing(db, &upload, &client)).await?
-        {
+        let reader = out.clone();
+        let old = store::access(&app, move |_, db| {
+            store::existing(db, &upload, &client, &reader)
+        });
+        if let Some(r) = old.await? {
             return Ok((StatusCode::OK, Json(r)));
         }
     }
@@ -251,15 +254,16 @@ pub(super) async fn create(
         call: None,
         id,
     };
-    store::publish(&app, r, tmp, c.upload_id, c.client_id).await
+    store::publish(&app, r, tmp, c.upload_id, c.client_id, out).await
 }
 
 pub(super) async fn play(
     State(app): State<App>,
+    Extension(out): Extension<LeftOut>,
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Answer<Response> {
-    let r = store::one(&app, id).await?;
+    let r = store::one(&app, id, out).await?;
     let mut file = fs::File::open(r.file_path).await.map_err(|_| missing())?;
     let total = file.metadata().await.map_err(disk)?.len();
     let response = Response::builder()

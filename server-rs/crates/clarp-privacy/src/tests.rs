@@ -172,10 +172,13 @@ fn lists_of_the_whole_host_leave_out_rows_instead_of_refusing() {
         "/vocab/runs",
         "/modules",
         "/proactive-audit",
+        "/recordings",
+        "/recordings/{id}/audio",
     ] {
         assert_eq!(class_of(route), Some(Class::Rows), "{route}");
     }
     assert!(writes_rows("/dashboards/{id}"));
+    assert!(writes_rows("/recordings/{id}/keep"));
     assert!(!writes_rows("/widgets/{id}"));
 }
 

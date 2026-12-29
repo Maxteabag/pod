@@ -189,11 +189,12 @@ pub trait PodHostFeature: Send + Sync {
         None
     }
 
-    /// Answers a call of [`PodHostFeature::agent_tool`].
+    /// Answers a call of [`PodHostFeature::agent_tool`], for the reader whose turn it is.
     fn run_agent_tool<'a>(
         &'a self,
         _app: &'a App,
         _call: &'a ToolCall,
+        _reader: &'a crate::bound_privacy::Reader,
     ) -> BoxFuture<'a, ToolAnswer> {
         Box::pin(async { ToolAnswer::said(2, "this feature has no tool") })
     }
