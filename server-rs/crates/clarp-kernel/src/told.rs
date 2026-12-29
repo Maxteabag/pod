@@ -16,6 +16,8 @@
 //! (`<speak lang="en">`); that Host never did, and the vectors were given the same words. Nor is
 //! it told any more to keep quiet and to narrate at once: how much it says while it works is one
 //! text, and no engine is named, since the Host does not always speak with the same one.
+//! Since 29 Dec 2026 every agent is also told not to link to files or `localhost` in a chat
+//! ([`links`]); the vectors were given the same words.
 //!
 //! How much an agent says while it works is told to every tool. The Python Host's hook for
 //! Claude Code left that clause out until 17 Nov 2026 (reference defect R21, mended there);
@@ -77,6 +79,19 @@ pub fn who(persona: &str, own: &str, personalities: bool) -> Option<String> {
         "" => format!("You are {persona}."),
         speaks => format!("You are {persona}. {speaks}"),
     })
+}
+
+/// What an agent may not link to in a chat, and what to do instead. A `file://` or `localhost`
+/// link opens nothing on the user's phone, and some tools' own instructions ask for them.
+/// It is a part of the standing guidance; a backend that is not given the guidance says it
+/// by itself.
+pub fn links() -> &'static str {
+    text("links")
+}
+
+/// What holds for every turn that comes through the Host.
+fn guidance() -> String {
+    text("guidance").replace("{links}", links())
 }
 
 /// Whose turn this is, said with every prompt: a conversation that was copied from another
@@ -173,7 +188,7 @@ fn beside_for_turn(
 ) -> String {
     let mut parts = Vec::new();
     if include_guidance {
-        parts.push(text("guidance").to_string());
+        parts.push(guidance());
     }
     if include_whose {
         let whose = whose(persona, session);
@@ -217,7 +232,7 @@ fn at_head_for_turn(
 ) -> String {
     let mut parts = Vec::new();
     if include_guidance {
-        parts.push(text("guidance").to_string());
+        parts.push(guidance());
     }
     if include_whose {
         let whose = whose(persona, session);

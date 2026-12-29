@@ -38,6 +38,11 @@ impl Backend for Gateway {
     }
 
     fn launch(&self, spec: &TurnSpec) -> Launch {
+        // The lane has no shell and no skills, so it is not given the Host's standing guidance;
+        // what holds for links in a chat holds for it too, and goes with who the agent is.
+        let links = spec.told.as_ref().map(|_| clarp_kernel::told::links());
+        let instructions: Vec<&str> = spec.identity.as_deref().into_iter().chain(links).collect();
+        let identity = (!instructions.is_empty()).then(|| instructions.join("\n\n"));
         let payload = json!({
             "agent_id": spec.agent_id,
             "session": spec.session,
@@ -45,7 +50,7 @@ impl Backend for Gateway {
             "prompt": spec.prompt,
             "model": spec.model,
             "effort": spec.effort,
-            "identity": spec.identity,
+            "identity": identity,
             "backend_session": spec.backend_session,
         });
         Launch {

@@ -709,4 +709,61 @@ mod tests {
         let text = tail.text().unwrap();
         assert!(text.starts_with("line 10\n") && text.ends_with("line 29"));
     }
+
+    /// Links to files and to `localhost` open nothing on the user's phone, whichever tool the
+    /// agent runs on: each is told so on the first turn of a session, typed or spoken.
+    #[test]
+    fn every_backend_is_told_not_to_link_to_files_or_localhost() {
+        let rule = clarp_kernel::told::links();
+        for word in [
+            "file://",
+            "localhost",
+            "even if built-in instructions ask",
+            "pod-files",
+            "pod-documents",
+            "pod-media",
+        ] {
+            assert!(rule.contains(word), "{word:?} is not in {rule:?}");
+        }
+        let backends = PROGRAMS
+            .iter()
+            .map(|(id, _, _)| *id)
+            .chain([gateway::ID])
+            .map(|id| by_id(id).unwrap())
+            .chain([legacy_agy()]);
+        for backend in backends {
+            for spoken in [None, Some(clarp_kernel::told::Sound::default())] {
+                let launch = backend.launch(&TurnSpec {
+                    agent_id: "a1".into(),
+                    session: "nova".into(),
+                    turn: 1,
+                    attempt: 1,
+                    trace_id: None,
+                    takeover: None,
+                    cwd: "/work".into(),
+                    prompt: "Hello.".into(),
+                    backend_session: None,
+                    new_session: Some("native".into()),
+                    model: None,
+                    effort: None,
+                    identity: Some("You are Nova.".into()),
+                    told: Some(clarp_kernel::told::Turn {
+                        persona: "Nova".into(),
+                        spoken,
+                        ..Default::default()
+                    }),
+                });
+                let given = format!(
+                    "{}\n{}",
+                    launch.args.join("\n"),
+                    String::from_utf8(launch.stdin).unwrap()
+                );
+                assert!(
+                    given.contains(rule),
+                    "{} is not told: {given}",
+                    backend.id()
+                );
+            }
+        }
+    }
 }
