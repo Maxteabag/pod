@@ -20,7 +20,11 @@ struct Screen {
 
 impl Screen {
     fn new() -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        Self::at(0)
+    }
+
+    fn at(port: u16) -> Self {
+        let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
         let port = listener.local_addr().unwrap().port();
         let (watched, stopped) = (
             Arc::new(AtomicU64::new(0)),
@@ -72,7 +76,7 @@ impl Drop for Screen {
 }
 
 fn wanted(session: &str, port: u16) -> Value {
-    json!({ "session": session, "title": "Sign in to the bank", "reason": "BankID needs you", "vnc_port": port })
+    json!({ "session": session, "title": "Pass the human check", "reason": "Tick the box", "vnc_port": port })
 }
 
 /// Has the agent hand its browser over, with the token agents have.
@@ -164,7 +168,7 @@ fn an_agent_hands_its_browser_over_and_only_on_this_machine() {
     let stands = |made: &Value| {
         made["expires_at_ms"].as_i64().unwrap() - made["created_at_ms"].as_i64().unwrap()
     };
-    assert_eq!(stands(&made), 300_000);
+    assert_eq!(stands(&made), 3_600_000);
 
     // The card in the chat carries what an app needs to draw it, and no address of the browser.
     let card = card(&host, &made);
@@ -175,7 +179,7 @@ fn an_agent_hands_its_browser_over_and_only_on_this_machine() {
     assert_eq!(
         card["payload"],
         json!({
-            "handoff_id": id, "title": "Sign in to the bank", "reason": "BankID needs you",
+            "handoff_id": id, "title": "Pass the human check", "reason": "Tick the box",
             "status": "active", "expires_at_ms": made["expires_at_ms"], "ws_path": made["ws_path"],
         })
     );
@@ -420,6 +424,54 @@ fn the_owners_word_ends_every_look_and_is_told_to_the_agent_once() {
         let said: Value = serde_json::from_str(waited["stdout"].as_str().unwrap()).unwrap();
         assert_eq!(said, ended);
     }
+}
+
+#[test]
+fn a_browser_that_is_gone_is_said_to_be_and_works_again_once_it_is_back() {
+    let place = Place::new("handoff-gone");
+    let host = place.start_with_token(OWNER);
+    let session = host.new_agent("Echo");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let made = handed(&host, &session, port);
+    let path = made["ws_path"].as_str().unwrap();
+    let ticket = format!("/browser-handoffs/{}/ticket", id_of(&made));
+    let wait = ["browser-handoff", "wait", id_of(&made)];
+
+    // It closes under the owner's eyes: the look ends with a code that says just that.
+    let mut socket = socket_at(&host, OWNER, path).unwrap();
+    let (mut viewer, _) = listener.accept().unwrap();
+    viewer.write_all(BANNER).unwrap();
+    hears(&mut socket, BANNER);
+    drop((listener, viewer));
+    assert_eq!(closed(socket), Some(4502));
+    wait_for("the agent to be told", || !told(&host, &made).is_empty());
+
+    // Whoever comes for it now is told the same, on the socket and with the ticket for one.
+    for _ in 0..2 {
+        assert_eq!(closed(socket_at(&host, OWNER, path).unwrap()), Some(4502));
+        let (status, why) = host.ask("POST", &ticket, Some(&json!({})));
+        assert_eq!((status, &why["code"]), (502, &json!("browser_closed")));
+    }
+    // An agent that sits and waits for its user learns that they cannot get in.
+    let waited = tool_as_agent(&host, &wait, 0);
+    assert_eq!(waited["exit"], 5, "{waited}");
+    assert!(waited["stdout"].as_str().unwrap().contains("closed"));
+
+    // Shown at the same port again, the same card opens it.
+    let screen = Screen::at(port);
+    assert_eq!(tool_as_agent(&host, &wait, 0)["again_ms"], 1_000);
+    assert_eq!(host.ask("POST", &ticket, Some(&json!({}))).0, 200);
+    let mut socket = socket_at(&host, OWNER, path).unwrap();
+    works(&mut socket);
+    screen.watched_by(1);
+    assert_eq!(
+        host.get(&format!("/browser-handoffs/{}", id_of(&made)))["status"],
+        "active"
+    );
+    let said = told(&host, &made);
+    assert_eq!(said.len(), 1, "told once: {said:?}");
+    assert!(said[0].contains(&format!("port {port}")), "{said:?}");
 }
 
 #[test]

@@ -25,6 +25,17 @@ fn owner(app: &App, principal: &Principal, headers: &HeaderMap) -> Result<(), Ap
     Ok(())
 }
 
+/// What the owner is told where the browser itself is gone. `code` is for the app, which says it
+/// in the owner's language.
+fn browser_gone() -> ApiError {
+    let why = "the agent's browser has closed; its agent has been told";
+    ApiError::custom(
+        StatusCode::BAD_GATEWAY,
+        why.to_owned(),
+        json!({ "error": why, "code": "browser_closed", "status": "active" }),
+    )
+}
+
 /// The handoff, where it is still open.
 async fn open(app: &App, handoff_id: &str) -> Result<Record, ApiError> {
     let record = record(app, handoff_id).await?;
@@ -72,6 +83,10 @@ async fn ticket(
 ) -> Result<Json<Value>, ApiError> {
     owner(&app, &principal, &headers)?;
     let record = open(&app, &handoff_id).await?;
+    // A web view cannot read why a socket was refused: it learns here that there is no browser.
+    if super::dialled(&app, &record).await.is_none() {
+        return Err(browser_gone());
+    }
     let now = app.clock.now_ms();
     let (ticket, expires_at_ms) = app.handoffs.ticket(&handoff_id, principal, now);
     Ok(Json(json!({
@@ -99,18 +114,21 @@ async fn watch(
         let why = "upgrade required (websocket)";
         return Err(ApiError::new(StatusCode::UPGRADE_REQUIRED, why));
     }
-    let unseen = |why: &str| ApiError::new(StatusCode::BAD_GATEWAY, why);
-    let address = record
-        .address()
-        .ok_or_else(|| unseen("the browser is not shown on this machine"))?;
-    let screen = stream::dialled(address).await.map_err(|why| {
-        eprintln!("clarp-host: the screen of browser handoff {handoff_id} did not answer: {why}");
-        unseen("the browser's screen did not answer")
-    })?;
+    let screen = super::dialled(&app, &record).await;
     Ok(socket
         .speaking(stream::PROTOCOL)
         .with_heartbeat(stream::HEARTBEAT)
-        .open(move |line| stream::carried(line, screen, over)))
+        .open(move |line| async move {
+            match screen {
+                Some(screen) => {
+                    let gone = async move { super::dialled(&app, &record).await.is_none() };
+                    stream::carried(line, screen, over, gone).await;
+                }
+                // Said on the socket and not by refusing it: a close code is what a web view and a
+                // client of the relay can read too.
+                None => stream::closed(line, stream::BROWSER_GONE).await,
+            }
+        }))
 }
 
 async fn ended(

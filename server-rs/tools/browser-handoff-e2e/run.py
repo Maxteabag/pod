@@ -9,9 +9,14 @@ reads VERIFIED and the page's session cookie from the browser it had open all al
 
     server-rs/tools/browser-handoff-e2e/run.py --host-binary server-rs/dist/clarp-host --out DIR
 
-It needs Xvfb and Chromium, and x11vnc for the private display's VNC server. Without x11vnc the
-display is served by the small RFB server below (`--vnc builtin`), which reads Xvfb's own
-framebuffer and hands input to the display with the XTest extension. Everything runs on loopback,
+It needs Chromium and a private display with a VNC server, one of:
+
+    --vnc wayvnc    a headless sway of its own, shown by wayvnc (what is used where both are there)
+    --vnc x11vnc    Xvfb, shown by x11vnc
+    --vnc builtin   Xvfb, shown by the small RFB server below, which reads Xvfb's own framebuffer
+                    and hands input to the display with the XTest extension
+
+Everything runs on loopback,
 in a folder of its own that is removed at the end. Standard library only. Exits 0 when every step
 held; DIR gets what the owner saw, before and after, and report.json.
 """
@@ -393,18 +398,32 @@ def run(options, root, started):
     page = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
     threading.Thread(target=page.serve_forever, daemon=True).start()
 
-    # The agent's private browser: an offscreen display nobody sees.
-    reading, writing = os.pipe()
-    start(["Xvfb", "-displayfd", str(writing), "-screen", "0", f"{WIDTH}x{HEIGHT}x24", "-nolisten", "tcp",
-           "-fbdir", str(root / "screen")], env=plain, pass_fds=[writing], stderr=subprocess.DEVNULL)
-    os.close(writing)
-    with os.fdopen(reading) as said:
-        display = ":" + said.readline().strip()
-    browser = start([options.chromium, f"--user-data-dir={root / 'profile'}", "--ozone-platform=x11",
+    # The agent's private browser: an offscreen display nobody sees. Nothing of the display this is
+    # started from is in `plain`.
+    if options.vnc == "wayvnc":
+        runtime = root / "rt"
+        runtime.mkdir(mode=0o700)
+        (root / "sway.conf").write_text(
+            f"output HEADLESS-1 resolution {WIDTH}x{HEIGHT}\ndefault_border none\nxwayland disable\n")
+        shown = {"XDG_RUNTIME_DIR": str(runtime)}
+        start(["sway", "-c", str(root / "sway.conf")], stdout=subprocess.DEVNULL, stderr=open(root / "sway.log", "wb"),
+              env={**plain, **shown, "WLR_BACKENDS": "headless", "WLR_LIBINPUT_NO_DEVICES": "1", "WLR_RENDERER": "pixman"})
+        sockets = lambda: [p.name for p in runtime.glob("wayland-*") if not p.name.endswith(".lock")]
+        shown["WAYLAND_DISPLAY"] = until("the private compositor", sockets)[0]
+        platform = "wayland"
+    else:
+        reading, writing = os.pipe()
+        start(["Xvfb", "-displayfd", str(writing), "-screen", "0", f"{WIDTH}x{HEIGHT}x24", "-nolisten", "tcp",
+               "-fbdir", str(root / "screen")], env=plain, pass_fds=[writing], stderr=subprocess.DEVNULL)
+        os.close(writing)
+        with os.fdopen(reading) as said:
+            display = ":" + said.readline().strip()
+        shown, platform = {"DISPLAY": display}, "x11"
+    browser = start([options.chromium, f"--user-data-dir={root / 'profile'}", f"--ozone-platform={platform}",
                      "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check", "--disable-gpu",
                      "--password-store=basic", "--window-position=0,0", f"--window-size={WIDTH},{HEIGHT}",
                      f"--app=http://127.0.0.1:{page.server_port}/"],
-                    env={**plain, "DISPLAY": display}, stdout=subprocess.DEVNULL, stderr=open(root / "browser.log", "wb"))
+                    env={**plain, **shown}, stdout=subprocess.DEVNULL, stderr=open(root / "browser.log", "wb"))
     port_file = root / "profile/DevToolsActivePort"
     port = until("the browser", lambda: port_file.exists() and port_file.read_text().split("\n")[0], 40)
     agent = Agent(port)
@@ -413,12 +432,21 @@ def run(options, root, started):
     agent.ask("Runtime.evaluate", expression="document.getElementById('box').click()")
     step("a scripted click does not get past it", agent.state() == "NOT VERIFIED", agent.state())
 
-    if options.vnc == "x11vnc":
+    if options.vnc != "builtin":
         with socket.socket() as free:
             free.bind(("127.0.0.1", 0))
             vnc_port = free.getsockname()[1]
-        start(["x11vnc", "-display", display, "-localhost", "-rfbport", str(vnc_port), "-nopw", "-forever", "-shared",
-               "-quiet", "-noipv6"], env=plain, stdout=subprocess.DEVNULL, stderr=open(root / "vnc.log", "wb"))
+
+    def show():
+        """Starts the display's VNC server, as an agent does."""
+        if options.vnc == "wayvnc":
+            return start(["wayvnc", "127.0.0.1", str(vnc_port)], env={**plain, **shown}, stdout=subprocess.DEVNULL,
+                         stderr=open(root / "vnc.log", "ab"))
+        return start(["x11vnc", "-display", display, "-localhost", "-rfbport", str(vnc_port), "-nopw", "-forever", "-shared",
+               "-quiet", "-noipv6"], env=plain, stdout=subprocess.DEVNULL, stderr=open(root / "vnc.log", "ab"))
+
+    if options.vnc != "builtin":
+        server = show()
     else:
         listener, screen = socket.create_server(("127.0.0.1", 0)), Display(display, root / "screen")
         vnc_port = listener.getsockname()[1]
@@ -462,10 +490,34 @@ def run(options, root, started):
         "reason": "The page wants a person to tick the box.", "vnc_port": vnc_port, "expires_in_secs": 120})
     step("the agent hands its browser over", status == 201, handoff.get("handoff_id", handoff))
     path, one = handoff["ws_path"], f"/browser-handoffs/{handoff['handoff_id']}"
+
+    def told(words=""):
+        turns = ask(address, token, "GET", f"/log?session={session}&limit=50")[1]["turns"]
+        said = [json.dumps(turn) for turn in turns if turn.get("role") == "user"]
+        return [turn for turn in said if handoff["handoff_id"] in turn and words in turn]
+
     bearer = lambda who: [f"Authorization: Bearer {who}"]
     step("an agent may not look through the Host", refused(address, path, bearer(agent_token)) == 403)
     step("nor say that the owner is done", ask(address, agent_token, "POST", one + "/done", {})[0] == 403)
     step("nor may a stranger look", refused(address, path) == 401)
+
+    if options.vnc != "builtin":
+        # The owner comes and the browser's VNC server is dead: they are told what is wrong, the
+        # agent is told to bring it back, and the card they have goes on working.
+        server.terminate()
+        server.wait(10)
+        early = Socket(address, path, bearer(token))
+        try:
+            early.frame()
+        except ConnectionError:
+            pass
+        step("a browser that is gone is said to be gone", early.closed == 4502, f"code {early.closed}")
+        status, why = ask(address, token, "POST", one + "/ticket", {})
+        step("with the ticket too", (status, why.get("code")) == (502, "browser_closed"))
+        until("the agent to be told", told)
+        step("and its agent is told, once", len(told()) == 1)
+        server = show()
+        until("the display's VNC server again", listening)
 
     _, ticket = ask(address, token, "POST", one + "/ticket", {})
     owner = Owner(Socket(address, f"{path}?ticket={ticket['ticket']}"))
@@ -511,11 +563,8 @@ def run(options, root, started):
     card = next(card for card in cards["artifacts"] if card["artifact_id"] == handoff["artifact_id"])
     step("so does the card in the chat", (card["status"], card["payload"]["status"]) == ("completed", "done"))
 
-    def told():
-        turns = ask(address, token, "GET", f"/log?session={session}&limit=50")[1]["turns"]
-        return [turn for turn in turns if handoff["handoff_id"] in json.dumps(turn) and turn.get("role") == "user"]
-
-    step("and the agent was woken with it", len(until("the agent to be told", told)) == 1)
+    until("the agent to be told", lambda: told("pressed Done"))
+    step("and the agent was woken with it", len(told("pressed Done")) == 1)
 
     cookie = agent.cookie()
     step("the agent's own browser, the same one, is past the page", agent.state() == "VERIFIED" and browser.poll() is None,
@@ -530,15 +579,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--host-binary", required=True, type=lambda path: str(Path(path).resolve()))
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--vnc", choices=["auto", "x11vnc", "builtin"], default="auto")
+    parser.add_argument("--vnc", choices=["auto", "wayvnc", "x11vnc", "builtin"], default="auto")
     parser.add_argument("--chromium", default=next(
         (path for path in ["/usr/lib/chromium/chromium", *map(shutil.which, ["chromium", "google-chrome"])]
          if path and os.path.exists(path)), None))
     options = parser.parse_args()
-    if not options.chromium or not shutil.which("Xvfb"):
-        raise SystemExit("this needs Chromium and Xvfb")
     if options.vnc == "auto":
-        options.vnc = "x11vnc" if shutil.which("x11vnc") else "builtin"
+        options.vnc = ("wayvnc" if shutil.which("wayvnc") and shutil.which("sway") else
+                       "x11vnc" if shutil.which("x11vnc") else "builtin")
+    needs = {"wayvnc": ["sway", "wayvnc"], "x11vnc": ["Xvfb", "x11vnc"], "builtin": ["Xvfb"]}[options.vnc]
+    if not options.chromium or not all(map(shutil.which, needs)):
+        raise SystemExit(f"this needs Chromium and {' and '.join(needs)}")
     print(f"browser {options.chromium}, VNC server {options.vnc}")
     options.out.mkdir(parents=True, exist_ok=True)
     root, started, held = Path(tempfile.mkdtemp(prefix="browser-handoff-", dir="/var/tmp")), [], False
@@ -556,7 +607,7 @@ def main():
         report = {"held": held, "vnc": options.vnc, "steps": steps}
         (options.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
         if not held:
-            for name in ["browser.log", "vnc.log", "host.log"]:
+            for name in ["sway.log", "browser.log", "vnc.log", "host.log"]:
                 if (root / name).exists():
                     print(f"--- {name}\n" + (root / name).read_text(errors="replace")[-2000:], file=sys.stderr)
         shutil.rmtree(root, ignore_errors=True)

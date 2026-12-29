@@ -39,6 +39,10 @@ const LONGEST_WORDS: usize = 1024 * 1024;
 
 const TILE: usize = 64;
 
+/// The Host closes with this when the browser itself is gone, while it is
+/// still handed over: its agent can bring it back.
+const BROWSER_GONE: u16 = 4502;
+
 /// The browser's screen as last drawn: `rgba` has four bytes a pixel, the
 /// fourth always 255.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -156,6 +160,10 @@ impl<S: Stream<Item = Result<Message, Error>> + Unpin> Incoming<S> {
                 Some(Ok(Message::Binary(bytes))) => self.held.extend_from_slice(&bytes),
                 Some(Ok(Message::Close(said))) => {
                     return Err(match said {
+                        // i18n: live browser window, message: the agent's browser is not running any more; its agent was told, and may start it again
+                        Some(said) if u16::from(said.code) == BROWSER_GONE => Ended::Lost(tr!(
+                            "The agent's browser has closed. The agent has been told; try again in a moment."
+                        )),
                         Some(said) if !matches!(said.code, CloseCode::Normal | CloseCode::Away) => {
                             if said.reason.is_empty() { broken(said.code) } else { Ended::Lost(said.reason.to_string()) }
                         }
@@ -917,5 +925,16 @@ mod tests {
         };
         let (ended, ()) = tokio::join!(watch(socket, inputs, &on, || {}), played);
         assert!(matches!(ended, Ended::Lost(why) if why.contains("password")));
+    }
+
+    #[tokio::test]
+    async fn a_browser_that_has_closed_is_not_called_a_lost_connection() {
+        let (socket, mut browser) = pair().await;
+        let (_input, inputs) = unbounded_channel();
+        let on = Mutex::new(Screen::default());
+        let gone = CloseFrame { code: CloseCode::from(BROWSER_GONE), reason: "words for a log".into() };
+        browser.0.frames.close(Some(gone)).await.unwrap();
+        let ended = watch(socket, inputs, &on, || {}).await;
+        assert!(matches!(ended, Ended::Lost(why) if why.starts_with("The agent's browser has closed.")));
     }
 }

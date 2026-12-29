@@ -52,3 +52,7 @@ msgstr "智能体的浏览器要求输入密码，因此无法显示。"
 msgctxt "badge"
 msgid "Done"
 msgstr "完成"
+
+#. live browser window, message: the agent's browser is not running any more; its agent was told, and may start it again
+msgid "The agent's browser has closed. The agent has been told; try again in a moment."
+msgstr "智能体的浏览器已关闭。已通知智能体，请稍后重试。"

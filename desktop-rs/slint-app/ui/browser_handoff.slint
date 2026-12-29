@@ -157,6 +157,7 @@ export component BrowserHandoffViewer inherits Modal {
                 if BrowserHandoffBridge.problem != "": HorizontalLayout {
                     alignment: center;
                     TextButton {
+                        accessible-id: "browser-handoff-again";
                         // i18n: live browser window, button under a message that the picture was lost: connect again
                         text: @tr("Try again");
                         clicked => { BrowserHandoffBridge.connect-again(); }

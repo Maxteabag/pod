@@ -1,6 +1,6 @@
 ---
 name: pod-browser-handoff
-description: Hand the browser you are driving to the user, live, from the chat, when a page needs a person - a login, a password or one-time code, BankID, a CAPTCHA or another human check, a consent only they may give. They see the page in the Pod app, use it with their own pointer and keyboard and press Done; you go on in the same browser, signed in. Use instead of asking for a password in chat or asking the user to do it on their own machine.
+description: Hand the browser you are driving to the user, live, from the chat, when a page stops you at something only a person can pass - a CAPTCHA or other human check, an approval on their phone (BankID, a sign-in prompt), a one-time code, a consent only they may give. They see the page in the Pod app, use it with their own pointer and keyboard and press Done; you go on in the same browser. Not for typing passwords. Use instead of asking the user to do the step on their own machine.
 ---
 
 # Hand your browser to the user
@@ -9,6 +9,18 @@ Needs a Host with contract 335 (`browser_handoff` in `GET /server-info`). Pod
 Desktop draws the card with **Open live browser**, **Done** and **Cancel**, and
 shows the browser inside the app. An iPhone or iPad needs an app version that
 supports live browsers; an older app shows a plain card and cannot open it.
+
+## What it is for, and what it is not
+
+For a CAPTCHA, a press-and-hold, an approval the user gives on their phone, a
+one-time code, a consent.
+
+**Not for passwords or other lasting secrets.** Away from home the stream goes
+through the Pod relay, which ends the encryption and could read what is shown
+and typed. Fill the user name and the password in yourself first, from the vault
+(for example `sol-browser fill --vault`), and hand over at the check that is
+left. The keyboard works, for an e-mail address or a code that is worthless a
+minute later.
 
 ## Before you ask
 
@@ -19,49 +31,63 @@ supports live browsers; an older app shows a plain card and cannot open it.
   from 1024 up, **without a VNC password**. The Host refuses any other address,
   and the Host is what checks that it is the user who is looking.
 - Show the private display only. Never point it at the user's own desktop.
+- People often come half an hour later or more. The browser and its VNC server
+  must outlive your turn (start them detached) and stand for as long as the card.
+
+For a private Wayland compositor, which is what `sol-browser -s NAME start
+--human URL` gives you, use that session's own `XDG_RUNTIME_DIR` and
+`WAYLAND_DISPLAY`, never the ones your shell inherited:
+
+```bash
+XDG_RUNTIME_DIR=... WAYLAND_DISPLAY=... setsid nohup wayvnc 127.0.0.1 5911 </dev/null >wayvnc.log 2>&1 &
+```
 
 For a private X display (`Xvfb :N`):
 
 ```bash
-x11vnc -display :N -localhost -rfbport 5911 -nopw -forever -shared -quiet
+setsid nohup x11vnc -display :N -localhost -rfbport 5911 -nopw -forever -shared </dev/null >x11vnc.log 2>&1 &
 ```
 
-For a private Wayland compositor (with its own `XDG_RUNTIME_DIR` and
-`WAYLAND_DISPLAY`):
+Use a free port for each browser, and check that nothing listened there before:
+an older server on the port would show the user another browser.
 
-```bash
-wayvnc 127.0.0.1 5911
-```
-
-Use a free port for each browser, and keep both the browser and the VNC server
-running until the handoff has ended.
-
-## Ask and wait
+## Ask
 
 ```bash
 pod-admin browser-handoff create --session "$CLARP_SESSION" \
-  --title "Sign in to the bank" \
-  --reason "The bank asks for your BankID. Sign in, stop at the overview and press Done." \
-  --vnc-port 5911 --expires-in 600
-pod-admin browser-handoff wait bh_... --timeout 600
+  --title "Pass the human check" \
+  --reason "The ticket office wants a person. Tick the box, then press Done." \
+  --vnc-port 5911
 ```
 
-`create` puts the card in your chat and prints JSON with the `handoff_id`. The
-reason is all the user reads before they open it: say what is on the screen,
-what to do, and where to stop. It stays open for 300 seconds unless you give
-`--expires-in` (30 to 3600).
+It puts the card in your chat and prints JSON with the `handoff_id`. The reason
+is all the user reads before they open it: say what is on the screen, what to
+do, and where to stop. The card stands for an hour unless you give
+`--expires-in` (30 to 3600 seconds).
 
-`wait` exits with:
+Then end your turn. You are told in a message when the user is done, cancels, or
+does not come in time. Only when the user is there with you, wait for them:
 
-- `0`: the user pressed Done. Look at the page to see what they did; Done means
-  they are finished, not that it worked.
-- `3`: they cancelled, or the time ran out. Do not open it again at once. Say
-  what is blocked and let them choose.
-- `4`: your `--timeout` passed first. The handoff may still be open.
+```bash
+pod-admin browser-handoff wait bh_... --timeout 300
+```
 
-You don't have to wait: the answer also comes to you as a message, so you can end
-your turn. While it is open, leave the page alone: you and the user share one
-pointer.
+- exit `0`: the user pressed Done. Look at the page to see what they did; Done
+  means they are finished, not that it worked.
+- exit `3`: they cancelled, or the time ran out. Do not open it again at once.
+  Say what is blocked and let them choose.
+- exit `4`: your `--timeout` passed first. The handoff may still be open. Without
+  `--timeout` it waits for as long as the card stands.
+- exit `5`: they came, and your browser was not there. See below.
+
+While it is open, leave the page alone: you and the user share one pointer.
+
+## When the browser has closed
+
+If the user opens the card and nothing answers at the port, they are told that
+your browser has closed, and you get a message. Start the browser again at the
+page that needs them, show it at **the same port**, and tell them it is ready.
+The same card works again; do not make another one.
 
 ## Afterwards
 

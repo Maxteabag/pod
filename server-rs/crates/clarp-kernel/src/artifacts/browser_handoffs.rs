@@ -1,6 +1,6 @@
 //! The card of a live browser an agent hands to its user: made once, ended once.
 //!
-//! An agent that meets a gate only a person can pass (a login, a CAPTCHA, a signature) shows its
+//! An agent that meets a gate only a person can pass (a CAPTCHA, an approval on a phone) shows its
 //! private browser to its user on a `browser_handoff` artifact. The card is made and ended by the
 //! Host's own desk of handoffs alone: an artifact of this kind that anyone could write would let
 //! an agent point its user at a screen the Host never agreed to carry.
@@ -63,6 +63,18 @@ impl End {
         };
         format!("[Browser handoff {handoff_id}, \"{title}\": {what}]")
     }
+}
+
+/// What the agent is told when its user opened the browser and nothing answered where it was
+/// said to be shown.
+pub fn silent(title: &str, handoff_id: &str, vnc_port: u16) -> String {
+    format!(
+        "[Browser handoff {handoff_id}, \"{title}\": The user opened the live browser, but nothing \
+         answers at port {vnc_port} of this machine any more: the browser or its VNC server has \
+         closed. If you have not brought it back already, start the browser again, at the page \
+         that needs them, and show it at the same port. The card is still open and works again \
+         from then on, so do not make another; tell the user when it is ready.]"
+    )
 }
 
 impl ArtifactBook {

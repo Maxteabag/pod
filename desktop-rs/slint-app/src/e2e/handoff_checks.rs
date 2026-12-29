@@ -94,11 +94,12 @@ pub(super) fn run(out: String) {
         let out = out.clone();
         move || shot(&out, name)
     };
-    let (asked, opened, passed, done, over) = (
+    let (asked, opened, passed, done, gone, over) = (
         shots("handoff-card-active"),
         shots("handoff-viewer-asks"),
         shots("handoff-viewer-verified"),
         shots("handoff-card-done"),
+        shots("handoff-viewer-browser-closed"),
         shots("handoff-cards-over"),
     );
     let stages: Vec<Stage> = vec![
@@ -135,7 +136,7 @@ pub(super) fn run(out: String) {
                 check(item.context.starts_with("The ticket office wants") && item.summary.is_empty(), "the card gives the reason once");
                 check(item.action == "Open live browser", "the card opens the live browser");
                 let left = item.handoff_until - window.global::<crate::ArtifactBridge>().get_now();
-                check((200..=290).contains(&left), &format!("the card counts down to its end ({left} s left)"));
+                check((3500..=3590).contains(&left), &format!("the card counts down to its end ({left} s left)"));
                 let buttons = ["open", "done", "cancel"].map(|what| placed(window, &format!("handoff-{what}:browser-handoff-tickets")));
                 check(buttons.iter().all(Option::is_some), "it has Open live browser, Done and Cancel");
                 resolved(window, "receipt", "Done");
@@ -249,6 +250,50 @@ pub(super) fn run(out: String) {
                     return false;
                 }
                 resolved(window, "parcel", "Expired");
+                true
+            }),
+        ),
+        (
+            "another browser closes before it is opened",
+            Box::new(|_, _, _| {
+                let gone = control("/__control/handoff-gone/bh_lease", &json!({}));
+                check(gone.is_ok(), "the agent's browser closes");
+                true
+            }),
+        ),
+        ("open it", Box::new(|_, window, _| click_card(window, "handoff-open:browser-handoff-lease"))),
+        (
+            "the window says that the browser has closed",
+            Box::new(move |_, window, elapsed| {
+                let problem = window.global::<BrowserHandoffBridge>().get_problem();
+                if elapsed < Duration::from_millis(400) || problem.is_empty() || placed(window, "browser-handoff-again").is_none() {
+                    return false;
+                }
+                check(problem.starts_with("The agent's browser has closed."), &format!("it says so plainly ({problem})"));
+                gone();
+                let back = control("/__control/handoff-back/bh_lease", &json!({}));
+                check(back.is_ok(), "the agent starts it again");
+                click(window, "browser-handoff-again")
+            }),
+        ),
+        (
+            "Try again shows it",
+            Box::new(|_, window, _| {
+                if picture(window).is_none() {
+                    return false;
+                }
+                check(window.global::<BrowserHandoffBridge>().get_problem().is_empty(), "the message is gone");
+                window.global::<BrowserHandoffBridge>().invoke_leave();
+                true
+            }),
+        ),
+        (
+            "putting the window away leaves it handed over",
+            Box::new(|_, _, elapsed| {
+                if elapsed < Duration::from_millis(300) || is_open() {
+                    return false;
+                }
+                check(card("lease").is_some_and(|item| item.handoff_active), "the card is still open");
                 true
             }),
         ),

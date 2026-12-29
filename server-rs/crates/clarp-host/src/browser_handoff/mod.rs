@@ -1,5 +1,5 @@
 //! A live browser, handed to its owner: an agent that drives a private browser meets a gate only a
-//! person can pass (a login, a CAPTCHA, a signature on a phone), and its owner takes the mouse for
+//! person can pass (a CAPTCHA, an approval on a phone), and its owner takes the mouse for
 //! a moment, from the chat, wherever they are.
 //!
 //! ```text
@@ -15,7 +15,10 @@
 //! - The Host carries bytes to this machine's own loopback and nowhere else. The address is judged
 //!   when it is given and again when it is dialled ([`Record::address`]): a record is a file.
 //! - An agent opens a handoff and reads how it stands. Only the owner looks at the browser, works
-//!   it, or says that it is over: what is typed there is their password.
+//!   it, or says that it is over: they may be signed in there. The relay, where one is used, can
+//!   read what it carries, so this is no way to hand over a password.
+//! - A browser that is gone is said to be gone, to the owner who came for it and to its agent,
+//!   which can show it at the same port again ([`dialled`]).
 //! - A handoff has a time. Its end, by the owner's word or by the clock, ends every stream of it at
 //!   once, and tells the agent.
 //!
@@ -25,15 +28,18 @@
 mod routes;
 mod stream;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use clarp_kernel::artifacts::browser_handoffs::End;
+use clarp_kernel::artifacts::browser_handoffs::{self, End};
+use clarp_kernel::conversation::Message;
+use clarp_kernel::turn::{Admission, Origin};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio::net::TcpStream;
 use tokio::sync::watch;
 
 use crate::edge::{ApiError, App, Principal};
@@ -50,7 +56,8 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 )];
 
 /// How long a handoff stands where the agent does not say, and the least and most it may say.
-const STANDS_SECS: u64 = 300;
+/// An hour where it does not: people come to a card like this half an hour later and more.
+const STANDS_SECS: u64 = 3600;
 const STANDS_BETWEEN: std::ops::RangeInclusive<u64> = 30..=3600;
 /// Ports below this belong to the machine's own services.
 const PORT_LEAST: u16 = 1024;
@@ -236,6 +243,8 @@ pub struct Desk {
     /// stream is over when this end is dropped: no stream outlives its handoff.
     open: Mutex<HashMap<String, watch::Sender<()>>>,
     tickets: Mutex<HashMap<String, Ticket>>,
+    /// The open handoffs whose browser did not answer when it was last dialled.
+    unseen: Mutex<HashSet<String>>,
     /// Held while the end of a handoff is written: it has one.
     ending: tokio::sync::Mutex<()>,
 }
@@ -262,6 +271,21 @@ impl Desk {
     /// Ends every stream of a handoff.
     fn closed(&self, handoff_id: &str) {
         held(&self.open).remove(handoff_id);
+        self.answers(handoff_id);
+    }
+
+    /// The browser of a handoff answers, or is not asked for any more.
+    fn answers(&self, handoff_id: &str) {
+        held(&self.unseen).remove(handoff_id);
+    }
+
+    /// The browser of a handoff does not answer. True the first time since it last did.
+    fn silent(&self, handoff_id: &str) -> bool {
+        held(&self.unseen).insert(handoff_id.to_owned())
+    }
+
+    fn is_silent(&self, handoff_id: &str) -> bool {
+        held(&self.unseen).contains(handoff_id)
     }
 
     fn ticket(&self, handoff_id: &str, owner: Principal, now: i64) -> (String, i64) {
@@ -335,6 +359,62 @@ async fn keep(app: &App, record: &Record) -> Result<(), ApiError> {
         .keep(KIND, record.handoff_id.clone(), Some(kept))
         .await?;
     Ok(())
+}
+
+/// Dials the browser of a handoff that is open. `None`: it does not answer, and its agent has been
+/// told, once until it answers again. The handoff stays open: the agent can show the browser at the
+/// same port again, and the owner's next try sees it.
+async fn dialled(app: &App, record: &Record) -> Option<TcpStream> {
+    let id = &record.handoff_id;
+    let why = match record.address() {
+        None => "it is not shown on this machine".to_owned(),
+        Some(address) => match stream::dialled(address).await {
+            Ok(screen) => {
+                app.handoffs.answers(id);
+                return Some(screen);
+            }
+            Err(why) => why.to_string(),
+        },
+    };
+    // One that ended meanwhile has nobody waiting for its browser.
+    if app.handoffs.over(id).is_some() && app.handoffs.silent(id) {
+        eprintln!("clarp-host: the browser of handoff {id} does not answer: {why}");
+        tokio::spawn(told_of_silence(app.clone(), record.clone()));
+    }
+    None
+}
+
+/// Tells the agent that its user came to a browser that is not there.
+async fn told_of_silence(app: App, record: Record) {
+    let directory = app.fleet.directory();
+    let Some(member) = directory.by_id(&record.agent_id) else {
+        return;
+    };
+    let message = Message {
+        id: format!("browser-handoff-silent-{}", ids::hex(8)),
+        text: browser_handoffs::silent(&record.title, &record.handoff_id, record.vnc_port),
+        origin: Origin::Trigger {
+            name: "automation".to_owned(),
+        },
+        trace_id: Some(ids::hex(8)),
+        sender: None,
+        client: None,
+        ..Message::default()
+    };
+    if let Err(why) = member.agent.send(message, Admission::Queue).await {
+        eprintln!(
+            "clarp-host: the agent of browser handoff {} was not told that its browser is gone: {}",
+            record.handoff_id, why.0
+        );
+        // The owner's next try tells it.
+        app.handoffs.answers(&record.handoff_id);
+    }
+}
+
+/// Whether the browser of an open handoff is known to be gone, for an agent that waits: it is
+/// asked for again first, since the agent may have brought it back.
+pub(crate) async fn is_gone(app: &App, record: &Record) -> bool {
+    app.handoffs.is_silent(&record.handoff_id) && dialled(app, record).await.is_none()
 }
 
 /// Opens a handoff for an agent: its record, its card, and the clock on it.

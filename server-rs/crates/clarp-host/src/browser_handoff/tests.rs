@@ -44,7 +44,7 @@ fn what_is_asked_for_is_held_to_its_bounds() {
     assert_eq!(with("title", json!(" Sign in ")).unwrap().title, "Sign in");
     assert_eq!(
         with("expires_in_secs", Value::Null).unwrap().stands_secs,
-        300
+        3600
     );
     for secs in [30, 3600] {
         assert_eq!(
@@ -127,4 +127,17 @@ async fn the_end_of_a_handoff_is_heard_by_whoever_serves_it() {
     desk.closed("bh_1");
     assert!(over.changed().await.is_err());
     assert!(desk.over("bh_1").is_none());
+}
+
+#[test]
+fn a_browser_that_does_not_answer_is_told_of_once_until_it_does() {
+    let desk = Desk::default();
+    let _over = desk.opened("bh_1");
+    assert!(desk.silent("bh_1") && desk.is_silent("bh_1"));
+    assert!(!desk.silent("bh_1"), "told already");
+    desk.answers("bh_1");
+    assert!(!desk.is_silent("bh_1"));
+    assert!(desk.silent("bh_1"), "gone again");
+    desk.closed("bh_1");
+    assert!(!desk.is_silent("bh_1"), "nobody waits for it any more");
 }

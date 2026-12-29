@@ -4777,9 +4777,16 @@ or provider inference is created. Feature: `server_home_terminal` (Host contract
 
 Feature `browser_handoff` (Host contract 335). An agent whose private browser
 (an offscreen display with a VNC server on this machine) stands at a step only a
-person can take, a sign-in, BankID or a CAPTCHA, hands that browser to the owner.
+person can take, a CAPTCHA or an approval on their phone, hands that browser to the
+owner.
 The Host carries the screen over its own authenticated door or the relay; the VNC
 port itself is never opened to anyone else.
+
+**Not for passwords or other lasting secrets.** The relay ends the client's TLS in
+its Worker, so what it carries, the screen and the keys, is readable there. An agent
+fills in stored credentials itself before it hands the browser over. A client
+forwards the keyboard all the same: an e-mail address or a one-time code is typed
+often.
 
 | Request | Who | Answer |
 |---|---|---|
@@ -4792,7 +4799,8 @@ port itself is never opened to anyone else.
 The body of the first is `{session, title, reason, vnc_port, vnc_host?,
 expires_in_secs?}`. `vnc_host` is `127.0.0.1` (the default) or `::1`, and nothing
 else: any other address is `400`. `vnc_port` is 1024 or higher.
-`expires_in_secs` is 30 to 3600, and 300 when left out. A handoff is
+`expires_in_secs` is 30 to 3600, and 3600 when left out: people come to such a card
+half an hour later and more. A handoff is
 `{handoff_id, artifact_id, session, title, reason, status, created_at_ms,
 expires_at_ms, resolved_at_ms, ws_path}`; it never names the VNC address.
 
@@ -4815,9 +4823,16 @@ connection. The relay answers the upgrade itself and names no subprotocol, so a
 client that may come over the relay must not ask for one. A client that cannot
 send `Authorization` with an upgrade (a web view) adds `?ticket=`, which works
 once, for this handoff, within 30 seconds; a spent, late or unknown ticket is
-`401`. Before the upgrade the Host answers `404` for an unknown handoff, `410`
-for one that has ended and `502` when nothing answers at the VNC port. Over the
-relay a refusal is a close with code 1011 and the reason.
+`401`. Before the upgrade the Host answers `404` for an unknown handoff and `410`
+for one that has ended. The relay opens the socket first, so there a refusal is a
+close with code 4011 and the reason.
+
+**The browser is gone.** When nothing answers at the VNC port, at the start or in
+the middle, the Host closes the socket with code `4502`, which the relay carries as
+it is, and `/ticket` answers `502` with `{error, code: "browser_closed", status:
+"active"}`. The handoff stays open. The agent is told once, and can show the browser
+at the same port again; a client says that the agent's browser has closed and offers
+to try again.
 
 **The end.** `done`, `cancel` or the time running out closes every socket (code
 1000) and its VNC connection at once, and everything but `GET` answers `410` from
@@ -4825,9 +4840,10 @@ then on. Repeating the same end answers as it did the first time. The agent is
 told in its conversation, as with an answered question.
 
 An agent uses `pod-admin browser-handoff create --session S --title T --reason R
---vnc-port P [--expires-in 300]` and `pod-admin browser-handoff wait <id>
-[--timeout 300]`, which exits 0 on done, 3 on cancelled or expired and 4 when its
-own time is up.
+--vnc-port P [--expires-in 3600]` and `pod-admin browser-handoff wait <id>
+[--timeout 300]`, which exits 0 on done, 3 on cancelled or expired, 4 when its own
+time is up (without `--timeout` it waits as long as the handoff stands) and 5 when
+the owner came and the browser was gone.
 
 ## Conversation branches
 

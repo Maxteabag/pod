@@ -20,6 +20,7 @@ ZRLE, TILE = 16, 64
 NEAR = 24
 looks = {}  # handoff id -> the open Look objects
 looks_lock = threading.Lock()
+gone = set()  # the handoffs whose browser has closed
 
 
 def picture(name):
@@ -183,6 +184,8 @@ class HandoffHandler(host.Handler):
         self.wfile.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                           f"Sec-WebSocket-Accept: {accept}\r\n\r\n").encode())
         look = Look(self, handoff)
+        if handoff in gone:
+            return look.frame(0x8, struct.pack(">H", 4502) + b"the agent's browser has closed")
         with looks_lock:
             looks.setdefault(handoff, set()).add(look)
         host.record({"method": "RFB", "path": handoff, "look": "open"})
@@ -200,6 +203,10 @@ class HandoffHandler(host.Handler):
         if parts[0] == "__control" and parts[1] == "handoff-expire":
             self.rfile.read(int(self.headers.get("Content-Length", "0")))
             return self.reply(200, {"ok": end(parts[2], "expired") is not None})
+        if parts[0] == "__control" and parts[1] in ("handoff-gone", "handoff-back"):
+            self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            (gone.add if parts[1] == "handoff-gone" else gone.discard)(parts[2])
+            return self.reply(200, {"ok": True})
         if len(parts) != 3 or parts[0] != "browser-handoffs" or parts[2] not in ("done", "cancel"):
             return super().do_POST()
         self.rfile.read(int(self.headers.get("Content-Length", "0")))
@@ -229,7 +236,7 @@ def handoff_chat(session, kinds, now_ms):
         at = now_ms - (len(told) - index) * 60_000
         made.append({"artifact_id": f"browser-handoff-{name}", "type": "browser_handoff", "status": status, "session": session,
                      "title": title, "summary": reason, "reason": reason, "handoff_id": f"bh_{name}",
-                     "expires_at_ms": now_ms + 290_000, "ws_path": f"/browser-handoffs/bh_{name}/ws",
+                     "expires_at_ms": now_ms + 3_590_000, "ws_path": f"/browser-handoffs/bh_{name}/ws",
                      "created_at": at + 10_000, "updated_at": at + 10_000})
         rows.append({"id": f"ask-{name}", "role": "user", "text": ask, "timestamp": host.iso_at(at)})
         rows.append({"id": f"made-{name}", "role": "assistant", "text": answer, "timestamp": host.iso_at(at + 30_000)})

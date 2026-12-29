@@ -3,7 +3,7 @@
 //! Its `create` is the route the Host has for it (`POST /browser-handoffs`), asked in the agent's
 //! own name; its `wait` answers when the user is done, as `pod-agent-artifacts wait` does for a
 //! question: exit 0 when they said Done, 3 when it ended without it, 4 when the wait's own time is
-//! up and the handoff may still be open.
+//! up and the handoff may still be open, 5 when they came and the browser was not there.
 
 use axum::http::Method;
 use clarp_backend::SESSION_ENV;
@@ -11,12 +11,10 @@ use serde_json::{Map, Value, json};
 
 use super::{left_out, misread, refused_by_host, shown, usage_of};
 use crate::artifact_tool::{Parsed, parse};
-use crate::browser_handoff::{Status, record};
+use crate::browser_handoff::{Status, is_gone, record};
 use crate::edge::{App, own_ask};
 use crate::tools::{ToolAnswer, ToolCall};
 
-/// How long `wait` waits where it is not told.
-const WAITS_SECS: i64 = 300;
 /// How often a tool that waits asks again.
 const LOOKS_EVERY_MS: u64 = 1_000;
 
@@ -95,10 +93,8 @@ async fn create(app: &App, call: &ToolCall, rest: &[String], owner_token: bool) 
 }
 
 async fn wait(app: &App, call: &ToolCall, rest: &[String]) -> ToolAnswer {
-    let read = parse(rest, &["--timeout"], &[], &["handoff_id"]).and_then(|parsed| {
-        let timeout = parsed.whole("--timeout")?.unwrap_or(WAITS_SECS).max(1);
-        Ok((parsed.positional[0].clone(), timeout))
-    });
+    let read = parse(rest, &["--timeout"], &[], &["handoff_id"])
+        .and_then(|parsed| Ok((parsed.positional[0].clone(), parsed.whole("--timeout")?)));
     let (handoff_id, timeout) = match read {
         Ok(read) => read,
         Err(why) => {
@@ -117,13 +113,23 @@ async fn wait(app: &App, call: &ToolCall, rest: &[String]) -> ToolAnswer {
     let exit = match record.stands(now) {
         Status::Done => 0,
         Status::Cancelled | Status::Expired => 3,
+        // The answer it waits for cannot come before it has brought the browser back.
+        Status::Active if is_gone(app, &record).await => {
+            let mut gone = record.shown(now);
+            gone["browser"] = json!("closed");
+            return ToolAnswer {
+                exit: 5,
+                ..shown(&gone)
+            };
+        }
         Status::Active => {
             let started = if call.started_ms > 0 {
                 call.started_ms
             } else {
                 now
             };
-            if now < started + timeout * 1_000 {
+            // Not told how long, it waits for as long as the handoff stands.
+            if timeout.is_none_or(|secs| now < started + secs.max(1) * 1_000) {
                 return ToolAnswer::again(LOOKS_EVERY_MS);
             }
             let mut pending = record.shown(now);

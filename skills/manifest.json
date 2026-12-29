@@ -11,7 +11,7 @@
     {"id": "pod-connectors", "pack": "optional", "default_enabled": true, "description": "Connect accounts and use their tools through the CLI or MCP", "requires": ["pod-connectors"]},
     {"id": "pod-oracle-contact", "pack": "optional", "default_enabled": false, "description": "Put a live Oracle call through to an agent and back"},
     {"id": "pod-calls", "pack": "optional", "default_enabled": false, "description": "Call the user yourself, or add, remove, hold and switch agents in the user's group call"},
-    {"id": "pod-browser-handoff", "pack": "optional", "default_enabled": false, "description": "Hand the browser you drive to the user, live in the app, for a login, CAPTCHA or other human-only step"},
+    {"id": "pod-browser-handoff", "pack": "optional", "default_enabled": false, "description": "Hand the browser you drive to the user, live in the app, for a CAPTCHA, an approval or another step only a person can take"},
     {"id": "pod-adopt", "pack": "optional", "default_enabled": false, "description": "Resume a terminal CLI conversation as a Pod agent"},
     {"id": "pod-status-fork", "pack": "optional", "default_enabled": false, "description": "Status from, or questions to, a busy agent through a read-only fork"},
     {"id": "pod-self-prompt", "pack": "core", "description": "Prompt an agent now or later"},

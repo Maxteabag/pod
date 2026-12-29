@@ -52,3 +52,7 @@ msgstr "Agentens nettleser ber om et passord og kan derfor ikke vises."
 msgctxt "badge"
 msgid "Done"
 msgstr "Ferdig"
+
+#. live browser window, message: the agent's browser is not running any more; its agent was told, and may start it again
+msgid "The agent's browser has closed. The agent has been told; try again in a moment."
+msgstr "Agentens nettleser er lukket. Agenten har fått beskjed; prøv igjen om litt."

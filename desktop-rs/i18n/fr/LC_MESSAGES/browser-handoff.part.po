@@ -52,3 +52,7 @@ msgstr "Le navigateur de l’agent demande un mot de passe et ne peut donc pas �
 msgctxt "badge"
 msgid "Done"
 msgstr "Terminé"
+
+#. live browser window, message: the agent's browser is not running any more; its agent was told, and may start it again
+msgid "The agent's browser has closed. The agent has been told; try again in a moment."
+msgstr "Le navigateur de l’agent s’est fermé. L’agent a été prévenu ; réessayez dans un instant."
