@@ -123,7 +123,7 @@ pub(super) fn decision_stages(out: &str) -> Vec<Stage> {
             let sent = posts("/decisions/d-click/resolve");
             let Some(post) = sent.first() else { return false };
             check(sent.len() == 1 && post["body"] == json!({"choice": "accepted", "expected_revision": 4}),
-                &format!("one click on the first approval choice sends one answer: {sent:?}"));
+                "one click on the first approval choice sends one answer");
             app_now().focus_transcript();
             true
         })),
@@ -136,6 +136,7 @@ pub(super) fn decision_stages(out: &str) -> Vec<Stage> {
 
 pub(super) fn question_stages(out: &str) -> Vec<Stage> {
     let (out, out2, out3) = (out.to_owned(), out.to_owned(), out.to_owned());
+    let draft_out = out.clone();
     let ids = ["q-trip", "q-custom", "q-picked", "q-written", "q-ranking", "q-escape", "q-click"];
     let tall: Rc<Cell<f32>> = Rc::default();
     let tall2 = tall.clone();
@@ -314,6 +315,25 @@ pub(super) fn question_stages(out: &str) -> Vec<Stage> {
                 &format!("the field stops taking the keyboard, keeps the draft and sends nothing: {:?}", shown.map(|c| (c.editing, c.draft))));
             true
         })),
+        ("reopen the saved draft by pointer", Box::new(|_, _, _| {
+            click("decision-custom:q-escape")
+        })),
+        ("send the saved draft by pointer", Box::new(move |_, window, elapsed| {
+            if elapsed < Duration::from_millis(350) || !window.global::<ArtifactBridge>().get_editing() {
+                return false;
+            }
+            shot(&draft_out, "artifacts-04c-question-editor");
+            click("decision-send:q-escape")
+        })),
+        ("draft sent once", Box::new(|_, window, _| {
+            if card(window, "q-escape").is_none_or(|c| c.pending || c.editing) {
+                return false;
+            }
+            let sent = posts("/decisions/q-escape/resolve");
+            check(sent.len() == 1 && sent[0]["body"] == json!({"answer":{"text":"Somewhere warm"},"expected_revision":7}),
+                "clicking Send submits exactly the draft kept by Escape");
+            true
+        })),
         ("question to the latest", Box::new(|_, _, _| {
             app_now().focus_transcript();
             headless::press(slint::platform::Key::End);
@@ -326,7 +346,7 @@ pub(super) fn question_stages(out: &str) -> Vec<Stage> {
             let sent = posts("/decisions/q-click/resolve");
             let Some(post) = sent.first() else { return false };
             check(sent.len() == 1 && post["body"] == json!({"answer": {"option_id": "tea"}, "expected_revision": 7}),
-                &format!("one option click answers without a separate Send: {sent:?}"));
+                "one option click answers without a separate Send");
             true
         })),
         ("clicked question answered", Box::new(move |_, window, elapsed| {

@@ -313,6 +313,7 @@ export component DecisionBody inherits VerticalLayout {
         alignment: start;
         spacing: Space.normal;
         if !root.artifact.pending && root.artifact.resolved != "": HorizontalLayout {
+            cross-axis-alignment: center;
             spacing: Space.small;
             Image {
                 source: root.artifact.resolved-ok ? @image-url("../icons/check.svg") : @image-url("../icons/minus.svg");
