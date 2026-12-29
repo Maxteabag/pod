@@ -12,9 +12,10 @@ class DecisionHandler(host.Handler):
             body["capabilities"]["features"].append("decision_snooze")
         if status == 200 and urlparse(self.path).path == "/attention":
             with host.state_lock:
+                pending = decision["status"] == "pending"
                 hidden = "snoozed_until" in decision
-                body = {"items": [] if hidden else [dict(decision)],
-                        "snoozed_items": [dict(decision)] if hidden else []}
+                body = {"items": [dict(decision)] if pending and not hidden else [],
+                        "snoozed_items": [dict(decision)] if pending and hidden else []}
         return super().reply(status, body)
 
     def do_POST(self):

@@ -100,9 +100,11 @@ pub fn wire(window: &AppWindow) {
     });
     bridge.bind_resolve_decision(|id, choice, revision| {
         if let Some(app) = crate::app() {
-            app.engine
-                .borrow_mut()
-                .resolve_decision(&id, &choice, i64::from(revision));
+            if choice == "dismiss" {
+                app.engine.borrow_mut().dismiss_attention(&id, i64::from(revision));
+            } else {
+                app.engine.borrow_mut().resolve_decision(&id, &choice, i64::from(revision));
+            }
             pump_now(&app);
         }
     });

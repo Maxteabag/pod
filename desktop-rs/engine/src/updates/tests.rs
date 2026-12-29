@@ -182,3 +182,26 @@ fn an_answer_is_said_to_be_saved_when_the_host_has_saved_it() {
     assert!(engine.take_saved_answers().is_empty());
     assert!(engine.outage.unanswered.contains("interrupted"));
 }
+
+#[test]
+fn discard_requires_one_active_decision_at_the_displayed_revision() {
+    let mut engine = Engine::new(crate::Config {
+        base_url: "http://127.0.0.1:1".into(),
+        token: "fixture".into(),
+        settings: clarp_core::settings::Settings::in_memory(),
+        workspace_store: None,
+        keyring: false,
+        transcript_cache: None,
+        form_events: None,
+    }, || {}).unwrap();
+    let row = json!({"decision_id": "ferry", "session": "chat", "revision": 4});
+    engine.updates.attention_items.push(row.clone());
+    engine.dismiss_attention("ferry", 3);
+    assert!(!engine.update_action_pending("decision", "ferry"));
+    engine.updates.attention_items.push(row);
+    engine.dismiss_attention("ferry", 4);
+    assert!(!engine.update_action_pending("decision", "ferry"));
+    engine.updates.attention_items.pop();
+    engine.dismiss_attention("ferry", 4);
+    assert!(engine.update_action_pending("decision", "ferry"));
+}

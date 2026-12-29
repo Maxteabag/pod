@@ -316,13 +316,40 @@ pub(super) fn updates_check(out: String) {
             headless::type_text("inspect draft");
             true
         })),
-        ("attention draft", Box::new(move |app, _, elapsed| {
+        ("attention draft", Box::new(move |app, window, elapsed| {
             if elapsed < Duration::from_millis(250) {
                 return false;
             }
             shot(&after_typing, "updates-05-attention-draft");
             check(app.engine.borrow().selected_session() == "mike" && app.active_draft() == "inspect draft",
                 &format!("Mike's composer received the exact draft, got {:?}", app.active_draft()));
+            window.invoke_surface_chosen("updates".into());
+            true
+        })),
+        ("hover an Updates decision without snooze support", Box::new(|_, _, elapsed| {
+            let Some(item) = native_ui_checks::element("updates-decision:d2") else { return false };
+            if elapsed < Duration::from_millis(500) {
+                return false;
+            }
+            let (x, y, width, height) = rect(&item);
+            headless::pointer_move(x + width / 2., y + height / 2.);
+            true
+        })),
+        ("discard from Updates", Box::new(|_, window, _| {
+            let Some(button) = decision_action(window, "Discard") else { return false };
+            check(button.computed_opacity() > 0. && decision_action(window, "Snooze 24h").is_none(),
+                "Discard remains available when the Host lacks reminders");
+            let (x, y, width, height) = rect(&button);
+            click_at(window, x + width / 2., y + height / 2.);
+            true
+        })),
+        ("Updates dismissal confirmed", Box::new(|_, window, _| {
+            let sent = posts("/decisions/d2/dismiss");
+            if sent.is_empty() || window.get_attention() != 0 {
+                return false;
+            }
+            check(sent.len() == 1 && sent[0]["body"] == serde_json::json!({"expected_revision": 1})
+                && posts("/decisions/d2/resolve").is_empty(), "Discard dismisses only the displayed decision");
             true
         })),
     ];
@@ -331,7 +358,7 @@ pub(super) fn updates_check(out: String) {
 
 /// The chat remains mounted behind Updates. Only inspect actions on the
 /// current surface, even when the same approval is on both.
-fn reminder(window: &crate::AppWindow, label: &'static str) -> Option<i_slint_backend_testing::ElementHandle> {
+fn decision_action(window: &crate::AppWindow, label: &'static str) -> Option<i_slint_backend_testing::ElementHandle> {
     let surface = if window.get_surface() == "updates" { "Updates" } else { "TranscriptRow" };
     i_slint_backend_testing::ElementQuery::from_root(window)
         .match_inherits(surface)
@@ -356,9 +383,23 @@ fn hover_decision(out: &str, name: &'static str) -> Stage {
         if elapsed < Duration::from_millis(800) {
             return false;
         }
-        for label in ["Snooze 24h", "Snooze 1 week"] {
-            check(reminder(window, label).is_none_or(|b| b.computed_opacity() == 0.),
+        for label in ["Snooze 24h", "Snooze 1 week", "Discard"] {
+            check(decision_action(window, label).is_none_or(|b| b.computed_opacity() == 0.),
                 &format!("{label} stays hidden at rest"));
+        }
+        if window.get_surface() == "chats" {
+            let Some(first) = native_ui_checks::element("decision-choice:ferry:0") else { return false };
+            let Some(second) = native_ui_checks::element("decision-choice:ferry:1") else { return false };
+            let (a, b) = (rect(&first), rect(&second));
+            check(within(&a, &card) && within(&b, &card) && a.0 + a.2 < b.0
+                && a.3 >= 35. && (a.3 - b.3).abs() < 1. && (a.1 - b.1).abs() < 1.,
+                &format!("two aligned, padded answer buttons: {a:?}, {b:?}"));
+            let approval = native_ui_checks::element("decision-card:ferry").expect("visible approval");
+            let hint = approval.query_descendants()
+                .match_predicate(|e| e.accessible_id().as_deref() == Some("key-hint"))
+                .find_first();
+            check(decision_action(window, "Send").is_none() && hint.is_none(),
+                "the approval contains only its real choices");
         }
         shot(&out, name);
         headless::pointer_move(card.0 + card.2 / 2., card.1 + card.3 / 2.);
@@ -373,9 +414,12 @@ fn pick_reminder(out: &str, name: &'static str, label: &'static str) -> Stage {
             return false;
         }
         let Some(card) = reminder_card(window) else { return false };
-        let Some(day) = reminder(window, "Snooze 24h") else { return false };
-        let Some(week) = reminder(window, "Snooze 1 week") else { return false };
-        let (d, w) = (rect(&day), rect(&week));
+        let Some(day) = decision_action(window, "Snooze 24h") else { return false };
+        let Some(week) = decision_action(window, "Snooze 1 week") else { return false };
+        let Some(discard) = decision_action(window, "Discard") else { return false };
+        let (d, w, trash) = (rect(&day), rect(&week), rect(&discard));
+        check(discard.computed_opacity() > 0. && (trash.0 - w.0).abs() < 1. && w.1 + w.3 < trash.1
+            && trash.1 + trash.3 <= card.1 + card.3, "Discard sits below the reminders in the side menu");
         check(day.computed_opacity() > 0. && week.computed_opacity() > 0.,
             "hover reveals both reminder actions");
         check(d.0 > card.0 + card.2 && (d.0 - w.0).abs() < 1. && d.1 + d.3 < w.1
@@ -412,18 +456,18 @@ pub(super) fn decision_snooze_check(out: String) {
         pick_reminder(&out, "decision-chat-hover", "Snooze 1 week"),
         ("wake the inline decision", Box::new(|_, window, _| {
             let Some(card) = ferry(window) else { return false };
-            if !card.snoozed || card.snooze_busy || card.decision_revision != 2 || window.get_attention() != 0 {
+            if !card.snoozed || card.decision_busy || card.decision_revision != 2 || window.get_attention() != 0 {
                 return false;
             }
-            let Some(wake) = reminder(window, "Unsnooze") else { return false };
-            check(wake.computed_opacity() > 0. && reminder(window, "Snooze 24h").is_none(),
+            let Some(wake) = decision_action(window, "Unsnooze") else { return false };
+            check(wake.computed_opacity() > 0. && decision_action(window, "Snooze 24h").is_none(),
                 "a snoozed chat card exposes Unsnooze even after pointer exit");
             wake.invoke_accessible_default_action();
             true
         })),
         ("open Updates", Box::new(|_, window, _| {
             if window.get_attention() != 1 || ferry(window).is_none_or(|card|
-                card.snoozed || card.snooze_busy || card.decision_revision != 3) {
+                card.snoozed || card.decision_busy || card.decision_revision != 3) {
                 return false;
             }
             window.invoke_surface_chosen("updates".into());
@@ -446,7 +490,7 @@ pub(super) fn decision_snooze_check(out: String) {
             true
         })),
         ("restore early", Box::new(move |_, window, elapsed| {
-            let Some(wake) = reminder(window, "Unsnooze") else { return false };
+            let Some(wake) = decision_action(window, "Unsnooze") else { return false };
             let bridge = window.global::<crate::UpdatesBridge>();
             if elapsed < Duration::from_millis(300) || bridge.get_loading() {
                 return false;
@@ -487,11 +531,14 @@ pub(super) fn decision_snooze_check(out: String) {
         })),
         ("check the inside strip", Box::new(|_, window, _| {
             let Some(card) = reminder_card(window) else { return false };
-            let Some(day) = reminder(window, "Snooze 24h") else { return false };
-            let Some(week) = reminder(window, "Snooze 1 week") else { return false };
+            let Some(day) = decision_action(window, "Snooze 24h") else { return false };
+            let Some(week) = decision_action(window, "Snooze 1 week") else { return false };
             let (d, w) = (rect(&day), rect(&week));
-            check(within(&d, &card) && within(&w, &card) && d.0 + d.2 < w.0 && (d.1 - w.1).abs() < 1.,
-                &format!("without a gutter both buttons fit inside the corner: {card:?}, {d:?}, {w:?}"));
+            let Some(discard) = decision_action(window, "Discard") else { return false };
+            let trash = rect(&discard);
+            check(within(&d, &card) && within(&w, &card) && within(&trash, &card)
+                && d.0 + d.2 < w.0 && w.0 + w.2 < trash.0 && (d.1 - w.1).abs() < 1.,
+                &format!("without a gutter all actions fit inside the corner: {card:?}, {d:?}, {w:?}, {trash:?}"));
             headless::pointer_move(w.0 + w.2 / 2., w.1 + w.3 / 2.);
             true
         })),
@@ -501,8 +548,27 @@ pub(super) fn decision_snooze_check(out: String) {
             }
             chrome_layout_checks::message_tooltip(window, "Snooze 1 week", false);
             headless::pointer_exit();
-            check(reminder(window, "Snooze 1 week").is_none_or(|b| b.computed_opacity() == 0.),
+            check(decision_action(window, "Snooze 1 week").is_none_or(|b| b.computed_opacity() == 0.),
                 "leaving the card hides its action strip");
+            let Some(card) = reminder_card(window) else { return false };
+            headless::pointer_move(card.0 + card.2 / 2., card.1 + card.3 / 2.);
+            true
+        })),
+        ("discard the inline decision", Box::new(|_, window, _| {
+            let Some(button) = decision_action(window, "Discard") else { return false };
+            let (x, y, width, height) = rect(&button);
+            click_at(window, x + width / 2., y + height / 2.);
+            true
+        })),
+        ("inline dismissal confirmed", Box::new(|_, window, _| {
+            if ferry(window).is_none_or(|card| card.resolved != "Discarded") {
+                return false;
+            }
+            let sent = posts("/decisions/d1/dismiss");
+            check(sent.len() == 1 && sent[0]["body"] == serde_json::json!({"expected_revision": 5})
+                && posts("/decisions/d1/resolve").is_empty(), "the side menu dismisses the current revision once");
+            check(decision_action(window, "Discard").is_none() && decision_action(window, "Snooze 24h").is_none(),
+                "a settled decision has no action strip");
             true
         })),
     ]);

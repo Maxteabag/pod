@@ -302,12 +302,12 @@ pub fn card_with_overrides(
         item.poster = poster;
         item.has_poster = true;
     }
-    if item.pending && item.approval {
+    if item.pending {
         let session = artifact["session"].as_str().unwrap_or_default();
         let decision = &artifact["decision"];
-        item.can_snooze = engine.can_snooze_decision(session);
-        item.snoozed = engine.decision_is_snoozed(session, decision);
-        item.snooze_busy = engine.update_action_pending("decision", decision["decision_id"].as_str().unwrap_or_default());
+        item.can_snooze = item.approval && engine.can_snooze_decision(session);
+        item.snoozed = item.approval && engine.decision_is_snoozed(session, decision);
+        item.decision_busy = engine.update_action_pending("decision", decision["decision_id"].as_str().unwrap_or_default());
         item.decision_revision = decision["revision"].as_i64().and_then(|revision| i32::try_from(revision).ok()).unwrap_or_default();
     }
     if item.pending && Question::has_answer(engine, item.id.as_str(), artifact) {

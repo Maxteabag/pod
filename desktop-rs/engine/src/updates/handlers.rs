@@ -352,6 +352,31 @@ pub(super) fn artifact_bytes_key(tag: &str) -> Option<String> {
 }
 
 impl Engine {
+    /// Dismissing an attention item neither answers it nor deletes its artifact.
+    pub fn dismiss_attention(&mut self, decision_id: &str, revision: i64) {
+        // Refuse an ambiguous ID across Hosts or a recycled card. The Host
+        // checks the revision again when the dismissal reaches it.
+        let mut matches = self.attention_items().iter().filter(|row| row["decision_id"] == decision_id);
+        let Some(row) = matches.next() else { return };
+        if decision_id.is_empty() || matches.next().is_some() || row["revision"] != revision {
+            return;
+        }
+        let session = row["session"].as_str().unwrap_or_default().to_owned();
+        let owner = match self.peer_mut(&session) {
+            Some(Some((peer, _))) => peer,
+            Some(None) => return,
+            None => self,
+        };
+        let key = format!("decision:{decision_id}");
+        if owner.updates.pending_actions.contains_key(&key) {
+            return;
+        }
+        let path = format!("/decisions/{}/dismiss", clarp_core::endpoint::percent_encode_segment(decision_id));
+        owner.updates.pending_actions.insert(key.clone(), String::new());
+        owner.changes.push(Change::Updates);
+        owner.api.post_json(&format!("update-action:{key}"), &path, json!({"expected_revision": revision}), None);
+    }
+
     /// Answers a decision: `yes`/`accepted` or `no`/`rejected`, against the
     /// revision the user saw.
     pub fn resolve_decision(&mut self, decision_id: &str, choice: &str, revision: i64) {

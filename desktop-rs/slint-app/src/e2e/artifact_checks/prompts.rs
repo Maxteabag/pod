@@ -1,4 +1,5 @@
 use super::*;
+use crate::e2e::native_ui_checks::{click, element};
 
 // ---- decision
 
@@ -112,19 +113,17 @@ pub(super) fn decision_stages(out: &str) -> Vec<Stage> {
             headless::press(slint::platform::Key::End);
             true
         })),
-        ("an approval button is clicked", Box::new(|app, window, elapsed| {
+        ("click the approval once", Box::new(|_, _, elapsed| {
             if elapsed < Duration::from_millis(600) {
                 return false;
             }
-            // A real pointer click on the latest card's first button ("Turn
-            // on"), found from the bottom of the chat up its left edge.
-            let x = crate::artifacts_view::card_rect(app, "dec-click").map_or(395.0, |(rx, _, _, _)| rx + 28.0);
-            let hit = (300..=760).rev().step_by(4).find(|y| {
-                crate::e2e::click_at(window, x, *y as f32);
-                !posts("/decisions/d-click/resolve").is_empty()
-            });
-            let body = posts("/decisions/d-click/resolve").last().map(|e| e["body"].clone()).unwrap_or(Value::Null);
-            check(hit.is_some() && body == json!({"choice": "accepted", "expected_revision": 4}), &format!("clicking an approval's button sends it at once (at y {hit:?}): {body}"));
+            click("decision-choice:dec-click:0")
+        })),
+        ("approval sent", Box::new(|_, _, _| {
+            let sent = posts("/decisions/d-click/resolve");
+            let Some(post) = sent.first() else { return false };
+            check(sent.len() == 1 && post["body"] == json!({"choice": "accepted", "expected_revision": 4}),
+                &format!("one click on the first approval choice sends one answer: {sent:?}"));
             app_now().focus_transcript();
             true
         })),
@@ -225,6 +224,8 @@ pub(super) fn question_stages(out: &str) -> Vec<Stage> {
                     true
                 };
             }
+            check(element("decision-custom:q-custom").is_some() && element("decision-send:q-custom").is_none(),
+                "the custom option starts as a choice without an editor or Send button");
             tall.set(height_of(app, "q-custom"));
             // Its last number writes an answer of one's own.
             headless::press("3");
@@ -236,6 +237,8 @@ pub(super) fn question_stages(out: &str) -> Vec<Stage> {
                 return elapsed > Duration::from_secs(2) && { check(false, "3 opens the answer of one's own"); true };
             }
             check(crate::commands::context(app, window) == "composer", &format!("the keyboard types into it (letters are not shortcuts): context {}, field focused {}", crate::commands::context(app, window), window.global::<ArtifactBridge>().get_editing()));
+            check(element("decision-custom:q-custom").is_none() && element("decision-send:q-custom").is_some(),
+                "Send is available while the custom answer is active");
             headless::type_text("Friday, after lunch");
             true
         })),
@@ -303,6 +306,8 @@ pub(super) fn question_stages(out: &str) -> Vec<Stage> {
                 return false;
             }
             let shown = card(window, "q-escape");
+            check(element("decision-custom:q-escape").is_some() && element("decision-send:q-escape").is_none(),
+                "Escape returns to the custom choice without Send");
             check(report().transcript_focused && crate::commands::context(app, window) == "pane" && !window.global::<ArtifactBridge>().get_editing(),
                 "Escape gives the keyboard back to the chat");
             check(shown.as_ref().is_some_and(|c| !c.editing && c.pending && c.draft == "Somewhere warm") && posts("/decisions/q-escape/resolve").is_empty(),
@@ -314,24 +319,14 @@ pub(super) fn question_stages(out: &str) -> Vec<Stage> {
             headless::press(slint::platform::Key::End);
             true
         })),
-        ("question clicked", Box::new(|app, window, elapsed| {
-            if elapsed < Duration::from_millis(600) {
-                return false;
-            }
-            // Real pointer clicks on the latest card: an option, then Send
-            // answer (below the options; a click on it first says to choose).
-            let x = crate::artifacts_view::card_rect(app, "q-click").map_or(395.0, |(rx, _, _, _)| rx + 28.0);
-            let option = (300..=760).rev().step_by(4).find(|y| {
-                crate::e2e::click_at(window, x, *y as f32);
-                card(window, "q-click").is_some_and(|c| c.chosen >= 0)
-            });
-            let chosen = card(window, "q-click").map(|c| c.chosen).unwrap_or(-1);
-            let send = (300..=760).rev().step_by(4).find(|y| {
-                crate::e2e::click_at(window, x, *y as f32);
-                !posts("/decisions/q-click/resolve").is_empty()
-            });
-            let body = posts("/decisions/q-click/resolve").last().map(|e| e["body"].clone()).unwrap_or(Value::Null);
-            check(option.is_some() && send.is_some() && body["answer"]["option_id"].is_string(), &format!("clicking an option and Send answer sends it (option {chosen} at {option:?}, send at {send:?}): {body}"));
+        ("choose one question option", Box::new(|_, _, elapsed| {
+            elapsed >= Duration::from_millis(600) && click("decision-choice:q-click:1")
+        })),
+        ("one option click sends the answer", Box::new(|_, _, _| {
+            let sent = posts("/decisions/q-click/resolve");
+            let Some(post) = sent.first() else { return false };
+            check(sent.len() == 1 && post["body"] == json!({"answer": {"option_id": "tea"}, "expected_revision": 7}),
+                &format!("one option click answers without a separate Send: {sent:?}"));
             true
         })),
         ("clicked question answered", Box::new(move |_, window, elapsed| {

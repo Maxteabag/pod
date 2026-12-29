@@ -39,6 +39,7 @@ export component ArtifactCard inherits Rectangle {
         triggered => { ArtifactBridge.card-shown(root.artifact.id, root.absolute-position.x, root.absolute-position.y, root.width, root.height, root.view-top, root.view-bottom); }
     }
     property <color> tint: ArtifactLook.tint(root.artifact.kind, root.artifact.failed);
+    property <bool> decision: root.artifact.kind == "decision" || root.artifact.kind == "question";
     property <bool> inline-file-info: root.artifact.file-info != "" && root.artifact.action != "";
     property <bool> show-hints: root.artifact.hints.length > 0
         && (root.artifact.kind == "native_ui" || (root.artifact.selected && Focus.mode == "pane"));
@@ -61,7 +62,7 @@ export component ArtifactCard inherits Rectangle {
     accessible-role: groupbox;
     accessible-id: root.measuring ? ""
         : root.artifact.kind == "native_ui" ? "native-card:" + root.artifact.id
-        : root.artifact.can-snooze ? "decision-card:" + root.artifact.id : "";
+        : root.decision ? "decision-card:" + root.artifact.id : "";
     accessible-label: root.artifact.label + " " + root.artifact.title;
     accessible-description: root.artifact.action;
     function activate-card() {
@@ -90,7 +91,7 @@ export component ArtifactCard inherits Rectangle {
         spacing: Space.tight;
         HorizontalLayout {
             spacing: Space.normal;
-            Rectangle {
+            if !root.decision: Rectangle {
                 width: Grid.u11 * ChatText.scale;
                 height: Grid.u11 * ChatText.scale;
                 y: (parent.height - self.height) / 2;
@@ -154,11 +155,11 @@ export component ArtifactCard inherits Rectangle {
                 clicked => { ArtifactBridge.media-action(root.pane-id, root.artifact.id, root.artifact.player-key, "expand"); }
             }
             // The measured title gets the same width as the visible title.
-            if root.measuring && root.artifact.kind != "decision" && root.artifact.kind != "question": Rectangle {
+            if root.measuring && !root.decision: Rectangle {
                 width: Grid.u11 * ChatText.scale;
                 height: Grid.u11 * ChatText.scale;
             }
-            if !root.measuring && root.artifact.kind != "decision" && root.artifact.kind != "question": trash-btn := Rectangle {
+            if !root.measuring && !root.decision: trash-btn := Rectangle {
                 property <bool> bright: touch.has-hover || delete-area.has-hover || root.artifact.selected;
                 y: Grid.pixel;
                 width: Grid.u11 * ChatText.scale;
@@ -189,7 +190,7 @@ export component ArtifactCard inherits Rectangle {
             lane-width: Math.max(0px, root.width - 2 * Space.room);
         }
         if root.artifact.kind == "countdown": CountdownBody { artifact: root.artifact; }
-        if root.artifact.kind == "decision" || root.artifact.kind == "question": DecisionBody { artifact: root.artifact; measuring: root.measuring; }
+        if root.decision: DecisionBody { artifact: root.artifact; measuring: root.measuring; }
         if root.artifact.spec-state != "": FormBody { artifact: root.artifact; measuring: root.measuring; }
         // Measure at the painted width. A short excerpt takes just one
         // line and longer ones elide at the third line at any chat zoom.
@@ -299,10 +300,10 @@ export component ArtifactCard inherits Rectangle {
         if root.artifact.progress != "" && root.artifact.progress-count == "": Text { text: root.artifact.progress; color: Palette.text; font-size: ChatText.detail; }
         // i18n: card in the chat for an interactive HTML form, shown when this app cannot show the form
         if root.artifact.form: Text { text: @tr("Interactive form unavailable"); color: Palette.warning; font-size: ChatText.detail; wrap: word-wrap; }
-        // Its keys as hints (a decision shows them, and its send's status,
-        // in its own row), and how its action went. Reserve the row only on
+        // Decisions have their own choices and delivery status. Other
+        // cards show their keys here. Reserve the row only on
         // interactive forms whose submission status arrives in place.
-        if root.artifact.kind != "decision" && root.artifact.kind != "question" && (root.footer-hints || root.artifact.status-text != "" || root.interactive): HorizontalLayout {
+        if !root.decision && (root.footer-hints || root.artifact.status-text != "" || root.interactive): HorizontalLayout {
             min-height: Grid.u9 * ChatText.scale;
             spacing: Space.room;
             if root.footer-hints: HintRow { artifact: root.artifact; pane-id: root.pane-id; measuring: root.measuring; }

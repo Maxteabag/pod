@@ -1,7 +1,7 @@
 import { LiquidPrism, LiquidControl } from "../liquid_backdrop.slint";
 import { ControlLabel } from "../theme.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
-import { ChromeText } from "../theme.slint";
+import { ChatText, ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
 import { HoverAction, HoverActions, Panel } from "../primitives.slint";
 import { Palette, Look } from "../theme.slint";
@@ -139,6 +139,11 @@ export component TextButton inherits LiquidControl {
     in property <string> text;
     in property <bool> enabled: true;
     in property <bool> primary;
+    // Answer buttons scale with the transcript. Keep their ink and insets
+    // steady while the keyboard moves the selection.
+    in property <bool> chat;
+    property <length> pad: root.chat ? Space.large * ChatText.scale : Space.medium;
+    property <length> target: root.chat ? Grid.u18 * ChatText.scale : Grid.u16;
     in property <bool> danger;
     // Only the words until the pointer is on it: the way out beside a main button.
     in property <bool> plain;
@@ -151,9 +156,10 @@ export component TextButton inherits LiquidControl {
     in property <length> width-limit: Grid.unbounded;
     property <bool> bounded: root.width-limit < Grid.unbounded;
     // What the caption needs; a caller beside a taller field can stretch it.
-    out property <length> fit-height: self.bounded ? Math.max(Grid.u16, label.preferred-height + Space.normal) : Grid.u16;
+    out property <length> fit-height: self.bounded ? Math.max(root.target, label.preferred-height + Space.normal) : root.target;
     height: self.fit-height;
-    min-width: Math.min(root.width-limit, label.preferred-width + Grid.u12);
+    min-width: Math.min(root.width-limit, Math.max(root.chat ? Grid.u36 * ChatText.scale : 0px,
+        label.preferred-width + (root.chat ? 2 * root.pad : Grid.u12)));
     horizontal-stretch: 0;
     border-radius: Look.r-control;
     border-width: Grid.pixel;
@@ -178,7 +184,7 @@ export component TextButton inherits LiquidControl {
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
 
     label := ControlLabel {
-        x: root.bounded ? Space.medium : 0px;
+        x: !root.bounded ? 0px : root.chat ? Math.min(root.pad, parent.width / 4) : Space.medium;
         width: Math.max(Grid.pixel, parent.width - 2 * self.x);
         wrap: root.bounded ? word-wrap : no-wrap;
         slot-height: root.height;
@@ -187,8 +193,8 @@ export component TextButton inherits LiquidControl {
             : root.primary ? Palette.accent-text
             : root.danger ? Palette.danger
             : Palette.chrome-text;
-        font-size: ChromeText.detail;
-        font-weight: root.primary ? 600 : 500;
+        font-size: root.chat ? ChatText.label : ChromeText.detail;
+        font-weight: root.chat || root.primary ? 600 : 500;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -202,8 +208,10 @@ export component TextButton inherits LiquidControl {
 
 // Observe the whole card, including the answer controls. Chat can use
 // the reading gutter. Updates reserves that space within each grid cell.
-export component DecisionSnoozeButtons inherits TouchArea {
-    in property <bool> available;
+export component DecisionActions inherits TouchArea {
+    in property <bool> can-snooze;
+    in property <bool> can-discard;
+    property <bool> available: root.can-snooze || root.can-discard;
     in property <bool> snoozed;
     in property <bool> busy;
     in property <bool> selected;
@@ -211,6 +219,7 @@ export component DecisionSnoozeButtons inherits TouchArea {
     in property <bool> reserve;
     in property <float> scale: 1;
     callback pick(int);
+    callback discard();
 
     enabled: root.available;
     property <length> cell: Grid.u12 * root.scale;
@@ -225,7 +234,9 @@ export component DecisionSnoozeButtons inherits TouchArea {
         bubble-hovered: root.has-hover;
         // Keep the wake action discoverable, including in the Snoozed list.
         pinned: root.snoozed || root.selected;
-        property <int> count: root.snoozed ? 1 : 2;
+        property <int> reminders: !root.can-snooze ? 0 : root.snoozed ? 1 : 2;
+        property <int> count: self.reminders + (root.can-discard ? 1 : 0);
+        property <bool> wake-only: root.snoozed && root.can-snooze && !root.selected && !root.has-hover && !self.has-hover;
         property <length> span: root.frame + (self.count - 1) * (root.cell + self.spacing);
         outside: (root.outside || root.reserve) && root.height >= self.span;
         size: self.outside ? root.cell
@@ -238,8 +249,9 @@ export component DecisionSnoozeButtons inherits TouchArea {
 
         Panel {
             x: actions.gap;
-            width: parent.width - self.x;
-            height: parent.height;
+            y: 0px;
+            width: actions.wake-only && !actions.outside ? actions.size + 2 * actions.inset : parent.width - self.x;
+            height: actions.wake-only && actions.outside ? root.frame : parent.height;
             clip: true;
             opaque: true;
             border-radius: Design.inner;
@@ -252,31 +264,40 @@ export component DecisionSnoozeButtons inherits TouchArea {
                 y: actions.inset + (actions.outside ? index * (self.size + actions.spacing) : 0px);
                 down: hit.pressed;
                 hovered: hit.has-hover;
-                accessible-id: root.snoozed ? "decision-unsnooze" : index == 0 ? "decision-snooze-day" : "decision-snooze-week";
+                property <bool> discard: index == actions.reminders;
+                accessible-id: self.discard ? "decision-discard" : root.snoozed ? "decision-unsnooze"
+                    : index == 0 ? "decision-snooze-day" : "decision-snooze-week";
                 accessible-enabled: !root.busy;
-                accessible-label: root.snoozed
+                accessible-label: self.discard
+                    // i18n: Decision side menu, dismiss the request without answering it.
+                    ? @tr("verb" => "Discard")
                     // i18n: Decision side menu, restore the reminder for a snoozed decision.
-                    ? @tr("Unsnooze")
+                    : root.snoozed ? @tr("Unsnooze")
                     // i18n: Decision side menu, postpone the reminder for 24 hours.
                     : index == 0 ? @tr("Snooze 24h")
                     // i18n: Decision side menu, postpone the reminder for one week.
                     : @tr("Snooze 1 week");
                 function activate() {
-                    if (!root.busy) { root.pick(root.snoozed ? 0 : index == 0 ? 86400 : 604800); }
+                    if (root.busy) { return; }
+                    if (self.discard) { root.discard(); }
+                    else { root.pick(root.snoozed ? 0 : index == 0 ? 86400 : 604800); }
                 }
                 accessible-action-default => { hit.dismiss(); self.activate(); }
                 Image {
-                    source: root.snoozed ? @image-url("../icons/history.svg")
+                    source: button.discard ? @image-url("../icons/trash.svg")
+                        : root.snoozed ? @image-url("../icons/history.svg")
                         : index == 0 ? @image-url("../icons/clock.svg") : @image-url("../icons/calendar-week.svg");
                     width: Math.min(Grid.optical13 * root.scale, Math.max(Grid.pixel, actions.size - Space.small));
                     height: self.width;
-                    colorize: root.busy ? Palette.faint : hit.has-hover ? Palette.accent : Palette.muted;
+                    colorize: root.busy ? Palette.faint : !hit.has-hover ? Palette.muted
+                        : button.discard ? Palette.danger : Palette.accent;
                 }
                 hit := TooltipArea {
                     enabled: actions.active && !root.busy;
                     mouse-cursor: pointer;
                     tip: button.accessible-label;
                     tip-beside: actions.outside;
+                    shortcut-action: button.discard && root.selected ? "artifact-discard" : "";
                     clicked => { button.activate(); }
                 }
             }

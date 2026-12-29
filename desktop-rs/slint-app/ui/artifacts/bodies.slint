@@ -1,21 +1,20 @@
 import { Glass } from "../glass.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
-import { Palette, Focus, ChatText } from "../theme.slint";
+import { Palette, Focus, ChatText, Look } from "../theme.slint";
 import { PlaybackBridge } from "../playback.slint";
+import { TextButton } from "../kit/buttons.slint";
 import { KeyHint } from "../kit/chips.slint";
 import { ArtifactItem, ArtifactBridge, CardHint } from "models.slint";
 
 // A card's hints, left to right; a narrow card elides their labels. Keys
 // show only where they work: on the selected card while the chat has the
-// keyboard. Another card draws nothing in their place (its height stays),
-// except a decision, whose answers stay as buttons without their keys.
+// keyboard. Decision choices have their own controls below.
 export component HintRow inherits Rectangle {
     in property <string> pane-id;
     in property <bool> measuring;
     in property <ArtifactItem> artifact;
     property <bool> live: root.artifact.selected && Focus.mode == "pane";
-    property <bool> decision: root.artifact.kind == "decision" || root.artifact.kind == "question";
     property <[CardHint]> none;
     min-width: 0px;
     clip: true;
@@ -31,7 +30,7 @@ export component HintRow inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
         }
-        for hint in root.live || root.decision ? root.artifact.hints : root.none: KeyHint {
+        for hint in root.live ? root.artifact.hints : root.none: KeyHint {
             chat: true;
             key: root.live ? hint.key : "";
             label: hint.label;
@@ -95,21 +94,32 @@ export component OptionRow inherits Rectangle {
     in property <bool> enabled;
     in property <bool> show-number;
     in property <bool> emphasised;
+    in property <bool> decision;
     callback clicked();
-    height: root.detail != "" ? Grid.u19 : Grid.u13;
-    border-radius: Design.chip;
-    background: root.chosen ? Palette.accent.with-alpha(0.14) : area.has-hover && root.enabled ? Palette.hover : transparent;
+    height: root.decision ? (root.detail != "" ? Grid.u26 : Grid.u18) * ChatText.scale
+        : root.detail != "" ? Grid.u19 : Grid.u13;
+    border-radius: root.decision ? Look.r-control : Design.chip;
+    border-width: root.decision && root.enabled ? Grid.pixel : 0px;
+    border-color: root.chosen || area.has-hover ? Palette.accent
+        : root.recommended ? Palette.accent.with-alpha(0.65) : Palette.border;
+    background: root.decision && area.pressed ? Palette.control.darker(0.12)
+        : root.chosen ? Palette.accent.with-alpha(0.14)
+        : area.has-hover && root.enabled ? Palette.hover
+        : root.decision && root.enabled ? Palette.control : transparent;
+    animate background { duration: Look.t-fast; easing: ease-out; }
     accessible-role: radio-button;
     accessible-checked: root.chosen;
+    accessible-enabled: root.enabled;
     accessible-label: root.label;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
     area := TouchArea {
         enabled: root.enabled;
         mouse-cursor: self.enabled ? pointer : default;
         clicked => { root.clicked(); }
     }
     HorizontalLayout {
-        padding-left: Space.small;
-        padding-right: Space.small;
+        padding-left: root.decision ? Space.medium : Space.small;
+        padding-right: self.padding-left;
         spacing: Space.normal;
         Image {
             y: (parent.height - self.height) / 2;
@@ -127,7 +137,7 @@ export component OptionRow inherits Rectangle {
                 spacing: Space.normal;
                 // Its key, only while it works.
                 if root.show-number: Text { text: root.number; color: root.emphasised ? Palette.accent : Palette.accent.with-alpha(0.6); font-size: ChatText.note; font-weight: 700; vertical-alignment: center; }
-                Text { text: root.label; color: root.enabled || root.chosen ? Palette.text : Palette.muted; font-size: ChatText.detail; font-weight: 400; overflow: elide; }
+                Text { text: root.label; color: root.enabled || root.chosen ? Palette.text : Palette.muted; font-size: root.decision ? ChatText.label : ChatText.detail; font-weight: root.decision ? 600 : 400; overflow: elide; }
                 // i18n: decision card in the chat, small tag after the answer option the agent recommends (adjective)
                 if root.recommended: Text { text: @tr("Recommended"); color: Palette.success; font-size: ChatText.caption; vertical-alignment: center; }
             }
@@ -136,90 +146,94 @@ export component OptionRow inherits Rectangle {
     }
 }
 
-// "Write my own answer": the last numbered answer, its field typing like
-// the composer (Enter sends, Escape goes back to the chat).
-export component OwnAnswer inherits HorizontalLayout {
+// Keep the last answer the same height while switching between its
+// button and editor. Reopening it restores the draft kept by Escape.
+component OwnAnswer inherits HorizontalLayout {
     in property <ArtifactItem> artifact;
-    // A copy measured off screen never takes the keyboard.
     in property <bool> measuring;
-    in property <int> number;
+    in property <bool> live;
     property <bool> chosen: root.artifact.chosen == root.artifact.options.length;
-    height: Grid.u15 * ChatText.scale;
-    padding-left: Space.small;
+    // i18n: decision card, last option opens an editor for a custom answer.
+    property <string> prompt: @tr("Write my own answer");
+    height: Grid.u18 * ChatText.scale;
     spacing: Space.normal;
-    Image {
-        y: (parent.height - self.height) / 2;
-        source: root.chosen ? (root.artifact.pending ? @image-url("../icons/circle-filled.svg") : @image-url("../icons/check.svg")) : @image-url("../icons/circle-empty.svg");
-        width: Grid.u7 * ChatText.scale;
-        height: ChatText.detail;
-        colorize: root.chosen ? Palette.accent : Palette.faint;
-        accessible-role: none;
+    if root.artifact.pending && !root.artifact.editing: OptionRow {
+        decision: true;
+        number: root.artifact.options.length + 1;
+        show-number: root.live;
+        emphasised: root.artifact.selected;
+        label: root.artifact.draft != "" ? root.artifact.draft : root.prompt;
+        chosen: root.chosen;
+        enabled: !root.measuring && !root.artifact.decision-busy;
+        accessible-id: root.measuring ? "" : "decision-custom:" + root.artifact.id;
+        clicked => { ArtifactBridge.choose(root.artifact.id, root.artifact.options.length); }
     }
-    // Its key, only while it works.
-    if root.artifact.pending && root.artifact.selected && Focus.mode == "pane": Text { text: root.number; color: Palette.accent; font-size: ChatText.note; font-weight: 700; vertical-alignment: center; }
-    // Asked once, after the row is in the window (focus during its
-    // creation is ignored); Escape gives the keyboard back for good.
-    property <bool> asked;
-    if root.artifact.pending: HorizontalLayout {
-        horizontal-stretch: 1;
+    if root.artifact.pending && root.artifact.editing: editor := HorizontalLayout {
+        spacing: Space.normal;
+        property <bool> asked;
         Rectangle {
             horizontal-stretch: 1;
-            height: Grid.u13 * ChatText.scale;
-            border-radius: Design.chip;
+            min-width: 0px;
+            border-radius: Look.r-control;
             border-width: Grid.pixel;
             border-color: field.has-focus ? Palette.accent : Palette.border;
             background: Glass.inset;
             if field.text == "": Text {
-                x: Grid.u4;
+                x: Space.room;
+                width: Math.max(0px, parent.width - 2 * self.x);
                 height: parent.height;
-                // i18n: decision card in the chat, placeholder of the last option's text field, where the user types an answer of their own instead of picking one
-                text: @tr("Write my own answer");
+                text: root.prompt;
                 color: Palette.faint;
-                font-size: ChatText.detail;
+                font-size: ChatText.label;
                 vertical-alignment: center;
+                overflow: elide;
             }
             field := TextInput {
-                x: Grid.u4;
-                width: parent.width - Grid.u8;
+                x: Space.room;
+                width: Math.max(0px, parent.width - 2 * self.x);
                 height: parent.height;
                 text: root.artifact.draft;
                 color: Palette.text;
-                font-size: ChatText.detail;
+                font-size: ChatText.label;
                 single-line: true;
                 vertical-alignment: center;
-                // i18n: decision card in the chat, accessibility label of the text field for an answer of the user's own
-                accessible-label: @tr("Write my own answer");
-                edited => {
-                    ArtifactBridge.draft-edited(root.artifact.id, self.text);
-                    if (!root.chosen) {
-                        ArtifactBridge.choose(root.artifact.id, root.artifact.options.length);
-                    }
-                }
-                // The keyboard leaves the field before sending: the answered
-                // card has no field, and a focused one must not be destroyed.
-                accepted => {
-                    self.clear-focus();
-                    ArtifactBridge.send(root.artifact.id);
-                }
+                accessible-label: root.prompt;
+                edited => { ArtifactBridge.draft-edited(root.artifact.id, self.text); }
+                accepted => { editor.submit(); }
                 changed has-focus => {
                     ArtifactBridge.editing = self.has-focus;
                     ArtifactBridge.editing-changed(root.artifact.id, self.has-focus);
                 }
             }
         }
+        function submit() {
+            if (root.measuring || root.artifact.decision-busy) { return; }
+            // Give up focus before the answer can remove this field.
+            let id = root.artifact.id;
+            field.clear-focus();
+            ArtifactBridge.send(id);
+        }
+        TextButton {
+            chat: true;
+            primary: root.chosen;
+            enabled: !root.measuring && !root.artifact.decision-busy;
+            accessible-id: root.measuring ? "" : "decision-send:" + root.artifact.id;
+            // i18n: decision card, sends the user's custom answer.
+            text: @tr("verb" => "Send");
+            width-limit: parent.width / 2;
+            clicked => { editor.submit(); }
+        }
         Timer {
             interval: 30ms;
-            running: root.artifact.editing && !root.asked && !root.measuring;
+            running: !editor.asked && !root.measuring;
             triggered => {
-                root.asked = true;
+                editor.asked = true;
                 field.focus();
             }
         }
     }
     if !root.artifact.pending: Text {
-        text: root.chosen ? root.artifact.draft
-            // i18n: answered decision card in the chat, the last option (not chosen): an answer of the user's own
-            : @tr("Write my own answer");
+        text: root.chosen ? root.artifact.draft : root.prompt;
         color: root.chosen ? Palette.text : Palette.faint;
         font-size: ChatText.detail;
         overflow: elide;
@@ -228,12 +242,8 @@ export component OwnAnswer inherits HorizontalLayout {
     }
 }
 
-// A decision's or question's body (iOS DecisionResponseView). Its height
-// is the same pending and answered, so a decision answered above a reader
-// who scrolled up does not move what they read: one line for why and how
-// urgent (then whether it was delivered), one row for the buttons (then
-// how it was answered), with the send's progress beside them. Only a refused
-// answer adds lines: its reason, in full, below the buttons.
+// Decision choices act immediately on click. The keyboard still selects
+// with one digit and confirms with the same digit again.
 export component DecisionBody inherits VerticalLayout {
     in property <ArtifactItem> artifact;
     in property <bool> measuring;
@@ -257,32 +267,47 @@ export component DecisionBody inherits VerticalLayout {
         color: Palette.muted;
         font-size: ChatText.note;
     }
-    // A question's options, pending and answered alike (the answer marked).
+    if root.artifact.pending && root.artifact.approval: HorizontalLayout {
+        alignment: start;
+        cross-axis-alignment: center;
+        spacing: Space.normal;
+        padding-top: Space.tight;
+        for option[index] in root.artifact.options: TextButton {
+            chat: true;
+            accessible-id: root.measuring ? "" : "decision-choice:" + root.artifact.id + ":" + index;
+            text: (root.live ? (index + 1) + "  " : "") + option.label;
+            primary: root.artifact.chosen < 0 ? index == 0 : root.artifact.chosen == index;
+            keyboard-selected: root.live && root.artifact.chosen == index;
+            enabled: !root.measuring && !root.artifact.decision-busy;
+            width-limit: Math.max(Grid.pixel, (root.width - Space.normal) / 2);
+            clicked => { ArtifactBridge.hint(root.artifact.id, "answer:" + index); }
+        }
+    }
     if root.question: VerticalLayout {
-        spacing: Space.pin;
+        spacing: Space.small;
         for option[index] in root.artifact.options: OptionRow {
+            decision: true;
+            accessible-id: root.measuring ? "" : "decision-choice:" + root.artifact.id + ":" + index;
             number: index + 1;
             label: option.label;
             detail: option.detail;
             recommended: option.recommended;
             chosen: root.artifact.chosen == index;
-            enabled: root.artifact.pending;
+            enabled: root.artifact.pending && !root.measuring && !root.artifact.decision-busy;
             show-number: root.artifact.pending && root.live;
             emphasised: root.artifact.selected;
-            clicked => { ArtifactBridge.choose(root.artifact.id, index); }
+            clicked => { ArtifactBridge.hint(root.artifact.id, "answer:" + index); }
         }
         if root.artifact.allow-custom: OwnAnswer {
             artifact: root.artifact;
-            number: root.artifact.options.length + 1;
+            live: root.live;
             measuring: root.measuring;
         }
     }
-    if root.artifact.question != "" || root.artifact.resolved != "": HorizontalLayout {
-        height: Grid.u14 * ChatText.scale;
+    if root.artifact.resolved != "" || (root.artifact.status-text != "" && root.artifact.status-tone != "danger"): HorizontalLayout {
+        min-height: (root.artifact.approval ? Grid.u18 : Grid.u14) * ChatText.scale;
         alignment: start;
         spacing: Space.normal;
-        // Its keys: an approval's answers, send and discard.
-        if root.artifact.pending: HintRow { artifact: root.artifact; }
         if !root.artifact.pending && root.artifact.resolved != "": HorizontalLayout {
             spacing: Space.small;
             Image {
