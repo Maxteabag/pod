@@ -222,7 +222,7 @@ pub fn row(version: &Versioned) -> Value {
             }
             row["text"] = match automated_prompt(kind) {
                 Some(shown) => json!(shown),
-                None => json!(markup::strip_hidden_blocks(&message.text)),
+                None => Value::String(markup::strip_hidden_blocks(&message.text)),
             };
             if let Some(trace_id) = message.trace_id.as_deref().filter(|s| !s.is_empty()) {
                 row["trace_id"] = json!(trace_id);
@@ -252,7 +252,7 @@ pub fn row(version: &Versioned) -> Value {
             let said = markup::strip_hidden_blocks(&reply.text);
             row["text"] = match automated_reply(kind, &said) {
                 Some(shown) => json!(shown),
-                None => json!(said),
+                None => Value::String(said),
             };
             if let Some(trace_id) = reply.trace_id.as_deref().filter(|s| !s.is_empty()) {
                 row["trace_id"] = json!(trace_id);
@@ -325,8 +325,8 @@ pub fn row(version: &Versioned) -> Value {
             // Shown as its tool's own reader shows it where that is a cell, and as a card
             // otherwise: never both, since an app shows each.
             match &call.cell {
-                Some(cell) => row["display_cells"] = json!([cell_shown(cell, call)]),
-                None => row["tools"] = json!([card(call)]),
+                Some(cell) => row["display_cells"] = Value::Array(vec![cell_shown(cell, call)]),
+                None => row["tools"] = Value::Array(vec![card(call)]),
             }
         }
         // Why a turn failed, under the message that caused it: the Host's own word, not the
@@ -503,13 +503,16 @@ pub fn log_response(
         })
         .collect();
     let sent_by_user = |id: &str| !id.is_empty() && !others.contains(id);
-    json!({
-        "conversation_id": conversation,
-        "turns": page.entries.iter().map(|version| {
+    let turns = page
+        .entries
+        .iter()
+        .map(|version| {
             let mut row = row(version);
             // A row that tells why a turn failed says it for every app to draw the same way
             // (feature `turn_error_explained`), in the agent's backend and model.
-            if let Some(error) = turn_error_of(version, &row, &record.backend, &record.model, &sent_by_user) {
+            if let Some(error) =
+                turn_error_of(version, &row, &record.backend, &record.model, &sent_by_user)
+            {
                 row["error"] = error;
             }
             // A row brought from another Host is the user's here, as every row of an agent
@@ -520,7 +523,8 @@ pub fn log_response(
             if let Some(fields) = row.as_object_mut() {
                 use clarp_kernel::chat_view::View;
                 // A helper's chat holds the turns other agents give it as its conversation.
-                let for_agents = fields.get("audience").and_then(Value::as_str) == Some(coordination::AGENTS);
+                let for_agents =
+                    fields.get("audience").and_then(Value::as_str) == Some(coordination::AGENTS);
                 let view = if clarp_actor::conversation::in_conversation_view(
                     &version.entry,
                     version.session_rows,
@@ -544,7 +548,11 @@ pub fn log_response(
                 }
             }
             row
-        }).collect::<Vec<_>>(),
+        })
+        .collect();
+    let mut answer = json!({
+        "conversation_id": conversation,
+        "turns": null,
         "latest_revision": page.latest_revision,
         "has_more": page.has_more,
         "missing": page.head_revision == 0,
@@ -553,7 +561,10 @@ pub fn log_response(
         "cwd": record.cwd,
         "file": file,
         "includes_automated": true,
-    })
+    });
+    // Moved in: `json!` copies what it is given by reference, and this is the whole page.
+    answer["turns"] = Value::Array(turns);
+    answer
 }
 
 /// A text as a card's header shows it: 240 signs at most, the last of them an ellipsis.

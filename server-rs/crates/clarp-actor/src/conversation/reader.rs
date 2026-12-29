@@ -1,6 +1,6 @@
 //! Assembling current versioned conversation rows from append-only log items.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use clarp_kernel::conversation::{Commentary, Edit, Entry, TurnEnd};
 use clarp_kernel::journal::kind;
@@ -14,8 +14,8 @@ use super::split::{
     Split, TurnAudience, mixed_record, original_mark, recorded_end, restamp_key, split_marks,
 };
 use super::{
-    CHUNK, Draft, Place, REVISION_STEP, ReadInto, Versioned, Which, conversation_in, corrupt,
-    given_by_an_agent,
+    CHUNK, Draft, Place, REVISION_STEP, ReadAt, ReadInto, Versioned, Which, conversation_in,
+    corrupt, given_by_an_agent,
 };
 use crate::{ActorError, helper_cells};
 
@@ -32,6 +32,15 @@ pub(super) struct Reader<'a> {
     anchors: HashMap<u64, TurnAnchors>,
     /// Whether the turns asked about answer another agent ([`mark_of`]).
     marks: HashMap<u64, TurnAudience>,
+    /// What the items kept for the page say, by their positions, until their rows are made: a body
+    /// is parsed once for a page.
+    parsed: HashMap<Seq, Entry>,
+    /// For a reader some rows are hidden from: the judged ones that are not, whether or not its
+    /// view has them.
+    shown: HashSet<Seq>,
+    /// The turns the messages of the page were read into ([`read_into_turn`]), by the messages'
+    /// positions.
+    joins: HashMap<Seq, Option<(u64, ReadAt)>>,
 }
 
 impl<'a> Reader<'a> {
@@ -44,6 +53,9 @@ impl<'a> Reader<'a> {
             ends: HashMap::new(),
             anchors: HashMap::new(),
             marks: HashMap::new(),
+            parsed: HashMap::new(),
+            shown: HashSet::new(),
+            joins: HashMap::new(),
         }
     }
 
@@ -146,12 +158,26 @@ impl<'a> Reader<'a> {
         Ok(self.anchors(turn)?.of(id))
     }
 
+    fn read_into_turn(&mut self, item: &Item) -> Result<Option<(u64, ReadAt)>, ActorError> {
+        if let Some(known) = self.joins.get(&item.seq) {
+            return Ok(*known);
+        }
+        let into = read_into_turn(self.log, item)?;
+        self.joins.insert(item.seq, into);
+        Ok(into)
+    }
+
+    /// Whether the row at this position was judged already, and is not hidden from this reader.
+    pub(super) fn shows(&self, position: Seq) -> bool {
+        self.shown.contains(&position)
+    }
+
     /// The reply this row decided was an answer, which entered the conversation view with it:
     /// a reply with words after it, or a message of the user's read into its turn.
     fn decided_by(&mut self, item: &Item, entry: &Entry) -> Result<Option<String>, ActorError> {
         let turn = match entry {
             Entry::Reply(reply) => Some(item.turn.unwrap_or(reply.turn)),
-            Entry::Message(_) => read_into_turn(self.log, item)?.map(|(turn, _)| turn),
+            Entry::Message(_) => self.read_into_turn(item)?.map(|(turn, _)| turn),
             _ => None,
         };
         Ok(match turn {
@@ -259,6 +285,9 @@ impl<'a> Reader<'a> {
         if !which.keeps(entry) || (which.hides() && self.hidden(item, entry)?.is_some()) {
             return Ok(false);
         }
+        if which.hides() {
+            self.shown.insert(item.seq);
+        }
         let Some(respect_audience) = which.conversation_only() else {
             return Ok(true);
         };
@@ -287,8 +316,21 @@ impl<'a> Reader<'a> {
             return Ok(true);
         }
         let entry = Entry::from_item(item).map_err(|why| corrupt(item, why))?;
+        let kept = self.keeps(item, entry.as_ref(), which)?;
+        if kept && let Some(entry) = entry {
+            self.parsed.insert(item.seq, entry);
+        }
+        Ok(kept)
+    }
+
+    fn keeps(
+        &mut self,
+        item: &Item,
+        entry: Option<&Entry>,
+        which: Which,
+    ) -> Result<bool, ActorError> {
         if which.conversation_only().is_some()
-            && let Some(Entry::TurnEnd(end)) = &entry
+            && let Some(Entry::TurnEnd(end)) = entry
             && let Some(anchor) = self.settled_anchor(end.turn)?
         {
             let id = anchor.id.clone();
@@ -299,14 +341,13 @@ impl<'a> Reader<'a> {
         // A row that brought an earlier reply into the conversation view brings it to a reader
         // of that view, even when the row itself is not in it.
         if which.conversation_only().is_some()
-            && let Some(entry) = &entry
+            && let Some(entry) = entry
             && let Some(id) = self.decided_by(item, entry)?
             && self.stored(&id, which)?.is_some()
         {
             return Ok(true);
         }
         if entry
-            .as_ref()
             .and_then(Entry::part_of)
             .is_some_and(|id| which.skips_form_answer(id))
         {
@@ -314,10 +355,7 @@ impl<'a> Reader<'a> {
         }
         if which.hides() || which.conversation_only().is_some() {
             let parent = helper_cells::parent(item)?;
-            if let Some(id) = parent
-                .as_deref()
-                .or_else(|| entry.as_ref().and_then(Entry::part_of))
-            {
+            if let Some(id) = parent.as_deref().or_else(|| entry.and_then(Entry::part_of)) {
                 if let Some(row) = self.log.find(id)?
                     && let Some(entry) = Entry::from_item(&row).map_err(|why| corrupt(&row, why))?
                 {
@@ -326,9 +364,7 @@ impl<'a> Reader<'a> {
                 return Ok(false);
             }
         }
-        entry
-            .as_ref()
-            .map_or(Ok(true), |entry| self.allows(item, entry, which))
+        entry.map_or(Ok(true), |entry| self.allows(item, entry, which))
     }
 
     /// The row this item is, as it is now.
@@ -342,7 +378,7 @@ impl<'a> Reader<'a> {
         // A message read into another turn names that turn: written with the read, so it is
         // there from the row's first revision on.
         if matches!(row.entry, Entry::Message(_))
-            && let Some((into, at)) = read_into_turn(self.log, item)?
+            && let Some((into, at)) = self.read_into_turn(item)?
         {
             row.read_into = self.turn_id(into)?.map(|trace_id| ReadInto {
                 trace_id,
@@ -527,8 +563,12 @@ pub(super) fn rows_with(
             }
             continue;
         }
-        let Some(entry) = Entry::from_item(item).map_err(|error| corrupt(item, error))? else {
-            continue;
+        let entry = match reader.parsed.remove(&item.seq) {
+            Some(entry) => entry,
+            None => match Entry::from_item(item).map_err(|error| corrupt(item, error))? {
+                Some(entry) => entry,
+                None => continue,
+            },
         };
         if place == Place::Newest
             && matches!(which, Which::Chat { .. })

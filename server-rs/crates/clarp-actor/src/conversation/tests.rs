@@ -7,6 +7,7 @@ use clarp_kernel::turn::{Origin, TurnEvent, TurnId};
 use clarp_ports::log::NewItem;
 
 use super::paging::{Counting, Walked, gaps};
+use super::reader::Reader;
 use super::*;
 
 #[allow(clippy::unwrap_used)]
@@ -666,10 +667,10 @@ fn gaps_limit_the_look_back_for_a_tail_or_delta() {
         log.append(&items).unwrap();
         let entries: Vec<_> = one(log.as_ref(), "visible").unwrap().into_iter().collect();
         let (before, after) = gaps(
-            log.as_ref(),
+            &mut Reader::new(log.as_ref()),
             &entries,
             &[],
-            Span::default(),
+            0,
             Which::WithoutCoordination,
             tail,
             tail.then_some(&Walked::default()),
@@ -728,10 +729,10 @@ fn a_page_counts_what_is_hidden_the_same_from_the_rows_it_read_as_from_the_log()
         loop {
             let page = older(log.as_ref(), before, &[], Span::default(), limit, which).unwrap();
             let read_again = gaps(
-                log.as_ref(),
+                &mut Reader::new(log.as_ref()),
                 &page.entries,
                 &[],
-                Span::default(),
+                0,
                 which,
                 before == clarp_ports::log::Seq::MAX,
                 Some(&Walked::default()),
@@ -750,6 +751,141 @@ fn a_page_counts_what_is_hidden_the_same_from_the_rows_it_read_as_from_the_log()
         }
     }
     assert!(counted > 0, "the chat has hidden runs");
+}
+
+/// A log that counts the items its readers were given, each of which SQLite decompresses.
+struct Metered {
+    log: Box<dyn clarp_ports::log::AgentLog>,
+    read: std::cell::Cell<usize>,
+}
+
+impl Metered {
+    fn told(&self, items: Vec<Item>) -> Result<Vec<Item>, clarp_ports::log::LogError> {
+        self.read.set(self.read.get() + items.len());
+        Ok(items)
+    }
+}
+
+impl clarp_ports::log::AgentLog for Metered {
+    fn append(&mut self, items: &[NewItem]) -> Result<u64, clarp_ports::log::LogError> {
+        self.log.append(items)
+    }
+
+    fn last_seq(&self) -> Result<u64, clarp_ports::log::LogError> {
+        self.log.last_seq()
+    }
+
+    fn read_after(
+        &self,
+        after: u64,
+        kinds: clarp_ports::log::Kinds,
+        limit: usize,
+    ) -> Result<Vec<Item>, clarp_ports::log::LogError> {
+        self.told(self.log.read_after(after, kinds, limit)?)
+    }
+
+    fn read_before(
+        &self,
+        before: u64,
+        kinds: clarp_ports::log::Kinds,
+        limit: usize,
+    ) -> Result<Vec<Item>, clarp_ports::log::LogError> {
+        self.told(self.log.read_before(before, kinds, limit)?)
+    }
+
+    fn find(&self, key: &str) -> Result<Option<Item>, clarp_ports::log::LogError> {
+        self.log.find(key)
+    }
+
+    fn position(&self, key: &str) -> Result<Option<u64>, clarp_ports::log::LogError> {
+        self.log.position(key)
+    }
+}
+
+/// Paging back through a chat with turns of other agents among the user's gives every shown row
+/// once and in order, says every hidden run where it stands, and reads little more than the page.
+#[test]
+#[allow(clippy::unwrap_used)]
+fn a_page_with_hidden_runs_reads_little_more_than_its_rows() {
+    use clarp_kernel::conversation::Imported;
+    use clarp_ports::log::LogEngine;
+    use serde_json::json;
+
+    let log = clarp_store_mem::MemEngine::new()
+        .open(
+            std::path::Path::new("/agents/busy"),
+            clarp_codec::standard_set("zstd").unwrap(),
+        )
+        .unwrap();
+    let mut log = Metered {
+        log,
+        read: std::cell::Cell::new(0),
+    };
+    // Runs of one to nine hidden rows among fifteen shown, and one far longer than any chunk.
+    let hidden = |n: usize| (n % 24) < 1 + (n / 24) % 9 || (2_000..2_700).contains(&n);
+    let rows: Vec<NewItem> = (0..4_000)
+        .map(|n| {
+            let id = format!("m-{n}");
+            let audience = if hidden(n) { "agents" } else { "user" };
+            let row = Imported {
+                id: id.clone(),
+                row: json!({"role": "user", "text": id, "audience": audience,
+                    "sender_agent_id": "agent-2", "trace_id": format!("t-{n}")}),
+            };
+            NewItem::new(kind::IMPORTED, 0, serde_json::to_vec(&row).unwrap()).keyed(id)
+        })
+        .collect();
+    clarp_ports::log::AgentLog::append(&mut log, &rows).unwrap();
+
+    let limit = 100;
+    let mut before = u64::MAX;
+    let mut pages = Vec::new();
+    loop {
+        log.read.set(0);
+        let page = older(
+            &log,
+            before,
+            &[],
+            Span::default(),
+            limit,
+            Which::WithoutCoordination,
+        )
+        .unwrap();
+        let oldest = page.entries[0].revision / REVISION_STEP;
+        // Every hidden run is before its row, in the log's own order.
+        for row in &page.entries {
+            let at = usize::try_from(row.revision / REVISION_STEP).unwrap() - 1;
+            let run = (0..at).rev().take_while(|n| hidden(*n)).count();
+            let told = page.hidden_before.get(row.entry.id());
+            assert_eq!(told.map_or(0, |run| run.messages), run.min(100), "row {at}");
+        }
+        let newest = if before == u64::MAX { 4_001 } else { before };
+        let long = (2_000..2_700).any(|n| (oldest - 1..newest).contains(&n));
+        if !long {
+            let span = usize::try_from(newest - oldest).unwrap();
+            assert!(
+                log.read.get() <= 2 * span + 100,
+                "{} items read for a page over {span} rows",
+                log.read.get()
+            );
+        }
+        before = oldest;
+        let more = page.has_more;
+        pages.push(page);
+        if !more {
+            break;
+        }
+    }
+    let told: Vec<String> = pages
+        .iter()
+        .rev()
+        .flat_map(|page| page.entries.iter().map(|row| row.entry.id().to_owned()))
+        .collect();
+    let shown: Vec<String> = (0..4_000)
+        .filter(|n| !hidden(*n))
+        .map(|n| format!("m-{n}"))
+        .collect();
+    assert_eq!(told, shown);
 }
 
 #[test]

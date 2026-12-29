@@ -4,8 +4,8 @@
 Everything in it is made up here: the agents, their conversations (words drawn from a small list),
 their artifacts. It measures, over HTTP on loopback, what a phone waits for (p50, p95, p99 in ms):
 the list of agents, the Host's own reads, a chat opened for the first time since the Host started,
-one opened again, one opened after another agent wrote, its older pages (also of agents that have
-gone to rest), and the reads of an app that comes to the front, asked for together. Then it leaves the Host alone with its event streams
+one opened again, one opened after another agent wrote, one in which other agents' turns stand hidden
+between the user's, its older pages (also of agents that have gone to rest), and the reads of an app that comes to the front, asked for together. Then it leaves the Host alone with its event streams
 open and counts what it does by itself: processor time, wake-ups and reads.
 
 Compare two builds on one machine, on the same store, taking turns:
@@ -37,6 +37,7 @@ ARCHIVED = 4 if SMALL else 90
 LONG_CHATS = 3 if SMALL else 12
 LONG_ROWS = 400 if SMALL else 1_500
 SHORT_ROWS = 40
+SHARED_CHATS = 2 if SMALL else 8  # long chats that other agents write in too
 NATIVE_CHATS = 1 if SMALL else 3
 NATIVE_TURNS = 3 if SMALL else 40
 ARTIFACTS = 4 if SMALL else 60
@@ -153,9 +154,11 @@ class Host:
 
 
     def rested(self, most=60):
-        """Waits until every agent has given its thread back, as agents left alone do."""
+        """Waits until every agent has given its thread back, as agents left alone do. The Host's own
+        (`clarp-...`) may stay awake."""
         until = time.monotonic() + most
-        while any(self.thread_name(task).startswith("agent-") for task in Path(f"/proc/{self.proc.pid}/task").iterdir()):
+        while any(name.startswith("agent-") and not name.startswith("agent-clarp-")
+                  for name in map(self.thread_name, Path(f"/proc/{self.proc.pid}/task").iterdir())):
             if time.monotonic() > until:
                 raise RuntimeError("the agents did not come to rest")
             time.sleep(0.2)
@@ -168,9 +171,10 @@ class Host:
             return ""
 
 
-def imported(rng, n, rows):
-    """An agent as another Host would hand it over, with its conversation."""
-    session = f"sample-{n:03d}"
+def imported(rng, n, rows, shared=False):
+    """An agent as another Host would hand it over, with its conversation. `shared`: one turn in four
+    answers another agent, and is hidden from the user's chat."""
+    session = f"{'shared' if shared else 'sample'}-{n:03d}"
     turns = []
     for k in range(rows):
         user = k % 6 == 0
@@ -184,10 +188,12 @@ def imported(rng, n, rows):
                 row["tools"] = [{"id": f"call-{n}-{k}-{t}", "name": "Bash", "status": "completed",
                                  "input": {"command": prose(rng, 12)}, "output": prose(rng, 80)}
                                 for t in range(3)]
+        if shared and k // 6 % 4 == 3:
+            row.update(audience="agents", origin="agent", sender_agent_id="bench-0001")
         turns.append(row)
-    agent = {"agent_id": f"bench-{n:04d}", "session": session, "persona": f"Sample {n}",
+    agent = {"agent_id": f"bench-{'shared-' if shared else ''}{n:04d}", "session": session, "persona": f"Sample {n}",
              "backend": "scripted", "cwd": "", "role": "agent", "busy": False, "muted": True}
-    if n >= AGENTS:
+    if n >= AGENTS and not shared:
         agent["archived_at"] = 1_700_000_000_000
     return {"agent": agent, "from": "http://127.0.0.1:1", "turns": turns, "plans": [],
             "library": [], "picture": None, "portraits": []}
@@ -209,6 +215,7 @@ def build(binary, root):
     try:
         bodies = [imported(rng, n, LONG_ROWS if n < LONG_CHATS else SHORT_ROWS)
                   for n in range(AGENTS + ARCHIVED)]
+        bodies += [imported(rng, n, LONG_ROWS, shared=True) for n in range(SHARED_CHATS)]
         for body in bodies:
             body["agent"]["cwd"] = str(root / "work")
             host.client.ask("POST", "/agents/import", body)
@@ -279,6 +286,7 @@ def measure(binary, root, figures, rounds, idle_s):
     client = host.client
     native = json.loads((root / "native.json").read_text())
     chats = [f"sample-{n:03d}" for n in range(LONG_CHATS)]
+    shared = [f"shared-{n:03d}" for n in range(SHARED_CHATS)]
 
     def timed(name, path, headers=PACKED, who=client):
         took, answer, body = who.ask("GET", path, headers=headers)
@@ -291,6 +299,8 @@ def measure(binary, root, figures, rounds, idle_s):
     try:
         figures.add("start until every agent is open", host.ready_ms)
         timed("snapshot, first after start", "/agents/snapshot?include_archived=0")
+        for session in shared:
+            timed("chat with agents' turns hidden, first open", log_path(session))
         for session in chats + native:
             timed("chat, first open", log_path(session))
         for n in range(rounds):
@@ -304,6 +314,11 @@ def measure(binary, root, figures, rounds, idle_s):
             timed("snapshot with archived, after a write", "/agents/snapshot")
             timed("chat, open again after a write", log_path(chats[n % LONG_CHATS]))
             timed("chat with tools, limit 300", f"/log?session={chats[n % LONG_CHATS]}&limit=300")
+            # Each with a limit of its own, so no answer kept from before is given.
+            other = f"/log?session={shared[n % SHARED_CHATS]}&include_automated=0&include_tool_details=0"
+            timed("chat with agents' turns hidden", f"{other}&coordination=auto&limit={60 + n}", headers={})
+            timed("chat with agents' turns hidden, conversation view",
+                  f"{other}&coordination=auto&view=conversation&limit={60 + n}", headers={})
             page = json.loads(client.ask("GET", log_path(chats[n % LONG_CHATS]))[2])
             for back in range(3):
                 answer, body = timed(f"older page {back + 1}", log_path(
