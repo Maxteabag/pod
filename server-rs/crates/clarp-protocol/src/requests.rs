@@ -54,6 +54,10 @@ pub struct SendRequest {
     /// it is left out, or `fluid`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fluid_thinker_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub utterance_nonce: Option<String>,
     /// In a fluid call: how far each of the agent's clips played since the last message, a
     /// list of `{clip_id, played_ms, duration_ms, completed, interrupted_at_ms}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]

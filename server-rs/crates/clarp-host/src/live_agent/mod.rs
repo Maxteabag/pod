@@ -1,3 +1,32 @@
+//! A single pending snapshot per reader. Persistence of settled words and the
+//! decision to await a reading belong to the adapter.
+pub(crate) mod brief;
+pub(crate) mod inspector;
+pub(crate) use brief::{Brief, Reading};
+
+#[derive(Default)]
+pub(crate) struct Stream<T> {
+    pub revision: u64,
+    pub unsettled: String,
+    pending: Option<T>,
+}
+
+impl<T> Stream<T> {
+    pub fn offer(&mut self, revision: u64, unsettled: &str, value: T) -> bool {
+        if revision <= self.revision {
+            return false;
+        }
+        self.revision = revision;
+        self.unsettled = unsettled.to_owned();
+        self.pending = Some(value);
+        true
+    }
+
+    pub fn take(&mut self) -> Option<(u64, T)> {
+        self.pending.take().map(|v| (self.revision, v))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

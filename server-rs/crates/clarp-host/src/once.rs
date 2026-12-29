@@ -16,6 +16,7 @@ mod acting;
 mod agent;
 mod copied;
 mod open;
+pub(crate) mod subscription;
 mod tree;
 
 pub(crate) use acting::{Acted, Workspace, act_on};

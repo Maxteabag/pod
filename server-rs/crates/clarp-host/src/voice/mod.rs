@@ -27,6 +27,7 @@ pub(crate) mod barge_in_arbiter;
 pub(crate) mod fluid;
 pub mod held;
 mod names;
+pub(crate) mod thinker;
 
 mod catalog;
 pub(crate) mod central;
@@ -371,6 +372,7 @@ pub struct Mouth {
     pub(crate) binding_admission: tokio::sync::RwLock<()>,
     /// How long the user of a fluid call waits for an answer.
     pub(crate) waits: fluid::Waits,
+    pub(crate) thinkers: thinker::Calls,
     /// Where the owner's choices and keys are read.
     owner: OwnerFile,
     /// Path to the owner's speech keys file, for cache-stamp checks without cloning `OwnerFile`.
@@ -499,6 +501,7 @@ impl Waiting {
             bindings_ready: Default::default(),
             binding_admission: Default::default(),
             waits: Default::default(),
+            thinkers: Default::default(),
             speech_keys_path: works.config.speech_keys.clone(),
             owner: OwnerFile::new(works.config.speech_keys.clone()),
             speech_cache: Mutex::default(),

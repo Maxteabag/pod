@@ -166,6 +166,8 @@ pub(super) async fn made_by(
         crate::coordination::made(app, turn_of(headers), peer, trace_named, owner_token).await?;
     made.restricted_speech = !crate::voice::central::allowed(principal, presented, headers);
     made.caller_device_id = principal.device_id().map(str::to_owned);
+    made.research_owner =
+        principal.connector_owner(app) && !principal.is_agent_request(headers) && !peer;
     if agent && !matches!(made.turn, Some((_, Some(_)))) {
         eprintln!(
             "clarp-host: unattributed agent send to {:?} (sender={:?})",

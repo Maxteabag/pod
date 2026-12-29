@@ -2,6 +2,7 @@
 //! a recording at a time, and the next takes the newest words for every pause that waits.
 use super::super::{Answer, disk};
 use super::judge::{Conversation, Moment, Role};
+use crate::live_agent::Stream;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -11,18 +12,8 @@ use std::time::Instant;
 pub(in super::super) struct Turns(Mutex<HashMap<String, Arc<Turn>>>);
 
 #[derive(Default)]
-struct Newest {
-    /// How many pauses arrived.
-    pauses: u64,
-    /// What the last of them brought, until it is taken.
-    moment: Option<Moment>,
-    /// Its unsettled words, which stay until the next pause.
-    unsettled: String,
-}
-
-#[derive(Default)]
 pub(super) struct Turn {
-    newest: Mutex<Newest>,
+    newest: Mutex<Stream<Moment>>,
     /// Held while the model reads.
     pub read: tokio::sync::Mutex<Read>,
     listens: tokio::sync::Mutex<Kept>,
@@ -84,16 +75,14 @@ impl Turn {
     /// Takes in what a pause brought, and gives the pause its number.
     pub(super) fn arrived(&self, moment: Moment) -> Answer<u64> {
         let mut newest = self.newest.lock().map_err(disk)?;
-        newest.pauses += 1;
-        newest.unsettled.clone_from(&moment.unsettled);
-        newest.moment = Some(moment);
-        Ok(newest.pauses)
+        let revision = newest.revision + 1;
+        let interim = moment.unsettled.clone();
+        newest.offer(revision, &interim, moment);
+        Ok(revision)
     }
 
     /// The newest pause, where none was taken since it arrived.
     pub(super) fn newest(&self) -> Answer<Option<(u64, Moment)>> {
-        let mut newest = self.newest.lock().map_err(disk)?;
-        let number = newest.pauses;
-        Ok(newest.moment.take().map(|moment| (number, moment)))
+        Ok(self.newest.lock().map_err(disk)?.take())
     }
 }

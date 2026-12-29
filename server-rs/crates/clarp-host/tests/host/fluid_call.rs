@@ -208,7 +208,12 @@ if "--tools" in sys.argv:
 "#;
     program(
         &cli,
-        &spoken_when_asked::CLAUDE.replace("replay =", &format!("{fake}\nreplay =")),
+        &spoken_when_asked::CLAUDE
+            .replace(
+                "answer(first, text, first)",
+                "answer(first, 'spoken answer', first)",
+            )
+            .replace("replay =", &format!("{fake}\nreplay =")),
     );
     let creds = place.root.join(".credentials.json");
     std::fs::write(

@@ -67,6 +67,23 @@ pub(crate) fn of(request: &SendRequest, lines: &[Line]) -> Result<Option<Fluid>,
     }))
 }
 
+pub(crate) fn research(
+    app: &App,
+    request: &SendRequest,
+    agent: &crate::fleet::AgentRecord,
+    device: Option<&str>,
+    message: &str,
+) -> Option<String> {
+    app.mouth.thinkers.claim(
+        app,
+        request.fluid_thinker_id.as_deref()?,
+        request.utterance_nonce.as_deref()?,
+        agent,
+        device,
+        message,
+    )
+}
+
 fn measured(clip: &Value, lines: &[Line]) -> Option<Heard> {
     let Ok(Meant::Clip(id)) = clip_meant(clip.get("clip_id")) else {
         return None;

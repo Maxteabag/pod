@@ -49,6 +49,8 @@ pub struct Made {
     /// Authenticated paired device ID for caller-scoped enforcement (e.g. device-only Lockdown).
     #[serde(skip)]
     pub caller_device_id: Option<String>,
+    #[serde(skip)]
+    pub research_owner: bool,
 }
 
 /// A refusal of the kernel's rules, as the client is told it.
@@ -104,6 +106,7 @@ pub(crate) async fn made(
         text_chat: false,
         voice_call: None,
         caller_device_id: None,
+        research_owner: false,
     })
 }
 

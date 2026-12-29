@@ -379,10 +379,8 @@ fn since(before: &Value, now: &Value) -> Value {
     news
 }
 
-/// Minutes and seconds into the recording.
-fn at(ms: Option<u64>) -> Option<String> {
-    ms.map(|ms| format!("{}:{:02}", ms / 60_000, ms / 1000 % 60))
-}
+#[cfg(test)]
+use crate::live_agent::brief::at;
 
 async fn shown(app: &App, view: &View<'_>) -> Result<Value, String> {
     let View {
@@ -442,15 +440,6 @@ async fn shown(app: &App, view: &View<'_>) -> Result<Value, String> {
         },
         playable,
     );
-    let stream: Vec<Value> = segments
-        .iter()
-        .map(|segment| {
-            json!({
-                "segment": segment.seq, "at": at(segment.start_ms),
-                "speaker": segment.speaker, "text": segment.text,
-            })
-        })
-        .collect();
     let done: Vec<Value> = actions
         .iter()
         .map(|action| {
@@ -470,17 +459,18 @@ async fn shown(app: &App, view: &View<'_>) -> Result<Value, String> {
         .map(|at| at.strftime("%A %Y-%m-%d %H:%M").to_string())
         .ok();
     let dashboards = dashboards(app).await?;
+    let brief = crate::live_agent::brief::input(segments, &moment.unsettled, json!(done));
     Ok(json!({
         "local_time": local,
-        "stream": stream,
-        "unsettled": moment.unsettled,
+        "stream": brief["stream"],
+        "unsettled": brief["unsettled"],
         "saved_seconds_ago": live.saved_at_ms.map(|at| (now - at).max(0) / 1000),
         "phone": {
             "now": moment.now,
             "screen": screen(&phone["ui"], &private),
             "settings": phone["settings"],
         },
-        "done": done,
+        "done": brief["done"],
         "can": can(phone),
         "agents": agents,
         "tools": tools(app),

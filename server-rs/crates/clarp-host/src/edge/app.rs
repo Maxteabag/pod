@@ -280,6 +280,7 @@ pub(super) fn served(app: &App) -> Router<App> {
         .merge(peers::routes())
         .merge(roster::routes())
         .merge(crate::calls::routes())
+        .merge(crate::voice::thinker::routes())
         .merge(crate::chip::routes())
         .merge(crate::compact::routes())
         .merge(crate::session_history::routes())

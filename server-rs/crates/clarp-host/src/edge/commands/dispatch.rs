@@ -400,6 +400,18 @@ pub(in crate::edge) async fn send_as_with(
             && binding.is_none()
             && request.call_id.as_deref().map(python::strip) == Some(call.as_str())
     });
+    if by_a_person
+        && made.research_owner
+        && let Some(call) = fluid.as_mut().filter(|call| call.speaks())
+    {
+        call.research = crate::voice::fluid::research(
+            app,
+            &request,
+            &member.record,
+            made.caller_device_id.as_deref(),
+            &id,
+        );
+    }
     let message = Message {
         managed_model: None,
         sent_at_ms: None,
