@@ -505,57 +505,62 @@ export component Updates inherits GlassPage {
                         for line in (root.show-attention ? Math.ceil(root.attention.length / root.columns) : 0): HorizontalLayout {
                             alignment: start;
                             spacing: feed.spacing;
-                            for column in Math.min(root.columns, root.attention.length - line * root.columns): decision := UpdateCard {
+                            for column in Math.min(root.columns, root.attention.length - line * root.columns): decision := DecisionSnoozeButtons {
                                 property <AttentionView> item: root.attention[line * root.columns + column];
                                 width: root.attention.length == 1 ? root.feed-span : root.column-width;
-                                VerticalLayout {
-                                    padding-left: Look.card-x;
-                                    padding-right: Look.card-x;
-                                    padding-top: Look.card-y;
-                                    padding-bottom: Look.card-y;
-                                    spacing: Space.normal;
-                                    HorizontalLayout {
+                                available: decision.item.can-snooze;
+                                reserve: true;
+                                busy: decision.item.pending;
+                                pick(seconds) => { root.snooze(decision.item.session, decision.item.artifact-id, decision.item.id, decision.item.revision, seconds); }
+                                UpdateCard {
+                                    accessible-role: groupbox;
+                                    accessible-id: "updates-decision:" + decision.item.id;
+                                    accessible-label: decision.item.title;
+                                    VerticalLayout {
+                                        padding-left: Look.card-x;
+                                        padding-right: Look.card-x;
+                                        padding-top: Look.card-y;
+                                        padding-bottom: Look.card-y;
                                         spacing: Space.normal;
-                                        Text { font-family: Palette.chrome-family; text: decision.item.title; color: Palette.text; font-size: ChromeText.heading; font-weight: 600; horizontal-stretch: 1; wrap: word-wrap; }
-                                        if decision.item.meta != "": Text {
-                                            text: decision.item.meta;
+                                        HorizontalLayout {
+                                            spacing: Space.normal;
+                                            Text { font-family: Palette.chrome-family; text: decision.item.title; color: Palette.text; font-size: ChromeText.heading; font-weight: 600; horizontal-stretch: 1; wrap: word-wrap; }
+                                            if decision.item.meta != "": Text {
+                                                text: decision.item.meta;
+                                                color: Palette.chrome-text;
+                                                font-size: ChromeText.hint;
+                                                overflow: elide;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        if decision.item.question != "": Text { text: decision.item.question; color: Palette.chrome-text; font-size: ChromeText.control; wrap: word-wrap; }
+                                        if decision.item.context != "": Text {
+                                            text: decision.item.context;
                                             color: Palette.chrome-text;
                                             font-size: ChromeText.hint;
+                                            wrap: word-wrap;
                                             overflow: elide;
-                                            vertical-alignment: center;
+                                            max-height: Grid.u30;
                                         }
-                                    }
-                                    if decision.item.question != "": Text { text: decision.item.question; color: Palette.chrome-text; font-size: ChromeText.control; wrap: word-wrap; }
-                                    if decision.item.context != "": Text {
-                                        text: decision.item.context;
-                                        color: Palette.chrome-text;
-                                        font-size: ChromeText.hint;
-                                        wrap: word-wrap;
-                                        overflow: elide;
-                                        max-height: Grid.u30;
-                                    }
-                                    if root.columns > 1: Rectangle { vertical-stretch: 1; }
-                                    if decision.item.can-snooze: DecisionSnoozeButtons {
-                                        enabled: !decision.item.pending;
-                                        pick(seconds) => { root.snooze(decision.item.session, decision.item.artifact-id, decision.item.id, decision.item.revision, seconds); }
-                                    }
-                                    HorizontalLayout {
-                                        alignment: end;
-                                        spacing: Space.normal;
-                                        TextButton {
-                                            width-limit: Math.max(0px, (decision.width - 2 * Look.card-x - parent.spacing) / 2);
-                                            text: decision.item.no-label;
-                                            enabled: !decision.item.pending;
-                                            clicked => { root.resolve(decision.item.id, "no", decision.item.revision); }
-                                        }
-                                        TextButton {
-                                            width-limit: Math.max(0px, (decision.width - 2 * Look.card-x - parent.spacing) / 2);
-                                            // i18n: Updates page, decision item, the yes button while the answer is being sent (a state: the decision is being resolved)
-                                            text: decision.item.pending ? @tr("Resolving…") : decision.item.yes-label;
-                                            // One answer stands out: the decision waiting first.
-                                            primary: line == 0 && column == 0;
-                                            enabled: !decision.item.pending;
-                                            clicked => { root.resolve(decision.item.id, "yes", decision.item.revision); }
+                                        if root.columns > 1: Rectangle { vertical-stretch: 1; }
+                                        HorizontalLayout {
+                                            alignment: end;
+                                            spacing: Space.normal;
+                                            TextButton {
+                                                width-limit: Math.max(0px, (decision.card-width - 2 * Look.card-x - parent.spacing) / 2);
+                                                text: decision.item.no-label;
+                                                enabled: !decision.item.pending;
+                                                clicked => { root.resolve(decision.item.id, "no", decision.item.revision); }
+                                            }
+                                            TextButton {
+                                                width-limit: Math.max(0px, (decision.card-width - 2 * Look.card-x - parent.spacing) / 2);
+                                                // i18n: Updates page, decision item, the yes button while the answer is being sent (a state: the decision is being resolved)
+                                                text: decision.item.pending ? @tr("Resolving…") : decision.item.yes-label;
+                                                // One answer stands out: the decision waiting first.
+                                                primary: line == 0 && column == 0;
+                                                enabled: !decision.item.pending;
+                                                clicked => { root.resolve(decision.item.id, "yes", decision.item.revision); }
+                                            }
                                         }
                                     }
                                 }
@@ -572,21 +577,23 @@ export component Updates inherits GlassPage {
                         }
                         if root.show-attention && root.snoozed.length > 0 && root.snoozed-open: VerticalLayout {
                             spacing: Space.small;
-                            for item in root.snoozed: HorizontalLayout {
-                                padding-left: Space.gutter;
-                                spacing: Space.normal;
-                                Text {
-                                    text: item.question != "" ? item.question : item.title;
-                                    color: Palette.muted;
-                                    font-size: ChromeText.label;
-                                    horizontal-stretch: 1;
-                                    vertical-alignment: center;
-                                    wrap: word-wrap;
-                                }
-                                if item.can-snooze: DecisionSnoozeButtons {
-                                    snoozed: true;
-                                    enabled: !item.pending;
-                                    pick(seconds) => { root.snooze(item.session, item.artifact-id, item.id, item.revision, seconds); }
+                            for item in root.snoozed: DecisionSnoozeButtons {
+                                available: item.can-snooze;
+                                reserve: true;
+                                snoozed: true;
+                                busy: item.pending;
+                                pick(seconds) => { root.snooze(item.session, item.artifact-id, item.id, item.revision, seconds); }
+                                HorizontalLayout {
+                                    min-height: Grid.u12 + 2 * (Design.stroke + Grid.u1);
+                                    padding-left: Space.gutter;
+                                    Text {
+                                        text: item.question != "" ? item.question : item.title;
+                                        color: Palette.muted;
+                                        font-size: ChromeText.label;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: center;
+                                        wrap: word-wrap;
+                                    }
                                 }
                             }
                         }

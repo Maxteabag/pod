@@ -59,7 +59,9 @@ export component ArtifactCard inherits Rectangle {
     drop-shadow-color: Glass.enabled ? Palette.accent.with-alpha(0.18 * lift.value) : transparent;
     border-radius: Design.control;
     accessible-role: groupbox;
-    accessible-id: root.artifact.kind == "native_ui" && !root.measuring ? "native-card:" + root.artifact.id : "";
+    accessible-id: root.measuring ? ""
+        : root.artifact.kind == "native_ui" ? "native-card:" + root.artifact.id
+        : root.artifact.can-snooze ? "decision-card:" + root.artifact.id : "";
     accessible-label: root.artifact.label + " " + root.artifact.title;
     accessible-description: root.artifact.action;
     function activate-card() {

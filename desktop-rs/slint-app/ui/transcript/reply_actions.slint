@@ -1,14 +1,14 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
-import { Panel } from "../primitives.slint";
-import { Palette, Look, ChatText } from "../theme.slint";
+import { HoverAction, HoverActions, Panel } from "../primitives.slint";
+import { Palette, ChatText } from "../theme.slint";
 import { ArtifactBridge } from "../artifacts.slint";
 import { TooltipArea } from "../tooltip.slint";
 import { MessageRow, BlockBridge } from "models.slint";
 
 // i18n-screen: chat
 
-component ReplyAction inherits Rectangle {
+component ReplyAction inherits HoverAction {
     in property <MessageRow> message;
     in property <string> kind;
     in property <string> pane-id;
@@ -16,18 +16,12 @@ component ReplyAction inherits Rectangle {
     in property <bool> beside;
     in property <bool> copied;
     in property <bool> saved;
-    in property <length> size;
-    in property <length> radius;
     callback copy();
     callback save();
 
     visible: root.active || root.kind == "work";
-    width: root.size;
-    height: root.size;
-    border-radius: root.radius;
-    background: hit.pressed ? Palette.control : hit.has-hover ? Palette.hover : transparent;
-    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-    accessible-role: button;
+    down: hit.pressed;
+    hovered: hit.has-hover;
     accessible-id: root.kind + ":" + root.message.id;
     // i18n: chat, labels of the message action buttons
     accessible-label: root.kind == "msg-copy" ? (root.copied ? @tr("Copied") : @tr("Copy message"))
@@ -65,26 +59,18 @@ component ReplyAction inherits Rectangle {
 
 // Wrap the frame and its controls in one hover target so crossing the
 // gutter or the padding between buttons keeps the same pill open.
-export component ReplyActions inherits TouchArea {
+export component ReplyActions inherits HoverActions {
     in property <MessageRow> message;
     in property <string> pane-id;
-    in property <bool> bubble-hovered;
-    in property <bool> outside;
     in property <bool> has-work;
     in property <bool> copied;
     in property <bool> saved;
     in property <int> count;
     in property <int> columns;
-    in property <length> gap;
-    in property <length> inset;
-    in property <length> spacing;
-    in property <length> size;
-    in property <length> radius;
     callback copy();
     callback save();
 
-    property <bool> active: root.bubble-hovered || root.has-hover || root.message.work-open || root.copied || root.saved;
-    enabled: root.outside || root.bubble-hovered || root.message.work-open || root.copied || root.saved;
+    pinned: root.message.work-open || root.copied || root.saved;
     function action(index: int) -> string {
         return root.has-work && index == root.count - 1 ? "work"
             : index == 0 ? "msg-copy" : index == 1 ? "msg-panel" : "msg-save-artifact";

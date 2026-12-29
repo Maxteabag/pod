@@ -330,6 +330,16 @@ fn fill_decision_fields(item: &mut ArtifactCardVm, artifact: &Value) {
     let status = text(decision, "status");
     item.question = text(decision, "question");
     item.context = text(decision, "context");
+    // The Host also publishes the question as the artifact summary. The
+    // card already wraps it in full, as it does the context.
+    let repeated = |line: &str| {
+        [&item.question, &item.context]
+            .iter()
+            .any(|body| body.split_whitespace().eq(line.split_whitespace()))
+    };
+    if repeated(&item.summary) {
+        item.summary.clear();
+    }
     let response = text(decision, "response_type");
     item.approval = response.is_empty() || response == "approval";
     let options: Vec<ArtifactOptionVm> = if item.approval {
@@ -388,8 +398,12 @@ fn fill_decision_fields(item: &mut ArtifactCardVm, artifact: &Value) {
     }
     if item.pending {
         let mut meta = Vec::new();
-        if !text(decision, "priority_reason").is_empty() {
-            meta.push(text(decision, "priority_reason"));
+        let reason = text(decision, "priority_reason");
+        // The reason may repeat just the opening of a longer context.
+        let repeats_opening = item.context.trim_start().strip_prefix(reason.trim())
+            .is_some_and(|rest| rest.starts_with(char::is_whitespace));
+        if !reason.trim().is_empty() && !repeated(&reason) && !repeats_opening {
+            meta.push(reason);
         }
         match text(decision, "response_effort").as_str() {
             "quick" | "" => {}

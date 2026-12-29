@@ -329,61 +329,115 @@ pub(super) fn updates_check(out: String) {
     run_stages(stages);
 }
 
-/// Drives the decision controls against an isolated Host seeded with one pending approval.
+/// The chat remains mounted behind Updates. Only inspect actions on the
+/// current surface, even when the same approval is on both.
+fn reminder(window: &crate::AppWindow, label: &'static str) -> Option<i_slint_backend_testing::ElementHandle> {
+    let surface = if window.get_surface() == "updates" { "Updates" } else { "TranscriptRow" };
+    i_slint_backend_testing::ElementQuery::from_root(window)
+        .match_inherits(surface)
+        .match_descendants()
+        .match_predicate(move |e| e.size().width > 0. && e.accessible_label().as_deref() == Some(label))
+        .find_first()
+}
+
+fn ferry(window: &crate::AppWindow) -> Option<crate::ArtifactItem> {
+    rows(window).iter().find_map(|row| row.artifacts.iter().find(|card| card.id == "ferry"))
+}
+
+fn reminder_card(window: &crate::AppWindow) -> Option<Rect> {
+    let id = if window.get_surface() == "updates" { "updates-decision:d1" } else { "decision-card:ferry" };
+    native_ui_checks::element(id).map(|e| rect(&e))
+}
+
+fn hover_decision(out: &str, name: &'static str) -> Stage {
+    let out = out.to_owned();
+    ("hover the pending decision", Box::new(move |_, window, elapsed| {
+        let Some(card) = reminder_card(window) else { return false };
+        if elapsed < Duration::from_millis(800) {
+            return false;
+        }
+        for label in ["Snooze 24h", "Snooze 1 week"] {
+            check(reminder(window, label).is_none_or(|b| b.computed_opacity() == 0.),
+                &format!("{label} stays hidden at rest"));
+        }
+        shot(&out, name);
+        headless::pointer_move(card.0 + card.2 / 2., card.1 + card.3 / 2.);
+        true
+    }))
+}
+
+fn pick_reminder(out: &str, name: &'static str, label: &'static str) -> Stage {
+    let out = out.to_owned();
+    ("cross the gap and choose a reminder", Box::new(move |_, window, elapsed| {
+        if elapsed < Duration::from_millis(300) {
+            return false;
+        }
+        let Some(card) = reminder_card(window) else { return false };
+        let Some(day) = reminder(window, "Snooze 24h") else { return false };
+        let Some(week) = reminder(window, "Snooze 1 week") else { return false };
+        let (d, w) = (rect(&day), rect(&week));
+        check(day.computed_opacity() > 0. && week.computed_opacity() > 0.,
+            "hover reveals both reminder actions");
+        check(d.0 > card.0 + card.2 && (d.0 - w.0).abs() < 1. && d.1 + d.3 < w.1
+            && d.1 >= card.1 && w.1 + w.3 <= card.1 + card.3 && d.2 >= 23. && d.3 >= 23.,
+            &format!("the two targets stack beside the decision: {card:?}, {d:?}, {w:?}"));
+        shot(&out, name);
+        headless::pointer_move(card.0 + card.2 - 1., d.1 + d.3 / 2.);
+        headless::pointer_move(card.0 + card.2 + 1., d.1 + d.3 / 2.);
+        check(day.computed_opacity() > 0., "the hover bridge reaches the side menu");
+        headless::pointer_move(w.0 + w.2 / 2., (d.1 + d.3 + w.1) / 2.);
+        check(week.computed_opacity() > 0., "the menu stays open between buttons");
+        let target = if label == "Snooze 24h" { d } else { w };
+        click_at(window, target.0 + target.2 / 2., target.1 + target.3 / 2.);
+        true
+    }))
+}
+
+/// Drive both surfaces against one approval, with the Host checking each revision.
 pub(super) fn decision_snooze_check(out: String) {
-    let chat = out.clone();
-    let hover = out.clone();
     let snoozed_out = out.clone();
     run_stages(vec![
-        ("decision in chat", Box::new(move |_, window, elapsed| {
-            let Some((x, y, width, height)) = labelled("Decision Weekend timetable") else {
-                return false;
-            };
-            if elapsed < Duration::from_millis(800) || !rows(window).iter().any(|row|
-                row.artifacts.iter().any(|card| card.id == "ferry" && card.can_snooze)) {
+        ("decision in chat", Box::new(|_, window, _| {
+            let Some(card) = ferry(window) else { return false };
+            if !card.can_snooze || window.get_attention() != 1 {
                 return false;
             }
-            shot(&chat, "decision-chat");
-            headless::pointer_move(x + width / 2., y + height / 2.);
-            true
-        })),
-        ("hover decision in chat", Box::new(move |_, _, elapsed| {
-            if elapsed < Duration::from_millis(300) {
-                return false;
-            }
-            shot(&hover, "decision-chat-hover");
+            check(!card.question.is_empty() && !card.context.is_empty()
+                && card.summary.is_empty() && card.meta.is_empty() && !card.keep_line,
+                "the card keeps the full question and context without duplicate lines");
             headless::pointer_exit();
             true
         })),
-        ("open Updates", Box::new(|app, window, _| {
-            if window.get_attention() != 1 {
+        hover_decision(&out, "decision-chat"),
+        pick_reminder(&out, "decision-chat-hover", "Snooze 1 week"),
+        ("wake the inline decision", Box::new(|_, window, _| {
+            let Some(card) = ferry(window) else { return false };
+            if !card.snoozed || card.snooze_busy || card.decision_revision != 2 || window.get_attention() != 0 {
                 return false;
             }
-            app.engine.borrow_mut().set_reading_theme("studio-dark");
+            let Some(wake) = reminder(window, "Unsnooze") else { return false };
+            check(wake.computed_opacity() > 0. && reminder(window, "Snooze 24h").is_none(),
+                "a snoozed chat card exposes Unsnooze even after pointer exit");
+            wake.invoke_accessible_default_action();
+            true
+        })),
+        ("open Updates", Box::new(|_, window, _| {
+            if window.get_attention() != 1 || ferry(window).is_none_or(|card|
+                card.snoozed || card.snooze_busy || card.decision_revision != 3) {
+                return false;
+            }
             window.invoke_surface_chosen("updates".into());
             true
         })),
-        ("snooze a pending decision", Box::new(move |_, window, elapsed| {
-            let Some((x, y, width, height)) = labelled("Snooze 24h") else {
-                return false;
-            };
-            if window.get_surface() != "updates" || elapsed < Duration::from_millis(300) {
-                return false;
-            }
-            check(labelled("Snooze 1 week").is_some(), "the pending card offers a week and 24 hours");
-            shot(&out, "decision-pending-studio-dark");
-            click_at(window, x + width / 2.0, y + height / 2.0);
-            true
-        })),
+        hover_decision(&out, "decision-updates"),
+        pick_reminder(&out, "decision-updates-hover", "Snooze 24h"),
         ("pending decision moves to Snoozed", Box::new(|app, window, _| {
             let bridge = window.global::<crate::UpdatesBridge>();
             if window.get_attention() != 0 || bridge.get_snoozed().row_count() != 1 {
                 return false;
             }
-            let Some(card) = bridge.get_snoozed().row_data(0) else {
-                return false;
-            };
-            if card.pending || card.revision < 2 {
+            let Some(card) = bridge.get_snoozed().row_data(0) else { return false };
+            if card.pending || card.revision != 4 {
                 return false;
             }
             check(bridge.get_attention().row_count() == 0, "the confirmed snooze clears the active list and badge");
@@ -392,29 +446,63 @@ pub(super) fn decision_snooze_check(out: String) {
             true
         })),
         ("restore early", Box::new(move |_, window, elapsed| {
-            let Some((x, y, width, height)) = labelled("Unsnooze") else {
-                return false;
-            };
+            let Some(wake) = reminder(window, "Unsnooze") else { return false };
             let bridge = window.global::<crate::UpdatesBridge>();
             if elapsed < Duration::from_millis(300) || bridge.get_loading() {
                 return false;
             }
             let row = bridge.get_snoozed().row_data(0).expect("one snoozed decision");
-            check(
-                !bridge.get_artifacts().iter().any(|artifact| artifact.id == row.artifact_id),
-                "the snoozed card appears only in the Snoozed group",
-            );
+            check(!bridge.get_artifacts().iter().any(|artifact| artifact.id == row.artifact_id),
+                "the snoozed card appears only in the Snoozed group");
+            check(wake.computed_opacity() > 0., "Unsnooze is visible in the Snoozed group");
             shot(&snoozed_out, "decision-snoozed-studio-light");
-            click_at(window, x + width / 2.0, y + height / 2.0);
+            let (x, y, width, height) = rect(&wake);
+            click_at(window, x + width / 2., y + height / 2.);
             true
         })),
         ("attention restored", Box::new(|_, window, _| {
             let bridge = window.global::<crate::UpdatesBridge>();
-            let restored = bridge.get_attention().row_data(0).is_some_and(|card| !card.pending && card.revision >= 3);
+            let restored = bridge.get_attention().row_data(0).is_some_and(|card| !card.pending && card.revision == 5);
             if window.get_attention() != 1 || bridge.get_snoozed().row_count() != 0 || !restored {
                 return false;
             }
-            check(true, "Unsnooze restores the card and its badge");
+            let bodies: Vec<_> = posts("/decisions/d1/snooze").into_iter().map(|p| p["body"].clone()).collect();
+            check(bodies == [
+                serde_json::json!({"expected_revision": 1, "duration_secs": 604800}),
+                serde_json::json!({"expected_revision": 2, "clear": true}),
+                serde_json::json!({"expected_revision": 3, "duration_secs": 86400}),
+                serde_json::json!({"expected_revision": 4, "clear": true}),
+            ], &format!("each reminder sends one request for the displayed revision: {bodies:?}"));
+            window.invoke_surface_chosen("chats".into());
+            window.window().set_size(slint::LogicalSize::new(700., 840.));
+            true
+        })),
+        ("hover in a narrow pane", Box::new(|_, window, elapsed| {
+            let Some(card) = reminder_card(window) else { return false };
+            if elapsed < Duration::from_millis(500) || window.get_surface() != "chats" {
+                return false;
+            }
+            headless::pointer_move(card.0 + card.2 / 2., card.1 + card.3 / 2.);
+            true
+        })),
+        ("check the inside strip", Box::new(|_, window, _| {
+            let Some(card) = reminder_card(window) else { return false };
+            let Some(day) = reminder(window, "Snooze 24h") else { return false };
+            let Some(week) = reminder(window, "Snooze 1 week") else { return false };
+            let (d, w) = (rect(&day), rect(&week));
+            check(within(&d, &card) && within(&w, &card) && d.0 + d.2 < w.0 && (d.1 - w.1).abs() < 1.,
+                &format!("without a gutter both buttons fit inside the corner: {card:?}, {d:?}, {w:?}"));
+            headless::pointer_move(w.0 + w.2 / 2., w.1 + w.3 / 2.);
+            true
+        })),
+        ("check the week tooltip", Box::new(|_, window, elapsed| {
+            if elapsed < Duration::from_millis(350) {
+                return false;
+            }
+            chrome_layout_checks::message_tooltip(window, "Snooze 1 week", false);
+            headless::pointer_exit();
+            check(reminder(window, "Snooze 1 week").is_none_or(|b| b.computed_opacity() == 0.),
+                "leaving the card hides its action strip");
             true
         })),
     ]);

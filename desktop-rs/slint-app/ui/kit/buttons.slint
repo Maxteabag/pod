@@ -2,6 +2,8 @@ import { LiquidPrism, LiquidControl } from "../liquid_backdrop.slint";
 import { ControlLabel } from "../theme.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
+import { Design } from "../design.slint";
+import { HoverAction, HoverActions, Panel } from "../primitives.slint";
 import { Palette, Look } from "../theme.slint";
 import { Keys, TooltipArea } from "../tooltip.slint";
 
@@ -198,31 +200,86 @@ export component TextButton inherits LiquidControl {
     }
 }
 
-export component DecisionSnoozeButtons inherits HorizontalLayout {
+// Observe the whole card, including the answer controls. Chat can use
+// the reading gutter. Updates reserves that space within each grid cell.
+export component DecisionSnoozeButtons inherits TouchArea {
+    in property <bool> available;
     in property <bool> snoozed;
-    in property <bool> enabled: true;
+    in property <bool> busy;
+    in property <bool> selected;
+    in property <bool> outside;
+    in property <bool> reserve;
+    in property <float> scale: 1;
     callback pick(int);
-    alignment: start;
-    spacing: Space.small;
-    if root.snoozed: TextButton {
-        // i18n: Restore the reminder for a snoozed decision.
-        text: @tr("Unsnooze");
-        accessible-id: "decision-unsnooze";
-        enabled: root.enabled;
-        clicked => { root.pick(0); }
+
+    enabled: root.available;
+    property <length> cell: Grid.u12 * root.scale;
+    property <length> frame: root.cell + 2 * (Design.stroke + Grid.u1);
+    property <length> gutter: root.available && root.reserve ? root.frame + Space.tight : 0px;
+    out property <length> card-width: root.width - root.gutter;
+    VerticalLayout {
+        padding-right: root.gutter;
+        @children
     }
-    if !root.snoozed: TextButton {
-        // i18n: Postpone a decision's reminder for 24 hours.
-        text: @tr("Snooze 24h");
-        accessible-id: "decision-snooze-day";
-        enabled: root.enabled;
-        clicked => { root.pick(86400); }
-    }
-    if !root.snoozed: TextButton {
-        // i18n: Postpone a decision's reminder for one week.
-        text: @tr("Snooze 1 week");
-        accessible-id: "decision-snooze-week";
-        enabled: root.enabled;
-        clicked => { root.pick(604800); }
+    if root.available: actions := HoverActions {
+        bubble-hovered: root.has-hover;
+        // Keep the wake action discoverable, including in the Snoozed list.
+        pinned: root.snoozed || root.selected;
+        property <int> count: root.snoozed ? 1 : 2;
+        property <length> span: root.frame + (self.count - 1) * (root.cell + self.spacing);
+        outside: (root.outside || root.reserve) && root.height >= self.span;
+        size: self.outside ? root.cell
+            : Math.min(root.cell, Math.max(Grid.pixel, (root.card-width - 2 * self.inset
+                - 2 * Space.tight - (self.count - 1) * self.spacing) / self.count));
+        width: self.outside ? root.frame + self.gap : 2 * self.inset + self.size * self.count + (self.count - 1) * self.spacing;
+        height: self.outside ? self.span : self.size + 2 * self.inset;
+        x: self.outside ? root.card-width : Math.max(0px, root.card-width - self.width - Space.tight);
+        y: Math.clamp((root.height - self.height) / 2, 0px, Space.tight);
+
+        Panel {
+            x: actions.gap;
+            width: parent.width - self.x;
+            height: parent.height;
+            clip: true;
+            opaque: true;
+            border-radius: Design.inner;
+            // Leave the accessible actions available without pointer hover.
+            opacity: actions.active ? 1 : 0;
+            for index in actions.count: button := HoverAction {
+                size: actions.size;
+                radius: actions.radius;
+                x: actions.inset + (actions.outside ? 0px : index * (self.size + actions.spacing));
+                y: actions.inset + (actions.outside ? index * (self.size + actions.spacing) : 0px);
+                down: hit.pressed;
+                hovered: hit.has-hover;
+                accessible-id: root.snoozed ? "decision-unsnooze" : index == 0 ? "decision-snooze-day" : "decision-snooze-week";
+                accessible-enabled: !root.busy;
+                accessible-label: root.snoozed
+                    // i18n: Decision side menu, restore the reminder for a snoozed decision.
+                    ? @tr("Unsnooze")
+                    // i18n: Decision side menu, postpone the reminder for 24 hours.
+                    : index == 0 ? @tr("Snooze 24h")
+                    // i18n: Decision side menu, postpone the reminder for one week.
+                    : @tr("Snooze 1 week");
+                function activate() {
+                    if (!root.busy) { root.pick(root.snoozed ? 0 : index == 0 ? 86400 : 604800); }
+                }
+                accessible-action-default => { hit.dismiss(); self.activate(); }
+                Image {
+                    source: root.snoozed ? @image-url("../icons/history.svg")
+                        : index == 0 ? @image-url("../icons/clock.svg") : @image-url("../icons/calendar-week.svg");
+                    width: Math.min(Grid.optical13 * root.scale, Math.max(Grid.pixel, actions.size - Space.small));
+                    height: self.width;
+                    colorize: root.busy ? Palette.faint : hit.has-hover ? Palette.accent : Palette.muted;
+                }
+                hit := TooltipArea {
+                    enabled: actions.active && !root.busy;
+                    mouse-cursor: pointer;
+                    tip: button.accessible-label;
+                    tip-beside: actions.outside;
+                    clicked => { button.activate(); }
+                }
+            }
+        }
     }
 }

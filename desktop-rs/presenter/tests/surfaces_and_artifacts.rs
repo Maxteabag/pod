@@ -359,6 +359,41 @@ fn plan_summary_counts_match_the_bar_and_detail_without_all_steps() {
 }
 
 #[test]
+fn decision_card_shows_each_field_once_and_keeps_distinct_metadata() {
+    clarp_core::i18n::set_current("en");
+    let mut artifact = json!({
+        "type": "decision", "summary": "Wait for the train?",
+        "decision": {"status": "pending", "question": "Wait for the train?",
+            "context": "Five minutes to change.\nLast sailing.",
+            "priority_reason": " Five minutes to change. Last sailing. "}
+    });
+    let card = project_artifact_card(&artifact, |_| false);
+    assert_eq!(card.question, "Wait for the train?");
+    assert_eq!(card.context, "Five minutes to change.\nLast sailing.");
+    assert!(card.meta.is_empty() && card.summary.is_empty());
+
+    artifact["decision"]["priority_reason"] = json!("Five minutes to change.");
+    artifact["decision"]["response_effort"] = json!("short");
+    artifact["decision"]["urgency"] = json!("time_sensitive");
+    let card = project_artifact_card(&artifact, |_| false);
+    assert!(card.meta.contains("About a minute") && card.meta.contains("Time sensitive"));
+    assert!(!card.meta.contains("Five minutes"));
+
+    artifact["summary"] = json!("Wait for the train? Weekend service only.");
+    artifact["decision"]["priority_reason"] = json!("Five minutes to change. Confirm by noon.");
+    let card = project_artifact_card(&artifact, |_| false);
+    assert_eq!(card.summary, "Wait for the train? Weekend service only.");
+    assert!(card.meta.contains("Five minutes to change. Confirm by noon."));
+
+    artifact["type"] = json!("question");
+    artifact["decision"]["status"] = json!("answered");
+    artifact["summary"] = json!("Wait for the train?");
+    assert!(project_artifact_card(&artifact, |_| false).summary.is_empty());
+    artifact["decision"] = Value::Null;
+    assert_eq!(project_artifact_card(&artifact, |_| false).summary, "Wait for the train?");
+}
+
+#[test]
 fn artifacts_countdown_decisions_plans_tables_and_detail_projection() {
     clarp_core::i18n::set_current("en");
     let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());

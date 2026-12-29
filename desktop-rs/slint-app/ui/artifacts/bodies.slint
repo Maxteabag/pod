@@ -3,7 +3,6 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette, Focus, ChatText } from "../theme.slint";
 import { PlaybackBridge } from "../playback.slint";
-import { DecisionSnoozeButtons } from "../kit/buttons.slint";
 import { KeyHint } from "../kit/chips.slint";
 import { ArtifactItem, ArtifactBridge, CardHint } from "models.slint";
 
@@ -309,13 +308,6 @@ export component DecisionBody inherits VerticalLayout {
         color: Palette.danger;
         font-size: ChatText.detail;
         wrap: word-wrap;
-    }
-    if root.artifact.pending && root.artifact.can-snooze: DecisionSnoozeButtons {
-        snoozed: root.artifact.snoozed;
-        enabled: !root.artifact.snooze-busy && !root.measuring;
-        pick(seconds) => {
-            ArtifactBridge.snooze-decision(root.artifact.id, root.artifact.decision-revision, seconds);
-        }
     }
 }
 

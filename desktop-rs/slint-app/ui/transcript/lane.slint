@@ -1,6 +1,7 @@
 import { Space } from "@beauty/tokens.slint";
-import { Look } from "../theme.slint";
-import { ArtifactCard } from "../artifacts.slint";
+import { DecisionSnoozeButtons } from "../kit/buttons.slint";
+import { ChatText, Focus, Look } from "../theme.slint";
+import { ArtifactBridge, ArtifactCard } from "../artifacts.slint";
 import { MessageRow } from "models.slint";
 import { DayDivider } from "byline.slint";
 
@@ -13,6 +14,7 @@ export component TranscriptLane inherits HorizontalLayout {
     in property <length> view-bottom;
     in property <bool> measuring;
     in property <length> card-width;
+    in property <bool> card-gutter;
     in property <bool> clock-below;
     stack := VerticalLayout {
         accessible-role: list-item;
@@ -29,8 +31,15 @@ export component TranscriptLane inherits HorizontalLayout {
             row-id: root.measuring ? "" : root.message.id;
         }
         @children
-        for artifact in root.message.artifacts: VerticalLayout {
+        for artifact in root.message.artifacts: DecisionSnoozeButtons {
             width: root.card-width;
+            available: artifact.pending && artifact.can-snooze && !root.measuring;
+            outside: root.card-gutter;
+            scale: ChatText.scale;
+            snoozed: artifact.snoozed;
+            busy: artifact.snooze-busy;
+            selected: artifact.selected && Focus.mode == "pane";
+            pick(seconds) => { ArtifactBridge.snooze-decision(artifact.id, artifact.decision-revision, seconds); }
             ArtifactCard {
                 pane-id: root.pane-id;
                 artifact: artifact;

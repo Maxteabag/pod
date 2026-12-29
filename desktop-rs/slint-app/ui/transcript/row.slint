@@ -325,6 +325,7 @@ export component TranscriptRow inherits TranscriptLane {
         ? Math.clamp(root.list-width - root.right-edge - Grid.u12 - 3 * ChatText.body, Grid.pixel, Space.pin)
         : Space.pin;
     card-width: root.available;
+    card-gutter: root.action-gutter;
     padding-left: root.left-edge;
     padding-right: root.right-edge;
     // Animate within the bubble. Its landing rectangle and row spacing stay fixed.
@@ -777,7 +778,6 @@ export component TranscriptRow inherits TranscriptLane {
             spacing: Space.pin;
             size: self.outside ? root.action-size : root.action-cell;
             columns: root.action-columns;
-            radius: Math.min(self.size / 2, Math.max(Design.chip, Design.inner - Grid.u1));
             width: self.outside ? root.outer-width + self.gap : root.action-width;
             height: self.outside ? root.pill-span : root.action-height;
             x: self.outside ? parent.width : parent.width - self.width - root.action-right;

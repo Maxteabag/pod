@@ -28,6 +28,34 @@ export component Panel inherits Surface {
     drop-shadow-color: !root.casts-shadow || Design.borderless || Design.elevation == 0px ? transparent : Palette.light ? Palette.shadow.with-alpha(0.125) : Palette.shadow.with-alpha(0.282);
 }
 
+// The action strip owns the gap from the message and the space between
+// targets. An inside strip must leave the content clickable while hidden.
+export component HoverActions inherits TouchArea {
+    in property <bool> bubble-hovered;
+    in property <bool> outside;
+    in property <bool> pinned;
+    in property <length> gap: root.outside ? Space.tight : 0px;
+    in property <length> inset: Design.stroke + Grid.u1;
+    in property <length> spacing: Space.pin;
+    in property <length> size: Grid.u12 * ChatText.scale;
+    in property <length> radius: Math.min(root.size / 2, Math.max(Design.chip, Design.inner - Grid.u1));
+    out property <bool> active: root.bubble-hovered || root.has-hover || root.pinned;
+    enabled: root.outside || root.bubble-hovered || root.pinned;
+}
+
+export component HoverAction inherits Rectangle {
+    in property <length> size;
+    in property <length> radius;
+    in property <bool> hovered;
+    in property <bool> down;
+    width: root.size;
+    height: root.size;
+    border-radius: root.radius;
+    background: root.down ? Palette.control : root.hovered ? Palette.hover : transparent;
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    accessible-role: button;
+}
+
 export component Row inherits Rectangle {
     in property <bool> hovered;
     in property <bool> down;
