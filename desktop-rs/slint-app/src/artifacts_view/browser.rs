@@ -152,11 +152,12 @@ fn card_action(row: Cow<'_, Value>, embedded: bool) -> CardAction {
     match row.get("type").and_then(Value::as_str).unwrap_or_default() {
         "native_ui" => Native,
         "html_form" if !clarp_core::artifact_summary::complete(&row) => Hydrate,
-        "html_form" if row["content"].as_str().is_none_or(|html| html.trim().is_empty()) =>
+        "html_form" | "html_report" if row["content"].as_str().is_none_or(|html| html.trim().is_empty()) =>
             Canvas(row.into_owned()),
         // A cached inline hint can outlive a primary Host switch. Only the
         // selected page can decide whether to launch a browser on this click.
-        "html_form" if !is_report(&row) || row["content"].as_str().is_some_and(rich_html) => {
+        "html_form" | "html_report" if (row["type"] == "html_form" && !is_report(&row))
+            || row["content"].as_str().is_some_and(rich_html) => {
             if embedded { Report } else { Browser }
         }
         "decision" | "question" => Focus,
@@ -266,8 +267,8 @@ fn page_url(app: &App, id: &str, session: &str, embedded: bool) -> Option<String
             return None;
         }
         let svg = starts_with_svg(trimmed);
-        if kind != "html_form" && !svg
-            && !(matches!(kind, "document" | "research" | "file" | "html_report" | "report") && clarp_core::text::looks_like_html_report(trimmed))
+        if !matches!(kind, "html_form" | "html_report") && !svg
+            && !(matches!(kind, "document" | "research" | "file" | "report") && clarp_core::text::looks_like_html_report(trimmed))
         {
             return None;
         }
@@ -375,6 +376,7 @@ pub fn open_in_browser_here(app: &App, window: &AppWindow) -> bool {
         let content = a.get("content").and_then(Value::as_str).unwrap_or_default();
         match text(&a, "type").as_str() {
             "html_form" => is_report(&a),
+            "html_report" => true,
             "document" | "research" => clarp_core::text::looks_like_html_report(content),
             _ => false,
         }
@@ -611,7 +613,8 @@ pub fn html_report(artifact: &Value, id: &str) -> Option<clarp_core::json::Objec
     let content = artifact.get("content").and_then(Value::as_str)?;
     if artifact["artifact_id"] != id
         || !matches!(artifact["type"].as_str(), Some("html_form" | "html_report" | "report"))
-        || content.trim().is_empty() || !clarp_core::text::looks_like_html_report(content)
+        || content.trim().is_empty()
+        || (artifact["type"] == "report" && !clarp_core::text::looks_like_html_report(content))
     {
         return None;
     }
@@ -649,6 +652,15 @@ mod chat_open_tests {
                     _ => assert!(matches!(action, CardAction::Canvas(ref target) if target == &row), "{kind}"),
                 }
             }
+        }
+    }
+
+    #[test]
+    fn explicit_html_fragments_reach_the_live_panel() {
+        for kind in ["html_form", "html_report"] {
+            let row = json!({"type": kind, "artifact_id":"a", "content":"<form><input type=range></form>"});
+            assert_eq!(html_report(&row, "a").unwrap()["isHtml"], true);
+            assert!(matches!(card_action(Cow::Borrowed(&row), true), CardAction::Report));
         }
     }
 

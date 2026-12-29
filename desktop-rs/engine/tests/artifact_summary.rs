@@ -101,6 +101,24 @@ fn ready(d: &mut Driver, id: &str) {
 }
 
 #[test]
+fn visible_html_preview_reads_only_its_own_small_body_and_shares_an_open() {
+    let large = "x".repeat(clarp_engine::EVENT_ITEM_BYTES as usize + 1);
+    let host = seeded("summary-preview", json!([form("small", FORM, 1), form("large", &large, 2)]), true);
+    let mut d = listed(&host);
+    d.engine.preview_html_body("mike", "small");
+    d.engine.preview_html_body("rachel", "large");
+    assert_eq!(d.engine.artifact_hydration("small"), Hydration::Omitted);
+    assert_eq!(d.engine.artifact_hydration("large"), Hydration::Omitted);
+    d.engine.preview_html_body("rachel", "small");
+    d.engine.preview_html_body("rachel", "small");
+    d.engine.need_selected_artifact("rachel", "small");
+    ready(&mut d, "small");
+    assert_eq!(row(&d, "small")["content"], FORM);
+    assert_eq!(hydrations(&host, "small"), 1);
+    assert_eq!(hydrations(&host, "large"), 0);
+}
+
+#[test]
 fn without_the_feature_the_list_is_asked_for_as_before() {
     let host = seeded("summary-off", fixtures(), false);
     let d = listed(&host);

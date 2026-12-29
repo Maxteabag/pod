@@ -143,6 +143,7 @@ export struct ArtifactItem {
     progress: string,
     form: bool,
     report: bool,
+    html-key: string,
     // countdown: the target in seconds on ArtifactBridge.now's clock, when
     // it parses; the target's date and zone; why there is no clock.
     countdown-at: int,
@@ -267,6 +268,11 @@ export global ArtifactBridge {
     pure callback media-position(int, int, int) -> string;
     // A click (or Enter on the selected card) on the card's action.
     callback open(string);
+    // Pixels live in a bounded cache, never in the transcript or height book.
+    in property <int> preview-epoch;
+    pure callback html-image(string, bool, int) -> image;
+    pure callback html-settled(string, bool, int) -> bool;
+    callback html-action(string, string, string, bool);
     // Visible pane, id, drawn revision and action.
     callback media-action(string, string, string, string);
     in property <string> player-audio;

@@ -61,7 +61,7 @@ mod backend_sign_in;
 mod turn_retry;
 mod notifications;
 pub use {backend_sign_in::SignInState, host_update::HostUpdateState, notifications::{ClickState, Popup}, recordings::Recordings, turn_retry::RetryState};
-pub use {artifact_summary::Hydration, avatars::PortraitFiles, form_events::{FormEventStore, FormEvents}, native_ui::{NativeCanvas, NativeCommand}, pump::agent_name, render_spec::{FormState, FormView}, voice::{DictationAgent, MediaPairing}};
+pub use {artifact_summary::{Hydration, EVENT_ITEM_BYTES}, avatars::PortraitFiles, form_events::{FormEventStore, FormEvents}, native_ui::{NativeCanvas, NativeCommand}, pump::agent_name, render_spec::{FormState, FormView}, voice::{DictationAgent, MediaPairing}};
 pub mod search;
 mod panels;
 pub mod profile;

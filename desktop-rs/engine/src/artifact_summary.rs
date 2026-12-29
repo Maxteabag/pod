@@ -215,6 +215,28 @@ impl Engine {
         }
     }
 
+    /// Visible chat previews share the normal Host request and cache. A
+    /// speculative read never pins the row, retries a failure or releases a
+    /// concurrent viewer's interest. Large/unknown bodies wait for Open.
+    pub fn preview_html_body(&mut self, session: &str, id: &str) {
+        let Some((owner, row)) = self.selected_artifact(session, id) else { return };
+        if row["type"] != "html_form" || owner.local_hydration(id) != Hydration::Omitted
+            || owner.artifact_summary_defers(id) || !owner.artifact_summary.ready
+        {
+            return;
+        }
+        let owner = match self.peer_mut(session) {
+            Some(Some((peer, _))) => peer,
+            Some(None) => return,
+            None => self,
+        };
+        let already_wanted = !owner.artifact_summary.wanted.insert(id.to_owned());
+        owner.reconcile_artifacts();
+        if !already_wanted {
+            owner.artifact_summary.wanted.remove(id);
+        }
+    }
+
     fn need_local_artifact(&mut self, artifact_id: &str) -> Hydration {
         if artifact_id.is_empty() || !self.artifact_identity_ready() {
             return Hydration::Unknown;

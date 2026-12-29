@@ -1,0 +1,3 @@
+#. Open the interactive HTML page alongside the chat
+msgid "Open live"
+msgstr "打开交互视图"

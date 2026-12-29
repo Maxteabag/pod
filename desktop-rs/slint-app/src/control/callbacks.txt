@@ -82,6 +82,7 @@ ArtifactBridge form_send void string
 ArtifactBridge form_text void string,string,string
 ArtifactBridge form_toggle void string,string,bool
 ArtifactBridge hint void string,string
+ArtifactBridge html_action void string,string,string,bool
 ArtifactBridge image_clicked void string,string,int,int
 ArtifactBridge image_visible void int,int
 ArtifactBridge link_clicked void string

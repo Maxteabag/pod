@@ -314,8 +314,8 @@ pub(super) fn project_card(
                 item.spec_state = "loading".to_owned();
             }
         }
-        "html_form" => {
-            let report = is_report(artifact);
+        "html_form" | "html_report" => {
+            let report = kind == "html_report" || is_report(artifact);
             item.label = card_label(if report { "report" } else { "html_form" });
             item.action = if report {
                 // i18n: report card, button (imperative)

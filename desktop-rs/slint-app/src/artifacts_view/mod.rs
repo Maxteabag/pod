@@ -23,6 +23,7 @@ use crate::{App, AppWindow, ArtifactBridge, ArtifactItem, ArtifactOption, CardHi
 mod actions;
 mod browser;
 mod downloads;
+mod html_preview;
 mod media;
 pub(crate) use media::{cancel_video_open, current as current_media, expand_selected, publication_key};
 mod navigation;
@@ -99,7 +100,7 @@ pub fn artifact_item(artifact: &Value) -> ArtifactItem {
         summary: vm.summary.into(),
         progress: vm.progress.into(),
         form: vm.form,
-        report: artifact["type"] == "html_form" && is_report(artifact),
+        report: artifact["type"] == "html_report" || (artifact["type"] == "html_form" && is_report(artifact)),
         browser: vm.browser,
         action: vm.action.into(),
         repo: vm.repo.into(),
@@ -281,6 +282,7 @@ pub fn card_with_overrides(
     overrides: &crate::keymap::Overrides,
 ) -> ArtifactItem {
     let mut item = artifact_item(artifact);
+    item.html_key = html_preview::key(engine, artifact).unwrap_or_default().into();
     item.selected = !state.cursor.is_empty() && item.id == state.cursor;
     item.status_text = match artifact["session"].as_str().filter(|s| !s.is_empty()) {
         Some(session) => engine.library_artifact_status(session, &item.id),
@@ -763,6 +765,7 @@ pub fn bind(window: &AppWindow) {
             }
         }
     });
+    html_preview::bind(&bridge);
     bridge.bind_image_visible(pictures::image_visible);
     bridge.bind_image_clicked(|pane, key, ticket, index| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {

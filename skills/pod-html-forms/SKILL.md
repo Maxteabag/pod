@@ -69,6 +69,17 @@ The Host refuses answers to a report. Keep it readable on a
 phone in light and dark mode (`prefers-color-scheme`). Plans with questions stay
 forms.
 
+## Desktop chat previews
+
+Desktop builds with **Open live** can show a static first view of the page
+inside the chat on Linux with Chromium or Chrome and Bubblewrap. The preview
+has no network, answers, draft storage or Pod bridge. Draw the initial view
+from bundled data and attach form controls when the bridge is available.
+The card can show its summary while the body is unavailable, including large
+reports that the Host lists without their content. Open live uses the existing
+side panel or browser according to the Desktop settings and display support.
+No additional publication step or Host feature is required.
+
 ## Connect the HTML to Pod
 
 Ordinary named inputs, selects and textareas are collected and restored by the

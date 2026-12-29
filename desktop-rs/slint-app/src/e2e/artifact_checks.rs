@@ -8,6 +8,8 @@ mod browser;
 mod content;
 mod forms;
 mod images;
+mod inline_html;
+pub(super) use inline_html::inline_html_check;
 mod media;
 mod project;
 mod prompts;

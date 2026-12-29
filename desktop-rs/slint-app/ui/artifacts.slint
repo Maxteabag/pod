@@ -44,6 +44,8 @@ export component ArtifactCard inherits Rectangle {
     property <bool> show-hints: root.artifact.hints.length > 0
         && (root.artifact.kind == "native_ui" || (root.artifact.selected && Focus.mode == "pane"));
     property <bool> footer-hints: root.show-hints && root.artifact.kind != "audio";
+    property <bool> html: root.artifact.kind == "html_form" || root.artifact.kind == "html_report";
+    property <bool> previewable: root.artifact.html-key != "";
     property <bool> interactive: (root.artifact.kind == "html_form" && !root.artifact.report) || root.artifact.spec-state != "";
     property <string> excerpt: root.artifact.preview != "" ? root.artifact.preview
         : root.artifact.report || root.artifact.kind == "document" || root.artifact.kind == "report" ? root.artifact.summary : "";
@@ -61,13 +63,16 @@ export component ArtifactCard inherits Rectangle {
     border-radius: Design.control;
     accessible-role: groupbox;
     accessible-id: root.measuring ? ""
+        : root.html ? "html-card:" + root.artifact.id
         : root.artifact.kind == "native_ui" ? "native-card:" + root.artifact.id
         : root.decision ? "decision-card:" + root.artifact.id : "";
     accessible-label: root.artifact.label + " " + root.artifact.title;
     accessible-description: root.artifact.action;
     function activate-card() {
         if (root.measuring || root.artifact.action == "") { return; }
-        if (root.artifact.player-key != "") {
+        if (root.previewable) {
+            ArtifactBridge.html-action(root.pane-id, root.artifact.id, root.artifact.html-key, true);
+        } else if (root.artifact.player-key != "") {
             ArtifactBridge.media-action(root.pane-id, root.artifact.id, root.artifact.player-key, "open");
         } else {
             ArtifactBridge.open(root.artifact.id);
@@ -154,6 +159,15 @@ export component ArtifactCard inherits Rectangle {
                 shortcut-action: root.artifact.selected ? "artifact-expand" : "";
                 clicked => { ArtifactBridge.media-action(root.pane-id, root.artifact.id, root.artifact.player-key, "expand"); }
             }
+            if root.html && root.artifact.action != "": Text {
+                // i18n: open the interactive HTML page alongside the chat
+                text: @tr("Open live");
+                color: Palette.link;
+                font-size: ChatText.detail;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+            }
             // The measured title gets the same width as the visible title.
             if root.measuring && !root.decision: Rectangle {
                 width: Grid.u11 * ChatText.scale;
@@ -195,7 +209,44 @@ export component ArtifactCard inherits Rectangle {
         if root.artifact.spec-state != "": FormBody { artifact: root.artifact; measuring: root.measuring; }
         // Measure at the painted width. A short excerpt takes just one
         // line and longer ones elide at the third line at any chat zoom.
-        if root.excerpt != "": Rectangle {
+        if root.previewable: frame := Rectangle {
+            // Same aspect and height in the offscreen measurer and the row.
+            height: Math.min(self.width, Grid.u660) * 3 / 4;
+            background: Palette.sunken;
+            border-radius: Design.control;
+            clip: true;
+            property <image> snapshot: root.measuring ? root.artifact.poster :
+                ArtifactBridge.html-image(root.artifact.html-key, Palette.light, ArtifactBridge.preview-epoch);
+            property <bool> settled: !root.measuring && ArtifactBridge.html-settled(
+                root.artifact.html-key, Palette.light, ArtifactBridge.preview-epoch);
+            Timer {
+                interval: 150ms;
+                running: !root.measuring && !frame.settled && ChatLook.window-shown
+                    && frame.absolute-position.y < root.view-bottom
+                    && frame.absolute-position.y + frame.height > root.view-top;
+                triggered => { ArtifactBridge.html-action(root.pane-id, root.artifact.id, root.artifact.html-key, false); }
+            }
+            if frame.snapshot.width > 0: Image {
+                width: parent.width;
+                height: parent.height;
+                source: parent.snapshot;
+                image-fit: contain;
+                accessible-role: none;
+            }
+            if frame.snapshot.width == 0: Text {
+                x: Space.room;
+                width: Math.max(0px, parent.width - 2 * Space.room);
+                text: root.artifact.summary != "" ? root.artifact.summary : root.artifact.action;
+                color: Palette.muted;
+                font-size: ChatText.detail;
+                wrap: word-wrap;
+                max-lines: 3;
+                overflow: elide;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        if !root.previewable && root.excerpt != "": Rectangle {
             height: preview.preferred-height;
             preview := Text {
                 width: parent.width;
@@ -282,7 +333,7 @@ export component ArtifactCard inherits Rectangle {
         if root.artifact.kind == "plan" || root.artifact.kind == "workflow_run": ProgressBody { artifact: root.artifact; tint: root.tint; }
         // One elided line so compact cards stay tight while still keeping a
         // constant height if an active card's summary grows in place.
-        if root.artifact.summary != "" && root.excerpt == "": Text {
+        if !root.previewable && root.artifact.summary != "" && root.excerpt == "": Text {
             text: root.artifact.summary;
             color: Palette.muted;
             font-size: ChatText.detail;

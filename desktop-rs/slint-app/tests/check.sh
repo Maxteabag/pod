@@ -368,7 +368,7 @@ wrap=(); [ -n "${CLARP_CHECK_WRAP:-}" ] && read -ra wrap <<< "$CLARP_CHECK_WRAP"
 [ "$name" = chat-energy ] && wrap=(env -u CLARP_TEST_FOREGROUND "${wrap[@]}")
 # A real native child needs a parent on a display. The outer env below
 # removes both inherited displays before xvfb-run creates the private one.
-if [[ "$name" == native-glass || "$name" == artifact-canvas || ( "$name" == gallery-intentions && "${CLARP_NATIVE_RAIL:-}" == 1 ) ]]; then
+if [[ "$name" == native-glass || "$name" == inline-html-live || "$name" == artifact-canvas || ( "$name" == gallery-intentions && "${CLARP_NATIVE_RAIL:-}" == 1 ) ]]; then
     export CLARP_TEST_PRIVATE_X11=1 WINIT_UNIX_BACKEND=x11 SLINT_BACKEND=winit-skia XDG_SESSION_TYPE=x11
     wrap=(xvfb-run -a --server-args="-screen 0 1440x900x24 -nolisten tcp" "${wrap[@]}")
 fi

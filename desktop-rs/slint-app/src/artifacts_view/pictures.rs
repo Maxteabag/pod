@@ -209,6 +209,7 @@ fn hidden(window: &AppWindow) -> bool {
 /// A queued callback must not repopulate a trimmed cache.
 pub(crate) fn trim_caches() {
     posters::trim();
+    super::html_preview::trim();
     crate::playback::release_idle();
     PICTURES.with_borrow_mut(LruCache::clear);
     if let (Some(app), Some(window)) = (crate::app(), crate::window()) {

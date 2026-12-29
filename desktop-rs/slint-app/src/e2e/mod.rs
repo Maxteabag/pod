@@ -769,6 +769,7 @@ pub fn start_check(name: &str, out: String) {
         "animated-themes" => animated_themes::run(out),
         "native-glass" => animated_themes::native(out),
         "display-off" => display_off_checks::display_off_check(out),
+        "inline-html" | "inline-html-live" => artifact_checks::inline_html_check(out, name == "inline-html-live"),
         "artifact-canvas" => artifact_checks::canvas_check(out),
         "composer" => composer_check(out),
         "panes" => panes_check(out),

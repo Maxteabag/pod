@@ -1485,6 +1485,15 @@ def artifact_fixtures(kind, session, now_ms):
     them: long titles, failed and expired states, missing parts."""
     s = session
     day = 86_400_000
+    if kind == "inline-html":
+        page = os.getenv("CLARP_TEST_HTML_PATH")
+        html = pathlib.Path(page).read_text() if page else (
+            "<!doctype html><style>body { background: #18434c; color: white }</style>"
+            "<h1>Travel budget</h1><input type=range><output>200</output>"
+            "<script>document.querySelector('output').value = 350</script>")
+        return [{"artifact_id": "inline-budget", "type": os.getenv("CLARP_TEST_HTML_KIND", "html_form"),
+                 "session": s, "title": "Interactive overview", "summary": "Compare the scenarios.",
+                 "version": 1, "status": "ready", "content": html, "read_only": True}]
     if kind == "canvas-cards":
         return [
             {"artifact_id": "brief", "type": "document", "session": session, "title": "Reading notes", "content": "A guide to the opening chapter."},
