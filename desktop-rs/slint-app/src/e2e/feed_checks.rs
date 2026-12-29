@@ -331,8 +331,30 @@ pub(super) fn updates_check(out: String) {
 
 /// Drives the decision controls against an isolated Host seeded with one pending approval.
 pub(super) fn decision_snooze_check(out: String) {
+    let chat = out.clone();
+    let hover = out.clone();
     let snoozed_out = out.clone();
     run_stages(vec![
+        ("decision in chat", Box::new(move |_, window, elapsed| {
+            let Some((x, y, width, height)) = labelled("Decision Weekend timetable") else {
+                return false;
+            };
+            if elapsed < Duration::from_millis(800) || !rows(window).iter().any(|row|
+                row.artifacts.iter().any(|card| card.id == "ferry" && card.can_snooze)) {
+                return false;
+            }
+            shot(&chat, "decision-chat");
+            headless::pointer_move(x + width / 2., y + height / 2.);
+            true
+        })),
+        ("hover decision in chat", Box::new(move |_, _, elapsed| {
+            if elapsed < Duration::from_millis(300) {
+                return false;
+            }
+            shot(&hover, "decision-chat-hover");
+            headless::pointer_exit();
+            true
+        })),
         ("open Updates", Box::new(|app, window, _| {
             if window.get_attention() != 1 {
                 return false;

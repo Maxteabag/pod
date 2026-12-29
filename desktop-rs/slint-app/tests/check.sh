@@ -315,7 +315,10 @@ if [ "$name" = gallery-values-fit ]; then
     fixture=tests/switcher_host.py
 fi
 [[ "$name" == gallery-values || "$name" == gallery-sheets || "$name" == gallery-inspector ]] && fixture=tests/switcher_host.py
-[ "$name" = decision-snooze ] && fixture=tests/decision_host.py
+if [ "$name" = decision-snooze ]; then
+    fixture=tests/decision_host.py
+    export CLARP_LANGUAGE=en CLARP_HEADLESS_SIZE=1440x840 CLARP_CHECK_THEME=studio-dark
+fi
 [ "$name" = agent-dialogs ] && fixture=tests/queue_host.py
 case "$name" in
     uploads) fixture=tests/uploads_host.py ;;
