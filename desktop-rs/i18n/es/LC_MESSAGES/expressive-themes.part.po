@@ -45,3 +45,75 @@ msgstr "Gris carbón y terracota sobre blanco cálido."
 #. Appearance, Nocturne Studio preset description
 msgid "Ivory titles under a brass reading lamp."
 msgstr "Títulos marfil bajo una lámpara de lectura de latón."
+
+#. Appearance, Tidal Reed preset name, keep in English
+msgid "Tidal Reed"
+msgstr "Tidal Reed"
+
+#. Appearance, Tidal Reed light preset name
+msgid "Tidal Reed Light"
+msgstr "Tidal Reed (claro)"
+
+#. Appearance, Tidal Reed preset description
+msgid "Sea green and indigo through fluted glass."
+msgstr "Verde mar e índigo a través de vidrio acanalado."
+
+#. Appearance, Honey Veil preset name, keep in English
+msgid "Honey Veil"
+msgstr "Honey Veil"
+
+#. Appearance, Honey Veil light preset name
+msgid "Honey Veil Light"
+msgstr "Honey Veil (claro)"
+
+#. Appearance, Honey Veil preset description
+msgid "Amber and apricot in frosted arcs."
+msgstr "Arcos de vidrio esmerilado en ámbar y albaricoque."
+
+#. Appearance, Iris Cut preset name, keep in English
+msgid "Iris Cut"
+msgstr "Iris Cut"
+
+#. Appearance, Iris Cut light preset name
+msgid "Iris Cut Light"
+msgstr "Iris Cut (claro)"
+
+#. Appearance, Iris Cut preset description
+msgid "Violet and blue in cut crystal."
+msgstr "Violeta y azul en cristal tallado."
+
+#. Appearance, Jade Reed preset name, keep in English
+msgid "Jade Reed"
+msgstr "Jade Reed"
+
+#. Appearance, Jade Reed light preset name
+msgid "Jade Reed Light"
+msgstr "Jade Reed (claro)"
+
+#. Appearance, Jade Reed preset description
+msgid "Lime light on jade glass ridges."
+msgstr "Reflejos lima en las estrías de vidrio de jade."
+
+#. Appearance, Rose Veil preset name, keep in English
+msgid "Rose Veil"
+msgstr "Rose Veil"
+
+#. Appearance, Rose Veil light preset name
+msgid "Rose Veil Light"
+msgstr "Rose Veil (claro)"
+
+#. Appearance, Rose Veil preset description
+msgid "Rose and lilac behind satin glass."
+msgstr "Rosa y lila tras un vidrio satinado."
+
+#. Appearance, Polar Cut preset name, keep in English
+msgid "Polar Cut"
+msgstr "Polar Cut"
+
+#. Appearance, Polar Cut light preset name
+msgid "Polar Cut Light"
+msgstr "Polar Cut (claro)"
+
+#. Appearance, Polar Cut preset description
+msgid "Glacial blue and mint in bevelled glass."
+msgstr "Azul glaciar y menta en vidrio biselado."

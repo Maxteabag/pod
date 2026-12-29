@@ -99,7 +99,7 @@ impl Axis {
         let last = (len - 1) as f64;
         let t = if len == 1 { 0. } else { i as f64 / last };
         let wash = match kind {
-            None => 0,
+            None | Some(GradientKind::Reeded | GradientKind::Frosted | GradientKind::Faceted) => 0,
             Some(GradientKind::Linear) => (t * (LAST / dims) as f64).round() as usize,
             Some(GradientKind::Radial) => {
                 let centre = (last * if horizontal { 0.20 } else { 0.16 }).round();
@@ -124,6 +124,44 @@ impl Axis {
         // quantizing to break up contours without exceeding the proof.
         (intensity as usize * VEIL + usize::from(dither) * 256) >> 16
     }
+}
+
+// The glass changes the point sampled on the certified ramp. Neither the
+// highlights nor the shadows add any colours outside its contrast proof.
+fn glass_index(kind: GradientKind, u: f32, v: f32, count: f32) -> usize {
+    let x = u - 0.5;
+    let y = v - 0.5;
+    let (band, phase) = match kind {
+        GradientKind::Reeded => (y + 0.62 * x - 0.65 * x * x + 0.08, count * u),
+        GradientKind::Frosted => {
+            let arc = (x + 0.37).powi(2) + (y - 0.49).powi(2);
+            (0.62 - arc, arc * 4.5)
+        }
+        GradientKind::Faceted => (
+            x - 0.56 * y + 0.52 * y * y - 0.06,
+            (u + 0.38 * v) * count * 0.54,
+        ),
+        _ => unreachable!(),
+    };
+    let lens = phase.fract() * 2. - 1.;
+    let rim = lens.powi(8);
+    let bend = match kind {
+        GradientKind::Reeded => 0.052 * lens * (1. + lens * lens),
+        GradientKind::Frosted => 0.024 * lens * (1. - lens * lens),
+        _ => 0.14 * lens,
+    };
+    // A soft-focus light on either side of the fold. Leave a quieter
+    // centre and catch a thin reflection on the polished edge.
+    let d = band + bend;
+    let pool = |t: f32| (1. - (t * 2.6).powi(2)).max(0.).powi(2);
+    let light = pool(d - 0.34) - pool(d + 0.34);
+    let reflection = if kind == GradientKind::Frosted {
+        0.12
+    } else {
+        0.38
+    };
+    let field = light * (1. - reflection * rim) + 0.07 * lens * rim;
+    ((0.5 + field * 0.5).clamp(0., 1.) * LAST as f32).round() as usize
 }
 
 // For a flat background, expand the painted tile with bulk copies.
@@ -200,11 +238,29 @@ pub fn raster_into(
         colors = RADII.iter().map(|&r| colors[usize::from(r)]).collect();
     }
     let dims = ((w > 1) as usize + (h > 1) as usize).max(1);
+    let count = (width as f32 / dpi / 36.).clamp(12., 48.);
     let xs: Vec<_> = (0..w).map(|x| Axis::at(x, w, dims, kind, true)).collect();
     for (y, row) in out.chunks_exact_mut(stride).enumerate() {
         let dy = Axis::at(y, h, dims, kind, false);
         let pixels = row.as_chunks_mut::<3>().0.iter_mut().zip(&xs);
         let mask = tile.line(y).iter().cycle();
+        if let Some(
+            glass @ (GradientKind::Reeded | GradientKind::Frosted | GradientKind::Faceted),
+        ) = kind
+        {
+            let v = (y as f32 + 0.5) / height as f32;
+            for (x, ((pixel, dx), &level)) in pixels.zip(mask).enumerate() {
+                let u = (x as f32 + 0.5) / width as f32;
+                let index = glass_index(glass, u, v, count);
+                let veil = if g.texture == Texture::AmbientGlow {
+                    dx.glow(&dy, level)
+                } else {
+                    usize::from(level)
+                };
+                *pixel = colors[index][veil];
+            }
+            continue;
+        }
         match g.texture {
             Texture::None => {
                 for (pixel, dx) in pixels {

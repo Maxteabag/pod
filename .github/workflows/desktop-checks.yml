@@ -167,6 +167,18 @@ jobs:
         with:
           name: pass-budget-negative-control
           path: /tmp/pass-budget-baseline.log
+      - name: Theme readability and compiled palette proofs
+        if: contains(github.event.inputs.checks, 'themes')
+        working-directory: desktop-rs
+        run: |
+          mkdir -p /tmp/theme-reports
+          tools/theme-audit.sh > /tmp/theme-reports/readability.md
+          cargo run --locked -q -p clarp-core --example theme_proofs > /tmp/theme-reports/proofs.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && contains(github.event.inputs.checks, 'themes')
+        with:
+          name: theme-reports
+          path: /tmp/theme-reports
       - name: Unit and contract tests
         working-directory: desktop-rs
         # pipefail: without it the job takes tee's exit code and a failing

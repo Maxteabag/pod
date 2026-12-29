@@ -45,3 +45,75 @@ msgstr "暖白底色搭配炭灰和陶土红。"
 #. Appearance, Nocturne Studio preset description
 msgid "Ivory titles under a brass reading lamp."
 msgstr "黄铜阅读灯下的象牙白标题。"
+
+#. Appearance, Tidal Reed preset name, keep in English
+msgid "Tidal Reed"
+msgstr "Tidal Reed"
+
+#. Appearance, Tidal Reed light preset name
+msgid "Tidal Reed Light"
+msgstr "Tidal Reed（浅色）"
+
+#. Appearance, Tidal Reed preset description
+msgid "Sea green and indigo through fluted glass."
+msgstr "水波纹玻璃透出海绿与靛蓝。"
+
+#. Appearance, Honey Veil preset name, keep in English
+msgid "Honey Veil"
+msgstr "Honey Veil"
+
+#. Appearance, Honey Veil light preset name
+msgid "Honey Veil Light"
+msgstr "Honey Veil（浅色）"
+
+#. Appearance, Honey Veil preset description
+msgid "Amber and apricot in frosted arcs."
+msgstr "磨砂弧面泛着琥珀与杏色。"
+
+#. Appearance, Iris Cut preset name, keep in English
+msgid "Iris Cut"
+msgstr "Iris Cut"
+
+#. Appearance, Iris Cut light preset name
+msgid "Iris Cut Light"
+msgstr "Iris Cut（浅色）"
+
+#. Appearance, Iris Cut preset description
+msgid "Violet and blue in cut crystal."
+msgstr "切面水晶折射出蓝紫色。"
+
+#. Appearance, Jade Reed preset name, keep in English
+msgid "Jade Reed"
+msgstr "Jade Reed"
+
+#. Appearance, Jade Reed light preset name
+msgid "Jade Reed Light"
+msgstr "Jade Reed（浅色）"
+
+#. Appearance, Jade Reed preset description
+msgid "Lime light on jade glass ridges."
+msgstr "青柠色光映在翡翠绿的玻璃棱纹上。"
+
+#. Appearance, Rose Veil preset name, keep in English
+msgid "Rose Veil"
+msgstr "Rose Veil"
+
+#. Appearance, Rose Veil light preset name
+msgid "Rose Veil Light"
+msgstr "Rose Veil（浅色）"
+
+#. Appearance, Rose Veil preset description
+msgid "Rose and lilac behind satin glass."
+msgstr "柔雾玻璃后透着玫瑰粉和丁香紫。"
+
+#. Appearance, Polar Cut preset name, keep in English
+msgid "Polar Cut"
+msgstr "Polar Cut"
+
+#. Appearance, Polar Cut light preset name
+msgid "Polar Cut Light"
+msgstr "Polar Cut（浅色）"
+
+#. Appearance, Polar Cut preset description
+msgid "Glacial blue and mint in bevelled glass."
+msgstr "斜面玻璃映出冰蓝与薄荷绿。"

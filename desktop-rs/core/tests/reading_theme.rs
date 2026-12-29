@@ -190,3 +190,36 @@ fn textured_message_ink_survives_the_entire_gradient() {
         }
     }
 }
+
+#[test]
+fn optical_glass_pairs_render_distinct_readable_backdrops() {
+    use beauty_compiler::{grammar::GradientKind, surfaces::raster};
+    let mut frames = HashSet::new();
+    for (name, kind) in [
+        ("tidal-reed", GradientKind::Reeded),
+        ("honey-veil", GradientKind::Frosted),
+        ("iris-cut", GradientKind::Faceted),
+        ("jade-reed", GradientKind::Reeded),
+        ("rose-veil", GradientKind::Frosted),
+        ("polar-cut", GradientKind::Faceted),
+    ] {
+        for light in [false, true] {
+            let id = if light { format!("{name}-light") } else { name.to_owned() };
+            let spec = theme(&id);
+            assert_eq!(spec["id"], id);
+            assert_eq!(spec["light"], light);
+            let g = grammar(&id);
+            assert_eq!(g.backdrop_gradient.unwrap().kind, kind);
+            let p = paint(&id);
+            let frame = raster(&g, &p, 181, 127, 1.25, false);
+            assert_eq!(frame, raster(&g, &p, 181, 127, 1.25, false));
+            let pixels: HashSet<_> = frame.as_chunks::<3>().0.iter().copied().collect();
+            assert!(pixels.len() > 40, "{id} lost its refraction");
+            for pixel in pixels {
+                let [_, r, g, b] = p.text;
+                assert!(beauty_compiler::color::contrast([r, g, b], pixel) >= 7., "{id}");
+            }
+            assert!(frames.insert(frame), "{id} repeats another preset");
+        }
+    }
+}

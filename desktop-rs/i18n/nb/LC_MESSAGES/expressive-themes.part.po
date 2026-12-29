@@ -45,3 +45,75 @@ msgstr "Sinnoberrøde detaljer og seriffoverskrifter på varmt papir."
 #. Appearance, Zen Dark preset description
 msgid "Warm clay and ivory on soft charcoal."
 msgstr "Varme leirtoner og elfenben på dempet koksgrått."
+
+#. Appearance, Tidal Reed preset name, keep in English
+msgid "Tidal Reed"
+msgstr "Tidal Reed"
+
+#. Appearance, Tidal Reed light preset name
+msgid "Tidal Reed Light"
+msgstr "Tidal Reed (lys)"
+
+#. Appearance, Tidal Reed preset description
+msgid "Sea green and indigo through fluted glass."
+msgstr "Sjøgrønt og indigo gjennom riflet glass."
+
+#. Appearance, Honey Veil preset name, keep in English
+msgid "Honey Veil"
+msgstr "Honey Veil"
+
+#. Appearance, Honey Veil light preset name
+msgid "Honey Veil Light"
+msgstr "Honey Veil (lys)"
+
+#. Appearance, Honey Veil preset description
+msgid "Amber and apricot in frosted arcs."
+msgstr "Buer i frostet glass med rav- og aprikostoner."
+
+#. Appearance, Iris Cut preset name, keep in English
+msgid "Iris Cut"
+msgstr "Iris Cut"
+
+#. Appearance, Iris Cut light preset name
+msgid "Iris Cut Light"
+msgstr "Iris Cut (lys)"
+
+#. Appearance, Iris Cut preset description
+msgid "Violet and blue in cut crystal."
+msgstr "Fiolett og blått i slipt krystall."
+
+#. Appearance, Jade Reed preset name, keep in English
+msgid "Jade Reed"
+msgstr "Jade Reed"
+
+#. Appearance, Jade Reed light preset name
+msgid "Jade Reed Light"
+msgstr "Jade Reed (lys)"
+
+#. Appearance, Jade Reed preset description
+msgid "Lime light on jade glass ridges."
+msgstr "Limegrønt lys på riflet jadegrønt glass."
+
+#. Appearance, Rose Veil preset name, keep in English
+msgid "Rose Veil"
+msgstr "Rose Veil"
+
+#. Appearance, Rose Veil light preset name
+msgid "Rose Veil Light"
+msgstr "Rose Veil (lys)"
+
+#. Appearance, Rose Veil preset description
+msgid "Rose and lilac behind satin glass."
+msgstr "Rosa og syrinlilla bak matt glass."
+
+#. Appearance, Polar Cut preset name, keep in English
+msgid "Polar Cut"
+msgstr "Polar Cut"
+
+#. Appearance, Polar Cut light preset name
+msgid "Polar Cut Light"
+msgstr "Polar Cut (lys)"
+
+#. Appearance, Polar Cut preset description
+msgid "Glacial blue and mint in bevelled glass."
+msgstr "Isblått og mintgrønt i fasettslipt glass."

@@ -191,6 +191,13 @@ pod-app do call.end --device ID
 pod-app do sheet.dismiss --device ID
 ```
 
+On Desktop and iOS builds with textured glass, `pod-app theme set` also accepts
+`tidal-reed`, `honey-veil`, `iris-cut`, `jade-reed`, `rose-veil` and `polar-cut`.
+iOS follows the system appearance. Desktop uses the base ID for dark and adds
+`-light` for light. Use the device ID and check the command receipt and
+`pod-app theme get --device ID`. The Host's `theme list` is a static list and
+can omit presets supported by the app. Theme selection is per device.
+
 `set` parses JSON or a plain string. Quote a JSON string such as `'"true"'` to preserve text. Host add also accepts `--token` instead of a pairing code and activates unless given `--no-activate`. Keep credentials out of chat and history. Host switch and remove also accept `--name`.
 
 ## Reversible workflows

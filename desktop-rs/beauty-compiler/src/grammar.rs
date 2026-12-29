@@ -24,7 +24,8 @@ vocabulary!(SidebarStyle: Floating => "floating", Ruled => "ruled", Slot => "slo
 vocabulary!(DisplayFace: Sans => "sans", Serif => "serif", Grotesque => "grotesque", Mono => "mono", PaperMono => "paper-mono");
 vocabulary!(Texture: None => "none", PaperGrain => "paper-grain", DotGrid => "dot-grid",
     Linen => "linen", FineNoise => "fine-noise", AmbientGlow => "ambient-glow");
-vocabulary!(GradientKind: Linear => "linear", Radial => "radial");
+vocabulary!(GradientKind: Linear => "linear", Radial => "radial",
+    Reeded => "reeded", Frosted => "frosted", Faceted => "faceted");
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]

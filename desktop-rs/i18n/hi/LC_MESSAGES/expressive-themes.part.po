@@ -45,3 +45,75 @@ msgstr "हल्के क्रीम रंग पर कोयले और 
 #. Appearance, Nocturne Studio preset description
 msgid "Ivory titles under a brass reading lamp."
 msgstr "पीतल के रीडिंग लैंप तले हाथीदाँत के रंग के शीर्षक।"
+
+#. Appearance, Tidal Reed preset name, keep in English
+msgid "Tidal Reed"
+msgstr "Tidal Reed"
+
+#. Appearance, Tidal Reed light preset name
+msgid "Tidal Reed Light"
+msgstr "Tidal Reed (हल्का)"
+
+#. Appearance, Tidal Reed preset description
+msgid "Sea green and indigo through fluted glass."
+msgstr "धारीदार काँच से झलकते समुद्री हरे और नील रंग।"
+
+#. Appearance, Honey Veil preset name, keep in English
+msgid "Honey Veil"
+msgstr "Honey Veil"
+
+#. Appearance, Honey Veil light preset name
+msgid "Honey Veil Light"
+msgstr "Honey Veil (हल्का)"
+
+#. Appearance, Honey Veil preset description
+msgid "Amber and apricot in frosted arcs."
+msgstr "धुँधले काँच के चापों में अंबर और खुबानी के रंग।"
+
+#. Appearance, Iris Cut preset name, keep in English
+msgid "Iris Cut"
+msgstr "Iris Cut"
+
+#. Appearance, Iris Cut light preset name
+msgid "Iris Cut Light"
+msgstr "Iris Cut (हल्का)"
+
+#. Appearance, Iris Cut preset description
+msgid "Violet and blue in cut crystal."
+msgstr "तराशे हुए क्रिस्टल में बैंगनी और नीला।"
+
+#. Appearance, Jade Reed preset name, keep in English
+msgid "Jade Reed"
+msgstr "Jade Reed"
+
+#. Appearance, Jade Reed light preset name
+msgid "Jade Reed Light"
+msgstr "Jade Reed (हल्का)"
+
+#. Appearance, Jade Reed preset description
+msgid "Lime light on jade glass ridges."
+msgstr "जेड रंग के उभरे काँच पर नींबू की हरी चमक।"
+
+#. Appearance, Rose Veil preset name, keep in English
+msgid "Rose Veil"
+msgstr "Rose Veil"
+
+#. Appearance, Rose Veil light preset name
+msgid "Rose Veil Light"
+msgstr "Rose Veil (हल्का)"
+
+#. Appearance, Rose Veil preset description
+msgid "Rose and lilac behind satin glass."
+msgstr "महीन धुँधले काँच के पीछे गुलाबी और हल्का बैंगनी।"
+
+#. Appearance, Polar Cut preset name, keep in English
+msgid "Polar Cut"
+msgstr "Polar Cut"
+
+#. Appearance, Polar Cut light preset name
+msgid "Polar Cut Light"
+msgstr "Polar Cut (हल्का)"
+
+#. Appearance, Polar Cut preset description
+msgid "Glacial blue and mint in bevelled glass."
+msgstr "तराशे किनारों वाले काँच में हिमानी नीला और पुदीना हरा।"

@@ -46,13 +46,12 @@ fn plain_opaque_themes_use_the_actual_window_and_sunken_bytes() {
 fn both_projections_visit_all_stops_and_only_the_window_gets_the_wash() {
     let t = fixture();
     let (mut g, p) = (t.grammar, &t.paint);
-    for kind in [GradientKind::Linear, GradientKind::Radial] {
+    for (kind, points) in [
+        (GradientKind::Linear, [(0, 0), (50, 25), (100, 50)]),
+        (GradientKind::Radial, [(20, 8), (60, 29), (100, 50)]),
+    ] {
         g.backdrop_gradient = Some(Gradient { kind, stops: STOPS });
         let image = raster(&g, p, 101, 51, 1., false);
-        let points = match kind {
-            GradientKind::Linear => [(0, 0), (50, 25), (100, 50)],
-            GradientKind::Radial => [(20, 8), (60, 29), (100, 50)],
-        };
         for ((x, y), expected) in points.into_iter().zip(STOPS) {
             assert_eq!(at(&image, 101, x, y), expected);
         }
@@ -441,7 +440,13 @@ fn real_rasters_and_composites_stay_inside_the_reported_bounds() {
     let blend = |top: [u8; 4], bg: Rgb| -> Rgb {
         std::array::from_fn(|i| ((4 * u16::from(top[i + 1]) + u16::from(bg[i]) + 2) / 5) as u8)
     };
-    for kind in [GradientKind::Linear, GradientKind::Radial] {
+    for kind in [
+        GradientKind::Linear,
+        GradientKind::Radial,
+        GradientKind::Reeded,
+        GradientKind::Frosted,
+        GradientKind::Faceted,
+    ] {
         g.backdrop_gradient = Some(Gradient { kind, stops: STOPS });
         for texture in TEXTURES {
             g.texture = texture;

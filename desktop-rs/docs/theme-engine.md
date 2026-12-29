@@ -1,6 +1,6 @@
 # Desktop theme engine
 
-The Rust desktop offers 52 bundled presets. Open **Settings → Appearance → Theme** or
+The Rust desktop offers 64 bundled presets. Open **Settings → Appearance → Theme** or
 search for **reading theme** in **Ctrl+K**. The picker shows the active choice,
 a sample of each palette, its typeface and a description. Search also matches
 material, density, stream and type categories. Enter applies the selection to
@@ -39,6 +39,15 @@ Rose Thread draws fine green and pink contours. Storm Smoke draws layered
 clouds at half resolution. Each has a Light variant in the same picker.
 Both use a 30 fps ceiling on GPU and software. Reduce Motion holds a single frame. The animation pauses while the window
 is hidden. A local copy of a preset inherits its colors and geometry only.
+
+## Textured glass
+
+Tidal Reed and Jade Reed bend two pools of light through vertical ribs.
+Honey Veil and Rose Veil soften the light along concentric arcs. Iris Cut
+and Polar Cut use slanted crystal facets. Each has a Light companion.
+These backgrounds stay still behind the transcript. The folds change where
+the renderer samples the verified gradient, so even the thinnest reflections
+stay within the same contrast bounds. Fine noise softens colour banding.
 
 ## Install local presets
 
@@ -147,7 +156,7 @@ starting point. An object containing just these settings is incomplete.
   fill, keeping text and icons opaque. The compiler checks source-over
   bounds including byte rounding. A manual change to the underlying
   palette disables decorative layers to keep the chosen colors visible.
-- `backdropGradient` is optional. Use `linear` or `radial` with exactly
+- `backdropGradient` is optional. Use `linear`, `radial`, `reeded`, `frosted` or `faceted` with exactly
   three opaque sRGB stops. The radial light starts near the upper left.
   This example comes from Obsidian Frost Dark.
 
