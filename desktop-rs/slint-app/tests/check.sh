@@ -109,6 +109,16 @@ if [[ "$name" == visual-matrix && -n "${CLARP_TEST_THEME_FILE:-}" ]]; then
     theme_dir="$scratch/c/MaxTeaBag/ClarpSlint/themes"
     mkdir -p "$theme_dir" && cp -- "$CLARP_TEST_THEME_FILE" "$theme_dir/fixture.json" || exit 1
 fi
+# Only the private state tree below is eligible for the live swap check.
+if [[ "$name" == omarchy ]]; then
+    export CLARP_TEST_OMARCHY="$scratch/s/omarchy/current" CLARP_LANGUAGE=en CLARP_HEADLESS_SIZE=1280x840
+    for slug in tokyo-night catppuccin-latte gruvbox; do
+        mkdir -p "$CLARP_TEST_OMARCHY/$slug" || exit 1
+        cp "core/tests/fixtures/omarchy/$slug.toml" "$CLARP_TEST_OMARCHY/$slug/colors.toml" || exit 1
+    done
+    mv "$CLARP_TEST_OMARCHY/tokyo-night" "$CLARP_TEST_OMARCHY/theme" || exit 1
+    echo tokyo-night > "$CLARP_TEST_OMARCHY/theme.name"
+fi
 # The "microphone": a second of tone, never the user's device.
 /usr/bin/python3 -c "import math,struct,wave,sys; w=wave.open(sys.argv[1],'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(b''.join(struct.pack('<h',int(8000*math.sin(i/8))) for i in range(16000))); w.close()" "$scratch/voice.wav"
 mkdir -p "$scratch/home" && mkdir -m 700 "$scratch/run"

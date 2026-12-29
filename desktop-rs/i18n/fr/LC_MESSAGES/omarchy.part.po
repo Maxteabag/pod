@@ -1,0 +1,3 @@
+#. Appearance, {} is the active Omarchy theme name
+msgid "Follows your desktop theme ({})"
+msgstr "Suit le thème du bureau ({})"

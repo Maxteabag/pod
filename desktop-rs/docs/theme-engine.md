@@ -6,6 +6,28 @@ a sample of each palette, its typeface and a description. Search also matches
 material, density, stream and type categories. Enter applies the selection to
 the running window. Left and right step through presets from Settings.
 
+## Follow Omarchy on Linux
+
+Choose **Omarchy** in the theme picker to follow the desktop. Its preview
+names the current palette. The selection stays `omarchy` across restarts and
+desktop theme changes. Theme Studio takes a separate, static copy.
+
+The Linux app reads `omarchy/current/theme/colors.toml` under the state home
+(Quattro) or config home (Omarchy 3), including the standard
+`~/.local/state` and `~/.config` locations. It requires a readable foreground
+and background, accepting semantic names, short aliases and ANSI colors.
+Mode comes from `mode`, `theme_type`, the `light.mode` marker or the background.
+The app adapts tones in OKLCH and checks each result with the same compiler
+as Studio. It can adjust the accent and status colors to keep them readable
+and distinguishable. An incompatible saved color override stays on disk
+and is skipped while it fails validation.
+
+The app watches `current/` and its active theme with inotify. It needs no
+hook, background polling or wallpaper access. A missing or invalid palette
+hides the choice at startup. During a switch the last verified palette
+stays visible until a valid replacement arrives. The Linux headless check
+`omarchy` exercises the picker and two directory swaps in a private profile.
+
 ## Animated presets
 
 Animated presets draw a moving horizon in empty chats and a quieter version
@@ -38,8 +60,8 @@ respectively. Both appear in the same picker. Selecting one also switches
 the native widget color scheme.
 
 Files load in filename order after the bundled presets. The compiler checks
-each entry. The first valid definition of an id wins. Bundled ids and
-`custom` are reserved. The desktop logs unreadable files, malformed JSON and
+each entry. The first valid definition of an id wins. Bundled ids,
+`omarchy` and `custom` are reserved. The desktop logs unreadable files, malformed JSON and
 rejected entries. Other valid entries remain available.
 
 The desktop remembers the selected id and any personal overrides. To use

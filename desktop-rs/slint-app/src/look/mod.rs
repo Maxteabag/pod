@@ -83,9 +83,9 @@ pub fn over_theme(window: &AppWindow, theme: &str) {
     if let Some(code) = prefs::find("codefont").and_then(|s| prefs::stored(settings, s, theme)).and_then(|v| v.as_str().map(str::to_owned)).filter(|c| !c.trim().is_empty()) {
         palette.set_code_family(code.trim().into());
     }
-    // A foreign settings edit must never replace Studio's verified colours
-    // with a palette the editor itself would have rejected.
-    if theme == clarp_core::reading_theme::CUSTOM_ID
+    // A saved override can lose contrast when a dynamic slot changes,
+    // especially when the desktop switches between light and dark.
+    if matches!(theme, clarp_core::reading_theme::CUSTOM_ID | clarp_core::reading_theme::OMARCHY_ID)
         && let Some(overrides) = settings.get(prefs::COLOR_OVERRIDES_KEY).and_then(|v| v.get(theme))
         && !overrides.is_null()
         && let Err(e) = beauty_compiler::validate(prefs::themed(settings, theme))
@@ -134,7 +134,7 @@ pub fn over_theme(window: &AppWindow, theme: &str) {
 }
 
 fn reading_has_no_focus(theme: &str) -> bool {
-    clarp_core::reading_theme::theme(theme).get("focus").is_none()
+    clarp_core::reading_theme::effective(theme).get("focus").is_none()
 }
 
 /// Use the same effective dimensions as the Slint transcript. A change

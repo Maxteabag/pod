@@ -128,7 +128,7 @@ pub fn validate(spec: &Spec, value: &Value) -> Result<Value, String> {
                 if reading_theme::is_available(&id) {
                     return Ok(Value::from(id));
                 }
-                match_label = id != reading_theme::CUSTOM_ID;
+                match_label = !matches!(id.as_str(), reading_theme::CUSTOM_ID | reading_theme::OMARCHY_ID);
             }
             // Tool activity's "Hidden" became "Hide when done" (#653): the
             // stored index is the same, and the old word still means it.

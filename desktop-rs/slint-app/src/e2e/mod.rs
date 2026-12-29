@@ -41,6 +41,8 @@ mod layout_proofs;
 // ---- link hints
 mod link_hint_checks;
 mod theme_checks;
+#[cfg(target_os = "linux")]
+mod omarchy;
 mod liquid_prism;
 mod animated_themes;
 mod transcript_rails;
@@ -848,6 +850,8 @@ pub fn start_check(name: &str, out: String) {
         "layout-warning" => banner_checks::layout_warning_check(out),
         "transcript-rails" => transcript_rails::run(out),
         "themes" => theme_checks::themes_check(out),
+        #[cfg(target_os = "linux")]
+        "omarchy" => omarchy::run(out),
         "visual-matrix" => visual_matrix::start(out),
         "theme-studio" => studio_checks::start(out),
         "narrow" => narrow_checks::narrow_check(out),

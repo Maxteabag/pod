@@ -17,6 +17,10 @@ pub(super) fn current_label(app: &App) -> String {
 }
 
 fn tagline(theme: &Object) -> String {
+    if string(theme, "id") == reading_theme::OMARCHY_ID {
+        // i18n: Theme picker, {} is the active desktop theme name
+        return clarp_core::tr!("Follows your desktop theme ({})", string(theme, "detail"));
+    }
     let text = theme
         .get("tagline")
         .and_then(Value::as_str)

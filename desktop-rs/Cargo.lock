@@ -1048,6 +1048,7 @@ dependencies = [
  "sha2",
  "sys-locale",
  "tokio",
+ "toml 1.1.6+spec-1.1.0",
  "url",
  "uuid",
 ]
@@ -1144,6 +1145,7 @@ dependencies = [
  "reqwest",
  "rfd",
  "rodio",
+ "rustix 1.1.5",
  "serde",
  "serde_json",
  "sha2",

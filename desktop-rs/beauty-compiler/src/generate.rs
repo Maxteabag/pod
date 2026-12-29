@@ -30,7 +30,7 @@ pub fn catalog(root: &Path) -> Vec<Verified> {
             match validate(spec) {
                 Ok(theme) => {
                     let id = theme.spec["id"].as_str().unwrap();
-                    if !ids.insert(id.to_owned()) || id == "custom" {
+                    if !ids.insert(id.to_owned()) || matches!(id, "custom" | "omarchy") {
                         errors.push(format!("{name}[{index}] duplicate or reserved id {id}"));
                     }
                     let family = theme.spec["fontFamilies"][0].as_str().unwrap_or_default();

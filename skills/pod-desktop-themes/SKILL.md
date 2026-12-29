@@ -10,6 +10,13 @@ setting. Check the installed desktop version's `desktop-rs/docs/theme-engine.md`
 for folder support. Older builds with **Theme Studio** can still import one
 document. Other clients do not load these files.
 
+On Linux builds that list **Omarchy** in Settings → Appearance → Theme,
+select `omarchy` to follow the active desktop palette live. The picker shows
+the current theme name. Check for a readable `omarchy/current/theme/colors.toml`
+under the state home (Quattro) or config home (Omarchy 3). The app watches
+changes itself. Leave the desktop, hooks and Studio slot alone. Studio makes
+a static copy. Other platforms omit this choice.
+
 For an animated chat backdrop, select a bundled preset in Settings →
 Appearance → Theme on a desktop build that lists it. The Prism family,
 Silk Aurora, Liquid Mesh, Orbital Rings, Starfield Horizon, Ember Halftone,
@@ -23,7 +30,7 @@ is `~/.config/MaxTeaBag/ClarpSlint/themes/` under the usual XDG config root.
 Use one complete object or an array. Give light and dark variants distinct
 ids and labels, with `light` set to true or false. The desktop reads files
 in filename order and arrays in source order. The first valid id wins.
-Bundled ids and `custom` are reserved. After restarting the desktop, check
+Bundled ids, `omarchy` and `custom` are reserved. After restarting the desktop, check
 Settings → Appearance → Theme or Ctrl+K for each entry. Diagnostics go to
 the desktop log. Settings exports include ids and personal overrides.
 Copy the preset files separately when moving to another machine.

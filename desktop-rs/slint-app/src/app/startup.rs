@@ -78,6 +78,8 @@ pub(crate) fn run() {
         std::process::exit(pair::run(parsed, settings()));
     }
     // An agent's terminal on its Host, in the system terminal: no window.
+    #[cfg(target_os = "linux")]
+    let omarchy = super::omarchy::discover();
     let settings = settings();
     if let Err(e) = clarp_core::reading_theme::restore(settings.get(clarp_core::reading_theme::CUSTOM_KEY)) {
         eprintln!("Theme Studio · {e}");
@@ -297,6 +299,10 @@ pub(crate) fn run() {
         state.engine.borrow_mut().pump();
     }
     platform::runtime::set(state.engine.borrow().runtime());
+    #[cfg(target_os = "linux")]
+    if let Some(current) = omarchy {
+        super::omarchy::start(current);
+    }
     // Start initial Host reads right away so network I/O overlaps with auxiliary startup.
     state.engine.borrow_mut().start();
     let muted = state.engine.borrow().muted();

@@ -2,6 +2,8 @@
 //! decomposed out of `main.rs`.
 
 pub mod events;
+#[cfg(target_os = "linux")]
+mod omarchy;
 pub mod refresh;
 mod refresh_sidebar;
 #[cfg(test)]

@@ -2,6 +2,10 @@
 
 mod custom;
 mod files;
+#[cfg(target_os = "linux")]
+pub mod omarchy;
+
+pub const OMARCHY_ID: &str = "omarchy";
 pub use custom::{minimum_opacity, available, effective, grammar, paint, restore, CUSTOM_ID, CUSTOM_KEY};
 
 use std::sync::LazyLock;
@@ -40,7 +44,7 @@ pub fn theme(id: &str) -> &'static Object {
 }
 
 pub(crate) fn is_available(id: &str) -> bool {
-    if id == CUSTOM_ID { custom::installed() } else { preset(id).is_some() }
+    custom::installed(id) || preset(id).is_some()
 }
 
 pub fn normalized_theme_id(id: &str) -> String {
@@ -185,7 +189,7 @@ pub use beauty_compiler::readability::{contrast, lightness, rgb};
 
 /// Theme names that are product names: shown as they are in every language,
 /// and kept off the translation catalog.
-const PRODUCT_NAMES: &[&str] = &["Teams"];
+const PRODUCT_NAMES: &[&str] = &["Teams", "Omarchy"];
 
 /// A theme's name or description (`reading_themes.json`) in the app's
 /// language; the file's English is the key.

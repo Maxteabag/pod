@@ -101,7 +101,7 @@ impl Catalog {
             .get("id")
             .and_then(Value::as_str)
             .ok_or("missing theme id")?;
-        if id == CUSTOM_ID || builtin_grammar(id).is_some() || self.by_id.contains_key(id) {
+        if matches!(id, CUSTOM_ID | super::OMARCHY_ID) || builtin_grammar(id).is_some() || self.by_id.contains_key(id) {
             return Err(format!("duplicate or reserved id {id}"));
         }
         self.by_id.insert(id.to_owned(), self.entries.len());
@@ -134,6 +134,7 @@ mod tests {
         let batch = json!([
             null,
             preset(CUSTOM_ID),
+            preset(super::super::OMARCHY_ID),
             preset("paper"),
             preset("nordic-paper"),
             invalid,
