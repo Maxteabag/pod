@@ -152,6 +152,7 @@ component OwnAnswer inherits HorizontalLayout {
     in property <ArtifactItem> artifact;
     in property <bool> measuring;
     in property <bool> live;
+    in property <length> send-limit;
     property <bool> chosen: root.artifact.chosen == root.artifact.options.length;
     // i18n: decision card, last option opens an editor for a custom answer.
     property <string> prompt: @tr("Write my own answer");
@@ -220,7 +221,7 @@ component OwnAnswer inherits HorizontalLayout {
             accessible-id: root.measuring ? "" : "decision-send:" + root.artifact.id;
             // i18n: decision card, sends the user's custom answer.
             text: @tr("verb" => "Send");
-            width-limit: parent.width / 2;
+            width-limit: root.send-limit;
             clicked => { editor.submit(); }
         }
         Timer {
@@ -303,6 +304,7 @@ export component DecisionBody inherits VerticalLayout {
         if root.artifact.allow-custom: OwnAnswer {
             artifact: root.artifact;
             live: root.live;
+            send-limit: root.width / 2;
             measuring: root.measuring;
         }
     }
