@@ -92,7 +92,9 @@ fn lingering_reads_the_new_exchanges_once_keeps_its_notebook_and_taps_the_chat_i
     assert_eq!(host.get("/proactive-settings")["taps_today"], 1);
     // The push goes out before the log is written.
     let log = || host.get("/proactive-audit")["entries"].clone();
-    wait_for("the log", || log().as_array().is_some_and(|kept| !kept.is_empty()));
+    wait_for("the log", || {
+        log().as_array().is_some_and(|kept| !kept.is_empty())
+    });
     let kept = &log();
     assert_eq!(kept.as_array().unwrap().len(), 1, "{kept}");
     assert_eq!(kept[0]["track"], "lingering");
