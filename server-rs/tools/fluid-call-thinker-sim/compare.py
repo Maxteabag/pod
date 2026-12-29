@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Standalone paired text replay. No production chat data or Host mutations."""
 
+from contextlib import contextmanager
 import hashlib
 import html
 import json
 import os
 import re
 import secrets
+import signal
 import subprocess
 import tempfile
 import time
@@ -123,6 +125,14 @@ class Neon:
             "session/prompt", sessionId=sid, prompt=[{"type": "text", "text": text}]
         )
 
+    @contextmanager
+    def researcher(self):
+        yield self.session()
+
+    def abort(self):
+        self.proc.kill()
+        self.proc.wait()
+
     def close(self):
         self.proc.stdin.close()
         try:
@@ -176,7 +186,7 @@ class Opus:
                 "--strict-mcp-config",
                 "--disable-slash-commands",
                 "--tools",
-                "Read,Grep,Glob",
+                "",
                 "--permission-mode",
                 "dontAsk",
                 "--input-format",
@@ -211,6 +221,16 @@ class Opus:
                 return chunks or [(time.monotonic(), r["result"])], r["usage"]
         raise RuntimeError("Claude exited")
 
+    @contextmanager
+    def researcher(self):
+        with tempfile.TemporaryDirectory(dir=OUT, prefix="call-child-") as tmp:
+            child = Opus(Path(tmp))
+            try:
+                yield child.ask
+            finally:
+                child.abort()
+
+    abort = Neon.abort
     close = Neon.close
 
 
@@ -361,7 +381,17 @@ def record(log, event, **kw):
     log.append(dict(at=time.monotonic(), event=event, **kw))
 
 
+NOTES = {
+    "Juniper": "Access review, 14 May. Reject the spiral stair. Agreed on the east ramp, a 1:20 slope and a level landing every 8 metres for resting.",
+    "Oriole": "Exhibit timeline. Earlier draft used the release candidate. Final decision: publish exactly 14 days after the final Python 3.13.0 release to allow caption review.",
+    "Harbour": "Run sheet superseded: Gate A at 17:00. Signed rain plan: Gate C at 16:40, yellow lanyards, to keep the covered loading bay free for deliveries.",
+}
+TOOLS += "\nrecall with project name Juniper, Oriole or Harbour reads that project's synthetic meeting notes."
+
+
 def read(name, arg):
+    if name == "recall" and arg in NOTES:
+        return {"project": arg, "note": NOTES[arg]}
     if name in ("read", "git") and arg in SOURCES:
         path = SOURCES[arg]
         raw = (
@@ -430,9 +460,11 @@ def model(ask, prompt, log, role):
     return answer, chunks
 
 
-def work(neon, ask, prompt, log, role, deadline=None):
+def work(broker, ask, prompt, log, role, deadline=None):
     while True:
         answer, chunks = model(ask, prompt, log, role)
+        if deadline is not None and time.monotonic() >= deadline:
+            return "", []
         try:
             obj = json.loads(answer.removeprefix("```json").removesuffix("```").strip())
         except ValueError:
@@ -444,54 +476,85 @@ def work(neon, ask, prompt, log, role, deadline=None):
             rid = secrets.token_hex(6)
             record(log, "tool_start", role=role, tool=name, arg=arg, id=rid)
             if name == "delegate" and not role.startswith("child"):
-                child = neon.session()
-                record(log, "child_spawn", role=role, id=rid)
-                result, _ = work(
-                    neon,
-                    child,
-                    TOOLS
-                    + "\nYou are the child researcher. Complete just this read-only task. Do not delegate.\n"
-                    + arg,
-                    log,
-                    "child-" + rid,
-                )
+                with broker.researcher() as child:
+                    record(log, "child_spawn", role=role, id=rid)
+                    result, _ = work(
+                        broker, child,
+                        TOOLS + "\nYou are the child researcher. Complete this read-only task. "
+                        "Do not delegate.\n" + arg,
+                        log, "child-" + rid, deadline,
+                    )
+                    if not result:
+                        return "", []
             else:
                 result = read(name, arg)
-            record(log, "tool_finish", role=role, tool=name, id=rid, result=result)
+            record(log, "tool_finish", role=role, tool=name, arg=arg, id=rid, result=result)
             results.append({"tool": name, "result": result, "id": rid})
         if deadline is not None and time.monotonic() >= deadline:
             return "", []
         prompt = "Tool receipts: " + json.dumps(results) + "\nContinue with these results."
 
 
-def prepare(neon, helper, key, words, duration):
+class SpeechEnded(Exception):
+    pass
+
+
+@contextmanager
+def interrupt_at(eos, abort):
+    # A speculative CLI owns its pipes. Never read its unfinished response
+    # on the warm validation connection, or run two requests at once.
+    def stop(*_):
+        raise SpeechEnded
+
+    previous = signal.signal(signal.SIGALRM, stop)
+    try:
+        remaining = eos - time.monotonic()
+        if remaining <= 0:
+            raise SpeechEnded
+        signal.setitimer(signal.ITIMER_REAL, remaining)
+        yield
+    except SpeechEnded:
+        abort()
+        raise
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def prepare(broker, helper, key, words, duration):
     log = []
     t0 = time.monotonic()
     eos = t0 + duration
+    interval = duration / len(words)
     for i in range(1, len(words)):
-        log.append({"at": t0 + i * 2.5, "event": "partial", "revision": i, "text": " ".join(words[:i])})
+        log.append({"at": t0 + i * interval, "event": "partial", "revision": i, "text": " ".join(words[:i])})
     last = 0
-    draft = ""
+    draft, revision = "", None
     while last < len(words) - 1:
-        time.sleep(max(0, t0 + (last + 1) * 2.5 - time.monotonic()))
+        time.sleep(max(0, t0 + (last + 1) * interval - time.monotonic()))
         if time.monotonic() >= eos:
             break
-        last = min(len(words) - 1, int((time.monotonic() - t0) / 2.5))
+        last = min(len(words) - 1, int((time.monotonic() - t0) / interval))
         record(log, "take_latest", revision=last)
         prompt = (
             THINK
             + TOOLS
-            + "\nNew call turn "
-            + key
-            + ", revision "
+            + "\nCurrent call revision "
             + str(last)
             + ". Current transcript: "
             + " ".join(words[:last])
         )
-        draft, _ = work(neon, helper, prompt, log, "helper", eos)
-        if time.monotonic() >= eos:
-            draft = ""
+        try:
+            with interrupt_at(eos, broker.abort):
+                candidate, _ = work(broker, helper, prompt, log, "helper", eos)
+        except SpeechEnded:
+            record(log, "pass_interrupted", revision=last)
             break
+        if time.monotonic() >= eos:
+            break
+        if candidate and candidate != "WAIT":
+            draft, revision = candidate, last
+            record(log, "draft_ready", revision=revision, text=draft)
     time.sleep(max(0, eos - time.monotonic()))
     log.append({"at": eos, "event": "end_of_speech", "text": " ".join(words)})
     brief = [
@@ -499,14 +562,14 @@ def prepare(neon, helper, key, words, duration):
         for event in log
         if event["event"] == "tool_finish" and event["at"] <= eos
     ]
-    return log, eos, {"draft": draft, "receipts": brief}
+    return log, eos, {"draft": draft, "revision": revision, "receipts": brief}
 
 
 def elapsed(log, eos):
     return [dict(e, offset_s=round(e["at"] - eos, 4)) for e in sorted(log, key=lambda x: x["at"])]
 
 
-def answer(neon, ask, arm, final, brief, prep=None):
+def answer(broker, ask, arm, final, brief, prep=None):
     log = []
     eos = time.monotonic()
     if prep is not None:
@@ -514,23 +577,28 @@ def answer(neon, ask, arm, final, brief, prep=None):
         log.extend(first)
     else:
         record(log, "end_of_speech", text=final)
-    # Simulated gate. Direct also pays any remaining serialized research overrun.
-    time.sleep(max(0, eos + GATE - time.monotonic()))
-    record(log, "dispatch", arm=arm)
+    direct = arm in ("direct", "opus_direct", "neon_direct")
+    if not direct:
+        time.sleep(max(0, eos + GATE - time.monotonic()))
     notes = ""
-    if arm == "notes":
-        notes = "\nPre-research brief (provisional, check against final words): " + json.dumps(brief)
-    if arm == "direct":
-        notes = "\nYou are now the speaker. Validate your draft against the final words, correct it if needed, then speak the answer directly."
+    if direct or arm in ("notes", "opus_notes"):
+        notes = "\nProvisional draft and completed receipts: " + json.dumps(brief)
+        if direct:
+            notes += ("\nValidate against the final words. If the draft fully answers them, "
+                      "repeat it exactly. Otherwise give your corrected answer. Only output the answer.")
     prompt = SPEAK + TOOLS + notes + "\nFINAL USER WORDS: " + final
-    text, chunks = work(neon, ask, prompt, log, arm)
-    end = chunks[-1][0]
+    record(log, "dispatch", arm=arm)
+    start = log[-1]["at"]
+    text, chunks = work(broker, ask, prompt, log, arm)
+    ready = time.monotonic()
+    if direct:
+        log.append({"at": ready, "event": "validation_ready"})
+        time.sleep(max(0, eos + GATE - ready))
+    released = time.monotonic()
     line = text.splitlines()[0].strip()
-    # Full first line is the useful point, never a leading token or filler.
-    useful = next(t for i, (t, _) in enumerate(chunks) if line in "".join(s for _, s in chunks[: i + 1]))
-    secs = round(useful - eos, 4)
+    secs = round(released - eos, 4)
     tts = 1.3 if len(line) < 200 else 6 if len(line) >= 800 else 1.3 + 4.7 * (len(line) - 200) / 600
-    log.append({"at": useful, "event": "first_line", "text": line})
+    log.append({"at": released, "event": "first_line", "text": line})
     return {
         "arm": arm,
         "gate_s": GATE,
@@ -538,7 +606,11 @@ def answer(neon, ask, arm, final, brief, prep=None):
         "first_line_chars": len(line),
         "first_token_s": round(chunks[0][0] - eos, 4),
         "text_s": secs,
-        "end_s": round(end - eos, 4),
+        "dispatch_s": round(start - eos, 4),
+        "validation_s": round(ready - eos, 4) if direct else None,
+        "draft_delivered": bool(brief and brief["draft"]),
+        "draft_kept": bool(brief and brief["draft"] == text),
+        "end_s": round(ready - eos, 4),
         "tts_est_s": round(tts, 3),
         "sound_est_s": round(secs + tts, 4),
         "timeline": elapsed(log, eos),
@@ -602,9 +674,15 @@ def main():
                 if index % 2 == 0:
                     run("control")
                     run("opus")
-                log, eos, brief = prepare(neon, agents["direct"], key, words, duration)
-                case.update(brief=brief, speech=elapsed(log, eos))
-                run("direct", brief, (log, eos))
+                speculative = Neon(Path(scratch) / key)
+                try:
+                    helper = speculative.session()
+                    seed(helper, h[-60000:])
+                    log, eos, brief = prepare(speculative, helper, key, words, duration)
+                    run("direct", brief, (log, eos))
+                    case.update(brief=brief, speech=elapsed(log, eos))
+                finally:
+                    speculative.close()
                 run("notes", brief)
                 if index % 2 == 1:
                     run("opus")
