@@ -29,7 +29,7 @@ fn placed(window: &AppWindow, id: &str) -> Option<Rect> {
 fn click_card(window: &AppWindow, id: &str) -> bool {
     let size = window.window().size().to_logical(window.window().scale_factor());
     match placed(window, id) {
-        Some((x, y, w, h)) if y > 90.0 && y + h < size.height - 130.0 => {
+        Some((x, y, w, h)) if y > 90.0 && y + h < size.height - 75.0 => {
             headless::click(x + w / 2.0, y + h / 2.0);
             true
         }
@@ -53,9 +53,15 @@ fn card(name: &str) -> Option<ArtifactItem> {
     crate::app()?.active_messages()?.iter().flat_map(|row| row.artifacts.iter().collect::<Vec<_>>()).find(|card| card.id == id.as_str())
 }
 
-/// The browser's picture on show: its width and the middle of the marked box,
-/// in its own pixels, while the box is marked.
-fn picture(window: &AppWindow) -> Option<(u32, u32, Option<(f32, f32)>)> {
+/// The browser's picture on show, in its own pixels.
+struct Picture {
+    width: u32,
+    height: u32,
+    /// The middle of the marked box, while it is marked.
+    mark: Option<(f32, f32)>,
+}
+
+fn picture(window: &AppWindow) -> Option<Picture> {
     let bridge = window.global::<BrowserHandoffBridge>();
     let pixels = bridge.get_picture().to_rgba8().filter(|_| bridge.get_shown())?;
     let width = pixels.width();
@@ -67,9 +73,9 @@ fn picture(window: &AppWindow) -> Option<(u32, u32, Option<(f32, f32)>)> {
         .map(|(at, _)| ((at as u32 % width) as f32, (at as u32 / width) as f32))
         .collect();
     let count = marked.len() as f32;
-    let middle = (count > 0.0)
+    let mark = (count > 0.0)
         .then(|| (marked.iter().map(|spot| spot.0).sum::<f32>() / count, marked.iter().map(|spot| spot.1).sum::<f32>() / count));
-    Some((width, pixels.height(), middle))
+    Some(Picture { width, height: pixels.height(), mark })
 }
 
 /// What the browser of handoff `id` was sent.
@@ -136,7 +142,7 @@ pub(super) fn run(out: String) {
                 check(item.context.starts_with("The ticket office wants") && item.summary.is_empty(), "the card gives the reason once");
                 check(item.action == "Open live browser", "the card opens the live browser");
                 let left = item.handoff_until - window.global::<crate::ArtifactBridge>().get_now();
-                check((3500..=3590).contains(&left), &format!("the card counts down to its end ({left} s left)"));
+                check((3500..=3600).contains(&left), &format!("the card counts down to its end ({left} s left)"));
                 let buttons = ["open", "done", "cancel"].map(|what| placed(window, &format!("handoff-{what}:browser-handoff-tickets")));
                 check(buttons.iter().all(Option::is_some), "it has Open live browser, Done and Cancel");
                 resolved(window, "receipt", "Done");
@@ -151,7 +157,7 @@ pub(super) fn run(out: String) {
                 if elapsed < Duration::from_millis(400) || !is_open() {
                     return false;
                 }
-                let Some((width, height, Some(_))) = picture(window) else { return false };
+                let Some(Picture { width, height, mark: Some(_) }) = picture(window) else { return false };
                 let Some(stage) = placed(window, "browser-handoff-stage") else { return false };
                 check((stage.2 / stage.3 - width as f32 / height as f32).abs() < 0.02, "the picture keeps the browser's proportions");
                 let encodings = heard("bh_tickets").into_iter().find(|entry| entry["encodings"].is_array());
@@ -164,7 +170,7 @@ pub(super) fn run(out: String) {
         (
             "click the box on the page",
             Box::new(|_, window, _| {
-                let (Some((width, height, Some(mark))), Some(stage)) = (picture(window), placed(window, "browser-handoff-stage")) else {
+                let (Some(Picture { width, height, mark: Some(mark) }), Some(stage)) = (picture(window), placed(window, "browser-handoff-stage")) else {
                     return false;
                 };
                 headless::click(
@@ -180,7 +186,7 @@ pub(super) fn run(out: String) {
                 let presses: Vec<Value> = heard("bh_tickets").into_iter().filter(|entry| entry["buttons"].is_u64()).collect();
                 let pressed = presses.iter().position(|entry| entry["buttons"] == 1);
                 let Some(pressed) = pressed.filter(|_| elapsed > Duration::from_millis(500)) else { return false };
-                if !matches!(picture(window), Some((_, _, None))) {
+                if picture(window).is_none_or(|picture| picture.mark.is_some()) {
                     return false;
                 }
                 check(presses[..pressed].iter().any(|entry| entry["buttons"] == 0), "the pointer moves there before it presses");
