@@ -165,6 +165,7 @@ pub mod unkept;
 mod upload_image;
 pub mod usage;
 mod usage_provider;
+mod live_agent;
 pub mod voice;
 pub(crate) mod voice_timeline;
 pub mod voices;
