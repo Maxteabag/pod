@@ -87,6 +87,7 @@ pub mod launcher;
 pub mod library;
 pub mod line;
 pub mod listening;
+mod live_agent;
 pub mod live_change;
 pub mod loaded_skills;
 #[cfg(test)]

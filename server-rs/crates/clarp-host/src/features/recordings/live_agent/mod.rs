@@ -280,17 +280,14 @@ fn checked(
     outcome: Outcome,
     reason: &str,
 ) -> Check {
-    Check {
-        id: format!("chk_{}", crate::ids::hex(16)),
-        at_ms: app.clock.now_ms(),
-        latency_ms: u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),
+    Check::new(
+        app.clock.now_ms(),
         stage,
+        began,
+        (segments, &moment.unsettled),
         outcome,
-        reason: book::one_line(reason),
-        segment: segments.last().map(|segment| segment.seq),
-        excerpt: book::excerpt(segments, &moment.unsettled),
-        action_ids: Vec::new(),
-    }
+        reason,
+    )
 }
 
 /// Keeps a check and has the apps read it. What the user asked for is done also where it cannot

@@ -13,6 +13,9 @@ use super::book::{Action, Live, Segment};
 use crate::bound_privacy::{LeftOut, Reader};
 use crate::edge::App;
 use crate::features::janitor_defaults::{self, Tier};
+use crate::live_agent;
+#[cfg(test)]
+use crate::live_agent::at;
 use crate::once::Open;
 use crate::voice::barge_in_arbiter::{ArbiterRuntime, resolve_arbiter_runtime};
 use clarp_backend::Reading;
@@ -379,11 +382,6 @@ fn since(before: &Value, now: &Value) -> Value {
     news
 }
 
-/// Minutes and seconds into the recording.
-fn at(ms: Option<u64>) -> Option<String> {
-    ms.map(|ms| format!("{}:{:02}", ms / 60_000, ms / 1000 % 60))
-}
-
 async fn shown(app: &App, view: &View<'_>) -> Result<Value, String> {
     let View {
         live,
@@ -442,15 +440,6 @@ async fn shown(app: &App, view: &View<'_>) -> Result<Value, String> {
         },
         playable,
     );
-    let stream: Vec<Value> = segments
-        .iter()
-        .map(|segment| {
-            json!({
-                "segment": segment.seq, "at": at(segment.start_ms),
-                "speaker": segment.speaker, "text": segment.text,
-            })
-        })
-        .collect();
     let done: Vec<Value> = actions
         .iter()
         .map(|action| {
@@ -472,7 +461,7 @@ async fn shown(app: &App, view: &View<'_>) -> Result<Value, String> {
     let dashboards = dashboards(app).await?;
     Ok(json!({
         "local_time": local,
-        "stream": stream,
+        "stream": live_agent::told(segments),
         "unsettled": moment.unsettled,
         "saved_seconds_ago": live.saved_at_ms.map(|at| (now - at).max(0) / 1000),
         "phone": {
