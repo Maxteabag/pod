@@ -43,6 +43,11 @@ mod speak;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no route of a call opens one yet")
+)]
+pub(crate) mod thinker;
 
 pub use port::{VoiceClipsPort, routes_for};
 

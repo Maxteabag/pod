@@ -246,6 +246,9 @@ fn open_place(
     config.whisper_python.clear();
     config.speech_keys = Some(dir.join("absent.toml"));
     config.stalled_turn_ms = 600_000;
+    if let Some(shim) = &shim {
+        config.shim.clone_from(shim);
+    }
     let config = Arc::new(config);
     let clock = Arc::new(clarp_ports::clock::ManualClock::starting_at(
         1_795_000_000_000,

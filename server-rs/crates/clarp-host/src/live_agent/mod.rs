@@ -4,14 +4,7 @@
 //! ([`Stream`]). Every time a model was asked is kept for the user to see ([`inspector`]), and
 //! so is what it looked up and found ([`brief`]). Where the words come from and are kept, which
 //! model reads them and what it may do belong to the feature that listens: a recording's is
-//! `features::recordings::live_agent`.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "a recording's model looks nothing up; a call's will"
-    )
-)]
+//! `features::recordings::live_agent`, a call's is `voice::thinker`.
 pub(crate) mod brief;
 pub(crate) mod inspector;
 

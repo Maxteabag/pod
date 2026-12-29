@@ -49,7 +49,7 @@ mod tests;
 
 use indexer::Indexer;
 pub use port::{SearchPort, routes, routes_for};
-pub(crate) use query::tool;
+pub(crate) use query::{find, tool};
 /// The file of the index, in the Host's data folder.
 pub const SEARCH_DB: &str = "search.db";
 /// How many rows one read of an agent asks for.

@@ -7,20 +7,10 @@ pub(crate) async fn read_for_agent(
     reading: &Reading,
     within: Duration,
 ) -> Result<String, Unanswered> {
-    use crate::fleet::AgentBinding;
     let Some(binding) = record.binding().map_err(Unanswered::NotStarted)? else {
         return read_on(app, &record.backend, reading, within).await;
     };
-    let tool = tokio::task::spawn_blocking(move || {
-        binding.admits()?;
-        Ok::<_, String>(match binding {
-            AgentBinding::Codex(own) => clarp_backend::codex_bound(own),
-            AgentBinding::Agy(own) => clarp_backend::agy_acp_bound(own),
-        })
-    })
-    .await
-    .map_err(|e| Unanswered::NotStarted(e.to_string()))?
-    .map_err(Unanswered::NotStarted)?;
+    let tool = super::reader::bound(binding).await?;
     read_answer(
         &app.config.shim,
         &record.backend,

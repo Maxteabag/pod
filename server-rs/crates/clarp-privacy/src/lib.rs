@@ -5,6 +5,7 @@
 //! tests compile and run in milliseconds.
 
 pub mod access;
+pub mod kept_out;
 pub mod policy;
 pub mod redact;
 pub mod routes;

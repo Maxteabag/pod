@@ -333,6 +333,21 @@ impl Backend for AgyAcp {
         }
     }
 
+    /// Started to read, Antigravity still has its tools. The driver declines each one it asks
+    /// leave for: every write, every command, every file outside its own empty directory. It asks
+    /// none for a web search (agy 1.6.5), and no setting of its takes that away, so whoever must
+    /// have it use no tool looks here and ends it.
+    fn uses_own_tool(&self, line: &str) -> Option<String> {
+        let said: Value = serde_json::from_str(line).ok()?;
+        let update = &said["params"]["update"];
+        if update["sessionUpdate"] != "tool_call" {
+            return None;
+        }
+        let named = [&update["name"], &update["title"]].map(text_of);
+        let named = named.into_iter().find(|name| !name.is_empty());
+        Some(named.unwrap_or("a tool").to_string())
+    }
+
     /// The driver as a turn runs it: every tool, no permission asked for, the user's own
     /// customizations. Antigravity keeps every conversation, so this one is kept in a profile
     /// that is taken away with it, never among its agents' conversations.

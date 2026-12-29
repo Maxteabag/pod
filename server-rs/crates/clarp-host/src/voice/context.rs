@@ -16,7 +16,7 @@ pub(crate) fn permitted(member: &Member) -> bool {
     !r.bound() && r.speaks_to_cloud() && r.archived_at_ms.is_none() && r.deleted_at_ms.is_none()
 }
 
-fn messages(page: &Page) -> Vec<Value> {
+pub(super) fn messages(page: &Page) -> Vec<Value> {
     page.entries
         .iter()
         .filter(|row| row.coordination.is_none() && !row.entry.is_wake())

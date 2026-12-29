@@ -46,3 +46,12 @@ pub struct OwnHome {
     /// What is copied there: the settings the tool would otherwise ask its user for.
     pub copied: &'static [&'static str],
 }
+
+/// How a tool can be held to reading, with nothing of the Host's or the user's to act with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadsOnly {
+    /// It stays, and answers one message after another ([`crate::Backend::reads_on`]).
+    Kept,
+    /// It starts for each question ([`crate::Backend::reads`]).
+    Once,
+}

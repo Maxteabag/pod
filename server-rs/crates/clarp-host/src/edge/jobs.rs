@@ -13,7 +13,10 @@ pub(super) fn routes() -> Router<App> {
 }
 
 /// Every job the Host knows that is worth showing, with the agent it belongs to.
-async fn shown_jobs(app: &App, now: i64) -> Result<Vec<(Option<Arc<Member>>, Job)>, ApiError> {
+pub(crate) async fn shown_jobs(
+    app: &App,
+    now: i64,
+) -> Result<Vec<(Option<Arc<Member>>, Job)>, ApiError> {
     let directory = app.fleet.directory();
     let mut jobs: Vec<(Option<Arc<Member>>, Job)> = Vec::new();
     for member in &directory.members {

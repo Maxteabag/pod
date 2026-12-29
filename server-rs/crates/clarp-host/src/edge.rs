@@ -33,6 +33,7 @@ pub use caches::*;
 pub(crate) use commands::*;
 use conversation::*;
 use events::*;
+pub(crate) use jobs::shown_jobs;
 pub use make_agent::*;
 pub(crate) use own_ask::{own_ask, path_segment};
 pub(crate) use server_info::*;

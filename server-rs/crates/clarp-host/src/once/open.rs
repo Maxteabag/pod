@@ -16,6 +16,9 @@ use tokio::process::{Child, ChildStdin, ChildStdout};
 use super::{ChildGroup, Scratch, Unanswered, a_place, command_of, own_home};
 use crate::edge::App;
 
+/// What is said of a tool that is no longer there, before the rest.
+pub(super) const GONE: &str = "the tool is gone";
+
 pub(crate) struct Open {
     // Dropped in this order: what the tool started is found by the tool.
     _group: Option<ChildGroup>,
@@ -25,7 +28,10 @@ pub(crate) struct Open {
     /// What it is given to start with, until it has been written.
     order: Vec<u8>,
     tool: Arc<dyn Backend>,
-    name: String,
+    /// Whose sign-in of this Host's it uses. `None` for one that has its own.
+    login: Option<String>,
+    /// It is ended as soon as it uses a tool of its own.
+    toolless: bool,
     _place: Scratch,
 }
 
@@ -38,6 +44,26 @@ impl Open {
     ) -> Result<Option<Self>, Unanswered> {
         let none = || Unanswered::NoSuchTool(name.to_string());
         let tool = clarp_backend::by_id(name).ok_or_else(none)?;
+        Self::begin(app, tool, Some(name), false, reading)
+    }
+
+    /// Starts one for a reader that has nothing to act with, not even a tool of its own.
+    pub(super) fn toolless(
+        app: &App,
+        tool: Arc<dyn Backend>,
+        login: Option<&str>,
+        reading: &Reading,
+    ) -> Result<Option<Self>, Unanswered> {
+        Self::begin(app, tool, login, true, reading)
+    }
+
+    fn begin(
+        app: &App,
+        tool: Arc<dyn Backend>,
+        login: Option<&str>,
+        toolless: bool,
+        reading: &Reading,
+    ) -> Result<Option<Self>, Unanswered> {
         let Some(apart) = tool.reads_on(reading) else {
             return Ok(None);
         };
@@ -76,7 +102,8 @@ impl Open {
             hears,
             order: launch.stdin,
             tool,
-            name: name.to_string(),
+            login: login.map(str::to_owned),
+            toolless,
             _place: place,
         }))
     }
@@ -94,9 +121,7 @@ impl Open {
         message: &str,
         within: Duration,
     ) -> Result<(String, Self), Unanswered> {
-        let _login = crate::pool::Service::use_login(app, &self.name)
-            .await
-            .map_err(|_| Unanswered::NotStarted("The login lock is unavailable".into()))?;
+        let _login = super::reader::held(app, self.login.as_deref()).await?;
         let answer = tokio::time::timeout(within, self.answer(message))
             .await
             .map_err(|_| Unanswered::TimedOut)??;
@@ -104,16 +129,23 @@ impl Open {
     }
 
     async fn answer(&mut self, message: &str) -> Result<String, Unanswered> {
-        let gone = |why: std::io::Error| Unanswered::NoAnswer(format!("the tool is gone: {why}"));
+        let gone = |why: std::io::Error| Unanswered::NoAnswer(format!("{GONE}: {why}"));
         let mut message = self.tool.next_message(message);
         message.splice(0..0, std::mem::take(&mut self.order));
         self.hears.write_all(&message).await.map_err(gone)?;
         self.hears.flush().await.map_err(gone)?;
         while let Some(line) = self.says.next_line().await.map_err(gone)? {
+            if self.toolless
+                && let Some(used) = self.tool.uses_own_tool(&line)
+            {
+                return Err(Unanswered::NoAnswer(format!(
+                    "it used a tool of its own ({used}) and was ended"
+                )));
+            }
             if let Some(answer) = self.tool.next_answer(&line) {
                 return answer.map_err(Unanswered::NoAnswer);
             }
         }
-        Err(Unanswered::NoAnswer("the tool ended".into()))
+        Err(Unanswered::NoAnswer(format!("{GONE}: it ended")))
     }
 }

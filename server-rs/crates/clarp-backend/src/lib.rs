@@ -41,7 +41,7 @@ pub use clarp_child::MANAGED_CLAUDE_ENV;
 /// The environment variable that tells a tool, its hooks and its skills which agent they work for.
 /// The name is the Python Host's: every skill written for it reads this.
 pub use clarp_child::SESSION_ENV;
-pub use reading::{Apart, OwnHome, Reading};
+pub use reading::{Apart, OwnHome, Reading, ReadsOnly};
 
 /// How a running turn of a tool takes another message of the user's ([`Backend::steers`]).
 /// A message it does not read runs as a turn of its own afterwards.
@@ -404,6 +404,24 @@ pub trait Backend: Send + Sync {
 
     /// The answer to the last message, where this line the tool printed is the one that ends it.
     fn next_answer(&self, _line: &str) -> Option<Result<String, String>> {
+        None
+    }
+
+    /// How this tool can be held to reading, at its fastest. `None` for one that has no such way:
+    /// asked as for any question ([`Backend::once`]) it keeps tools of its own, so it must not be
+    /// shown what somebody else wrote and trusted not to act on it.
+    fn reads_only(&self) -> Option<ReadsOnly> {
+        let nothing = Reading::default();
+        if self.reads_on(&nothing).is_some() {
+            Some(ReadsOnly::Kept)
+        } else {
+            self.reads(&nothing).map(|_| ReadsOnly::Once)
+        }
+    }
+
+    /// The tool of its own that this line says it began to use, where it was started to read on
+    /// ([`Backend::reads_on`]) and was left with any. `None` for a line that says no such thing.
+    fn uses_own_tool(&self, _line: &str) -> Option<String> {
         None
     }
 

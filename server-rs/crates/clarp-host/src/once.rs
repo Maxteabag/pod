@@ -16,12 +16,14 @@ mod acting;
 mod agent;
 mod copied;
 mod open;
+mod reader;
 mod tree;
 
 pub(crate) use acting::{Acted, Workspace, act_on};
 pub(crate) use agent::read_for_agent;
 pub(crate) use copied::ask_copy;
 pub(crate) use open::Open;
+pub(crate) use reader::Reader;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;

@@ -151,3 +151,29 @@ fn every_backend_is_told_not_to_link_to_files_or_localhost() {
         }
     }
 }
+
+/// Who may be shown somebody else's words and be trusted not to act on them. A tool that gets a
+/// way of only reading is moved here from the others.
+#[test]
+fn only_a_tool_with_nothing_to_act_with_reads_only() {
+    for (id, way) in [
+        ("claude", Some(ReadsOnly::Kept)),
+        ("agy-acp", Some(ReadsOnly::Kept)),
+        ("codex", Some(ReadsOnly::Once)),
+        ("grok", None),
+        ("opencode", None),
+        ("deepseek", None),
+        ("muse", None),
+        (gateway::ID, None),
+        ("scripted", None),
+    ] {
+        assert_eq!(by_id(id).unwrap().reads_only(), way, "{id}");
+    }
+    let asked: Vec<&str> = PROGRAMS.iter().map(|(id, _, _)| *id).collect();
+    assert_eq!(asked.len(), 7, "a new tool has no line above: {asked:?}");
+
+    let own = own_provider::OwnProvider::new("/homes/ada", "theirs").unwrap();
+    assert_eq!(codex_bound(own).reads_only(), Some(ReadsOnly::Once));
+    let own = own_provider::AgyOwnProvider::new("/profiles/eu", "vertex-eu").unwrap();
+    assert_eq!(agy_acp_bound(own).reads_only(), Some(ReadsOnly::Kept));
+}
