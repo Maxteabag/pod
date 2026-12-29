@@ -296,6 +296,12 @@ impl Call {
         self.state == LIVE
     }
 
+    /// Whether the agent is in the call, on hold or not.
+    pub fn is_with(&self, agent_id: &str) -> bool {
+        let mut parts = self.participants.iter();
+        parts.any(|part| part.agent_id == agent_id && part.state != LEFT)
+    }
+
     fn place(&self, session: &str) -> Option<usize> {
         self.participants
             .iter()

@@ -71,6 +71,8 @@ mod bounded_close;
 mod browser_handoff;
 #[path = "host/call_hangup_drain.rs"]
 mod call_hangup_drain;
+#[path = "host/call_live_thinking.rs"]
+mod call_live_thinking;
 #[path = "host/call_opening.rs"]
 mod call_opening;
 #[path = "host/cartesia_language.rs"]

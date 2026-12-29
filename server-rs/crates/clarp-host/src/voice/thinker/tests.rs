@@ -150,16 +150,16 @@ for line in sys.stdin:
 "#;
 
 /// An agent in a folder of its own, and a model that is played.
-struct Stage {
+pub(super) struct Stage {
     _place: Place,
-    app: App,
+    pub app: App,
     _folder: Folder,
     model: Folder,
-    thinker: Arc<Thinker>,
+    pub thinker: Arc<Thinker>,
 }
 
 impl Stage {
-    async fn new(name: &str, limits: Limits) -> Self {
+    pub async fn new(name: &str, limits: Limits) -> Self {
         let made = CreateAgentRequest {
             backend: Some("claude".into()),
             ..CreateAgentRequest::default()
@@ -208,29 +208,29 @@ impl Stage {
         }
     }
 
-    fn member(&self) -> Arc<Member> {
+    pub fn member(&self) -> Arc<Member> {
         self.thinker.agent(&self.app).unwrap()
     }
 
-    fn answers(&self, answers: &[&str]) {
+    pub fn answers(&self, answers: &[&str]) {
         self.model.write("answers", &(answers.join("\n") + "\n"));
     }
 
-    fn hold(&self, hold: bool) {
+    pub fn hold(&self, hold: bool) {
         match hold {
             true => self.model.write("hold", ""),
             false => std::fs::remove_file(self.model.0.join("hold")).unwrap(),
         }
     }
 
-    fn told(&self) -> Vec<String> {
+    pub fn told(&self) -> Vec<String> {
         let told = std::fs::read_to_string(self.model.0.join("told")).unwrap_or_default();
         let told = told.lines();
         told.map(|line| serde_json::from_str(line).unwrap())
             .collect()
     }
 
-    fn started(&self) -> usize {
+    pub fn started(&self) -> usize {
         let started = std::fs::read_to_string(self.model.0.join("started"));
         started.unwrap_or_default().lines().count()
     }
@@ -247,7 +247,7 @@ fn input(told: &str) -> Value {
     serde_json::from_str(told.lines().next().unwrap()).unwrap()
 }
 
-async fn until(what: &str, is: impl Fn() -> bool) {
+pub(super) async fn until(what: &str, is: impl Fn() -> bool) {
     let began = Instant::now();
     while !is() {
         assert!(began.elapsed() < Duration::from_secs(30), "{what}");
@@ -255,7 +255,7 @@ async fn until(what: &str, is: impl Fn() -> bool) {
     }
 }
 
-async fn rested(utterance: &Utterance) -> Value {
+pub(super) async fn rested(utterance: &Utterance) -> Value {
     until("the thinking ends", || {
         utterance.inspect()["thinking"] == false
     })
@@ -263,9 +263,9 @@ async fn rested(utterance: &Utterance) -> Value {
     utterance.inspect()
 }
 
-const READS: &str = r#"{"look": [{"tool": "read", "args_json": "{\"path\": \"pier.txt\"}"}], "reading": null, "reason": "It asks about the pier."}"#;
+pub(super) const READS: &str = r#"{"look": [{"tool": "read", "args_json": "{\"path\": \"pier.txt\"}"}], "reading": null, "reason": "It asks about the pier."}"#;
 const SEARCHES: &str = r#"{"look": [{"tool": "search", "args_json": "{\"text\": \"lamp\"}"}, {"tool": "git", "args_json": "{\"do\": \"log\"}"}], "reading": null, "reason": "Where else is it?"}"#;
-const FOUND: &str = r#"{"look": [], "reading": {"notes": "The lamp is broken.", "draft": "It is broken.", "cite": ["RECEIPT"]}, "reason": "Found."}"#;
+pub(super) const FOUND: &str = r#"{"look": [], "reading": {"notes": "The lamp is broken.", "draft": "It is broken.", "cite": ["RECEIPT"]}, "reason": "Found."}"#;
 
 #[tokio::test]
 async fn what_it_looks_up_in_steps_becomes_a_reading_with_receipts() {

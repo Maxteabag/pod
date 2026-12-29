@@ -45,6 +45,23 @@ impl Desk {
             .is_some_and(|(_, call)| call.is_live())
     }
 
+    /// Whether this caller is in this call now with the agent. A call that cannot be read is none.
+    pub(crate) async fn is_theirs(
+        &self,
+        app: &App,
+        (caller, call_id, agent_id): (&str, &str, &str),
+    ) -> bool {
+        let mut held = self.books.lock().await;
+        let Ok(books) = Self::read(&mut held, app).await else {
+            return false;
+        };
+        books.calls.record(call_id).is_some_and(|(owner, call)| {
+            call.is_live()
+                && (caller == clarp_kernel::calls::ADMINISTRATOR || owner == caller)
+                && call.is_with(agent_id)
+        })
+    }
+
     /// A request on the rings that places none: asked, done, and the phones told on the side.
     pub async fn rings<T>(
         &self,

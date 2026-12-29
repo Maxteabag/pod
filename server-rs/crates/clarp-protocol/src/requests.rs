@@ -8,6 +8,15 @@ fn present_agent_id<'de, D: serde::Deserializer<'de>>(data: D) -> Result<Option<
     String::deserialize(data).map(Some)
 }
 
+/// The words of a call that a model followed, as `POST /call-thinking/sessions` or the send
+/// before this one named them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallThinking {
+    pub session_id: String,
+    /// The utterance.
+    pub nonce: String,
+}
+
 /// `POST /send`: a message for an agent.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct SendRequest {
@@ -58,6 +67,10 @@ pub struct SendRequest {
     /// list of `{clip_id, played_ms, duration_ms, completed, interrupted_at_ms}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heard_playback: Option<Value>,
+    /// The utterance of a call that a model followed while it was said (feature
+    /// `call_live_thinking`): what it found by now goes to the agent with this message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_thinking: Option<CallThinking>,
     /// The call this message is a part of: it goes to the agent of the call that can take
     /// speech, whoever it names.
     #[serde(default, skip_serializing_if = "Option::is_none")]

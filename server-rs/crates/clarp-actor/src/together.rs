@@ -63,6 +63,7 @@ pub(super) fn plain_from_agent<'a>(message: &'a Message, mark: Option<&str>) -> 
         lockdown_gate,
         afresh_above,
         fluid,
+        looked_up,
     } = message;
     let Origin::Agent { agent_id } = origin else {
         return None;
@@ -80,7 +81,8 @@ pub(super) fn plain_from_agent<'a>(message: &'a Message, mark: Option<&str>) -> 
         && intention.is_none()
         && lockdown_gate.is_none()
         && afresh_above.is_none()
-        && fluid.is_none();
+        && fluid.is_none()
+        && looked_up.is_empty();
     // A tool reads a prompt that begins so as a command of its own (`/compact`), which it is
     // only as the whole prompt.
     let command = text.trim_start().starts_with('/');

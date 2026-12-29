@@ -166,7 +166,10 @@ impl Actor {
         };
         fluid.stopped = true;
         if live.origin().is_user_send() && !agent.live_worked() {
-            fluid.takes_along(&message_at(self.recorder.log(), live.message_seq())?);
+            let before = message_at(self.recorder.log(), live.message_seq())?;
+            fluid.takes_along(&before);
+            let room = self.backend.message_most();
+            clarp_kernel::call_thinking::bring_along(words, before.looked_up, room);
         }
         Ok(())
     }
@@ -294,7 +297,8 @@ impl Actor {
             Some(message) => {
                 let prompt =
                     self.with_the_thread(text.to_owned(), &[message], Told::MidTurn, now_ms)?;
-                clarp_kernel::fluid::told(prompt, &[message])
+                let prompt = clarp_kernel::fluid::told(prompt, &[message]);
+                clarp_kernel::call_thinking::told(prompt, &[message])
             }
             None => text.to_owned(),
         };

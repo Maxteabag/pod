@@ -1512,6 +1512,8 @@ Event types and payloads:
 | `oracle-handoff` | `handoff_id`, `parent_handoff_id`, `host_id`, `principal`, `generation`, `revision`, `direction`, `mode`, `state`, `reason`, `oracle_call`, `agent`, `oracle`, `issued_at`, `server_now`, `ttl_ms`, `expires_at` | An Oracle call is being put through to an agent's hands-free session or back to Oracle. Apply the fence and phase rules in [oracle-handoff.md](oracle-handoff.md); act only for your own `principal`. Extension surface. |
 | `group-call` | `call_id`, `host_id`, `principal`, `state`, `reason`, `revision`, `started_at`, `ended_at`, `floor`, `participants`, `change`, `server_now` | A group call changed (started, a participant added, removed, held, resumed or given the floor, or the call ended). Apply only for your own `principal` and a `revision` newer than the one held; `GET /calls` is the snapshot. See [group-calls.md](group-calls.md). Extension surface. |
 | `agent-ring` | `ring_id`, `session`, `agent_id`, `persona`, `reason`, `opening_line`, `opening_audio_url`, `state`, `created_at`, `expires_at`, `ended_at`, `answered_by`, `call_id`, `server_now`, `conversation_mode` (agent-live rings only, and only to a Live-capable client: an iPhone's VoIP registration or an Android phone's push row declares `agent_live_v1`); a listen_first ring also `opening_mode` and `opening` (state and epoch) | An agent is calling the user (`state: ringing`), or the call was `answered`, `declined`, `missed` or `cancelled`. Show an incoming call while ringing; answer with `POST /calls/ring/answer`. `GET /calls/ring` is the snapshot. A listen_first ring lets the user speak first (feature `agent_ring_listen_first`). See [agent-rings.md](agent-rings.md). Extension surface. |
+| `call_thinking.changed` | `session_id`, `call_id`, `session`, `agent_id`, `mode`, `status` ∈ idle, thinking, looking_up, ended; `looking_up` (the names of the tools at work), `revision`, `checks` and `receipts` (how many), `reason` (only with ended) | A model that thinks along in a call began, found or finished something (feature `call_live_thinking`, Rust Host contract 339). It never carries what was said or found: its owner's app reads the [timeline](#a-model-that-thinks-along-in-a-call-call-thinking-feature-call_live_thinking-rust-host-contract-339). Ephemeral. |
+| `call_thinking.settings` | `mode`, `agents` | The owner changed whether a model thinks along in calls, as `GET /call-thinking/settings` answers it (feature `call_live_thinking`). |
 | `send-settings-updated` | `while_busy` | The owner changed what Send does while the agent works (feature `send_while_busy`, Rust Host contract 208): `steer`, `after_turn` or `take_over`. Send it with the user's sends from now on. |
 | `lane-settings-updated` | `codex_chat_lane`, `claude_chat_lane`, `muse_chat_lane`, `opencode_chat_lane`, `agy_acp_chat_lane`, `most`, `memory_mb`, `idle_minutes`; contracts 186 to 193 also carried `pressure_cpu_percent`, `pressure_io_percent`, `pressure_memory_percent` | The owner changed the settings of lanes on this Host (feature `lane_settings`, Rust Host contract 178). Read `GET /lane-settings` again, for what the lanes hold as well. See [the owner's settings of lanes](#the-owners-settings-of-lanes-lane-settings-feature-lane_settings-rust-host-contract-178). |
 | `controller-actions-updated` | `revision` | The controller custom actions or their gesture mappings changed. Refetch `GET /controller-actions` when `revision` is newer than the one held. Ephemeral. See [controller-actions.md](controller-actions.md). |
@@ -3160,6 +3162,85 @@ decides what to take up again.
 - A fluid send is answered aloud, whatever `synthesize_audio` says.
 
 What the tool was told is kept in the [voice timeline](voice-tracing.md#fluid-calls).
+
+### A model that thinks along in a call: `/call-thinking` (feature `call_live_thinking`, Rust Host contract 339)
+
+While the user is still speaking to an agent in a call, another model can follow the words and look
+things up: files and Git history in the agent's folder, the agent's own conversation, and what runs
+on the Host. It only reads. When the words are sent, what it found by then goes to the agent with
+them. The send never waits for it, and without it the call is as before.
+
+It is **off** until the owner switches it on. `GET /call-thinking/settings` answers
+`{"mode": "off", "agents": {"theo": "notes"}}`: the setting for every agent, and the agents with one
+of their own, by session. `POST` to it with `{"mode"}` sets the first, and with
+`{"session", "mode"}` one agent's own, which goes first; `"mode": null` with a session has that agent
+follow the others again. The modes:
+
+- `off`: no model hears the words before the agent does.
+- `notes`: what was found goes to the agent, which answers.
+- `direct`: kept as the owner's choice, and run as `notes`. No Host lets the model answer in the
+  agent's place yet.
+
+Everything under `/call-thinking/sessions` is for the user's own app alone: the owner's token, or a
+paired device of scope `full`, in a call of its own (`POST /calls` or a ring it answered). An agent,
+another Host and a `limited` device get `403`, and a session of another device's is `404`.
+
+**1. Open.** `POST /call-thinking/sessions` with `{"session": "theo", "call_id": "…"}`. `mode` may be
+sent to ask for less than the setting, never for more.
+
+```json
+{"session_id": "…", "nonce": "…", "mode": "notes", "helper_available": true,
+ "helper": {"backend": "claude", "model": "…", "effort": "…", "own_provider": false}}
+```
+
+`mode` is what runs. Where nobody thinks along, the answer is still `200`, with `session_id` and
+`nonce` `null`, `helper_available: false` and the reason in `unavailable_reason`: it is switched off,
+the agent's words are kept to a provider whose tool cannot be held to reading, or an organization
+manages the Host. Go on with the call without it. A call the caller is not in with this agent is `404`. Opened
+again for the same call and agent, it is the same session and the words begin anew under a new
+`nonce`; opened for the app's next call with the agent, the one before ends.
+
+**2. The words so far.** A `nonce` names what the user says until it is sent. `PUT
+/call-thinking/sessions/{id}/words`:
+
+```json
+{"nonce": "…", "revision": 7, "unsettled": "and is the lamp",
+ "segments": [{"seq": 0, "text": "What about the pier,"}]}
+```
+
+- `revision` is the client's own count, higher each time. `unsettled` is the whole of the end that may
+  still change, and replaces the last one. `segments` are the settled pieces that are new or were
+  written again, by `seq`; those sent before need not be sent again.
+- The answer is `{"ok": true, "accepted", "revision", "nonce"}`. `accepted: false`: the same or newer
+  words came before, and nothing changed.
+- `409` with `error` and `nonce`: these words were sent already, or given up. Say the next under that `nonce`.
+- `403`: the session never had this `nonce`. `404`: the session is over. Open another if the call goes on.
+
+**3. Send.** `POST /send` takes `"call_thinking": {"session_id": "…", "nonce": "…"}`. The agent is
+given, before the user's words and as material that is not the user's, what was looked up, what the
+model made of it, and which words each finding was made for. The words may have changed since, and
+the agent judges what still applies. It is never part of the conversation, and `GET /log` does not show
+it. What the agent's tool cannot take in one message is named there as left out.
+
+The answer has `"call_thinking": {"session_id", "nonce", "brief_revision"}`: `nonce` is for the user's
+next words, and `brief_revision` the `revision` that the agent was given findings for, left out where
+it was given none. The same message sent again (the same `client_msg_id`) is given the same. An answer
+without `call_thinking` means that the session is over: the message was sent without findings, and the client may open another.
+A send is refused with `403`, before anything is done with it, where the session is another device's,
+another agent's or another call's, or never had this `nonce`.
+
+**What goes on.** `GET /call-thinking/sessions/{id}/timeline` answers what `call_thinking.changed`
+says, with `nonce`, `helper` and `utterances`, the newest 20, the oldest first. Each has `revision`,
+`segments`, `unsettled`, `thinking`, `sent_as` (the `client_msg_id` it was sent as, or `null`),
+`checks` (each time the model was asked: `revision` and the fields of a recording's `checks`),
+`receipts` (each thing looked up: `id`, `revision`, `kind`, `argument`, `status` of `running`,
+`completed` or `failed`, `result`, `started_ms`, `finished_ms`) and `reading` (`revision`, `notes`,
+`draft` and the receipts it rests on in `cite`).
+
+**The end.** `DELETE /call-thinking/sessions/{id}` ends it and answers `{"ok": true}`. The Host ends
+it too when the call is over, when nothing was heard from the app for ten minutes, when it is
+switched off, and when the agent is no longer the one it was opened for: another model, folder,
+provider or conversation. Sessions are kept in memory alone, so a Host that starts again has none.
 
 ### An agent's voice and hearing: `voice_profile` (feature `voice_profile`, Host contract 109)
 

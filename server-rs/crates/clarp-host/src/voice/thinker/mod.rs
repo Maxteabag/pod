@@ -7,17 +7,30 @@
 //! ([`Utterance::claim`]), and where there is no helper, or a slow or broken one, there is
 //! nothing to take.
 //!
-//! Whose model it is stands in [`helper`]; how it is asked in [`mind`] and [`runner`].
+//! Whose model it is stands in [`helper`]; how it is asked in [`mind`] and [`runner`]. The calls
+//! that have one are in [`calls`], what an app asks of them in [`routes`], whether there is to be
+//! one in [`settings`], and what goes with the user's words when they are sent in [`sent`].
+mod calls;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod calls_tests;
 mod helper;
 mod mind;
+mod routes;
 mod runner;
+mod sent;
+mod settings;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;
 mod tools;
 
+pub(crate) use calls::Calls;
+pub(crate) use routes::routes;
+pub(crate) use sent::{checked, own_app, taken};
+
 use crate::edge::App;
-use crate::fleet::{AgentRecord, Member};
+use crate::fleet::{AgentBinding, AgentRecord, Member};
 use crate::live_agent::Stream;
 use crate::live_agent::brief::{Brief, Reading, Status};
 use crate::live_agent::inspector::Segment;
@@ -47,6 +60,8 @@ pub(crate) struct Thinker {
     agent_id: String,
     conversation_id: String,
     cwd: String,
+    /// The agent's own tool, and the provider of its own that it is bound to.
+    provider: (String, Option<AgentBinding>),
     helper: Helper,
     mind: tokio::sync::Mutex<Mind>,
     limits: Limits,
@@ -54,6 +69,8 @@ pub(crate) struct Thinker {
     spoken: AtomicU64,
     newest: Mutex<Option<Arc<Utterance>>>,
     ended: AtomicBool,
+    /// How often there was something new for the user to see.
+    changes: watch::Sender<u64>,
 }
 
 impl Thinker {
@@ -71,13 +88,40 @@ impl Thinker {
             agent_id: record.agent_id.clone(),
             conversation_id: record.conversation_id.clone(),
             cwd: record.cwd.clone(),
+            provider: provider(record),
             mind: tokio::sync::Mutex::new(Mind::new(helper.clone(), reader)),
             helper,
             limits,
             spoken: AtomicU64::new(0),
             newest: Mutex::default(),
             ended: AtomicBool::new(false),
+            changes: watch::Sender::new(0),
         })
+    }
+
+    /// Tells when there is something new for the user to see.
+    pub fn changes(&self) -> watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+
+    fn changed(&self) {
+        self.changes
+            .send_modify(|changes| *changes = changes.wrapping_add(1));
+    }
+
+    /// Whether the agent is still the one the helper was chosen for, or why it is not.
+    pub fn fits(&self, app: &App) -> Result<(), String> {
+        self.agent(app).map(|_| ())
+    }
+
+    /// Whether what was found may be told to this agent: it is the same, in the same conversation
+    /// and folder and with the same provider. Its model may have changed.
+    pub fn is_for(&self, app: &App, record: &AgentRecord) -> bool {
+        record.agent_id == self.agent_id
+            && record.conversation_id == self.conversation_id
+            && record.cwd == self.cwd
+            && provider(record) == self.provider
+            && helper::permitted(app).is_ok()
     }
 
     /// Whose model it is, for the user to see.
@@ -208,6 +252,13 @@ impl Thinker {
     }
 }
 
+/// The tool of an agent, and the provider of its own that it is bound to. A binding that cannot
+/// be used is as none here: such an agent has no helper.
+fn provider(record: &AgentRecord) -> (String, Option<AgentBinding>) {
+    let own = clarp_backend::canonical_id(record.backend.trim()).to_owned();
+    (own, record.binding().ok().flatten())
+}
+
 /// A text of the conversation, cut where it says so.
 fn beginning(text: &str) -> String {
     match text.char_indices().map(|(at, _)| at).find(|at| *at >= TEXT) {
@@ -230,6 +281,16 @@ struct Heard {
 }
 
 impl Heard {
+    /// All that was said, as it is known now.
+    fn words(&self) -> String {
+        let settled = self.segments.values().map(|segment| segment.text.trim());
+        let words = settled.chain([self.stream.unsettled.trim()]);
+        words
+            .filter(|words| !words.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
     /// How many bytes the results hold.
     fn found(&self) -> usize {
         let results = self.brief.receipts.iter();
@@ -255,9 +316,38 @@ impl Utterance {
             let heard = self.heard.try_lock().ok()?;
             let brief = &heard.brief;
             let nothing = brief.reading.is_none() && brief.receipts.is_empty();
-            (!nothing).then(|| brief.snapshot(heard.stream.revision))
+            (!nothing).then(|| {
+                let mut taken = brief.snapshot(heard.stream.revision);
+                taken["words"] = heard.words().into();
+                // What it had heard when it was asked, for the findings of that moment.
+                let read = brief.checks.iter().map(|checked| {
+                    json!({"revision": checked.revision, "words_end": checked.check.excerpt})
+                });
+                taken["read"] = read.collect();
+                taken
+            })
         });
         taken.clone()
+    }
+
+    /// In short, what goes on, without a word of what was said or found: the names of the tools
+    /// that look something up now, and how much there is to look into.
+    pub fn status(&self) -> Value {
+        let heard = lock(&self.heard);
+        let running = heard.brief.receipts.iter();
+        let looking: Vec<&str> = running
+            .filter(|receipt| receipt.status == Status::Running)
+            .map(|receipt| receipt.kind.as_str())
+            .collect();
+        let status = match (looking.is_empty(), heard.thinking) {
+            (false, _) => "looking_up",
+            (true, true) => "thinking",
+            (true, false) => "idle",
+        };
+        json!({
+            "status": status, "looking_up": looking, "revision": heard.stream.revision,
+            "checks": heard.brief.checks.len(), "receipts": heard.brief.receipts.len(),
+        })
     }
 
     /// Everything, for the user to look into.

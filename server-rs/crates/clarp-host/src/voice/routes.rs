@@ -31,6 +31,7 @@ pub fn routes() -> Router<App> {
     super::port::routes_for::<App>()
         .merge(super::central::routes())
         .merge(super::barge_in_arbiter::routes())
+        .merge(super::thinker::routes())
 }
 
 /// `GET /audio/<name>`: a clip by the name of its file. One that is being made is sent as

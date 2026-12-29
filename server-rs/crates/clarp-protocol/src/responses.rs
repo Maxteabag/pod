@@ -34,6 +34,21 @@ pub struct SendResponse {
     /// the short line the app shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback: Option<WhileBusyFallback>,
+    /// Where the send named the words of a call that a model follows (`call_thinking`) and it
+    /// still does: under which name the next words go.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_thinking: Option<CallThinkingSent>,
+}
+
+/// What became of the words a model followed while they were said, now that they are sent.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallThinkingSent {
+    pub session_id: String,
+    /// The user's next utterance.
+    pub nonce: String,
+    /// The number of the words the agent was given findings for. Left out: it was given none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brief_revision: Option<u64>,
 }
 
 /// A send of the owner's that could not do what its `while_busy` asked for.

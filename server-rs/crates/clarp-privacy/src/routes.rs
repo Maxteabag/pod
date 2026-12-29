@@ -56,6 +56,9 @@ pub const CLASSES: &[(&str, Class)] = &[
     // A call has no Live Agent.
     ("/recordings/{id}/live-agent", NoWords),
     ("/recordings/sessions/{id}/live-agent", NoWords),
+    // Only the app whose call it is reads what was said and found in it.
+    ("/call-thinking/sessions/{id}/timeline", NoWords),
+    ("/call-thinking/settings", NoWords),
     ("/lockdown", NoWords),
     ("/lockdown/notes", NoWords),
     ("/lockdown/presets", NoWords),

@@ -171,6 +171,7 @@ pub(super) async fn made_by(
         crate::coordination::made(app, turn_of(headers), peer, trace_named, owner_token).await?;
     made.restricted_speech = !crate::voice::central::allowed(principal, presented, headers);
     made.caller_device_id = principal.device_id().map(str::to_owned);
+    made.own_app = crate::voice::thinker::own_app(app, principal, headers);
     if agent && !matches!(made.turn, Some((_, Some(_)))) {
         eprintln!(
             "clarp-host: unattributed agent send to {:?} (sender={:?})",
@@ -228,6 +229,9 @@ pub(super) async fn sent_from(
         &request,
         is_user_send(&request, made) && !matches!(principal, Principal::Tools),
     );
+    if let Err(refused) = crate::voice::thinker::checked(app, made, &request) {
+        return refused.into_response();
+    }
     let voice = crate::voice_timeline::Sent::read(&request);
     let call_id: String = python::strip(request.call_id.as_deref().unwrap_or(""))
         .chars()

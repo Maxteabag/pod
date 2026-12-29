@@ -66,6 +66,10 @@ pub struct Message {
     /// the agent's tool with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fluid: Option<crate::fluid::Fluid>,
+    /// What a model that thought along found while these words were still being said
+    /// ([`crate::call_thinking`]): told to the agent's tool with them, and no part of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub looked_up: Vec<String>,
     /// The header of the call the agent is spoken to in, as it stood when the message came:
     /// told to the agent's tool with this message, and no part of what the user said.
     #[serde(default, skip_serializing_if = "Option::is_none")]

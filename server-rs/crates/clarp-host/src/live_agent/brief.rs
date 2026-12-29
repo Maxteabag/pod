@@ -4,10 +4,10 @@
 //! Nothing is left out for being old: the words may have changed since, so each finding says
 //! which words it was made for, and the one who reads it judges whether it still applies.
 use super::inspector::Check;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Status {
     Running,
@@ -16,7 +16,7 @@ pub(crate) enum Status {
 }
 
 /// One thing that was looked up.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct Receipt {
     pub id: String,
     /// The number of the words it was looked up for.

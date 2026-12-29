@@ -509,6 +509,7 @@ impl Desk {
             speak: true,
             unheard: false,
             fluid: None,
+            looked_up: Vec::new(),
             trace_id: Some(trace.into()),
             origin: Origin::Trigger {
                 name: "automation".into(),

@@ -59,6 +59,7 @@ pub(super) async fn drive(app: App, thinker: Arc<Thinker>, utterance: Arc<Uttera
     let limits = thinker.limits;
     let mut round: Option<Round> = None;
     while let Some(newer) = utterance.next(round.is_some()) {
+        thinker.changed();
         if let Some(revision) = newer {
             let problem = round.take().and_then(|round| round.problem);
             round = Some(Round {
@@ -74,6 +75,7 @@ pub(super) async fn drive(app: App, thinker: Arc<Thinker>, utterance: Arc<Uttera
             round = None;
         }
     }
+    thinker.changed();
     thinker.settle();
 }
 
@@ -124,8 +126,9 @@ async fn step(
         let shown = (words.0.as_slice(), words.1.as_str());
         let now = app.clock.now_ms();
         let check = Check::new(now, Stage::Handler, began, shown, outcome, reason);
-        let checks = &mut lock(&utterance.heard).brief.checks;
-        checks.push(Checked { revision, check });
+        let checked = Checked { revision, check };
+        lock(&utterance.heard).brief.checks.push(checked);
+        thinker.changed();
     };
     let raw = match raw {
         Ok(raw) => raw,
@@ -213,9 +216,11 @@ async fn look_up(
             };
             let now = app.clock.now_ms();
             lock(&utterance.heard).brief.finish(now, &id, found);
+            thinker.changed();
         }
     });
     // The receipts are all written before the first is looked up.
     let looking: Vec<_> = looking.collect();
+    thinker.changed();
     futures_util::future::join_all(looking).await;
 }

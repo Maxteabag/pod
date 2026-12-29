@@ -417,7 +417,8 @@ impl Actor {
                 .chain(&carried_join_messages)
                 .collect();
             let prompt = self.with_the_thread(prompt, &asked, Told::AtTheStart, now_ms)?;
-            clarp_kernel::fluid::told(prompt, &asked)
+            let prompt = clarp_kernel::fluid::told(prompt, &asked);
+            clarp_kernel::call_thinking::told(prompt, &asked)
         } else {
             prompt
         };

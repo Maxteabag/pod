@@ -5,6 +5,9 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // `/call-thinking/sessions` and `call_thinking` on `POST /send`: a model looks things up while
+    // the user still speaks in a call. Off until they switch it on (`/call-thinking/settings`).
+    ("call_live_thinking", 339),
     // `POST /calls/floor`: the phone says whether its user talks. In a call the model of a check
     // chooses how its finding reaches the user, and it counts as said once it was heard.
     ("call_floor_state", 338),

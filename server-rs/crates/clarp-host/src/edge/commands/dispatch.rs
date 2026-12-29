@@ -400,6 +400,9 @@ pub(in crate::edge) async fn send_as_with(
             && binding.is_none()
             && request.call_id.as_deref().map(python::strip) == Some(call.as_str())
     });
+    let by_user = by_a_person && origin == Origin::User && !own;
+    let (looked_up, call_thinking) =
+        crate::voice::thinker::taken(app, made, &request, by_user, (&member.record, &id, &text));
     let message = Message {
         managed_model: None,
         sent_at_ms: None,
@@ -415,6 +418,7 @@ pub(in crate::edge) async fn send_as_with(
         text_chat,
         unheard,
         fluid,
+        looked_up,
         // An agent the user spoke to in a call, not long ago, is told who else is in the
         // call and what was said since it last spoke.
         call: Some(call_header).filter(|header| !header.is_empty()),
@@ -691,6 +695,7 @@ pub(in crate::edge) async fn send_as_with(
         }),
         queue_revision: Some(if sent.queued { sent.queue.revision } else { 0 }),
         words_withheld: words_withheld.then_some(true),
+        call_thinking,
         while_busy: sent.while_busy.map(|done| done.done.name().to_owned()),
         fallback: sent.while_busy.and_then(|done| {
             let (from, reason) = done.fallback?;

@@ -43,10 +43,6 @@ mod speak;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no route of a call opens one yet")
-)]
 pub(crate) mod thinker;
 
 pub use port::{VoiceClipsPort, routes_for};
@@ -376,6 +372,8 @@ pub struct Mouth {
     pub(crate) binding_admission: tokio::sync::RwLock<()>,
     /// How long the user of a fluid call waits for an answer.
     pub(crate) waits: fluid::Waits,
+    /// The calls a model thinks along in.
+    pub(crate) thinkers: thinker::Calls,
     /// Where the owner's choices and keys are read.
     owner: OwnerFile,
     /// Path to the owner's speech keys file, for cache-stamp checks without cloning `OwnerFile`.
@@ -504,6 +502,7 @@ impl Waiting {
             bindings_ready: Default::default(),
             binding_admission: Default::default(),
             waits: Default::default(),
+            thinkers: Default::default(),
             speech_keys_path: works.config.speech_keys.clone(),
             owner: OwnerFile::new(works.config.speech_keys.clone()),
             speech_cache: Mutex::default(),

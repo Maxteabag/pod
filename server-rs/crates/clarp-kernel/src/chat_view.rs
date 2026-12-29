@@ -113,6 +113,12 @@ pub fn prompt_with_reminder(text: &str, reminder: &str) -> String {
     format!("{OPEN}\n{reminder}\n{CLOSE}\n\n{text}")
 }
 
+/// A text that did not come from this Host, as it may stand in a reminder: it cannot end it.
+pub fn quoted_in_reminder(text: &str) -> String {
+    text.replace(OPEN, "(team context)")
+        .replace(CLOSE, "(end of team context)")
+}
+
 /// Provider-only context may appear in a tool's native history. It never belongs in a chat.
 pub fn strip_prompt_context(text: &str) -> Option<String> {
     let (prefix, mut tail) = text.split_once(OPEN)?;

@@ -64,12 +64,19 @@ pub(super) fn choose(
     })
 }
 
-/// The model that thinks along with this agent now, or why none does.
-pub(crate) fn of(app: &App, record: &AgentRecord) -> Result<Helper, String> {
+/// Whether any model may think along on this Host.
+pub(super) fn permitted(app: &App) -> Result<(), String> {
     // An organization's rules for what a model is shown are kept by the agents' turns alone.
-    if app.org_mcp_active() || crate::config::EffectiveGateway::for_app(app).profiles_only() {
+    let managed = crate::features::package_control::managed(app) || app.org_mcp_active();
+    if managed || crate::config::EffectiveGateway::for_app(app).profiles_only() {
         return Err("an organization decides what models are shown on this Host".to_owned());
     }
+    Ok(())
+}
+
+/// The model that thinks along with this agent now, or why none does.
+pub(crate) fn of(app: &App, record: &AgentRecord) -> Result<Helper, String> {
+    permitted(app)?;
     choose(record, || {
         crate::features::recordings::live_agent_runtime(app)
     })

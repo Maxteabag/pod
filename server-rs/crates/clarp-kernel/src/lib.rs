@@ -16,6 +16,7 @@ pub mod alert_routes;
 pub mod artifacts;
 pub mod banked_reset;
 pub mod calendar;
+pub mod call_thinking;
 pub mod call_transcription;
 pub mod calls;
 pub mod cartesia_language;
