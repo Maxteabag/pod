@@ -3547,7 +3547,7 @@ found is held as well.
 A check, its deep research and a sweep take minutes, and the chat goes on meanwhile. So each of their
 findings is held against the chat as it is by then:
 
-- **The agent answers the user** (a turn of theirs runs or waits for its next attempt, their message
+- **The agent answers the user**, and they are in no call with it (a turn of theirs runs or waits for its next attempt, their message
   waits behind another turn, or the front desk has it): the finding is held in the same way, and nothing
   is asked of the model. It is looked at within about a second of that answer. In a chat where each
   answer is followed by the next message at once it waits for two answers at most; then it is judged
@@ -3561,12 +3561,12 @@ findings is held against the chat as it is by then:
   the chat once more, since that went on while the model read, and the model is asked again where it
   did, three times at most.
 - **The user is in a call with the agent** (feature `afterthoughts_in_calls`, Rust Host contract 327):
-  the model is always asked, words it to be heard, and is given what was said in a call that a voice
-  holds live. The tap is a row in the chat as ever, and the same words are said in the call. In a call
-  of `docs/group-calls.md` they are a line of the agent's own: an `audio` event with the `call_id` of
-  the call, after the lines that wait. An app plays it as any clip of that call, never over its user,
-  and an app that is in no such call plays nothing. In a ring held live the voice is handed the words
-  for the next pause of both sides, and no clip is sent. Quiet hours hold in a call too.
+  the model is always asked, also while the agent is at work, and chooses how the finding reaches
+  them ([below](#a-finding-in-a-call-feature-call_floor_state-rust-host-contract-338)). Said aloud in a
+  call of `docs/group-calls.md`, it is a line of the agent's own: an `audio` event with the `call_id`
+  of the call, after the lines that wait. An app plays it as any clip of that call, never over its
+  user, and an app that is in no such call plays nothing. In a ring held live the voice is handed the
+  words for the next pause of both sides, and no clip is sent. Quiet hours hold in a call too.
 
 The checks run outside the agent's session, so the agent is told what they said. Every delivered tap,
 and every answer corrected in place, is written down as untold in the agent's own log, in the same
@@ -3577,7 +3577,7 @@ decision, another agent, a schedule), has them all in one block at the head of i
 <clarp-afterthoughts>
 Since your last turn, checks that ran outside this session followed up on this chat in your name. ...
 
-[2 h ago] Message to the user (second thought):
+[2 h ago] Message to the user (second thought). They have it as text in the chat:
 On second thought: ...
 (For you alone; the user has not seen this:)
 ...
@@ -3592,8 +3592,9 @@ told in this block, marked as above. It is in no row, push, notification, clip o
 They count as told once that turn's tool has started, and are not told again; a restart changes
 nothing of that. Only the new turn's prompt grows: the standing instruction and everything said
 before stay byte for byte as they were, so what the provider has cached of the session stays good,
-on every tool. The block is no part of the user's message in the chat and is not spoken (a tap that
-came during a call was said there when it came). The opening
+on every tool. The block is no part of the user's message in the chat and is not spoken. Each tap is
+told with how it reached the user: as text in the chat, heard in the call to its end, cut off, never
+played, not reported yet, or left for the agent to say. The opening
 of a call and a command of the tool's own (`/compact`) go without it, and the turn after them has it.
 
 A tap costs no turn of the agent's. The model may ask for one (`wake_agent` in its answer) where it
@@ -3601,6 +3602,44 @@ finds that the agent itself has to act before the user writes again. The Host th
 once, behind whatever runs, and the block tells it what was said as in any other turn. That is the
 model's judgement; the Host's own limit is that nobody is woken in quiet hours. A woken turn is not
 checked, so it wakes nobody again.
+
+#### A finding in a call (feature `call_floor_state`, Rust Host contract 338)
+
+A phone in a call says when its user begins and stops talking:
+
+```
+POST /calls/floor
+{"call_id": "gcl_...", "user_speaking": true, "for_ms": 0}
+-> 200 {"ok": true}
+```
+
+- `user_speaking` is true from the moment the app takes the user's words until it has them all: not
+  false at each breath. Say it on every change, and again every 20 s while it is true. A `true` that
+  was not said again for 60 s is no longer believed; a `false` stands until the next `true`.
+- `for_ms` (optional, 0 by default) is for how long that has been so by the phone's own clock, so that
+  a late or repeated request tells the right time. The two clocks are never compared.
+- `404 no live call`: the call is over, or not this phone's. `400`: a field is missing or wrong. The
+  floor is kept in memory alone, so say it again after a reconnect.
+
+The model that found something is told how the call stands: whether the user talks and for how long
+(or that their app does not say), whether the agent is at work on an answer, how many of its clips
+are still to be played, when it was last heard, how often the finding was put off, and what became of
+it where it was said before. It answers with `delivery`:
+
+- `now`: aloud, in these words, at the first moment the phone can play it. While the user is known to
+  talk the Host makes no clip; it does once they are done, and asks nobody again.
+- `next_pause`: nothing yet. When nobody talks and no clip is left to be played, and that was not so
+  when it was judged, the model is asked again with what was said by then.
+- `with_next_reply`: the agent is told it in its next turn, as not said to the user yet, and there is
+  no row and no clip. Where the call ends before such a turn it is judged as a finding out of a call.
+- `chat_only`: a row, and no clip.
+
+What the Host adds is that nothing is played over the user, that quiet hours and the owner's switches
+hold, and that a finding whose model gave no answer in a call waits ten minutes and is asked about
+again. A finding said aloud counts as said once `play-ok` came for its clips (`POST /clips/ack`); in a
+ring held live, once the voice was heard after it took the words. A clip that failed, or that no app
+said anything of for ten minutes, was not heard: the model is told that and chooses again. Its row
+stands, so said again it is a new clip and no second row.
 
 `provider` and `model` are the Deep tier of the
 [Janitor Defaults](#host-janitor-defaults-get-janitorsdefaults-and-patch-janitorsdefaults), which the
@@ -3778,6 +3817,10 @@ conversation a check read. Turning it off keeps what was written until it is cle
   reason (`held: quiet hours`, `held: the agent is answering`, `held: not written`, `held: for another day`, `dropped: turned off`,
   `error: no answer`). Entries an older Host kept can
   also say `dropped: quiet hours`, `dropped: the agent is answering`, `held: daily budget spent`, `dropped: daily budget spent` and `skipped: no taps allowed`.
+  In a call (contract 338) there are also `held: playing in the call`, `held: for the next pause in
+  the call`, `held: until the user stops talking`, `held: not heard in the call`, `held: not judged`,
+  `passed on: for the agent's next answer`, `spoke: in the chat only` and `spoke: in the chat, not
+  heard in the call`; there a plain `spoke` means that it was heard to its end.
   A finding the model judged moot because the chat went on, or by the time it
   could be said, is `silent: no longer matters`. An app reads the word before the colon and shows an
   unknown one as it is.

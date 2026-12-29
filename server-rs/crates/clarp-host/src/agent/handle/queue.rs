@@ -266,6 +266,12 @@ impl AgentHandle {
         self.ask(|answer| Ask::Tap { tap, answer }).await
     }
 
+    /// Takes back what a check left for the agent to say, unless a turn was given it. Answers
+    /// whether it was taken back.
+    pub(crate) async fn take_back_tap(&self, id: String) -> Result<bool, Unavailable> {
+        self.ask(|answer| Ask::TakeBackTap { id, answer }).await
+    }
+
     /// Whether an answer to the user is on its way ([`clarp_actor::Actor::answers_the_user`]).
     pub(crate) async fn answers_the_user(&self) -> Result<bool, Unavailable> {
         self.ask(|answer| Ask::AnswersTheUser { answer }).await

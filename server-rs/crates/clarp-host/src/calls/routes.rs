@@ -11,7 +11,7 @@ use clarp_kernel::calls::{ADMINISTRATOR, Refused};
 use serde_json::Value;
 
 use super::port::CallsPort;
-use super::{live, opening};
+use super::{FloorRequest, live, opening};
 use crate::agent::Unavailable;
 use crate::edge::{ApiError, App, Principal};
 use crate::pairing::Scope;
@@ -114,6 +114,21 @@ async fn change<P: CallsPort>(
         port.change(caller, action, parsed).await
     };
     answered(asked)
+}
+
+async fn floor<P: CallsPort>(
+    State(port): State<P>,
+    Extension(principal): Extension<Principal>,
+    bytes: Bytes,
+) -> Response {
+    let caller = match caller(&principal) {
+        Ok(caller) => caller,
+        Err(refused) => return refused.into_response(),
+    };
+    match FloorRequest::read(&body(&bytes)) {
+        Ok(said) => answered(port.floor(caller, said).await),
+        Err(why) => ApiError::new(StatusCode::BAD_REQUEST, why).into_response(),
+    }
 }
 
 /// Who asks about a ring, and what the request says: an object, or the refusal.
@@ -238,6 +253,7 @@ pub fn routes_for<P: CallsPort>() -> Router<P> {
     let changes = CallAction::ALL;
     let router = Router::new()
         .route("/calls", get(snapshot::<P>).post(start::<P>))
+        .route("/calls/floor", post(floor::<P>))
         .route("/calls/ring", get(ring_look::<P>).post(ring::<P>))
         .route("/calls/ring/answer", post(ring_answer::<P>))
         .route("/calls/ring/decline", post(ring_decline::<P>))

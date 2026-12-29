@@ -391,3 +391,48 @@ fn the_clips_an_app_missed_are_offered_again() {
     let waiting = lines_of("r-c", 3, "<speak>three</speak>", None, 0).remove(0);
     assert_eq!(offered(&[failed, waiting], now), Vec::<u64>::new());
 }
+
+/// How far a row reached the ear is told from its latest saying alone, and never better than its
+/// worst part.
+#[test]
+fn a_saying_is_heard_only_where_all_of_it_was() {
+    let line = |id: &str, at: i64| {
+        let spoken = lines_of("r-a", 1, "<speak>one</speak>", None, at).remove(0);
+        Line {
+            id: id.into(),
+            ..spoken
+        }
+    };
+    let (first, one, two) = (line("s-1", 10), line("s-2", 20), line("s-3", 20));
+    let ids: Vec<&str> = latest_saying(&[&first, &one, &two])
+        .iter()
+        .map(|line| line.id.as_str())
+        .collect();
+    assert_eq!(ids, ["s-2", "s-3"]);
+    let of = |line: &Line, began| {
+        Aloud::of(&Line {
+            began,
+            ..line.clone()
+        })
+    };
+    assert_eq!(of(&one, None), Aloud::Waiting);
+    // The Host's own word that it is on its way is no word of an app's.
+    assert_eq!(of(&one.played("queued", None), None), Aloud::Waiting);
+    assert_eq!(
+        of(&one.played("play-start", None), Some(true)),
+        Aloud::Waiting
+    );
+    let cut = one.played("play-fail", Some("interrupted"));
+    assert_eq!(of(&cut, Some(true)), Aloud::Cut);
+    assert_eq!(of(&cut, Some(false)), Aloud::NotPlayed);
+    assert_eq!(of(&cut, None), Aloud::Cut);
+    let heard = of(&two.played("play-ok", None), Some(true));
+    assert_eq!(heard, Aloud::Heard);
+    assert_eq!(Aloud::of_all([]), None);
+    assert_eq!(Aloud::of_all([heard, Aloud::Heard]), Some(Aloud::Heard));
+    assert_eq!(Aloud::of_all([heard, Aloud::NotPlayed]), Some(Aloud::Cut));
+    assert_eq!(
+        Aloud::of_all([Aloud::Cut, Aloud::Waiting]),
+        Some(Aloud::Waiting)
+    );
+}

@@ -4,6 +4,10 @@ use crate::{oracle::relay, python};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 
+/// How long neither side has spoken where it is a pause of the call.
+pub const QUIET_AFTER_VOICE_S: f64 = 1.5;
+pub const QUIET_AFTER_USER_S: f64 = 4.5;
+
 #[derive(Clone, Default)]
 struct Flags {
     served: bool,
@@ -213,6 +217,10 @@ impl Answers {
         let active = self.active.as_deref().and_then(|id| self.known.get(id));
         !self.pending.is_empty() || active.is_some_and(|a| !a.held && a.next < a.chunks.len())
     }
+    /// Whether the voice took all of this one.
+    pub fn given(&self, id: &str) -> bool {
+        self.known.get(id).is_some_and(|a| a.next >= a.chunks.len())
+    }
     pub fn read(&mut self, args: &Value) -> Value {
         let id = args["operation_id"]
             .as_str()
@@ -247,7 +255,8 @@ impl Answers {
     }
 
     pub fn due(&mut self, now: f64, last_user: f64, last_voice: f64) -> Option<Append> {
-        let quiet = now - last_voice >= 1.5 && now - last_user >= 4.5;
+        let quiet =
+            now - last_voice >= QUIET_AFTER_VOICE_S && now - last_user >= QUIET_AFTER_USER_S;
         let (id, served, resumed) = if let Some(replay) = self.replay.take() {
             replay
         } else {
@@ -376,8 +385,9 @@ mod tests {
         assert!(said.text.contains("unless this call covered it"));
         assert!(said.text.contains("in its own language: en."));
         assert!(said.text.ends_with("The first ferry leaves at nine."));
+        assert!(!asides.given("a"));
         asides.delivered(&said, Some(true), 13.0);
-        assert!(!asides.waits());
+        assert!(!asides.waits() && asides.given("a"));
         assert!(asides.due(60.0, 8.0, 9.0).is_none());
     }
 }

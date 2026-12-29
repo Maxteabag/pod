@@ -388,6 +388,7 @@ impl Desk {
     pub async fn header(&self, app: &App, session: &str) -> String {
         use clarp_actor::conversation::Which;
         use clarp_kernel::calls::Said;
+        use clarp_kernel::spoken::Aloud;
         use clarp_speech::markup;
 
         let now_ms = app.clock.now_ms();
@@ -410,6 +411,7 @@ impl Desk {
         };
         // What was said in the call's agents' conversations since it began, by people and
         // by the agents at the end of their turns, as a reader sees it, the oldest first.
+        let receipts = app.audio.playback_if_kept(app).await;
         let directory = app.fleet.directory();
         let targets: Vec<(&str, &crate::fleet::Member)> = call
             .participants
@@ -443,10 +445,14 @@ impl Desk {
                     .first()
                     .is_some_and(|oldest| oldest.ts_ms >= call.started_at);
             let mut heard = said_in_the_call(&page.entries, call.started_at);
-            // An afterthought is said aloud in the agent's voice: the others in the call are told of
+            // An afterthought that was heard in the agent's voice: the others in the call are told of
             // it. The agent itself has it in a block of its own (`<clarp-afterthoughts>`).
             if member.record.session != session {
-                heard.extend(afterthoughts(&page.entries, call.started_at));
+                let was_heard = |row_id: &str| {
+                    let heard = crate::proactive::call::row_heard(receipts, member, row_id);
+                    matches!(heard, Some(Aloud::Heard | Aloud::Cut))
+                };
+                heard.extend(afterthoughts(&page.entries, call.started_at, was_heard));
             }
             for (at, by_user, text) in heard {
                 let text = markup::clean_for_display(text, true);
@@ -515,16 +521,18 @@ pub(in crate::calls) fn said_in_the_call(
     said
 }
 
-/// What the Host's checks told the user in this agent's chat since a call began.
-fn afterthoughts(
-    rows: &[clarp_actor::conversation::Versioned],
+/// What the Host's checks told the user in this agent's chat since a call began, of that what
+/// `was_heard` in it.
+fn afterthoughts<'a>(
+    rows: &'a [clarp_actor::conversation::Versioned],
     since_ms: i64,
-) -> impl Iterator<Item = (i64, bool, &str)> {
+    was_heard: impl Fn(&str) -> bool + 'a,
+) -> impl Iterator<Item = (i64, bool, &'a str)> {
     rows.iter()
         .filter(move |row| row.ts_ms >= since_ms)
-        .filter_map(|row| match &row.entry {
+        .filter_map(move |row| match &row.entry {
             clarp_kernel::conversation::Entry::Notice(notice) => {
-                crate::proactive::delivered_kind(&notice.id)?;
+                crate::proactive::delivered_kind(&notice.id).filter(|_| was_heard(&notice.id))?;
                 Some((row.ts_ms, false, notice.text.as_str()))
             }
             _ => None,

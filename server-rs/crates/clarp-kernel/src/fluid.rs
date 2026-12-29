@@ -157,7 +157,8 @@ impl Heard {
         Some((heard.trim(), rest.trim()))
     }
 
-    fn written(&self) -> String {
+    /// What became of the clip, as a line of a list.
+    pub fn written(&self) -> String {
         let played = seconds(self.played_ms);
         if self.completed {
             return format!("- Heard in full ({played}): \"{}\"", self.text);

@@ -31,7 +31,7 @@ use serde_json::{Map, Value, json};
 
 mod afterthoughts;
 mod restored;
-pub use afterthoughts::{Afterthought, afterthoughts};
+pub use afterthoughts::{Afterthought, Reached, afterthoughts};
 pub use restored::*;
 
 fn texts() -> &'static Value {

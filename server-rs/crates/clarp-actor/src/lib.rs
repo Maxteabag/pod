@@ -115,7 +115,7 @@ mod turn_failures;
 mod turn_run;
 mod types;
 
-pub use afterthoughts::{Tap, Tapped};
+pub use afterthoughts::{Tap, Tapped, Way};
 pub use commands::casual::{AsSeen, DeskReply, Progress, TakesOver, TookBack};
 pub use commands::edits::{Correctable, Correction};
 pub use open::{

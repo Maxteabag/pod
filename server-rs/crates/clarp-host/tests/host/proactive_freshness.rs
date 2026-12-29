@@ -5,6 +5,8 @@
 use super::proactive_thinking::{CLAUDE, checks, taps};
 use super::*;
 
+mod proactive_in_call;
+
 const FOUND: &str = "On second thought: ask for the statement first.";
 const ANEW: &str = "Circling back to earlier: ask first.";
 const IN_A_CALL: &str = "in a live voice call with this agent right now";
@@ -226,9 +228,13 @@ struct Called {
 }
 
 fn called(name: &str) -> Called {
+    called_with(name, CLAUDE)
+}
+
+fn called_with(name: &str, program_text: &str) -> Called {
     let place = Place::new(name);
     let claude = place.root.join("claude");
-    program(&claude, CLAUDE);
+    program(&claude, program_text);
     let voice = cartesia_stand_in(vec![23; 2000]);
     let owners = place.root.join("synthetic-voice.toml");
     std::fs::write(
@@ -302,7 +308,13 @@ fn a_finding_is_said_aloud_in_the_call_and_kept_in_the_chat() {
     let rows = host.turns(&session);
     let tap = rows.iter().find(|row| row["proactive"] == "second_thought");
     assert_eq!(tap.unwrap()["text"], ANEW);
+    // It counts as said once the phone played it to its end, and not before.
     wait_for("the trail", || trail(&host).len() == 1);
+    assert_eq!(trail(&host)[0]["outcome"], "held: playing in the call");
+    let played = json!({ "clip_id": clip["clip_id"], "status": "play-ok" });
+    assert_eq!(host.ask("POST", "/clips/ack", Some(&played)).0, 200);
+    wait_for("the trail of its being heard", || trail(&host).len() == 2);
+    assert_eq!(trail(&host)[0]["outcome"], "spoke");
     let note = trail(&host)[0]["private_note"].clone();
     assert!(
         note.as_str()
@@ -325,6 +337,7 @@ fn a_finding_is_said_aloud_in_the_call_and_kept_in_the_chat() {
         told.contains("clarp-afterthoughts") && told.contains(ANEW),
         "{told}"
     );
+    assert!(told.contains("They heard it in the call"), "{told}");
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(clips().len(), 1, "{:?}", clips());
 }
@@ -411,5 +424,15 @@ fn a_finding_is_handed_to_the_voice_of_a_live_call() {
     assert_eq!(taps(&host, &session, "second_thought").len(), 1);
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(handed().len(), 1, "{:?}", handed());
+    // Handed over is not said: it is once the voice was heard after that.
+    assert_eq!(trail(&host).len(), 1);
+    assert_eq!(trail(&host)[0]["outcome"], "held: playing in the call");
+    let asks = clarp_kernel::python::b64encode(&[9u8; 640]);
+    says(
+        &mut door,
+        &json!({ "type": "session.input_audio.append", "audio": asks }),
+    );
+    wait_for("the voice to be heard", || trail(&host).len() == 2);
+    assert_eq!(trail(&host)[0]["outcome"], "spoke");
     drop(door);
 }

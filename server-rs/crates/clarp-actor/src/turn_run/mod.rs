@@ -362,7 +362,11 @@ impl Actor {
         let prompt = if bare || opening.is_some() {
             prompt
         } else {
-            self.with_the_afterthoughts(turn, prompt, now_ms)?
+            let asked: Vec<&Message> = std::iter::once(&message)
+                .chain(&together)
+                .chain(&carried_join_messages)
+                .collect();
+            self.with_the_afterthoughts(turn, prompt, &asked, now_ms)?
         };
         let told = self.profile.told.as_ref().filter(|_| !bare);
         let fresh_context = takeover.is_some() || lost || afresh || carried_from.is_some();

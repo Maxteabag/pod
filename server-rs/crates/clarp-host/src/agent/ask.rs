@@ -228,6 +228,11 @@ pub(super) enum Ask {
         tap: clarp_actor::Tap,
         answer: Answer<clarp_actor::Tapped>,
     },
+    /// What a check left for the agent to say is taken back, unless a turn was given it.
+    TakeBackTap {
+        id: String,
+        answer: Answer<bool>,
+    },
     /// Whether an answer to the user is on its way.
     AnswersTheUser {
         answer: Answer<bool>,
@@ -573,6 +578,7 @@ impl Ask {
             Self::Reword { .. } => "Reword",
             Self::Note { .. } => "Note",
             Self::Tap { .. } => "Tap",
+            Self::TakeBackTap { .. } => "TakeBackTap",
             Self::AnswersTheUser { .. } => "AnswersTheUser",
             Self::Correctable { .. } => "Correctable",
             Self::EditReply { .. } => "EditReply",

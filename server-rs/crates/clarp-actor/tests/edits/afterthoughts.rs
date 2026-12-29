@@ -2,7 +2,7 @@
 //! whoever asks for that turn, over a restart, and with nothing before it changed. What is about
 //! an earlier turn is not written while the agent answers the user.
 
-use clarp_actor::{Marks, Tap, Tapped};
+use clarp_actor::{Marks, Tap, Tapped, Way};
 use clarp_kernel::conversation::Sender;
 
 use super::*;
@@ -16,7 +16,7 @@ fn tap(id: &str, text: &str) -> Tap {
         text: text.into(),
         for_agent: String::new(),
         waits_for_the_answer: true,
-        aloud_in: None,
+        way: Way::Chat,
         lang: None,
     }
 }
@@ -92,7 +92,9 @@ fn a_note_is_told_in_the_next_turn_once() {
         .map(|prompt| prompt.matches(BLOCK).count())
         .collect();
     assert_eq!(told, [0, 1, 0], "{:?}", chat.prompts);
-    assert!(chat.prompts[1].contains("Message to the user (second thought):\nOn second thought"));
+    assert!(chat.prompts[1].contains(
+        "Message to the user (second thought). They have it as text in the chat:\nOn second thought"
+    ));
     assert!(chat.prompts[1].ends_with("Book it."), "{}", chat.prompts[1]);
     assert!(chat.rows().iter().any(|row| {
         matches!(&row.entry, Entry::Message(message) if message.text == "Book it.")
@@ -278,7 +280,7 @@ fn a_spoken_turn_is_told_and_given_nothing_to_say_aloud() {
     let block = told.split(BLOCK).nth(1).unwrap();
     let block = block.split("</clarp-afterthoughts>").next().unwrap();
     assert!(block.contains("Sundays it leaves at nine."), "{told}");
-    assert!(block.contains("not a message to answer or to read aloud"));
+    assert!(block.contains("is background for you: do not repeat it"));
     assert!(!block.contains("<speak>"), "{told}");
 }
 
@@ -306,7 +308,10 @@ fn a_note_in_a_call_is_a_line_of_that_call_after_those_that_wait() {
     chat.sends(&aloud);
     chat.answers("1", "<speak>At half past eight.</speak>");
     let note = Tap {
-        aloud_in: Some("gcl_1".into()),
+        way: Way::Aloud {
+            call_id: "gcl_1".into(),
+            again: 0,
+        },
         lang: Some("no".into()),
         for_agent: "The timetable is in /srv/ferry.".into(),
         ..tap("1", "On second thought, **on Sundays** it leaves at nine.")
@@ -343,4 +348,118 @@ fn a_note_in_a_call_is_a_line_of_that_call_after_those_that_wait() {
     assert!(chat.last().contains("on Sundays"), "{}", chat.last());
     assert!(chat.last().contains("in /srv/ferry"), "{}", chat.last());
     assert_eq!(chat.last().matches(BLOCK).count(), 1);
+}
+
+/// What is left for the agent to say is in no row and no clip. Its next turn is told so, once, and
+/// until then it can be taken back.
+#[test]
+fn what_is_left_for_the_next_answer_is_told_to_the_agent_alone() {
+    let mut chat = Chat::new();
+    chat.turn("1", "When does the ferry leave?");
+    let before = chat.rows().len();
+    let left = Tap {
+        way: Way::NextAnswer,
+        for_agent: "The timetable is in /srv/ferry.".into(),
+        ..tap("1", "On Sundays it leaves at nine.")
+    };
+    let now = chat.tick();
+    let (tapped, out) = chat.actor.tap(&left, now).unwrap();
+    assert_eq!(tapped, Tapped::Written);
+    assert!(!out.changed.conversation && !out.changed.speech);
+    assert_eq!(chat.rows().len(), before);
+    chat.restarts();
+    assert!(chat.actor.take_back_tap(&left.id, now).unwrap().0);
+    assert!(!chat.actor.take_back_tap(&left.id, now).unwrap().0);
+    chat.turn("2", "Book it.");
+    assert!(!chat.last().contains(BLOCK), "{}", chat.last());
+
+    chat.actor.tap(&left, now).unwrap();
+    chat.turn("3", "On Sunday, that is.");
+    let told = chat.last();
+    assert!(told.contains("Not said to the user yet (second thought)"));
+    assert!(told.contains("On Sundays it leaves at nine."), "{told}");
+    assert!(told.contains("in /srv/ferry"), "{told}");
+    // It was told: it is the agent's to say now, and not told again.
+    assert!(!chat.actor.take_back_tap(&left.id, now).unwrap().0);
+    chat.turn("4", "Thanks.");
+    assert!(!chat.last().contains(BLOCK), "{}", chat.last());
+}
+
+/// A note the user's own words cut off was never heard, and the agent is told just that, with what
+/// the phone measured. Said again, it is a new clip under the row that stands.
+#[test]
+fn a_note_that_was_not_heard_is_told_as_unheard_and_can_be_said_again() {
+    let mut chat = Chat::new();
+    chat.turn("1", "When does the ferry leave?");
+    let aloud = |again| Tap {
+        way: Way::Aloud {
+            call_id: "gcl_1".into(),
+            again,
+        },
+        ..tap("1", "On Sundays it leaves at nine.")
+    };
+    assert_eq!(chat.taps(&aloud(0)), Tapped::Written);
+    let rows = chat.rows().len();
+    let says = |chat: &mut Chat, clip: u64| {
+        let now = chat.tick();
+        let line = chat.actor.claim_line(now).unwrap().unwrap();
+        chat.actor
+            .line_begun(
+                &line.id,
+                (clip, "a.mp3"),
+                ("engine", "voice"),
+                Some(clip),
+                now,
+            )
+            .unwrap();
+        chat.actor
+            .line_ended(
+                &line.id,
+                Some(clip),
+                Ok(clarp_kernel::spoken::Said {
+                    bytes: 9,
+                    provider: "engine",
+                    voice: "voice",
+                }),
+                now,
+            )
+            .unwrap();
+        line.id
+    };
+    let first = says(&mut chat, 7);
+    let now = chat.tick();
+    let cut = |line: &clarp_kernel::spoken::Line| {
+        (line.clip_id == Some(7)).then(|| line.played("play-fail", Some("interrupted")))
+    };
+    assert!(chat.actor.mirror_playback(cut, now).unwrap());
+
+    assert_eq!(chat.taps(&aloud(0)), Tapped::Again);
+    let (tapped, out) = chat.actor.tap(&aloud(1), now).unwrap();
+    assert_eq!(tapped, Tapped::Written);
+    assert!(out.changed.speech && !out.changed.conversation);
+    assert_eq!(chat.rows().len(), rows, "its row stands");
+    assert_eq!(chat.taps(&aloud(1)), Tapped::Again);
+    assert_ne!(says(&mut chat, 8), first);
+
+    let measured = clarp_kernel::fluid::Heard {
+        clip_id: Some(8),
+        text: "On Sundays it leaves at nine.".into(),
+        ..Default::default()
+    };
+    chat.sends(&Message {
+        fluid: Some(clarp_kernel::fluid::Fluid {
+            heard: vec![measured],
+            ..Default::default()
+        }),
+        ..asked("u-2", "Book it.")
+    });
+    chat.answers("2", "Booked.");
+    let told = chat.last();
+    let block = told.split("</clarp-afterthoughts>").next().unwrap();
+    assert!(
+        block.contains("never played: they have not heard it"),
+        "{told}"
+    );
+    assert!(block.contains("- Not played: \"On Sundays"), "{told}");
+    assert!(!told.contains("The user has what is below"), "{told}");
 }

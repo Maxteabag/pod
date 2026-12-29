@@ -4,11 +4,14 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use clarp_actor::Way;
+
 use super::audit::{self, Entry, Verdict};
+use super::call::{self, Next};
 use super::deep_research::{self, Corrected};
-use super::freshness::{self, Asking, Fate, NOTHING_SINCE, ReadNow};
+use super::freshness::{self, Asking, Fate, NOTHING_SINCE, ReadNow, Worded};
 use super::held::{self, Held};
-use super::second_thought::{AGAIN_AFTER_MS, ALOUD, NOT_THERE, SPOKE, add_line, limits};
+use super::second_thought::{AGAIN_AFTER_MS, NOT_THERE, SPOKE, add_line, limits};
 use super::wake::{self, WAKE};
 use super::{Delivery, Settings, Track, exchanges};
 use crate::config::EffectiveGateway;
@@ -31,8 +34,8 @@ const RELEASED_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"
 
 /// How often it looks whether something held may be said by now, while something is held.
 const RELEASE_EVERY: Duration = Duration::from_secs(15);
-/// The same while something held waits for no more than an answer: it is to come right after that
-/// answer, and not into whatever they talk of a while later.
+/// The same while something held waits for no more than an answer, or for its moment in a call: it is
+/// to come right then, and not into whatever they talk of a while later.
 const ANSWER_LOOKED_FOR_EVERY: Duration = Duration::from_secs(1);
 
 pub(super) fn start(app: &App) {
@@ -55,11 +58,15 @@ pub(super) fn start(app: &App) {
 
 /// Says what was held and may be said by now, where its model still finds it worth saying: the
 /// oldest first, one at a time, until it is quiet again. Answers whether one of them waits for an
-/// answer that is on its way.
+/// answer that is on its way, or for its moment in a call.
 async fn release(app: &App) -> bool {
     let dir = &app.config.data_dir;
     let mut awaits_an_answer = false;
-    for finding in held::all(dir) {
+    let mut all = held::all(dir);
+    // What only waits for its moment in a call is looked at before any model is asked: that takes
+    // a while, and the moment passes.
+    all.sort_by_key(|finding| finding.bound.is_none());
+    for mut finding in all {
         let directory = app.fleet.directory();
         let settings = Settings::of(&directory);
         let member = directory
@@ -84,6 +91,16 @@ async fn release(app: &App) -> bool {
             released_entry(app, &settings, &finding, Instant::now(), &dropped);
             continue;
         };
+        if let Some(bound) = finding.bound.clone() {
+            match call::next(app, &member, &finding, &bound).await {
+                Next::Judge(stands) => finding = *stands,
+                other => {
+                    awaits_an_answer = true;
+                    moved_on(app, &settings, &member, &finding, &bound.name, other).await;
+                    continue;
+                }
+            }
+        }
         if EffectiveGateway::for_app(app).profiles_only() || super::quiet_now(app, &settings) {
             return false;
         }
@@ -98,7 +115,9 @@ async fn release(app: &App) -> bool {
             held::keep(dir, looked.clone());
         }
         let finding = looked;
-        if answering && finding.waits_for_the_answer() {
+        let agent_id = &finding.agent_id;
+        let in_call = app.calls.call_with(app, agent_id).await.is_some();
+        if answering && finding.waits_for_the_answer() && !in_call {
             awaits_an_answer = true;
             continue;
         }
@@ -109,7 +128,70 @@ async fn release(app: &App) -> bool {
         };
         released_entry(app, &settings, &finding, began, &verdict);
     }
-    awaits_an_answer
+    awaits_an_answer || held::all(dir).iter().any(|finding| finding.bound.is_some())
+}
+
+/// Logs what came of a finding in its call, and does what follows once it reached the user.
+async fn moved_on(
+    app: &App,
+    settings: &Settings,
+    member: &Arc<Member>,
+    finding: &Held,
+    name: &str,
+    next: Next,
+) {
+    let began = Instant::now();
+    let verdict = match next {
+        Next::Wait | Next::Judge(_) | Next::Gone => return,
+        Next::Log(verdict) => verdict,
+        Next::Said(worded, carried) => {
+            let mut verdict = Verdict {
+                outcome: carried.outcome,
+                note: finding.note.clone(),
+                message: worded.message.clone(),
+                reached: carried.reached,
+                ..Verdict::default()
+            };
+            if carried.reached {
+                follow_up(app, member, finding, name, &worded, &mut verdict.note).await;
+            }
+            verdict
+        }
+    };
+    released_entry(app, settings, finding, began, &verdict);
+}
+
+/// What follows once a held finding is in the chat, or with the agent: a turn of the agent's where
+/// its model asked for one, and the research a correction calls for.
+async fn follow_up(
+    app: &App,
+    member: &Arc<Member>,
+    finding: &Held,
+    name: &str,
+    worded: &Worded,
+    note: &mut String,
+) {
+    if worded.wake {
+        wake::now(app, member, finding.track(), name, note).await;
+    }
+    // Deep research and a sweep are followed by nothing.
+    if finding.track() != Track::SecondThought {
+        return;
+    }
+    let same_chat = member.record.conversation_id == finding.conversation_id;
+    let now = ReadNow::of(app, member, finding, finding.ended_at_ms).await;
+    let corrected = Corrected {
+        conversation_id: finding.conversation_id.clone(),
+        turn: finding.turn,
+        ended_at_ms: finding.ended_at_ms,
+        checked: now.map_or_else(
+            || NOT_THERE.to_owned(),
+            |now| checked(finding, &now, same_chat),
+        ),
+        correction: worded.message.clone(),
+        in_place: false,
+    };
+    deep_research::follow(app, member, corrected);
 }
 
 /// Logs and records what became of a held finding.
@@ -169,7 +251,7 @@ async fn say_held(
             &super::written(app.clock.now_ms()),
             &limits,
         ),
-        schema: RELEASED_SCHEMA,
+        schema: RELEASED_SCHEMA.to_owned(),
     };
     // It waited: the time it is has changed, whatever the chat did, so its model is always asked.
     let since_ms = finding.ended_at_ms;
@@ -179,8 +261,8 @@ async fn say_held(
         note: finding.note.clone(),
         ..Verdict::default()
     };
-    let (worded, call) = match settled {
-        Fate::Say(worded, call) => (worded, call),
+    let (worded, talk) = match settled {
+        Fate::Say(worded, talk) => (worded, talk),
         Fate::Silent { note, later } => {
             add_line(&mut verdict.note, &note);
             if later {
@@ -196,7 +278,7 @@ async fn say_held(
         }
         // The agent began to answer the user: it waits on, and is judged again.
         Fate::Answering => return None,
-        Fate::Unanswered | Fate::Unreadable => {
+        Fate::Unanswered(_) | Fate::Unreadable => {
             wait_until(again);
             return None;
         }
@@ -204,31 +286,25 @@ async fn say_held(
     add_line(&mut verdict.note, &worded.note);
     verdict.freshness = worded.freshness;
     let name = finding.row_name(same_chat);
-    match super::deliver(app, member, finding, &name, &worded, call.as_ref()).await {
+    if let Some(talk) = &talk {
+        let judged = Held {
+            message: worded.message.clone(),
+            for_agent: worded.for_agent.clone(),
+            ..finding.clone()
+        };
+        let carried = call::carry(app, member, &name, judged, &worded, talk).await;
+        (verdict.outcome, verdict.reached) = (carried.outcome, carried.reached);
+        if carried.reached {
+            follow_up(app, member, finding, &name, &worded, &mut verdict.note).await;
+        }
+        verdict.message = worded.message;
+        return Some(verdict);
+    }
+    match super::deliver(app, member, finding, &name, &worded, (Way::Chat, None)).await {
         Delivery::Said => {
             held::let_go(dir, finding);
-            if call.is_some() {
-                verdict.note.push_str(ALOUD);
-            }
-            if worded.wake {
-                wake::now(app, member, finding.track(), &name, &mut verdict.note).await;
-            }
-            // Deep research and a sweep are followed by nothing.
-            if finding.track() == Track::SecondThought {
-                let now = ReadNow::of(app, member, finding, since_ms).await;
-                let corrected = Corrected {
-                    conversation_id: finding.conversation_id.clone(),
-                    turn: finding.turn,
-                    ended_at_ms: finding.ended_at_ms,
-                    checked: now.map_or_else(
-                        || NOT_THERE.to_owned(),
-                        |now| checked(finding, &now, same_chat),
-                    ),
-                    correction: worded.message.clone(),
-                    in_place: false,
-                };
-                deep_research::follow(app, member, corrected);
-            }
+            verdict.reached = true;
+            follow_up(app, member, finding, &name, &worded, &mut verdict.note).await;
         }
         // It became quiet while the model judged, or the agent began to answer the user: it waits
         // on, and is judged again.

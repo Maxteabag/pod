@@ -27,6 +27,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use clarp_actor::Way;
 use clarp_actor::conversation::Which;
 use clarp_kernel::turn::{Outcome, Settled};
 use clarp_speech::markup::language_tag;
@@ -34,6 +35,7 @@ use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
 
 use super::audit::{self, Entry, Verdict};
+use super::call::{self, When};
 use super::deep_research::{self, Corrected};
 use super::freshness::{self, Asking, Fate, NOTHING_SINCE, ReadNow, Worded};
 use super::held::{self, Held};
@@ -43,7 +45,6 @@ use super::steps::Steps;
 use super::unseen::{self, Revision};
 use super::wake::{self, WAKE};
 use super::{Delivery, Settings, Track, exchanges};
-use crate::calls::InCall;
 use crate::config::EffectiveGateway;
 use crate::edge::App;
 use crate::fleet::Member;
@@ -382,7 +383,7 @@ async fn run(app: &App, settings: &Settings, member: &Arc<Member>, turn: &Settle
         wake: thought.wake,
     };
     conclude(app, settings, member, &looked, found, finding, &mut verdict).await;
-    if verdict.outcome == SPOKE {
+    if verdict.reached {
         deep_research::follow(app, member, corrected(&verdict.message, false));
     }
     verdict
@@ -438,6 +439,7 @@ pub(super) async fn conclude(
         wake: found.wake,
         note: String::new(),
         freshness: "",
+        when: When::ChatOnly,
     });
     let rewritten = || {
         let text = found.rewritten.as_ref()?;
@@ -465,13 +467,15 @@ pub(super) async fn conclude(
                  <since>\n{since}\n</since>",
                 looked.found
             ),
-            schema: SCHEMA,
+            schema: SCHEMA.to_owned(),
         }
     };
     let since_ms = looked.since_ms;
     let settled = freshness::settle(app, settings, member, &finding, since_ms, draft, asking);
-    let (worded, call) = match settled.await {
-        Fate::Say(worded, call) => (worded, call),
+    let same_chat = member.record.conversation_id == finding.conversation_id;
+    let name = finding.row_name(same_chat);
+    let (worded, talk) = match settled.await {
+        Fate::Say(worded, talk) => (worded, talk),
         Fate::Silent { note, .. } => {
             add_line(&mut verdict.note, &note);
             verdict.freshness = freshness::DROPPED;
@@ -483,7 +487,13 @@ pub(super) async fn conclude(
             verdict.outcome = hold_for_the_answer(app, member, finding);
             return;
         }
-        Fate::Unanswered => {
+        Fate::Unanswered(Some(talk)) => {
+            verdict.message.clone_from(&finding.message);
+            verdict.outcome = "held: not judged";
+            call::not_judged(app, &name, finding, &talk);
+            return;
+        }
+        Fate::Unanswered(None) => {
             verdict.outcome = "error: chat went on, not judged";
             return;
         }
@@ -499,21 +509,24 @@ pub(super) async fn conclude(
     verdict.message.clone_from(&worded.message);
     verdict.freshness = worded.freshness;
     let track = finding.track();
-    let name = finding.row_name(member.record.conversation_id == finding.conversation_id);
-    verdict.outcome = say_or_hold(app, member, &name, finding, &worded, call.as_ref()).await;
-    if verdict.outcome == SPOKE {
-        if call.is_some() {
-            verdict.note.push_str(ALOUD);
+    (verdict.outcome, verdict.reached) = match &talk {
+        Some(talk) => {
+            let carried = call::carry(app, member, &name, finding, &worded, talk).await;
+            (carried.outcome, carried.reached)
         }
-        if worded.wake {
-            wake::now(app, member, track, &name, &mut verdict.note).await;
+        None => {
+            let outcome = say_or_hold(app, member, &name, finding, &worded).await;
+            (outcome, outcome == SPOKE)
         }
+    };
+    if verdict.reached && worded.wake {
+        wake::now(app, member, track, &name, &mut verdict.note).await;
     }
 }
 
 /// What is told of the exchange a finding is about where the chat no longer has it at hand.
 pub(super) const NOT_THERE: &str = "(No longer among the newest messages of the chat.)";
-/// What the log's note says of a finding that was said in a call.
+/// What the log's note says of a finding that was heard in a call.
 pub(super) const ALOUD: &str = "\n(Said aloud in the call.)";
 
 /// Adds a line of the model's to a note, where it wrote one.
@@ -547,17 +560,16 @@ fn hold_for_the_answer(app: &App, member: &Member, finding: Held) -> &'static st
     hold(app, finding, ANSWERING, 0, "held: the agent is answering")
 }
 
-/// Says a finding as it is `worded` in its chat under `name`, and in the call that is up, or keeps
-/// it until it may be said; answers how that went.
+/// Says a finding as it is `worded` in its chat under `name`, where the user is in no call with the
+/// agent, or keeps it until it may be said; answers how that went.
 async fn say_or_hold(
     app: &App,
     member: &Member,
     name: &str,
     finding: Held,
     worded: &Worded,
-    call: Option<&InCall>,
 ) -> &'static str {
-    match super::deliver(app, member, &finding, name, worded, call).await {
+    match super::deliver(app, member, &finding, name, worded, (Way::Chat, None)).await {
         Delivery::Said => SPOKE,
         Delivery::Quiet => hold(app, finding, "quiet hours", 0, "held: quiet hours"),
         // It began to answer while the model judged.
@@ -617,6 +629,8 @@ pub(super) struct Thought {
     pub note: String,
     /// Silent for today only: a held finding is asked about again tomorrow.
     pub later: bool,
+    /// How it is to reach a user who is in a call, where it was asked that.
+    pub when: When,
 }
 
 impl Thought {
@@ -639,6 +653,7 @@ impl Thought {
                 .to_owned(),
             wake: speaks && answer["wake_agent"] == true,
             later: answer["later"] == true,
+            when: When::read(&words("delivery")),
         })
     }
 }

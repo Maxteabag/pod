@@ -30,6 +30,9 @@ struct Receipt {
     played: Option<String>,
     error: Option<String>,
     at_ms: i64,
+    /// An app said that it began to play the clip, whatever it said later.
+    #[serde(default)]
+    began: bool,
 }
 
 /// One SQLite writer and a view of the state that has reached disk. Readers
@@ -112,7 +115,15 @@ impl Receipts {
             copied.error.clone_from(&line.error);
         }
         copied.playback_revision = Some(receipt.revision);
+        copied.began = Some(receipt.began);
         Cow::Owned(copied)
+    }
+
+    /// When an app last said anything of the line's clip. `None` where none did.
+    pub(crate) fn told_at(&self, agent: &str, line: &Line) -> Option<i64> {
+        let kept = self.kept.read().unwrap_or_else(PoisonError::into_inner);
+        let (_, receipt) = kept.get(agent)?.get(&line.clip_id?)?;
+        (receipt.line == line.id).then_some(receipt.at_ms)
     }
 
     /// Who may still have a receipt to copy after the Host has restarted.
@@ -151,14 +162,14 @@ impl Receipts {
                 return Ok(());
             }
             let key = place(&agent, clip);
-            let previous = book
+            let (previous, began) = book
                 .kept
                 .read()
                 .unwrap_or_else(PoisonError::into_inner)
                 .get(&agent)
                 .and_then(|clips| clips.get(&clip))
                 .filter(|(_, receipt)| receipt.line == line.id)
-                .map_or(0, |(_, receipt)| receipt.revision);
+                .map_or((0, false), |(_, receipt)| (receipt.revision, receipt.began));
             let receipt = Receipt {
                 line: played.id,
                 revision: previous
@@ -170,6 +181,7 @@ impl Receipts {
                 played: played.played,
                 error: played.error,
                 at_ms: now_ms,
+                began: began || matches!(status.as_str(), "play-start" | "play-ok"),
             };
             let encoded = serde_json::to_vec(&receipt).map_err(refused)?;
             writer.put(TABLE, &key, &encoded).map_err(refused)?;

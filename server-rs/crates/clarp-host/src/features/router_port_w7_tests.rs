@@ -19,7 +19,7 @@ use serde_json::{Map, Value, json};
 use tower::ServiceExt as _;
 
 use crate::agent::Unavailable;
-use crate::calls::{CallResult, CallsPort, routes_for as call_routes_for};
+use crate::calls::{CallResult, CallsPort, FloorRequest, routes_for as call_routes_for};
 use crate::edge::{ApiError, Presented, Principal};
 use crate::library::{ArtifactsPort, routes_for as artifact_routes_for};
 use crate::oracle::{OracleControlPort, control_routes_for as oracle_control_routes_for};
@@ -540,6 +540,14 @@ impl CallsPort for MockCallsPort {
         Box::pin(async move {
             Ok(Ok(
                 json!({"ok": true, "action": action, "agent": req.agent}),
+            ))
+        })
+    }
+
+    fn floor(&self, caller: String, said: FloorRequest) -> BoxFuture<'_, CallResult> {
+        Box::pin(async move {
+            Ok(Ok(
+                json!({"caller": caller, "speaking": said.user_speaking}),
             ))
         })
     }

@@ -125,6 +125,9 @@ pub struct Line {
     /// What an app last said of playing the clip (`play-start`, `play-ok`, `play-fail`, ...).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub played: Option<String>,
+    /// Whether an app ever said that the clip began to play. None: no receipt says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub began: Option<bool>,
     /// The receipt the log copied. Older Hosts can read the playback status itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playback_revision: Option<u64>,
@@ -324,6 +327,52 @@ impl Line {
     }
 }
 
+/// How far a row that was said aloud reached the ear, by what is known of its clips.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Aloud {
+    /// Its clips are being made or played, or no app has said what became of them.
+    Waiting,
+    /// All of it played to its end.
+    Heard,
+    /// It stopped before its end; whether it had begun is not always known.
+    Cut,
+    /// None of it began to play.
+    NotPlayed,
+}
+
+/// The lines of a row's latest saying, among all that were made of it: those queued together.
+pub fn latest_saying<'a>(lines: &[&'a Line]) -> Vec<&'a Line> {
+    let at = lines.iter().map(|line| line.queued_at_ms).max();
+    let latest = lines.iter().filter(|line| Some(line.queued_at_ms) == at);
+    latest.copied().collect()
+}
+
+impl Aloud {
+    /// How one line stands.
+    pub fn of(line: &Line) -> Self {
+        match (line.played.as_deref(), line.state) {
+            (Some("play-ok"), _) => Self::Heard,
+            (Some("play-fail"), _) if line.began == Some(false) => Self::NotPlayed,
+            (Some("play-fail"), _) => Self::Cut,
+            (Some("play-start"), LineState::Failed) => Self::Cut,
+            (_, LineState::Failed | LineState::Dropped) => Self::NotPlayed,
+            _ => Self::Waiting,
+        }
+    }
+
+    /// How a saying stands by its lines; `None` for none.
+    pub fn of_all(lines: impl IntoIterator<Item = Self>) -> Option<Self> {
+        let mut lines = lines.into_iter();
+        let first = lines.next()?;
+        Some(lines.fold(first, |all, one| match (all, one) {
+            (Self::Waiting, _) | (_, Self::Waiting) => Self::Waiting,
+            (all, one) if all == one => all,
+            _ => Self::Cut,
+        }))
+    }
+}
+
 /// Which clip an app means when it says something of playing one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Meant {
@@ -496,7 +545,7 @@ impl SpeechBook {
                         line.state = LineState::Queued;
                         line.claimed_at_ms = None;
                         (line.clip_id, line.clip, line.event_id) = (None, None, None);
-                        line.playback_revision = None;
+                        (line.playback_revision, line.began) = (None, None);
                         (line.provider, line.voice) = (None, None);
                     } else {
                         line.state = LineState::Failed;

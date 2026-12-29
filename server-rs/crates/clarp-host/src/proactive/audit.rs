@@ -42,8 +42,9 @@ pub(crate) struct Entry {
     pub agent_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn_id: Option<u64>,
-    /// `spoke`, `edited_unseen` (a reply was corrected in place), `silent`, or `held`, `skipped`,
-    /// `dropped` or `error`, a colon and why.
+    /// `spoke`, `edited_unseen` (a reply was corrected in place), `silent`, or `held`, `passed on`,
+    /// `skipped`, `dropped` or `error`, a colon and why. What was to be said aloud in a call is
+    /// `spoke` once it was heard, and `held` until then.
     pub outcome: String,
     /// The model's own line on why; empty where no model answered.
     pub private_note: String,
@@ -78,6 +79,8 @@ pub(super) struct Verdict {
     pub message: String,
     /// What became of it when it was held against the chat once more.
     pub freshness: &'static str,
+    /// The user has it in the chat, or the agent has it to say.
+    pub reached: bool,
     /// What its model looked at on the way.
     pub steps: Steps,
 }

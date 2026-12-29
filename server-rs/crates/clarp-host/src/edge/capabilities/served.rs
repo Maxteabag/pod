@@ -5,6 +5,9 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // `POST /calls/floor`: the phone says whether its user talks. In a call the model of a check
+    // chooses how its finding reaches the user, and it counts as said once it was heard.
+    ("call_floor_state", 338),
     // `kind: "call"` on `POST /recordings/sessions`, `?kind=` on the lists, `POST /recordings/{id}/keep`.
     ("call_audio_backup", 337),
     ("oracle_work_timestamps", 336),

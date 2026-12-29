@@ -106,6 +106,7 @@ impl Worker {
             | Ask::Reword { .. }
             | Ask::Note { .. }
             | Ask::Tap { .. }
+            | Ask::TakeBackTap { .. }
             | Ask::EditReply { .. }
             | Ask::AdmitCasualMessage { .. }
             | Ask::DeskReply { .. }

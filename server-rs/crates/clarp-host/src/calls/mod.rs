@@ -54,6 +54,7 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[
 mod desk;
 #[cfg(test)]
 mod due_work_tests;
+pub(crate) mod floor;
 pub mod generation;
 pub mod live;
 pub mod opening;
@@ -64,6 +65,7 @@ pub(crate) mod tools;
 mod transcript;
 
 pub use desk::resume;
+pub use floor::FloorRequest;
 pub(crate) use live::{Voice, dial_at, dial_live};
 pub use port::{CallResult, CallsPort};
 use routes::{answered, ring_asked, text};
@@ -144,6 +146,8 @@ pub struct Desk {
     /// The rings whose agents wait to hear how they ended (`clarp-admin call ring --wait`):
     /// by the call of the tool that placed each, with the moment it was called.
     waited_for: std::sync::Mutex<clarp_calls::state::WaitTracker>,
+    /// Who is heard in the calls that are up.
+    floors: floor::Floors,
 }
 
 /// The call a user is in with an agent, by how what the agent says reaches them there.

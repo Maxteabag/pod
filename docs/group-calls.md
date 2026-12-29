@@ -90,6 +90,7 @@ session id, persona name, or a spoken approximation of either (see "Names").
 | `POST /calls/remove` | `{"agent"}` | Mark the participant `left`. Removing the floor holder passes the floor (below). Removing the last reachable participant ends the call (`empty`). Idempotent. |
 | `POST /calls/hold` | `{"agent"}` | `on_hold`. Holding the floor holder passes the floor. Idempotent. |
 | `POST /calls/resume` | `{"agent"}` | Back to `active`; takes the floor if nobody has it. Idempotent. |
+| `POST /calls/floor` | `{"call_id", "user_speaking", "for_ms"?}` | Whether the user is talking in this call (feature `call_floor_state`, Rust Host contract 338). Only from the phone whose call it is. See below. |
 | `POST /calls/switch` | `{"agent"}` | Give the floor to this participant (resuming or adding it if needed). Nobody is put on hold. |
 | `POST /calls/transfer` | `{"agent"}` | "Call someone else": put the floor holder on hold, then add or resume this agent and give it the floor. |
 | `POST /calls/end` | `{}` | End the call: everyone `left`, `state: ended`. Idempotent. |
@@ -99,6 +100,15 @@ Every success answers `{"ok": true, "call": record, "changed": bool, "summary":
 aloud. Errors answer `{"ok": false, "error": …}` with 400 (bad body), 401
 (limited device), 404 (`no live call`, `unknown agent`), 409 (`ambiguous agent`
 with `candidates`, `not in the call`, `several live calls`, or a full call).
+
+`POST /calls/floor` changes nothing in the record and answers `{"ok": true}`: it says whether the
+*user* talks, which is not the `floor` of the record (the agent that takes speech). Say it when the
+app begins to take the user's words and when it has them all, not at each breath, and again every
+20 s while they talk. `for_ms` is for how long it has been so by the phone's own clock. The Host
+makes no clip of a check's finding while they talk, and tells its model how the call stands
+([protocol](protocol.md#a-finding-in-a-call-feature-call_floor_state-rust-host-contract-338)). It
+answers 400 for a missing or wrong field and 404 (`no live call`) for a call that is over or another
+phone's.
 
 Passing the floor: it goes to the participant that most recently had it among
 those still `active` or `invited`, else the first such participant in list

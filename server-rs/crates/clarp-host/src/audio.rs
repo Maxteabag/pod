@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-mod playback;
+pub(crate) mod playback;
 pub(crate) use playback::Receipts;
 
 use clarp_kernel::janitors::audio::{self as rules, Fact, Seen};

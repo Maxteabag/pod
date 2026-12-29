@@ -484,6 +484,7 @@ impl Worker {
             }
             Ask::Note { id, text, answer } => answered(actor.note(&id, &text, now), answer)?,
             Ask::Tap { tap, answer } => answered(actor.tap(&tap, now), answer)?,
+            Ask::TakeBackTap { id, answer } => answered(actor.take_back_tap(&id, now), answer)?,
             Ask::EditReply {
                 turn,
                 correction,

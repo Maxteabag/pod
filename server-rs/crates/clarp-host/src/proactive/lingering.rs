@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use super::audit::{self, Entry, Verdict};
 use super::held::{Held, Sweep};
-use super::second_thought::{Found, Looked, SPOKE, conclude};
+use super::second_thought::{Found, Looked, conclude};
 use super::steps::Steps;
 use super::{Settings, Track, exchanges, ledger};
 use crate::config::EffectiveGateway;
@@ -276,8 +276,8 @@ async fn sweep(app: &App) -> Option<String> {
         outcome,
         note: answered.note.clone(),
         message: message.to_owned(),
-        freshness: "",
         steps: steps.clone(),
+        ..Verdict::default()
     };
     if answered.messages.is_empty() {
         audited(None, &verdict("silent", ""));
@@ -325,7 +325,7 @@ async fn sweep(app: &App) -> Option<String> {
             &mut verdict,
         )
         .await;
-        spoke += u32::from(verdict.outcome == SPOKE);
+        spoke += u32::from(verdict.reached);
         audited(Some(member), &verdict);
     }
     Some(format!(

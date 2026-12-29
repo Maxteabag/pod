@@ -1,5 +1,5 @@
-//! What a check found and could not say yet, because it was quiet hours or the agent was answering
-//! a newer message. They hold back what is said, never what is thought. A finding waits here, in one
+//! What a check found and could not say yet, because it was quiet hours, the agent was answering
+//! a newer message, or the user is in a call and it waits for its moment there ([`super::call`]). They hold back what is said, never what is thought. A finding waits here, in one
 //! private file of the Host's data folder, until it may be said; then its model judges it once more
 //! ([`super::release`]).
 //!
@@ -11,6 +11,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
+use super::call::{Bound, Try};
 use super::{Track, ledger};
 
 /// The file in the Host's data folder, the oldest finding first.
@@ -45,6 +46,12 @@ pub(crate) struct Held {
     /// Set once an answer of the agent's held it back.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub awaits: Option<Awaits>,
+    /// Set while it is bound to a call the user is in with the agent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bound: Option<Bound>,
+    /// The times it was said aloud and not heard to its end. Its row stands in the chat then.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tries: Vec<Try>,
 }
 
 /// What tells a sweep's finding from its others, and how far it had read the chat.
@@ -65,7 +72,7 @@ pub(crate) struct Awaits {
     pub ended: u32,
 }
 
-/// How many answers a finding waits for. In a chat where each answer is followed by the next
+/// How many answers a finding waits for where the user is in no call. In a chat where each answer is followed by the next
 /// message at once there is never a pause: after these it is weighed against the chat as it is,
 /// and said though the agent is at work again.
 const ANSWERS_WAITED_FOR: u32 = 2;

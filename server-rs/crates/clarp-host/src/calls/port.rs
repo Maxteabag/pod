@@ -7,7 +7,7 @@ use clarp_kernel::rings;
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 
-use super::live;
+use super::{FloorRequest, live};
 use crate::agent::Unavailable;
 use crate::edge::App;
 
@@ -25,6 +25,7 @@ pub trait CallsPort: Clone + Send + Sync + 'static {
         action: String,
         req: ChangeCallRequest,
     ) -> BoxFuture<'_, CallResult>;
+    fn floor(&self, caller: String, said: FloorRequest) -> BoxFuture<'_, CallResult>;
     fn ring(&self, said: Value) -> BoxFuture<'_, CallResult>;
     fn ring_look(&self, caller: String, ring_id: String) -> BoxFuture<'_, CallResult>;
     fn ring_answer(
@@ -125,6 +126,10 @@ impl CallsPort for App {
             })
             .await
         })
+    }
+
+    fn floor(&self, caller: String, said: FloorRequest) -> BoxFuture<'_, CallResult> {
+        Box::pin(async move { self.calls.floor_said(self, &caller, said).await })
     }
 
     fn ring(&self, said: Value) -> BoxFuture<'_, CallResult> {

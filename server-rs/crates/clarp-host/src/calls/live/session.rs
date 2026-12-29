@@ -271,6 +271,7 @@ async fn session(app: &App, line: &mut Line, joined: Joined, held: &mut Option<H
     // What the agent came to think of beside the call, said in its pauses.
     let mut afterthoughts = live_call::answers::Answers::default();
     let words = std::sync::Arc::<super::Words>::default();
+    let sound = desk.sound_of(&call_id, app.clock.now_ms());
     let (is_over, over) = watch::channel(false);
     // Register the running session and dial the voice endpoint concurrently.
     let key = app.ears.key("openai");
@@ -451,6 +452,9 @@ async fn session(app: &App, line: &mut Line, joined: Joined, held: &mut Option<H
                 Some(false)
             };
             afterthoughts.delivered(&append, sent, seconds(began));
+            if sent == Some(true) && afterthoughts.given(&append.id) {
+                sound.handed(&append.id, app.clock.now_ms());
+            }
         }
         let from_voice = async {
             match voice.as_mut() {
@@ -525,11 +529,12 @@ async fn session(app: &App, line: &mut Line, joined: Joined, held: &mut Option<H
                         && frame.kind == "session.output_audio.delta"
                         && let Some(piece) = frame.delta
                     {
-                        if (configured || afterthoughts.waits())
+                        if (configured || afterthoughts.waits() || sound.awaits_the_voice())
                             && decode_b64_into(piece, &mut audible_scratch)
                             && clarp_kernel::oracle::conversation::audible(&audible_scratch)
                         {
                             last_output = seconds(began);
+                            sound.voice(app.clock.now_ms());
                         }
                         told.said.push(Said::PhoneRaw(encode_voice_audio_delta(piece)));
                         continue;
@@ -546,7 +551,7 @@ async fn session(app: &App, line: &mut Line, joined: Joined, held: &mut Option<H
                         if configured {
                             routing.observe(&event, seconds(began));
                         }
-                        if configured || afterthoughts.waits() {
+                        if configured || afterthoughts.waits() || sound.awaits_the_voice() {
                             if event["type"] == "session.input_transcript.delta"
                                 && event["delta"]
                                     .as_str()
@@ -561,6 +566,7 @@ async fn session(app: &App, line: &mut Line, joined: Joined, held: &mut Option<H
                                 && clarp_kernel::oracle::conversation::audible(&audible_scratch)
                             {
                                 last_output = seconds(began);
+                                sound.voice(app.clock.now_ms());
                             }
                         }
                         if let Some(delta) = event["delta"]
@@ -572,6 +578,11 @@ async fn session(app: &App, line: &mut Line, joined: Joined, held: &mut Option<H
                                 Some("session.output_transcript.delta") => Some("assistant"),
                                 _ => None,
                             };
+                            match role {
+                                Some("user") => sound.user(app.clock.now_ms()),
+                                Some(_) => sound.voice(app.clock.now_ms()),
+                                None => {}
+                            }
                             if let Some(role) = role {
                                 words.add(if role == "user" { "User" } else { "Agent" }, delta);
                             }

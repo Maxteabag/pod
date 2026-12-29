@@ -7,8 +7,12 @@
 //! They count as seen once that turn's tool has started; a turn whose tool never ran leaves them to
 //! the next one, and another attempt of the same turn is told the same again. All of it is in the
 //! agent's log, so a Host that starts again tells nothing twice and forgets nothing.
+//!
+//! A tap may also be left for the agent to say in its next answer. Then it is in no row: only the
+//! agent is told of it, and it can be taken back for as long as it was not.
 
-use clarp_kernel::told::Afterthought;
+use clarp_kernel::spoken::{Aloud, latest_saying};
+use clarp_kernel::told::{Afterthought, Reached};
 use serde::{Deserialize, Serialize};
 
 use super::*;
@@ -25,10 +29,24 @@ pub struct Tap {
     pub for_agent: String,
     /// It does not go ahead of an answer that is on its way.
     pub waits_for_the_answer: bool,
-    /// The call it is said aloud in, in the agent's voice, besides being written.
-    pub aloud_in: Option<String>,
-    /// The language it is written in, as it is then said (`no`). None: it is not known.
+    pub way: Way,
+    /// The language it is written in, as it is said aloud (`no`). None: it is not known.
     pub lang: Option<String>,
+}
+
+/// How a [`Tap`] is to reach the user.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Way {
+    /// As a row of the chat.
+    #[default]
+    Chat,
+    /// As a row, and said aloud in this call in the agent's voice. `again` counts the times it was
+    /// said there before without being heard: then its row stands, and only the saying is new.
+    Aloud { call_id: String, again: u32 },
+    /// As a row, while the voice that holds a live call is given the words to say.
+    Voice,
+    /// In the agent's own next answer. Nothing is written in the chat.
+    NextAnswer,
 }
 
 /// What became of a [`Tap`].
@@ -50,6 +68,22 @@ struct One {
     by: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     for_agent: String,
+    /// The voice of a live call was given it to say.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    voice: bool,
+    /// Set where it is left for the agent to say, and has no row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    left: Option<Left>,
+}
+
+/// What the agent is to say in its own answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Left {
+    text: String,
+    at_ms: i64,
+    /// Where the log stood when the agent was last started anew: what was left before that is of a
+    /// conversation that is over.
+    floor: u64,
 }
 
 /// What a turn's prompt was given.
@@ -74,13 +108,19 @@ pub(super) struct Unseen {
 impl Unseen {
     /// The same with one more. A reply that was edited twice is told once, as it reads now.
     pub(super) fn with(&self, key: &str, by: Option<&str>, for_agent: &str) -> Self {
-        let mut next = self.clone();
-        next.waiting.retain(|one| one.key != key);
-        next.waiting.push(One {
+        self.with_one(One {
             key: key.to_owned(),
             by: by.map(str::to_owned),
             for_agent: for_agent.trim().to_owned(),
-        });
+            voice: false,
+            left: None,
+        })
+    }
+
+    fn with_one(&self, one: One) -> Self {
+        let mut next = self.clone();
+        next.waiting.retain(|known| known.key != one.key);
+        next.waiting.push(one);
         next
     }
 
@@ -149,37 +189,53 @@ impl Actor {
         Ok(waits || self.audience_of(live.id())? == clarp_kernel::coordination::USER)
     }
 
-    /// Writes a tap into the conversation as a quiet row of the Host's, once under its id, and
-    /// remembers that the agent is to be told. Whether it may go ahead is looked at here, where no
-    /// turn can begin in between.
+    /// Brings a tap to the user the way it is to go: as a quiet row of the Host's, once under its
+    /// id, or left for the agent's next answer; and remembers that the agent is to be told. Whether
+    /// it may go ahead is looked at here, where no turn can begin in between.
     pub fn tap(&mut self, tap: &Tap, now_ms: i64) -> Result<(Tapped, Outputs), ActorError> {
-        if self.row(&tap.id)?.is_some() {
+        let stands = self.row(&tap.id)?.is_some();
+        // The lines go into the same append as the row: a tap that is in the chat is said, and one
+        // that is said is in the chat. They come after the lines that wait, and one is spoken at a
+        // time, so none is said over another.
+        let lines = self.lines_of_the_tap(tap, now_ms);
+        let said_before = lines
+            .first()
+            .is_none_or(|line| self.speech.get(&line.id).is_some());
+        if tap.way != Way::NextAnswer && stands && said_before {
             return Ok((Tapped::Again, Outputs::default()));
         }
         if tap.waits_for_the_answer && self.answers_the_user()? {
             return Ok((Tapped::Answering, Outputs::default()));
         }
-        let unseen = self
-            .afterthoughts
-            .with(&tap.id, Some(&tap.by), &tap.for_agent);
-        // The lines go into the same append as the row: a tap that is in the chat is said, and one
-        // that is said is in the chat. They come after the lines that wait, and one is spoken at a
-        // time, so none is said over another.
-        let mut lines = Vec::new();
-        if let Some(call_id) = &tap.aloud_in {
-            lines = lines_of_written(&tap.id, 0, &tap.text, None, now_ms);
-            for line in &mut lines {
-                line.call_id = Some(call_id.clone());
-                line.lang.clone_from(&tap.lang);
-            }
-        }
+        let left = (tap.way == Way::NextAnswer && !stands).then(|| Left {
+            text: tap.text.clone(),
+            at_ms: now_ms,
+            floor: self.recorder.floor(),
+        });
+        let unseen = self.afterthoughts.with_one(One {
+            key: tap.id.clone(),
+            by: Some(tap.by.clone()),
+            for_agent: tap.for_agent.trim().to_owned(),
+            voice: tap.way == Way::Voice,
+            left,
+        });
         let mut with = vec![unseen.item(now_ms)?];
         for line in &lines {
             with.push(record_item(kind::LINE, line.id.clone(), line, now_ms)?);
         }
-        let (written, mut out) = self.note_with(&tap.id, &tap.text, with, now_ms)?;
-        if !written {
-            return Ok((Tapped::Again, out));
+        let mut out = Outputs::default();
+        if stands || tap.way == Way::NextAnswer {
+            let mut batch = self.recorder.batch();
+            for item in with {
+                batch.item(item);
+            }
+            batch.commit()?;
+        } else {
+            let (written, noted) = self.note_with(&tap.id, &tap.text, with, now_ms)?;
+            if !written {
+                return Ok((Tapped::Again, noted));
+            }
+            out = noted;
         }
         self.afterthoughts = unseen;
         for line in &lines {
@@ -189,12 +245,45 @@ impl Actor {
         Ok((Tapped::Written, out))
     }
 
+    /// What of a tap is said aloud in its call. Each saying has names of its own.
+    fn lines_of_the_tap(&self, tap: &Tap, now_ms: i64) -> Vec<Spoken> {
+        let Way::Aloud { call_id, again } = &tap.way else {
+            return Vec::new();
+        };
+        let mut lines = lines_of_written(&tap.id, 0, &tap.text, None, now_ms);
+        for line in &mut lines {
+            line.call_id = Some(call_id.clone());
+            line.lang.clone_from(&tap.lang);
+            if *again > 0 {
+                line.id = format!("{}-again-{again}", line.id);
+            }
+        }
+        lines
+    }
+
+    /// Takes back what was left for the agent to say, where no turn was given it. Answers whether
+    /// it was.
+    pub fn take_back_tap(&mut self, id: &str, now_ms: i64) -> Result<(bool, Outputs), ActorError> {
+        let mut unseen = self.afterthoughts.clone();
+        let left = |one: &One| one.key == id && one.left.is_some();
+        unseen.waiting.retain(|one| !left(one));
+        if unseen == self.afterthoughts {
+            return Ok((false, Outputs::default()));
+        }
+        let mut batch = self.recorder.batch();
+        batch.item(unseen.item(now_ms)?);
+        batch.commit()?;
+        self.afterthoughts = unseen;
+        Ok((true, Outputs::default()))
+    }
+
     /// The prompt of a turn after what its agent was not told yet. The words before it in the tool's
     /// session, and its standing instruction, stay as they were: only the new turn's own prompt grows.
     pub(super) fn with_the_afterthoughts(
         &mut self,
         turn: TurnId,
         prompt: String,
+        asked: &[&Message],
         now_ms: i64,
     ) -> Result<String, ActorError> {
         // A tool reads a prompt that begins so as a command of its own, which it is only as the
@@ -206,7 +295,7 @@ impl Actor {
         let mut told = Vec::new();
         // A turn that ran before this one has what it was given, and is no turn of now.
         for one in next.given.iter().flat_map(|given| &given.items) {
-            told.extend(self.afterthought(one)?);
+            told.extend(self.afterthought(one, asked)?);
         }
         let Some(block) = told::afterthoughts(told, now_ms) else {
             return Ok(prompt);
@@ -223,8 +312,24 @@ impl Actor {
     }
 
     /// One afterthought as the user reads it now. What was said before the agent was last started
-    /// again is of a conversation that is over.
-    fn afterthought(&self, one: &One) -> Result<Option<Afterthought>, ActorError> {
+    /// again is of a conversation that is over. `asked` are the user's words the turn is for: said in
+    /// a call, they bring what the phone measured of the clips before them.
+    fn afterthought(
+        &self,
+        one: &One,
+        asked: &[&Message],
+    ) -> Result<Option<Afterthought>, ActorError> {
+        if let Some(left) = &one.left {
+            return Ok(
+                (left.floor == self.recorder.floor()).then(|| Afterthought::Said {
+                    at_ms: left.at_ms,
+                    by: one.by.clone().unwrap_or_default(),
+                    text: left.text.clone(),
+                    reached: Reached::LeftToSay,
+                    for_agent: one.for_agent.clone(),
+                }),
+            );
+        }
         let Some(item) = self.recorder.log().find(&one.key)? else {
             return Ok(None);
         };
@@ -238,6 +343,7 @@ impl Actor {
                 at_ms: item.ts_ms,
                 by: one.by.clone().unwrap_or_default(),
                 text: notice.text,
+                reached: self.reached(one, asked),
                 for_agent: one.for_agent.clone(),
             }),
             Some(Entry::Edit(edit)) => Some(Afterthought::Edited {
@@ -252,6 +358,37 @@ impl Actor {
             }),
             _ => None,
         })
+    }
+
+    /// How a tap that has a row reached the user, by the receipts of its clips and by what the
+    /// phone measured of them.
+    fn reached(&self, one: &One, asked: &[&Message]) -> Reached {
+        let lines: Vec<&Spoken> = self.speech.of_reply(&one.key).collect();
+        let measured: Vec<&clarp_kernel::fluid::Heard> = asked
+            .iter()
+            .filter_map(|message| message.fluid.as_ref())
+            .flat_map(|fluid| &fluid.heard)
+            .collect();
+        let mut parts = Vec::new();
+        let heard = Aloud::of_all(latest_saying(&lines).into_iter().map(|line| {
+            let clip = measured
+                .iter()
+                .find(|clip| clip.clip_id.is_some() && clip.clip_id == line.clip_id);
+            let Some(clip) = clip else {
+                return Aloud::of(line);
+            };
+            parts.push(clip.written());
+            match (clip.completed, clip.played_ms) {
+                (true, _) => Aloud::Heard,
+                (false, 0) => Aloud::NotPlayed,
+                (false, _) => Aloud::Cut,
+            }
+        }));
+        match heard {
+            Some(heard) => Reached::Call { heard, parts },
+            None if one.voice => Reached::Voice,
+            None => Reached::Chat,
+        }
     }
 }
 

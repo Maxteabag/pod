@@ -14,6 +14,7 @@ mod proactive_self_edit;
 /// is kept apart (`research.jsonl`), and says only what a file `deeper` has. While a file `urgent`
 /// lies there, what a check says is for the agent to act on now. What a turn was sent is kept
 /// (`prompts.jsonl`). With what it says it has a word for the agent alone.
+/// While a file `mute` lies there it gives no answer to that. In a call it has it said now.
 /// What a file `said` holds takes the place of what it answers there. While a file `busy` lies there a turn does not get to its answer.
 pub(crate) const CLAUDE: &str = r##"#!/usr/bin/env python3
 import json
@@ -42,12 +43,14 @@ if "--no-session-persistence" in sys.argv:
                           "private_note": "more to it" if found else "covered"}))
         raise SystemExit(0)
     if "<since>" in prompt:
+        if (root / "mute").exists():
+            raise SystemExit(1)
         speak = not (root / "moot").exists()
         said = json.loads((root / "said").read_text()) if speak and (root / "said").exists() else {}
         print(json.dumps({"speak": speak, "wake_agent": speak and (root / "urgent").exists(),
                           "private_note": "still open" if speak else "already settled",
                           "message": "Circling back to earlier: ask first." if speak else "",
-                          "note_for_agent": "The new form is in /srv/anew." if speak else "", **said}))
+                          "note_for_agent": "The new form is in /srv/anew." if speak else "", "delivery": "now", **said}))
         raise SystemExit(0)
     while (root / "hold").exists() and not (root / "go").exists():
         time.sleep(0.1)

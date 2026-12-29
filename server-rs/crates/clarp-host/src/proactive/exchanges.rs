@@ -282,10 +282,22 @@ pub(crate) enum ReadTo {
 /// turns answered to the same words of the user's, the exchanges since with the tools the agent
 /// used, what the agent did when no user asked (a job of its own that ended, a schedule), and the
 /// taps the user was given meanwhile. `None` where the chat still stands where it was read to.
+#[cfg(test)]
 pub(crate) fn since(
     rows: &[Versioned],
     read: ReadTo,
     when: impl Fn(i64) -> String,
+) -> Option<String> {
+    since_as_heard(rows, read, when, |_| Some(""))
+}
+
+/// The same, where `heard` says of a tap by its row's id how it reached the user, where that is
+/// not plainly by being read; `None` leaves the tap out.
+pub(crate) fn since_as_heard(
+    rows: &[Versioned],
+    read: ReadTo,
+    when: impl Fn(i64) -> String,
+    heard: impl Fn(&str) -> Option<&'static str>,
 ) -> Option<String> {
     let is_new = |revision: u64, ts_ms: i64| match read {
         ReadTo::Turn { ended_ms, .. } => ts_ms >= ended_ms,
@@ -341,7 +353,10 @@ pub(crate) fn since(
     lines.extend(new_rows().filter_map(|row| {
         let at = when(row.ts_ms);
         let said = match (&row.entry, tap(row)) {
-            (_, Some((_, text))) => format!("[{at}] You told the user: {text}"),
+            (Entry::Notice(notice), Some((_, text))) => {
+                let how = heard(&notice.id)?;
+                format!("[{at}] You told the user{how}: {text}")
+            }
             (Entry::Note(note), _) if row.coordination.is_none() && !row.live => {
                 format!("[{at}] Agent, in a note: {}", note.text.trim())
             }
