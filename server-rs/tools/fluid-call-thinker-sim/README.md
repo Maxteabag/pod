@@ -1,0 +1,9 @@
+# Standalone call comparison
+
+Run `compare.py` with the subscription logins and CLI locations specified at its top. It creates isolated profiles, uses only generated dialogue, and submits one model request at a time at nice 19. It writes the raw results to `/var/tmp/fluid-call-sim-results.json`. Review the first lines and lookup receipts, then run `report.py` with `--miss scenario/arm` for each incorrect answer. This writes the summary and the preselected sources trace beside the raw data.
+
+Both helper variants use one shared replay of the spoken partials. A busy helper takes the latest available snapshot at its next pass. Direct uses the same model session to check the final words and copies the exchange to a separate main session outside the measured interval. Notes receives only the last pass's draft if complete at speech end, plus completed receipts. Earlier drafts stay in the trace. A busy child can run past the endpoint and cause the direct speaker to look up the same facts again. Measure that delay as part of the result.
+
+The allowed operations in this benchmark are specific to its sources. The local and Git tools extract numeric and duration constants. The Host tool reads the installed version. The web tools query the public Python site and fetch its release page. A delegated researcher gets its own subscription session and the same brokered lookups. No request can supply a shell command, an arbitrary URL, a filesystem path outside the fixture list or a message destination. No production safety claim follows from these fixture boundaries.
+
+The earlier `run.py` is an unfinished two-arm disposable Host experiment. It writes the same output filenames. Keep it paused while comparing architectures.
