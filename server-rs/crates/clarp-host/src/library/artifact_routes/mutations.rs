@@ -104,7 +104,11 @@ pub(in crate::library) async fn made(
     }
     if matches!(
         kind.trim().to_lowercase().as_str(),
-        "decision" | "question" | "plan" | "widget"
+        "decision"
+            | "question"
+            | "plan"
+            | "widget"
+            | clarp_kernel::artifacts::browser_handoffs::KIND
     ) {
         return Err(refused(StatusCode::CONFLICT, "reserved artifact type"));
     }

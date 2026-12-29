@@ -162,6 +162,11 @@ pub fn carry_out(
                 });
             return reopened(actor, record, planned, outs, now);
         }
+        Want::EndHandoff {
+            artifact_id,
+            handoff_id,
+            end,
+        } => return handoff_ended(actor, record, artifact_id, handoff_id, *end, outs, now),
         _ => {}
     }
     let maker = Maker {
@@ -359,9 +364,9 @@ pub fn carry_out(
                 expected_revision,
             } => changed(book.dismiss(decision_id, *expected_revision, now)),
             // Carried out above, where the agent's queue can be changed.
-            Want::Undo { .. } | Want::TakeBack { .. } => Err(Refused {
+            Want::Undo { .. } | Want::TakeBack { .. } | Want::EndHandoff { .. } => Err(Refused {
                 why: Why::Value,
-                message: "an undo is carried out apart".to_string(),
+                message: "this is carried out apart".to_string(),
             }),
             Want::Snooze {
                 decision_id,
@@ -503,6 +508,71 @@ pub fn carry_out(
             changed,
             delivery_pending,
             receipt,
+        }),
+        outs,
+        taken_back: None,
+    })
+}
+
+/// Ends the card of a live browser and tells its agent, in one write: an agent that waits for its
+/// user is never left with a card that is over and no word of it, whatever stops the Host between
+/// the two. Asked again it changes nothing and tells nothing.
+fn handoff_ended(
+    actor: &mut Actor,
+    record: &AgentRecord,
+    artifact_id: &str,
+    handoff_id: &str,
+    end: browser_handoffs::End,
+    mut outs: Vec<Outputs>,
+    now: i64,
+) -> Result<Carried, ActorError> {
+    let (card, changed) = match actor.artifacts().handoff_ended(artifact_id, end, now) {
+        Ok(ended) => ended,
+        Err(refused) => {
+            return Ok(Carried {
+                said: Err(refused),
+                outs,
+                taken_back: None,
+            });
+        }
+    };
+    if changed {
+        let all = [card.clone()];
+        // An agent that moved to another Host is spoken to there; its card here still ends.
+        if actor.moved().is_some() {
+            outs.push(actor.keep(&kept(&all), now)?);
+        } else {
+            let message = Message {
+                id: format!("browser-handoff-{handoff_id}"),
+                text: end.prompt(&card.title, handoff_id),
+                origin: Origin::Trigger {
+                    name: "automation".to_string(),
+                },
+                trace_id: Some(ids::hex(8)),
+                sender: None,
+                client: None,
+                ..Message::default()
+            };
+            // The user's own word goes ahead of what else waits, as an approval does.
+            let (admission, user_word) = if end.by_the_user() {
+                (Admission::Queue, true)
+            } else {
+                (Admission::Background, false)
+            };
+            let marks = clarp_actor::Marks {
+                user_word,
+                ..Default::default()
+            };
+            let said = actor.keep_with(&kept(&all), &message, admission, &marks, now)?;
+            outs.push(said.1);
+        }
+    }
+    Ok(Carried {
+        said: Ok(Done {
+            artifact: card.public(&record.persona, actor.goals(), now),
+            changed,
+            delivery_pending: false,
+            receipt: None,
         }),
         outs,
         taken_back: None,

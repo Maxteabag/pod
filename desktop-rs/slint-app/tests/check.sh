@@ -319,6 +319,10 @@ if [ "$name" = decision-snooze ]; then
     fixture=tests/decision_host.py
     export CLARP_LANGUAGE=en CLARP_HEADLESS_SIZE=1440x840 CLARP_CHECK_THEME=studio-dark
 fi
+if [ "$name" = browser-handoff ]; then
+    fixture=tests/handoff_host.py
+    export CLARP_LANGUAGE=en CLARP_HEADLESS_SIZE=1280x860 CLARP_CHECK_THEME=studio-dark
+fi
 [ "$name" = agent-dialogs ] && fixture=tests/queue_host.py
 case "$name" in
     uploads) fixture=tests/uploads_host.py ;;

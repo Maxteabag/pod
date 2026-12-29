@@ -404,6 +404,7 @@ pub(crate) async fn serve(mut config: Config) -> Result<(), String> {
             )
         }),
         terminals: Arc::default(),
+        handoffs: Arc::default(),
         snapshot_cache: Arc::default(),
         library_cache: Arc::default(),
         log_cache: Arc::default(),

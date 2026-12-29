@@ -37,6 +37,7 @@
 //! says that it is not on this Host, and does nothing.
 
 mod agent;
+mod browser_handoff;
 mod capabilities;
 mod comms;
 mod janitor;
@@ -257,6 +258,7 @@ Agents and automation:
   janitor, trigger   background maintenance agents and what wakes them
   intention          the user's intentions found in messages and recordings
   decision           snooze a question that waits for the user, or answer it when they said so
+  browser-handoff    show an agent's private browser to the user, live, and wait until they are done in it
   proactive          the settings and the audit of what agents do unasked
   controller-action  actions the voice controller may run
   skills             show the agent skills and repair their links
@@ -358,6 +360,9 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
         Some((command, [])) if command == "help" => ToolAnswer::printed(0, OVERVIEW),
         Some((command, [])) if matches!(command.as_str(), "version" | "--version" | "-V") => {
             ToolAnswer::printed(0, crate::admin_ops::version(app))
+        }
+        Some((command, rest)) if command == "browser-handoff" => {
+            browser_handoff::run(app, call, rest, owner_token).await
         }
         Some((command, rest)) if command == "front-desk" => {
             crate::org::front_desk::command(app, call, owner_token, rest).await

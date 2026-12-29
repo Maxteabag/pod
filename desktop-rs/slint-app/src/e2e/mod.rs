@@ -24,6 +24,7 @@ mod profile_checks;
 mod scroll_checks;
 // ---- artifacts in the chat
 mod artifact_checks;
+mod handoff_checks;
 mod inline_photos;
 mod native_ui_checks;
 mod native_ui_peer_checks;
@@ -807,6 +808,7 @@ pub fn start_check(name: &str, out: String) {
         // ---- updates
         "updates" => updates_check(out),
         "decision-snooze" => feed_checks::decision_snooze_check(out),
+        "browser-handoff" => handoff_checks::run(out),
         // ---- launch dialogs
         "launch" => launch_checks::launch_check(out),
         "agent-dialogs" => launch_checks::agent_dialogs_check(out),

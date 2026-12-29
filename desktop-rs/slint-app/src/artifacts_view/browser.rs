@@ -110,6 +110,7 @@ pub(super) fn open_card(app: &App, window: &AppWindow, id: &str, target: Option<
                 unavailable(app);
             }
         }
+        CardAction::Handoff => crate::handoff_view::open(app, window, id),
         CardAction::Focus => app.focus_transcript(),
         CardAction::Select => {}
         CardAction::Canvas(row) => crate::artifact_panel::open_artifact_row(app, window, id, row),
@@ -132,6 +133,7 @@ pub(super) fn open_card(app: &App, window: &AppWindow, id: &str, target: Option<
 /// never need to carry the complete payload past this borrow.
 enum CardAction {
     Hydrate,
+    Handoff,
     Native,
     Report,
     Browser,
@@ -158,8 +160,9 @@ fn card_action(row: Cow<'_, Value>, embedded: bool) -> CardAction {
             if embedded { Report } else { Browser }
         }
         "decision" | "question" => Focus,
+        "browser_handoff" if row["status"] == "active" => Handoff,
         // The card already shows all there is, and offers nothing to open.
-        "countdown" => Select,
+        "countdown" | "browser_handoff" => Select,
         "video" if host_path(&text(&row, "url")).is_some() => DownloadVideo(row.into_owned()),
         "directory" => Directory(row.into_owned()),
         "workflow_run" if text(&row, "run_url").starts_with("https://github.com/") => Link(text(&row, "run_url")),

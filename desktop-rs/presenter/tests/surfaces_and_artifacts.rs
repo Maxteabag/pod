@@ -394,6 +394,27 @@ fn decision_card_shows_each_field_once_and_keeps_distinct_metadata() {
 }
 
 #[test]
+fn a_handed_over_browser_can_be_opened_only_while_it_is_open() {
+    clarp_core::i18n::set_current("en");
+    // As the Host's flat list has it: no payload, and the reason as summary too.
+    let row = |status: &str| {
+        json!({"artifact_id": "browser-handoff-1", "type": "browser_handoff", "status": status,
+               "title": "Sign in", "summary": "The bank asks for BankID.", "reason": "The bank asks for BankID.",
+               "handoff_id": "bh_1", "expires_at_ms": (chrono::Utc::now().timestamp() + 100) * 1000})
+    };
+    let open = project_artifact_card(&row("active"), |_| false);
+    assert_eq!((open.label.as_str(), open.title.as_str()), ("Live browser", "Sign in"));
+    assert_eq!((open.context.as_str(), open.summary.as_str()), ("The bank asks for BankID.", ""));
+    assert_eq!((open.action.as_str(), open.badge.as_str()), ("Open live browser", ""));
+    let left = open.handoff_until - clarp_presenter::artifacts::clock_now();
+    assert!(open.handoff_active && (98..=100).contains(&left), "{left} s left");
+    for (status, badge) in [("completed", "Done"), ("cancelled", "Cancelled"), ("expired", "Expired")] {
+        let over = project_artifact_card(&row(status), |_| false);
+        assert_eq!((over.badge.as_str(), over.action.as_str(), over.handoff_active), (badge, "", false));
+    }
+}
+
+#[test]
 fn artifacts_countdown_decisions_plans_tables_and_detail_projection() {
     clarp_core::i18n::set_current("en");
     let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());

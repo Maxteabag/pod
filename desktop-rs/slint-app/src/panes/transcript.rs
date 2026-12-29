@@ -762,7 +762,7 @@ impl App {
         pane.last_live_shape = live.as_ref().map(|l| LiveShape::of(l, projection.is_some()));
         pane.had_live_error = errors.live.is_some();
         pane.has_shimmer = rows.iter().any(|row| !row.live.shimmer.is_empty());
-        pane.has_clock_artifact = rows.iter().any(|row| row.artifacts.iter().any(|a| a.kind == "countdown" || a.media_started >= 0));
+        pane.has_clock_artifact = rows.iter().any(|row| row.artifacts.iter().any(|a| a.kind == "countdown" || a.handoff_active || a.media_started >= 0));
         pane.rows.image_rows.clear();
         pane.rows.image_rows.extend(rows.iter().enumerate().filter_map(|(i, row)| {
             row.blocks.iter().any(|b| b.kind == "images").then_some(i)

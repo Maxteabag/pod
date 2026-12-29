@@ -30,6 +30,7 @@ use crate::goals::GoalBook;
 use crate::media::MediaBook;
 
 pub mod answers;
+pub mod browser_handoffs;
 pub mod countdown;
 pub mod decisions;
 pub mod form_cards;
@@ -53,7 +54,7 @@ pub(crate) use validate::payload_as;
 use validate::{payload, require_payload, shown_as_it_is, text_of};
 
 /// The kinds of artifact the contract knows.
-const TYPES: [&str; 18] = [
+const TYPES: [&str; 19] = [
     "native_ui",
     "countdown",
     "html_form",
@@ -72,6 +73,7 @@ const TYPES: [&str; 18] = [
     "workflow_run",
     "story",
     "widget",
+    browser_handoffs::KIND,
 ];
 const STATUSES: [&str; 7] = [
     "draft",

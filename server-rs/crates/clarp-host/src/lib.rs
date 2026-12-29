@@ -27,6 +27,7 @@ pub mod audio;
 pub mod availability;
 mod bookkeeping;
 pub mod bound_privacy;
+pub mod browser_handoff;
 pub mod calendar;
 pub mod calls;
 pub mod carried;

@@ -4773,6 +4773,62 @@ directory. Frames and resize messages use the same protocol as `/terminal/<sessi
 Disconnect closes only this shell process group; no agent binding, dispatch, queue
 or provider inference is created. Feature: `server_home_terminal` (Host contract 48).
 
+### Browser handoffs
+
+Feature `browser_handoff` (Host contract 335). An agent whose private browser
+(an offscreen display with a VNC server on this machine) stands at a step only a
+person can take, a sign-in, BankID or a CAPTCHA, hands that browser to the owner.
+The Host carries the screen over its own authenticated door or the relay; the VNC
+port itself is never opened to anyone else.
+
+| Request | Who | Answer |
+|---|---|---|
+| `POST /browser-handoffs` | agent or owner | `201`, the handoff |
+| `GET /browser-handoffs/{id}` | agent or owner | the handoff |
+| `POST /browser-handoffs/{id}/ticket` | owner | `{ticket, expires_at_ms, ws_path}` |
+| `GET /browser-handoffs/{id}/ws` | owner | WebSocket |
+| `POST /browser-handoffs/{id}/done`, `/cancel` | owner | the handoff, ended |
+
+The body of the first is `{session, title, reason, vnc_port, vnc_host?,
+expires_in_secs?}`. `vnc_host` is `127.0.0.1` (the default) or `::1`, and nothing
+else: any other address is `400`. `vnc_port` is 1024 or higher.
+`expires_in_secs` is 30 to 3600, and 300 when left out. A handoff is
+`{handoff_id, artifact_id, session, title, reason, status, created_at_ms,
+expires_at_ms, resolved_at_ms, ws_path}`; it never names the VNC address.
+
+"Owner" is the administrator or a device with full access. An agent's token, and
+any request with an agent's turn beside it, gets `403` for the last four.
+
+**The card.** The Host makes an artifact of type `browser_handoff` in the agent's
+chat, with `{handoff_id, title, reason, status, expires_at_ms, ws_path}` as its
+`payload`. The row itself carries `handoff_id`, `reason`, `expires_at_ms` and
+`ws_path` in every representation, `flat-v1` and `summary-v1` included, where
+there is no `payload`. Only the Host makes or changes artifacts of this type
+(`409` otherwise). When the handoff ends, `payload.status` becomes `done`, `cancelled`
+or `expired` and the artifact's own `status` `completed`, `cancelled` or
+`expired`, with the usual `artifact-updated` event.
+
+**The socket.** Binary frames carry the bytes of the RFB protocol as they are, in
+both directions; frame borders mean nothing. Several clients may look at once. A
+client that asks for the subprotocol `binary` is given it on a direct
+connection. The relay answers the upgrade itself and names no subprotocol, so a
+client that may come over the relay must not ask for one. A client that cannot
+send `Authorization` with an upgrade (a web view) adds `?ticket=`, which works
+once, for this handoff, within 30 seconds; a spent, late or unknown ticket is
+`401`. Before the upgrade the Host answers `404` for an unknown handoff, `410`
+for one that has ended and `502` when nothing answers at the VNC port. Over the
+relay a refusal is a close with code 1011 and the reason.
+
+**The end.** `done`, `cancel` or the time running out closes every socket (code
+1000) and its VNC connection at once, and everything but `GET` answers `410` from
+then on. Repeating the same end answers as it did the first time. The agent is
+told in its conversation, as with an answered question.
+
+An agent uses `pod-admin browser-handoff create --session S --title T --reason R
+--vnc-port P [--expires-in 300]` and `pod-admin browser-handoff wait <id>
+[--timeout 300]`, which exits 0 on done, 3 on cancelled or expired and 4 when its
+own time is up.
+
 ## Conversation branches
 
 Feature `conversation_branches` (Host 251) allows the administrator or a full

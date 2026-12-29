@@ -77,7 +77,7 @@ pub fn terminal_url(base: &str, session: &str) -> Result<Url, String> {
     socket_url(base, &["terminal", session])
 }
 
-fn socket_url(base: &str, segments: &[&str]) -> Result<Url, String> {
+pub(crate) fn socket_url(base: &str, segments: &[&str]) -> Result<Url, String> {
     // i18n: agent terminal window, error: the saved computer address cannot be read; {0} is the address, {1} the technical reason
     let mut url = Url::parse(base.trim())
         .map_err(|error| tr!("{0} is not a computer address: {1}", base, error))?;
@@ -223,7 +223,7 @@ pub async fn open_server(base: &str, token: &str) -> Result<Terminal, String> {
     open_url(base, socket_url(base, &["server-terminal"])?, token).await
 }
 
-async fn open_url(base: &str, url: Url, token: &str) -> Result<Terminal, String> {
+pub(crate) async fn open_url(base: &str, url: Url, token: &str) -> Result<Terminal, String> {
     match tokio::time::timeout(ANSWER_TIMEOUT, upgrade_ws(&url, token)).await {
         Ok(opened) => opened,
         // i18n: agent terminal window, error: {0} is the computer's address, {1} a number of seconds

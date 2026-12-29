@@ -194,6 +194,11 @@ impl Serialize for WireArtifactRow<'_> {
                 map.serialize_entry(key, value)?;
             }
         }
+        if self.artifact.kind == browser_handoffs::KIND {
+            for (key, value) in clarp_artifacts::model::handoff_fields(&payload) {
+                map.serialize_entry(key, value)?;
+            }
+        }
         match self.artifact.kind.as_str() {
             "decision" | "question" => {
                 let decision = self

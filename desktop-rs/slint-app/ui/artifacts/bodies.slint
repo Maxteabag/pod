@@ -83,6 +83,59 @@ export component CountdownBody inherits VerticalLayout {
     }
 }
 
+// The browser an agent hands over: why, and while it is open how long it
+// stays so, the way into it and the two ways to give it back.
+export component HandoffBody inherits VerticalLayout {
+    in property <ArtifactItem> artifact;
+    in property <bool> measuring;
+    // Each button gets a third of the line, and wraps its words in a split.
+    property <length> button-limit: Math.max(Grid.pixel, (root.width - 2 * Space.normal) / 3);
+    spacing: Space.small;
+    if root.artifact.context != "": Text { text: root.artifact.context; color: Palette.text; font-size: ChatText.label; wrap: word-wrap; }
+    if root.artifact.handoff-active: Text {
+        height: Grid.optical15 * ChatText.scale;
+        // i18n: live browser card in the chat: how long the browser stays open; {} is minutes and seconds ("4:12")
+        text: @tr("Open for {}", ArtifactBridge.media-position(Math.max(0, root.artifact.handoff-until - ArtifactBridge.now), -1, 0));
+        color: Palette.muted;
+        font-size: ChatText.note;
+        overflow: elide;
+    }
+    if root.artifact.handoff-active: HorizontalLayout {
+        alignment: start;
+        cross-axis-alignment: center;
+        spacing: Space.normal;
+        padding-top: Space.tight;
+        TextButton {
+            chat: true;
+            primary: true;
+            accessible-id: root.measuring ? "" : "handoff-open:" + root.artifact.id;
+            text: root.artifact.action;
+            enabled: !root.measuring;
+            width-limit: root.button-limit;
+            clicked => { ArtifactBridge.open(root.artifact.id); }
+        }
+        TextButton {
+            chat: true;
+            accessible-id: root.measuring ? "" : "handoff-done:" + root.artifact.id;
+            // i18n: live browser card in the chat, button: the user has finished in the browser and gives it back to the agent
+            text: @tr("browser" => "Done");
+            enabled: !root.measuring;
+            width-limit: root.button-limit;
+            clicked => { ArtifactBridge.hint(root.artifact.id, "handoff-done"); }
+        }
+        TextButton {
+            chat: true;
+            plain: true;
+            accessible-id: root.measuring ? "" : "handoff-cancel:" + root.artifact.id;
+            // i18n: live browser card in the chat, button: the user will not do what the agent asked for in the browser
+            text: @tr("browser" => "Cancel");
+            enabled: !root.measuring;
+            width-limit: root.button-limit;
+            clicked => { ArtifactBridge.hint(root.artifact.id, "handoff-cancel"); }
+        }
+    }
+}
+
 // One of a question's answers (iOS's radio rows): a fixed height, so
 // choosing never moves the chat.
 export component OptionRow inherits Rectangle {

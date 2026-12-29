@@ -95,6 +95,11 @@ impl Engine {
             self.updates.remove_artifact_status(artifact);
             self.changes.push(Change::Updates);
             self.load_updates();
+        } else if let Some(artifact) = tag.strip_prefix("handoff-end:") {
+            self.updates.pending_actions.remove(&format!("handoff:{artifact}"));
+            self.updates.remove_artifact_status(artifact);
+            self.changes.push(Change::Updates);
+            self.fetch_local_artifact(artifact);
         } else if tag.starts_with("artifact-discard:") {
             let Some(artifact_id) = self.updates.take_discard(tag) else { return true };
             self.remove_deleted_artifact(artifact_id);
@@ -246,6 +251,16 @@ impl Engine {
             self.updates.pending_actions.remove(&format!("decision:{decision}"));
             self.updates.put_artifact_status(artifact.to_owned(), (not_sent(detail, status), StatusTone::Danger));
             self.changes.push(Change::Updates);
+        } else if let Some(artifact) = tag.strip_prefix("handoff-end:") {
+            self.updates.pending_actions.remove(&format!("handoff:{artifact}"));
+            if status == 410 {
+                // It ended before this was sent: the card says how.
+                self.updates.remove_artifact_status(artifact);
+            } else {
+                self.updates.put_artifact_status(artifact.to_owned(), (not_sent(detail, status), StatusTone::Danger));
+            }
+            self.changes.push(Change::Updates);
+            self.fetch_local_artifact(artifact);
         } else if tag.starts_with("artifact-discard:") {
             let Some(artifact_id) = self.updates.take_discard(tag) else { return true };
             // i18n: card status: the artifact could not be deleted; {} is the reason

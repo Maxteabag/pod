@@ -249,7 +249,7 @@ fn repo_manifest_keeps_ten_core_skills_and_gates_connectors_on_the_cli() {
         return;
     };
     let items = manifest(Some(&bytes)).unwrap();
-    assert_eq!(items.len(), 49);
+    assert_eq!(items.len(), 50);
 
     for removed in [
         "clarp-countdown",
@@ -319,6 +319,7 @@ fn repo_manifest_keeps_ten_core_skills_and_gates_connectors_on_the_cli() {
         "pod-org-compliance",
         "pod-janitors",
         "pod-calls",
+        "pod-browser-handoff",
         "pod-oracle-contact",
         "pod-issue-reporting",
         "pod-switch-agent-host",

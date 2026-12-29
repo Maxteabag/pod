@@ -93,5 +93,9 @@ pub struct ArtifactCardVm {
     pub countdown_set: bool,
     pub countdown_at: i32,
     pub countdown_line: String,
+    /// A handed-over browser that is still open, and when it closes by
+    /// itself, on the cards' clock.
+    pub handoff_active: bool,
+    pub handoff_until: i32,
 }
 

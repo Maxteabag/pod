@@ -1,0 +1,168 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Palette, ChromeText, Look } from "theme.slint";
+import { IconButton, TextButton } from "kit/buttons.slint";
+import { Label, Caption } from "kit/labels.slint";
+import { Modal } from "dialogs.slint";
+import { ArtifactBridge } from "artifacts.slint";
+
+// i18n-screen: live browser
+
+// The browser an agent handed over, while the user works in it.
+export global BrowserHandoffBridge {
+    in property <string> title;
+    in property <string> reason;
+    // When it closes by itself, on ArtifactBridge.now's clock.
+    in property <int> until;
+    // The browser's screen, once it came.
+    in property <image> picture;
+    in property <bool> shown;
+    // Why there is no picture ("" while it connects).
+    in property <string> problem;
+    // Where the pointer is, as a fraction of the picture's width and height;
+    // a button: 0 left, 1 middle, 2 right.
+    callback pointer-moved(float, float);
+    callback pointer-button(float, float, int, bool);
+    callback pointer-wheel(float, float, float, float);
+    callback typed(string, bool);
+    // The keyboard went elsewhere: no key stays down in the browser.
+    callback let-go();
+    callback connect-again();
+    callback finish();
+    callback leave();
+}
+
+// The live browser over the window: its picture takes the pointer and every
+// key, so that Escape, Tab and the shortcuts reach the page in it. The close
+// button, or a click outside, puts it away and leaves it open for the agent.
+export component BrowserHandoffViewer inherits Modal {
+    card-id: "browser-handoff";
+    dismissed => { BrowserHandoffBridge.leave(); }
+    property <float> ratio: BrowserHandoffBridge.shown && BrowserHandoffBridge.picture.height > 0
+        ? BrowserHandoffBridge.picture.width / BrowserHandoffBridge.picture.height : 1.6;
+    // The title and the reason, a line each.
+    property <length> head-height: Math.max(Grid.u20, (ChromeText.heading + ChromeText.detail) * 1.5 + Space.pin);
+    property <length> stage-top: root.card-inset + root.head-height + Space.medium;
+    property <length> room-across: Math.max(Grid.pixel, root.width - 2 * Space.section - 2 * root.card-inset);
+    property <length> room-down: Math.max(Grid.pixel, root.height-limit - root.stage-top - root.card-inset);
+    // As large as the window lets it be, in its own proportions.
+    property <length> stage-width: Math.min(root.room-across, root.room-down * root.ratio);
+    property <length> stage-height: root.stage-width / root.ratio;
+    card-width: root.stage-width + 2 * root.card-inset;
+    card-height: root.stage-top + root.stage-height + root.card-inset;
+
+    keys := FocusScope {
+        init => { self.focus(); }
+        changed has-focus => { if (!self.has-focus) { BrowserHandoffBridge.let-go(); } }
+        key-pressed(event) => {
+            BrowserHandoffBridge.typed(event.text, true);
+            accept
+        }
+        key-released(event) => {
+            BrowserHandoffBridge.typed(event.text, false);
+            accept
+        }
+    }
+    HorizontalLayout {
+        x: root.card-inset;
+        y: root.card-inset;
+        width: root.body-width;
+        height: root.head-height;
+        spacing: Space.room;
+        cross-axis-alignment: center;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Space.pin;
+            Label {
+                text: BrowserHandoffBridge.title;
+                font-size: ChromeText.heading;
+                font-weight: 600;
+            }
+            Caption { text: BrowserHandoffBridge.reason; }
+        }
+        Caption {
+            horizontal-stretch: 0;
+            min-width: self.preferred-width;
+            accessible-id: "browser-handoff-clock";
+            // i18n: live browser window and its card in the chat: how long the browser stays open; {} is minutes and seconds ("4:12")
+            text: @tr("Open for {}", ArtifactBridge.media-position(Math.max(0, BrowserHandoffBridge.until - ArtifactBridge.now), -1, 0));
+        }
+        TextButton {
+            accessible-id: "browser-handoff-done";
+            primary: true;
+            // i18n: live browser window and its card in the chat, button: the user has finished in the browser and gives it back to the agent
+            text: @tr("browser" => "Done");
+            clicked => { BrowserHandoffBridge.finish(); }
+        }
+        IconButton {
+            size: Grid.u14;
+            icon: @image-url("icons/close.svg");
+            // i18n: live browser window, icon button that puts the window away; the browser stays open for the agent (verb)
+            label: @tr("Close");
+            align-tip-end: true;
+            clicked => { BrowserHandoffBridge.leave(); }
+        }
+    }
+    stage := Rectangle {
+        x: root.card-inset;
+        y: root.stage-top;
+        width: root.stage-width;
+        height: root.stage-height;
+        border-radius: Look.r-control;
+        background: Palette.sunken;
+        clip: true;
+        accessible-role: groupbox;
+        accessible-id: "browser-handoff-stage";
+        accessible-label: BrowserHandoffBridge.title;
+        if BrowserHandoffBridge.shown: Image {
+            width: parent.width;
+            height: parent.height;
+            source: BrowserHandoffBridge.picture;
+            image-fit: fill;
+            accessible-role: none;
+        }
+        if BrowserHandoffBridge.shown && BrowserHandoffBridge.problem == "": TouchArea {
+            function across() -> float { return Math.clamp(self.mouse-x / self.width, 0, 1); }
+            function down() -> float { return Math.clamp(self.mouse-y / self.height, 0, 1); }
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.move) {
+                    BrowserHandoffBridge.pointer-moved(self.across(), self.down());
+                } else {
+                    keys.focus();
+                    BrowserHandoffBridge.pointer-button(self.across(), self.down(),
+                        event.button == PointerEventButton.middle ? 1 : event.button == PointerEventButton.right ? 2 : 0,
+                        event.kind == PointerEventKind.down);
+                }
+            }
+            scroll-event(event) => {
+                BrowserHandoffBridge.pointer-wheel(self.across(), self.down(), event.delta-x / Grid.pixel, event.delta-y / Grid.pixel);
+                accept
+            }
+        }
+        if !BrowserHandoffBridge.shown || BrowserHandoffBridge.problem != "": Rectangle {
+            background: BrowserHandoffBridge.shown ? Palette.scrim : transparent;
+            VerticalLayout {
+                alignment: center;
+                spacing: Space.medium;
+                padding: Space.large;
+                Label {
+                    accessible-id: "browser-handoff-problem";
+                    accessible-role: text;
+                    accessible-label: self.text;
+                    text: BrowserHandoffBridge.problem != "" ? BrowserHandoffBridge.problem
+                        // i18n: live browser window, shown in place of the picture until it arrives
+                        : @tr("Opening the browser…");
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+                if BrowserHandoffBridge.problem != "": HorizontalLayout {
+                    alignment: center;
+                    TextButton {
+                        // i18n: live browser window, button under a message that the picture was lost: connect again
+                        text: @tr("Try again");
+                        clicked => { BrowserHandoffBridge.connect-again(); }
+                    }
+                }
+            }
+        }
+    }
+}

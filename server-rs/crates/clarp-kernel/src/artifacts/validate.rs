@@ -215,6 +215,14 @@ fn required_fields(kind: &str) -> &'static [&'static str] {
         "audio" | "video" | "file" => &["url", "mime_type", "file_name"],
         "release" => &["version"],
         "directory" => &["root", "relative_path"],
+        super::browser_handoffs::KIND => &[
+            "handoff_id",
+            "title",
+            "reason",
+            "status",
+            "expires_at_ms",
+            "ws_path",
+        ],
         "workflow_run" => &["provider", "run_id", "run_url", "workflow_name"],
         _ => &[],
     }

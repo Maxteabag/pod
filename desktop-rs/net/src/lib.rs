@@ -19,6 +19,7 @@ pub use org_enterprise::unconfirmed as edge_unconfirmed;
 pub mod pairing;
 pub mod probe;
 mod sse;
+pub mod rfb;
 pub mod terminal;
 pub mod uploads;
 

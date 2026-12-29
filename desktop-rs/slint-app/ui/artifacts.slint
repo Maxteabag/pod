@@ -11,7 +11,7 @@ import {
     ArtifactItem, ArtifactBridge, ArtifactLook,
 } from "artifacts/models.slint";
 import {
-    HintRow, CountdownBody, DecisionBody, VideoBody, MediaBody, ProgressBody,
+    HintRow, CountdownBody, HandoffBody, DecisionBody, VideoBody, MediaBody, ProgressBody,
 } from "artifacts/bodies.slint";
 import { FormConfirmDialog, FormBody } from "artifacts/forms.slint";
 
@@ -190,6 +190,7 @@ export component ArtifactCard inherits Rectangle {
             lane-width: Math.max(0px, root.width - 2 * Space.room);
         }
         if root.artifact.kind == "countdown": CountdownBody { artifact: root.artifact; }
+        if root.artifact.kind == "browser_handoff": HandoffBody { artifact: root.artifact; measuring: root.measuring; }
         if root.decision: DecisionBody { artifact: root.artifact; measuring: root.measuring; }
         if root.artifact.spec-state != "": FormBody { artifact: root.artifact; measuring: root.measuring; }
         // Measure at the painted width. A short excerpt takes just one

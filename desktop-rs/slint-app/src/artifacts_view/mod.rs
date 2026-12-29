@@ -155,6 +155,8 @@ pub fn artifact_item(artifact: &Value) -> ArtifactItem {
         countdown_set: vm.countdown_set,
         countdown_at: vm.countdown_at,
         countdown_line: vm.countdown_line.into(),
+        handoff_active: vm.handoff_active,
+        handoff_until: vm.handoff_until,
         ..ArtifactItem::default()
     };
     if !vm.note.is_empty() {
@@ -250,7 +252,7 @@ pub(crate) fn refresh_audio_cards(app: &App) {
         let mut clock = false;
         for model in pane.card_models() {
             for (index, mut item) in model.iter().enumerate() {
-                clock |= item.kind == "countdown";
+                clock |= item.kind == "countdown" || item.handoff_active;
                 if item.kind != "audio" || item.player_key.is_empty() { continue; }
                 let old = item.clone();
                 media_fields(&mut item);

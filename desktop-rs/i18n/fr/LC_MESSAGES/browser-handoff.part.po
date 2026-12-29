@@ -1,0 +1,54 @@
+#. artifact card kind label: the browser an agent has open, handed to the user (noun)
+msgid "Live browser"
+msgstr "Navigateur en direct"
+
+#. live browser card, button: see and use the browser the agent has open (imperative)
+msgid "Open live browser"
+msgstr "Ouvrir le navigateur"
+
+#. live browser window and its card in the chat: how long the browser stays open; {} is minutes and seconds ("4:12")
+msgid "Open for {}"
+msgstr "Ouvert pendant {}"
+
+#. live browser window and its card in the chat, button: the user has finished in the browser and gives it back to the agent
+msgctxt "browser"
+msgid "Done"
+msgstr "Terminé"
+
+#. live browser card in the chat, button: the user will not do what the agent asked for in the browser
+msgctxt "browser"
+msgid "Cancel"
+msgstr "Annuler"
+
+#. live browser window, shown in place of the picture until it arrives
+msgid "Opening the browser…"
+msgstr "Ouverture du navigateur…"
+
+#. live browser window, error: the computer the browser runs on is not connected
+msgid "The agent's computer is not connected."
+msgstr "L’ordinateur de l’agent n’est pas connecté."
+
+#. live browser window, message: the computer closed the picture, usually because the agent has its browser back
+msgid "The browser was closed."
+msgstr "Le navigateur a été fermé."
+
+#. live browser window, error: the picture could not be understood; {} is the technical detail (English)
+msgid "The browser's picture could not be read ({})."
+msgstr "L’image du navigateur n’a pas pu être lue ({})."
+
+#. live browser window, error: {} is the technical reason
+msgid "The connection to the browser was lost: {}."
+msgstr "La connexion au navigateur a été perdue : {}."
+
+#. live browser window, the reason after "The connection to the browser was lost:" (lower case, no full stop)
+msgid "it closed without a word"
+msgstr "elle s’est fermée sans explication"
+
+#. live browser window, error: the agent set up the browser with a password this app does not have
+msgid "The agent's browser asks for a password, so it cannot be shown."
+msgstr "Le navigateur de l’agent demande un mot de passe et ne peut donc pas être affiché."
+
+#. live browser card, status badge: the user finished in the browser
+msgctxt "badge"
+msgid "Done"
+msgstr "Terminé"

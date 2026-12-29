@@ -19,6 +19,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
 use clarp_actor::{Actor, ActorError, Kept, Outputs};
+use clarp_kernel::artifacts::browser_handoffs;
 use clarp_kernel::artifacts::decisions::{self, Ask, Given, OnBehalf};
 use clarp_kernel::artifacts::form_cards;
 use clarp_kernel::artifacts::forms::{self, Sent, Submission};
@@ -57,6 +58,7 @@ mod cache;
 pub(crate) mod claims;
 mod decision_routes;
 mod detail;
+pub(crate) mod handoffs;
 mod inbox;
 pub(crate) mod libraries;
 mod library_tree;
@@ -198,6 +200,12 @@ pub enum Want {
         taken_elsewhere: bool,
         /// And has not thrown it away.
         live_elsewhere: bool,
+    },
+    /// The live browser an agent handed to its user is over ([`crate::browser_handoff`]).
+    EndHandoff {
+        artifact_id: String,
+        handoff_id: String,
+        end: browser_handoffs::End,
     },
     MoveLibrary {
         artifact_id: String,

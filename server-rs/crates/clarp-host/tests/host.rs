@@ -67,6 +67,8 @@ mod body_text;
 mod bound_privacy;
 #[path = "host/bounded_close.rs"]
 mod bounded_close;
+#[path = "host/browser_handoff.rs"]
+mod browser_handoff;
 #[path = "host/call_hangup_drain.rs"]
 mod call_hangup_drain;
 #[path = "host/call_opening.rs"]

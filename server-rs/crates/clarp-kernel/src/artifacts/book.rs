@@ -118,6 +118,11 @@ impl Artifact {
                 item[key] = value.clone();
             }
         }
+        if self.kind == browser_handoffs::KIND {
+            for (key, value) in clarp_artifacts::model::handoff_fields(&payload) {
+                item[key] = value.clone();
+            }
+        }
         // A report's page is not here: whoever answers with this row puts it back, or says
         // what was left out ([`reports::with_page`], [`reports::without_page`]).
         if let Some(page) = &self.page {
@@ -374,7 +379,7 @@ impl ArtifactBook {
         };
         if matches!(
             current.kind.as_str(),
-            "decision" | "question" | "plan" | "widget"
+            "decision" | "question" | "plan" | "widget" | browser_handoffs::KIND
         ) {
             return refuse(format!(
                 "{} must use its dedicated lifecycle endpoint",

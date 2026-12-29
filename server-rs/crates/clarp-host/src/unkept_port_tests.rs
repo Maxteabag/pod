@@ -144,6 +144,7 @@ impl Place {
                 self.dir.join(crate::search::SEARCH_DB),
             )),
             terminals: Arc::default(),
+            handoffs: Arc::default(),
             ears: Arc::new(crate::heard::Ears::new(&config, &fleet).await.unwrap()),
             seats: Arc::new(crate::seats::Desk::new("", false)),
             faces: Arc::new(crate::faces::Faces::new(None)),

@@ -444,6 +444,10 @@ pub(super) fn hint_clicked(app: &App, window: &AppWindow, id: &str, action: &str
         "send" => send(app, id),
         "discard" => discard(app, id),
         "keep-draft" => app.focus_transcript(),
+        "handoff-done" | "handoff-cancel" => {
+            app.engine.borrow_mut().end_handoff(id, action == "handoff-done");
+            crate::pump();
+        }
         "seek" => {
             nudge(app, window, 1);
         }

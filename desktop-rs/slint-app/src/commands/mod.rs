@@ -474,6 +474,10 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
     }
     let effective = keyboard::effective_modifiers(held);
     let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return false };
+    // Every key goes to the page in a handed-over browser.
+    if crate::handoff_view::is_open(&app) && !app.switcher.borrow().open {
+        return false;
+    }
     let control = effective.shortcut_control();
     let keyboard::Modifiers { alt, shift, .. } = effective;
 

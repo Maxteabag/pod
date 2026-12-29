@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Local Human Verification</title>
+<style>
+  body { margin: 0; font: 18px/1.5 "DejaVu Sans", "Noto Sans", sans-serif; background: #eef1f6; color: #1c2333; }
+  main { width: 560px; margin: 150px auto; padding: 36px 40px; background: #fff; border: 1px solid #d5dbe6; border-radius: 10px; }
+  h1 { margin: 0 0 6px; font-size: 26px; }
+  p { margin: 0 0 24px; color: #55607a; }
+  #box { display: flex; align-items: center; gap: 18px; padding: 18px; border: 1px solid #c4ccda; border-radius: 6px; cursor: pointer; }
+  /* The one thing on the page in this colour: who looks at the picture finds the box by it. */
+  #tick { width: 32px; height: 32px; box-sizing: border-box; border: 6px solid #d6006e; background: #fff; }
+  .verified #tick { border-color: #11884a; background: #11884a; }
+  #state { margin-top: 24px; font-weight: 700; color: #a3261b; }
+  .verified #state { color: #11884a; }
+</style>
+<main id="card">
+  <h1>Local Human Verification</h1>
+  <p>This test page lets a person through who moves the mouse to the box and clicks it.</p>
+  <div id="box" role="checkbox" aria-checked="false"><div id="tick"></div><span>I am a person</span></div>
+  <div id="state">NOT VERIFIED</div>
+</main>
+<script>
+  // What a script can fake is not counted: only events the browser itself says came from input.
+  const path = [];
+  addEventListener("mousemove", (event) => {
+    if (event.isTrusted) path.push([event.clientX, event.clientY]);
+  });
+  document.getElementById("box").addEventListener("click", async (event) => {
+    if (!event.isTrusted) return;
+    const answer = await fetch("/verify", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ challenge: "@CHALLENGE@", path: path.slice(-200), at: [event.clientX, event.clientY] }),
+    });
+    const said = await answer.json();
+    document.getElementById("state").textContent = said.state;
+    document.getElementById("card").classList.toggle("verified", said.state === "VERIFIED");
+    document.getElementById("box").setAttribute("aria-checked", String(said.state === "VERIFIED"));
+  });
+</script>
+</html>

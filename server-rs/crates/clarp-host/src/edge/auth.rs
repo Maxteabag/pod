@@ -374,7 +374,13 @@ pub(super) async fn authorize(
     ) {
         wait
     } else {
-        match who(&app, &request, local && !listed, listed) {
+        // A client that cannot say who it is while it opens a socket shows the ticket its owner
+        // got for that one socket. Whoever does say who they are is taken at their word.
+        let known = who(&app, &request, local && !listed, listed).or_else(|| {
+            crate::browser_handoff::ticket_holder(&app, request.method(), request.uri())
+                .map(|owner| (owner, Presented::Address))
+        });
+        match known {
             None => {
                 let source = failure_source_of(&request);
                 let too_many = app

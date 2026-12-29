@@ -145,6 +145,8 @@ pub struct Parts {
     pub search: Arc<crate::search::Desk>,
     /// Resumable interactive terminal sessions kept across transient disconnects.
     pub terminals: Arc<crate::terminal::Registry>,
+    /// The live browsers agents have handed to the owner.
+    pub handoffs: Arc<crate::browser_handoff::Desk>,
     /// Pre-serialized `/agents/snapshot` cache for owner/device reads, keyed by fleet/view/config
     /// state so unchanged polls answer 304 or cached `Bytes` without re-serializing all rows.
     pub snapshot_cache: Arc<SnapshotCache>,
@@ -308,6 +310,7 @@ pub(super) fn served(app: &App) -> Router<App> {
         .merge(crate::screens::routes())
         .merge(crate::vocabulary::routes())
         .merge(crate::terminal::routes())
+        .merge(crate::browser_handoff::routes())
         .merge(crate::listening::routes())
         .merge(crate::voice::routes())
         .merge(crate::voices::routes())

@@ -91,6 +91,23 @@ pub(super) fn project_card(
             fill_countdown_fields(&mut item, artifact, &status);
             item.note = text(artifact, "content").trim().to_owned();
         }
+        "browser_handoff" => {
+            // The Host gives the reason as the summary too.
+            item.context = text(artifact, "reason");
+            item.summary = String::new();
+            match status.as_str() {
+                "active" => {
+                    item.handoff_active = true;
+                    item.handoff_until = (number(artifact, "expires_at_ms") / 1000 - epoch())
+                        .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+                    // i18n: live browser card, button: see and use the browser the agent has open (imperative)
+                    item.action = tr!("Open live browser");
+                }
+                // i18n: live browser card, status badge: the user finished in the browser
+                "completed" => item.badge = tr!("badge" => "Done"),
+                _ => {}
+            }
+        }
         "decision" | "question" => fill_decision_fields(&mut item, artifact),
         "plan" => fill_plan_fields(&mut item, artifact, &items, total, completed),
         "directory" => {
@@ -315,7 +332,7 @@ pub(super) fn project_card(
     // Canvas can show the publication even without an inline body or a
     // playable source. Keep decision controls and invalid paths separate.
     if item.action.is_empty() && !item.id.is_empty()
-        && !matches!(kind.as_str(), "decision" | "question" | "directory" | "countdown")
+        && !matches!(kind.as_str(), "decision" | "question" | "directory" | "countdown" | "browser_handoff")
     {
         // i18n: Open an artifact in the Canvas panel.
         item.action = tr!("Open canvas");

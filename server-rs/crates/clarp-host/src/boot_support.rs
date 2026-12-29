@@ -310,6 +310,7 @@ pub(crate) async fn finish_startup(
         .map_err(|e| e.words().to_owned())?;
     steps.mark("gallery");
     clarp_host::media_manage::recover(app).await;
+    clarp_host::browser_handoff::recover(app).await;
     steps.mark("media");
     app.start.reach(clarp_host::start::Stage::Started);
     steps.mark("ready");

@@ -1081,6 +1081,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "clarp-core",
+ "flate2",
  "futures-util",
  "httparse",
  "httpdate",

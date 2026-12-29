@@ -400,6 +400,18 @@ impl Socket {
         self
     }
 
+    /// Names the protocol inside the socket that this route speaks, for a client that asks for
+    /// it by name (`Sec-WebSocket-Protocol`): a browser gives a socket up when what it asked for
+    /// is not named back. One that asks for none is told none. The relay opens its client's
+    /// socket itself and names nothing.
+    pub(crate) fn speaking(self, protocol: &'static str) -> Self {
+        let asked = self.0.map(|asked| match asked {
+            Asked::Door(upgrade) => Asked::Door(Box::new(upgrade.protocols([protocol]))),
+            carried @ Asked::Carried(_) => carried,
+        });
+        Self(asked, self.1)
+    }
+
     /// Opens the socket and has `serve` serve it; the answer says that it was opened. The
     /// socket is closed when `serve` is done, if it has not closed it itself.
     pub fn open<F, Served>(self, serve: F) -> Response

@@ -2,6 +2,13 @@ use super::*;
 
 // i18n-screen: updates
 
+/// The way to a handed-over browser ([`Engine::handoff_door`]).
+pub struct HandoffDoor {
+    pub base: String,
+    pub token: String,
+    pub handoff_id: String,
+}
+
 impl Engine {
     /// Answers an artifact's decision (iOS `submitDecision`): `action` is
     /// `resolve` with `{"choice"}` or `{"answer"}`, or `dismiss`; always
@@ -30,6 +37,32 @@ impl Engine {
         self.changes.push(Change::Updates);
         let path = format!("/decisions/{}/{action}", clarp_core::endpoint::percent_encode_segment(decision_id));
         self.api.post_json(&format!("decision-answer:{artifact_id}|{decision_id}"), &path, body, None);
+    }
+
+    /// The way to the browser a card hands over: the Host that made the card,
+    /// and this device's token there.
+    pub fn handoff_door(&self, artifact_id: &str) -> Option<HandoffDoor> {
+        let (row, owner) = self.artifact_with_owner(artifact_id)?;
+        let handoff_id = row.get("handoff_id").and_then(Value::as_str).filter(|id| !id.is_empty())?;
+        Some(HandoffDoor { base: owner.base_url.clone(), token: owner.token.clone(), handoff_id: handoff_id.to_owned() })
+    }
+
+    /// Gives a handed-over browser back to its agent, done or not
+    /// (`POST /browser-handoffs/{id}/done` or `/cancel`).
+    pub fn end_handoff(&mut self, artifact_id: &str, done: bool) {
+        let Some(door) = self.handoff_door(artifact_id) else { return };
+        let Some(owner) = self.form_owner_mut(artifact_id) else { return };
+        let key = format!("handoff:{artifact_id}");
+        if owner.updates.pending_actions.contains_key(&key) {
+            return;
+        }
+        owner.updates.pending_actions.insert(key, artifact_id.to_owned());
+        // i18n: card status while its answer goes to the computer
+        owner.updates.put_artifact_status(artifact_id.to_owned(), (tr!("Sending…"), StatusTone::Plain));
+        owner.changes.push(Change::Updates);
+        let id = clarp_core::endpoint::percent_encode_segment(&door.handoff_id);
+        let path = format!("/browser-handoffs/{id}/{}", if done { "done" } else { "cancel" });
+        owner.api.post_json(&format!("handoff-end:{artifact_id}"), &path, json!({}), None);
     }
 
     /// Removes a non-decision artifact from Clarp (`POST /artifacts/{id}/discard`).

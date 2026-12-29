@@ -150,6 +150,14 @@ BlockBridge open_message_sources void string,string
 BlockBridge plan_approve void string,string,string
 BlockBridge plan_request_changes void string,string,string
 BlockBridge save_message_artifact void string,string
+BrowserHandoffBridge connect_again void -
+BrowserHandoffBridge finish void -
+BrowserHandoffBridge leave void -
+BrowserHandoffBridge let_go void -
+BrowserHandoffBridge pointer_button void float,float,int,bool
+BrowserHandoffBridge pointer_moved void float,float
+BrowserHandoffBridge pointer_wheel void float,float,float,float
+BrowserHandoffBridge typed void string,bool
 ChatMenu artifacts void -
 ChatMenu clear_history void -
 ChatMenu follow_branch void string,string,bool

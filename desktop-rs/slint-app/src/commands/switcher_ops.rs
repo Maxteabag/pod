@@ -555,6 +555,7 @@ pub fn close_overlay(app: &App, window: &AppWindow) {
         crate::playback::release_idle();
     }
     crate::stories_view::on_overlay_closed(&closed);
+    crate::handoff_view::on_overlay_closed(window, &closed);
     crate::artifact_panel::on_overlay_closed(window, &closed);
     crate::artifact_panel::sync_webview(app, window);
     crate::motion::sync(app, window);

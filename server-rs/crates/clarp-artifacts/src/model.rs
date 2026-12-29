@@ -58,6 +58,16 @@ pub fn widget_fields(
     })
 }
 
+/// What a client needs to draw a `browser_handoff` artifact and open its browser, promoted onto
+/// its row in every representation. The payload's `status` is not among them: the row has one.
+pub fn handoff_fields(
+    payload: &serde_json::Map<String, Value>,
+) -> impl Iterator<Item = (&'static str, &Value)> {
+    ["handoff_id", "reason", "expires_at_ms", "ws_path"]
+        .into_iter()
+        .filter_map(|key| Some((key, payload.get(key)?)))
+}
+
 /// Payload keys promoted to top-level wire rows when they hold a JSON integer.
 pub const INTEGER_FIELDS: [&str; 9] = [
     "duration_ms",

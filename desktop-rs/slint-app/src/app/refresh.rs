@@ -501,6 +501,7 @@ impl App {
             skills_inspector_view::sync(self, &window);
         }
         crate::edit_history_view::refresh(self, &window, changes);
+        crate::handoff_view::refresh(self, &window);
         if plan.preferences {
             crate::proactive_audit_view::refresh(self, &window);
         }

@@ -23,6 +23,7 @@ import { QuickSummonOverlay, QuickSummonToast, QuickSummonBridge } from "quick_s
 import { SkillsInspector } from "skills_inspector.slint";
 import { EditHistoryDialog } from "edit_history.slint";
 import { ProactiveAuditDialog } from "proactive_audit.slint";
+import { BrowserHandoffViewer } from "browser_handoff.slint";
 import { ThemeStudio } from "studio.slint";
 import { PrefEditorDialog, PrefConfirmDialog } from "prefs.slint";
 import { HelpOverlay, SaveToast } from "chrome_overlays.slint";
@@ -275,6 +276,10 @@ export component AppOverlays inherits Rectangle {
         link-clicked(url) => { root.link-clicked(url); }
     }
     if root.overlay == "proactive-audit": ProactiveAuditDialog {
+        width: parent.width;
+        height: parent.height;
+    }
+    if root.overlay == "browser-handoff": BrowserHandoffViewer {
         width: parent.width;
         height: parent.height;
     }

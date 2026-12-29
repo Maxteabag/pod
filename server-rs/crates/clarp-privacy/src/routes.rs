@@ -87,6 +87,8 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/artifact-types", NoWords),
     ("/artifact-types/{type_id}", NoWords),
     ("/artifacts", Words(Query)),
+    ("/browser-handoffs/{id}", Words(Nobody)),
+    ("/browser-handoffs/{id}/ws", OwnerOnly(Nobody)),
     ("/artifact-libraries", NoWords),
     ("/artifacts/playback-history", Words(Query)),
     ("/artifacts/{*rest}", Words(Artifact(1))),

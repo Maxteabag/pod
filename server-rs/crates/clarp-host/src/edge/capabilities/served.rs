@@ -5,6 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // `/browser-handoffs`: an agent's live private browser, seen and worked by its owner.
+    ("browser_handoff", 335),
     // `checks` and `unsettled` on `GET /recordings/sessions/{id}/live-agent`: what it made of the words.
     ("live_agent_inspector", 334),
     // Which Live Agent phone actions run at once and what their receipts can undo.

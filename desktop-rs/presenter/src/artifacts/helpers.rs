@@ -143,6 +143,8 @@ pub fn card_label(kind: &str) -> String {
         "report" => tr!("Report"),
         // i18n: artifact card kind label: a countdown to a time
         "countdown" => tr!("Countdown"),
+        // i18n: artifact card kind label: the browser an agent has open, handed to the user (noun)
+        "browser_handoff" => tr!("Live browser"),
         // i18n: artifact card kind label: a decision to make (noun)
         "decision" => tr!("Decision"),
         // i18n: artifact card kind label: a question to answer (noun)

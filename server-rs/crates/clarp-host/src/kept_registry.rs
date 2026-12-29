@@ -14,6 +14,7 @@ pub static REGISTRY: &[&[crate::kept::Kind]] = &[
     crate::android_chip::KEPT,
     crate::audio::KEPT,
     crate::bound_privacy::KEPT,
+    crate::browser_handoff::KEPT,
     crate::chip::KEPT,
     crate::edge::KEPT,
     crate::controller_actions::KEPT,
