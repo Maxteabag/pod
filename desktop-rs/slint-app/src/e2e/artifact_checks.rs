@@ -264,7 +264,7 @@ fn html_form_stages(out: &str) -> Vec<Stage> {
             headless::press("k");
             true
         })),
-        ("first form selected", Box::new(|_, window, elapsed| {
+        ("first form selected", Box::new(|app, window, elapsed| {
             if selected(window) != "form-trip" {
                 if elapsed > Duration::from_secs(2) {
                     check(false, &format!("K again moves up the cards: {:?}", selected(window)));
@@ -272,9 +272,20 @@ fn html_form_stages(out: &str) -> Vec<Stage> {
                 }
                 return false;
             }
+            if crate::artifacts_view::selected(app).as_deref() != Some("form-trip") {
+                return false;
+            }
             check(true, "K again moves up the cards, one at a time");
             headless::press("j");
+            check(selected(window) == "form-report", "J reaches the next form");
             headless::press("k");
+            check(selected(window) == "form-trip", "K immediately reverses the pending step");
+            true
+        })),
+        ("open the visible form", Box::new(|app, _, _| {
+            if crate::artifacts_view::selected(app).as_deref() != Some("form-trip") {
+                return false;
+            }
             headless::press("o");
             true
         })),
@@ -366,26 +377,22 @@ fn html_form_stages(out: &str) -> Vec<Stage> {
             check(status.starts_with("Not sent") && status.contains("changed in the meantime"), &format!("a refused answer says why: {status:?}"));
             let _ = &form_url3;
             shot(&out, "artifacts-02-html-form");
-            app_now().focus_transcript();
+            let app = app_now();
+            crate::artifacts_view::leave(&app);
+            app.focus_transcript();
+            app.to_latest();
             true
         })),
         ("a click opens a card", Box::new(|_, window, elapsed| {
-            if elapsed < Duration::from_millis(400) {
+            if !report().at_end || elapsed < Duration::from_millis(400) {
                 return false;
             }
-            // A real pointer click, down the left of the chat from the
-            // bottom: the latest row is a card, the rows above are prose.
             let before = opened().len();
-            let mut clicked = None;
-            for y in (300..=700).rev().step_by(12) {
-                super::click_at(window, 560.0, y as f32);
-                if opened().len() > before {
-                    clicked = Some(y);
-                    break;
-                }
+            if !crate::e2e::native_ui_checks::click("html-card:form-stale") {
+                return false;
             }
             let url = opened().last().cloned().unwrap_or_default();
-            check(clicked.is_some() && url.contains("/form/"), &format!("clicking the latest card opens its form (at y {clicked:?}): {url}"));
+            check(opened().len() == before + 1 && url.contains("/form/"), &format!("one click on the latest card opens its form: {url}"));
             check(selected(window) == "form-stale", &format!("and puts the keyboard on it: {:?}", selected(window)));
             true
         })),

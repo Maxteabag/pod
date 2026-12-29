@@ -334,15 +334,20 @@ fn big_report_stages(_out: &str) -> Vec<Stage> {
             true
         })),
         launched("a report with a grant", cells[6].clone(), "Agentretten"),
-        ("pointer click", Box::new(move |app, window, _| {
+        ("show the connected copy", Box::new(|app, _, _| {
+            // Opening through a command does not scroll the chat. Its next
+            // card may have only an edge in view after the keyboard steps.
+            crate::artifacts_view::leave(app);
             app.focus_transcript();
-            let Some((x, y, width, height)) = crate::artifacts_view::card_rect(app, "big-net") else {
-                return false;
-            };
-            // The browser records a launch only after it has read the page.
-            // Click the mounted card once and let the next stage await that log.
-            crate::e2e::click_at(window, x + width / 2.0, y + height / 2.0);
+            app.to_latest();
             true
+        })),
+        ("pointer click", Box::new(|_, _, elapsed| {
+            if !report().at_end || elapsed < Duration::from_millis(400) {
+                return false;
+            }
+            // One click on the mounted card, then await the browser's log.
+            crate::e2e::native_ui_checks::click("html-card:big-net")
         })),
         launched("pointer", cells[7].clone(), "Agentretten"),
         ("alive", Box::new(move |_, window, _| {

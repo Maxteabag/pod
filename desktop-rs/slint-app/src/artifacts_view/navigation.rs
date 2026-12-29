@@ -529,8 +529,8 @@ pub fn selected(app: &App) -> Option<String> {
 }
 
 /// J/K: the next or previous card in the chat, scrolled into view when it
-/// is not (all) on screen. Only a card on screen is stepped from (a cursor
-/// left on a card the reader scrolled away from is not), and there is no
+/// is not (all) on screen. Step from a visible card or the target still
+/// being brought into view. Reader scrolling cancels that seek. There is no
 /// step past the first or last card. From none, J is the topmost card on
 /// screen and K the lowest; with none on screen nothing happens, so K at
 /// the latest message never sends the reader to a card far up. Only these
@@ -541,8 +541,12 @@ pub fn step(app: &App, direction: i32) {
     }
     let ids = selectables(app);
     let cursor = app.artifact_cursor.borrow().clone();
-    let at = selected(app).and_then(|selected| ids.iter().position(|i| *i == selected));
+    // Two tall previews can be a viewport apart. Rapid steps must count
+    // from the last requested card even before the list paints it. Opening
+    // and discarding still require the actual card to be on screen.
     let shown = on_screen(app);
+    let moving = SEEK.with_borrow(|seek| seek.as_ref().is_some_and(|s| s.id == cursor));
+    let at = ids.iter().position(|id| id == &cursor && (moving || shown.contains(id)));
     let next = match at {
         Some(index) => match index.checked_add_signed(direction as isize).filter(|next| *next < ids.len()) {
             Some(next) => next,
