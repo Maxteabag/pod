@@ -180,3 +180,44 @@ fn a_reading_that_goes_on_uses_a_read_only_driver_that_stays() {
     assert!(matches!(acp.next_answer(refused), Some(Err(_))));
     assert_eq!(acp.next_answer(r#"{"clarp":"steer","sent":true}"#), None);
 }
+
+/// Antigravity leaves out the end of a message that is too long, which is where the user's new
+/// message stands after the record of the conversation.
+#[test]
+fn a_record_too_long_to_pass_on_gives_up_its_oldest_messages_and_never_the_new_one() {
+    let record = |messages: usize| {
+        let said: Vec<(bool, String)> = (0..messages)
+            .map(|n| (n % 2 == 0, format!("m{n}: {}", "ø".repeat(5_000))))
+            .collect();
+        let said: Vec<(bool, &str)> = said.iter().map(|(by, text)| (*by, text.as_str())).collect();
+        let head = Some("[Clarp: the summary of what is older]");
+        let opening = told::carried_opening("Antigravity", "Codex", head, &said, usize::MAX);
+        told::opened(opening.as_deref(), "The new message")
+    };
+    let long = record(40);
+    assert!(long.len() > 390_000);
+    let sent = order(&spec(&long));
+    for text in [&sent.prompt, &sent.headed] {
+        assert!(text.len() <= fits::PASSED_ON, "{}", text.len());
+        assert!(
+            text.len() > fits::PASSED_ON - 10_200,
+            "no more than it must"
+        );
+        assert!(text.ends_with("The new message") && text.contains("m39: "));
+        assert!(text.contains("the summary of what is older") && !text.contains("m0: "));
+        assert!(text.contains("Older messages are left out here"));
+        assert_eq!(told::without_restored(text), "The new message");
+    }
+    let fits = record(18);
+    assert_eq!(
+        order(&spec(&fits)).prompt,
+        fits,
+        "one that fits is as it was"
+    );
+    let own = "x".repeat(300_000);
+    assert_eq!(
+        order(&spec(&own)).prompt,
+        own,
+        "the user's own words are not cut"
+    );
+}

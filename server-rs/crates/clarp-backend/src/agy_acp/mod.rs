@@ -32,6 +32,7 @@
 //! message's answer, and its output goes on until every message agy took is answered.
 
 use std::collections::BTreeMap;
+mod fits;
 mod interpreter;
 mod tools;
 
@@ -137,7 +138,8 @@ pub fn order(spec: &TurnSpec) -> Order {
     let (headed, append) = match &spec.told {
         Some(told) => {
             let head = told.at_head(&spec.session);
-            let headed = told::headed(&head, None, &prompt);
+            let room = fits::PASSED_ON.saturating_sub(head.len() + 1_000);
+            let headed = told::headed(&head, None, &fits::fitted(prompt.clone(), room));
             let beside_the_words = told.spoken.is_some() && !prompt.trim_start().starts_with('/');
             (
                 headed,
@@ -148,8 +150,9 @@ pub fn order(spec: &TurnSpec) -> Order {
                 },
             )
         }
-        None => (prompt.clone(), String::new()),
+        None => (fits::fitted(prompt.clone(), fits::PASSED_ON), String::new()),
     };
+    let prompt = fits::fitted(prompt, fits::PASSED_ON);
     Order {
         session: given(&spec.backend_session),
         cwd: spec.cwd.display().to_string(),
