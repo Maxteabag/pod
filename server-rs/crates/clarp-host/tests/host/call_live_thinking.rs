@@ -492,7 +492,7 @@ fn it_is_off_until_the_owner_switches_it_on_and_an_agent_can_have_its_own() {
 }
 
 #[test]
-fn another_model_or_the_end_of_the_call_ends_it_and_the_call_goes_on() {
+fn another_model_ends_it_and_the_call_goes_on() {
     let at = in_a_call("thinks-no-more", Some("notes"));
     let (path, id, nonce) = at.opened();
     at.say(&path, &nonce, 1, "Is the lamp out?");
