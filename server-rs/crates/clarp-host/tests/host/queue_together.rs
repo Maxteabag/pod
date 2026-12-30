@@ -80,7 +80,8 @@ fn three_messages_that_wait_behind_a_turn_go_to_the_tool_in_one_prompt_and_are_a
         2,
         "the first message's launch, and one for the three: {prompts:?}"
     );
-    let together = clarp_kernel::told::together(&["first words", "second words", "third words"]);
+    let together =
+        clarp_kernel::told::together_before_reply(&["first words", "second words", "third words"]);
     assert!(prompts[1].contains(&together), "{prompts:?}");
     wait_for("the queue to tell each started", || {
         ["m2", "m3", "m4"].iter().all(|id| told(id, true))
@@ -200,7 +201,10 @@ fn queued_utterances_share_one_answer_only_within_their_call() {
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
     assert_eq!(prompts.len(), 4, "{prompts:?}");
-    let joined = clarp_kernel::told::together(&["first captured words", "second captured words"]);
+    let joined = clarp_kernel::told::together_before_reply(&[
+        "first captured words",
+        "second captured words",
+    ]);
     assert!(
         prompts[1].contains(&joined),
         "{prompt:?}",

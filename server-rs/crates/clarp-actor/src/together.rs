@@ -20,7 +20,7 @@ use clarp_kernel::agent::Command;
 use clarp_kernel::conversation::Message;
 use clarp_kernel::steering::Join;
 use clarp_kernel::told;
-use clarp_kernel::turn::{Admission, Origin, TurnId};
+use clarp_kernel::turn::{Admission, Origin, Outcome, Turn, TurnId};
 
 use super::{Actor, ActorError, Outputs, steering};
 
@@ -106,8 +106,9 @@ pub(super) fn sender_label(message: &Message) -> String {
     }
 }
 
-/// The words of the messages a turn begins with, as its tool is given them: one alone as it is.
-pub(super) fn prompt_of(messages: &[&Message]) -> String {
+/// The words of the messages a turn begins with, as its tool is given them: one alone as it is,
+/// unless the user sent it before the last reply was finished (`before_reply`).
+pub(super) fn prompt_of(messages: &[&Message], before_reply: bool) -> String {
     let theirs = |message: &&&Message| matches!(message.origin, Origin::Agent { .. });
     if messages.iter().filter(theirs).count() > 1 {
         let from: Vec<(String, &str)> = messages
@@ -117,10 +118,44 @@ pub(super) fn prompt_of(messages: &[&Message]) -> String {
         return told::together_from_agents(&from);
     }
     let texts: Vec<&str> = messages.iter().map(|one| one.text.as_str()).collect();
-    told::together(&texts)
+    if before_reply {
+        told::together_before_reply(&texts)
+    } else {
+        told::together(&texts)
+    }
 }
 
 impl Actor {
+    /// Whether the user sent every one of these messages, which the live turn begins with,
+    /// before the agent had finished its last reply to them. Not so when that turn was cut short
+    /// or answered another agent, whose reply the user is not shown. A spoken reply they did not
+    /// hear, and a fluid call, are told of in words of their own ([`told::unheard`],
+    /// `clarp_kernel::fluid`): nothing here may say that such a reply is not to be repeated.
+    pub(super) fn sent_before_reply(
+        &self,
+        turn: TurnId,
+        messages: &[&Message],
+    ) -> Result<bool, ActorError> {
+        let agent = self.recorder.agent();
+        let (Some(Turn::Starting(starting)), Some(last)) = (agent.live(), agent.last()) else {
+            return Ok(false);
+        };
+        let gathered = agent.gathered(turn);
+        let in_time = |accepted_at_ms: i64| accepted_at_ms < last.ended_at_ms;
+        Ok(starting.id == turn
+            && last.outcome == Outcome::Completed
+            && last.origin.is_user_send()
+            // Words steered into an earlier attempt came after that reply.
+            && messages.len() == gathered.len() + 1
+            && in_time(starting.accepted_at_ms)
+            && gathered.iter().all(|one| in_time(one.accepted_at_ms))
+            && messages.iter().all(|one| {
+                one.origin.is_user_send() && !one.unheard && one.fluid.is_none()
+            })
+            && self.mark(turn.0)?.is_none()
+            && self.mark(last.id.0)?.is_none())
+    }
+
     /// The messages a turn's prompt holds after its own, in the order they were sent.
     /// At the start of the turn's first attempt (`gather`) those that wait directly behind its
     /// message are taken into it first; a later attempt is given what the first took.

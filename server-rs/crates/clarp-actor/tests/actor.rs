@@ -7213,7 +7213,8 @@ fn the_users_waiting_messages_are_one_turn_and_its_retry_is_given_all_of_them() 
     world.exits(1, Some(0), None);
     let out = world.hint(&mut actor);
     assert_eq!(world.took, vec![1, 2], "one turn for the three");
-    let together = clarp_kernel::told::together(&["first words", "second words", "third words"]);
+    let together =
+        clarp_kernel::told::together_before_reply(&["first words", "second words", "third words"]);
     assert!(world.prompts[1].contains(&together), "{:?}", world.prompts);
     let read: Vec<u64> = out.joined_reads.iter().map(|read| read.turn.0).collect();
     assert_eq!(read, vec![3, 4], "the queue tells each started");
@@ -7316,7 +7317,8 @@ fn one_same_call_prompt_survives_a_failed_launch_and_host_restart() {
     let order = r121_launch(&out).expect("the retry kept the call turn");
     assert_eq!((order.turn, order.attempt), (TurnId(2), 2));
     world.carry_out(&mut actor, out);
-    let together = clarp_kernel::told::together(&["first utterance", "second utterance"]);
+    let together =
+        clarp_kernel::told::together_before_reply(&["first utterance", "second utterance"]);
     assert_eq!(world.took, [1, 2]);
     assert_eq!(world.prompts.len(), 2);
     assert!(world.prompts[1].contains(&together));
@@ -7555,7 +7557,7 @@ fn the_run_stops_at_another_agents_words_and_they_keep_their_own_turn() {
     world.exits(1, Some(0), None);
     world.hint(&mut actor);
     assert_eq!(world.took, vec![1, 2]);
-    let two = clarp_kernel::told::together(&["first words", "second words"]);
+    let two = clarp_kernel::told::together_before_reply(&["first words", "second words"]);
     assert!(world.prompts[1].contains(&two), "{:?}", world.prompts);
     assert!(!world.prompts[1].contains("the boss's words"));
     let left: Vec<String> = actor
@@ -7585,6 +7587,124 @@ fn the_run_stops_at_another_agents_words_and_they_keep_their_own_turn() {
     );
     assert!(world.prompts[3].contains("third words"));
     assert!(!world.prompts[3].contains("<clarp-queued-messages>"));
+}
+
+/// The one prompt of a turn, from the head of its message on, and whether it says that the message
+/// was sent before the last reply was finished.
+fn told_of_a_reply(world: &World, prompt: usize) -> bool {
+    world.prompts[prompt].contains("before seeing your full last reply")
+}
+
+/// A message that waited alone behind a reply says so to the agent, also when the turn is tried
+/// again after a restart. One sent after the reply is the user's own words.
+#[test]
+fn one_message_sent_before_the_reply_was_finished_says_so_and_a_later_one_does_not() {
+    let mut world = World::new("one-before-reply");
+    let mut actor = world.open();
+    world.send(&mut actor, "u-1", "go", Admission::Queue);
+    world.send(&mut actor, "u-2", "and the rest", Admission::Queue);
+    world.says(1, "One.");
+    world.exits(1, Some(0), None);
+    world.hint(&mut actor);
+    let one = clarp_kernel::told::together_before_reply(&["and the rest"]);
+    assert!(!told_of_a_reply(&world, 0));
+    assert!(
+        world.prompts[1].trim_end().ends_with(&one),
+        "{:?}",
+        world.prompts
+    );
+    let row = |actor: &Actor| shown(actor).into_iter().find(|(id, _)| id == "u-2");
+    assert_eq!(row(&actor), Some(pair("u-2", "user: and the rest")));
+
+    world.write(2, Line::Err("API Error: socket hang up".to_string()));
+    world.exits(2, Some(1), None);
+    world.hint(&mut actor);
+    drop(actor);
+    let mut actor = world.open();
+    let out = world.due(&mut actor).expect("the turn is tried again");
+    world.carry_out(&mut actor, out);
+    assert!(
+        world.prompts[2].trim_end().ends_with(&one),
+        "{:?}",
+        world.prompts
+    );
+
+    world.says(2, "Two.");
+    world.exits(2, Some(0), None);
+    world.hint(&mut actor);
+    world.send(&mut actor, "u-3", "a new thing", Admission::Queue);
+    assert!(!told_of_a_reply(&world, 3), "{:?}", world.prompts);
+    assert!(world.prompts[3].trim_end().ends_with("a new thing"));
+}
+
+/// What the user has not been given is not to be left out of the next answer: a turn cut short
+/// has no finished reply, one for another agent is not shown to the user, and a spoken reply the
+/// user did not hear is told of in its own words.
+#[test]
+fn a_reply_the_user_does_not_have_is_never_one_not_to_repeat() {
+    let mut world = World::new("no-reply-before");
+    let mut actor = world.open();
+    world.send(&mut actor, "u-1", "go", Admission::Queue);
+    world.send(&mut actor, "u-2", "after a crash", Admission::Queue);
+    world.exits(1, None, Some(9));
+    world.hint(&mut actor);
+    let after = world
+        .prompts
+        .iter()
+        .position(|one| one.contains("after a crash"));
+    if let Some(at) = after {
+        assert!(!told_of_a_reply(&world, at), "{:?}", world.prompts);
+    }
+
+    let mut world = World::new("agents-reply-before");
+    let mut actor = world.open();
+    let marks = Marks {
+        coordination: Some("a-ivy".to_string()),
+        trace_named: false,
+        user_word: false,
+        wait_for_turn: false,
+        helper_receipt: None,
+    };
+    let (_, out) = actor
+        .send_marked(
+            &from_agent("u-a", "a-ivy", "report"),
+            Admission::Queue,
+            None,
+            &marks,
+            world.tick(),
+        )
+        .unwrap()
+        .unwrap();
+    world.carry_out(&mut actor, out);
+    world.send(&mut actor, "u-2", "the user asks", Admission::Queue);
+    world.says(1, "Noted.");
+    world.exits(1, Some(0), None);
+    world.hint(&mut actor);
+    assert!(
+        world.prompts[1].trim_end().ends_with("the user asks"),
+        "{:?}",
+        world.prompts
+    );
+    assert!(!told_of_a_reply(&world, 1), "{:?}", world.prompts);
+
+    let mut world = World::new("unheard-before");
+    let mut actor = world.open();
+    world.send(&mut actor, "u-1", "go", Admission::Queue);
+    let said = Message {
+        unheard: true,
+        ..message("u-2", "what was that")
+    };
+    let (_, out) = actor.send(&said, Admission::Queue, world.tick()).unwrap();
+    world.carry_out(&mut actor, out);
+    world.says(1, "One.");
+    world.exits(1, Some(0), None);
+    world.hint(&mut actor);
+    let unheard = clarp_kernel::told::unheard("what was that");
+    assert!(
+        world.prompts[1].trim_end().ends_with(&unheard),
+        "{:?}",
+        world.prompts
+    );
 }
 
 /// A plain message of another agent, as the Host files it.
@@ -7751,7 +7871,7 @@ fn agents_messages_that_do_not_belong_together_keep_their_own_turns() {
     );
     answer_all(&mut world, &mut actor);
     assert_eq!(world.took, [1, 3, 2]);
-    assert!(!world.prompts[1].contains("clarp-queued"));
+    assert!(!world.prompts[1].contains("<clarp-queued-messages>"));
     assert!(!world.prompts[2].contains("the user's own"));
     assert!(world.prompts[2].contains("[2] From OAK (a-oak-chat):\nsecond"));
 }

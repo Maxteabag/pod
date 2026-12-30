@@ -25,7 +25,8 @@ def say(kind, **fields):
 def prompt():
     record = json.loads(sys.stdin.readline())
     assert record.get("uuid")
-    return record["uuid"], record["message"]["content"][0]["text"]
+    # A message that waited behind an answer has the Host's words about it before its own.
+    return record["uuid"], record["message"]["content"][0]["text"].split("</clarp-queued-message>\n\n")[-1]
 
 def echo(uid):
     if replay:

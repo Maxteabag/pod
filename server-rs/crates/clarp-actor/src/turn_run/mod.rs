@@ -289,14 +289,14 @@ impl Actor {
             } else {
                 Vec::new()
             };
-        let text = if together.is_empty() && carried_join_messages.is_empty() {
+        let text = if bare || opening.is_some() {
             message.text.clone()
         } else {
             let all: Vec<&Message> = std::iter::once(&message)
                 .chain(&together)
                 .chain(&carried_join_messages)
                 .collect();
-            together::prompt_of(&all)
+            together::prompt_of(&all, self.sent_before_reply(turn, &all)?)
         };
         let prompt = match recovering.filter(|_| !bare) {
             _ if resumed_by_transit && !bare => recovery::transit_prompt(&text),

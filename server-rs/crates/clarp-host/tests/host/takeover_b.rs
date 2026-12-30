@@ -18,7 +18,7 @@ if "--version" in sys.argv:
 arg = "--resume" if "--resume" in sys.argv else "--session-id"
 session = sys.argv[sys.argv.index(arg) + 1]
 line = json.loads(sys.stdin.readline())
-parts = [block["text"] for block in line["message"]["content"]
+parts = [block["text"].split("</clarp-queued-message>\n\n")[-1] for block in line["message"]["content"]
          if not block["text"].startswith("<system-reminder>")]
 pid = os.getpid()
 def say(kind, **fields):

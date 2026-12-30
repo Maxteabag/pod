@@ -33,14 +33,17 @@ fn answered(host: &Host, session: &str, answer: &str) {
     });
 }
 
-/// How many prompts Antigravity was sent with exactly this text.
+/// How many prompts Antigravity was sent with this text, alone or after the Host's own words.
 fn prompted(root: &std::path::Path, text: &str) -> usize {
     std::fs::read_to_string(root.join("acp.log"))
         .unwrap_or_default()
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .filter(|message| message["method"] == "session/prompt")
-        .filter(|message| message["params"]["prompt"][0]["text"] == text)
+        .filter(|message| {
+            let sent = message["params"]["prompt"][0]["text"].as_str();
+            sent.and_then(|sent| sent.rsplit("\n\n").next()) == Some(text)
+        })
         .count()
 }
 

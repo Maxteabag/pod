@@ -2276,7 +2276,10 @@ still run: the user's items in front of them are only the few the user sent.
 `oracle`, said to the agent, not another agent's words) and more such messages wait directly
 behind it, the turn takes all of them: its tool is given one prompt that says the user sent
 these while the agent was busy and holds each message in the order sent, numbered `[1]`, `[2]`,
-and so on, with nothing else added. Each of them leaves the queue as a started item
+and so on, with nothing else added. Where all of them were sent before the agent had finished its
+last reply to the user, the prompt says that instead, and asks for what is new, corrected or still
+unanswered without repeating the reply; a message that waited alone is told so too. Nothing the
+user wrote is left out. Each of them leaves the queue as a started item
 (`queue-updated` with `queue_started: true` and its `client_msg_id`) and is a `/log` row of
 its own, in order after the first and before the answer, with its original `sent_at`. The
 answer is one turn: its rows and its end are on the first message's turn. The run stops at the

@@ -333,19 +333,51 @@ pub const TOGETHER: &str = concat!(
     "</clarp-queued-messages>",
 );
 
+/// What opens a prompt whose messages were all sent while the agent still worked on its last
+/// reply to the user: they often finish the thought that reply answered already.
+pub const TOGETHER_BEFORE_REPLY: &str = concat!(
+    "<clarp-queued-messages>\n",
+    "The user sent these messages, in this order, before seeing your full last reply. Read all, ",
+    "then answer only what is new, corrected or still unanswered; do not repeat that reply. If it ",
+    "covered everything, say so in one line.\n",
+    "</clarp-queued-messages>",
+);
+
+/// [`TOGETHER_BEFORE_REPLY`] for one message alone.
+pub const ONE_BEFORE_REPLY: &str = concat!(
+    "<clarp-queued-message>\n",
+    "The user sent this before seeing your full last reply. Answer only what is new, corrected or ",
+    "still unanswered; do not repeat that reply. If it covered everything, say so in one line.\n",
+    "</clarp-queued-message>",
+);
+
+fn numbered(opening: &str, texts: &[&str]) -> String {
+    let mut prompt = opening.to_string();
+    for (index, text) in texts.iter().enumerate() {
+        prompt.push_str(&format!("\n\n[{}]\n{text}", index + 1));
+    }
+    prompt
+}
+
 /// The prompt of a turn that took the user's waiting messages with its own: each in the order
 /// it was sent, numbered and set apart, and nothing else added. One message is its own words.
 pub fn together(texts: &[&str]) -> String {
     match texts {
         [] => String::new(),
         [one] => (*one).to_string(),
-        many => {
-            let mut prompt = TOGETHER.to_string();
-            for (index, text) in many.iter().enumerate() {
-                prompt.push_str(&format!("\n\n[{}]\n{text}", index + 1));
-            }
-            prompt
-        }
+        many => numbered(TOGETHER, many),
+    }
+}
+
+/// [`together`] for messages that were all sent before the agent's last reply was finished: it
+/// is told so, and every word of the user's stands as it was sent. One that begins with `/` is a
+/// command of the tool's own only as the whole prompt, so nothing goes before it.
+pub fn together_before_reply(texts: &[&str]) -> String {
+    match texts {
+        [] => String::new(),
+        [one] if one.trim_start().starts_with('/') => (*one).to_string(),
+        [one] => format!("{ONE_BEFORE_REPLY}\n\n{one}"),
+        many => numbered(TOGETHER_BEFORE_REPLY, many),
     }
 }
 

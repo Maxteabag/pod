@@ -401,7 +401,7 @@ fn a_send_is_spoken_and_its_tool_told_how_to_speak_only_when_it_asks() {
         std::fs::write(&release, "").unwrap();
         turned(count);
         let joined = prompts()[count - 1].clone();
-        let together = clarp_kernel::told::together(&[said[0].1, said[1].1]);
+        let together = clarp_kernel::told::together_before_reply(&[said[0].1, said[1].1]);
         assert!(joined.contains(&together), "{joined}");
         assert!(
             !prompts()[count - 2].contains("<speak>"),

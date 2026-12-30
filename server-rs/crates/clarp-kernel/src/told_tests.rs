@@ -10,6 +10,21 @@ fn messages_that_waited_together_are_numbered_in_order_and_one_is_its_own_words(
 }
 
 #[test]
+fn messages_sent_before_the_last_reply_was_seen_say_so_and_keep_every_word() {
+    let alone = "<clarp-queued-message>\nThe user sent this before seeing your full last reply. \
+                 Answer only what is new, corrected or still unanswered; do not repeat that reply. \
+                 If it covered everything, say so in one line.\n</clarp-queued-message>\n\nonly";
+    assert_eq!(together_before_reply(&["only"]), alone);
+    let several = "<clarp-queued-messages>\nThe user sent these messages, in this order, before \
+                   seeing your full last reply. Read all, then answer only what is new, corrected \
+                   or still unanswered; do not repeat that reply. If it covered everything, say so \
+                   in one line.\n</clarp-queued-messages>\n\n[1]\nfirst\n\n[2]\nsecond\nline";
+    assert_eq!(together_before_reply(&["first", "second\nline"]), several);
+    // A command of the tool's own is one only as the whole prompt.
+    assert_eq!(together_before_reply(&["/compact"]), "/compact");
+}
+
+#[test]
 fn a_users_words_are_read_back_without_the_record_before_them() {
     // What has no record is as it was, to the last space.
     assert_eq!(without_restored("  Plain words.  "), "  Plain words.  ");
