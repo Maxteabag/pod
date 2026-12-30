@@ -449,7 +449,7 @@ impl Worker {
         ));
     }
 
-    fn finish_ask(
+    pub(super) fn finish_ask(
         &mut self,
         out: Outputs,
         owed: Owed,

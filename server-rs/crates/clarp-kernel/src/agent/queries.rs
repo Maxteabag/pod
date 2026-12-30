@@ -421,6 +421,28 @@ impl Agent {
             && !native_goal
     }
 
+    /// Whether the owner's message goes ahead of the live turn ([`Agent::owner_goes_first`])
+    /// and that turn stands between two attempts: it waits for a retry, the network or an
+    /// account. It has no process to read words into, and the wait may last minutes, so his
+    /// message takes its place now rather than be read in after it. A turn that waits only for
+    /// a backend move is left to the move.
+    pub fn owner_passes_a_wait(&self) -> bool {
+        matches!(&self.live, Some(Turn::Parked(parked)) if parked.kind != TRANSIT_CHECKPOINT)
+            && self.owner_goes_first(&Origin::User)
+    }
+
+    /// The first of the owner's waiting messages, where it may take the place of a turn that
+    /// stands between two attempts ([`Agent::owner_passes_a_wait`]) and no hold holds it.
+    pub fn next_past_a_wait(&self) -> Option<&Queued> {
+        if !self.owner_passes_a_wait() {
+            return None;
+        }
+        self.mailbox
+            .iter()
+            .find(|waiting| waiting.admission == Admission::Queue && waiting.origin.is_user_send())
+            .filter(|waiting| self.runnable(waiting))
+    }
+
     /// Whether the live turn may be cut for a message of the owner's that takes it over: not a
     /// Codex native goal's own turn, nor the tool's compaction or summary for a move. No live
     /// turn is cuttable too: there is nothing to cut.

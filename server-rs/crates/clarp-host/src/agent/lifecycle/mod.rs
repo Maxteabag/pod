@@ -428,6 +428,7 @@ impl Worker {
                     }
                     self.sync_committed_log();
                     self.tell_shown();
+                    self.pass_a_wait();
                     self.steer_when_can();
                     continue;
                 }
@@ -472,6 +473,7 @@ impl Worker {
                 self.idle_retire_at = idle_retire_for(&self.setup.record);
             }
             self.tell_shown();
+            self.pass_a_wait();
             self.steer_when_can();
             if self.playback_to_mirror.is_some()
                 && speech_before.is_none_or(|before| !Arc::ptr_eq(&before, &self.speech))

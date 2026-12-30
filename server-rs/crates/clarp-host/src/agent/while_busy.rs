@@ -7,6 +7,7 @@ use clarp_kernel::turn::Admission;
 use clarp_kernel::while_busy::{Done, Reason, WhileBusy};
 
 use super::Worker;
+use super::replies::nobody;
 
 /// A send's `while_busy`, before and after it is read against the agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -88,6 +89,13 @@ impl Worker {
         match asked {
             WhileBusy::TakeOver => take_over(Done::as_asked(WhileBusy::TakeOver)),
             WhileBusy::AfterTurn => Plan::Wait(Done::as_asked(WhileBusy::AfterTurn)),
+            // Another's turn that waits for its next attempt reads nothing until then, and
+            // the owner does not wait it out (issue 839).
+            WhileBusy::Steer if actor.owner_passes_a_wait() => take_over(Done::fell_back(
+                asked,
+                WhileBusy::TakeOver,
+                Reason::NotSteerable,
+            )),
             WhileBusy::Steer if !words => Plan::Wait(Done::fell_back(
                 asked,
                 WhileBusy::AfterTurn,
@@ -169,6 +177,35 @@ impl Worker {
             || self.behind_terminal.is_some()
             || (live.is_some() && self.exec_turn == live)
             || actor.input_ended()
+    }
+
+    /// A message of the owner's that waited to be read into another's turn runs now, where the
+    /// attempt it waited for failed and the turn stands before its next one: it takes the turn's
+    /// place, as one sent now would, and the agent is left the note to take that work up again.
+    pub(super) fn pass_a_wait(&mut self) {
+        let now = self.now_ms();
+        let Some(actor) = self.actor.as_mut() else {
+            return;
+        };
+        if actor.transit_holds_queue() {
+            return;
+        }
+        let taken = match actor.next_past_a_wait() {
+            Ok(None) => return,
+            Ok(Some(turn)) => actor.take_over(turn, clarp_kernel::control::USER, now),
+            Err(error) => Err(error),
+        };
+        let left = taken.and_then(|(_, goes, out)| {
+            let made_way = goes.and_then(|goes| goes.note.map(|note| (note, goes.coordination)));
+            let thread = self.setup.record.session.clone();
+            self.finish_ask(out, nobody(), made_way, now, &thread)
+        });
+        if let Err(error) = left {
+            eprintln!(
+                "clarp-host: agent {}: a waiting message did not go past a turn that waits: {error}",
+                self.setup.record.session
+            );
+        }
     }
 
     /// The owner's messages that asked to be read in and found the turn not ready for them yet

@@ -2202,7 +2202,9 @@ a turn runs:
   tool, a Claude Code or `agy-acp` turn whose result came), the turn is stopped and the send runs
   next, as a take-over. Where the tool will take words but not yet (its process or lane not
   ready), the send waits and is read in as soon as the turn says `steerable`; if the turn ends
-  first it runs next. A send that names an attached file or begins with `/` waits for its
+  first it runs next. Where the turn is not a person's and stands between two attempts (it waits
+  to be tried again, for the network or for an account), it is stopped too and the send runs
+  next, also a send that waited to be read into the attempt that failed. A send that names an attached file or begins with `/` waits for its
   own turn.
 - `after_turn`: waits for the running turn and runs next, also where it could be read in, and
   also behind a turn that is not a person's. It stays a waiting message: the user can still

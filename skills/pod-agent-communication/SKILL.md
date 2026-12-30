@@ -175,15 +175,17 @@ cannot take at all
 (no steering for that backend, a turn running beside its lane, a terminal open on the
 tool, a turn whose input already ended) stops that turn and runs next, just like a take-over,
 so you can get a turn ended as stopped for a newer message even behind the user's own
-turn. With `after_turn` it waits for the turn; with `take_over` it stops the turn.
+turn. A turn of yours that is not the user's and waits to be tried again (a busy provider,
+no network, no account) is stopped for it the same way, and you get a note to take that work up
+again. With `after_turn` it waits for the turn; with `take_over` it stops the turn.
 A message that names an attached file or begins with `/` waits. If the running turn
 can neither take words nor be stopped, the message waits for it to finish.
 This acts only on the user's own sends. Your messages, a schedule's and an
 automation's wait as above, whatever `while_busy` they name. The setting is the
 owner's (`POST /send-settings`, refused from an agent's turn); do not change it unless asked to.
 
-Messages from agents keep a turn each. The user's own messages that waited while you were
-busy (because your tool could not take them into the running turn) do not: on a Rust Host from contract 169 (feature `queued_read_together`) they reach you
+The user's own messages that waited while you were
+busy (because your tool could not take them into the running turn) do not keep a turn each: on a Rust Host from contract 169 (feature `queued_read_together`) they reach you
 together in one prompt that says so, numbered `[1]`, `[2]`, … in the order sent. Read all of
 them and answer them as one; the last may change or take back the first.
 

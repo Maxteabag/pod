@@ -289,6 +289,41 @@ fn dropped(turn: u64) -> Command {
 }
 
 #[test]
+fn the_owner_passes_anothers_turn_between_two_attempts_and_never_his_own() {
+    // Another's work runs: his message is read into it, or waits for it, as before.
+    let mut a = Driven::new();
+    a.background(10);
+    a.user(11);
+    assert!(!a.agent.owner_passes_a_wait());
+    assert!(a.agent.next_past_a_wait().is_none());
+    // Its attempt failed and it waits for the next: his message is the one to run.
+    a.send(dropped(1)).unwrap();
+    assert!(a.agent.owner_passes_a_wait());
+    assert_eq!(
+        a.agent.next_past_a_wait().map(|next| next.id),
+        Some(TurnId(2))
+    );
+    // The tool's own summary for a move is left to the move.
+    let mut a = Driven::new();
+    a.background(10);
+    a.send(Command::TurnParked {
+        turn: TurnId(1),
+        wait: Wait::account(90_000),
+        kind: TRANSIT_CHECKPOINT.to_string(),
+        reason: "moving".to_string(),
+    })
+    .unwrap();
+    assert!(!a.agent.owner_passes_a_wait());
+    // His own turn keeps its place, and what he adds waits for it.
+    let mut a = Driven::new();
+    a.user(10);
+    a.user(11);
+    a.send(dropped(1)).unwrap();
+    assert!(!a.agent.owner_passes_a_wait());
+    assert!(a.agent.next_past_a_wait().is_none());
+}
+
+#[test]
 fn a_turn_that_waits_for_its_next_attempt_holds_the_agent_and_is_tried_again() {
     let mut a = Driven::new();
     a.user(10);

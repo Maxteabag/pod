@@ -406,3 +406,135 @@ fn a_steer_or_take_over_meets_a_turn_that_cannot_be_stopped_and_waits_for_it() {
     assert!(waiting(&host, &session, "steered") && waiting(&host, &session, "taken"));
     host.post("/stop", json!({ "session": session }));
 }
+
+/// A Claude Code stand-in whose turn on a peer's work fails as a busy provider's does (the turn
+/// is tried again half a minute later): at once, or, as the file `how` says, once `fail` exists
+/// before it takes any words (`cold`), or after it was given a message it never read
+/// (`unread`). Every other prompt is answered at once.
+const BUSY_PROVIDER: &str = r#"#!/usr/bin/env python3
+import json, pathlib, sys, time
+
+if "--version" in sys.argv:
+    print("2.1.321 (Claude Code)")
+    raise SystemExit(0)
+
+root = pathlib.Path(__file__).resolve().parent
+flag = "--resume" if "--resume" in sys.argv else "--session-id"
+session = sys.argv[sys.argv.index(flag) + 1]
+how = (root / "how").read_text()
+
+def say(kind, **fields):
+    print(json.dumps({"type": kind, "session_id": session, **fields}), flush=True)
+
+record = json.loads(sys.stdin.readline())
+uid, text = record["uuid"], record["message"]["content"][0]["text"]
+peers = "work for the peer" in text and "owner says hi" not in text and "cut short" not in text
+if peers:
+    with (root / "attempts").open("a") as attempts:
+        attempts.write("attempt\n")
+    if how == "cold":
+        (root / "started").touch()
+        while not (root / "fail").exists():
+            time.sleep(0.02)
+say("system", subtype="init")
+say("user", isReplay=True, uuid=uid, message={"role": "user", "content": []})
+if peers:
+    if how == "unread":
+        (root / "started").touch()
+        sys.stdin.readline()
+    print("API Error: 529 Overloaded. This is a server-side issue, usually temporary",
+        file=sys.stderr, flush=True)
+    raise SystemExit(1)
+said = "answered: " + text.strip().splitlines()[-1][-40:]
+say("assistant", message={"id": "msg_" + uid, "role": "assistant",
+    "content": [{"type": "text", "text": said}]})
+say("result", subtype="success", is_error=False, result=said, user_message_uuids=[uid])
+"#;
+
+/// The owner never waits behind a turn that is not a person's (issue 839): one that stands
+/// between two attempts has no process to read words into, and would hold them for its whole
+/// backoff. However the turn came to wait (`how`), the owner's message goes first, and the
+/// agent is left its note to take the cut work up again.
+fn a_steer_goes_past_the_retry(how: &str, done: &str) {
+    let place = Place::new(&format!("steer-past-retry-{how}"));
+    let claude = place.root.join("claude");
+    program(&claude, BUSY_PROVIDER);
+    std::fs::write(place.root.join("how"), how).unwrap();
+    let home = place.root.join("home");
+    let world = [
+        ("HOME", home.to_str().unwrap()),
+        ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
+    ];
+    let host = place.start_in("", &[], &world);
+    let made = host.post("/agents", json!({ "name": "Desk", "backend": "claude" }));
+    let desk = made["session"].as_str().unwrap().to_string();
+    let peer = host.new_agent("Peer");
+    let mut work = json!({ "session": desk, "text": "work for the peer",
+        "client_msg_id": "from-peer", "origin": "agent", "sender": row_id(&host, &peer) });
+    if how == "parked" {
+        // A scheduled turn's row says that it waits for its next attempt; a peer's does not.
+        work = json!({ "session": desk, "text": "work for the peer",
+            "client_msg_id": "from-peer", "origin": "schedule" });
+    }
+    host.post("/send", work);
+    if how == "parked" {
+        wait_for("the scheduled turn to wait for its next attempt", || {
+            host.get("/agents/snapshot")["agents"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| {
+                    row["session"] == desk.as_str() && row["activity"]["action"] == "reconnecting"
+                })
+        });
+    } else {
+        wait_for("the peer's turn to start", || {
+            place.root.join("started").exists()
+        });
+        if how == "unread" {
+            wait_for("the turn to take words", || {
+                host.get(&format!("/turn-queue?session={desk}"))["steerable"] == true
+            });
+        }
+    }
+    let began = std::time::Instant::now();
+    let sent = send_while_busy(&host, &desk, "owner says hi", "owner", "steer");
+    assert_eq!(sent["while_busy"], done, "{how}: {sent}");
+    std::fs::write(place.root.join("fail"), "").unwrap();
+    wait_within("the owner's answer", Duration::from_secs(90), || {
+        rows_saying(&host, &desk, "assistant", "answered: owner says hi") == 1
+    });
+    let waited = began.elapsed();
+    let attempts = std::fs::read_to_string(place.root.join("attempts")).unwrap();
+    assert_eq!(
+        attempts.lines().count(),
+        1,
+        "{how}: the owner waited {waited:?}, through the peer's next attempt"
+    );
+    wait_for("the note to take the peer's work up again", || {
+        host.get(&format!("/log?session={desk}&limit=200&coordination=show"))["turns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| {
+                let text = row["text"].as_str().unwrap_or("");
+                text.contains("was cut short because the owner wrote to you")
+                    && text.contains("work for the peer")
+            })
+    });
+}
+
+#[test]
+fn a_steer_sent_while_a_scheduled_turn_waits_for_its_retry_takes_its_place() {
+    a_steer_goes_past_the_retry("parked", "take_over");
+}
+
+#[test]
+fn a_steer_waiting_for_a_peers_turn_to_start_goes_first_once_that_turn_must_be_retried() {
+    a_steer_goes_past_the_retry("cold", "steer");
+}
+
+#[test]
+fn a_steer_a_peers_failed_attempt_never_read_goes_before_its_retry() {
+    a_steer_goes_past_the_retry("unread", "steer");
+}

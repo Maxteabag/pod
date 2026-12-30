@@ -7,7 +7,35 @@ use super::super::front_desk::Told;
 use super::super::{Action, Actor, ActorError, Outputs, Steering, message_at};
 use super::*;
 
+/// A waiting message as it is read to be steered: its words, and whether its sender asked for
+/// it to wait for the running turn (feature `send_while_busy`).
+#[derive(serde::Deserialize)]
+struct WaitingWords {
+    #[serde(flatten)]
+    message: Message,
+    #[serde(default, rename = "_wait_for_turn")]
+    wait_for_turn: bool,
+}
+
 impl Actor {
+    /// Whether the owner's message takes the place of the live turn because that turn, not a
+    /// person's, stands between two attempts
+    /// ([`clarp_kernel::agent::Agent::owner_passes_a_wait`]).
+    pub fn owner_passes_a_wait(&self) -> bool {
+        self.recorder.agent().owner_passes_a_wait()
+    }
+
+    /// The owner's waiting message that takes such a turn's place now: the first of them,
+    /// unless he asked for it to wait for the turn. It was to be read into the attempt that
+    /// failed, and nothing reads it before the next one.
+    pub fn next_past_a_wait(&self) -> Result<Option<TurnId>, ActorError> {
+        let Some(waiting) = self.recorder.agent().next_past_a_wait() else {
+            return Ok(None);
+        };
+        let words: WaitingWords = crate::read_message_at(self.recorder.log(), waiting.message_seq)?;
+        Ok((!words.wait_for_turn).then_some(waiting.id))
+    }
+
     /// Before a message of the user's steers into the live turn, the user's older messages
     /// that still wait go in first, oldest first (issue 839): what the tool reads is in the
     /// order it was said. Stops at the first that cannot go in; the newer one then waits
@@ -24,13 +52,6 @@ impl Actor {
             else {
                 break;
             };
-            #[derive(serde::Deserialize)]
-            struct WaitingWords {
-                #[serde(flatten)]
-                message: Message,
-                #[serde(default, rename = "_wait_for_turn")]
-                wait_for_turn: bool,
-            }
             let waiting: WaitingWords = crate::read_message_at(self.recorder.log(), message_seq)?;
             if waiting.wait_for_turn {
                 break;
