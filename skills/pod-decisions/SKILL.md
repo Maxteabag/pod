@@ -118,13 +118,19 @@ blanket authorization for unrelated or protected actions.
 
 ## Ask for urgent typed input (codes, short answers)
 
-When you need a value only the user has, right now (an SMS or e-mail login
-code, a short reference), ask with a text input card instead of in chat. It
-shows a text box, a countdown, and a reply field on the notification itself.
+For an SMS or e-mail login code, first read it yourself: follow the user's
+standing instructions and use any skill that reaches their messages, mail or
+phone. A code you can read is not a reason to ask. Send a card only when every
+such way has failed, and say on it which ones you tried.
+
+When you need a value only the user has, right now (a short reference, or a
+login code you could not read yourself), ask with a text input card instead of
+in chat. It shows a text box, a countdown, and a reply field on the
+notification itself.
 
 ```bash
 artifact=$(pod-agent-artifacts input "$CLAUDE_PWA_SESSION" \
-  "Ruter SMS code" "Ruter just sent an SMS code to your phone. Enter it here." \
+  "Acme SMS code" "Acme sent an SMS code that I cannot read from here: your messages are not syncing. Enter it here." \
   --hint one_time_code --expires-in 300 --blocks-progress --urgency time_sensitive \
   --priority-reason "The login is waiting for the code and the code expires in 5 minutes." \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["artifact_id"])')

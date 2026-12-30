@@ -1,6 +1,6 @@
 ---
 name: pod-browser-handoff
-description: Hand the browser you are driving to the user, live, from the chat, when a page stops you at something only a person can pass - a CAPTCHA or other human check, an approval on their phone (BankID, a sign-in prompt), a one-time code, a consent only they may give. They see the page in the Pod app, use it with their own pointer and keyboard and press Done; you go on in the same browser. Not for typing passwords. Use instead of asking the user to do the step on their own machine.
+description: Hand the browser you are driving to the user, live, from the chat, when a page stops you at something only a person can pass - a CAPTCHA or other human check, an approval on their phone (BankID, a sign-in prompt), a one-time code you could not read yourself, a consent only they may give. They see the page in the Pod app, use it with their own pointer and keyboard and press Done; you go on in the same browser. Not for typing passwords. Use instead of asking the user to do the step on their own machine.
 ---
 
 # Hand your browser to the user
@@ -13,7 +13,8 @@ supports live browsers; an older app shows a plain card and cannot open it.
 ## What it is for, and what it is not
 
 For a CAPTCHA, a press-and-hold, an approval the user gives on their phone, a
-one-time code, a consent.
+consent. For a one-time code only when you could not read it yourself with a
+skill that reaches the user's messages, mail or phone.
 
 **Not for passwords or other lasting secrets.** Away from home the stream goes
 through the Pod relay, which ends the encryption and could read what is shown
