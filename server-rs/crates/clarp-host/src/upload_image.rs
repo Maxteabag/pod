@@ -10,7 +10,7 @@ use clarp_kernel::media;
 
 use crate::apps::validate_upload_session;
 use crate::edge::{ApiError, App, Principal};
-use crate::files::{beneath, open};
+use crate::files::{beneath, etag, open};
 use crate::pairing::Scope;
 
 // Transcript previews are buffered separately from attachment ingestion.
@@ -41,13 +41,17 @@ pub(crate) async fn get(
         return Err(missing());
     }
     let root = app.config.data_dir.join("uploads");
-    let (mime, bytes) = tokio::task::spawn_blocking(move || read_image(&root, &session, &name))
-        .await
-        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "upload read interrupted"))?
-        .ok_or_else(missing)?;
+    let (mime, etag, bytes) =
+        tokio::task::spawn_blocking(move || read_image(&root, &session, &name))
+            .await
+            .map_err(|_| {
+                ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "upload read interrupted")
+            })?
+            .ok_or_else(missing)?;
     Ok((
         [
             ("content-type", mime.as_str()),
+            ("etag", etag.as_str()),
             ("x-content-type-options", "nosniff"),
             ("cache-control", "private, no-store"),
         ],
@@ -56,7 +60,7 @@ pub(crate) async fn get(
         .into_response())
 }
 
-fn read_image(root: &Path, session: &str, name: &str) -> Option<(String, Vec<u8>)> {
+fn read_image(root: &Path, session: &str, name: &str) -> Option<(String, String, Vec<u8>)> {
     // Reject aliases instead of sanitizing a request into another session.
     validate_upload_session(session).ok()?;
     if media::upload_directory(session) != session {
@@ -91,7 +95,7 @@ fn read_image(root: &Path, session: &str, name: &str) -> Option<(String, Vec<u8>
             mime.as_str(),
             "image/png" | "image/jpeg" | "image/gif" | "image/webp"
         ))
-    .then_some((mime, bytes))
+    .then(|| (mime, etag(&meta), bytes))
 }
 
 #[cfg(test)]
@@ -111,7 +115,7 @@ mod tests {
         let bytes = b"GIF89a...";
         fs::write(&file, bytes).unwrap();
         assert_eq!(
-            read_image(&root, "alpha", name),
+            read_image(&root, "alpha", name).map(|(mime, _, read)| (mime, read)),
             Some(("image/gif".into(), bytes.to_vec()))
         );
         for other in ["beta", "../alpha", ".alpha", "alpha/", "alpha!"] {

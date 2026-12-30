@@ -5,6 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // `PUT /uploads/{id}/original`: an image sent small first gets its full-resolution original.
+    ("upload_original_upgrade", 341),
     // `archived_ancestors` in the list without archived agents: the agents put away above the
     // listed ones, each with its own maker.
     ("archived_ancestors", 340),

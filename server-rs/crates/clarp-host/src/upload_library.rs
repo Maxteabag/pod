@@ -14,6 +14,8 @@ use std::os::unix::fs::MetadataExt;
 use std::sync::Arc;
 use uploads::{Upload, disk};
 
+#[path = "upload_original.rs"]
+pub(super) mod original;
 #[path = "upload_stream.rs"]
 mod stream;
 
@@ -98,6 +100,8 @@ pub(super) struct UploadRecord {
     source: String,
     idempotency_key: Option<String>,
     created_at: i64,
+    /// The full-resolution original took the place of the copy that was uploaded first.
+    upgraded_to_original: bool,
 }
 
 fn database(root: &Path) -> Result<Connection, ApiError> {
@@ -113,6 +117,19 @@ fn database(root: &Path) -> Result<Connection, ApiError> {
         sha256 TEXT NOT NULL, source TEXT NOT NULL, idempotency_key TEXT, created_at INTEGER NOT NULL,
         UNIQUE(session,idempotency_key));
         CREATE INDEX IF NOT EXISTS uploads_recent ON uploads(created_at DESC,id);").map_err(disk)?;
+    let upgradable = || {
+        db.prepare("SELECT 1 FROM pragma_table_info('uploads') WHERE name='upgraded_to_original'")
+            .and_then(|mut found| found.exists([]))
+    };
+    if !upgradable().map_err(disk)?
+        && let Err(error) = db.execute_batch(
+            "ALTER TABLE uploads ADD COLUMN upgraded_to_original INTEGER NOT NULL DEFAULT 0",
+        )
+        // Another Host process may have added it in between.
+        && !upgradable().map_err(disk)?
+    {
+        return Err(disk(error));
+    }
     Ok(db)
 }
 
@@ -141,6 +158,7 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<UploadRecord> {
         source: r.get("source")?,
         idempotency_key: r.get("idempotency_key")?,
         created_at: r.get("created_at")?,
+        upgraded_to_original: r.get("upgraded_to_original")?,
     })
 }
 
@@ -349,7 +367,9 @@ pub(super) fn publish(
     if let Some(receipt) = existing(&db, app, root, info)? {
         return Ok(receipt);
     }
-    let path = kept(root, info, staged, size, hash)?;
+    let path = kept(root, info, staged, size, hash, |path| {
+        original::is_original(&db, path)
+    })?;
     let stored = path
         .file_name()
         .and_then(|s| s.to_str())
@@ -452,7 +472,7 @@ fn fill_hashes(root: &Path) -> Result<(), ApiError> {
             && size == record.size_bytes
         {
             db.execute(
-                "UPDATE uploads SET sha256=? WHERE id=?",
+                "UPDATE uploads SET sha256=? WHERE id=? AND sha256=''",
                 params![hash, record.id],
             )
             .map_err(disk)?;
@@ -581,10 +601,13 @@ fn find(
         .map_err(disk)?
         .ok_or_else(missing)?;
     access.check(&record.session)?;
-    let opened = record.open(&db, &root)?.ok_or_else(missing)?;
+    let mut opened = record.open(&db, &root)?.ok_or_else(missing)?;
     record.refresh(app);
     if remove {
-        opened.directory.lock().map_err(disk)?;
+        let lock = opened.directory;
+        lock.lock().map_err(disk)?;
+        // An original may have taken the file's place while this waited for the lock.
+        opened = record.open(&db, &root)?.ok_or_else(missing)?;
         let path = beneath(&opened.directory, &record.stored_name);
         let current = path.symlink_metadata().map_err(|_| missing())?;
         let original = opened.file.metadata().map_err(disk)?;

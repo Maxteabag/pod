@@ -190,6 +190,7 @@ fn upload_writes_do_not_open_a_read_surface() {
         "/upload/chunked/start",
         "/upload/chunked/{id}",
         "/upload/chunked/{id}/finish",
+        "/uploads/{id}/original",
     ] {
         assert_eq!(class_of(route), None);
         assert_eq!(effective_class(route), Class::OwnerOnly(Names::Nobody));

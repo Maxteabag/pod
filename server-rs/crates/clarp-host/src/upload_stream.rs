@@ -43,10 +43,10 @@ fn body(file: File, pieces: VecDeque<Piece>) -> Body {
     ))
 }
 
-fn ranges(headers: &HeaderMap, total: u64, modified: &str) -> Option<Vec<(u64, u64)>> {
+fn ranges(headers: &HeaderMap, total: u64, modified: &str, etag: &str) -> Option<Vec<(u64, u64)>> {
     if headers
         .get(header::IF_RANGE)
-        .is_some_and(|v| v.as_bytes() != modified.as_bytes())
+        .is_some_and(|v| ![modified.as_bytes(), etag.as_bytes()].contains(&v.as_bytes()))
     {
         return None;
     }
@@ -83,10 +83,12 @@ pub(super) fn serve(
     let total = meta.len();
     let modified =
         httpdate::fmt_http_date(meta.modified().map_err(disk)?.max(std::time::UNIX_EPOCH));
+    let etag = crate::files::etag(&meta);
     let safe = name.replace(['"', '\\'], "_");
     let mut response = Response::builder()
         .header(header::ACCEPT_RANGES, "bytes")
         .header(header::LAST_MODIFIED, modified.as_str())
+        .header(header::ETAG, etag.as_str())
         .header(
             header::CONTENT_DISPOSITION,
             format!("inline; filename=\"{safe}\""),
@@ -101,7 +103,7 @@ pub(super) fn serve(
     }
     let mut pieces = VecDeque::new();
     let mut content_type = mime.to_owned();
-    match ranges(&headers, total, &modified).as_deref() {
+    match ranges(&headers, total, &modified, &etag).as_deref() {
         None => {
             if total > 0 {
                 pieces.push_back(Piece::Data {

@@ -125,6 +125,7 @@ def test_optional_features_keep_their_introduction_contract():
         311: {"oracle_agent_mind"},
         337: {"call_audio_backup"},
         336: {"oracle_work_timestamps"},
+        341: {"upload_original_upgrade"},
         340: {"archived_ancestors"},
         339: {"call_live_thinking"},
         338: {"call_floor_state"},

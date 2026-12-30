@@ -19,6 +19,8 @@ On Rust Hosts advertising `uploads_library` (contract 281), use the Host API wit
 
 `POST /upload` accepts `X-Upload-Source` and `X-Idempotency-Key` or equivalent `source` and `idempotency_key` query or multipart fields. Chunked start accepts those JSON fields and can return a completed receipt immediately. Reuse a key only for retries in the same session. The completed receipt includes `upload` and the original backend `path`. This API does not require a directory screen in the app. Keep using the publishing flow above for files you deliver to the user.
 
+On Hosts advertising `upload_original_upgrade` (contract 341), an app may send a picture small first and its full-resolution original later. The original replaces the file at the same path, so read the path again when you need more detail; `upgraded_to_original` in `GET /uploads/{id}` says whether it is there. A `false` does not mean that an original will come. The app sends it with `PUT /uploads/{id}/original` (raw bytes, `X-Upload-Sha256`); you normally have no reason to.
+
 ## File Explorer
 
 On Rust Hosts advertising `file_explorer_edit` in `/server-info` (contract 282), a paired full-access client can save UTF-8 text up to 2 MiB with `POST /agent-file` and create one folder with `POST /agent-files/mkdir`. Both take `session`, optional `root` (default agent workspace, also `@home`, `@workspace` or an absolute directory), and a relative `path` under an existing parent. A save takes `content`. Set `create: true` to allow a missing file, which still replaces an existing file. These routes require a paired device. Agent tools cannot call them with a turn token. Use the publishing flow above to deliver files in chat.

@@ -10,6 +10,8 @@ pub const TOO_LARGE: &str = "request body too large";
 pub fn limit(method: &str, path: &str) -> Option<usize> {
     match (method, path) {
         ("POST", "/media" | "/tools/media" | "/upload" | "/recordings" | "/transcribe") => None,
+        // The original of an uploaded image is streamed to disk; its route has its own limit.
+        ("PUT", path) if path.starts_with("/uploads/") && path.ends_with("/original") => None,
         ("POST", "/pairing/exchange") => Some(PAIRING_LIMIT),
         ("POST", "/agents/import") => Some(IMPORT_LIMIT),
         ("POST" | "PUT" | "PATCH" | "DELETE", _) => Some(JSON_LIMIT),

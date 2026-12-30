@@ -389,6 +389,8 @@ mod transcription_errors;
 mod transcription_inventory;
 #[path = "host/transcription_openrouter.rs"]
 mod transcription_openrouter;
+#[path = "host/upload_original.rs"]
+mod upload_original;
 #[path = "host/uploads.rs"]
 mod uploads;
 #[path = "host/voice_barge_in_arbiter.rs"]

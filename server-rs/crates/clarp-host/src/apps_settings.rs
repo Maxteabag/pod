@@ -241,6 +241,10 @@ pub fn routes() -> Router<App> {
         )
         .route("/uploads/{id}/content", get(upload_library::content))
         .route(
+            "/uploads/{id}/original",
+            axum::routing::put(upload_library::original::upgrade),
+        )
+        .route(
             "/upload-file/{session}/{stored_name}",
             get(upload_library::by_name),
         )

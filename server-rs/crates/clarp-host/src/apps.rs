@@ -287,6 +287,7 @@ fn kept(
     staged: &Path,
     size: u64,
     sha256: &str,
+    is_original: impl Fn(&Path) -> bool,
 ) -> Result<PathBuf, NotKept> {
     let directory = upload_directory(root, &root.join(media::upload_directory(&upload.session)))?;
     let name = upload.name.as_str();
@@ -324,7 +325,10 @@ fn kept(
             return Err(NotKept::Another("upload id reused for different content"));
         }
         let existing = PathBuf::from(said(&record, "path"));
-        if existing.parent() != Some(directory.as_path()) || !same_file(&existing) {
+        // A retry of the first upload still answers after its original took the file's place.
+        if existing.parent() != Some(directory.as_path())
+            || !(same_file(&existing) || is_original(&existing))
+        {
             return Err(NotKept::Another(
                 "upload id record does not match the stored file",
             ));

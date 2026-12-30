@@ -103,7 +103,7 @@ pub(super) fn disk(error: impl std::fmt::Display) -> ApiError {
     ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
 }
 
-fn conflict(message: &str) -> ApiError {
+pub(super) fn conflict(message: &str) -> ApiError {
     ApiError::new(StatusCode::CONFLICT, message)
 }
 
@@ -139,7 +139,8 @@ pub(super) fn digest_file(mut file: File) -> io::Result<(u64, String)> {
     }
 }
 
-struct Temporary(PathBuf);
+/// A staged file, removed when it was not moved into its place.
+pub(super) struct Temporary(pub(super) PathBuf);
 impl Drop for Temporary {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
@@ -204,8 +205,22 @@ async fn direct(
     request: Request,
 ) -> Result<Json<Value>, ApiError> {
     let root = app.config.data_dir.join("uploads");
-    let target = root.join(media::upload_directory(&info.session));
-    let base = root.clone();
+    let (tmp, hash) = receive(&app, &info.session, length, request).await?;
+    tokio::task::spawn_blocking(move || publish(&app, &root, &info, &tmp.0, length, &hash))
+        .await
+        .map_err(disk)?
+}
+
+/// Streams a raw body of a declared length to a synced file in the session's directory, and
+/// answers its SHA-256.
+pub(super) async fn receive(
+    app: &App,
+    session: &str,
+    length: u64,
+    request: Request,
+) -> Result<(Temporary, String), ApiError> {
+    let base = app.config.data_dir.join("uploads");
+    let target = base.join(media::upload_directory(session));
     let (tmp, mut file) = tokio::task::spawn_blocking(move || {
         let directory = upload_directory(&base, &target)?;
         let path = directory.join(format!(".upload.{}", ids::hex(6)));
@@ -231,11 +246,7 @@ async fn direct(
     file.flush().await.map_err(disk)?;
     file.sync_all().await.map_err(disk)?;
     drop(file);
-    tokio::task::spawn_blocking(move || {
-        publish(&app, &root, &info, &tmp.0, length, &hex(&hash.finalize()))
-    })
-    .await
-    .map_err(disk)?
+    Ok((tmp, hex(&hash.finalize())))
 }
 
 fn valid_token(token: &str) -> bool {

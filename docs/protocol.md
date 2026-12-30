@@ -5195,6 +5195,42 @@ output takes effect immediately. Otherwise the Host runs `command` or uses
 the stored spec. The built-in actions are available alongside custom actions.
 
 
+## The original of an uploaded image (feature `upload_original_upgrade`, Rust Host contract 341)
+
+An app can upload a small copy of a picture with `POST /upload`, so the agent has it at once, and send the
+full-resolution original in the background afterwards. `PUT /uploads/{id}/original` puts the original in the
+place of the copy. `{id}` is `upload.id` of the upload's answer (`upl-…`), not the `X-Upload-ID` the app chose.
+
+- The body is the raw bytes, not multipart, with a `Content-Length` of at most 50 MiB. The Host streams it to disk.
+- `Content-Type` is optional. When given, it is the kind of image the stored copy is; `application/octet-stream`
+  says nothing.
+- `X-Upload-Sha256` (or `?sha256=`) is optional: the SHA-256 of the body in hex. Send it.
+- Who may read an upload's record may send its original: the owner's token, a paired device with full access, and
+  an agent for its own chat. A device with limited access gets `403`, although it may `POST /upload`.
+
+The answer is `200` with the shape of the answer of `POST /upload`. `path`, `id`, `url`, `stored_name` and
+`mime_type` stay as they were; `size`, `upload.size_bytes` and `upload.sha256` are the original's, and
+`upload.upgraded_to_original` is `true` (`false` in every other upload record). The same original again answers the
+same `200`, also after a lost answer. A repeated `POST /upload` of the copy, with its `X-Upload-ID` or
+idempotency key, still answers this record and never puts the copy back.
+
+The file is replaced in one step: whoever has the copy open reads it to its end, and whoever opens the path or a URL
+afterwards gets the original. The upload's URLs answer an `ETag` that changes with it.
+
+Refused, with the stored copy untouched:
+
+- `400`: no body or no `Content-Length` (`bad size`), or a malformed SHA-256 (`invalid sha256`).
+- `401`: no valid token.
+- `404`: no such upload, or one the caller may not see. Stop retrying: it may have been deleted.
+- `408`: the body ended early. Send it again.
+- `409`: `upload checksum mismatch`, or `upload already has another original`: the first original stays.
+- `413`: more than 50 MiB.
+- `415`: the upload or the original is not a PNG, JPEG, GIF or WebP, or they are not the same kind. The path keeps
+  its extension, so the original of a JPEG copy is sent as a JPEG and not as HEIC.
+
+The end-to-end encrypted tunnel carries at most 1 MiB in one request, so an original larger than that needs a direct
+or relayed HTTP connection.
+
 ## Recording sessions (features `recordings_chunked` and `recording_session_discard`)
 
 A long recording is sent in pieces while it runs, so a phone that dies loses seconds of it, not hours.

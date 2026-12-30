@@ -93,6 +93,16 @@ pub(crate) fn beneath(directory: &File, name: &str) -> PathBuf {
     fd_path(directory).join(name)
 }
 
+/// Names what an opened file holds: a file that takes its place has another inode.
+pub(crate) fn etag(meta: &std::fs::Metadata) -> String {
+    let (modified, nanos) = (meta.mtime(), meta.mtime_nsec());
+    format!(
+        "\"{:x}-{modified:x}-{nanos:x}-{:x}\"",
+        meta.ino(),
+        meta.len()
+    )
+}
+
 /// Opens what a path names beneath a root, part by part, and answers the root as it really
 /// is called.
 pub(crate) fn open_beneath(
