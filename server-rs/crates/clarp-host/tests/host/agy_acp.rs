@@ -596,3 +596,68 @@ fn acp_lane_reuses_one_initialized_process_and_retires_on_stop_and_disable() {
         0
     );
 }
+
+#[test]
+fn only_the_agents_named_keep_an_antigravity_process_between_turns() {
+    let place = Place::new("agy-lane-named");
+    let agy = place.root.join("agy");
+    program(&agy, FAKE);
+    let config = place.root.join("config");
+    std::fs::create_dir_all(&config).unwrap();
+    let file = config.join("config.toml");
+    std::fs::write(&file, "").unwrap();
+    let host = place.start_in(
+        "",
+        &["--config", config.to_str().unwrap()],
+        &[
+            ("HOME", place.root.to_str().unwrap()),
+            ("CLARP_AGY_PROGRAM", agy.to_str().unwrap()),
+        ],
+    );
+    let agent = |name: &str| {
+        let made = host.post("/agents", json!({"name": name, "backend": "agy-acp"}));
+        let id = made["agent"]["agent_id"].as_str().unwrap();
+        let socket = place.root.join("run").join(format!("{id}-agy.sock"));
+        (made["session"].as_str().unwrap().to_string(), socket)
+    };
+    let (named, its_lane) = agent("Named");
+    let (other, no_lane) = agent("Other");
+    let turns = std::cell::Cell::new(0);
+    // The processes started for one more turn of this agent.
+    let started = |session: &str| {
+        let before = asked(&place, "initialize").len();
+        turns.set(turns.get() + 1);
+        host.send(session, "hello", &format!("message-{}", turns.get()));
+        wait_for("one more prompt and its answer", || {
+            asked(&place, "session/prompt").len() == turns.get() && host.state(session) == "done"
+        });
+        asked(&place, "initialize").len() - before
+    };
+    let kept = || host.get("/lane-settings")["live"]["tools"]["agy-acp"]["lanes"].clone();
+
+    // Nobody is named: every turn starts its own process.
+    assert_eq!((started(&named), started(&named)), (1, 1));
+    assert_eq!(kept(), 0);
+
+    // Named while the Host runs: from the next turn on this agent's process is kept, and the
+    // other agent goes on as it was, before and after the lane is there.
+    std::fs::write(
+        &file,
+        format!("agy_acp_chat_lane_agents = [\"{named}\"]\ncodex_lane_idle_minutes = 1\n"),
+    )
+    .unwrap();
+    assert_eq!(started(&other), 1);
+    assert_eq!(kept(), 0);
+    assert_eq!((started(&named), started(&named)), (1, 0));
+    assert_eq!((started(&other), started(&other)), (1, 1));
+    assert_eq!(started(&named), 0);
+    assert_eq!(kept(), 1);
+    assert!(its_lane.exists() && !no_lane.exists());
+    // The switch for every agent is still told as off.
+    assert_eq!(host.get("/lane-settings")["agy_acp_chat_lane"], false);
+
+    // No longer named: its lane leaves before its next turn.
+    std::fs::write(&file, "").unwrap();
+    assert_eq!(started(&named), 1);
+    assert_eq!(kept(), 0);
+}

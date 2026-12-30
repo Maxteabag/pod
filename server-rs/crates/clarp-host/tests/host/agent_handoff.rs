@@ -7,6 +7,10 @@ use super::*;
 const LONG: usize = 60_000;
 
 fn remembering(name: &str) -> (Place, Host, String) {
+    remembering_with(name, &[])
+}
+
+fn remembering_with(name: &str, more: &[&str]) -> (Place, Host, String) {
     let place = Place::new(name);
     std::fs::write(place.root.join("fake_acp.py"), agy_acp::FAKE).unwrap();
     let agy = place.root.join("agy");
@@ -15,7 +19,7 @@ fn remembering(name: &str) -> (Place, Host, String) {
         ("HOME", place.root.to_str().unwrap()),
         ("CLARP_AGY_PROGRAM", agy.to_str().unwrap()),
     ];
-    let host = place.start_in("", &[], &world);
+    let host = place.start_in("", more, &world);
     let made = host.post("/agents", json!({"name": "Keep", "backend": "agy-acp"}));
     let session = made["session"].as_str().unwrap().to_string();
     (place, host, session)
@@ -242,4 +246,64 @@ fn a_handoff_that_fails_or_is_empty_changes_nothing_and_says_why() {
     told(&host, &session, "Still here?", "second");
     assert_eq!(native(&host, &session), old);
     assert_eq!(steps(&place, &old).len(), 2);
+}
+
+#[test]
+fn a_switch_to_a_new_chat_ends_the_process_kept_for_the_old_one() {
+    let config = std::env::temp_dir().join(format!("agy-handoff-lane-{}", std::process::id()));
+    std::fs::create_dir_all(&config).unwrap();
+    let more = ["--config", config.to_str().unwrap()];
+    let (place, host, session) = remembering_with("agy-handoff-lane", &more);
+    let file = config.join("config.toml");
+    let named =
+        format!("agy_acp_chat_lane_agents = [\"{session}\"]\ncodex_lane_idle_minutes = 5\n");
+    std::fs::write(&file, named).unwrap();
+    let kept = || host.get("/lane-settings")["live"]["tools"]["agy-acp"]["lanes"].clone();
+    let served = || -> Vec<(u64, String)> {
+        let rows = agy_acp::written(&place, "served").into_iter();
+        rows.map(|row| {
+            let session = row["session"].as_str().unwrap().to_string();
+            (row["pid"].as_u64().unwrap(), session)
+        })
+        .collect()
+    };
+    let runs = |pid: u64| std::path::Path::new(&format!("/proc/{pid}")).exists();
+
+    told(&host, &session, "Remember: the port is 48213.", "first");
+    told(&host, &session, "Remember: the codec is zstd-19.", "second");
+    let old = native(&host, &session);
+    let before = steps(&place, &old);
+    let first = served();
+    assert_eq!(first.len(), 2);
+    assert_eq!(first[0], first[1], "one process has both turns");
+    let old_process = first[0].0;
+    assert!(runs(old_process));
+    assert_eq!(kept(), 1);
+
+    // The switch answers only once the old conversation's process is gone, and starts none.
+    let (status, answer) = compacted(&host, &session, "now");
+    assert_eq!(status, 200, "{answer}");
+    assert!(!runs(old_process));
+    assert_eq!(kept(), 0);
+    assert_eq!(steps(&place, &old), before);
+
+    // The new conversation gets a process of its own, which is kept in its turn.
+    told(&host, &session, "What is the port?", "third");
+    told(&host, &session, "And the codec?", "fourth");
+    let new = native(&host, &session);
+    assert_ne!(new, old);
+    let after = served();
+    let (last, earlier) = after.split_last().unwrap();
+    assert_eq!(Some(last), earlier.last(), "{after:?}");
+    assert_eq!(last.1, new);
+    assert_ne!(last.0, old_process);
+    assert_eq!(kept(), 1);
+    let opened = steps(&place, &new);
+    assert!(opened[0].contains("48213") && opened[0].contains("End of handoff."));
+    assert_eq!(steps(&place, &old), before);
+
+    std::fs::write(&file, "").unwrap();
+    told(&host, &session, "Goodbye", "fifth");
+    assert_eq!(kept(), 0);
+    std::fs::remove_dir_all(&config).unwrap();
 }

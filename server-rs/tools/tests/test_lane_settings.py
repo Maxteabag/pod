@@ -74,3 +74,11 @@ def test_the_opencode_switch_is_kept_too(tmp_path):
     config = "opencode_chat_lane = true\n[server]\n"
     assert tomllib.loads(carried_top(config, tmp_path)) == {"opencode_chat_lane": True}
     assert "install-host: opencode_chat_lane in " in run_carry("opencode_chat_lane = 1\n", tmp_path).stderr
+
+
+def test_the_antigravity_switch_and_its_agents_are_kept_too(tmp_path):
+    config = "agy_acp_chat_lane = false\nagy_acp_chat_lane_agents = [\"ada\", \"grace\"]\n[server]\n"
+    assert tomllib.loads(carried_top(config, tmp_path)) == {
+        "agy_acp_chat_lane": False, "agy_acp_chat_lane_agents": ["ada", "grace"]}
+    said = run_carry("agy_acp_chat_lane_agents = \"ada\"\n", tmp_path)
+    assert said.stdout == "" and "install-host: agy_acp_chat_lane_agents in " in said.stderr

@@ -18,6 +18,7 @@ use crate::turn_identity::TURN_ENV;
 pub(crate) struct Start {
     pub run: PathBuf,
     pub agent: String,
+    pub session: String,
     pub epoch: String,
     pub conversation: String,
     pub guidance: String,
@@ -143,7 +144,7 @@ impl Start {
     ) -> io::Result<bool> {
         let settings = Settings::read();
         let idle = settings.idle_ms_for(Tool::Agy);
-        let fit = if settings.chat(Tool::Agy) {
+        let fit = if settings.agy_chat(&self.session) {
             self.fit(order, idle)?
         } else {
             None
@@ -293,6 +294,7 @@ mod tests {
         let mut host = Start {
             run: root.clone(),
             agent: "a".into(),
+            session: "ada".into(),
             epoch: "one".into(),
             conversation: "c".into(),
             guidance: "standard".into(),

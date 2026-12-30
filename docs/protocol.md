@@ -3491,7 +3491,10 @@ own tools (`CLARP_AUTH_TOKEN` in a turn) may read them. A limited device may do 
 - From contract 253, `agy_acp_chat_lane` enables reuse of the personal ACP
   transport between eligible turns of one agent. It defaults to false.
   The tool key in `live` and `held` is `agy-acp`. Its idle timeout is two minutes
-  unless the owner explicitly sets a shared timeout.
+  unless the owner explicitly sets a shared timeout. The switch covers every agent. The
+  owner can instead name single agents in the Host's `config.toml`
+  (`agy_acp_chat_lane_agents`); this route neither tells nor changes that list, so `live` and
+  `held` may count `agy-acp` lanes while the switch is `false`.
 - `most`: how many lanes the Host keeps, of every tool together. `memory_mb`: what they may hold
   together, in MiB of proportional set size. A lane starts only when both allow it; the one idle
   longest leaves first. `idle_minutes`: a lane with no turn leaves after this long.

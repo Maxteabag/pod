@@ -49,6 +49,7 @@ unless switched on:
 codex_chat_lane = true        # Codex chat turns run on lanes (default false)
 claude_chat_lane = true       # Claude chat turns after the first run on a kept Claude Code (default false)
 agy_acp_chat_lane = true      # ACP can keep the agent's initialized transport (default false)
+agy_acp_chat_lane_agents = ["ada"]  # or only these agents', by session name (default none)
 muse_chat_lane = true         # Muse chat turns run on lanes (default false)
 opencode_chat_lane = true     # OpenCode and DeepSeek chat turns run on lanes (default false)
 codex_lane_idle_minutes = 15  # a lane with no turn and no work that may continue leaves after this
@@ -480,7 +481,17 @@ separate per-turn driver.
 
 ## Antigravity over ACP
 
-With `agy_acp_chat_lane` enabled, the per-attempt driver can use a private
+A kept process holds its whole conversation in memory: about 240 MB for a fresh one, over 1 GB
+for one of tens of thousands of steps. So the owner can name the agents that get a lane,
+`agy_acp_chat_lane_agents`, by session name, and leave `agy_acp_chat_lane` off; with that switch
+on, every agent gets one and the list changes nothing. Both are read at every turn. An agent
+taken off the list loses its lane before its next turn, or when the lane has been idle for its
+time. The Host does not look at a conversation's size itself: which chats are worth their memory
+is the owner's choice, and an agent whose chat has grown large starts small again with
+`pod-admin chats new --compacted`. That switch ends the old conversation's lane before it answers,
+and the new conversation gets its own at its next turn.
+
+With a lane, the per-attempt driver can use a private
 `<agent>-agy.sock` under the Host run directory. The lane owns one ACP
 process. The driver still owns prompts, permission decisions, steering, Stop,
 and all output to that attempt's spool. Only a completed prompt with no open

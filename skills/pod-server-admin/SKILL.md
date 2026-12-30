@@ -418,7 +418,12 @@ From Host contract 253 (`agy_acp_startup`), the owner can opt in with
 `agy_acp_chat_lane = true` in the Host configuration or the matching boolean
 on `POST /lane-settings`. It is off by default. Read the switch and
 `live.tools["agy-acp"]` with `GET /lane-settings`. The owner's switch is
-independent of the app's ability to show startup progress. Desktop and iOS
+independent of the app's ability to show startup progress. A kept process holds its whole
+conversation in memory (over 1 GB for a very long one), so the owner can leave the switch off
+and name single agents in the Host's `config.toml` instead, by session name:
+`agy_acp_chat_lane_agents = ["<session>"]`, a top-level key above every table, read at each turn.
+`/lane-settings` does not carry the list. Give a listed agent with a long chat a fresh one first
+(`pod-admin chats new --compacted`); the switch ends the old chat's process. Desktop and iOS
 use the live activity headline or its optional `startup_phase`.
 
 An eligible follow-up from the same agent can reuse the running ACP process.

@@ -1602,6 +1602,7 @@ carried_config="$(_read_carried_config "$config_file")"
 # before any table, so they are written above [server].
 _read_carried_top() {
     python3 - "$1" <<'PYTHON'
+import json
 import sys
 try:
     import tomllib
@@ -1618,7 +1619,8 @@ except (OSError, UnicodeError, ValueError):
     config = {}
 # One kind per switch; a bool is not taken for a number (Python counts it as one).
 for name, kind in (("codex_chat_lane", bool), ("claude_chat_lane", bool), ("muse_chat_lane", bool),
-                   ("opencode_chat_lane", bool), ("codex_lane_idle_minutes", int),
+                   ("opencode_chat_lane", bool), ("agy_acp_chat_lane", bool),
+                   ("agy_acp_chat_lane_agents", list), ("codex_lane_idle_minutes", int),
                    ("codex_lane_most", int), ("lane_memory_mb", int), ("lane_limits", str),
                    ("lane_reserve_percent", int)):
     if name not in config:
@@ -1630,8 +1632,11 @@ for name, kind in (("codex_chat_lane", bool), ("claude_chat_lane", bool), ("muse
         print(f"{name} = {'true' if item else 'false'}")
     elif kind is int and isinstance(item, int) and not isinstance(item, bool):
         print(f"{name} = {item}")
+    elif kind is list and isinstance(item, list) and all(isinstance(each, str) for each in item):
+        print(f"{name} = {json.dumps(item, ensure_ascii=False)}")
     else:
-        wanted = {bool: "true or false", int: "a whole number", str: '"auto" or "fixed"'}[kind]
+        wanted = {bool: "true or false", int: "a whole number", str: '"auto" or "fixed"',
+                  list: "a list of names"}[kind]
         print(f"install-host: {name} in {sys.argv[1]} is not {wanted}; it is not kept", file=sys.stderr)
 PYTHON
 }

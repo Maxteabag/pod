@@ -3,7 +3,8 @@
 one's are, and it knows what stands in the file it was given and nothing else. It answers
 `Noted.`, and asked for a handoff every sentence it was told to remember, after more words than
 the driver repeats at the end of a turn. Files beside it: `hold-handoff` (until
-`release-handoff`), `fail-handoff`, `empty-handoff`, `hold-turn` (until `release-turn`)."""
+`release-handoff`), `fail-handoff`, `empty-handoff`, `hold-turn` (until `release-turn`). Every
+prompt is noted in `served` with the process that took it."""
 import json
 import os
 import re
@@ -25,6 +26,8 @@ def there(name):
 
 
 def prompt(mid, sid, words):
+    with open(os.path.join(peer.here, "served"), "a") as out:
+        print(json.dumps({"pid": os.getpid(), "session": sid}), file=out)
     store = os.path.join(profile(), "antigravity-cli", "conversations", sid + ".db")
     db = sqlite3.connect(store)
     db.execute("PRAGMA journal_mode=WAL")

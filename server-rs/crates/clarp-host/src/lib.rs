@@ -246,9 +246,7 @@ pub fn watch_lane_pressure(app: &edge::App) {
     if !app.config.lane_pressure {
         return;
     }
-    let settings = lane::Settings::read();
-    let any_enabled = lane::Tool::ALL.iter().any(|&tool| settings.chat(tool));
-    if !any_enabled && lane::lanes_in(&app.config.run_dir).is_empty() {
+    if !lane::Settings::read().any_chat() && lane::lanes_in(&app.config.run_dir).is_empty() {
         return;
     }
     let run = app.config.run_dir.clone();

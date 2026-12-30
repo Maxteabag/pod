@@ -246,6 +246,7 @@ impl Worker {
                     (self.setup.record.backend == "agy-acp").then(|| crate::lane::agy::Start {
                         run: self.setup.profile.run_dir.clone(),
                         agent: self.setup.record.agent_id.clone(),
+                        session: self.setup.record.session.clone(),
                         epoch: self.setup.hub.epoch().to_owned(),
                         conversation: self.setup.record.conversation_id.clone(),
                         guidance: clarp_kernel::told::at_head(

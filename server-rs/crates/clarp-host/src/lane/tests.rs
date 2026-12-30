@@ -75,6 +75,7 @@ fn in_bytes(budget: u64) -> Room {
 fn the_lane_settings_are_off_fifteen_minutes_eight_lanes_and_2200_mb_unless_the_owner_says() {
     let default = Settings {
         chat: [false; Tool::ALL.len()],
+        agy_agents: Vec::new(),
         idle_ms: 15 * 60_000,
         idle_configured: false,
         most: 8,
@@ -110,7 +111,7 @@ fn the_lane_settings_are_off_fifteen_minutes_eight_lanes_and_2200_mb_unless_the_
             most_configured: true,
             budget: 3_000 * MIB,
             budget_configured: true,
-            ..default
+            ..default.clone()
         }
     );
     assert_eq!(set.idle_ms_for(Tool::Codex), 120_000);
@@ -1415,6 +1416,23 @@ fn auto_enforces_ceiling_most_and_memory_budget_hard() {
     assert!(make_room(&run_mem, &own_mem, room_mem, false).is_none());
     assert!(retired(&heavy).is_empty());
     std::fs::remove_dir_all(&run_mem).unwrap();
+}
+
+#[test]
+fn antigravity_lanes_are_for_the_agents_named_or_for_all_where_the_switch_is_on() {
+    let none = of("");
+    assert!(!none.any_chat() && !none.agy_chat("ada"));
+    let named = of("agy_acp_chat_lane_agents = [\"ada\", 7]\n");
+    assert!(named.any_chat() && named.agy_chat("ada"));
+    // A name is matched whole, and the list switches nothing on for the other agents.
+    for other in ["Ada", "ad", "ada-2", "", "7"] {
+        assert!(!named.agy_chat(other), "{other:?}");
+    }
+    assert!(Tool::ALL.iter().all(|tool| !named.chat(*tool)));
+    let all = of("agy_acp_chat_lane = true\nagy_acp_chat_lane_agents = [\"ada\"]\n");
+    assert!(all.agy_chat("ada") && all.agy_chat("grace"));
+    // Not a list: nobody is named.
+    assert!(!of("agy_acp_chat_lane_agents = \"ada\"\n").any_chat());
 }
 
 #[test]

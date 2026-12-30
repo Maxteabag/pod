@@ -147,6 +147,11 @@ impl Tool {
 
 pub(crate) const MIB: u64 = 1024 * 1024;
 
+/// The agents, by session name, whose Antigravity turns run on a lane while the switch for all
+/// of them is off: a large conversation holds over a gigabyte in a kept process, so the owner
+/// names the ones worth keeping.
+pub(crate) const AGY_AGENTS: &str = "agy_acp_chat_lane_agents";
+
 /// The idle time is shared by every tool's lanes. It keeps the name it had when Codex had the
 /// only lane, so an installed config (and `install-host`, which carries it) behaves as before.
 pub(crate) const IDLE_MINUTES: &str = "codex_lane_idle_minutes";
@@ -295,6 +300,7 @@ impl Room {
 /// claude_chat_lane = true       # Claude chat turns run on a kept Claude Code (default false)
 /// muse_chat_lane = true         # Muse chat turns run on the agent's lane (default false)
 /// agy_acp_chat_lane = true      # keep the agent's ACP transport between turns (default false)
+/// agy_acp_chat_lane_agents = ["ada"]  # or only these agents', by session name (default none)
 /// opencode_chat_lane = true     # OpenCode and DeepSeek chat turns run on the agent's kept
 ///                               # `opencode serve` (default false)
 /// codex_lane_idle_minutes = 15  # a lane with no turn and no goal leaves after this long
@@ -305,10 +311,12 @@ impl Room {
 /// lane_memory_mb = 2200         # fixed: and what they may hold together (PSS); a lane starts
 ///                               # only when both allow it, the longest idle one leaving first
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Settings {
     /// Each tool's switch, in the order of [`Tool::ALL`].
     chat: [bool; Tool::ALL.len()],
+    /// The sessions named in [`AGY_AGENTS`].
+    agy_agents: Vec<String>,
     pub idle_ms: u64,
     /// Whether `codex_lane_idle_minutes` was explicitly configured in `config.toml`.
     pub idle_configured: bool,
@@ -348,6 +356,13 @@ impl Settings {
                     .and_then(toml::Value::as_bool)
                     .unwrap_or(false)
             }),
+            agy_agents: file
+                .and_then(|file| file.get(AGY_AGENTS))
+                .and_then(toml::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|name| name.as_str().map(str::to_owned))
+                .collect(),
             idle_ms: u64::try_from(idle_opt.unwrap_or(15))
                 .unwrap_or(15)
                 .saturating_mul(60_000),
@@ -439,7 +454,17 @@ impl Settings {
         memory.total / 100 * self.reserve_percent
     }
 
-    /// Whether the owner runs this tool's chat turns on lanes.
+    /// Whether any agent's chat turns may run on a lane.
+    pub(crate) fn any_chat(&self) -> bool {
+        self.chat.contains(&true) || !self.agy_agents.is_empty()
+    }
+
+    /// Whether the owner runs the Antigravity turns of the agent `session` on a lane.
+    pub(crate) fn agy_chat(&self, session: &str) -> bool {
+        self.chat(Tool::Agy) || self.agy_agents.iter().any(|name| name == session)
+    }
+
+    /// Whether the owner runs this tool's chat turns on lanes, every agent's.
     pub(crate) fn chat(&self, tool: Tool) -> bool {
         Tool::ALL
             .iter()
