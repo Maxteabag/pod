@@ -11,6 +11,7 @@ Cold = first /log of a new Host process, with the OS page cache left alone.
 Warm = subsequent requests. delivery_since bypasses the HTTP response cache.
 """
 import argparse
+import ctypes
 from collections import defaultdict
 import importlib.util
 import json
@@ -23,8 +24,10 @@ import socket
 import sqlite3
 import subprocess
 import sys
+import time
 
 import scratch
+from log_poll_checks import count_tokens, expected_ids, scripted_turn, verify_page
 
 spec = importlib.util.spec_from_file_location("bench", Path(__file__).with_name("bench-chat-open.py"))
 bench = importlib.util.module_from_spec(spec)
@@ -80,8 +83,9 @@ def fixture(root, binary, generator):
         host.close()
     with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
         assert db.execute("SELECT count(*) FROM item").fetchone() == (200000,)
+        last, = db.execute("SELECT max(turn) FROM item WHERE kind=110").fetchone()
     db.close()
-    return head, goal
+    return head, goal, last
 
 
 def queries(head, goal):
@@ -95,6 +99,8 @@ def queries(head, goal):
         "at_head": hidden + f"&after_revision={head << 20}&delivery_since=0",
         "older": conversation + "&before=r-5000-final&delivery_since=0",
         "small": "&limit=1&delivery_since=0",
+        "short_conversation": conversation + "&limit=1&delivery_since=0",
+        "short_delta": "&after_revision=1&limit=1&delivery_since=0",
         "casual": "&limit=20&budget=1&view=casual&coordination=show&delivery_since=0",
         "since_after": "&since=42&after=42&limit=10",
         "cached": hidden,
@@ -108,21 +114,24 @@ def stats(pid):
                                     if line.startswith(("syscr:", "rchar:", "VmRSS:", "VmHWM:")))}
 
 
-def measure(binary, root, cases, cold, rounds, real_epoch, results, reference):
+def measure(binary, root, cases, cold, rounds, real_epoch, results, reference, expected, turn):
     host = isolated_host(binary, root)
     try:
+        # Linux process CPU clock includes all Host threads, even short-lived ones.
+        clock_id = ctypes.c_int()
+        error = ctypes.CDLL(None).clock_getcpuclockid(host.proc.pid, ctypes.byref(clock_id))
+        if error:
+            raise OSError(error, os.strerror(error))
+        clock = clock_id.value
+
         def poll(name, group):
             before = stats(host.proc.pid)
+            cpu_start = time.clock_gettime_ns(clock)
             took, _, raw = host.client.ask("GET", "/log?session=sample-001" + cases[name], ok=(200,))
+            cpu_ms = (time.clock_gettime_ns(clock) - cpu_start) / 1e6
             after = stats(host.proc.pid)
             page = json.loads(raw)
-            assert not page["missing"]
-            if name == "at_head":
-                assert not page["turns"]
-            else:
-                assert page["turns"]
-            if name == "tail":
-                assert any("hidden_before" in row for row in page["turns"])
+            verify_page(page, name, expected[name])
             if real_epoch:
                 epoch = page["delivery_scope"]["runtime_instance"].encode()
                 field = b'"runtime_instance":"' + epoch + b'"'
@@ -131,7 +140,10 @@ def measure(binary, root, cases, cold, rounds, real_epoch, results, reference):
             if reference.setdefault(name, raw) != raw:
                 old = json.loads(reference[name])
                 raise AssertionError((name, [k for k in page if page[k] != old.get(k)]))
-            results[group + "/" + name].append(took)
+            key = group + "/" + name
+            results[key].append(took)
+            results[key + "/cpu_ms"].append(cpu_ms)
+            results[key + "/hwm_kib"].append(after["VmHWM"])
             if group == "cold":
                 for k in ["syscr", "rchar"]:
                     results["cold/" + k].append(after[k] - before[k])
@@ -146,6 +158,18 @@ def measure(binary, root, cases, cold, rounds, real_epoch, results, reference):
         results["peak_kib"].append(stats(host.proc.pid)["VmHWM"])
         db = root / "data/agents/bench-0001/log.db"
         results["db_bytes"].append(db.stat().st_size)
+        with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
+            latest, = conn.execute("SELECT max(seq) FROM item").fetchone()
+            if latest != 200_000:
+                raise AssertionError("polls changed journal head")
+        conn.close()
+        if turn is not None:
+            start, cpu = time.perf_counter_ns(), time.clock_gettime_ns(clock)
+            capture = scripted_turn(host, root, turn)
+            results["scripted/wall_ms"].append((time.perf_counter_ns() - start) / 1e6)
+            results["scripted/host_cpu_ms"].append((time.clock_gettime_ns(clock) - cpu) / 1e6)
+            results["scripted/hwm_kib"].append(stats(host.proc.pid)["VmHWM"])
+            return capture
     finally:
         host.close()
 
@@ -158,20 +182,37 @@ def main():
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--cold", default="tail")
     parser.add_argument("--real-epoch", action="store_true")
+    parser.add_argument("--tokenizer", type=Path, help="also run a scripted turn per Host and count its stdin/stdout")
     args = parser.parse_args()
+    if args.starts < 1 or args.rounds < 1:
+        parser.error("starts and rounds must be positive")
     with scratch.directory("log-poll-") as scratch_dir:
         work = Path(scratch_dir)
         base, root = work / "base", work / "host"
-        cases = queries(*fixture(base, args.before.resolve(), args.generator.resolve()))
+        head, goal, last = fixture(base, args.before.resolve(), args.generator.resolve())
+        cases = queries(head, goal)
+        expected = {name: expected_ids(name, last) for name in cases}
+        captures = [[], []]
         results = [defaultdict(list), defaultdict(list)]
         reference = {}
         for i in range(args.starts):
             for side in (i % 2, 1 - i % 2):
                 binary = [args.before, args.after][side].resolve()
                 shutil.copytree(base, root, symlinks=True, ignore=shutil.ignore_patterns("tmp", "run"))
-                measure(binary, root, cases, args.cold, args.rounds, args.real_epoch, results[side], reference)
+                capture = measure(binary, root, cases, args.cold, args.rounds, args.real_epoch,
+                                  results[side], reference, expected, i if args.tokenizer else None)
+                if capture is not None:
+                    captures[side].append(capture)
                 shutil.rmtree(root)
                 print(i, side, "cold", results[side]["cold/" + args.cold][-1], flush=True)
+        attempts = args.starts * (1 + len(cases) * (1 + args.rounds))
+        for side, samples in enumerate(results):
+            successes = sum(len(xs) for key, xs in samples.items() if key.endswith("/cpu_ms"))
+            if successes != attempts:
+                raise AssertionError("incomplete HTTP comparison")
+            print("HTTP task + byte checks", side, successes, "/", attempts, "journal head unchanged")
+        if args.tokenizer:
+            count_tokens(args.tokenizer.resolve(), captures)
         print("equal bytes by query", {key: len(raw) for key, raw in reference.items()},
               "except epoch" if args.real_epoch else "exact")
         for name in results[0]:

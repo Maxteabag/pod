@@ -5,9 +5,7 @@
 //!   `kind::GOAL_LEDGER` duplicate keys such as `ledger/next`, `ledger/tail/*`,
 //!   `ledger/bookkeeping/applied/*`, `ledger/applied/*`, `ledger/delegation/*`). Unique
 //!   `ledger/event/*`, `ledger/id/*`, and `ledger/bookkeeping/once/*` keys have no duplicates and
-//!   are never removed. The afterthought inbox, undecided messages and native goal
-//!   mirror are complete snapshots recovered by one key lookup. The goal's individual
-//!   reservations, chat rows and revisions stay where they were.
+//!   are never removed.
 //! - `kind::GOAL`: multi-row delta chains per `g-<plan_id>` collapse into one consolidated
 //!   [`GoalRecord`] placed at the plan's original earliest `seq` (preserving `plan.order`), plus a
 //!   minimal no-op delta at `MAX(seq)` only when that plan's newest row is the log's tail. Both
@@ -22,13 +20,7 @@ use crate::ActorError;
 
 /// Keyed item kinds whose older duplicate rows (strictly older `seq` sharing `(kind, key)` where
 /// `key IS NOT NULL`) are provably superseded by the newest row for that key.
-pub const SUPERSEDED_KEYED_KINDS: &[u16] = &[
-    kind::ARTIFACT,
-    kind::GOAL_LEDGER,
-    kind::AFTERTHOUGHTS,
-    kind::UNDECIDED,
-    kind::NATIVE_GOAL,
-];
+pub const SUPERSEDED_KEYED_KINDS: &[u16] = &[kind::ARTIFACT, kind::GOAL_LEDGER];
 
 /// Keyed delta-chain kind and required key prefix for consolidated goal snapshot compaction.
 pub const CONSOLIDATED_GOAL_KIND: (u16, &str) = (kind::GOAL, "g-");
@@ -242,56 +234,6 @@ mod tests {
             epoch: "epoch-test".to_string(),
             hides_coordination: true,
         }
-    }
-
-    #[test]
-    fn dormant_compaction_keeps_the_latest_inboxes_and_goal_beside_all_chat_revisions() {
-        use clarp_ports::log::NewItem;
-        let dir = Scratch::new("inboxes");
-        let codecs = standard_set("zstd").unwrap();
-        let mut log = SqliteEngine.open(&dir.0, codecs.clone()).unwrap();
-        let keys = [
-            (kind::AFTERTHOUGHTS, kind::AFTERTHOUGHTS_KEY),
-            (kind::UNDECIDED, kind::UNDECIDED_KEY),
-            (kind::NATIVE_GOAL, "native-codex-goal"),
-        ];
-        for state in 1..=3 {
-            let mut items = vec![
-                NewItem::new(kind::TOOL_USE, 1, vec![state]).keyed("call"),
-                NewItem::new(kind::NATIVE_GOAL_ATTEMPT, 1, vec![state])
-                    .keyed(format!("native-goal-{state}")),
-            ];
-            for (kind, key) in keys {
-                items.push(NewItem::new(kind, 1, vec![state]).keyed(key));
-            }
-            log.append(&items).unwrap();
-        }
-        let last = log.last_seq().unwrap();
-        let all = log.read_after(0, Kinds::ALL, 20).unwrap();
-        let expected: Vec<_> = all
-            .into_iter()
-            .filter(|item| {
-                item.kind == kind::TOOL_USE
-                    || item.kind == kind::NATIVE_GOAL_ATTEMPT
-                    || item.body == [3]
-            })
-            .collect();
-        drop(log);
-        let report = compact_log(
-            &dir.0,
-            &codecs,
-            CompactLogSpec {
-                expected_last_seq: last,
-                superseded_kinds: SUPERSEDED_KEYED_KINDS,
-                consolidated_kind: None,
-            },
-            |_, _| unreachable!(),
-        )
-        .unwrap();
-        assert_eq!(report.superseded_removed, 6);
-        let log = SqliteEngine.open(&dir.0, codecs).unwrap();
-        assert_eq!(log.last_seq().unwrap(), last);
-        assert_eq!(log.read_after(0, Kinds::ALL, 20).unwrap(), expected);
     }
 
     #[test]
