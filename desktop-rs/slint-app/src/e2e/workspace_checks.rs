@@ -2,7 +2,7 @@ use super::*;
 
 /// The composer's height, 0 when it is folded away (`element` finds only what
 /// has a size). A composer that is not there at all counts as tall.
-fn composer_box_height(pane: &str) -> f32 {
+pub(super) fn composer_box_height(pane: &str) -> f32 {
     let id = format!("composer-box:{pane}");
     crate::window()
         .and_then(|w| i_slint_backend_testing::ElementQuery::from_root(&w).match_predicate(move |e| e.accessible_id().is_some_and(|v| v == id.as_str())).find_first())
@@ -293,7 +293,6 @@ pub(super) fn composer_check(out: String) {
                 return false;
             }
             check(crate::e2e::key_scope(window) == "pane", "and Ctrl+H to the chat");
-            crate::look::set_pref(&app_now(), window, "reducedmotion", "on");
             crate::look::set_pref(&app_now(), window, "autohidecomposer", "on");
             true
         })),
@@ -358,7 +357,6 @@ pub(super) fn composer_check(out: String) {
             }
             check(report().composer_focused && box_h > 20.0, &format!("clicking bottom strip reveals and focuses composer (focused={}, height={box_h:.1})", report().composer_focused));
             crate::look::set_pref(&app_now(), window, "autohidecomposer", "off");
-            crate::look::set_pref(&app_now(), window, "reducedmotion", "off");
             headless::press(Key::Escape);
             true
         })),

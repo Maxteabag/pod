@@ -51,6 +51,7 @@ mod workspace_checks;
 mod zen_checks;
 mod chrome_checks;
 mod split_focus;
+mod focus_composer_checks;
 use workspace_checks::{composer_check, panes_check};
 mod preference_checks;
 use preference_checks::{switcher_check, settings_check, keymap_check};
@@ -776,6 +777,7 @@ pub fn start_check(name: &str, out: String) {
         "zen-reading" => zen_checks::zen_reading(out),
         "workspace-chrome" => chrome_checks::workspace_chrome(out),
         "split-focus" => split_focus::run(out),
+        "focus-composer" => focus_composer_checks::run(out),
         "switcher" => switcher_check(out),
         "settings" => settings_check(out),
         "settings-scope" => layout_proofs::settings_scopes(out),

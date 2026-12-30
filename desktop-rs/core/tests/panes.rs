@@ -388,6 +388,26 @@ fn artifact_pane_opens_to_right_of_opener_moves_and_closes_cleanly() {
 }
 
 #[test]
+fn an_active_artifact_names_the_chat_beside_it_to_type_in() {
+    let mut panes = PaneTree::new();
+    panes.set_active_session("first");
+    let first = panes.active_pane_id().to_owned();
+    assert_eq!(panes.chat_beside_artifact(), None, "it is a chat");
+    panes.split_active("vertical", "second");
+    let second = panes.active_pane_id().to_owned();
+
+    panes.open_artifact_pane(&second);
+    assert_eq!(panes.chat_beside_artifact(), Some(second.clone()));
+    panes.focus_pane(&second);
+    assert_eq!(panes.chat_beside_artifact(), None);
+
+    // Moved to the far left, it has no chat on that side.
+    panes.open_artifact_pane(&second);
+    assert!(panes.move_active("left") && panes.move_active("left"));
+    assert_eq!(panes.chat_beside_artifact(), Some(first));
+}
+
+#[test]
 fn closing_a_zoomed_artifact_returns_to_its_own_chat() {
     for direction in ["vertical", "horizontal"] {
         let mut panes = PaneTree::new();

@@ -274,6 +274,12 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         }
         "focus-composer" => {
             crate::explorer_nav::cancel_preview();
+            // An artifact has no composer: the chat beside it does.
+            let chat = app.engine.borrow().panes().chat_beside_artifact();
+            if let Some(chat) = chat {
+                app.engine.borrow_mut().with_panes(|p| p.focus_pane(&chat));
+                pump_pending(app);
+            }
             app.focus_composer();
         }
         "toggle-focus" => {

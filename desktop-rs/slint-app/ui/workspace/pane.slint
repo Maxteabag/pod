@@ -699,7 +699,11 @@ export component Pane inherits Rectangle {
           height: !self.available || self.auto-hidden ? 0px : root.boxing ? root.box-from + (self.natural - root.box-from) * root.box-t : self.natural;
           opacity: self.auto-hidden ? 0 : 1;
           clip: root.boxing || self.auto-hidden || self.height < self.natural;
-          animate height { duration: !Look.auto-hide-composer || root.boxing ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+          // It folds away gently but opens at once. Slint takes the keyboard
+          // from a field that is clipped away when a key arrives, even the
+          // release of the key that opened it: an editor still growing from
+          // nothing would lose it again.
+          animate height { duration: !composer-box.auto-hidden || root.boxing ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
           animate opacity { duration: !Look.auto-hide-composer ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
           background: self.composer-dock ? Palette.raised.transparentize(1 - Design.surface-opacity) : transparent;
           if LiquidPrism.enabled && !LiquidPrism.gpu && !root.welcome-prism && !root.pane.down-shown

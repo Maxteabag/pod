@@ -17,6 +17,26 @@ impl PaneTree {
         is_artifact_session(&self.active_session())
     }
 
+    /// While an artifact pane is active, the chat to type in: the one on its
+    /// left, where it was opened from, or else the workspace's first.
+    pub fn chat_beside_artifact(&self) -> Option<String> {
+        if !self.active_is_artifact() {
+            return None;
+        }
+        let chats: Vec<&str> = self
+            .root
+            .leaves()
+            .into_iter()
+            .filter_map(|leaf| match leaf {
+                Node::Leaf { id, session } if !is_artifact_session(session) => Some(id.as_str()),
+                _ => None,
+            })
+            .collect();
+        self.neighbor_in_direction(&self.active_pane_id, "left")
+            .filter(|id| chats.contains(&id.as_str()))
+            .or_else(|| chats.first().map(|id| (*id).to_owned()))
+    }
+
     /// A late roster may supply the first chat while the reader has
     /// focus. Update its companion without activating it or leaving zoom.
     pub fn fill_reader_companion(&mut self, previous: &str, next: &str) {

@@ -37,6 +37,7 @@ PY
     native-glass|artifact-canvas) limit=420 ;;
     web-timings|canvas-media|artifacts|artifact-open|scroll|scroll-jump|live|row-overlap|frame-budget|long-chat-cost) limit=300 ;;
     artifact-keys|scrollbar) limit=600 ;;
+    focus-composer) limit=240 ;;
     *) limit=120 ;;
 esac
 # desktop reports presence, which needs an unlocked login session: its own,
