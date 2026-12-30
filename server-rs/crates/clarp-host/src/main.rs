@@ -76,6 +76,7 @@ pub(crate) async fn serve(mut config: Config) -> Result<(), String> {
     steps.mark("directories");
 
     clarp_host::once::sweep_routing(&config.run_dir, std::time::SystemTime::now());
+    clarp_host::once::clear_copies(&config.data_dir);
     steps.mark("routing");
     let blobs = blob_engine(&config.blobs)
         .ok_or_else(|| format!("there is no store of files named `{}`", config.blobs))?

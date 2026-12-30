@@ -81,11 +81,13 @@ strategy for long-lived conversations (`clarp-actor/src/turn_run/mod.rs`).
 
 `pod-admin chats new --compacted` defaults to `turn_end` for self. A 202
 only schedules a switch. The newest request wins in memory and is forgotten
-on restart. An idle agent can have an active conversation between replies.
+on restart. A message that overtakes the switch is answered first, and the
+switch is then tried again. An idle agent can have an active conversation between replies.
 There is no conversation quiet period (`session_history/later.rs`).
 
-The Host pages the conversation into memory, builds a text projection and
-asks the same backend, model, effort and binding for one summary. There is
+An `agy-acp` agent writes the summary itself, as described below. For any
+other the Host pages the conversation into memory, builds a text projection
+and asks the same backend, model, effort and binding for one summary. There is
 a 180-second model timeout, a request for at most 1,500 words and a hard
 16,000-character validation limit. There is no chunking. Profiles-only
 mode or a failed summary leaves the chat unchanged. With no extracted
@@ -110,6 +112,32 @@ can still wait up to 15 seconds and failures are logged. Deleting the live
 log and spool, reseeding, indexing the archive and updating fleet identity
 remain separate operations. A crash or I/O failure between them can lose
 state (`clarp-host/src/agent/services.rs`).
+
+### A handoff the agent writes itself (`agy-acp`)
+
+Antigravity passes on the first 192,000 bytes of a message, so a summary of the Host's record of
+a long chat lost its newest part or failed. An `agy-acp` agent now writes the summary itself, with
+the prompt measured in [the paired experiment](../../evals/agy_long_conversation/README.md):
+
+1. The Host notes the conversation ID and head revision, and reads the chat for the archive.
+2. It copies the agent's Antigravity conversation into a private profile under
+   `<data>/conversation-copies/`, through SQLite, so that the write-ahead log is in it. The login
+   is linked. A bound agent stays on its own provider (`clarp-backend/src/agy_acp/copied.rs`).
+3. It asks for the handoff in the copy, sandboxed, with every permission declined
+   (`clarp-host/src/once/conversation.rs`). User messages after the agent's last answer go
+   along, as its conversation may not have them.
+4. A message, note or turn that comes meanwhile ends the writing (409). Otherwise the actor
+   compares ID and revision once more and switches, as below.
+5. The next turn opens a new Antigravity conversation with the handoff before the user's message.
+
+The copy is there because agy cannot fork a conversation: asked in the conversation itself, the
+question would stay in it after a failure, and a message that came meanwhile would put two
+programs into one conversation. The copy needs as much disk as the conversation file and is
+removed afterwards, or at the next start of the Host. The whole reply is read, since the driver's
+closing line holds only its first 4,000 bytes. A failed, empty, cut or too long handoff is a 502
+with the reason, and there is no fallback to another way. A Host in profiles-only mode refuses, as
+for any summary. The experiment measured the conversation itself, in a copied profile. What
+an agent forgets of a real month is not measured.
 
 ## Unverified design for evaluation
 

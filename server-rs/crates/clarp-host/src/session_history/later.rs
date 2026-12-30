@@ -98,12 +98,16 @@ async fn done_when_idle(app: App, member: Arc<Member>, body: Bytes, switch: Swit
             break;
         };
         if !routes::is_agent_busy(&now) {
+            let before = now.agent.view().status.head_revision;
             let response = match &switch {
                 Switch::New => routes::begin_new(&app, &now, &body).await,
                 Switch::Restore(id) => routes::begin_restored(&app, &now, id, &body).await,
             };
-            // A message that came first has its turn first.
-            if response.status().is_success() || !routes::is_agent_busy(&now) {
+            // A message that came first has its turn first, also one whose turn is over by now.
+            // Whether the chat is still the one the request named is checked again each time.
+            let overtaken = response.status() == StatusCode::CONFLICT
+                && now.agent.view().status.head_revision != before;
+            if response.status().is_success() || !(overtaken || routes::is_agent_busy(&now)) {
                 eprintln!(
                     "clarp-host: the chat of {session} switched at the end of its turn -> {}",
                     response.status().as_u16()

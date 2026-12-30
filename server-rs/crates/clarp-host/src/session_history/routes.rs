@@ -48,7 +48,7 @@ pub(super) fn bad_request_response(message: &str) -> Response {
         .into_response()
 }
 
-fn conflict_response(message: &str) -> Response {
+pub(super) fn conflict_response(message: &str) -> Response {
     (
         StatusCode::CONFLICT,
         Json(json!({ "ok": false, "error": message })),
@@ -343,9 +343,9 @@ pub(super) async fn begin_new(app: &App, member: &Arc<Member>, body: &Bytes) -> 
     };
     let now_ms = app.clock.now_ms();
     let compacted_summary = if mode == NewSessionMode::Compacted && !messages.is_empty() {
-        match produce_compacted_summary(app, member, &messages).await {
+        match handoff::summary(app, member, &source, &messages).await {
             Ok(summary) => Some(summary),
-            Err(err) => return err.into_response(),
+            Err(refused) => return *refused,
         }
     } else {
         None
@@ -353,7 +353,7 @@ pub(super) async fn begin_new(app: &App, member: &Arc<Member>, body: &Bytes) -> 
 
     // A whole turn can start and finish during summarization.
     if is_agent_busy(member) || member.agent.view().status.head_revision != source.head_revision {
-        return conflict_response("Conversation changed while preparing the new session.");
+        return conflict_response(handoff::MOVED);
     }
 
     let dir = history_dir(app, &member.record.agent_id);

@@ -326,6 +326,13 @@ pub trait Backend: Send + Sync {
     ) {
     }
 
+    /// The tool's own conversation of this name, for a tool whose sessions cannot be forked but
+    /// copied: asked in a copy, the agent answers from all it knows, and its conversation stays
+    /// as it is. `None` for any other tool, and for a conversation it has no more.
+    fn copy_of(&self, _session: &str) -> Option<agy_acp::ConversationCopy> {
+        None
+    }
+
     /// Has a fork leave no session of its own behind, where the tool has a way.
     fn keep_no_session(&self, _launch: &mut Launch) {}
 

@@ -143,7 +143,7 @@ regex = "1"
 # A name a message spells out is found whatever way its letters are composed: the Python Host
 # compares the two in the canonical form that takes a letter apart into its base and its marks.
 unicode-normalization = "0.1"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.32", features = ["backup", "bundled"] }
 serde = { version = "1", features = ["derive"] }
 sha1 = "0.10"
 sha2 = "0.10"

@@ -573,7 +573,7 @@ impl AcpInterpreter {
                         "requests"
                     };
                     self.notice(
-                        "agy-turn-limit",
+                        super::TURN_LIMIT,
                         format!(
                             "Antigravity stopped: it reached its limit of {what} for one turn."
                         ),

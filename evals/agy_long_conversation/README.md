@@ -24,7 +24,7 @@ p50 / p95, staying then handed over, and the median of the paired differences wi
 - tokens in, a turn: 143,985 / 580,586, then 17,347 / 70,699; -126,718 (-128,021 to -125,227)
 - tasks passed: 42 of 42 in both, recall of 16 facts among them. One handoff: 137,481 tokens and 19 s.
 
-The agent writes the handoff itself. No Host does this yet. What it forgets of a real month is not measured.
+The agent writes the handoff itself. The Host does the same in a copy of the conversation (`server-rs/docs/session-rotation.md`). What it forgets of a real month is not measured.
 
 ### A long chat moved to agy-acp (the real Host, main 8dcb7ec0f1 against this change)
 
@@ -44,8 +44,10 @@ tool is not measured.
 
 ### `chats new --compacted` on a long agy-acp chat
 
-At 383 KB the Host answers 502 and leaves the chat as it was (3 of 3 seeds); at 96 KB it works. Reading only the newest
+Before the agent wrote the handoff itself: at 383 KB the Host answered 502 and left the chat as it was (3 of 3 seeds); at 96 KB it worked. Reading only the newest
 part instead was tried and given up: the agent then knew 5 of 12 facts.
+With the handoff, at 383 KB (seeds 1 to 3): 3 of 3 switched, in 13 to 15 s, and the summary and the new conversation
+each had 12 of 12 facts, the newest among them.
 
 ### Where the memory comes from
 

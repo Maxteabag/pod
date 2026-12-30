@@ -2,7 +2,8 @@
 
 use std::time::Duration;
 
-use clarp_backend::Signal;
+use clarp_backend::agy_acp::TURN_LIMIT;
+use clarp_backend::{Interpreter, Signal};
 use clarp_kernel::turn::RunOutcome;
 use clarp_spool::{Entry, Record};
 
@@ -47,7 +48,35 @@ pub(crate) async fn ask_copy(
     }
     let shim = &app.config.shim;
     let printed = run(shim, &launch, &reading.cwd, within, (backend, prompt)).await?;
-    let (mut answer, mut signals) = (None, Vec::new());
+    let said = read_out(&printed, interpreter.as_mut())?;
+    last(said.replies)
+}
+
+/// What a tool said in one run.
+pub(super) struct ReadOut {
+    /// Each whole message, in the order they were said.
+    pub(super) replies: Vec<String>,
+    /// It stopped at a limit of the tool's, in the middle of what it had to say.
+    pub(super) cut: bool,
+}
+
+fn last(mut replies: Vec<String>) -> Result<String, Unanswered> {
+    replies
+        .pop()
+        .ok_or_else(|| Unanswered::NoAnswer("the tool said nothing".into()))
+}
+
+/// Reads all a run printed. The driver's own last line holds only the beginning of a long
+/// answer, so the messages are read as they were written.
+pub(super) fn read_out(
+    printed: &str,
+    interpreter: &mut dyn Interpreter,
+) -> Result<ReadOut, Unanswered> {
+    let mut said = ReadOut {
+        replies: Vec::new(),
+        cut: false,
+    };
+    let mut signals = Vec::new();
     let mut lines = printed.lines();
     let ended = Entry::Shim(clarp_spool::ShimEvent::Exited {
         code: Some(0),
@@ -59,7 +88,10 @@ pub(crate) async fn ask_copy(
         interpreter.on_record(&Record { t: 0, entry }, &mut signals);
         for signal in signals.drain(..) {
             match signal {
-                Signal::Reply(reply) if !reply.text.trim().is_empty() => answer = Some(reply.text),
+                Signal::Reply(reply) if !reply.text.trim().is_empty() => {
+                    said.replies.push(reply.text);
+                }
+                Signal::Notice(notice) if notice.code == TURN_LIMIT => said.cut = true,
                 // It named another provider than the agent's own.
                 Signal::Halt => {
                     return Err(Unanswered::NoAnswer("the tool had to be stopped".into()));
@@ -71,8 +103,7 @@ pub(crate) async fn ask_copy(
             }
         }
         if line.is_none() {
-            break;
+            return Ok(said);
         }
     }
-    answer.ok_or_else(|| Unanswered::NoAnswer("the tool said nothing".into()))
 }

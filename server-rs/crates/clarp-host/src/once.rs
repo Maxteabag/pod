@@ -14,6 +14,7 @@
 
 mod acting;
 mod agent;
+mod conversation;
 mod copied;
 mod open;
 mod reader;
@@ -21,6 +22,8 @@ mod tree;
 
 pub(crate) use acting::{Acted, Workspace, act_on};
 pub(crate) use agent::read_for_agent;
+pub(crate) use conversation::ask_conversation;
+pub use conversation::clear_copies;
 pub(crate) use copied::ask_copy;
 pub(crate) use open::Open;
 pub(crate) use reader::Reader;

@@ -5080,6 +5080,15 @@ agent has nothing left to do, which is how an agent switches its own chat. The n
 counts, nothing happens if the chat became another one meanwhile, and the request is kept in memory only:
 a Host that restarts first has forgotten it. Without `when`, or with `"now"`, a busy agent answers `409`.
 
+What a chat of `"mode": "compacted"` opens with (`compacted_summary`) is written by the agent itself on
+`agy-acp`: it is asked in a private copy of its Antigravity conversation, held to reading, for at most five
+minutes. Every other backend, and an `agy-acp` agent whose conversation Antigravity no longer has, has its
+model summarize the Host's record of the chat. A message, a note or a turn that comes meanwhile is kept and
+answered as usual, and the switch gives `409`; one asked for with `"turn_end"` is then tried again once the
+agent is idle. A handoff that fails, is empty, is cut off or is longer than 16,000 characters gives `502`
+with the reason in `error`. After either answer the chat, its Antigravity conversation and the saved chats are
+as they were. No Host switches a chat unless it is asked to.
+
 ## What agents may do (feature `agent_expanded_capabilities`)
 
 From Host 319. "An agent" is a request with the Host's tool token; "verified" means it also carries the

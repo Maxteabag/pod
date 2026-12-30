@@ -145,3 +145,36 @@ async fn rotation_checks_the_archived_conversation_and_revision_on_the_writer() 
         .unwrap();
     assert_eq!(rotated.conversation_id, "next");
 }
+
+/// A note is no turn: nothing runs because of it. It still ends the writing of a handoff that
+/// does not have it.
+#[tokio::test]
+async fn a_note_ends_the_preparation_of_a_handoff_without_it() {
+    let place = crate::unkept::at_the_port::place("handoff-note");
+    let member = place
+        .fleet
+        .adopt(AgentRecord {
+            agent_id: "agent-handoff".into(),
+            session: "handoff".into(),
+            persona: "Handoff".into(),
+            backend: "scripted".into(),
+            cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+            ..AgentRecord::default()
+        })
+        .await
+        .unwrap()
+        .unwrap()
+        .member;
+    let agent = &member.agent;
+    let source = RotationSource {
+        conversation_id: member.record.conversation_id.clone(),
+        head_revision: agent.view().status.head_revision,
+    };
+    let mut moved = std::pin::pin!(handoff::moved_on(&member, &source));
+    let short = std::time::Duration::from_millis(100);
+    assert!(tokio::time::timeout(short, moved.as_mut()).await.is_err());
+    assert!(agent.note("late".into(), "Keep this".into()).await.unwrap());
+    let long = std::time::Duration::from_secs(10);
+    assert!(tokio::time::timeout(long, moved).await.is_ok());
+    assert_eq!(extract_messages(agent).await.unwrap().len(), 1);
+}

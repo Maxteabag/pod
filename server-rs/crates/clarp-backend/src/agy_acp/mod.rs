@@ -32,10 +32,12 @@
 //! message's answer, and its output goes on until every message agy took is answered.
 
 use std::collections::BTreeMap;
+mod copied;
 mod fits;
 mod interpreter;
 mod tools;
 
+pub use copied::ConversationCopy;
 pub use interpreter::AcpInterpreter;
 use interpreter::text_of;
 
@@ -62,6 +64,8 @@ use clarp_child::MANAGED_AGY_ENV as MANAGED;
 pub const ID: &str = "agy-acp";
 pub use shared::here as native_store;
 pub use shared::{ChildEnv, child_env, profile};
+/// The code of the notice that says a turn stopped at a limit of Antigravity's.
+pub const TURN_LIMIT: &str = "agy-turn-limit";
 /// What the ids of this card's live items begin with. The turn follows it, since agy's own
 /// numbering of what it says starts again each turn ([`AcpInterpreter::shown`]).
 const SHOWN: &str = "aa";
@@ -70,6 +74,7 @@ const SHOWN: &str = "aa";
 /// well inside the 15 s bar (issue #889).
 const STOP_GRACE_MS: u64 = 10_000;
 
+#[derive(Clone)]
 pub struct AgyAcp {
     program: String,
     /// Present for an `agy-acp` agent bound to an isolated profile of its own
@@ -217,6 +222,10 @@ impl Backend for AgyAcp {
 
     fn steers_attachments(&self) -> bool {
         true
+    }
+
+    fn copy_of(&self, session: &str) -> Option<ConversationCopy> {
+        ConversationCopy::of(self, session)
     }
 
     fn launch(&self, spec: &TurnSpec) -> Launch {

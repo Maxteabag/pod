@@ -10,6 +10,7 @@
 
 mod active;
 pub(crate) mod branches;
+mod handoff;
 mod later;
 mod routes;
 
@@ -425,17 +426,6 @@ fn messages_to_transit_said(messages: &[SessionMessage]) -> Vec<TransitSaid> {
             _ => None,
         })
         .collect()
-}
-
-async fn produce_compacted_summary(
-    app: &App,
-    member: &Member,
-    messages: &[SessionMessage],
-) -> Result<String, ApiError> {
-    let said = messages_to_transit_said(messages);
-    crate::agent_transit::summarize_for_session_compaction(app,&member.record,&said).await
-        .ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY,
-            "The agent could not summarize this conversation. The current session is unchanged."))
 }
 
 fn build_compacted_opening(summary: &str) -> String {

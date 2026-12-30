@@ -458,4 +458,4 @@ answer's `goals_paused` is above 0, and each goal needs `pod-goal resume`.
 To resume an existing terminal conversation as a Pod agent, use the
 `pod-adopt` skill.
 
-On Host contract 324 or newer a compacted chat uses the current agent's backend and provider binding. If the summary fails the current conversation stays open. A fresh chat would discard the context, so do not substitute one for a failed compaction.
+On Host contract 324 or newer a compacted chat uses the current agent's backend and provider binding. If the summary fails the current conversation stays open. A fresh chat would discard the context, so do not substitute one for a failed compaction. An Antigravity agent (`agy-acp`) writes the summary itself from a copy of its own conversation, also of a very long one; a Host from before 30 Dec 2026 answers 502 for a long one instead. A message that arrives meanwhile is answered first: the switch gives 409, or with `--when turn_end` is tried again by itself.

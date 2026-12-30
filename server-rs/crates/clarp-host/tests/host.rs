@@ -27,6 +27,8 @@ mod agent_availability;
 mod agent_capabilities;
 #[path = "host/agent_creation.rs"]
 mod agent_creation;
+#[path = "host/agent_handoff.rs"]
+mod agent_handoff;
 #[path = "host/agent_in_charge.rs"]
 mod agent_in_charge;
 #[path = "host/agent_moved.rs"]
