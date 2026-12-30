@@ -25,6 +25,17 @@ const KEEP_FREE: &str = "Keep yourself free to answer: while your turn runs, the
     their mind about it, stop it before you do anything else. When it ends, do what is left and \
     tell the user how it went.";
 
+/// It repeats what to hand off and to whom: a line that only said to keep free was passed over by
+/// agents that ran the long command themselves (measured on 30 Dec 2026, `evals/prompt_headers`).
+const VIEW_HOLDS: &str = "Conversation view, as before: only your final reply, and the first \
+    thing you say after a message the user sends mid-turn, reach them; for anything else use \
+    `pod-admin tell-user`. Still NEVER run a build, a test suite, a long scan or anything else \
+    that may take more than about 5 seconds in your own turn: ALWAYS hand it to a helper \
+    (`pod-sub-agent`) or a durable background job, and end your turn.";
+
+const VIEW_LEFT: &str = "The user now reads this chat in full, your work included. What you were \
+    told earlier about Conversation view or Casual conversation mode no longer holds.";
+
 impl View {
     pub fn parse(value: &str) -> Option<Self> {
         let trimmed = crate::python::strip(value);
@@ -75,6 +86,18 @@ impl View {
                     "Conversation view: the user reads this chat in Conversation view. Your final reply reaches them, and so does the first thing you say after a message they send while you work: answer them there. Other text you write in between, and your tool work, does not. To tell them something mid-turn, run `pod-admin tell-user --from {session} --text '...'`.\n\n{KEEP_FREE}"
                 )
             }
+        }
+    }
+
+    /// What a turn is told of the view when the tool's session was last told of `told`: the
+    /// whole [`Self::reminder`] once, then a line that it still holds. A session told of a view
+    /// the user has left is told once that it no longer holds.
+    pub fn reminder_after(self, told: Option<Self>, session: &str) -> String {
+        match (self, told) {
+            (Self::Session, Some(Self::Conversation | Self::Casual)) => VIEW_LEFT.to_owned(),
+            (Self::Conversation, Some(Self::Conversation)) => VIEW_HOLDS.to_owned(),
+            (Self::Casual, Some(Self::Casual)) => String::new(),
+            _ => self.reminder(session),
         }
     }
 }

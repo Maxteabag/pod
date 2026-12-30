@@ -375,7 +375,10 @@ impl Actor {
             .as_ref()
             .map(|settings| settings().chat_view)
             .unwrap_or_default();
-        let casual_primed = !bare && chat_view == clarp_kernel::chat_view::View::Casual;
+        let (seen_view, seen_coordination) = self
+            .primed_in(backend_session.as_deref(), fresh_context)
+            .map_or((None, false), |primed| (primed.view, primed.coordination));
+        let (mut told_view, mut told_coordination) = (None, false);
         let reminder = if !bare
             && self.profile.hides_coordination
             && told.is_some_and(|told| told.coordination_hidden)
@@ -401,14 +404,17 @@ impl Actor {
                 .chain(together.iter().map(named))
                 .collect();
             let senders: Vec<&str> = senders.iter().map(String::as_str).collect();
-            clarp_kernel::hidden_coordination::reminder(&self.profile.session, &senders)
-        } else if bare
-            || (chat_view == clarp_kernel::chat_view::View::Casual
-                && self.casual_view_primed(backend_session.as_deref(), fresh_context))
-        {
+            told_coordination = true;
+            if seen_coordination {
+                clarp_kernel::hidden_coordination::reminder_again(&senders)
+            } else {
+                clarp_kernel::hidden_coordination::reminder(&self.profile.session, &senders)
+            }
+        } else if bare {
             String::new()
         } else {
-            chat_view.reminder(&self.profile.session)
+            told_view = Some(chat_view);
+            chat_view.reminder_after(seen_view, &self.profile.session)
         };
         let prompt = clarp_kernel::chat_view::prompt_with_reminder(&prompt, &reminder);
         let prompt = if origin_is_user && !bare && opening.is_none() {
@@ -587,7 +593,8 @@ impl Actor {
             answered: false,
             ended_at: None,
             primed_with,
-            casual_primed,
+            told_view,
+            told_coordination,
         });
         // Never two processes work in one conversation: any turn waits while the process of
         // the turn before it, over for the user, is not gone yet.

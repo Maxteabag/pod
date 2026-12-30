@@ -955,3 +955,89 @@ fn casual_hard_cancel_attaches_closure_to_orphaned_original_trace() {
         .count();
     assert_eq!(ack_count, 1, "must not duplicate ack bubbles: {rows:?}");
 }
+
+/// The rules of a view and of a hidden turn are told in full once in a tool's session, then by a
+/// line, and a hidden turn never counts as having told the view's rules.
+#[test]
+fn view_and_coordination_rules_are_told_in_full_once_per_session() {
+    let place = Place::new("view-rules-once");
+    let claude = place.root.join("claude");
+    program(&claude, CLAUDE);
+    std::fs::write(place.root.join("finish"), []).unwrap();
+    let world = [("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())];
+    let host = place.start_in("", &[], &world);
+    let made = |name: &str| {
+        let made = host.post("/agents", json!({"name": name, "backend": "claude"}));
+        made["session"].as_str().unwrap().to_string()
+    };
+    let (session, boss) = (made("Shop"), made("Boss"));
+    let set = |view: &str| {
+        let asked = json!({"session": session, "chat_view": view});
+        assert_eq!(host.post("/agent-chat-view", asked)["ok"], true);
+    };
+    let mut sent = 0;
+    let mut turn = |from: Option<&str>| -> String {
+        sent += 1;
+        let mut asked = json!({
+            "session": session, "text": format!("words {sent}"),
+            "client_msg_id": format!("once-{sent}"),
+        });
+        if let Some(from) = from {
+            asked["sender"] = json!(from);
+            asked["origin"] = json!("agent");
+        }
+        host.post("/send", asked);
+        let prompts =
+            || std::fs::read_to_string(place.root.join("prompts.jsonl")).unwrap_or_default();
+        wait_for("the turn to end", || {
+            prompts().matches('\n').count() >= sent && host.state(&session) == "done"
+        });
+        serde_json::from_str(prompts().lines().last().unwrap()).unwrap()
+    };
+    const HIDDEN: &str = "The user has chosen not to see such turns";
+    const HIDDEN_AGAIN: &str = "Coordination, as before: this turn answers a message";
+    const RULES: &str = "Conversation view: the user reads this chat";
+    const RULES_AGAIN: &str = "Conversation view, as before:";
+    const CASUAL: &str = "Casual conversation mode: lead with";
+    const LEFT: &str = "The user now reads this chat in full";
+
+    set("casual");
+    let hidden = turn(Some(&boss));
+    assert!(
+        hidden.contains(HIDDEN) && !hidden.contains(CASUAL),
+        "{hidden}"
+    );
+    let casual = turn(None);
+    assert!(
+        casual.contains(CASUAL),
+        "the hidden turn told none of it: {casual}"
+    );
+    let hidden = turn(Some(&boss));
+    assert!(
+        hidden.contains(HIDDEN_AGAIN) && hidden.contains("Boss"),
+        "{hidden}"
+    );
+    assert!(!hidden.contains(HIDDEN), "{hidden}");
+
+    set("conversation");
+    let first = turn(None);
+    assert!(
+        first.contains(RULES) && !first.contains(RULES_AGAIN),
+        "{first}"
+    );
+    let second = turn(None);
+    assert!(
+        second.contains(RULES_AGAIN) && !second.contains(RULES),
+        "{second}"
+    );
+    assert!(
+        second.contains("ALWAYS hand it to a helper"),
+        "agents pass over a line without it: {second}"
+    );
+    assert!(second.len() < first.len() / 2, "{second}");
+
+    set("session");
+    let left = turn(None);
+    assert!(left.contains(LEFT), "{left}");
+    assert!(!turn(None).contains("team context"), "told once");
+}

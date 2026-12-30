@@ -273,9 +273,10 @@ struct LiveTurn {
     /// The `(persona, session)` pair this non-bare attempt carried, used to mark the
     /// backend session primed once the turn completes without compacting.
     primed_with: Option<(String, String)>,
-    /// True when this non-bare attempt ran in `View::Casual` and carried (or inherited) the
-    /// Casual conversation mode guidance.
-    casual_primed: bool,
+    /// The view this attempt's prompt told the tool of, where it told of one.
+    told_view: Option<clarp_kernel::chat_view::View>,
+    /// Whether its prompt said that the user does not see the turn.
+    told_coordination: bool,
 }
 
 impl LiveTurn {
@@ -461,9 +462,12 @@ pub struct Actor {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PrimedSession {
     backend_session: String,
-    persona: String,
-    session: String,
-    casual_primed: bool,
+    /// The `(persona, session)` pair it was told with the `guidance`, where it was told them.
+    whose: Option<(String, String)>,
+    /// The chat view the session was last told of.
+    view: Option<clarp_kernel::chat_view::View>,
+    /// Whether it was told what a turn is that the user does not see.
+    coordination: bool,
 }
 
 /// What a turn that waits for an account says of itself to those who watch.

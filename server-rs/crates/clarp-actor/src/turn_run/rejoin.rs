@@ -428,7 +428,8 @@ impl Actor {
             answered: false,
             ended_at: None,
             primed_with: None,
-            casual_primed: false,
+            told_view: None,
+            told_coordination: false,
         });
         Ok(input_skipped)
     }
@@ -474,25 +475,23 @@ impl Actor {
         if primed.backend_session != session_id {
             return (true, true);
         }
-        let whose_changed = primed.persona != persona || primed.session != self.profile.session;
+        let Some((told_persona, told_session)) = &primed.whose else {
+            return (true, true);
+        };
+        let whose_changed = told_persona != persona || *told_session != self.profile.session;
         (false, whose_changed)
     }
 
-    /// Whether `View::Casual` guidance has already been primed in this backend session.
-    pub(crate) fn casual_view_primed(
+    /// What the tool's session was told already, where the turn goes on in that session.
+    pub(crate) fn primed_in(
         &self,
         backend_session: Option<&str>,
         fresh_context: bool,
-    ) -> bool {
-        if fresh_context {
-            return false;
-        }
-        let Some(session_id) = backend_session.filter(|id| !id.is_empty()) else {
-            return false;
-        };
+    ) -> Option<&PrimedSession> {
+        let session_id = backend_session.filter(|id| !fresh_context && !id.is_empty())?;
         self.primed
             .as_ref()
-            .is_some_and(|primed| primed.backend_session == session_id && primed.casual_primed)
+            .filter(|primed| primed.backend_session == session_id)
     }
 
     /// Updates session prompt-priming state after a live turn finishes.
@@ -501,7 +500,7 @@ impl Actor {
             self.primed = None;
             return;
         }
-        if live.primed_with.is_none() && !live.casual_primed {
+        if live.primed_with.is_none() && live.told_view.is_none() && !live.told_coordination {
             return;
         }
         let completed = self
@@ -519,20 +518,16 @@ impl Actor {
             .backend_session()
             .filter(|id| !id.is_empty())
         {
-            let (persona, session) = live
-                .primed_with
-                .clone()
-                .unwrap_or_else(|| (String::new(), self.profile.session.clone()));
-            let previously_casual = self
-                .primed
-                .as_ref()
-                .filter(|p| p.backend_session == backend_session)
-                .is_some_and(|p| p.casual_primed);
+            let before = self.primed_in(Some(backend_session), false);
+            let whose = (live.primed_with.clone()).or(before.and_then(|b| b.whose.clone()));
+            let view = live.told_view.or(before.and_then(|before| before.view));
+            let coordination =
+                live.told_coordination || before.is_some_and(|before| before.coordination);
             self.primed = Some(PrimedSession {
                 backend_session: backend_session.to_owned(),
-                persona,
-                session,
-                casual_primed: previously_casual || live.casual_primed,
+                whose,
+                view,
+                coordination,
             });
         }
     }

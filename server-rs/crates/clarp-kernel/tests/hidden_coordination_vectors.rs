@@ -48,7 +48,14 @@ fn coordination_choices_and_policy_follow_the_reference() {
 fn coordination_and_conversation_reminders_keep_the_reference_envelope() {
     let coordination = rules::reminder("ivy", &["Boss"]);
     let conversation = View::Conversation.reminder("ivy");
-    for reminder in [coordination, conversation] {
+    let again = rules::reminder_again(&["Boss"]);
+    let view_again = View::Conversation.reminder_after(Some(View::Conversation), "ivy");
+    let view_left = View::Session.reminder_after(Some(View::Casual), "ivy");
+    assert_eq!(
+        View::Conversation.reminder_after(Some(View::Session), "ivy"),
+        conversation
+    );
+    for reminder in [coordination, conversation, again, view_again, view_left] {
         let prompt = prompt_with_reminder("hello", &reminder);
         assert_eq!(
             prompt,

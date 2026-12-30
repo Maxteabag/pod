@@ -102,31 +102,45 @@ impl Policy {
     }
 }
 
-/// `senders`: who sent the messages the turn answers, one for each message it began with; empty
+/// Who a turn answers. `senders`: who sent the messages it began with, one for each; empty
 /// where a sender has no name.
-pub fn reminder(session: &str, senders: &[&str]) -> String {
+fn answered(senders: &[&str]) -> String {
     let mut names: Vec<&str> = Vec::new();
     for name in senders.iter().filter(|name| !name.is_empty()) {
         if !names.contains(name) {
             names.push(name);
         }
     }
-    let named = if names.is_empty() {
-        String::new()
-    } else {
-        format!(" ({})", names.join(", "))
-    };
     let answers = if senders.len() > 1 {
         "messages from other agents"
     } else {
         "a message from another agent"
     };
+    if names.is_empty() {
+        answers.to_owned()
+    } else {
+        format!("{answers} ({})", names.join(", "))
+    }
+}
+
+/// What a hidden turn is told the first time in a tool's session.
+pub fn reminder(session: &str, senders: &[&str]) -> String {
+    let answers = answered(senders);
     format!(
-        "Coordination: this turn answers {answers}{named}. The user has \
+        "Coordination: this turn answers {answers}. The user has \
          chosen not to see such turns in this chat, so nothing you write in it, your final \
          reply included, reaches the user. To tell the user something, run \
          `pod-admin tell-user --from {session} --text '...'`: it appears in this chat \
          and notifies the user. Decision cards and artifacts are shown as always."
+    )
+}
+
+/// The same for a session that was told [`reminder`] already: which turn it is, and no more.
+pub fn reminder_again(senders: &[&str]) -> String {
+    let answers = answered(senders);
+    format!(
+        "Coordination, as before: this turn answers {answers}. The user sees nothing you write \
+         in it; what they must know, tell them with `pod-admin tell-user`."
     )
 }
 
