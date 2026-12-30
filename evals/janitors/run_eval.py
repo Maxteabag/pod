@@ -139,6 +139,17 @@ def wrong_card(exp: dict, pred: dict) -> list[str]:
     return wrong
 
 
+def wrong_withdrawals(exp: dict, pred: dict) -> list[str]:
+    """The open cards of a `decision_catcher` case that were kept or withdrawn otherwise than expected.
+
+    A card the answer leaves out stays, as it does on the Host.
+    """
+    said = {card.get("decision_id"): card.get("verdict") for card in pred.get("open_cards") or []}
+    wrong = [f"keeps {one}" for one in exp.get("withdraw", []) if said.get(one) != "withdraw"]
+    wrong += [f"withdraws {one}" for one in exp.get("keep", []) if said.get(one) == "withdraw"]
+    return wrong + [f"says {word} of {one}" for one, word in said.items() if word not in ("keep", "withdraw")]
+
+
 def wrong_steps(exp: dict, pred: dict) -> list[str]:
     """The steps of a `goal_keeper` case that ended in a state the case does not allow."""
     steps = pred.get("steps") or {}
@@ -238,6 +249,8 @@ def score(cases: list[dict], predictions: list[dict], janitor: str = "") -> dict
             extra_ok = pred.get("response_type") == exp["response_type"]
         if action_ok and janitor == "decision_catcher" and is_positive_action(exp_action):
             wrong = wrong_card(exp, pred)
+        if action_ok and janitor == "decision_catcher":
+            wrong += wrong_withdrawals(exp, pred)
         if action_ok and janitor == "storyteller":
             wrong = pred.get("misfit", [])
         if action_ok and janitor == "vocabulary_curator":

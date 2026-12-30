@@ -4189,6 +4189,11 @@ otherwise `review`; the badge counts the two once.
 - An answer to the card goes to the agent as any text answer does. Then, and when the card is
   dismissed, the form is `review` and can still be answered. The janitor does not ask again.
 
+The janitor is also asked about open cards of every kind when the user writes in their chat. One
+it finds left behind by what the user said is withdrawn as `POST /decisions/<id>/withdraw` does it
+(`cancelled`, `resolved_choice` `withdrawn`), and `run_log` has `withdrew` with the reason. It
+never answers a card.
+
 ### Moving a render spec: `GET /artifacts/<id>/export`
 
 For the administrator's token, and from Host 319 an agent's verified turn, and only when the token comes

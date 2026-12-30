@@ -1,6 +1,6 @@
 use super::verdict::card;
 use super::*;
-use clarp_kernel::artifacts::{Ctx, Maker, decisions::Ask};
+use clarp_kernel::artifacts::{ArtifactBook, Ctx, Maker, decisions::Ask};
 use clarp_kernel::conversation::{Entry, Message, Note, Reply};
 use clarp_kernel::turn::Origin;
 use serde_json::Map;
@@ -30,7 +30,7 @@ const START: Since<'static> = Since {
 };
 
 fn new_of(rows: &[Versioned], running: Option<u64>, since: &Since<'_>) -> Vec<String> {
-    window(rows, running, since, None).new
+    window(rows, running, since, None, &[]).new
 }
 
 #[test]
@@ -57,7 +57,7 @@ fn a_status_line_after_a_question_leaves_the_question_to_be_judged() {
         says("question", 2, 20),
         says("ack", 3, 22),
     ];
-    let window = window(&rows, None, &START, None);
+    let window = window(&rows, None, &START, None, &[]);
     assert_eq!(window.new, ["question", "ack"]);
     assert_eq!(window.begins_ms, Some(5));
     let marked: Vec<_> = window
@@ -193,7 +193,15 @@ fn a_card_the_janitor_was_not_shown_and_a_used_reference_hold_a_card_back() {
     guard.shown = DecisionGuard::open_in(&book, 43);
     assert!(!guard.covered(&book, "other", 44));
     assert!(guard.covered(&book, "source", 44));
-    assert_eq!(cards(&book, 1_000, 44)[0]["status"], "open");
+    let words = at(&[("before", 41), ("after", 43)]);
+    let shown = &open_cards::cards(&book, 1_000, 44, &words)[0];
+    assert_eq!(shown["status"], "open");
+    assert_eq!(shown["options"], json!(["Yes", "No"]));
+    assert_eq!(shown["user_said_since"], json!(["after"]));
+    assert_eq!(
+        shown["decision_id"],
+        json!(made.decision.as_ref().unwrap().decision_id)
+    );
 
     let decision = made.decision.as_mut().unwrap();
     decision.status = "accepted".into();
@@ -201,8 +209,10 @@ fn a_card_the_janitor_was_not_shown_and_a_used_reference_hold_a_card_back() {
     decision.resolved_at = Some(50);
     book.apply(&ArtifactBook::record(&made, 50));
     assert!(guard.covered(&book, "source", 51));
-    assert_eq!(cards(&book, 45, 51)[0]["status"], "accepted");
-    assert!(cards(&book, 51, 52).is_empty());
+    let ended = &open_cards::cards(&book, 45, 51, &[])[0];
+    assert_eq!(ended["status"], "accepted");
+    assert_eq!(ended["decision_id"], Value::Null);
+    assert!(open_cards::cards(&book, 51, 52, &[]).is_empty());
 }
 
 #[test]
@@ -265,8 +275,8 @@ fn what_was_said_to_another_agent_is_shown_only_from_a_new_form_on() {
         to_agent("before", 15),
         to_agent("after", 25),
     ];
-    assert!(window(&rows, None, &START, None).new.is_empty());
-    let window = window(&rows, None, &START, Some(20));
+    assert!(window(&rows, None, &START, None, &[]).new.is_empty());
+    let window = window(&rows, None, &START, Some(20), &[]);
     assert!(window.new.is_empty());
     let last = window.conversation.last().unwrap();
     assert_eq!(window.conversation.len(), 2);
@@ -349,4 +359,110 @@ fn a_request_for_a_form_offers_no_answer_in_its_place() {
         verdict::form(&json!({"response_type":"approval","form_id":"plan"})),
         None
     );
+}
+
+fn at(words: &[(&str, i64)]) -> Vec<(String, i64)> {
+    let owned = words.iter().map(|(id, sent)| ((*id).to_owned(), *sent));
+    owned.collect()
+}
+
+#[test]
+fn only_words_said_with_a_card_open_are_a_reason_to_ask_about_it_and_only_once() {
+    let mut read_late = asks("read-late", 60);
+    let Entry::Message(message) = &mut read_late.entry else {
+        unreachable!()
+    };
+    message.sent_at_ms = Some(15);
+    let words = open_cards::words(&[says("reply", 1, 5), read_late, asks("after", 40)]);
+    assert_eq!(words, at(&[("read-late", 15), ("after", 40)]));
+
+    let mut judged = HashSet::new();
+    let open = at(&[("d2", 30), ("d1", 20)]);
+    let unjudged = |judged: &HashSet<String>, open: &[(String, i64)], started| {
+        open_cards::unjudged(&words, open, judged, started)
+    };
+    // The one that waited was sent before the user had any card.
+    assert_eq!(unjudged(&judged, &open, 0), ["after"]);
+    assert_eq!(unjudged(&judged, &[], 0), [""; 0]);
+    assert_eq!(unjudged(&judged, &open, 41), [""; 0]);
+    judged.insert("after".to_owned());
+    assert_eq!(unjudged(&judged, &open, 0), [""; 0]);
+}
+
+#[test]
+fn words_to_hold_against_a_card_are_shown_however_far_back_they_are() {
+    let mut rows = vec![says("old", 1, 1), asks("comment", 2)];
+    rows.extend((3..30).map(|n| says(&format!("r{n}"), 2, n)));
+    rows.push(asks("later", 30));
+    let first = |unjudged: &[String]| {
+        let window = window(&rows, None, &START, None, unjudged);
+        assert!(window.new.is_empty());
+        window.conversation[0]["id"].clone()
+    };
+    assert_eq!(first(&[]), "r21");
+    assert_eq!(first(&["comment".into(), "later".into()]), "comment");
+}
+
+#[test]
+fn what_waits_for_a_busy_agent_is_read_where_it_was_said() {
+    let waiting = |id: &str, sent, origin| -> clarp_actor::Waiting {
+        clarp_actor::Waiting {
+            turn: clarp_kernel::turn::TurnId(9),
+            message_id: id.into(),
+            client_id: id.into(),
+            told_id: id.into(),
+            text: format!("text of {id}"),
+            speak: false,
+            accepted_at_ms: sent,
+            admission: Default::default(),
+            status: clarp_actor::QueueItemStatus::Queued,
+            origin,
+            sender_agent_id: None,
+            read_together: false,
+        }
+    };
+    let mut rows = vec![asks("ask", 10), says("one", 1, 20), says("two", 1, 40)];
+    let trigger = Origin::Trigger {
+        name: "goal".into(),
+    };
+    let queue = [
+        waiting("ask", 10, Origin::User),
+        waiting("comment", 30, Origin::User),
+        waiting("wake", 31, trigger),
+    ];
+    open_cards::with_waiting(&mut rows, &queue);
+    let ids: Vec<_> = rows.iter().map(|row| row.entry.id()).collect();
+    assert_eq!(ids, ["ask", "one", "comment", "two"]);
+    assert_eq!(new_of(&rows, None, &START), ["two"]);
+    assert_eq!(
+        open_cards::words(&rows),
+        at(&[("ask", 10), ("comment", 30)])
+    );
+}
+
+#[test]
+fn an_answer_can_keep_or_withdraw_an_open_card_and_nothing_else() {
+    let open = ["d1".to_owned(), "d2".to_owned()];
+    let says = |cards: Value| {
+        let answer = json!({"action": "ignore", "open_cards": cards});
+        verdict::withdrawals(&answer, &open)
+    };
+    assert_eq!(says(Value::Null), Ok(vec![]));
+    let both = json!([
+        {"decision_id": "d1", "verdict": "keep", "reason": "Not spoken of"},
+        {"decision_id": "d2", "verdict": "withdraw", "reason": "The trip is off"},
+    ]);
+    let taken = says(both).unwrap();
+    assert_eq!(taken.len(), 1);
+    assert_eq!(
+        (&*taken[0].decision_id, &*taken[0].reason),
+        ("d2", "The trip is off")
+    );
+    for bad in [
+        json!([{"decision_id": "d1", "verdict": "accepted"}]),
+        json!([{"decision_id": "d1"}]),
+        json!([{"decision_id": "of-another-chat", "verdict": "withdraw"}]),
+    ] {
+        assert!(says(bad).is_err());
+    }
 }

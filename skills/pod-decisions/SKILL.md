@@ -6,7 +6,10 @@ description: Ask a durable native multiple-choice question with a custom answer,
 
 Keep using this workflow directly. On Hosts advertising `decision_catcher_janitor`
 (contract 272), the optional Intentions module can catch a missed decision
-after the turn ends. This safety net may be disabled or lack an eligible model.
+after the turn ends. It may also withdraw an open card, yours included, that the
+user has answered, asked about or moved on from in the chat. You get no answer to
+such a card: go by what the user wrote, and post a new card only if you still
+need one. This safety net may be disabled or lack an eligible model.
 
 Create a Decision card only when a specific action needs the user's explicit
 yes/no approval or a choice between concrete, mutually exclusive alternatives.

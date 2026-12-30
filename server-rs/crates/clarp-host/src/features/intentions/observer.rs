@@ -9,7 +9,7 @@ use clarp_actor::conversation::{Page, Versioned, Which};
 use clarp_kernel::conversation::Entry;
 use tokio::sync::mpsc;
 
-use super::decision_catcher::{self, made};
+use super::decision_catcher::{self, made, open_cards};
 use super::janitor::{self, Row};
 use crate::edge::App;
 use crate::features::inbox::{self, Inbox, Signal};
@@ -26,6 +26,10 @@ struct ObserverCursor {
     begins_after: u64,
     /// The turns with a reply or a note the Decision Catcher is still to be told of.
     unsettled: HashSet<u64>,
+    /// The user said something the Decision Catcher may have to hold against the open cards.
+    spoke: bool,
+    /// The queue as it was last looked through for words of the user's.
+    queue_revision: u64,
     conversation: String,
 }
 
@@ -85,6 +89,10 @@ pub(super) fn start(app: &App) -> Inbox {
 
 fn form_key(member: &Member, form: &str) -> String {
     format!("{}:form:{form}", member.record.agent_id)
+}
+
+fn spoke_key(member: &Member, message: &str) -> String {
+    format!("{}:spoke:{message}", member.record.agent_id)
 }
 
 struct Observer {
@@ -216,6 +224,7 @@ impl Observer {
                 };
                 self.process_entries(&member, &page.entries, &mut fresh);
                 fresh.revision = next_cursor_revision(0, &page);
+                self.hear_waiting(&member, &mut fresh).await;
                 self.hand_over_settled(&member, &mut fresh);
                 self.cursors.insert(agent_id.to_string(), fresh);
                 return;
@@ -249,6 +258,7 @@ impl Observer {
                 break;
             }
         }
+        self.hear_waiting(&member, &mut cursor).await;
         self.hand_over_settled(&member, &mut cursor);
         self.cursors.insert(agent_id.to_string(), cursor);
     }
@@ -266,8 +276,25 @@ impl Observer {
         let _ = sender.send(row);
     }
 
-    /// Tells the chat's Decision Catcher when turns that said something are over, and of each
-    /// form that was made, in a turn or outside of any.
+    /// What the user says to an agent that is busy has no row until a turn reads it.
+    async fn hear_waiting(&mut self, member: &Member, cursor: &mut ObserverCursor) {
+        let view = member.agent.view();
+        if view.status.queue_depth == 0 || view.status.queue_revision == cursor.queue_revision {
+            return;
+        }
+        let Ok((waiting, queue)) = member.agent.queue().await else {
+            return;
+        };
+        cursor.queue_revision = queue.revision;
+        for one in waiting.iter().filter(|one| one.origin.is_user_send()) {
+            if one.accepted_at_ms >= self.started_ms {
+                cursor.spoke |= self.seen.insert(spoke_key(member, &one.message_id));
+            }
+        }
+    }
+
+    /// Tells the chat's Decision Catcher when turns that said something are over, of each form
+    /// that was made, in a turn or outside of any, and when the user spoke with a card open.
     fn hand_over_settled(&mut self, member: &Member, cursor: &mut ObserverCursor) {
         let view = member.agent.view();
         let mut form_made = false;
@@ -277,7 +304,10 @@ impl Observer {
         let running = view.status.live.as_ref().map(|live| live.turn.0);
         let told = cursor.unsettled.len();
         cursor.unsettled.retain(|turn| Some(*turn) == running);
-        if cursor.unsettled.len() == told && !form_made {
+        let now = self.app.clock.now_ms();
+        let spoke = std::mem::take(&mut cursor.spoke)
+            && !open_cards::open_in(&view.books.artifacts, now).is_empty();
+        if cursor.unsettled.len() == told && !form_made && !spoke {
             return;
         }
         let agent_id = &member.record.agent_id;
@@ -350,6 +380,7 @@ impl Observer {
                     if !self.seen.insert(seen_key) || version.ts_ms < self.started_ms {
                         continue;
                     }
+                    cursor.spoke |= self.seen.insert(spoke_key(member, &message.id));
                     self.queue(
                         &member.record.agent_id,
                         Row {

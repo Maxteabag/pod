@@ -43,7 +43,8 @@ sends it the way the Host does: the Host's own prompt and trigger files, with th
 user's last words marked `new`. `expected` may also hold `accept_types` (either type of card is
 right), `message_id` (the reply that asks), `mentions` (one of these is in the title or the
 question), `form_id` (the form the card is for) and `options` (each is in a label, and there are no
-others). It needs a signed-in `claude`, or `agy` with `--tool agy`, and takes about a minute.
+others). `withdraw` and `keep` name the open cards the answer has to take back and those it has to
+leave. It needs a signed-in `claude`, or `agy` with `--tool agy`, and takes about a minute.
 `--instructions` runs another version of the prompt on the same cases.
 
 ```bash
@@ -59,6 +60,13 @@ With `claude-opus-5-6` on 27 Dec 2026, two runs: 68 of 70 and 68 of 70, with no 
 prompt before it, on the same model: 62 of 70, with eight cards too many. With `gemini-helium-medium`,
 one run each: 68 of 70, and 61 of 70 before. The misses are `dc-10` and `dc-11` each time: the user has said how something should work, and the agent asks whether to build it now.
 Those cases want a card, and the prompt leaves the question in the chat.
+
+`dc-71` to `dc-86` have open cards and what the user said since: a card they answered in the chat,
+asked about, questioned or moved on from is withdrawn; one they have not come to, have put off or
+wrote past stays. No case may answer a card. With `gemini-helium-medium` on 30 Dec 2026, two runs of
+all: 84 of 86 and 84 of 86, every open card right, and `dc-10` and `dc-11` missed as before. In twelve
+cases that make a card, the context is 88 characters on average, where the prompt before it wrote 163,
+and the descriptions of a card's options together 21 instead of 44.
 
 ## Storyteller
 

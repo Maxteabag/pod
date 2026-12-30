@@ -1,20 +1,21 @@
-//! Turns a question an agent left in its chat, or a form it needs filled in, into a native card.
+//! Turns a question an agent left in its chat, or a form it needs filled in, into a native card,
+//! and takes back a card, whoever asked it, that what the user said has left behind.
 //!
 //! Whether something waits on the user is for the janitor to judge: a real Pod agent
 //! (`clarp-decision-catcher-janitor`, `is_janitor: true`) on the Fast Janitor Default. This
 //! module gives it every reply and note since the user last spoke and what the agent made
-//! ([`made`]), and holds what must be exact: one run of a chat at a time, one card for a reply
-//! or a form, and no card once the user or the chat has moved on.
+//! ([`made`]), with the open cards and the user's words since ([`open_cards`]). It holds what must
+//! be exact: one run of a chat at a time, one card for a reply or a form, no card once the user or
+//! the chat has moved on, and an open card is only ever withdrawn, never answered.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
 use clarp_actor::conversation::{Versioned, Which};
-use clarp_kernel::artifacts::ArtifactBook;
 use clarp_kernel::artifacts::form_cards::{FORM, unanswered};
 use clarp_protocol::module_policy::{Hook, JanitorConfig};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
 
 use super::janitor::{self, shown_end, trigger_prompt};
@@ -24,9 +25,10 @@ use crate::features::package_control::{record, runtime_config};
 use crate::fleet::{AgentRecord, Member};
 use crate::janitors::agent_runner::{self, JanitorIdentity};
 use crate::janitors::reading;
-use crate::library::{DecisionGuard, DecisionRequest, asked_of};
+use crate::library::{self, DecisionGuard, DecisionRequest, asked_of};
 
 pub(super) mod made;
+pub(super) mod open_cards;
 mod verdict;
 
 const ID: &str = "decision_catcher";
@@ -53,10 +55,22 @@ enum Failure {
 
 type Check<T> = Result<T, Failure>;
 
-/// What the runs of the model have cost, kept also when no card comes of them.
+/// What the runs of the model have cost and which cards they withdrew, with why: kept also when
+/// no card comes of them.
 struct Spent {
     tokens: Option<u64>,
     latency_ms: u64,
+    withdrew: Vec<String>,
+}
+
+impl Spent {
+    fn outcome(&self, created: bool) -> &'static str {
+        match (created, self.withdrew.is_empty()) {
+            (true, _) => "created",
+            (_, false) => "withdrew",
+            _ => "ignored",
+        }
+    }
 }
 
 fn config(app: &App) -> Check<JanitorConfig> {
@@ -84,6 +98,14 @@ struct Window {
     begins_ms: Option<i64>,
 }
 
+impl Window {
+    /// Those of these words that are shown.
+    fn of(&self, mut words: Vec<(String, i64)>) -> Vec<(String, i64)> {
+        words.retain(|(id, _)| self.conversation.iter().any(|row| row["id"] == id.as_str()));
+        words
+    }
+}
+
 /// Where the replies to judge begin: after the user's last words and the last reply judged.
 struct Since<'a> {
     judged: Option<&'a str>,
@@ -101,12 +123,14 @@ impl Since<'_> {
 /// to a card, a goal's wake and another agent's message begin turns too. `running`: the turn
 /// that is not over, which may still settle what it asked. `form_ms`: when the first of the
 /// forms to judge was made. What was said to other agents from then on is shown with it, as it
-/// may be all that was said of the form.
+/// may be all that was said of the form. `unjudged`: the user's words an open card is to be held
+/// against, which are shown however far back they are.
 fn window(
     rows: &[Versioned],
     running: Option<u64>,
     since: &Since<'_>,
     form_ms: Option<i64>,
+    unjudged: &[String],
 ) -> Window {
     let mut said = Vec::new();
     let mut from = 0;
@@ -127,8 +151,12 @@ fn window(
         .filter(|(_, role, _, _, to_agent)| *role == "assistant" && !to_agent)
         .map(|(id, ..)| (*id).to_owned())
         .collect();
-    let shown = &said[from.saturating_sub(EARLIER)..];
-    let earlier = from.min(EARLIER);
+    let words = said
+        .iter()
+        .position(|(id, ..)| unjudged.iter().any(|w| w == id));
+    let begins = from.saturating_sub(EARLIER).min(words.unwrap_or(from));
+    let shown = &said[begins..];
+    let earlier = from - begins;
     Window {
         begins_ms: shown.first().map(|first| first.3),
         conversation: shown
@@ -148,19 +176,6 @@ fn window(
     }
 }
 
-/// The cards the user has open, and those that ended while what is shown was said.
-fn cards(book: &ArtifactBook, begins_ms: i64, now: i64) -> Vec<Value> {
-    reading::cards(book, begins_ms, now)
-        .map(|(item, d, status)| {
-            let mut card = json!({"title": item.title, "question": d.question, "status": status});
-            if let Some(form) = item.form_asked() {
-                card["form_id"] = json!(form);
-            }
-            card
-        })
-        .collect()
-}
-
 /// A chat as it is now, and what the janitor is asked about it.
 struct Look {
     member: Arc<Member>,
@@ -168,6 +183,10 @@ struct Look {
     new: Vec<String>,
     /// The forms no run has judged yet.
     forms: Vec<String>,
+    /// The user's words no run has held against the open cards yet.
+    words: Vec<String>,
+    /// The decisions that are open.
+    open: Vec<String>,
     prompt: String,
     guard: DecisionGuard,
 }
@@ -178,6 +197,7 @@ struct Chat {
     /// The newest reply that was judged. One whose run failed is judged with the next.
     judged: Option<String>,
     judged_forms: HashSet<String>,
+    judged_words: HashSet<String>,
 }
 
 impl Chat {
@@ -202,16 +222,25 @@ impl Chat {
             .into_iter()
             .filter(|form| !self.judged_forms.contains(&form.artifact_id))
             .collect();
-        // What a helper says is its maker's to read. A form of its own only the user can answer.
-        if member.record.parent_agent_id.is_some() && forms.is_empty() {
+        let book = &view.books.artifacts;
+        let open = open_cards::open_in(book, now);
+        // What a helper says is its maker's to read. A form or a card of its own only the user
+        // can answer.
+        let only_cards = member.record.parent_agent_id.is_some() && forms.is_empty();
+        if only_cards && open.is_empty() {
             return Err(Failure::Skipped("not_user_facing"));
         }
         let form_ms = forms.iter().map(|form| form.created_at).min();
         let forms: Vec<String> = forms.iter().map(|f| f.artifact_id.clone()).collect();
         // A message of the user's need not have a row until a turn reads it.
-        let mut spoke_ms = self.started_ms;
+        let mut spoke_ms = if only_cards {
+            i64::MAX
+        } else {
+            self.started_ms
+        };
+        let mut waiting = Vec::new();
         if view.status.queue_depth > 0 {
-            let (waiting, _) = member
+            (waiting, _) = member
                 .agent
                 .queue()
                 .await
@@ -231,20 +260,24 @@ impl Chat {
         } else {
             READS
         };
-        let (rows, head) = rows(&member, &since, reads).await?;
+        let (mut rows, head) = rows(&member, &since, reads).await?;
+        open_cards::with_waiting(&mut rows, &waiting);
+        let said = open_cards::words(&rows);
+        let words = open_cards::unjudged(&said, &open, &self.judged_words, self.started_ms);
         let running = view.status.live.as_ref().map(|live| live.turn.0);
-        let window = window(&rows, running, &since, form_ms);
-        if window.new.is_empty() && forms.is_empty() {
+        let window = window(&rows, running, &since, form_ms, &words);
+        // On a hook that waits for the reply, the words are judged with it.
+        let spoken = config.hook == Hook::OnMessageOrTurnSettled && !words.is_empty();
+        if window.new.is_empty() && forms.is_empty() && !spoken {
             return Err(Failure::Skipped("nothing_new_since_user"));
         }
-        let book = &view.books.artifacts;
         let begins_ms = window.begins_ms.into_iter().chain(form_ms).min();
         let begins_ms = begins_ms.unwrap_or(now);
         let (artifacts, not_shown) = made::rows(book, &forms, begins_ms, now);
         let mut payload = json!({
             "conversation": window.conversation,
             "artifacts": artifacts,
-            "cards": cards(book, begins_ms, now),
+            "cards": open_cards::cards(book, begins_ms, now, &window.of(said)),
         });
         if not_shown > 0 {
             payload["older_artifacts_not_shown"] = json!(not_shown);
@@ -268,6 +301,8 @@ impl Chat {
             model: config.model,
             new: window.new,
             forms,
+            words,
+            open: open.into_iter().map(|(id, _)| id).collect(),
             prompt,
             guard,
             member,
@@ -277,30 +312,83 @@ impl Chat {
     fn settled(&mut self, look: Look) {
         self.judged = look.new.last().cloned().or(self.judged.take());
         self.judged_forms.extend(look.forms);
+        self.judged_words.extend(look.words);
     }
 
-    /// Judges the chat until there is nothing more to ask of the user. A card is made only of
-    /// a verdict on the chat as it still is; when that changed meanwhile, it is judged again.
+    /// Takes a card back on the way an agent takes back its own. One that ended since the look
+    /// needs nothing more.
+    async fn withdraw(
+        &mut self,
+        app: &App,
+        look: &Look,
+        one: &verdict::Withdrawal,
+        spent: &mut Spent,
+    ) -> Check<()> {
+        let id = &one.decision_id;
+        let view = look.member.agent.view();
+        let Some(card) = view.books.artifacts.of_decision(id) else {
+            return Ok(());
+        };
+        let mut body = Map::new();
+        body.insert("session".into(), json!(card.session));
+        let done = library::decide(app, &format!("{id}/withdraw"), None, None, &body).await;
+        if done.is_err() {
+            let view = look.member.agent.view();
+            let open = open_cards::open_in(&view.books.artifacts, app.clock.now_ms());
+            return if open.iter().any(|(still, _)| still == id) {
+                Err(Failure::Error("withdrawal_failed"))
+            } else {
+                Ok(())
+            };
+        }
+        // Without its card the form would be new again.
+        self.judged_forms
+            .extend(card.form_asked().map(str::to_owned));
+        spent
+            .withdrew
+            .push(format!("withdrew {id}: {}", one.reason));
+        Ok(())
+    }
+
+    /// Judges the chat until there is nothing more to ask of the user. A card is made or
+    /// withdrawn only by a verdict on the chat as it still is; when that changed meanwhile, it
+    /// is judged again.
     async fn run(&mut self, app: &App, spent: &mut Spent) -> Check<&'static str> {
         let mut created = false;
         let mut verdict: Option<(String, Value)> = None;
         loop {
             let look = match self.look(app).await {
-                Err(Failure::Skipped(_)) if created => return Ok("created"),
+                Err(Failure::Skipped(_)) if created || !spent.withdrew.is_empty() => {
+                    return Ok(spent.outcome(created));
+                }
                 look => look?,
             };
             let answer = match verdict.take() {
                 Some((prompt, answer)) if prompt == look.prompt => answer,
                 _ => {
                     let answer = judge(app, &look, spent).await?;
-                    if answer["action"] != "ignore" {
+                    if answer["action"] != "ignore"
+                        || !verdict::withdrawals(&answer, &look.open)?.is_empty()
+                    {
                         verdict = Some((look.prompt, answer));
                         continue;
                     }
                     self.settled(look);
-                    return Ok(if created { "created" } else { "ignored" });
+                    return Ok(spent.outcome(created));
                 }
             };
+            for one in verdict::withdrawals(&answer, &look.open)? {
+                self.withdraw(app, &look, &one, spent).await?;
+            }
+            if answer["action"] == "ignore" {
+                self.settled(look);
+                return Ok(spent.outcome(created));
+            }
+            if look.new.is_empty() && look.forms.is_empty() {
+                // Only the user has spoken: there is nothing here a card could be of.
+                self.settled(look);
+                return Err(Failure::Error("card_of_nothing_new"));
+            }
             let mut fields = verdict::card(&answer)?;
             let asks = look
                 .new
@@ -398,8 +486,8 @@ async fn judge(app: &App, look: &Look, spent: &mut Spent) -> Check<Value> {
         .map_err(|_| Failure::Error("invalid_decision"))
 }
 
-/// Judges one chat each time turns of it settle or a form is made, once it has been quiet for
-/// the debounce.
+/// Judges one chat each time turns of it settle, a form is made, or the user speaks while a card
+/// is open, once it has been quiet for the debounce.
 pub(super) async fn run_chat(
     app: App,
     agent: String,
@@ -411,6 +499,7 @@ pub(super) async fn run_chat(
         started_ms,
         judged: None,
         judged_forms: HashSet::new(),
+        judged_words: HashSet::new(),
     };
     while settled.recv().await.is_some() {
         if let Ok(config) = config(&app) {
@@ -420,12 +509,15 @@ pub(super) async fn run_chat(
         let mut spent = Spent {
             tokens: Some(0),
             latency_ms: 0,
+            withdrew: Vec::new(),
         };
         let (outcome, reason) = match chat.run(&app, &mut spent).await {
             Ok(outcome) => (outcome, None),
             Err(Failure::Skipped(reason)) => ("skipped", Some(reason)),
             Err(Failure::Error(reason)) => ("error", Some(reason)),
         };
+        let mut told = spent.withdrew;
+        told.splice(0..0, reason.map(str::to_owned));
         record(
             &app,
             "intentions",
@@ -433,7 +525,7 @@ pub(super) async fn run_chat(
             outcome,
             spent.tokens,
             spent.latency_ms,
-            reason,
+            (!told.is_empty()).then(|| told.join("; ")).as_deref(),
         );
     }
 }

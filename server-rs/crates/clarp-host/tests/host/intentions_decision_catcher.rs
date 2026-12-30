@@ -56,7 +56,7 @@ send("result", subtype="success", is_error=False, result=verdict, usage={{"input
     let defaults = catcher(&host)["current_config"].clone();
     assert_eq!(defaults["enabled"], true);
     assert_eq!(defaults["debounce_seconds"], 6);
-    assert_eq!(defaults["hook"], "on_turn_finished");
+    assert_eq!(defaults["hook"], "on_message_or_turn_settled");
     patch_janitor(&host, "capture", json!({"enabled":false}));
     patch_janitor(&host, "decision_catcher", json!({"debounce_seconds":0}));
     (host, listener)
@@ -78,7 +78,10 @@ fn janitor_content(listener: &TcpListener, janitor: &str) -> (TcpStream, Value) 
         connection = listener.accept().ok();
         connection.is_some()
     });
-    let (mut socket, _) = connection.unwrap();
+    asked_of(connection.unwrap().0, janitor)
+}
+
+fn asked_of(mut socket: TcpStream, janitor: &str) -> (TcpStream, Value) {
     socket.set_nonblocking(false).unwrap();
     socket
         .set_read_timeout(Some(Duration::from_secs(5)))
@@ -262,6 +265,9 @@ fn a_question_told_from_a_turn_for_another_agent_becomes_a_card() {
 fn a_card_is_made_once_and_only_of_the_chat_as_it_still_is() {
     let place = Place::new("decision-catcher");
     let (host, listener) = catcher_host(&place);
+    // One run for each turn, also where the user speaks with a card open.
+    let hook = json!({"hook":"on_turn_finished"});
+    patch_janitor(&host, "decision_catcher", hook);
     let asks = "Should I deploy now?";
     // The scripted backend echoes the text. Hold inference until a competing
     // write is visible, without depending on scheduling or a fixed sleep.
@@ -315,15 +321,21 @@ fn a_card_is_made_once_and_only_of_the_chat_as_it_still_is() {
     logged("ignored", 66);
     assert_eq!(cards(&host, &manual, "decision").len(), 1);
 
+    // The turn that ended while the verdict was held may wake it once more, for nothing: that
+    // run can be the newest in the log.
+    let ignored = || {
+        let log = catcher(&host)["run_log"].clone();
+        let runs = log.as_array().unwrap().iter();
+        runs.filter(|run| run["outcome"] == "ignored").count()
+    };
+    let before = ignored();
     let replied = host.new_agent("Replied");
     let held = pending(&replied, "ask");
     host.send(&replied, "No, wait.", "answer");
     classify(held, deploy_card());
     let after = classifier_request(&listener, "No, wait.");
     classify(after, json!({"action":"ignore"}));
-    wait_for("the reply to be judged", || {
-        catcher(&host)["run_log"][0]["outcome"] == "ignored"
-    });
+    wait_for("the reply to be judged", || ignored() == before + 1);
     assert!(cards(&host, &replied, "decision").is_empty());
 
     let disabled = host.new_agent("Disabled");
@@ -420,4 +432,171 @@ fn the_form_of_a_helper_is_judged_and_its_words_are_not() {
         host.get("/attention?decision_format=2")["count"] == 1
     });
     assert_eq!(buckets(&host)["plan"], "blocking");
+}
+
+/// Answers the janitor's runs until `done`, and gives back what each was shown.
+fn judged_until(
+    listener: &TcpListener,
+    verdict: impl Fn(&Value) -> Value,
+    done: impl Fn() -> bool,
+) -> Vec<Value> {
+    let mut shown = Vec::new();
+    wait_for("the janitor's verdict to be carried out", || {
+        if let Ok((socket, _)) = listener.accept() {
+            let (socket, prompt) = asked_of(socket, "decision_catcher");
+            let given = payload(&prompt);
+            classify(socket, verdict(&given));
+            shown.push(given);
+        }
+        done()
+    });
+    shown
+}
+
+fn open_cards(given: &Value) -> Vec<Value> {
+    let cards = given["cards"].as_array().unwrap().iter();
+    cards.filter(|c| c["status"] == "open").cloned().collect()
+}
+
+/// A verdict that asks nothing new and says this of every open card.
+fn of_each(word: &str, given: &Value) -> Value {
+    let cards = open_cards(given);
+    let cards: Vec<Value> = cards
+        .iter()
+        .map(|c| json!({"decision_id":c["decision_id"],"verdict":word,"reason":"They want another way"}))
+        .collect();
+    json!({"action":"ignore","open_cards":cards})
+}
+
+fn ask_approval(host: &Host, session: &str) {
+    let own = json!({"session":session,"title":"Move the archive","question":"Move the archive tonight?"});
+    let (status, response) = host.ask("POST", "/decisions", Some(&own));
+    assert_eq!(status, 201, "{response}");
+}
+
+fn logged(host: &Host, outcome: &str) -> Option<Value> {
+    let log = catcher(host)["run_log"].clone();
+    let mut runs = log.as_array().unwrap().iter();
+    runs.find(|run| run["outcome"] == outcome).cloned()
+}
+
+/// Whoever asked the card, what the user says of it in the chat reaches the janitor, and its word
+/// takes the card out of Updates without answering it.
+#[test]
+fn a_card_the_user_has_left_behind_is_withdrawn_whoever_asked_it() {
+    let place = Place::new("decision-stale");
+    let (host, listener) = catcher_host(&place);
+    let attention = || host.get("/attention?decision_format=2")["count"].clone();
+    let owned = host.new_agent("Owner");
+    ask_approval(&host, &owned);
+    let caught = host.new_agent("Caught");
+    host.send(&caught, "Should I deploy now?", "ask");
+    let socket = classifier_request(&listener, "Should I deploy now?");
+    classify(socket, deploy_card());
+    wait_for("both cards", || attention() == 2);
+
+    for (session, left) in [(&owned, 1), (&caught, 0)] {
+        let words = "Why would that be needed at all?";
+        host.send(session, words, &format!("comment-{left}"));
+        let shown = judged_until(
+            &listener,
+            |given| of_each("withdraw", given),
+            || attention() == left,
+        );
+        let card = &open_cards(&shown[0])[0];
+        let since = card["user_said_since"].as_array().unwrap();
+        assert_eq!(since.len(), 1, "{card}");
+        let said = shown[0]["conversation"].as_array().unwrap().iter();
+        let said: Vec<_> = said.filter(|row| row["id"] == since[0]).collect();
+        assert_eq!(
+            (&said[0]["role"], &said[0]["text"]),
+            (&json!("user"), &json!(words))
+        );
+        let ended = &cards(&host, session, "decision")[0]["decision"];
+        assert_eq!(ended["status"], "cancelled");
+        assert_eq!(ended["resolved_choice"], "withdrawn");
+        assert_eq!(ended["decision_id"], card["decision_id"]);
+        wait_for("the run", || logged(&host, "withdrew").is_some());
+        let why = logged(&host, "withdrew").unwrap()["reason"].clone();
+        assert!(
+            why.as_str().unwrap().contains("They want another way"),
+            "{why}"
+        );
+    }
+}
+
+/// The janitor's "keep" leaves the card as it is, and a word that would answer an approval in the
+/// user's place is refused.
+#[test]
+fn a_card_that_still_asks_is_kept_and_never_answered() {
+    let place = Place::new("decision-kept");
+    let (host, listener) = catcher_host(&place);
+    let session = host.new_agent("Keeper");
+    ask_approval(&host, &session);
+    let pending = || {
+        assert_eq!(host.get("/attention")["count"], 1);
+        let card = &cards(&host, &session, "decision")[0]["decision"];
+        assert_eq!(
+            (&card["status"], &card["revision"]),
+            (&json!("pending"), &json!(1))
+        );
+    };
+    host.send(&session, "What is the weather like?", "unrelated");
+    judged_until(
+        &listener,
+        |given| of_each("keep", given),
+        || logged(&host, "ignored").is_some() && host.state(&session) == "done",
+    );
+    pending();
+    host.send(&session, "Yes, move it.", "yes");
+    judged_until(
+        &listener,
+        |given| of_each("accepted", given),
+        || logged(&host, "error").is_some(),
+    );
+    let refused = logged(&host, "error").unwrap();
+    assert_eq!(refused["reason"], "invalid_card_verdict");
+    pending();
+}
+
+/// With no card open the janitor is asked once, when the turn is over. With one, it hears what the
+/// user says to an agent that is still busy.
+#[test]
+fn the_user_is_heard_during_a_turn_only_while_a_card_is_open() {
+    let place = Place::new("decision-busy");
+    let (host, listener) = catcher_host(&place);
+    let session = host.new_agent("Busy");
+    let ignore = |given: &Value| of_each("keep", given);
+    host.send(&session, "sleep 2", "quiet");
+    let shown = judged_until(&listener, ignore, || logged(&host, "ignored").is_some());
+    assert_eq!(shown.len(), 1);
+    assert_eq!(host.state(&session), "done");
+    assert_eq!(shown[0]["cards"], json!([]));
+    assert_eq!(catcher(&host)["run_log"].as_array().unwrap().len(), 1);
+
+    host.send(&session, "sleep 25", "long");
+    wait_for("the long turn", || host.state(&session) != "done");
+    ask_approval(&host, &session);
+    host.send(&session, "Leave the archive where it is.", "waits");
+    // The agent has said nothing a card could be of, so of this answer only the withdrawal stands.
+    let shown = judged_until(
+        &listener,
+        |given| {
+            let mut verdict = deploy_card();
+            verdict["open_cards"] = of_each("withdraw", given)["open_cards"].clone();
+            verdict
+        },
+        || logged(&host, "error").is_some(),
+    );
+    assert_ne!(host.state(&session), "done");
+    let why = logged(&host, "error").unwrap()["reason"].clone();
+    let why = why.as_str().unwrap();
+    assert!(why.starts_with("card_of_nothing_new; withdrew "), "{why}");
+    assert_eq!(host.get("/attention")["count"], 0);
+    assert_eq!(cards(&host, &session, "decision").len(), 1);
+    let said = shown[0]["conversation"].as_array().unwrap();
+    assert_eq!(
+        said.last().unwrap()["text"],
+        "Leave the archive where it is."
+    );
 }

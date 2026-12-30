@@ -96,6 +96,8 @@ def run(case: dict, model: str, seconds: int, prompt_for=prompt_of, tool: str = 
         "form_id": verdict.get("form_id"),
         "title": verdict.get("title", ""),
         "question": verdict.get("question", ""),
+        "context": verdict.get("context", ""),
+        "open_cards": verdict.get("open_cards") or [],
         "options": [option.get("label", "") for option in verdict.get("options") or []],
         "latency_ms": round((time.monotonic() - start) * 1000),
         "tokens": tokens,

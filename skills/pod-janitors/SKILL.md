@@ -153,6 +153,18 @@ line after the question does not hide it. It is shown the chat's cards, so it
 does not ask again what a card asks or the user has answered. It skips what
 helpers say and what other agents are told, makes no card once the user has
 replied, and at most one per reply.
+It also looks after the cards that are open, whoever asked them (it, you or a
+helper). When the user writes in a chat with an open card, it is woken then, also
+while the agent is busy, and again with the reply. It is shown each open card and
+what the user has said since, and says whether the card stays. One the user has
+answered in the chat, asked about, questioned or moved on from is withdrawn, as
+`pod-agent-artifacts withdraw` does it: the card leaves the chat and Updates, and
+no answer reaches the agent. So act on what the user wrote, and ask again if you
+still need to know. It never answers a card. With no card open, a message of the
+user's wakes nothing. The run log has `withdrew` with the reason. The hook
+`on_turn_finished` in place of `on_message_or_turn_settled` has it look at open
+cards only with the reply. A Host whose Decision catcher has `on_turn_finished` as
+its default hook does not withdraw cards.
 From Host contract 318 (`html_form_attention`) it is also shown what the agent
 made (forms, reports, files: title, summary, whether it takes answers and has
 them). A new HTML form wakes it by itself, a helper's form too. The model judges

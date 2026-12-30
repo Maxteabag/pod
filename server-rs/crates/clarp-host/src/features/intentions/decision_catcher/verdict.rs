@@ -11,6 +11,31 @@ pub(super) fn form(answer: &Value) -> Option<&str> {
     (answer["response_type"] == "form").then(|| answer["form_id"].as_str().unwrap_or_default())
 }
 
+/// An open card the user is no longer to be asked, and why.
+#[derive(Debug, PartialEq)]
+pub(super) struct Withdrawal {
+    pub(super) decision_id: String,
+    pub(super) reason: String,
+}
+
+/// The open cards the answer takes back. To keep one or take it back is all it can say: an
+/// answer to a card is the user's alone.
+pub(super) fn withdrawals(answer: &Value, open: &[String]) -> Check<Vec<Withdrawal>> {
+    let mut found = Vec::new();
+    for card in answer["open_cards"].as_array().into_iter().flatten() {
+        let decision_id = card["decision_id"].as_str().unwrap_or_default().to_owned();
+        match card["verdict"].as_str() {
+            Some("keep") => {}
+            Some("withdraw") if open.contains(&decision_id) => found.push(Withdrawal {
+                reason: field(card, "reason", 300),
+                decision_id,
+            }),
+            _ => return Err(Failure::Error("invalid_card_verdict")),
+        }
+    }
+    Ok(found)
+}
+
 fn field(value: &Value, key: &str, max: usize) -> String {
     let raw = value[key].as_str().unwrap_or_default();
     clip(&clean_for_display(raw, true), max).trim().to_owned()

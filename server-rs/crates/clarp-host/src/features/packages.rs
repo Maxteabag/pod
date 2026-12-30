@@ -103,7 +103,7 @@ pub(super) const INTENTIONS: Package = Package {
             name: "Decision catcher",
             description: "Catch missed approvals and concrete choices an agent needs before acting.",
             scope: "chat",
-            hook: Hook::OnTurnFinished,
+            hook: Hook::OnMessageOrTurnSettled,
             debounce_seconds: 6,
             interval_seconds: 60,
             idle_threshold_seconds: 0,
