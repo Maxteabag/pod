@@ -35,6 +35,7 @@ impl Roster {
         // stream dropped, it is the Host back up (every row is rewritten).
         let cleared_host_updating = std::mem::take(&mut self.host_updating_down) && self.host_updating.take().is_some();
         let raw_agents = snapshot.get("agents").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+        let regrouped = !append && self.read_archived_links(snapshot, raw_agents);
         let mut next = if append { self.agents.clone() } else { Vec::with_capacity(raw_agents.len()) };
         let mut seen: HashSet<&str> = HashSet::with_capacity(raw_agents.len());
         for object in raw_agents.iter().filter_map(Value::as_object) {
@@ -68,7 +69,7 @@ impl Roster {
             next.push(agent);
         }
 
-        self.publish_rows(next, replace_once, !was_live || cleared_host_updating);
+        self.publish_rows(next, replace_once, !was_live || cleared_host_updating || regrouped);
     }
 
     fn publish_rows(&mut self, mut next: Vec<Agent>, replace_once: bool, global_refresh: bool) {
@@ -88,7 +89,7 @@ impl Roster {
             if self.agents != next {
                 let order_changed = self.agents.len() != next.len()
                     || self.agents.iter().zip(&next).any(|(a,b)| a.session != b.session);
-                self.running_helpers_by_parent = Self::running_map(&next);
+                self.running_helpers_by_parent = self.running_map(&next);
                 self.branch_index.take();
                 self.agents = next;
                 if order_changed {
@@ -96,6 +97,7 @@ impl Roster {
                 }
                 self.changed = true;
             } else if !self.agents.is_empty() && global_refresh {
+                self.running_helpers_by_parent = self.running_map(&next);
                 self.changed = true;
             }
             self.outgoing_ranks.retain(|s, _| self.by_session.contains_key(s));
@@ -113,7 +115,8 @@ impl Roster {
         drop(desired);
         // Parent rows count their helpers, so the counts must be current
         // before the first row notification below reaches a view.
-        let old_helpers = std::mem::replace(&mut self.running_helpers_by_parent, Self::running_map(&next));
+        let running = self.running_map(&next);
+        let old_helpers = std::mem::replace(&mut self.running_helpers_by_parent, running);
 
         for (desired_row, agent) in next.into_iter().enumerate() {
             match self.index_of_session(&agent.session) {

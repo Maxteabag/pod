@@ -15,11 +15,13 @@ use crate::text::name_order;
 
 // i18n-screen: chat list
 
+mod lineage;
 mod reconcile;
 mod types;
 #[cfg(test)]
 mod tests;
 
+pub use lineage::ArchivedLinks;
 pub use types::*;
 
 #[derive(Debug, Default)]
@@ -31,6 +33,8 @@ pub struct Roster {
     outgoing_ranks: HashMap<String, (u64, i64)>,
     live_job_counts: HashMap<String, JobCounts>,
     running_helpers_by_parent: HashMap<String, i32>,
+    /// The archived agents above the listed ones, each with its own maker.
+    archived_links: ArchivedLinks,
     live_jobs_known: bool,
     outgoing_counter: u64,
     archived_only: bool,
@@ -70,8 +74,13 @@ impl Roster {
     /// A list built from agents already merged (`clarp_core::all_hosts`):
     /// their order is kept, and each row's state is its own Host's.
     pub fn from_agents(agents: Vec<Agent>) -> Self {
-        let mut roster = Self { transport_available: true, ..Self::default() };
-        roster.running_helpers_by_parent = Self::running_map(&agents);
+        Self::from_agents_under(agents, ArchivedLinks::new())
+    }
+
+    /// As [`Roster::from_agents`], with the archived agents above them.
+    pub fn from_agents_under(agents: Vec<Agent>, archived_links: ArchivedLinks) -> Self {
+        let mut roster = Self { transport_available: true, archived_links, ..Self::default() };
+        roster.running_helpers_by_parent = roster.running_map(&agents);
         roster.agents = agents;
         roster.rebuild_index();
         roster
@@ -174,7 +183,7 @@ impl Roster {
             unread: agent.unread,
             unread_count: agent.unread_count,
             janitor: agent.janitor,
-            parent_agent_id: agent.parent_agent_id.clone(),
+            parent_agent_id: self.listed_parent_id(agent).to_owned(),
             agent_role: agent.role.clone(),
             helper_chat: agent.helper_chat,
             helper_state: agent.helper_state.clone(),
@@ -254,29 +263,6 @@ impl Roster {
         for slot in self.by_session.values_mut() {
             if *slot > at {
                 *slot -= 1;
-            }
-        }
-    }
-
-    fn running_map(agents: &[Agent]) -> HashMap<String, i32> {
-        let mut running: HashMap<String, i32> = HashMap::new();
-        for agent in agents.iter().filter(|a| a.helper_running()) {
-            *running.entry(agent.parent_agent_id.clone()).or_default() += 1;
-        }
-        running
-    }
-
-    fn recount_helpers(&mut self) {
-        let running = Self::running_map(&self.agents);
-        if running == self.running_helpers_by_parent {
-            return;
-        }
-        let touched: HashSet<String> =
-            running.keys().chain(self.running_helpers_by_parent.keys()).cloned().collect();
-        self.running_helpers_by_parent = running;
-        for row in 0..self.agents.len() {
-            if touched.contains(&self.agents[row].agent_id) {
-                self.notify_row(row, &[Role::RunningChildren, Role::ProcessCount]);
             }
         }
     }
@@ -673,18 +659,6 @@ impl Roster {
         self.index_of_session(session).map(|row| &self.agents[row])
     }
 
-    pub fn find_by_agent_id(&self, agent_id: &str) -> Option<&Agent> {
-        (!agent_id.is_empty()).then(|| self.agents.iter().find(|a| a.agent_id == agent_id)).flatten()
-    }
-
-    /// Helpers whose parent is `agent_id`, in list order.
-    pub fn helpers_of(&self, agent_id: &str) -> Vec<&Agent> {
-        if agent_id.is_empty() {
-            return Vec::new();
-        }
-        self.agents.iter().filter(|a| a.is_helper() && a.parent_agent_id == agent_id).collect()
-    }
-
     pub fn sessions(&self) -> Vec<String> {
         self.agents.iter().map(|a| a.session.clone()).collect()
     }
@@ -744,15 +718,6 @@ impl Roster {
             total: agent.background_job_count + agent.background_sub_agent_count,
             sub_agents: agent.background_sub_agent_count,
         }
-    }
-
-    /// Running helpers: the Host's `running_children`, or the helpers visible
-    /// in this list when that is larger (or the Host predates the field).
-    pub fn running_children(&self, agent: &Agent) -> i32 {
-        if agent.agent_id.is_empty() {
-            return agent.running_children;
-        }
-        agent.running_children.max(self.running_helpers_by_parent.get(&agent.agent_id).copied().unwrap_or(0))
     }
 
     /// Background processes plus running helpers, each helper counted once

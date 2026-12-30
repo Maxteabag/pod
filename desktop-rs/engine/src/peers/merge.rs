@@ -193,7 +193,12 @@ impl Engine {
             agents: p.engine.roster.agents(),
             reachable: Self::reachable(&p.engine),
         }));
-        self.peers.merged = Some(Roster::from_agents(all_hosts::merge(&hosts, self.peers.badges)));
+        let links = std::iter::once((self.server_id.as_str(), self.roster.archived_links()))
+            .chain(listed.iter().map(|p| (p.server_id.as_str(), p.engine.roster.archived_links())));
+        self.peers.merged = Some(Roster::from_agents_under(
+            all_hosts::merge(&hosts, self.peers.badges),
+            all_hosts::merge_archived_links(links),
+        ));
     }
 
     fn rebuild_merged_updates(&mut self) {

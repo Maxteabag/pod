@@ -253,11 +253,13 @@ export component Sidebar inherits Surface {
                     }
                 }
             }
-            if !Design.borderless: Rectangle {
-                y: parent.height - Design.stroke;
+            // The rule takes the focus color while the list has the
+            // keyboard, also where no row can carry the cursor's ring.
+            if !Design.borderless || list.has-focus: Rectangle {
+                y: parent.height - self.height;
                 width: parent.width;
-                height: Design.stroke;
-                background: Palette.rule;
+                height: list.has-focus ? Math.max(Grid.pixel, Design.stroke) : Design.stroke;
+                background: list.has-focus ? Palette.focus : Palette.rule;
             }
         }
         VerticalLayout {

@@ -578,6 +578,46 @@ fn agents_snapshot_slims_archived_rows_and_honors_include_archived_false() {
 }
 
 #[test]
+fn the_list_without_archived_agents_links_a_helper_to_the_agents_above_it() {
+    let place = Place::new("snapshot-ancestors");
+    let host = place.start();
+    let root = host.new_agent("Root");
+    let helper = |name: &str, parent: &str| {
+        let made = host.post(
+            "/agents",
+            json!({ "name": name, "backend": "scripted", "role": "helper", "parent": parent }),
+        );
+        made["session"].as_str().unwrap().to_owned()
+    };
+    let mid = helper("Mid Helper", &root);
+    let leaf = helper("Leaf Helper", &mid);
+    let id = |session: &str| {
+        let row = host.get(&format!("/agents/{session}"));
+        row["agent_id"].as_str().unwrap().to_owned()
+    };
+    let (root_id, mid_id) = (id(&root), id(&mid));
+
+    let path = "/agents/snapshot?include_archived=false";
+    assert_eq!(host.get(path)["archived_ancestors"], json!({}));
+    host.post(
+        "/agent-archive",
+        json!({ "session": mid, "archived": true }),
+    );
+
+    let list = host.get(path);
+    let rows = list["agents"].as_array().unwrap();
+    assert!(!rows.iter().any(|row| row["session"] == mid));
+    let left = rows.iter().find(|row| row["session"] == leaf).unwrap();
+    assert_eq!(left["parent_agent_id"], json!(mid_id));
+    assert_eq!(list["archived_ancestors"], json!({ mid_id: root_id }));
+    assert!(
+        host.get("/agents/snapshot")
+            .get("archived_ancestors")
+            .is_none()
+    );
+}
+
+#[test]
 fn intentions_bounds_uncaptured_activity_and_supports_include_uncaptured_false() {
     let place = Place::new("intentions-bound");
     let host = place.start_with("", &["--modules-preset", "full"]);

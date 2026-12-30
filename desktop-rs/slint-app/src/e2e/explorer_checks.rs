@@ -2,6 +2,8 @@
 //! the rows in view (a frame walks a screenful, not the fleet), and the
 //! keyboard's cursor stays in view as it moves: J down past the last row
 //! in view, a jump to the last agent and back to the first, K up again.
+//! While the explorer has the keyboard the cursor's row has a ring and the
+//! header's rule the focus color, on the open chat too; both go with it.
 //! The row that swaps to agent conversations says only its own label.
 //! Needs the fake Host with `--roster 180`.
 
@@ -45,8 +47,30 @@ fn rows_made(names: &HashSet<String>) -> usize {
         .count()
 }
 
+/// The cursor is on the chat that is open.
+fn cursor_on_open_chat(window: &crate::AppWindow) -> bool {
+    window.get_chats().iter().any(|c| c.selected && c.session == window.get_sidebar_cursor())
+}
+
 fn name_of(window: &crate::AppWindow, session: &str) -> String {
     window.get_chats().iter().find(|c| c.session == session).map(|c| c.name.to_string()).unwrap_or_default()
+}
+
+/// What says that the explorer has the keyboard, as drawn: the ring on the
+/// cursor's row and the rule under the header, each whole or not there.
+fn focus_cue(window: &crate::AppWindow) -> Option<(bool, bool)> {
+    use slint::ComponentHandle;
+    let color = window.global::<crate::Palette>().get_focus();
+    let scale = window.window().scale_factor();
+    let row = explorer_row(&name_of(window, &window.get_sidebar_cursor()))?;
+    let search = i_slint_backend_testing::ElementQuery::from_root(window)
+        .match_predicate(|e| e.accessible_id().is_some_and(|id| id == "sidebar-search-box"))
+        .find_first()
+        .map(|e| rect(&e))?;
+    let under = (search.0, search.1 + search.3, search.2, 24.0);
+    let drawn = |at: Rect, wide: f32| headless::frame_color(at, scale, color) as f32 >= wide * scale;
+    // The ring's top and bottom together, less its rounded corners.
+    Some((drawn(row, row.2 * 1.5), drawn(under, search.2 * 0.9)))
 }
 
 /// The cursor's row is drawn wholly inside the list.
@@ -83,6 +107,7 @@ fn in_view(name: &'static str, what: &'static str, next: impl Fn(&crate::AppWind
 
 pub fn explorer_check(out: String) {
     let out2 = out.clone();
+    let (focused, left) = (out.clone(), out.clone());
     let pressed = Rc::new(Cell::new(0usize));
     let pressed2 = pressed.clone();
     // When the last J went (the stage's clock).
@@ -95,7 +120,7 @@ pub fn explorer_check(out: String) {
             }
             ready
         })),
-        ("explorer", Box::new(|_, window, elapsed| {
+        ("explorer", Box::new(move |_, window, elapsed| {
             if !window.get_sidebar_focused() || elapsed < Duration::from_millis(300) {
                 return false;
             }
@@ -106,6 +131,28 @@ pub fn explorer_check(out: String) {
                 &format!("the explorer makes only the rows in view: {made} of {} chats", names.len()),
             );
             check(cursor_in_view(window), "the cursor starts in view");
+            check(cursor_on_open_chat(window), "the cursor starts on the open chat");
+            check(focus_cue(window) == Some((true, true)), &format!("Ctrl+E rings the open chat and colors the header's rule: {:?}", focus_cue(window)));
+            shot(&focused, "explorer-focused");
+            if let Some(app) = crate::app() {
+                crate::commands::run(&app, window, "focus-composer");
+            }
+            true
+        })),
+        ("left", Box::new(move |_, window, elapsed| {
+            if window.get_sidebar_focused() || elapsed < Duration::from_millis(300) {
+                return false;
+            }
+            check(focus_cue(window) == Some((false, false)), &format!("both go when the keyboard leaves: {:?}", focus_cue(window)));
+            shot(&left, "explorer-left");
+            headless::press_with(&[Key::Control], "e");
+            true
+        })),
+        ("back", Box::new(|_, window, elapsed| {
+            if !window.get_sidebar_focused() || elapsed < Duration::from_millis(300) {
+                return false;
+            }
+            check(focus_cue(window) == Some((true, true)), "and come back with it");
             true
         })),
         ("down", Box::new(move |_, window, elapsed| {
@@ -170,4 +217,29 @@ pub fn explorer_check(out: String) {
         })),
     ];
     run_stages(stages);
+}
+
+#[cfg(test)]
+mod tests {
+    use slint::ComponentHandle;
+
+    #[test]
+    fn the_explorer_holds_the_keyboard_until_it_goes_elsewhere() {
+        std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(|| {
+                i_slint_backend_testing::init_no_event_loop();
+                let window = crate::AppWindow::new().unwrap();
+                window.set_sidebar_visible(true);
+                window.show().unwrap();
+                assert!(!window.get_sidebar_focused());
+                window.invoke_focus_sidebar();
+                assert!(window.get_sidebar_focused());
+                window.invoke_focus_search();
+                assert!(!window.get_sidebar_focused(), "the search field is not the list");
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
 }

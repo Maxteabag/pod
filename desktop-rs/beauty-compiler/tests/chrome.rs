@@ -703,6 +703,18 @@ fn selected_chat_uses_fill() {
 }
 
 #[test]
+fn the_keyboard_cursor_shows_on_the_open_chat_too() {
+    let row = include_str!("../../slint-app/ui/sidebar/row.slint");
+    for (from, to) in [
+        ("border-width: root.current ?", "border-width: root.current && !root.chosen ?"),
+        ("border-width: root.current ?", "border-width: Design.borderless ? 0px : root.current ?"),
+        ("border-color: root.current ? Palette.focus", "border-color: root.current ? Palette.border"),
+    ] {
+        rejects_change("keyboard cursor", row, from, to);
+    }
+}
+
+#[test]
 fn sidebar_reserves_the_full_story_outline() {
     let row = include_str!("../../slint-app/ui/sidebar/row.slint");
     for (from, to) in [

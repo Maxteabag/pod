@@ -99,9 +99,11 @@ component ChatSelection inherits SelectableRow {
     // Reserve its width before focus moves, so portraits never shift.
     property <color> glint: Palette.light ? Palette.sunken : Palette.chrome-text;
     border-radius: Design.ruled ? 0px : Math.min(root.corner-limit, Design.slot ? Design.inner : Design.radius);
-    border-width: Design.borderless || Design.ruled ? 0px
-        : Design.slot ? Design.stroke : 0px;
-    border-color: Palette.border.with-alpha(0.45);
+    // The keyboard is here: a ring in every style, since Ctrl+E lands on
+    // the open chat, whose fill stays as it is.
+    border-width: root.current ? Math.max(Grid.pixel, Design.stroke)
+        : Design.slot && !Design.borderless && !Design.ruled ? Design.stroke : 0px;
+    border-color: root.current ? Palette.focus : Palette.border.with-alpha(0.45);
     background: root.down ? (Design.slot ? Palette.sunken : Palette.control)
         : root.chosen ? Palette.control.transparentize(1 - Design.surface-opacity)
         : root.current ? Focus.cursor
@@ -129,7 +131,6 @@ component ChatSelection inherits SelectableRow {
         height: Grid.pixel;
         background: root.glint.with-alpha(Palette.light ? 0.70 : 0.26);
     }
-    // A keyboard cursor can be on a different chat from the open one.
 }
 
 export component Row inherits Rectangle {

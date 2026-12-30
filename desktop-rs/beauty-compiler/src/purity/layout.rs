@@ -582,6 +582,11 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
         {
             report("C: use the selected chat's background in every sidebar style");
         }
+        if !get("border-width").is_some_and(|s| s.starts_with("root.current?Math.max(Grid.pixel,Design.stroke):"))
+            || !get("border-color").is_some_and(|s| s.starts_with("root.current?Palette.focus:"))
+        {
+            report("C: ring the chat with the keyboard cursor in every sidebar style");
+        }
     }
     if ty == "AgentAvatar"
         && get("accessible-id").is_some_and(|id| id.contains(r#""sidebar-avatar:"#))

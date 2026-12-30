@@ -622,6 +622,8 @@ Alt+S and Ctrl+Alt+S split down.
 
 In Settings → Keyboard, turn off **Show keyboard hints** for more chat
 space. The shortcut bar and the Chat, Insert and Explorer labels disappear.
+While the Explorer has the keyboard, its cursor's row has a ring and the rule
+under its header is drawn in `focus`, with the hints on or off.
 An empty, unfocused composer also gives up its row. Press i to start typing.
 Ctrl+Shift+K changes the same preference. The defaults are on in Keyboard
 mode and off in Standard. An override carries between modes until you press

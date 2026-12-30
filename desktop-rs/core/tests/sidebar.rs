@@ -344,3 +344,98 @@ fn shared_ancestry_keeps_finished_helpers_visible_and_handles_cycles() {
     assert!(!sidebar.tree.active_above.contains("middle"));
     assert_eq!(sidebar.tree.hiding_parent["live"], "parent");
 }
+
+fn under_archived(ancestors: Value, agents: Value) -> View {
+    let mut v = View::new();
+    v.roster.apply_snapshot(&obj(json!({"agents": agents, "archived_ancestors": ancestors})));
+    v.refresh();
+    v
+}
+
+#[test]
+fn helpers_of_an_archived_helper_nest_under_the_nearest_agent_listed() {
+    // root > upper-helper (archived) > mid-helper (archived) > the leaves.
+    let mut v = under_archived(
+        json!({"mid-helper-id": "upper-helper-id", "upper-helper-id": "root-id"}),
+        json!([
+            helper_row("leaf-done", "mid-helper-id", "done", 900), helper_row("leaf-live", "mid-helper-id", "running", 800),
+            roster_row("other", "other-id", 700), roster_row("root", "root-id", 500)]),
+    );
+    assert_eq!(v.sessions(), ["other", "root", "leaf-live"]);
+    assert_eq!(v.sidebar.depth("leaf-live"), 1);
+    let done = &v.sidebar.footers("leaf-live")[0];
+    assert_eq!((done.count, done.parent_agent_id.as_str()), (1, "root-id"));
+    // The row's own counts and lists agree with where the leaves stand.
+    let root = v.roster.find("root").unwrap();
+    assert_eq!(v.roster.running_children(root), 1);
+    assert_eq!(v.roster.helpers_of("root-id").len(), 2);
+    v.sidebar.toggle_done_helpers("root-id");
+    v.refresh();
+    assert_eq!(v.sessions(), ["other", "root", "leaf-live", "leaf-done"]);
+}
+
+#[test]
+fn an_archived_helper_in_a_full_snapshot_links_its_helpers_too() {
+    let mut mid = helper_row("mid-helper", "root-id", "done", 600);
+    mid["archived_at"] = json!(1_790_000_000_000_i64);
+    let mut v = View::new();
+    v.snapshot(json!([helper_row("leaf-helper", "mid-helper-id", "running", 800), mid, roster_row("root", "root-id", 500)]));
+    assert_eq!(v.sessions(), ["root", "leaf-helper"]);
+    assert_eq!(v.sidebar.depth("leaf-helper"), 1);
+    // Taken back, the helper between them has its own again.
+    v.snapshot(json!([helper_row("leaf-helper", "mid-helper-id", "running", 800),
+        helper_row("mid-helper", "root-id", "running", 600), roster_row("root", "root-id", 500)]));
+    assert_eq!(v.sessions(), ["root", "mid-helper", "leaf-helper"]);
+    assert_eq!(v.sidebar.depth("leaf-helper"), 2);
+}
+
+#[test]
+fn a_helper_stands_at_the_top_only_without_an_agent_above_it() {
+    let leaf = || helper_row("leaf-helper", "mid-helper-id", "running", 800);
+    for ancestors in [
+        json!({"mid-helper-id": "removed-id"}),
+        json!({"mid-helper-id": null}),
+        // Rings: among the archived, and back to the helper itself.
+        json!({"mid-helper-id": "upper-helper-id", "upper-helper-id": "mid-helper-id"}),
+        json!({"mid-helper-id": "leaf-helper-id"}),
+    ] {
+        let v = under_archived(ancestors.clone(), json!([leaf(), roster_row("root", "root-id", 500)]));
+        assert_eq!(v.sessions(), ["leaf-helper", "root"], "{ancestors}");
+        assert_eq!(v.sidebar.depth("leaf-helper"), 0, "{ancestors}");
+    }
+}
+
+#[test]
+fn new_links_above_the_same_agents_are_a_change() {
+    let agents = json!([helper_row("leaf-helper", "mid-helper-id", "running", 800), roster_row("root", "root-id", 500)]);
+    let mut roster = Roster::new();
+    roster.suppress_ops();
+    roster.apply_snapshot(&obj(json!({"agents": agents})));
+    assert!(roster.take_changed());
+    let linked = obj(json!({"agents": agents, "archived_ancestors": {"mid-helper-id": "root-id"}}));
+    roster.apply_snapshot(&linked);
+    assert!(roster.take_changed());
+    assert_eq!(roster.running_children(roster.find("root").unwrap()), 1);
+    roster.apply_snapshot(&linked);
+    assert!(!roster.take_changed());
+}
+
+#[test]
+fn links_of_another_host_follow_its_qualified_ids() {
+    use clarp_core::all_hosts::{HostRoster, merge, merge_archived_links};
+    let host = |leaf: &str| {
+        let mut roster = Roster::new();
+        roster.apply_snapshot(&obj(json!({
+            "agents": [helper_row(leaf, "mid-helper-id", "running", 800), roster_row("root", "root-id", 500)],
+            "archived_ancestors": {"mid-helper-id": "root-id"}})));
+        roster
+    };
+    let (one, two) = (host("leaf-one"), host("leaf-two"));
+    let hosts = [("one", &one), ("two", &two)]
+        .map(|(server_id, roster)| HostRoster { server_id, label: server_id, agents: roster.agents(), reachable: true });
+    let links = merge_archived_links([("one", one.archived_links()), ("two", two.archived_links())]);
+    let merged = Roster::from_agents_under(merge(&hosts, false), links);
+    let parent = |session: &str| merged.present_session(session).unwrap().parent_agent_id;
+    assert_eq!(parent("leaf-one"), "root-id");
+    assert_eq!(parent("@two/leaf-two"), "@two/root-id");
+}

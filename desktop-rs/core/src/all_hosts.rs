@@ -10,6 +10,7 @@
 //! keep their plain sessions, so with the option off nothing changes.
 
 use crate::protocol::Agent;
+use crate::roster::ArchivedLinks;
 use crate::tr;
 
 // i18n-screen: chat list
@@ -110,6 +111,17 @@ pub fn merge(hosts: &[HostRoster], badges: bool) -> Vec<Agent> {
     }
     rows.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
     rows.into_iter().map(|(_, _, _, agent)| agent).collect()
+}
+
+/// The archived agents above each Host's agents, their ids qualified as
+/// [`merge`] qualifies them: `hosts[0]` is the primary.
+pub fn merge_archived_links<'a>(hosts: impl IntoIterator<Item = (&'a str, &'a ArchivedLinks)>) -> ArchivedLinks {
+    let mut merged = ArchivedLinks::new();
+    for (index, (server_id, links)) in hosts.into_iter().enumerate() {
+        let id = |id: &str| if index == 0 || id.is_empty() { id.to_owned() } else { qualify(server_id, id) };
+        merged.extend(links.iter().map(|(agent, by)| (id(agent), id(by))));
+    }
+    merged
 }
 
 /// Whether rows and headers name their Host (#651): "Show the Host on each

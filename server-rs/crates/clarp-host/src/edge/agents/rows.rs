@@ -1,5 +1,6 @@
 use super::super::*;
 use super::{AgentRowContext, Families, Family, agent_row, busy_counts, default_model_for_backend};
+use std::collections::BTreeMap;
 
 /// Typed agent snapshot row built directly without allocating intermediate `serde_json::Value`
 /// `IndexMap` DOM trees for every agent on cold `/agents/snapshot` builds.
@@ -467,6 +468,8 @@ pub(in crate::edge) struct WireSnapshot<'a> {
     pub(super) archived_count: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) archived_parents: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) archived_ancestors: Option<BTreeMap<String, Option<String>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) revision: Option<u64>,
 }

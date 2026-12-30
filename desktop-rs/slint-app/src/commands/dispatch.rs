@@ -350,7 +350,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
                     .roster()
                     .find(&cursor)
                     .filter(|a| a.is_helpers_chat())
-                    .and_then(|a| engine.roster().find_by_agent_id(&a.parent_agent_id))
+                    .and_then(|a| engine.roster().find_by_agent_id(engine.roster().listed_parent_id(a)))
                     .map(|p| p.session.clone())
             };
             let own = window.get_chats().iter().any(|c| c.session == cursor.as_str() && c.fold_count > 0);

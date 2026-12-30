@@ -552,6 +552,22 @@ fn refresh_compact_width_saved_hosts_and_ancestor_chains() {
 }
 
 #[test]
+fn a_helper_under_an_archived_one_folds_into_the_chat_above_both() {
+    let mut roster = clarp_core::roster::Roster::new();
+    let snapshot = serde_json::json!({
+        "agents": [
+            {"session": "leaf-helper", "agent_id": "a-leaf", "role": "helper", "helper_state": "done",
+             "parent_agent_id": "a-mid", "last_activity": 900},
+            {"session": "root", "agent_id": "a-root", "last_activity": 500}],
+        "archived_ancestors": {"a-mid": "a-root"}});
+    roster.apply_snapshot(snapshot.as_object().unwrap());
+    let rows = roster.sidebar_rows();
+    let by_id: HashMap<&str, &AgentRow> = rows.iter().map(|r| (r.agent_id.as_str(), r)).collect();
+    let chains = compute_ancestor_chains(&rows, &by_id);
+    assert_eq!(chains.get("leaf-helper").map(Vec::as_slice), Some(&["root"][..]));
+}
+
+#[test]
 fn compact_minimum_keeps_a_one_letter_chat_visible_beside_both_job_counts() {
     for unit in [0.85, 1., 1.25, 1.5, 1.8] {
         for avatar in [28., 40., 48.] {

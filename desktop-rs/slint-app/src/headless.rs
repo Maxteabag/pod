@@ -129,6 +129,23 @@ pub fn frame_ink((x, y, w, h): (f32, f32, f32, f32), scale: f32) -> Vec<u8> {
     })
 }
 
+/// How many pixels of the current frame inside a logical rectangle have
+/// `color`, give or take a rounding of its blend.
+pub fn frame_color((x, y, w, h): (f32, f32, f32, f32), scale: f32, color: slint::Color) -> usize {
+    FRAME.with_borrow(|(width, height, pixels, _)| {
+        let right = (((x + w) * scale) as usize).min(*width);
+        let bottom = (((y + h) * scale) as usize).min(*height);
+        let near = |a: u8, b: u8| a.abs_diff(b) <= 2;
+        ((y * scale) as usize..bottom)
+            .flat_map(|row| ((x * scale) as usize..right).map(move |column| (row, column)))
+            .filter(|(row, column)| {
+                let p = &pixels[row * (*width + MARGIN) + column];
+                near(p.red, color.red()) && near(p.green, color.green()) && near(p.blue, color.blue())
+            })
+            .count()
+    })
+}
+
 /// A partial frame that differs from a whole repaint of the same state:
 /// what the screen showed was not what the window holds.
 #[derive(Clone)]

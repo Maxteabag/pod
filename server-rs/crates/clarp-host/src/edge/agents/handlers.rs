@@ -361,6 +361,7 @@ pub(in crate::edge) async fn snapshot(
         } else {
             (None, None)
         };
+        let archived_ancestors = without_archived.then(|| Families::archived_ancestors(&directory));
         let mut body = match outcome {
             crate::delta::DeltaOutcome::Delta {
                 revision,
@@ -408,6 +409,9 @@ pub(in crate::edge) async fn snapshot(
         }
         if let Some(parents) = archived_parents {
             body["archived_parents"] = json!(parents);
+        }
+        if let Some(links) = archived_ancestors {
+            body["archived_ancestors"] = json!(links);
         }
         return Json(body).into_response();
     }
@@ -526,6 +530,7 @@ pub(in crate::edge) async fn snapshot(
         } else {
             (None, None)
         };
+        let archived_ancestors = without_archived.then(|| Families::archived_ancestors(&directory));
         let focus = directory.focus.clone();
         let model_avatars = clarp_kernel::portraits::model_avatars(
             directory.setting(clarp_kernel::portraits::MODEL_SETTING),
@@ -563,6 +568,7 @@ pub(in crate::edge) async fn snapshot(
                 lockdown,
                 archived_count,
                 archived_parents,
+                archived_ancestors,
                 revision,
             };
             let mut serialized =
@@ -703,6 +709,7 @@ pub(in crate::edge) async fn snapshot(
         let archived = all.filter(|member| put_away(member));
         body["archived_count"] = json!(archived.count());
         body["archived_parents"] = json!(Families::archived_parents(&directory));
+        body["archived_ancestors"] = json!(Families::archived_ancestors(&directory));
     }
     let mut response = Json(body).into_response();
     response.extensions_mut().insert(SnapshotCacheHint {

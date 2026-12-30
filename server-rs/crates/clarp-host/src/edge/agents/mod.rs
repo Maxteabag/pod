@@ -1,6 +1,7 @@
 //! Who the agents are: their rows (typed and as values), one agent, and the snapshot.
 
 use super::*;
+use std::collections::BTreeMap;
 
 /// The agents an agent made, as its row counts them.
 #[derive(Default)]
@@ -137,6 +138,93 @@ impl Families {
             .filter(|parent| put_away.contains(parent.as_str()))
             .collect();
         named.into_iter().collect()
+    }
+
+    /// The agents put away above the agents in the list, each with the agent that made it. A
+    /// client that reads the list without them follows these from a helper to the nearest
+    /// agent it does have.
+    pub(super) fn archived_ancestors(directory: &Directory) -> BTreeMap<String, Option<String>> {
+        links_above(directory.members.iter().map(|member| {
+            let record = &member.record;
+            Made {
+                id: &record.agent_id,
+                by: record.parent_agent_id.as_deref(),
+                put_away: record.archived_at_ms.is_some(),
+            }
+        }))
+    }
+}
+
+/// An agent, the one that made it, and whether it is put away.
+#[derive(Clone, Copy)]
+struct Made<'a> {
+    id: &'a str,
+    by: Option<&'a str>,
+    put_away: bool,
+}
+
+/// Every agent put away on the way up from one that is not, with its own maker. Each way up
+/// ends at an agent that is not put away, at one that was removed, or where a way went before.
+fn links_above<'a>(agents: impl Iterator<Item = Made<'a>>) -> BTreeMap<String, Option<String>> {
+    let (away, listed): (Vec<Made>, Vec<Made>) = agents.partition(|agent| agent.put_away);
+    let away: HashMap<&str, Option<&str>> =
+        away.into_iter().map(|agent| (agent.id, agent.by)).collect();
+    let mut links = BTreeMap::new();
+    for agent in listed {
+        let mut above = agent.by;
+        while let Some(id) = above
+            && let Some(by) = away.get(id).copied()
+            && !links.contains_key(id)
+        {
+            links.insert(id.to_owned(), by.map(str::to_owned));
+            above = by;
+        }
+    }
+    links
+}
+
+#[cfg(test)]
+mod links_above_tests {
+    use super::{Made, links_above};
+
+    fn links(agents: &[(&str, Option<&str>, bool)]) -> Vec<(String, Option<String>)> {
+        let made = agents
+            .iter()
+            .map(|&(id, by, put_away)| Made { id, by, put_away });
+        links_above(made).into_iter().collect()
+    }
+
+    fn link(id: &str, by: Option<&str>) -> (String, Option<String>) {
+        (id.to_owned(), by.map(str::to_owned))
+    }
+
+    #[test]
+    fn only_the_agents_put_away_above_a_listed_one_are_told() {
+        let told = links(&[
+            ("root", None, false),
+            ("upper-helper", Some("root"), true),
+            ("mid-helper", Some("upper-helper"), true),
+            ("leaf-helper", Some("mid-helper"), false),
+            ("nothing-below", Some("root"), true),
+            ("lost-helper", Some("removed"), false),
+        ]);
+        assert_eq!(
+            told,
+            [
+                link("mid-helper", Some("upper-helper")),
+                link("upper-helper", Some("root")),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_ring_of_agents_put_away_ends() {
+        let told = links(&[
+            ("one", Some("two"), true),
+            ("two", Some("one"), true),
+            ("leaf-helper", Some("one"), false),
+        ]);
+        assert_eq!(told, [link("one", Some("two")), link("two", Some("one"))]);
     }
 }
 

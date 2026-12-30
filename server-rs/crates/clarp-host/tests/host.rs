@@ -11471,6 +11471,7 @@ fn the_user_changes_who_an_agent_is_and_the_host_keeps_it() {
     assert_eq!(sessions(&without), ["bob", "robert-the-second"]);
     assert_eq!(without["archived_count"], 1);
     assert_eq!(without["archived_parents"], json!([]));
+    assert_eq!(without["archived_ancestors"], json!({}));
     // The names an app offers: every persona this Host has built in, then every agent's
     // that is none of them, whichever agents were asked for.
     let names = without["roster"].as_array().unwrap();
@@ -12345,6 +12346,8 @@ fn an_agent_makes_a_helper_and_the_helpers_work_is_followed_to_its_end() {
     assert!(lineage(helper)["helper_completed_at"].as_i64().is_some());
     let without = host.get("/agents/snapshot?include_archived=0");
     assert_eq!(without["archived_parents"], json!([maker_id]));
+    let above = without["archived_ancestors"].as_object().unwrap();
+    assert_eq!(above.keys().collect::<Vec<_>>(), [&maker_id]);
     assert_eq!(without["archived_count"], 2);
     // An abandoned helper can be taken up again by the user.
     assert_eq!(

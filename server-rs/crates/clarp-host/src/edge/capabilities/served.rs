@@ -5,6 +5,9 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // `archived_ancestors` in the list without archived agents: the agents put away above the
+    // listed ones, each with its own maker.
+    ("archived_ancestors", 340),
     // `/call-thinking/sessions` and `call_thinking` on `POST /send`: a model looks things up while
     // the user still speaks in a call. Off until they switch it on (`/call-thinking/settings`).
     ("call_live_thinking", 339),

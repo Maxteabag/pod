@@ -334,8 +334,8 @@ Rules:
   for a while most agents are archived helpers, and a client pays for them on
   every connect. A client that does not need them at connect asks for
   `GET /agents/snapshot?include_archived=0` (Hosts that advertise the feature
-  `snapshot_without_archived`). Only the value `0` does this; `false`, `no`
-  or anything else is the full list. `agents` then holds only agents that are
+  `snapshot_without_archived`). Only the values `0` and `false` do this;
+  anything else is the full list. `agents` then holds only agents that are
   not archived, and the extra key `archived_count` says how many were left
   out. Everything else is the same as in the full snapshot, and each
   remaining row is the row the full snapshot has. An older Host ignores the
@@ -354,6 +354,12 @@ Rules:
     without loading the archive. The list is empty when there is none, and
     the key is absent from a contract 82 Host, where the two cases cannot be
     told apart until the archive is read.
+  - `archived_ancestors` (feature `archived_ancestors`, Host contract 340) has
+    every archived agent above an agent in `agents`, each with the
+    `parent_agent_id` of its own, or `null`: `{"mid-helper-id": "root-id"}`. A
+    client that nests helpers follows it from a helper's `parent_agent_id` to
+    the nearest agent it lists. Absent from an older Host, and from the full
+    snapshot, whose archived rows say the same.
   - `child_count`, `running_children` and `background_jobs.sub_agents` count
     archived helpers too, and `roster` still holds the names of archived
     agents.
