@@ -88,7 +88,7 @@ impl Reader {
 
     /// Starts it to read on. `None` for one that starts for each question.
     pub fn open(&self, app: &App, reading: &Reading) -> Result<Option<Open>, Unanswered> {
-        Open::toolless(app, self.tool.clone(), self.login(), reading)
+        Open::begin(app, self.tool.clone(), self.login(), reading)
     }
 
     /// Asks it one thing.

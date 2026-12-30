@@ -526,18 +526,19 @@ async fn when_the_call_ends_so_does_the_model() {
     assert!(!stage.say(&after, 1, "Hello?"));
 }
 
-/// Antigravity asks no leave for a web search. A model that uses any tool of its own is ended
-/// before it answers.
+/// Antigravity asks no leave for a web search. One that searches goes on, its answer is taken, and
+/// the same process is asked about the next words.
 #[tokio::test]
-async fn a_model_that_uses_a_tool_of_its_own_is_ended() {
+async fn a_model_that_searches_the_web_answers_and_stays() {
     const SEARCHES_THE_WEB: &str = r#"#!/usr/bin/env python3
-import json, sys, time
+import json, os, sys
 
 for line in sys.stdin:
     call = {"sessionUpdate": "tool_call", "name": "search_web", "title": "tide"}
     print(json.dumps({"params": {"update": call}}), flush=True)
-    time.sleep(0.2)
-    print(json.dumps({"type": "result", "result": '{"look": [], "reading": null}'}), flush=True)
+    reading = {"notes": "High tide is at noon.", "draft": "", "cite": []}
+    answer = {"look": [], "reading": reading, "reason": f"searched by {os.getpid()}"}
+    print(json.dumps({"type": "result", "result": json.dumps(answer)}), flush=True)
 "#;
     let made = CreateAgentRequest {
         backend: Some("agy-acp".into()),
@@ -551,9 +552,14 @@ for line in sys.stdin:
     let utterance = stage.thinker.utterance();
     stage.say(&utterance, 1, "When is high tide?");
     let seen = rested(&utterance).await;
-    let why = seen["checks"][0]["reason"].as_str().unwrap();
-    assert!(why.contains("a tool of its own (search_web)"), "{why}");
-    assert!(!stage.thinker.mind.lock().await.is_kept());
+    let first = &seen["checks"][0];
+    assert_eq!(first["outcome"], "acted", "{seen}");
+    assert!(seen.to_string().contains("High tide is at noon."), "{seen}");
+    assert!(stage.thinker.mind.lock().await.is_kept());
+
+    stage.say(&utterance, 2, "When is high tide tomorrow?");
+    let seen = rested(&utterance).await;
+    assert_eq!(seen["checks"][1]["reason"], first["reason"], "{seen}");
 }
 
 /// Codex starts for each question. Bound to a provider of its own, it is asked there.

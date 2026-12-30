@@ -30,8 +30,6 @@ pub(crate) struct Open {
     tool: Arc<dyn Backend>,
     /// Whose sign-in of this Host's it uses. `None` for one that has its own.
     login: Option<String>,
-    /// It is ended as soon as it uses a tool of its own.
-    toolless: bool,
     _place: Scratch,
 }
 
@@ -44,24 +42,14 @@ impl Open {
     ) -> Result<Option<Self>, Unanswered> {
         let none = || Unanswered::NoSuchTool(name.to_string());
         let tool = clarp_backend::by_id(name).ok_or_else(none)?;
-        Self::begin(app, tool, Some(name), false, reading)
+        Self::begin(app, tool, Some(name), reading)
     }
 
-    /// Starts one for a reader that has nothing to act with, not even a tool of its own.
-    pub(super) fn toolless(
+    /// Starts this tool, which may be bound to a provider of its own.
+    pub(super) fn begin(
         app: &App,
         tool: Arc<dyn Backend>,
         login: Option<&str>,
-        reading: &Reading,
-    ) -> Result<Option<Self>, Unanswered> {
-        Self::begin(app, tool, login, true, reading)
-    }
-
-    fn begin(
-        app: &App,
-        tool: Arc<dyn Backend>,
-        login: Option<&str>,
-        toolless: bool,
         reading: &Reading,
     ) -> Result<Option<Self>, Unanswered> {
         let Some(apart) = tool.reads_on(reading) else {
@@ -103,7 +91,6 @@ impl Open {
             order: launch.stdin,
             tool,
             login: login.map(str::to_owned),
-            toolless,
             _place: place,
         }))
     }
@@ -135,13 +122,6 @@ impl Open {
         self.hears.write_all(&message).await.map_err(gone)?;
         self.hears.flush().await.map_err(gone)?;
         while let Some(line) = self.says.next_line().await.map_err(gone)? {
-            if self.toolless
-                && let Some(used) = self.tool.uses_own_tool(&line)
-            {
-                return Err(Unanswered::NoAnswer(format!(
-                    "it used a tool of its own ({used}) and was ended"
-                )));
-            }
             if let Some(answer) = self.tool.next_answer(&line) {
                 return answer.map_err(Unanswered::NoAnswer);
             }

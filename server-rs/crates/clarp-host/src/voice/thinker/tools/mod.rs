@@ -1,5 +1,5 @@
-//! What the Host looks up for a model that thinks along. The model has no tools: it names one of
-//! these, and the Host does it and tells what came of it.
+//! What the Host looks up for a model that thinks along. The model names one of these, and the
+//! Host does it and tells what came of it.
 //!
 //! Every one of them only reads. None writes, spends, deletes or sends anything, and there is no
 //! other way from here to what does. Whatever could not be told in full says so in its own text.

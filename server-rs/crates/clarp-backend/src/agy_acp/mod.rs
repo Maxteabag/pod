@@ -292,7 +292,9 @@ impl Backend for AgyAcp {
     }
 
     /// The driver stays for each message, and asks it in a conversation of its own. The
-    /// instructions are an addition to Antigravity's own.
+    /// instructions are an addition to Antigravity's own. It still has its tools: it searches the
+    /// web without asking leave, and the driver declines whatever it asks leave for, which is every
+    /// write, every command and every file outside its own empty directory.
     fn reads_on(&self, reading: &Reading) -> Option<Apart> {
         let order = Order {
             append: format!(
@@ -331,21 +333,6 @@ impl Backend for AgyAcp {
             "result" => Some(Ok(text.to_string())),
             _ => None,
         }
-    }
-
-    /// Started to read, Antigravity still has its tools. The driver declines each one it asks
-    /// leave for: every write, every command, every file outside its own empty directory. It asks
-    /// none for a web search (agy 1.6.5), and no setting of its takes that away, so whoever must
-    /// have it use no tool looks here and ends it.
-    fn uses_own_tool(&self, line: &str) -> Option<String> {
-        let said: Value = serde_json::from_str(line).ok()?;
-        let update = &said["params"]["update"];
-        if update["sessionUpdate"] != "tool_call" {
-            return None;
-        }
-        let named = [&update["name"], &update["title"]].map(text_of);
-        let named = named.into_iter().find(|name| !name.is_empty());
-        Some(named.unwrap_or("a tool").to_string())
     }
 
     /// The driver as a turn runs it: every tool, no permission asked for, the user's own

@@ -180,20 +180,3 @@ fn a_reading_that_goes_on_uses_a_read_only_driver_that_stays() {
     assert!(matches!(acp.next_answer(refused), Some(Err(_))));
     assert_eq!(acp.next_answer(r#"{"clarp":"steer","sent":true}"#), None);
 }
-
-#[test]
-fn a_tool_it_uses_while_it_only_reads_is_seen_as_it_begins() {
-    let acp = AgyAcp::with_program("/opt/agy");
-    let update = |update: Value| json!({"params": {"update": update}}).to_string();
-    let begins = update(json!({"sessionUpdate": "tool_call", "name": "search_web", "title": "x"}));
-    assert_eq!(acp.uses_own_tool(&begins).as_deref(), Some("search_web"));
-    let titled = update(json!({"sessionUpdate": "tool_call", "title": "File a.txt"}));
-    assert_eq!(acp.uses_own_tool(&titled).as_deref(), Some("File a.txt"));
-    for other in [
-        update(json!({"sessionUpdate": "agent_message_chunk", "content": {"text": "tool_call"}})),
-        r#"{"type":"result","result":"tool_call"}"#.to_string(),
-        "tool_call".to_string(),
-    ] {
-        assert_eq!(acp.uses_own_tool(&other), None, "{other}");
-    }
-}

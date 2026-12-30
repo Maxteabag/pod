@@ -419,12 +419,6 @@ pub trait Backend: Send + Sync {
         }
     }
 
-    /// The tool of its own that this line says it began to use, where it was started to read on
-    /// ([`Backend::reads_on`]) and was left with any. `None` for a line that says no such thing.
-    fn uses_own_tool(&self, _line: &str) -> Option<String> {
-        None
-    }
-
     /// How to start the tool for one question it may act on as a turn may, answered in the
     /// shape of this JSON schema. `None` for a tool that has no such way.
     fn acts(&self, _question: &Question, _schema: &str) -> Option<Acting> {

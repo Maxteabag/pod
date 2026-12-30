@@ -1,7 +1,7 @@
 //! The model that thinks along: what it is told, and what it answers.
 //!
-//! It answers in one JSON object and has no tools of its own. A tool that can stay is started
-//! once for the call; one that also remembers is told only what is new.
+//! It answers in one JSON object, and the Host looks up what it names there. A tool that can stay
+//! is started once for the call; one that also remembers is told only what is new.
 use super::helper::Helper;
 use super::tools::{Asked, framed};
 use crate::edge::App;
