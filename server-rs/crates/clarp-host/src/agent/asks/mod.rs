@@ -310,10 +310,16 @@ impl Worker {
                 ControlFlow::Break(self.handle_change_tool(&change, answer))
             }
             Ask::RotateSession {
+                source,
                 conversation_id,
                 seed,
                 answer,
-            } => ControlFlow::Break(self.handle_rotate_session(conversation_id, seed, answer)),
+            } => ControlFlow::Break(self.handle_rotate_session(
+                source,
+                conversation_id,
+                seed,
+                answer,
+            )),
             Ask::TransitHold { held, answer } => {
                 let held = held || self.setup.record.backend == clarp_backend::LEGACY_AGY;
                 let now = self.now_ms();

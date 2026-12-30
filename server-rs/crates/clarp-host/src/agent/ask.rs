@@ -107,6 +107,7 @@ pub(super) enum Ask {
     /// backend lane, preserving durable contact books (goals, artifacts, media), and seeding
     /// fresh, compacted, or restored session state atomically on the agent's thread.
     RotateSession {
+        source: RotationSource,
         conversation_id: String,
         seed: SessionSeed,
         answer: Answer<Result<RotatedSession, RotateRefused>>,

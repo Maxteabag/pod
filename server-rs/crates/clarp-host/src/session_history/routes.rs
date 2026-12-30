@@ -10,6 +10,20 @@ use crate::edge::Principal;
 
 // ---- agent lookup, busy check, events -------------------------------------------------------
 
+fn rotation_source(member: &Member) -> RotationSource {
+    RotationSource {
+        conversation_id: member.record.conversation_id.clone(),
+        head_revision: member.agent.view().status.head_revision,
+    }
+}
+
+fn rotation_refused(why: RotateRefused) -> Response {
+    match why {
+        RotateRefused::Busy => busy_response(),
+        RotateRefused::SourceChanged => conflict_response("source_changed"),
+    }
+}
+
 fn busy_response() -> Response {
     (
         StatusCode::CONFLICT,
@@ -322,7 +336,7 @@ pub(super) async fn begin_new(app: &App, member: &Arc<Member>, body: &Bytes) -> 
         return busy_response();
     }
 
-    let revision = member.agent.view().status.head_revision;
+    let source = rotation_source(member);
     let messages = match extract_messages(&member.agent).await {
         Ok(messages) => messages,
         Err(err) => return err.into_response(),
@@ -338,7 +352,7 @@ pub(super) async fn begin_new(app: &App, member: &Arc<Member>, body: &Bytes) -> 
     };
 
     // A whole turn can start and finish during summarization.
-    if is_agent_busy(member) || member.agent.view().status.head_revision != revision {
+    if is_agent_busy(member) || member.agent.view().status.head_revision != source.head_revision {
         return conflict_response("Conversation changed while preparing the new session.");
     }
 
@@ -377,15 +391,15 @@ pub(super) async fn begin_new(app: &App, member: &Arc<Member>, body: &Bytes) -> 
 
     let rotated = match member
         .agent
-        .rotate_session(new_conversation_id.clone(), seed)
+        .rotate_session(source, new_conversation_id.clone(), seed)
         .await
     {
         Ok(Ok(rotated)) => rotated,
-        Ok(Err(RotateRefused::Busy)) => {
+        Ok(Err(why)) => {
             if let Some(snapshot) = &archived_snapshot {
                 cleanup_file(&snapshot_path(&dir, &snapshot.entry.history_id));
             }
-            return busy_response();
+            return rotation_refused(why);
         }
         Err(why) => {
             if let Some(snapshot) = &archived_snapshot {
@@ -489,6 +503,7 @@ pub(super) async fn begin_restored(
         }
     };
 
+    let source = rotation_source(member);
     let current_messages = match extract_messages(&member.agent).await {
         Ok(messages) => messages,
         Err(err) => return err.into_response(),
@@ -546,15 +561,15 @@ pub(super) async fn begin_restored(
 
     let rotated = match member
         .agent
-        .rotate_session(new_conversation_id.clone(), seed)
+        .rotate_session(source, new_conversation_id.clone(), seed)
         .await
     {
         Ok(Ok(rotated)) => rotated,
-        Ok(Err(RotateRefused::Busy)) => {
+        Ok(Err(why)) => {
             if let Some(snapshot) = &archived_current_snapshot {
                 cleanup_file(&snapshot_path(&dir, &snapshot.entry.history_id));
             }
-            return busy_response();
+            return rotation_refused(why);
         }
         Err(why) => {
             if let Some(snapshot) = &archived_current_snapshot {

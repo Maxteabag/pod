@@ -35,7 +35,7 @@ use clarp_speech::markup;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::agent::{AgentHandle, RotateRefused, SessionSeed};
+use crate::agent::{AgentHandle, RotateRefused, RotationSource, SessionSeed};
 use crate::edge::{ApiError, App};
 use crate::fleet::{AgentRecord, Amend, Member};
 use crate::wire;

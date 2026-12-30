@@ -330,6 +330,7 @@ impl Worker {
     /// books (goals, goal ledger, artifacts, media) and seeding fresh, compacted, or restored rows.
     pub(super) fn handle_rotate_session(
         &mut self,
+        source: RotationSource,
         new_conversation_id: String,
         seed: SessionSeed,
         answer: Answer<Result<RotatedSession, RotateRefused>>,
@@ -352,6 +353,15 @@ impl Worker {
             || self.muse.is_busy()
         {
             let _ = answer.send(Ok(Err(RotateRefused::Busy)));
+            return Ok(());
+        }
+        // An idle agent may have accepted a note or completed a whole turn while the
+        // caller was writing the snapshot. Check on the sole writer before retiring lanes
+        // or clearing anything, with no intervening mailbox read.
+        if self.setup.profile.conversation_id != source.conversation_id
+            || status.head_revision != source.head_revision
+        {
+            let _ = answer.send(Ok(Err(RotateRefused::SourceChanged)));
             return Ok(());
         }
         let preserved = match actor.preserved_contact_items() {

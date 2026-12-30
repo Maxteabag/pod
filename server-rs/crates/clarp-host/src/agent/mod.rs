@@ -126,10 +126,19 @@ pub enum SessionSeed {
     },
 }
 
+/// The conversation from which the caller prepared the archive. Revisions can repeat
+/// after a switch, so the revision alone cannot identify the source.
+#[derive(Debug, Clone)]
+pub struct RotationSource {
+    pub conversation_id: String,
+    pub head_revision: u64,
+}
+
 /// Why a session rotation was refused without changing anything.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RotateRefused {
     Busy,
+    SourceChanged,
 }
 
 /// The state of the contact's newly rotated live session.

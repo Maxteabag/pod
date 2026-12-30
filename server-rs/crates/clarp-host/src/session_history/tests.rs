@@ -87,3 +87,61 @@ fn a_line_is_the_same_wherever_the_chat_is_cut() {
         );
     }
 }
+
+/// An idle agent can receive a note between preparing a snapshot and processing
+/// the rotation in its mailbox. Neither the note nor the live log may be cleared.
+#[tokio::test]
+async fn rotation_checks_the_archived_conversation_and_revision_on_the_writer() {
+    let place = crate::unkept::at_the_port::place("rotation-source");
+    let member = place
+        .fleet
+        .adopt(AgentRecord {
+            agent_id: "agent-rotation".into(),
+            session: "rotation".into(),
+            persona: "Rotation".into(),
+            backend: "scripted".into(),
+            cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+            ..AgentRecord::default()
+        })
+        .await
+        .unwrap()
+        .unwrap()
+        .member;
+    let agent = &member.agent;
+    let archived = RotationSource {
+        conversation_id: member.record.conversation_id.clone(),
+        head_revision: agent.tail(1, Which::All).await.unwrap().latest_revision,
+    };
+    assert!(agent.note("late".into(), "Keep this".into()).await.unwrap());
+    let current = RotationSource {
+        head_revision: agent.tail(1, Which::All).await.unwrap().latest_revision,
+        ..archived.clone()
+    };
+    assert_ne!(current.head_revision, archived.head_revision);
+    let other_chat = RotationSource {
+        conversation_id: "other".into(),
+        ..current.clone()
+    };
+    for stale in [archived, other_chat] {
+        let seed = SessionSeed::Compacted {
+            opening: "Stale brief".into(),
+            notice: None,
+        };
+        assert_eq!(
+            agent
+                .rotate_session(stale, "next".into(), seed)
+                .await
+                .unwrap(),
+            Err(RotateRefused::SourceChanged)
+        );
+        let rows = extract_messages(agent).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].text, "Keep this");
+    }
+    let rotated = agent
+        .rotate_session(current, "next".into(), SessionSeed::Fresh)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(rotated.conversation_id, "next");
+}

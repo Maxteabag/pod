@@ -513,13 +513,15 @@ impl AgentHandle {
     }
 
     /// Rotates the contact's live session (`log.db`, spools, kept lanes) to `conversation_id`
-    /// with `seed`, refusing with [`RotateRefused::Busy`] if the agent has a live or waiting turn.
+    /// with `seed` only if idle and still at the archived conversation and revision.
     pub async fn rotate_session(
         &self,
+        source: RotationSource,
         conversation_id: String,
         seed: SessionSeed,
     ) -> Result<Result<RotatedSession, RotateRefused>, Unavailable> {
         self.ask(|answer| Ask::RotateSession {
+            source,
             conversation_id,
             seed,
             answer,
