@@ -885,3 +885,40 @@ fn messages_read_with_the_turns_own_at_its_start_name_the_turn_by_its_trace() {
         ]
     );
 }
+
+#[test]
+fn a_native_goal_preserves_earlier_steers_without_walking_the_whole_log() {
+    for steered in [false, true] {
+        let mut recorder = open();
+        let earlier = start(&mut recorder);
+        if steered {
+            read_in(&mut recorder, earlier, "u-earlier-steer");
+        }
+        for row in 0..300 {
+            say(&mut recorder, earlier, &format!("old-{row}"), &[], &[]);
+        }
+        end(&mut recorder, earlier, "old-299");
+        let id = format!("native-goal-{}", recorder.agent().next_turn().0);
+        let turn = accept_from(&mut recorder, &id, 500, Origin::NativeGoal);
+        recorder.handle(Command::TurnStarted { turn }, 510).unwrap();
+        say(&mut recorder, turn, "first", &["tool"], &[]);
+        say(&mut recorder, turn, "final", &[], &[]);
+        let cache = AnchorCache::default();
+        let compare = |journal: &Recorder, cache: &AnchorCache| {
+            let full = tail(journal.log(), &[], span(journal), 2, Which::chat(true)).unwrap();
+            let indexed = Span {
+                anchor_cache: Some(cache),
+                join_reads: Some(journal.join_reads().positions()),
+                ..span(journal)
+            };
+            let got = tail(journal.log(), &[], indexed, 2, Which::chat(true)).unwrap();
+            assert_eq!(got.entries, full.entries);
+            assert_eq!(got.entries[0].session_rows.is_some(), steered);
+            assert!(cache.walked() <= 9);
+        };
+        compare(&recorder, &cache);
+        end(&mut recorder, turn, "final");
+        compare(&recorder, &cache);
+        compare(&recorder, &AnchorCache::default());
+    }
+}

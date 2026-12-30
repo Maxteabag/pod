@@ -25,6 +25,7 @@ pub(super) struct Reader<'a> {
     imported_anchors: Option<&'a ImportedAnchors>,
     /// The actor's walks of its newest turns, so a read of a running turn reads what is new.
     anchor_cache: Option<&'a AnchorCache>,
+    join_reads: Option<&'a [Seq]>,
     /// It reads a helper's chat ([`in_conversation_view`]).
     helper: bool,
     /// How the turns asked about ended, and where in the log that is said.
@@ -49,6 +50,7 @@ impl<'a> Reader<'a> {
             log,
             imported_anchors: None,
             anchor_cache: None,
+            join_reads: None,
             helper: false,
             ends: HashMap::new(),
             anchors: HashMap::new(),
@@ -69,6 +71,7 @@ impl<'a> Reader<'a> {
     pub(super) fn with_span(mut self, span: Span<'a>) -> Self {
         self.imported_anchors = span.imported_anchors;
         self.anchor_cache = span.anchor_cache;
+        self.join_reads = span.join_reads;
         self
     }
 
@@ -132,7 +135,9 @@ impl<'a> Reader<'a> {
                 end => {
                     let end = end.map(|(_, seq)| *seq);
                     match self.anchor_cache {
-                        Some(cache) => cache.anchors(self.log, turn, end, self.helper)?,
+                        Some(cache) => {
+                            cache.anchors(self.log, turn, end, self.helper, self.join_reads)?
+                        }
                         None => find_anchors(self.log, turn, end, self.helper)?,
                     }
                 }
@@ -149,7 +154,15 @@ impl<'a> Reader<'a> {
         if let Some(id) = &self.anchors(turn)?.turn_id {
             return Ok(Some(id.clone()));
         }
-        let end = self.end(turn)?.map(|(_, seq)| *seq);
+        // Only replacement suppresses a real turn's anchors. A native goal has
+        // no prompt to find, even if a message was steered into it.
+        let Some((end, seq)) = self.end(turn)? else {
+            return Ok(None);
+        };
+        if end.status != "replaced" {
+            return Ok(None);
+        }
+        let end = Some(*seq);
         Ok(find_anchors(self.log, turn, end, self.helper)?.turn_id)
     }
 
@@ -312,15 +325,26 @@ impl<'a> Reader<'a> {
     }
 
     pub(super) fn keeps_item(&mut self, item: &Item, which: Which) -> Result<bool, ActorError> {
+        self.filter_item(item, which).map(|(keep, _)| keep)
+    }
+
+    /// Keep the parsed body for building the page, or give it back to count a gap.
+    pub(super) fn filter_item(
+        &mut self,
+        item: &Item,
+        which: Which,
+    ) -> Result<(bool, Option<Entry>), ActorError> {
         if which == Which::All {
-            return Ok(true);
+            return Ok((true, None));
         }
         let entry = Entry::from_item(item).map_err(|why| corrupt(item, why))?;
-        let kept = self.keeps(item, entry.as_ref(), which)?;
-        if kept && let Some(entry) = entry {
+        if !self.keeps(item, entry.as_ref(), which)? {
+            return Ok((false, entry));
+        }
+        if let Some(entry) = entry {
             self.parsed.insert(item.seq, entry);
         }
-        Ok(kept)
+        Ok((true, None))
     }
 
     fn keeps(

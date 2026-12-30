@@ -137,6 +137,29 @@ pub enum Reworded {
     InConversation,
 }
 
+/// Shared between the journal and its committed read snapshots. Publishing
+/// a new snapshot for each output chunk must not copy the history of joins.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct JoinReads(std::sync::Arc<Vec<Seq>>);
+
+impl JoinReads {
+    pub fn positions(&self) -> &[Seq] {
+        &self.0
+    }
+}
+
+impl Serialize for JoinReads {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.positions().serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for JoinReads {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Vec::deserialize(deserializer).map(|positions| Self(positions.into()))
+    }
+}
+
 /// Replayed in-memory state of a [`Recorder`], detached from its log handle so a
 /// read-only glance can hand its replayed state straight to the writable opening
 /// when the log's tail has not moved.
@@ -144,6 +167,7 @@ pub enum Reworded {
 pub struct RecorderState {
     experience: crate::experience::History,
     turn_sessions: turn_sessions::TurnSessions,
+    join_reads: JoinReads,
     agent: Agent,
     shown_waiting: HashSet<TurnId>,
     waiting_answers: HashSet<TurnId>,
@@ -223,6 +247,7 @@ pub struct Recorder {
     log: Box<dyn AgentLog>,
     experience: crate::experience::History,
     turn_sessions: turn_sessions::TurnSessions,
+    join_reads: JoinReads,
     agent: Agent,
     // In-process queue fence, deliberately separate from the agent’s journaled state.
     transit_held: bool,
@@ -390,4 +415,5 @@ pub struct Batch<'a> {
     /// Where in this batch the agent is started again, when it is.
     started_again: Option<usize>,
     turn_bindings: Vec<(u64, Option<String>)>,
+    join_reads: Vec<Seq>,
 }

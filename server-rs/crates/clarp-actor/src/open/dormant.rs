@@ -5,6 +5,9 @@ use super::super::*;
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DormantLogMeta {
     pub floor: Seq,
+    /// Absent in old boot views, which still use the full walk.
+    #[serde(default)]
+    pub join_reads: Option<clarp_kernel::journal::JoinReads>,
     pub has_fork: bool,
     pub helper_chat_marked: bool,
     pub turn_sessions: std::collections::BTreeMap<u64, Option<String>>,
@@ -29,12 +32,13 @@ pub struct CommittedReads {
 }
 
 impl CommittedReads {
-    fn span(&self, meta: &DormantLogMeta, head_revision: u64) -> conversation::Span<'_> {
+    fn span<'a>(&'a self, meta: &'a DormantLogMeta, head_revision: u64) -> conversation::Span<'a> {
         conversation::Span {
             floor: meta.floor,
             head_revision,
             imported_anchors: Some(&self.imported),
             anchor_cache: Some(&self.anchors),
+            join_reads: meta.join_reads.as_ref().map(|reads| reads.positions()),
         }
     }
 }
@@ -115,11 +119,11 @@ pub fn dormant_before(
     limit: usize,
     which: Which,
 ) -> Result<Option<Page>, ActorError> {
-    let Some(item) = log.find(id)? else {
+    let Some(position) = log.position(id)? else {
         return Ok(None);
     };
     let span = kept.span(meta, head_revision);
-    let page = conversation::older(log, item.seq, &[], span, limit, which)?;
+    let page = conversation::older(log, position, &[], span, limit, which)?;
     dormant_with_sessions(log, meta, page).map(Some)
 }
 

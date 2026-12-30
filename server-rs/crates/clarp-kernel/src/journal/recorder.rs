@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use clarp_ports::log::{AgentLog, Kinds, NewItem, Seq};
 
 use super::{
-    Accepted, Batch, Incoming, JournalError, KindCursor, PAGE, Recorder, RecorderState, Reworded,
-    kind, mixed_turn, turn_sessions, waiting_answer,
+    Accepted, Batch, Incoming, JoinReads, JournalError, KindCursor, PAGE, Recorder, RecorderState,
+    Reworded, kind, mixed_turn, turn_sessions, waiting_answer,
 };
 use crate::agent::{Agent, AgentEvent, Command, Effect};
 use crate::conversation::Message;
@@ -21,6 +21,7 @@ impl Recorder {
                 log,
                 experience: crate::experience::History::default(),
                 turn_sessions: turn_sessions::TurnSessions::default(),
+                join_reads: JoinReads::default(),
                 agent: Agent::new(),
                 transit_held: false,
                 shown_waiting: HashSet::new(),
@@ -38,6 +39,7 @@ impl Recorder {
         agent.deliveries_mut().folding(true);
         let mut turn_sessions = turn_sessions::TurnSessions::default();
         let mut floor = 0;
+        let mut join_reads = Vec::new();
         // Only the newest spool cursor matters on open; reading it via its single-kind index
         // avoids decompressing and parsing tens of thousands of historical cursor checkpoints.
         let cursor = log
@@ -68,6 +70,9 @@ impl Recorder {
                     let event: AgentEvent = serde_json::from_slice(&item.body).map_err(corrupt)?;
                     if matches!(event, AgentEvent::StartedAgain { .. }) {
                         floor = item.seq;
+                    }
+                    if matches!(event, AgentEvent::JoinRead { .. }) {
+                        join_reads.push(item.seq);
                     }
                     experience.observe(&event);
                     agent.at(item.seq);
@@ -142,6 +147,7 @@ impl Recorder {
             log,
             experience,
             turn_sessions,
+            join_reads: JoinReads(join_reads.into()),
             agent,
             transit_held: false,
             shown_waiting,
@@ -160,6 +166,7 @@ impl Recorder {
         RecorderState {
             experience: self.experience.clone(),
             turn_sessions: self.turn_sessions.clone(),
+            join_reads: self.join_reads.clone(),
             agent: self.agent.clone(),
             shown_waiting: self.shown_waiting.clone(),
             waiting_answers: self.waiting_answers.clone(),
@@ -178,6 +185,7 @@ impl Recorder {
             log,
             experience: state.experience,
             turn_sessions: state.turn_sessions,
+            join_reads: state.join_reads,
             agent: state.agent,
             transit_held: false,
             shown_waiting: state.shown_waiting,
@@ -188,6 +196,12 @@ impl Recorder {
             row_ts: state.row_ts,
             floor: state.floor,
         }
+    }
+
+    /// Positions of the receipts for messages read into running turns. The journal
+    /// already sees them all on replay, even when the log has no prompt for a turn.
+    pub fn join_reads(&self) -> &JoinReads {
+        &self.join_reads
     }
 
     /// Native session of this particular turn, as its own log last bound it.
@@ -411,6 +425,7 @@ impl Recorder {
             failed: None,
             started_again: None,
             turn_bindings: Vec::new(),
+            join_reads: Vec::new(),
         }
     }
 

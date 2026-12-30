@@ -105,6 +105,7 @@ impl Walk {
         turn: u64,
         from: Seq,
         helper: bool,
+        join_reads: Option<&[Seq]>,
     ) -> Result<(Self, usize), ActorError> {
         let mut found = Vec::new();
         let mut before = from;
@@ -112,6 +113,7 @@ impl Walk {
         // Start with a small chunk (most turns have 2-8 rows) and grow up to CHUNK for long
         // turns so cold `/log` pages do not read and decompress 256 rows per turn.
         let mut chunk = 8usize;
+        let mut reservation = None;
         'reading: loop {
             let items = log.read_before(before, kind::ROWS, chunk)?;
             let Some(oldest) = items.first() else { break };
@@ -124,13 +126,42 @@ impl Walk {
                     break 'reading;
                 }
             }
+            // Only pay for another key lookup if the first batch had no prompt.
+            if chunk == 8 && join_reads.is_some() {
+                reservation = log
+                    .find(&format!("native-goal-{turn}"))?
+                    .filter(|item| {
+                        item.kind == kind::NATIVE_GOAL_ATTEMPT && item.turn == Some(turn)
+                    })
+                    .map(|item| item.seq);
+            }
+            if reservation.is_some_and(|at| before <= at) {
+                break;
+            }
             chunk = (chunk * 4).min(CHUNK);
         }
         let mut walk = Self {
             helper,
             ..Self::default()
         };
-        let walked = found.len();
+        let mut walked = found.len();
+        if let (Some(at), Some(receipts)) = (reservation, join_reads) {
+            // A native goal has no MESSAGE. Before its reservation, the only rows that
+            // could affect step() were messages read into other turns. Preserve those
+            // (including whether a steer made the first words an answer) in log order.
+            // The last chunk can overlap the reservation, so don't visit it twice.
+            let mut previous = 0;
+            for &seq in receipts.iter().take_while(|&&seq| seq < before.min(at)) {
+                if let Some(row) = log.read_after(seq, Kinds::only(kind::MESSAGE), 1)?.pop()
+                    && row.seq < before.min(at)
+                    && row.seq != previous
+                {
+                    previous = row.seq;
+                    walk.step(log, turn, &row)?;
+                    walked += 1;
+                }
+            }
+        }
         for item in found.iter().rev() {
             walk.step(log, turn, item)?;
         }
@@ -398,7 +429,7 @@ pub(super) fn find_anchors(
     end: Option<Seq>,
     helper: bool,
 ) -> Result<TurnAnchors, ActorError> {
-    let (walk, _) = Walk::start(log, turn, end.unwrap_or(Seq::MAX), helper)?;
+    let (walk, _) = Walk::start(log, turn, end.unwrap_or(Seq::MAX), helper, None)?;
     Ok(walk.anchors(end))
 }
 
@@ -425,13 +456,15 @@ impl AnchorCache {
         turn: u64,
         end: Option<Seq>,
         helper: bool,
+        join_reads: Option<&[Seq]>,
     ) -> Result<TurnAnchors, ActorError> {
         let key = (turn, helper);
         let read = self.reads.get() + 1;
         self.reads.set(read);
         let mut walks = self.walks.borrow_mut();
         if !walks.contains_key(&key) {
-            let (mut walk, walked) = Walk::start(log, turn, end.unwrap_or(Seq::MAX), helper)?;
+            let (mut walk, walked) =
+                Walk::start(log, turn, end.unwrap_or(Seq::MAX), helper, join_reads)?;
             self.walked.set(self.walked.get() + walked);
             if end.is_some() {
                 // `Walk::start` already read every row strictly before `end`; mark settled so

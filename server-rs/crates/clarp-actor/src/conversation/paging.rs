@@ -22,6 +22,7 @@ pub(crate) struct Span<'a> {
     pub imported_anchors: Option<&'a ImportedAnchors>,
     /// The actor's walks of its newest turns ([`AnchorCache`]).
     pub anchor_cache: Option<&'a AnchorCache>,
+    pub join_reads: Option<&'a [Seq]>,
 }
 
 const COUNT_CAP: usize = 100;
@@ -88,9 +89,7 @@ fn to_fill(missing: usize, scanned: usize, kept: usize) -> usize {
     expected.saturating_add(expected / 4).clamp(8, CHUNK)
 }
 
-/// Nearest hidden rows until the next visible row of the chat. `beside` is the row next to
-/// `cursor`, where the page has read it already; else one row is read first, so ordinary
-/// neighboring rows do not require reading another copy of the page.
+/// Nearest hidden rows until the next visible row of the chat.
 fn adjacent(
     reader: &mut Reader<'_>,
     floor: Seq,
@@ -98,7 +97,6 @@ fn adjacent(
     forward: bool,
     which: Which,
     bound_look_back: bool,
-    mut beside: Option<&Item>,
 ) -> Result<Counting, ActorError> {
     let mut counted = Counting::default();
     let mut budget = if bound_look_back {
@@ -108,21 +106,15 @@ fn adjacent(
     };
     let mut size = 1;
     loop {
-        let mut read = Vec::new();
-        let items = match beside.take() {
-            Some(item) => std::slice::from_ref(item),
-            None if forward => {
-                read.extend(reader.log.read_after(cursor, kind::ROWS, size)?);
-                &read[..]
-            }
-            None => {
-                read.extend(reader.log.read_before(cursor, kind::ROWS, size)?);
-                read.reverse();
-                &read[..]
-            }
+        let items = if forward {
+            reader.log.read_after(cursor, kind::ROWS, size)?
+        } else {
+            let mut items = reader.log.read_before(cursor, kind::ROWS, size)?;
+            items.reverse();
+            items
         };
         let end = items.len() < size;
-        for item in items {
+        for item in &items {
             cursor = item.seq;
             if cursor <= floor || reader.shows(cursor) {
                 return Ok(counted);
@@ -224,9 +216,11 @@ pub(super) fn gaps(
             position
         };
         let bound = !contiguous || last_stored.is_none();
-        let beside = walked.and_then(|walked| walked.before(position));
-        if let Some(run) = adjacent(reader, floor, position, false, which, bound, beside)?.finish()
-        {
+        let gap = match walked.and_then(|walked| walked.gaps.get(&position)) {
+            Some(run) => run.clone(),
+            None => adjacent(reader, floor, position, false, which, bound)?.finish(),
+        };
+        if let Some(run) = gap {
             before.insert(row.entry.id().to_owned(), run);
         }
         if contiguous && !row.live {
@@ -238,7 +232,7 @@ pub(super) fn gaps(
             Some(position) => (position, false),
             None => tail_boundary(reader, floor, which)?,
         };
-        let mut counted = adjacent(reader, floor, start, true, which, false, None)?;
+        let mut counted = adjacent(reader, floor, start, true, which, false)?;
         counted.run.capped |= cut;
         for draft in drafts {
             let visible = draft.versioned();
@@ -272,21 +266,46 @@ pub(super) struct Walked {
     /// Oldest first.
     items: Vec<Item>,
     has_more: bool,
-    /// For a reader that is told what is hidden from it: the row right before a kept one, by
-    /// the kept one's position, where that row is not in `items` itself.
-    passed: HashMap<Seq, Item>,
+    /// Complete counts immediately before each kept position. Some rows of a
+    /// page can have been written again outside it, so key these by seq, not id.
+    gaps: HashMap<Seq, Option<HiddenRun>>,
 }
 
-impl Walked {
-    /// The row right before the kept row at `position`, where the walk read it.
-    fn before(&self, position: Seq) -> Option<&Item> {
-        let at = self
-            .items
-            .binary_search_by_key(&position, |item| item.seq)
-            .ok()?;
-        self.passed
-            .get(&position)
-            .or_else(|| at.checked_sub(1).map(|older| &self.items[older]))
+/// As the page walks backwards, count a hidden run from its already decoded rows.
+/// Only trust a count we saw all the way to a visible neighbor. At a filtered
+/// row, a cap, or a page boundary, leave the ordinary bounded walk in charge.
+#[derive(Default)]
+struct GapCounter {
+    pending: Option<(Seq, Counting)>,
+    complete: HashMap<Seq, Option<HiddenRun>>,
+}
+
+impl GapCounter {
+    fn visit(
+        &mut self,
+        judge: &mut Reader<'_>,
+        which: Which,
+        item: &Item,
+        kept: bool,
+        skipped: Option<&Entry>,
+    ) -> Result<(), ActorError> {
+        if let Some((at, mut count)) = self.pending.take() {
+            if judge.shows(item.seq) {
+                self.complete.insert(at, count.finish());
+            } else if let Some(entry) = skipped
+                && which.keeps(entry)
+                && let Some(sender) = judge.hidden(item, entry)?
+            {
+                count.push(entry, item.turn.or(entry.turn()), sender);
+                if !count.run.capped && count.rows < COUNT_ROW_CAP {
+                    self.pending = Some((at, count));
+                }
+            }
+        }
+        if kept {
+            self.pending = Some((item.seq, Counting::default()));
+        }
+        Ok(())
     }
 }
 
@@ -315,14 +334,19 @@ fn items_before(
     }
     // Some are left out: read back until the page is full, or there is nothing older.
     let mut kept: Vec<Item> = Vec::new(); // the newest first
-    let mut passed = HashMap::new();
-    let mut newest_kept = None; // where the row read last was kept
+    let mut counter = GapCounter::default();
     let mut cursor = before;
-    let mut chunk = if which.conversation_only().is_none() {
-        limit.saturating_add(1).clamp(8, CHUNK)
+    // Small conversation pages need only a few turns. Widen if most of the
+    // first rows turn out to be work rather than answers.
+    let per_row = if which.conversation_only().is_some() {
+        3
     } else {
-        CHUNK
+        1
     };
+    let mut chunk = limit
+        .saturating_add(1)
+        .saturating_mul(per_row)
+        .clamp(8, CHUNK);
     let mut scanned = 0usize;
     loop {
         let items = judge.log.read_before(cursor, kind::ROWS, chunk)?;
@@ -337,13 +361,15 @@ fn items_before(
             if kept.len() > limit {
                 break;
             }
-            if item.seq > floor && judge.keeps_item(&item, which)? {
-                newest_kept = Some(item.seq);
+            if item.seq <= floor {
+                break;
+            }
+            let (keep, skipped) = judge.filter_item(&item, which)?;
+            if which.hides() {
+                counter.visit(judge, which, &item, keep, skipped.as_ref())?;
+            }
+            if keep {
                 kept.push(item);
-            } else if let Some(newer) = newest_kept.take()
-                && which.hides()
-            {
-                passed.insert(newer, item);
             }
         }
         if kept.len() > limit || !whole {
@@ -352,17 +378,14 @@ fn items_before(
         chunk = to_fill(limit.saturating_add(1) - kept.len(), scanned, kept.len());
     }
     let has_more = kept.len() > limit;
-    if has_more
-        && let Some(older) = kept.pop()
-        && let Some(oldest) = kept.last()
-    {
-        passed.entry(oldest.seq).or_insert(older);
+    if has_more {
+        kept.pop();
     }
     kept.reverse();
     Ok(Walked {
         items: kept,
         has_more,
-        passed,
+        gaps: counter.complete,
     })
 }
 
@@ -461,10 +484,10 @@ fn items_after(
 ) -> Result<(Vec<Item>, bool, Option<u64>), ActorError> {
     let mut items: Vec<Item> = Vec::new();
     let mut cursor = None;
-    let at_a_time = if which == Which::All {
+    let mut at_a_time = if which == Which::All {
         limit.saturating_add(1)
     } else {
-        CHUNK.max(limit.saturating_add(1))
+        limit.saturating_add(1).max(8)
     };
     loop {
         let chunk = judge.log.read_after(from, kind::CONVERSATION, at_a_time)?;
@@ -482,6 +505,7 @@ fn items_after(
         if !whole {
             return Ok((items, false, cursor));
         }
+        at_a_time = at_a_time.max(CHUNK);
     }
 }
 

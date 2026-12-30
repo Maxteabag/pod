@@ -1424,9 +1424,12 @@ fn a_follow_up_enters_on_its_echo_and_an_unread_one_still_obeys_stop() {
     assert!(effects.is_empty(), "Stop holds the follow-up left unread");
     assert!(recorder.agent().joins().is_empty());
     assert!(recorder.agent().holds(TurnId(3)));
+    let joins = recorder.join_reads().clone();
+    assert_eq!(joins.positions(), &[rows[1].seq - 2]);
     drop(recorder);
 
     let mut recorder = open(&engine);
+    assert_eq!(recorder.join_reads(), &joins);
     let effects = recorder
         .handle(Command::Resume { by: "user".into() }, 11)
         .unwrap();

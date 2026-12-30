@@ -371,6 +371,7 @@ fn imported_settled_anchors_survive_a_filtered_page_boundary() {
         head_revision,
         imported_anchors: Some(&anchors),
         anchor_cache: None,
+        join_reads: None,
     };
     let chat = Which::chat(true).conversation_view(true);
     let newest = tail(log.as_ref(), &[], span, 1, chat).unwrap();
@@ -911,4 +912,57 @@ fn a_reader_is_told_its_conversation_ended_above_the_head_and_at_or_below_where_
     assert!(!page.ended_for(1));
     assert!(!page.ended_for(3 * REVISION_STEP));
     assert!(page.ended_for(3 * REVISION_STEP + 1));
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn short_reads_and_complete_gaps_do_not_decode_whole_chunks_again() {
+    use clarp_kernel::conversation::Imported;
+    use clarp_ports::log::LogEngine;
+    use serde_json::json;
+
+    let log = clarp_store_mem::MemEngine::new()
+        .open(
+            std::path::Path::new("/agents/short"),
+            clarp_codec::standard_set("zstd").unwrap(),
+        )
+        .unwrap();
+    let mut log = Metered {
+        log,
+        read: std::cell::Cell::new(0),
+    };
+    let items: Vec<_> = (0..1_000)
+        .map(|n| {
+            let id = format!("m-{n}");
+            let audience = if n % 4 == 3 { "user" } else { "agents" };
+            Entry::Imported(Imported {
+                id: id.clone(),
+                row: json!({"role":"user", "text":id, "audience":audience}),
+            })
+            .to_item(n)
+            .unwrap()
+        })
+        .collect();
+    AgentLog::append(&mut log, &items).unwrap();
+    let chat = Which::chat(true)
+        .hide_coordination()
+        .conversation_view(true);
+    let page = tail(&log, &[], Span::default(), 20, chat).unwrap();
+    assert_eq!(page.entries.len(), 20);
+    assert_eq!(page.hidden_before.len(), 20);
+    assert!(page.hidden_before.values().all(|run| run.messages == 3));
+    assert!(log.read.get() <= 100, "read {}", log.read.get());
+    log.read.set(0);
+    let page = after(
+        &log,
+        REVISION_STEP,
+        &[],
+        Span::default(),
+        1,
+        Which::chat(true),
+    )
+    .unwrap();
+    assert_eq!(page.entries.len(), 1);
+    assert!(page.has_more);
+    assert!(log.read.get() <= 8);
 }

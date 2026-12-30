@@ -110,6 +110,7 @@ mod tests {
             head_revision: log.last_seq().unwrap() * REVISION_STEP,
             imported_anchors: None,
             anchor_cache: None,
+            join_reads: None,
         }
     }
 

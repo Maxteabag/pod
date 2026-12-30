@@ -45,6 +45,8 @@ impl Batch<'_> {
             if let AgentEvent::JoinRead { turn, .. } = &event
                 && let Some(join) = self.work.joins().get(turn)
             {
+                self.join_reads
+                    .push(self.recorder.last_seq + self.items.len() as Seq);
                 self.enter(*turn, join.message_seq, now_ms, false);
             }
             self.events.push(event);
@@ -219,6 +221,9 @@ impl Batch<'_> {
         }
         self.recorder.last_seq = last_seq;
         self.recorder.agent = self.work;
+        if !self.join_reads.is_empty() {
+            std::sync::Arc::make_mut(&mut self.recorder.join_reads.0).extend(self.join_reads);
+        }
         for event in &self.events {
             self.recorder.experience.observe(event);
             if let AgentEvent::Turn {

@@ -85,6 +85,7 @@ impl Actor {
             head_revision: self.head_revision(),
             imported_anchors: Some(&self.imported_anchors),
             anchor_cache: Some(&self.anchor_cache),
+            join_reads: Some(self.recorder.join_reads().positions()),
         };
         conversation::tail(self.recorder.log(), self.drafts(), whole, limit, which)
     }
@@ -682,12 +683,12 @@ impl Actor {
         limit: usize,
         which: Which,
     ) -> Result<Option<Page>, ActorError> {
-        let Some(item) = self.recorder.log().find(id)? else {
+        let Some(position) = self.recorder.log().position(id)? else {
             return Ok(None);
         };
         let page = conversation::older(
             self.recorder.log(),
-            item.seq,
+            position,
             &[],
             self.span(),
             limit,

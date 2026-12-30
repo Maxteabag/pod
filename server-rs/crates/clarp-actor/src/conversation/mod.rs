@@ -198,7 +198,7 @@ pub(crate) fn read_rows_of(
     cache: &AnchorCache,
     turn: u64,
 ) -> Result<Vec<(String, ReadAt)>, ActorError> {
-    Ok(cache.anchors(log, turn, None, false)?.read_rows)
+    Ok(cache.anchors(log, turn, None, false, None)?.read_rows)
 }
 
 /// Rows that are conversation without needing to be a turn's anchor.

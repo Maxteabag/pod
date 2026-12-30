@@ -362,6 +362,7 @@ impl Actor {
             head_revision: self.head_revision(),
             imported_anchors: Some(&self.imported_anchors),
             anchor_cache: Some(&self.anchor_cache),
+            join_reads: Some(self.recorder.join_reads().positions()),
         }
     }
 

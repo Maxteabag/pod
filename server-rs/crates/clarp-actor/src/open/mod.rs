@@ -130,6 +130,7 @@ impl Actor {
             has_fork: self.had_fork,
             helper_chat_marked: self.helper_chat_marked(),
             turn_sessions: self.recorder.turn_session_runs().clone(),
+            join_reads: Some(self.recorder.join_reads().clone()),
         }
     }
 
