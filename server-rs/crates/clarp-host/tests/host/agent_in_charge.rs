@@ -7,13 +7,13 @@
 use super::agent_capabilities::{Scene, scene, scene_with};
 use super::*;
 
-fn logged(at: &Scene, what: &str) {
+pub(super) fn logged(at: &Scene, what: &str) {
     let line = format!("clarp-host: agent request: {what} (agent:{})", at.open);
     wait_for(&line, || at.host.heard.lock().unwrap().contains(&line));
 }
 
 /// Without the proof of a turn the route is closed to an agent's token.
-fn needs_a_turn(at: &Scene, method: &str, path: &str, body: &Value) {
+pub(super) fn needs_a_turn(at: &Scene, method: &str, path: &str, body: &Value) {
     let (status, refused) = at.from("", method, path, body);
     assert_eq!(status, 403, "{method} {path}: {refused}");
     assert_eq!(refused["error"], "verified_turn_required", "{path}");

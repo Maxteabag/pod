@@ -169,7 +169,13 @@ pub(super) async fn made_by(
     let owner_token = has_owner_token(app, principal);
     let mut made =
         crate::coordination::made(app, turn_of(headers), peer, trace_named, owner_token).await?;
-    made.restricted_speech = !crate::voice::central::allowed(principal, presented, headers);
+    // An agent is answered in managed speech where the Host is the owner's own.
+    let proven = matches!(made.turn, Some((_, Some(_))));
+    let acts = proven && !peer && principal.device_id().is_none();
+    made.restricted_speech = !crate::voice::central::allowed(principal, presented, headers)
+        && !(acts
+            && presented == Presented::Header
+            && !crate::features::package_control::managed(app));
     made.caller_device_id = principal.device_id().map(str::to_owned);
     made.own_app = crate::voice::thinker::own_app(app, principal, headers);
     if agent && !matches!(made.turn, Some((_, Some(_)))) {

@@ -4,7 +4,7 @@
 //! - `GET /intentions/{id}` — load a single intention by id.
 //! - `PUT /intentions/{id}` — create or update a tracked intention (evidence-gated `done`).
 //! - `DELETE /intentions/{id}` — remove a tracked intention.
-//! - `POST /intentions/{id}/action` — user follow-up, completion or dismissal.
+//! - `POST /intentions/{id}/action` — follow-up, completion or dismissal, by the user or an agent.
 //! - `POST /intentions/merge` — merge a fragment/duplicate intention into a target intention.
 //! - `POST /intentions/promote` — promote an uncaptured live goal/plan into a tracked intention.
 //! - `POST /intentions/import` — explicitly import tracked intentions (canonical or register JSON).
@@ -13,7 +13,7 @@ mod action;
 
 use axum::body::Bytes;
 use axum::extract::{Path as AxumPath, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use clarp_intentions::model::{
@@ -34,7 +34,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::live::{build_intentions_payload, collect_fleet_live_state, find_intention_view};
-use crate::edge::{ApiError, App};
+use crate::edge::{ApiError, App, Principal};
 
 #[derive(Debug, Default, Deserialize)]
 pub(super) struct IntentionsQuery {
@@ -45,10 +45,20 @@ pub(super) struct IntentionsQuery {
 /// Narrow SOLID port inverting the `/intentions*` HTTP router from concrete Host disk
 /// storage and fleet live-state lookups so routes can be tested in-memory with zero disk I/O.
 pub(crate) trait IntentionsPort: Clone + Send + Sync + 'static {
+    /// Who acts on an item of the agent `owner`: `user`, or `agent:<session>` for an agent that
+    /// may.
+    fn actor(
+        &self,
+        principal: Principal,
+        headers: HeaderMap,
+        owner: String,
+    ) -> BoxFuture<'_, Result<String, ApiError>>;
+    /// Sends a follow-up: the user's, or that of the agent whose `turn` it is.
     fn dispatch_follow_up(
         &self,
         target: String,
         text: String,
+        turn: Option<String>,
     ) -> BoxFuture<'_, Result<(String, String), ApiError>>;
     fn save_action(
         &self,
@@ -80,12 +90,22 @@ pub(crate) trait IntentionsPort: Clone + Send + Sync + 'static {
 }
 
 impl IntentionsPort for App {
+    fn actor(
+        &self,
+        principal: Principal,
+        headers: HeaderMap,
+        owner: String,
+    ) -> BoxFuture<'_, Result<String, ApiError>> {
+        Box::pin(async move { action::actor(self, &principal, &headers, &owner).await })
+    }
+
     fn dispatch_follow_up(
         &self,
         target: String,
         text: String,
+        turn: Option<String>,
     ) -> BoxFuture<'_, Result<(String, String), ApiError>> {
-        Box::pin(action::dispatch(self, target, text))
+        Box::pin(action::dispatch(self, target, text, turn))
     }
 
     fn save_action(

@@ -22,7 +22,8 @@ pod-agent-artifacts update-ui "$id" '{"ready":18}' --expected-revision 1
 ```
 
 Use `@file.json` for large inputs. Update the same artifact ID from its
-publishing agent. Edits patch top-level data keys. Use `--replace` for a
+publishing agent; with `agent_all_settings` (Host contract 342) another agent
+can change it too, in its own turn, unless either agent is private. Edits patch top-level data keys. Use `--replace` for a
 complete replacement. To change a fleeting view that has literal text and
 no data bindings, pass an entire spec, for example
 `update-ui "$id" '{"blocks":[{"type":"card","body":"Done"}]}' --layout`.

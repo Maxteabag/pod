@@ -566,6 +566,21 @@ pod-admin notifications show
 pod-admin notifications set EVENT on|off [--session S]    # "default" for one agent follows the rest again
 ```
 
+## Agent-to-Agent Messages: show or hide
+
+Whether the messages agents send each other are shown in the chats is a setting of the Host, and one of
+each chat. Change it when the user asks. The conversations themselves stay as they are.
+
+```bash
+pod-admin coordination show                          # the Host's choice; --session S for one chat
+pod-admin coordination set show|hide                 # for every chat without a choice of its own
+pod-admin coordination set show|hide|default --session S    # one chat; "default" follows the Host again
+```
+
+A helper's own chat shows them unless its own choice says `hide`. The commands came with Host contract 342;
+on an earlier Rust Host `POST /coordination-settings` (`{"coordination_visibility": "show"}`) and
+`POST /agent-coordination` (`{"session": "...", "visibility": "show"}`) do the same.
+
 ## Lockdown (Rust Host contract 286, for agents from 319)
 
 A Lockdown holds back every push and refuses the user's own messages to agents until its time is up.

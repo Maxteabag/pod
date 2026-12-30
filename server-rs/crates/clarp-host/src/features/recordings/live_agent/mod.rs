@@ -19,7 +19,7 @@ mod kept;
 pub(super) mod turns;
 
 use super::{Answer, Error, bad, conflict, disk, store};
-use crate::edge::{App, Principal};
+use crate::edge::{ApiError, App, Principal};
 use crate::features::package_control::{record, runtime_config};
 use crate::voice::barge_in_arbiter::ArbiterRuntime;
 use axum::{
@@ -48,6 +48,7 @@ pub(in crate::features) const JANITOR: &str = "live_agent";
 /// Switched off, the model that acts reads every word itself.
 pub(in crate::features) const LISTENER: &str = "live_listener";
 const OFF: &str = "the Live Agent is switched off in the settings of the Recordings module";
+const OF_THE_USER: &str = "only the user's own app can do this";
 const STOPPED: &str = "the Live Agent was switched off for this recording while it read";
 
 /// What the owner chose for the Live Agent to act on. `None` where it is switched off, or no tool
@@ -91,10 +92,25 @@ struct Pause {
     phone_state: Option<Value>,
 }
 
-/// The words are the user's own, and a tap is theirs: no agent says or taps for them.
+/// The user, or an agent in its own name ([`crate::controls::acting`]).
+async fn user_or_agent(
+    app: &App,
+    principal: &Principal,
+    headers: &HeaderMap,
+    what: &str,
+) -> Answer<()> {
+    let refusal = || ApiError::new(StatusCode::FORBIDDEN, OF_THE_USER);
+    crate::controls::owner_or_agent(app, principal, headers, what, true, refusal)
+        .await
+        .map(|_| ())
+        .map_err(|why| Error(why.status(), json!({"error": why.message()})))
+}
+
+/// The words are the user's own, and so is the yes to what cannot be undone: no agent speaks or
+/// confirms for them.
 fn of_the_user(principal: &Principal, headers: &HeaderMap) -> Answer<()> {
     if principal.is_agent_request(headers) || crate::coordination::from_a_peer(headers) {
-        let why = json!({"error": "only the user's own app can do this"});
+        let why = json!({"error": OF_THE_USER});
         return Err(Error(StatusCode::FORBIDDEN, why));
     }
     Ok(())
@@ -149,7 +165,7 @@ async fn switch(
     Path(id): Path<String>,
     Json(asked): Json<Switch>,
 ) -> Answer<Json<Value>> {
-    of_the_user(&principal, &headers)?;
+    user_or_agent(&app, &principal, &headers, "switch a Live Agent").await?;
     let device = asked
         .device_id
         .or_else(|| principal.device_id().map(str::to_owned))
@@ -557,15 +573,21 @@ fn announce(app: &App, id: &str) {
     app.hub.publish(event, app.clock.now_ms());
 }
 
-/// The user's tap on an action: `confirm` or `dismiss` one that waits, `undo` one that was done.
-/// A tap that comes twice does its thing once.
+/// The tap on an action: `confirm` or `dismiss` one that waits, `undo` one that was done. An agent
+/// dismisses and takes back in its own name; the yes is the user's. A tap that comes twice does its thing once.
 async fn answer(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
     headers: HeaderMap,
     Path((id, action, tap)): Path<(String, String, String)>,
 ) -> Answer<Json<Value>> {
-    of_the_user(&principal, &headers)?;
+    match tap.as_str() {
+        "dismiss" | "undo" => {
+            let what = format!("{tap} an action of a Live Agent");
+            user_or_agent(&app, &principal, &headers, &what).await?;
+        }
+        _ => of_the_user(&principal, &headers)?,
+    }
     // What the tap is for, what it makes of it, and what it is where the tap came before.
     let (from, to, tapped_before): (_, _, &[Status]) = match tap.as_str() {
         "confirm" => (

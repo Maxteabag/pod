@@ -3,6 +3,7 @@
 pub(crate) mod catalog;
 mod hooks;
 use super::*;
+use crate::bound_privacy;
 use axum::routing::{patch, post};
 use clarp_artifacts::custom_types::is_valid_slug;
 use clarp_artifacts::native_ui::{self as ui, Definition, Fields};
@@ -149,23 +150,32 @@ pub(crate) fn holder(app: &App, id: &str) -> Result<Arc<Member>, ApiError> {
     Err(refused(StatusCode::NOT_FOUND, "artifact not found"))
 }
 
+/// Who may change what `maker` made: the owner, the maker itself, and any other agent in its own
+/// name ([`crate::controls::acting`]). A private agent's is no other agent's to change, and a
+/// private agent changes only its own.
 pub(crate) async fn check_maker(
     app: &App,
-    session: &str,
+    maker: &AgentRecord,
     turn: Option<&str>,
     tools: bool,
 ) -> Result<(), ApiError> {
     let caller = crate::turn_identity::presented(app, turn).await?;
-    if caller
-        .as_ref()
-        .map_or(tools, |m| m.record.session != session)
-    {
-        return Err(refused(
-            StatusCode::FORBIDDEN,
-            "native artifact maker or owner required",
-        ));
+    match &caller {
+        None if !tools => return Ok(()),
+        Some(caller) if caller.record.session == maker.session => return Ok(()),
+        Some(caller) => {
+            let reader = bound_privacy::Reader::agent(&caller.record);
+            if !bound_privacy::may_read(&reader, maker) {
+                return Err(bound_privacy::words_refused(&maker.persona));
+            }
+            if caller.record.bound() {
+                return Err(bound_privacy::words_refused(&caller.record.persona));
+            }
+        }
+        None => {}
     }
-    Ok(())
+    let what = format!("change an artifact of {}", maker.session);
+    crate::controls::acting(app, turn, &what).await.map(|_| ())
 }
 
 fn turn(headers: &HeaderMap) -> Option<&str> {
@@ -208,7 +218,7 @@ async fn edit(
     let member = holder(&app, &id)?;
     check_maker(
         &app,
-        &member.record.session,
+        &member.record,
         turn(&headers),
         principal == Principal::Tools,
     )
@@ -273,7 +283,7 @@ pub(super) async fn operation(
     let member = holder(app, id)?;
     check_maker(
         app,
-        &member.record.session,
+        &member.record,
         turn(headers),
         *principal == Principal::Tools,
     )

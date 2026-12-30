@@ -130,7 +130,7 @@ pub(in crate::library) async fn made(
         return Err(conflict(artifacts::create_of_nobody(&new)));
     };
     if new.kind == clarp_artifacts::native_ui::KIND {
-        native_ui::check_maker(app, &member.record.session, turn, tools).await?;
+        native_ui::check_maker(app, &member.record, turn, tools).await?;
         new.payload = Some(native_ui::resolve(app, new.payload.take()).await?);
     }
     new.source_trace_id =

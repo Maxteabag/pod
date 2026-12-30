@@ -17,7 +17,7 @@ use crate::tools::{ToolAnswer, ToolCall};
 mod host;
 
 /// The commands of this file, as they are typed.
-const COMMANDS: [&str; 27] = [
+const COMMANDS: [&str; 29] = [
     "agent branch",
     "agent rename",
     "agent mute",
@@ -32,6 +32,8 @@ const COMMANDS: [&str; 27] = [
     "chats new",
     "chats restore",
     "chats delete",
+    "coordination show",
+    "coordination set",
     "decision snooze",
     "modules list",
     "modules show",
@@ -48,10 +50,11 @@ const COMMANDS: [&str; 27] = [
 ];
 
 /// The commands that have commands of their own and none beside those of this file.
-const GROUPS: [&str; 10] = [
+const GROUPS: [&str; 11] = [
     "audio-central",
     "bridge",
     "chats",
+    "coordination",
     "decision",
     "lockdown",
     "modules",
@@ -149,10 +152,11 @@ pub(super) async fn run(app: &App, call: &ToolCall, owner_token: bool) -> Option
     if !(200..300).contains(&status) {
         return Some(refused_by_host(status, &answer));
     }
-    Some(shown(match command {
-        "persona list" => &answer["personas"],
-        _ => &answer,
-    }))
+    Some(match command {
+        "persona list" => shown(&answer["personas"]),
+        "coordination show" => shown(&coordination_of(&answer)),
+        _ => shown(&answer),
+    })
 }
 
 /// What a command line that cannot be read is told: how the command is used, and why.
@@ -226,6 +230,7 @@ fn asked(command: &str, rest: &[String], own: &str, now_ms: i64) -> Result<Ask, 
     match command.split_once(' ') {
         Some(("agent", verb)) => agent(verb, rest, own, now_ms),
         Some(("chats", verb)) => chats(verb, rest, own),
+        Some(("coordination", verb)) => coordination(verb, rest),
         Some(("notifications" | "proactive", _)) => settings(command, rest),
         _ => other(command, rest),
     }
@@ -389,6 +394,51 @@ fn chats(verb: &str, rest: &[String], own: &str) -> Result<Ask, String> {
         ("delete", Some(saved)) => Ask::delete(saved),
         (_, Some(saved)) => Ask::get(saved),
         (_, None) => Ask::get(base),
+    })
+}
+
+/// Whether the messages agents send each other are shown: in every chat, or in the one named,
+/// which follows the Host again at `default`.
+fn coordination(verb: &str, rest: &[String]) -> Result<Ask, String> {
+    let set = verb == "set";
+    let positional: &[&str] = if set { &["{show,hide,default}"] } else { &[] };
+    let parsed = parse(rest, &["--session"], &[], positional)?;
+    let session = parsed.option("--session").map(str::trim);
+    if session == Some("") {
+        return Err("argument --session: name an agent".to_owned());
+    }
+    if !set {
+        return Ok(Ask::get(session.map_or_else(
+            || "/coordination-settings".to_owned(),
+            |session| format!("/agents/{}", path_segment(session)),
+        )));
+    }
+    match (parsed.positional[0].as_str(), session) {
+        (said @ ("show" | "hide" | "default"), Some(session)) => Ok(Ask::post(
+            "/agent-coordination",
+            json!({ "session": session, "visibility": said }),
+        )),
+        (said @ ("show" | "hide"), None) => Ok(Ask::post(
+            "/coordination-settings",
+            json!({ "coordination_visibility": said }),
+        )),
+        ("default", None) => Err("'default' is for one agent: name it with --session".to_owned()),
+        (other, _) => Err(format!(
+            "argument {{show,hide,default}}: invalid choice: '{other}' (choose from 'show', \
+             'hide', 'default')"
+        )),
+    }
+}
+
+/// What `coordination show` says of an agent: its two fields of the agent's whole row.
+fn coordination_of(answer: &Value) -> Value {
+    if answer.get("session").is_none() {
+        return answer.clone();
+    }
+    json!({
+        "session": answer["session"],
+        "coordination_visibility": answer["coordination_visibility"],
+        "coordination_override": answer["coordination_override"],
     })
 }
 
@@ -594,6 +644,38 @@ mod tests {
         let other = read(&["chats", "restore", "c1", "--session", "iris"]).unwrap();
         assert_eq!(other.path, "/agents/iris/sessions/c1/restore");
         assert_eq!(other.body.unwrap(), json!({ "when": "now" }));
+    }
+
+    #[test]
+    fn coordination_is_set_for_every_chat_or_for_one() {
+        let set = |line: &[&str]| read(&[&["coordination", "set"], line].concat());
+        assert_eq!(
+            set(&["show"]).unwrap(),
+            Ask::post(
+                "/coordination-settings",
+                json!({ "coordination_visibility": "show" })
+            )
+        );
+        for said in ["show", "hide", "default"] {
+            assert_eq!(
+                set(&[said, "--session", "iris"]).unwrap(),
+                Ask::post(
+                    "/agent-coordination",
+                    json!({ "session": "iris", "visibility": said })
+                )
+            );
+        }
+        assert!(set(&["default"]).unwrap_err().contains("--session"));
+        assert!(set(&["on"]).unwrap_err().contains("invalid choice"));
+        assert!(set(&["hide", "--session", " "]).is_err());
+        assert_eq!(
+            read(&["coordination", "show"]).unwrap(),
+            Ask::get("/coordination-settings")
+        );
+        assert_eq!(
+            read(&["coordination", "show", "--session", "iris"]).unwrap(),
+            Ask::get("/agents/iris")
+        );
     }
 
     #[test]

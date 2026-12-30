@@ -47,6 +47,28 @@ impl Error {
     }
 }
 
+/// Lets the owner's own apps use the speech of Audio Central, and an agent in its own name
+/// ([`crate::controls::acting`]).
+pub(crate) async fn permit(
+    app: &App,
+    principal: &Principal,
+    presented: Presented,
+    headers: &HeaderMap,
+    what: &str,
+) -> Result<(), ApiError> {
+    if presented != Presented::Header {
+        return Err(refusal());
+    }
+    let owner = allowed(principal, presented, headers);
+    crate::controls::owner_or_agent(app, principal, headers, what, owner, refusal)
+        .await
+        .map(|_| ())
+}
+
+pub(crate) fn refusal() -> ApiError {
+    ApiError::new(StatusCode::FORBIDDEN, "full device bearer required")
+}
+
 type Reply = Result<Json<Value>, ApiError>;
 
 async fn perform(
@@ -56,13 +78,7 @@ async fn perform(
     headers: HeaderMap,
     work: impl FnOnce(&Central) -> super::Result<Value> + Send + 'static,
 ) -> Reply {
-    let refusal = || ApiError::new(StatusCode::FORBIDDEN, "full device bearer required");
-    if presented != Presented::Header {
-        return Err(refusal());
-    }
-    let owner = allowed(&principal, presented, &headers);
-    let what = "Audio Central";
-    crate::controls::owner_or_agent(&app, &principal, &headers, what, owner, refusal).await?;
+    permit(&app, &principal, presented, &headers, "Audio Central").await?;
     tokio::task::spawn_blocking(move || {
         let central = &app.mouth.central;
         let before = central.available();

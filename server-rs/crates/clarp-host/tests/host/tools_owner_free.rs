@@ -64,8 +64,8 @@ fn native_ui_tools_edit_the_makers_instance_and_reuse_the_type_in_another_turn()
     };
     let layout = r#"{"blocks":[{"type":"card","body":"{{reading}}"}],"data":{"reading":"First"}}"#;
     let create = ["create-ui", &author, "Reading", layout];
-    assert_ne!(invoke(Some(&other), &create).0, 0);
     assert_ne!(invoke(None, &create).0, 0);
+    assert_eq!(invoke(Some(&other), &create).0, 0);
     let made = run(&maker, &create);
     let id = made["artifact"]["artifact_id"].as_str().unwrap();
     let patch = [
@@ -75,8 +75,8 @@ fn native_ui_tools_edit_the_makers_instance_and_reuse_the_type_in_another_turn()
         "--expected-revision",
         "1",
     ];
-    assert_ne!(invoke(Some(&other), &patch).0, 0);
-    assert_eq!(run(&maker, &patch)["artifact"]["payload"]["revision"], 2);
+    assert_ne!(invoke(None, &patch).0, 0);
+    assert_eq!(run(&other, &patch)["artifact"]["payload"]["revision"], 2);
     let promote = [
         "promote-type",
         id,
@@ -84,7 +84,7 @@ fn native_ui_tools_edit_the_makers_instance_and_reuse_the_type_in_another_turn()
         "--expected-revision",
         "2",
     ];
-    assert_ne!(invoke(Some(&other), &promote).0, 0);
+    assert_ne!(invoke(None, &promote).0, 0);
     let saved = run(&maker, &promote);
     let share = ["share-type", "signed-example", "--validate-only"];
     assert_ne!(invoke(None, &share).0, 0);

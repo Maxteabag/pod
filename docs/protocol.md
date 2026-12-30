@@ -1140,8 +1140,8 @@ without `view`, every row comes as before. The two combine with `coordination` a
 The agent's choice is kept on the Host: every snapshot agent row carries `chat_view`
 (`conversation`, `casual` with `casual_view`, or `session`, default `session`). `POST /agent-chat-view {session, chat_view}`
 stores it and answers `{ok: true, session, chat_view}`, and broadcasts `agent-roster` with
-`kind: chat_view`, `session` and `chat_view`. An agent's own turn or a peer Host is refused
-`403 agents_may_not`; another value is `400`. A client may still override the view locally.
+`kind: chat_view`, `session` and `chat_view`. An agent may set it too, and the Host's log says so;
+another value is `400`. A client may still override the view locally.
 In conversation view, the brief the Host adds to each of the agent's turns says that its final
 reply, its posts and the first words after a message the user sends mid-turn reach the user, and
 its other text in between does not. In both conversation and casual view the brief also asks the
@@ -2190,8 +2190,8 @@ issue 920). One owner setting of the Host's, the same in every app:
 - `GET /send-settings` answers `{"while_busy": "steer"}`. The value is `steer` (Steer now, the
   default), `after_turn` (After the turn) or `take_over` (Stop and send). A full device, the
   Host's token and a limited device may read it.
-- `POST /send-settings` with `{"while_busy": "..."}` (the owner's token or a full device; a
-  request with an agent's turn token is refused 403 `agents_may_not`) answers the setting and
+- `POST /send-settings` with `{"while_busy": "..."}` (the owner's token, a full device, or an
+  agent, which the Host's log names) answers the setting and
   sends every client `{"type": "send-settings-updated", "while_busy": "..."}` when it changed.
   Another value, or none, is refused 400.
 
@@ -2323,9 +2323,8 @@ note an agent gets to take up a turn that was cut short names each of them. Thei
 **An agent that moved to another Host** (feature `agent_moved`). When another Host (the
 Rust Host) has imported an agent and taken up its native session, it marks the agent moved:
 `POST /agent-moved {"session", "moved_to": {"host", "id"}}`, and takes the move back with
-`"moved_to": null` (an import rolled back, an agent that returns). Only a full device or the
-administrator may: a request with an agent's turn token or a peer Host's header answers
-`403 {"error": "agents_may_not"}`, a limited device `403`. Each answers
+`"moved_to": null` (an import rolled back, an agent that returns). A full device, the
+administrator and an agent may; a limited device is answered `403`. Each answers
 `{"ok", "session", "changed", "moved"}`; the same call again changes nothing (`changed: false`),
 and a mark to another place while moved answers `409 {"error": "already_moved"}`.
 Setting a mark answers `409 {"error": "runtime_not_ready"}` and sets nothing while the
@@ -2705,10 +2704,11 @@ apply the broadcast, not re-post `/select`, or two clients loop.
   without a choice of its own does not follow: on a Rust Host each such chat is told its own
   value in an event with its `session` right after. The next snapshot's agent rows carry it too
   (`coordination_visibility`, the effective value, and `coordination_override`, the chat's
-  own choice or null). A change writes nothing to any conversation. A request that carries
-  a turn token (`X-Clarp-Turn`) or comes from a paired peer Host (`X-Clarp-Peer`) is refused
-  on both POSTs with `403 {"error": "agents_may_not"}`: an agent may not hide coordination
-  from the user.
+  own choice or null). A change writes nothing to any conversation. An agent may make both
+  changes, and the Host's log names it; the chat of a private agent it may not read answers
+  `403 bound_conversation`. The commands are `pod-admin coordination show [--session S]`,
+  `coordination set show|hide` for the Host and `coordination set show|hide|default
+  --session S` for one chat.
 - `GET /agent-helper-state?session=` — `{"agent_id", "session", "role",
   "parent_agent_id", "helper_state", "helper_completed_at", "archived_at"}`
   for one agent, so a watcher can poll without the snapshot. The Rust Host
@@ -3565,8 +3565,7 @@ nothing. Refusals have a `code`:
 - `400` `wrong_type` (with `setting`, and `range` for a number);
 - `400` `nothing_to_change` (no known key named);
 - `400` `bad_json` (the body is not a JSON object);
-- `403` `{"error": "agents_may_not"}` for a request that names a turn (`X-Clarp-Turn`) or a peer
-  Host. An agent's own tools get `403` from their token's scope;
+- `403` for a limited device. An agent may change them, and the Host's log says so;
 - `409` `config_unreadable` when the Host's `config.toml` is not TOML, or holds a table under one
   of these keys. It is not written over;
 - `500` `config_unwritable`.
@@ -4310,9 +4309,7 @@ or re-read by `asset_id`, never append.
 
 **Who may.** A full device and the administrator. A limited device is refused the three
 writes with `403 full device access required`; it still reads `GET /media`, new keys
-included. A request carrying a turn token (`X-Clarp-Turn`, an agent's) or coming from a
-paired peer Host (`X-Clarp-Peer`) is refused `403 {"error": "agents_may_not"}`. Publishing
-is unchanged.
+included. An agent may write all three, and the Host's log says so. Publishing is unchanged.
 
 ### Chapters of an audio artifact, in up to three layers
 
@@ -4411,7 +4408,7 @@ the whole part, is cut to that.
 
 **Changing them: `PATCH /artifacts/<id>`** (feature `nested_audio_chapters`; before it, `409` for audio).
 For the user (the administrator or a full device) and the agent that made the artifact, in its turn
-(`X-Clarp-Turn`):
+(`X-Clarp-Turn`); with `agent_all_settings` (Host 342) also for another agent in its own name:
 
 ```json
 {"payload": {"chapters": [{"title": "Act I", "children": [ ... ]}]}}
@@ -5124,7 +5121,17 @@ what it leaves behind names the agent wherever the record has a field for it.
     (`/local-bridge/*`), `GET /host/activity`, controller actions, the Oracle's calls and its Meta key,
     `GET /artifacts/{id}/export`, `POST /agent-file` and `/agent-files/mkdir`, and `pod-admin backup` and
     `skills repair-links`. A backup is refused while a private agent exists that the caller may not read.
-- **Agents**: `GET /modules`, `GET /modules/{id}`, `GET /proactive-audit`, and as before the name, mute,
+  - From Host 342 (feature `agent_all_settings`):
+    - `POST /intentions/{id}/action`. The item's history has `actor: "agent:<session>"`, and the follow-up of
+      `resume` and `reask` is a message from that agent, never the user's word.
+    - `PUT /recordings/sessions/{id}/live-agent`, and `dismiss` and `undo` of an action of a Live Agent.
+    - What another agent made: a `native_ui` artifact (create in its chat, change, refresh, promote) and
+      `PATCH` of an audio artifact. The maker itself needs no such leave. A private agent changes only its
+      own, and nobody else changes a private agent's.
+    - Managed speech, which spends the owner's Audio Central allowance: choosing it in
+      `POST /tts/providers`, its previews, transcribing with it, and a spoken answer to a send.
+- **Agents**: whether coordination between agents is shown (`POST /coordination-settings`,
+  `/agent-coordination`), a chat's view, the settings of sends and lanes, `GET /modules`, `GET /modules/{id}`, `GET /proactive-audit`, and as before the name, mute,
   snooze, model, tools (`/agent-mcp`), proactive and notification choices of an agent, its saved chats,
   personas, schedules, artifact libraries, and deleting a recording or a picture. A place or a stretch of
   listening an agent reports is kept with `device_id: "agent:<session>"`.
@@ -5132,12 +5139,17 @@ what it leaves behind names the agent wherever the record has a field for it.
   A dashboard whose maker is withheld is `{"id", "words_withheld": true}` in the list and `403` by itself;
   one written before Host 319 has no known maker and reads so too, until it is saved again.
   `/past-sessions` is empty while a private agent shares the tool's default folder.
-- **Closed to agents**: who may read a private agent, and what cannot say whose words it serves while one
-  exists; and what only a device can say of itself: `/e2e/device-key`, the socket of a ringing phone
-  (`/calls/ring/live`), `/application-activity` and registering for pushes.
+- **Closed to agents**:
+  - who may read a private agent, and what cannot say whose words it serves while one exists;
+  - the user's own word: the words of a recording's Live Agent (`pauses`) and the `confirm` of what it cannot
+    take back, waiving a criterion of a goal, and the live view of a browser handed to the user with its Done
+    and Cancel;
+  - what only a device can say of itself: `/e2e/device-key`, the socket of a ringing phone
+    (`/calls/ring/live`), a call's `/call-thinking/sessions*`, `/application-activity` and registering for
+    pushes.
 
 The commands are `pod-admin agent {branch,rename,mute,snooze,archived,cost,diff,tools,proactive}`,
-`artifact-export`, `audio-central`, `backup`, `bridge`, `chats`, `decision {answer,snooze}`,
+`artifact-export`, `audio-central`, `backup`, `bridge`, `chats`, `coordination`, `decision {answer,snooze}`,
 `host-activity`, `lockdown`, `modules`, `notifications`, `oracle meta-key`, `pair`, `peers`,
 `persona {list,edit,delete}`, `picture delete`, `playback-history`, `playback-report`, `proactive`,
 `recording delete`, `schedule edit`, and `pod-agent-artifacts library`. Each asks its route in the
@@ -5305,8 +5317,10 @@ word being said, and mostly lets it be. Where the user may be asking for somethi
 reads the same and says what is done while they go on. No app draws this yet.
 
 The session of [Recording sessions](#recording-sessions-features-recordings_chunked-and-recording_session_discard)
-carries it, and the finished recording, which has the same `id`, keeps it. Only the user's own app writes
-here: a request of an agent or a peer is `403`.
+carries it, and the finished recording, which has the same `id`, keeps it. The user's own app writes here.
+With `agent_all_settings` (Host 342) an agent switches it, and dismisses or undoes an action, in its own name
+([What agents may do](#what-agents-may-do-feature-agent_expanded_capabilities)). The words of `pauses` and a
+`confirm` are the user's own: from an agent or a peer they are `403`.
 
 - `PUT /recordings/sessions/{id}/live-agent` with `{"enabled", "device_id"?}` switches it on or off.
   `device_id` is the phone that acts, by default the paired device that asks. Answers the timeline.
@@ -5327,7 +5341,7 @@ here: a request of an agent or a peer is `403`.
   a string, the words after them as the last request had them: `""` where there are none, once the recording is
   saved or the Live Agent is off, and after the Host restarted until the next request. `checks` is below. Both
   came with the feature `live_agent_inspector` (contract 334).
-- `POST /recordings/sessions/{id}/live-agent/actions/{action_id}/{confirm|dismiss|undo}` is the user's tap and
+- `POST /recordings/sessions/{id}/live-agent/actions/{action_id}/{confirm|dismiss|undo}` is a tap and
   answers the action. The same tap twice acts once. A tap the action is past is `409` with `error` and `action`.
 
 A pause is answered when the models have decided and the actions are done, which takes as long as the owner's

@@ -273,6 +273,7 @@ Calls, voice and devices:
   client-log         read what the apps logged
   lockdown           start, extend or end a Lockdown; its presets, schedules and notes
   notifications      which events alert the user, for all agents or one
+  coordination       show or hide the messages agents send each other, in all chats or one
   recording, picture delete a recording or a picture
   playback-history   what the user has listened to
   playback-report    where in an audio artifact the listening stands

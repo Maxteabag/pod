@@ -62,13 +62,12 @@ async fn owner(app: &App, by: &Principal, headers: &HeaderMap) -> Result<(), Api
 
 async fn writer(app: &App, by: &Principal, headers: &HeaderMap) -> Result<Reader, ApiError> {
     let reader = bound_privacy::reader_of(app, Some(by), headers).await?;
-    if *by == Principal::Tools {
-        // An unattributed token cannot prove whether its writer belongs to a bound conversation.
-        if reader == Reader::Unknown && bound_privacy::withheld_of(app, &reader).is_some() {
-            return Err(forbidden());
-        }
-    } else {
+    let of_an_agent = matches!(reader, Reader::Agent { .. } | Reader::Unknown);
+    if !of_an_agent || matches!(by, Principal::Device { .. }) {
         owner(app, by, headers).await?;
+    } else if reader == Reader::Unknown && bound_privacy::withheld_of(app, &reader).is_some() {
+        // An unattributed token cannot prove whether its writer belongs to a bound conversation.
+        return Err(forbidden());
     }
     Ok(reader)
 }

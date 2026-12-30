@@ -25,6 +25,21 @@ use crate::voice::central::{self, ENGINE};
 /// `/voice-preview`, `/cartesia-voices`, `/controller-narration`, `/cartesia-voice-preview`,
 /// `/preview`, `/voice-events`, and `/voice-events/utterances`.
 pub trait VoiceCatalogPort: Clone + Send + Sync + 'static {
+    /// Whether the caller may choose and hear the speech of Audio Central.
+    fn permit_managed(
+        &self,
+        principal: Principal,
+        presented: Presented,
+        headers: HeaderMap,
+    ) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            if central::allowed(&principal, presented, &headers) {
+                Ok(())
+            } else {
+                Err(central::refusal())
+            }
+        })
+    }
     fn now_ms(&self) -> i64;
     fn google_refusal(&self) -> BoxFuture<'_, Option<&'static str>>;
     fn catalog(
@@ -90,6 +105,18 @@ pub trait VoiceCatalogPort: Clone + Send + Sync + 'static {
 }
 
 impl VoiceCatalogPort for App {
+    fn permit_managed(
+        &self,
+        principal: Principal,
+        presented: Presented,
+        headers: HeaderMap,
+    ) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            let what = "choose or hear managed speech";
+            central::permit(self, &principal, presented, &headers, what).await
+        })
+    }
+
     fn now_ms(&self) -> i64 {
         self.clock.now_ms()
     }
@@ -231,13 +258,19 @@ async fn h_engines<P: VoiceCatalogPort>(State(port): State<P>) -> Json<Value> {
     Json(port.engines_status().await)
 }
 
-fn can_manage(
+async fn permit<P: VoiceCatalogPort>(
+    port: &P,
     principal: Option<Extension<Principal>>,
     presented: Option<Extension<Presented>>,
     headers: &HeaderMap,
-) -> bool {
-    matches!((principal, presented), (Some(Extension(p)), Some(Extension(source)))
-        if central::allowed(&p, source, headers))
+) -> Result<(), ApiError> {
+    match (principal, presented) {
+        (Some(Extension(principal)), Some(Extension(presented))) => {
+            port.permit_managed(principal, presented, headers.clone())
+                .await
+        }
+        _ => Err(central::refusal()),
+    }
 }
 
 async fn h_choose<P: VoiceCatalogPort>(
@@ -257,12 +290,7 @@ async fn h_choose<P: VoiceCatalogPort>(
         return Err(bad("managed speech cannot be a fallback"));
     }
     if is_managed("provider") {
-        if !can_manage(principal, presented, &headers) {
-            return Err(ApiError::new(
-                StatusCode::FORBIDDEN,
-                "full device bearer required",
-            ));
-        }
+        permit(&port, principal, presented, &headers).await?;
         let selected = clarp_voice::profile::validate_provider_selection(&data, None, &[ENGINE])
             .map_err(|_| bad("managed speech requires no fallback"))?;
         return port
@@ -325,9 +353,9 @@ async fn h_preview<P: VoiceCatalogPort>(
     if asked
         .get("provider")
         .is_some_and(|p| p.trim().eq_ignore_ascii_case(ENGINE))
-        && !can_manage(principal, presented, &headers)
+        && let Err(refused) = permit(&port, principal, presented, &headers).await
     {
-        return ApiError::new(StatusCode::FORBIDDEN, "full device bearer required").into_response();
+        return refused.into_response();
     }
     port.preview(asked, headers).await
 }
@@ -385,14 +413,10 @@ async fn h_legacy_preview<P: VoiceCatalogPort>(
     };
     let clipped =
         clarp_kernel::python::first(text, clarp_voice::preview::LEGACY_PREVIEW_MAX_CHARS).into();
-    port.preview_as(
-        session,
-        voice,
-        clipped,
-        can_manage(principal, presented, &headers),
-    )
-    .await
-    .map(Json)
+    let managed = permit(&port, principal, presented, &headers).await.is_ok();
+    port.preview_as(session, voice, clipped, managed)
+        .await
+        .map(Json)
 }
 
 async fn h_voice_events<P: VoiceCatalogPort>(

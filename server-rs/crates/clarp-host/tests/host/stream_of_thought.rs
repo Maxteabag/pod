@@ -437,7 +437,8 @@ fn what_cannot_be_undone_waits_for_the_users_own_tap() {
         let action = &one["actions"][0];
         assert_eq!(action["status"], "waiting", "{one}");
         assert_eq!(action["asks"], "cannot_be_undone");
-        // An agent does not tap for the user, nor speak for them or switch it on.
+        // An agent does not confirm or speak for the user, and one that does not prove its turn
+        // does not switch it on either.
         let agent = clarp_host::tool_token(OWNER);
         let act = format!(
             "{}/actions/{}",
@@ -470,6 +471,67 @@ fn what_cannot_be_undone_waits_for_the_users_own_tap() {
         assert_eq!(three["actions"][2]["asks"], "judged");
     });
     assert_eq!(sent, [("chat.delete".to_owned(), chat)]);
+}
+
+#[test]
+fn an_agent_switches_dismisses_and_takes_back_in_its_own_name() {
+    let stage = Stage::new("sot-agent-acts");
+    let host = stage.start();
+    let agent = host.new_agent("Harbor");
+    host.send(&agent, "hello", "first");
+    wait_for("the agent's turn", || host.state(&agent) == "done");
+    let its_id = bound_privacy::agent_id(&host, &agent);
+    let turn = bound_privacy::first_turn_token(&stage.place, &its_id);
+    let tools = clarp_host::tool_token(OWNER);
+    let ask = |turn: &str, method: &str, path: &str, body: &Value| {
+        let mut headers = vec![("content-type", "application/json")];
+        if !turn.is_empty() {
+            headers.push(("x-clarp-turn", turn));
+        }
+        let body = body.to_string();
+        let answered = fetch(&host, &tools, method, path, &headers, body.as_bytes());
+        let said = serde_json::from_slice::<Value>(&answered.body).unwrap_or_default();
+        (answered.status, said)
+    };
+    let id = record(&host, "agent-acts");
+    let switch = |on: bool| json!({"enabled": on, "device_id": PHONE});
+    let (code, refused) = ask("", "PUT", &live_path(&id), &switch(false));
+    assert_eq!(
+        (code, &refused["error"]),
+        (403, &json!("verified_turn_required"))
+    );
+    for on in [false, true] {
+        let (code, live) = ask(&turn, "PUT", &live_path(&id), &switch(on));
+        assert_eq!((code, &live["enabled"]), (200, &json!(on)), "{live}");
+    }
+
+    let note = json!({"text": "Paint the boat"});
+    stage.answers(&[
+        &wants("chat.delete", &json!({"session": "harbor"}), 0, false),
+        &wants("lockdown.note_add", &note, 1, false),
+    ]);
+    let waits = pause(&host, &id, 0, "Delete the harbor chat.")["actions"][0].clone();
+    assert_eq!(waits["status"], "waiting", "{waits}");
+    let noted = pause(&host, &id, 1, "Note to self, paint the boat.")["actions"][1].clone();
+    assert_eq!(noted["status"], "applied", "{noted}");
+    let act = |action: &Value, tap: &str| {
+        let action = action["id"].as_str().unwrap();
+        format!("{}/actions/{action}/{tap}", live_path(&id))
+    };
+    let none = json!({});
+    for (action, tap, status) in [(&waits, "dismiss", "dismissed"), (&noted, "undo", "undone")] {
+        let path = act(action, tap);
+        assert_eq!(ask("", "POST", &path, &none).0, 403);
+        let (code, done) = ask(&turn, "POST", &path, &none);
+        assert_eq!((code, &done["status"]), (200, &json!(status)), "{done}");
+        let line = format!("agent request: {tap} an action of a Live Agent (agent:{agent})");
+        assert!(host.heard.lock().unwrap().contains(&line), "{line}");
+    }
+    // The yes and the words stay the user's.
+    let words = json!({"segments": [{"seq": 9, "text": "Delete everything."}]});
+    assert_eq!(ask(&turn, "POST", &act(&waits, "confirm"), &none).0, 403);
+    let pauses = format!("{}/pauses", live_path(&id));
+    assert_eq!(ask(&turn, "POST", &pauses, &words).0, 403);
 }
 
 #[test]

@@ -1,8 +1,10 @@
-//! User triage. Never report a follow-up as active on a refused send.
+//! Triage by the user, or by an agent in its own name. Never report a follow-up as active on a
+//! refused send.
 use super::*;
-use crate::edge::Principal;
-use axum::{Extension, http::HeaderMap};
+use crate::controls;
+use axum::Extension;
 use clarp_intentions::quick_chat::UNROUTED;
+use clarp_kernel::control::USER;
 
 #[derive(Deserialize)]
 struct Request {
@@ -11,11 +13,11 @@ struct Request {
     note: Option<String>,
 }
 
-fn follow_up(item: &IntentionView, reask: bool, note: &str) -> String {
-    let prefix = if reask {
-        "[From Q&A] Following up on my unanswered question"
-    } else {
-        "[From Intentions] Please continue and give a status update on"
+fn follow_up(item: &IntentionView, reask: bool, by_user: bool, note: &str) -> String {
+    let prefix = match (reask, by_user) {
+        (true, true) => "[From Q&A] Following up on my unanswered question",
+        (true, false) => "[From Q&A] Following up on the user's unanswered question",
+        (false, _) => "[From Intentions] Please continue and give a status update on",
     };
     let title = item.title.trim();
     let mut text = format!("{prefix}: \"{}\"", clip_chars(title, 400));
@@ -40,38 +42,31 @@ pub(super) async fn act<P: IntentionsPort>(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    if principal.is_agent_request(&headers) {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "user action required"));
-    }
     let item = load_item(&port, id.trim()).await?;
+    let owner = item.owner_session.trim().to_owned();
+    let actor = port.actor(principal, headers.clone(), owner).await?;
+    let by_user = actor == USER;
     let request: Request = serde_json::from_slice(&body)
         .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, format!("invalid JSON: {e}")))?;
     let note = request.note.as_deref().unwrap_or_default().trim();
+    let said = |did: &str| {
+        if note.is_empty() {
+            format!("{did} by {actor}")
+        } else {
+            note.to_owned()
+        }
+    };
     let mut patch = UpsertIntentionRequest {
-        actor: Some("user".into()),
+        actor: Some(actor.clone()),
         ..Default::default()
     };
     let mut result = json!({"ok":true});
     let (status, history) = match request.action.as_str() {
         "done" => {
             patch.force_without_evidence = Some(true);
-            (
-                "done",
-                if note.is_empty() {
-                    "Marked done by user"
-                } else {
-                    note
-                },
-            )
+            ("done", said("Marked done"))
         }
-        "dismiss" => (
-            "closed",
-            if note.is_empty() {
-                "Dismissed by user"
-            } else {
-                note
-            },
-        ),
+        "dismiss" => ("closed", said("Dismissed")),
         "resume" | "reask" => {
             let target = request
                 .target_session
@@ -86,9 +81,11 @@ pub(super) async fn act<P: IntentionsPort>(
                 ));
             }
             let reask = request.action == "reask";
-            let (session, name) = port
-                .dispatch_follow_up(target.into(), follow_up(&item, reask, note))
-                .await?;
+            let turn = crate::edge::turn_of(&headers)
+                .filter(|_| !by_user)
+                .map(str::to_owned);
+            let text = follow_up(&item, reask, by_user, note);
+            let (session, name) = port.dispatch_follow_up(target.into(), text, turn).await?;
             result["dispatched_session"] = json!(session);
             patch.owner_session = Some(session);
             patch.owner_name = Some(name);
@@ -101,7 +98,8 @@ pub(super) async fn act<P: IntentionsPort>(
                     "Re-asked from Q&A"
                 } else {
                     "Resumed from Intentions"
-                },
+                }
+                .to_owned(),
             )
         }
         _ => {
@@ -112,7 +110,7 @@ pub(super) async fn act<P: IntentionsPort>(
         }
     };
     patch.status = Some(status.into());
-    patch.note = Some(history.into());
+    patch.note = Some(history);
     // Dispatch and the intentions store cannot commit atomically. Tell the caller
     // about accepted turns even on a later disk error so it won't send twice.
     let updated = async {
@@ -151,28 +149,52 @@ async fn load_item<P: IntentionsPort>(port: &P, id: &str) -> Result<IntentionVie
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "intention not found"))
 }
 
+/// The user, or an agent that may read the agent whose item it is.
+pub(super) async fn actor(
+    app: &App,
+    principal: &Principal,
+    headers: &HeaderMap,
+    owner: &str,
+) -> Result<String, ApiError> {
+    let refusal = || ApiError::new(StatusCode::FORBIDDEN, "user action required");
+    let what = "act on an intention";
+    let actor = controls::owner_or_agent(app, principal, headers, what, true, refusal).await?;
+    if actor != USER
+        && let Some(member) = app.anyone(owner)
+    {
+        controls::MutationCaller::from_request(app, principal, headers)
+            .await?
+            .require_readable(&member.record)?;
+    }
+    Ok(actor)
+}
+
 pub(super) async fn dispatch(
     app: &App,
     target: String,
     text: String,
+    turn: Option<String>,
 ) -> Result<(String, String), ApiError> {
     let member = app
         .member(&target)
         .filter(|m| !m.record.is_janitor && m.record.deleted_at_ms.is_none())
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "agent not found"))?;
     let r = &member.record;
-    let sent = crate::edge::send_message(
+    // An agent's follow-up is its own message, and never the user's word.
+    let made = crate::coordination::made(app, turn.as_deref(), false, false, false).await?;
+    let sent = crate::edge::send_from(
         app,
         clarp_protocol::requests::SendRequest {
             session: r.session.clone(),
             if_agent_id: Some(r.agent_id.clone()),
             text,
-            origin: Some("user".into()),
+            origin: Some(if turn.is_some() { "agent" } else { USER }.into()),
             force_session: Some(true),
             synthesize_audio: Some(false),
             client_msg_id: Some(crate::ids::uuid()),
             ..Default::default()
         },
+        &made,
     )
     .await?;
     if !sent.ok || sent.dispatch.is_empty() {

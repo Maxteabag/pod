@@ -21,6 +21,8 @@ mod account_reset;
 mod admin_ops;
 #[path = "host/admin_pair.rs"]
 mod admin_pair;
+#[path = "host/agent_all_settings.rs"]
+mod agent_all_settings;
 #[path = "host/agent_availability.rs"]
 mod agent_availability;
 #[path = "host/agent_capabilities.rs"]

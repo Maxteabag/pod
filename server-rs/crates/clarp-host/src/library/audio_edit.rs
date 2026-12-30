@@ -74,15 +74,7 @@ pub(super) async fn edited(
         .get(crate::turn_identity::HEADER)
         .and_then(|value| value.to_str().ok());
     let tools = *principal == Principal::Tools;
-    native_ui::check_maker(app, &member.record.session, turn, tools)
-        .await
-        .map_err(|why| match why.status() {
-            StatusCode::FORBIDDEN => refused(
-                StatusCode::FORBIDDEN,
-                "only the user or the agent that made this audio may change it",
-            ),
-            _ => why,
-        })?;
+    native_ui::check_maker(app, &member.record, turn, tools).await?;
     let data = asked(body)?;
     if validate_only {
         native_ui::update(app, &member, id, data, true).await?;

@@ -272,7 +272,7 @@ fn the_user_and_the_maker_regroup_a_book_and_nobody_else() {
     assert_eq!(row["url"], first["url"]);
     assert_eq!(row["duration_ms"], 30_000);
 
-    // The agent that made it, in its turn; the kept form reads back as itself.
+    // An agent, in its turn; the kept form reads back as itself.
     let as_agent = |session: &str, body: &Value| {
         let turn =
             bound_privacy::first_turn_token(&place, &bound_privacy::agent_id(&host, session));
@@ -290,7 +290,8 @@ fn the_user_and_the_maker_regroup_a_book_and_nobody_else() {
     let row = host.get(path)["artifact"].clone();
     assert_eq!(row["chapters"], first["chapters"]);
     assert_eq!(row["chapter_sections"], first["chapter_sections"]);
-    assert_eq!(as_agent(&other, &regrouped), 403);
+    // Another agent may change it in its own name; no agent without the proof of its turn.
+    assert_eq!(as_agent(&other, &kept), 200);
     let (guest, _) = pair(&host, "Guest", "limited");
     for token in [guest, clarp_host::tool_token(TOKEN)] {
         let (status, answer) = host.ask_as(&token, "PATCH", path, Some(&regrouped));

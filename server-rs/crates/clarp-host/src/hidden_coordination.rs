@@ -1,4 +1,5 @@
-//! The owner can change what a chat displays without touching its conversation.
+//! What a chat displays of its coordination is changed without touching its conversation: by the
+//! owner, or by an agent, which the Host's log names.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -11,6 +12,7 @@ use clarp_kernel::hidden_coordination::{self as rules, Visibility};
 use clarp_kernel::python;
 use serde_json::{Value, json};
 
+use crate::bound_privacy;
 use crate::edge::{ApiError, App, Principal};
 use crate::fleet::{AgentRecord, Directory};
 
@@ -133,16 +135,11 @@ pub(crate) fn hides(directory: &Directory, agent_id: &str) -> bool {
         .map_or(roster.global == Visibility::Hide, |chat| chat.hides)
 }
 
-fn owner(
-    principal: &Principal,
-    headers: &HeaderMap,
-    caller: Option<&crate::edge::ToolCaller>,
-) -> Result<(), ApiError> {
+fn note(principal: &Principal, headers: &HeaderMap, caller: Option<&crate::edge::ToolCaller>) {
     if principal.is_agent_request(headers) {
         let who = crate::edge::format_agent_caller(caller);
         eprintln!("clarp-host: agent request: coordination visibility change ({who})");
     }
-    Ok(())
 }
 
 fn bad(words: &str) -> ApiError {
@@ -161,7 +158,7 @@ pub(crate) async fn set(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    owner(&principal, &headers, caller.as_deref())?;
+    note(&principal, &headers, caller.as_deref());
     let asked = serde_json::from_slice::<Value>(&body).unwrap_or_default();
     let asked = asked
         .get("coordination_visibility")
@@ -181,7 +178,7 @@ pub(crate) async fn set_chat(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    owner(&principal, &headers, caller.as_deref())?;
+    note(&principal, &headers, caller.as_deref());
     let asked = serde_json::from_slice::<Value>(&body)
         .ok()
         .filter(Value::is_object)
@@ -202,6 +199,11 @@ pub(crate) async fn set_chat(
     let agent = directory
         .anyone(&session)
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such agent"))?;
+    // A private agent's chat is no other agent's to change.
+    let reader = bound_privacy::reader_of(&app, Some(&principal), &headers).await?;
+    if !bound_privacy::may_read(&reader, &agent.record) {
+        return Err(bound_privacy::words_refused(&agent.record.persona));
+    }
     let own = rules::chat_choice(raw.as_str().unwrap_or("")).map_err(bad)?;
     let effective = app
         .fleet

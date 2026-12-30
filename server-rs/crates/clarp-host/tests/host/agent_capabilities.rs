@@ -23,12 +23,19 @@ pub(super) fn scene(place: &Place) -> Scene {
 
 /// The same with more in the Host's environment.
 pub(super) fn scene_with(place: &Place, more: &[(&str, &str)]) -> Scene {
+    scene_started(place, &[], more)
+}
+
+/// The same with more on the Host's command line too.
+pub(super) fn scene_started(place: &Place, args: &[&str], more: &[(&str, &str)]) -> Scene {
     let codex = place.root.join("codex");
     program(&codex, CODEX);
     let mut extras = vec![("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())];
     extras.extend_from_slice(more);
     let peers = place.root.join("peers.json");
-    let host = place.start_in(TOKEN, &["--peers", peers.to_str().unwrap()], &extras);
+    let mut line = vec!["--peers", peers.to_str().unwrap()];
+    line.extend_from_slice(args);
+    let host = place.start_in(TOKEN, &line, &extras);
     let open = host.new_agent("Open");
     host.send(&open, "the first thing said", "open-1");
     wait_for("the open agent's turn", || host.state(&open) == "done");

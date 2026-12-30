@@ -107,8 +107,7 @@ pub(super) async fn run(
         .map_err(error);
     }
     let member = native_ui::holder(app, first).map_err(error)?;
-    let session = &member.record.session;
-    native_ui::check_maker(app, session, token, !owner)
+    native_ui::check_maker(app, &member.record, token, !owner)
         .await
         .map_err(error)?;
     if cmd == "promote-type" {

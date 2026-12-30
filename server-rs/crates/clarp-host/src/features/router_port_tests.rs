@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use clarp_dashboards::{ActionRequest, UpsertRequest};
 use clarp_intentions::model::{
     IntentionView, IntentionsPayload, IntentionsSummary, MergeIntentionsRequest,
@@ -339,10 +339,25 @@ struct MockIntentionsPort {
 }
 
 impl IntentionsPort for MockIntentionsPort {
+    fn actor(
+        &self,
+        principal: Principal,
+        _headers: HeaderMap,
+        _owner: String,
+    ) -> BoxFuture<'_, Result<String, ApiError>> {
+        Box::pin(async move {
+            match principal {
+                Principal::Tools => Err(ApiError::new(StatusCode::FORBIDDEN, "refused")),
+                _ => Ok("user".into()),
+            }
+        })
+    }
+
     fn dispatch_follow_up(
         &self,
         target: String,
         text: String,
+        _turn: Option<String>,
     ) -> BoxFuture<'_, Result<(String, String), ApiError>> {
         Box::pin(async move {
             assert!(text.contains("Ship Wave 5"));

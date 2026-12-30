@@ -20,7 +20,7 @@ use settings::Settings;
 use store::Link;
 
 pub(crate) use clarp_kernel::voice_profile::CENTRAL as ENGINE;
-pub(crate) use routes::{allowed, preview_error, routes};
+pub(crate) use routes::{allowed, permit, preview_error, refusal, routes};
 
 type Result<T> = std::result::Result<T, Error>;
 

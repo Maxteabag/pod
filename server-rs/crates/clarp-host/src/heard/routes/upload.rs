@@ -13,7 +13,7 @@ pub(super) enum Upload {
 
 use clarp_kernel::voice_profile::local_input as local;
 
-pub(super) fn plan(
+pub(super) async fn plan(
     app: &App,
     directory: &Directory,
     parts: &Parts,
@@ -40,15 +40,14 @@ pub(super) fn plan(
         .get::<Presented>()
         .copied()
         .unwrap_or(Presented::Nowhere);
-    if !parts
-        .extensions
-        .get::<Principal>()
-        .is_some_and(|principal| {
-            crate::voice::central::allowed(principal, presented, &parts.headers)
-        })
-    {
-        return Err(refuse(StatusCode::FORBIDDEN, "full device bearer required"));
-    }
+    let Some(principal) = parts.extensions.get::<Principal>() else {
+        let why = crate::voice::central::refusal();
+        return Err(refuse(why.status(), why.message()));
+    };
+    let what = "transcribe with managed speech";
+    crate::voice::central::permit(app, principal, presented, &parts.headers, what)
+        .await
+        .map_err(|why| refuse(why.status(), why.message()))?;
 
     let (own, language) = spoken_to(directory, member, &app.ears.language);
     let call = in_call.then(|| call::policy(app, directory));

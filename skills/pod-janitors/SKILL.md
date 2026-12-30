@@ -112,6 +112,10 @@ that had it on: `checks` has every time either model was asked, with its `outcom
 Read them before you change a prompt because it acted, or stayed quiet, wrongly. A prompt of your own need not
 ask for the reason: the answer's schema does.
 
+With `agent_all_settings` (contract 342) you can, when the user asks, switch it for a running recording with
+`PUT /recordings/sessions/{id}/live-agent` (`{"enabled": false, "device_id": "…"}`) and `POST` `dismiss` or
+`undo` to `/recordings/sessions/{id}/live-agent/actions/{action_id}/`. `confirm` stays the user's own tap.
+
 Desktop shows it in **Settings → Connected Host → Modules → Recordings**.
 
 ## Intentions and Q&A
@@ -441,5 +445,8 @@ questions omit this owner-wide activity.
 Desktop lets the user select a session for unassigned work and Resume or
 Re-ask. These actions send a real follow-up in chat. POST /intentions/{id}/action
 takes `action` (resume, reask, done or dismiss), optional `target_session`
-and optional `note`. Done overrides the evidence check. Leave these actions
-to the user. On earlier Hosts use the existing chat and evidence workflow.
+and optional `note`. Done overrides the evidence check. With `agent_all_settings`
+(Host contract 342) you can take these actions from your own turn when the user
+asks: the item's history names you, and a follow-up is sent as your message.
+For your own work use the evidence workflow (`pod-admin intention complete`).
+On earlier Hosts only the user can take them.

@@ -5,6 +5,9 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // The rest of the owner's settings and actions, by an agent in its own name: an intention's
+    // action, a Live Agent's switch, dismiss and undo, what another agent made, managed speech.
+    ("agent_all_settings", 342),
     // `PUT /uploads/{id}/original`: an image sent small first gets its full-resolution original.
     ("upload_original_upgrade", 341),
     // `archived_ancestors` in the list without archived agents: the agents put away above the

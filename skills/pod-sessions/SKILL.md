@@ -165,6 +165,8 @@ pod-admin chats delete CHAT_ID [--session S]       # cannot be undone
 pod-admin agent rename SESSION "New name"
 pod-admin agent mute SESSION on|off
 pod-admin agent snooze SESSION --minutes 60        # or --until-ms MS, --clear
+pod-admin coordination set show --session SESSION  # messages between agents in its chat (contract 342);
+                                                   # hide, default; without --session: every chat
 pod-admin agent archived [--limit N]               # agents that are put away
 pod-admin agent cost [SESSION]
 pod-admin agent diff [SESSION] [--base REF]        # what changed in its folder
