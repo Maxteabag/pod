@@ -140,6 +140,8 @@ pub enum Change {
     Selection,
     /// A conversation's rows or state changed.
     Conversation(String),
+    /// A chat's history read began or ended, and nothing a row shows changed.
+    HistoryRead(String),
     /// A chat's live items, status line or turn changed.
     Live(String),
     Sending,
@@ -319,8 +321,6 @@ fn default_transcript_cache() -> Option<std::path::PathBuf> {
 
 /// A chat's cache write waits this long after its last write.
 pub const TRANSCRIPT_SAVE_COOLDOWN: Duration = Duration::from_secs(2);
-/// While its agent is busy a chat's write is put off by this much.
-const TRANSCRIPT_SAVE_BUSY_RETRY: Duration = Duration::from_secs(2);
 
 pub(crate) struct CachedPresentation {
     conv_version: u64,

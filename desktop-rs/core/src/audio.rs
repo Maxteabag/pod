@@ -269,6 +269,10 @@ impl Player {
     pub fn queued(&self) -> usize {
         self.queue.len()
     }
+    /// A clip is queued and only a hold keeps it from starting: look again.
+    pub fn waiting(&self) -> bool {
+        !self.muted && self.downloading.is_none() && self.current.is_none() && !self.queue.is_empty()
+    }
 
     /// The Host this plays from; `None` stops everything.
     pub fn set_base(&mut self, base: Option<Url>) -> Vec<Effect> {

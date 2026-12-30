@@ -61,6 +61,7 @@ impl Engine {
                 let q = |session: String| if session.is_empty() || server_id.is_empty() { session } else { all_hosts::qualify(server_id, &session) };
                 match change {
                     Change::Conversation(s) => out.push(Change::Conversation(q(s))),
+                    Change::HistoryRead(s) => out.push(Change::HistoryRead(q(s))),
                     Change::Live(s) => out.push(Change::Live(q(s))),
                     Change::Composer(s) => out.push(Change::Composer(q(s))),
                     Change::Queue(s) => out.push(Change::Queue(q(s))),

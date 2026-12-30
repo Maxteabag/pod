@@ -145,6 +145,18 @@ fn recording_holds_the_queue_and_mute_or_silence_drains_it() {
 }
 
 #[test]
+fn only_a_clip_held_back_is_waiting() {
+    let mut player = player();
+    assert!(!player.waiting(), "nothing is queued");
+    player.enqueue(event(json!({"clip_id": 1, "url": "/a.mp3"})), true, &mut |_| true);
+    assert!(player.waiting(), "a recording holds it back");
+    player.start_next(false, &mut |_| true);
+    assert!(!player.waiting(), "it is being fetched or played");
+    player.set_muted(true);
+    assert!(!player.waiting(), "a muted player has no clip to start");
+}
+
+#[test]
 fn pause_and_resume_follow_the_output() {
     let mut player = player();
     assert!(player.pause().is_empty(), "nothing playing");

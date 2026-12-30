@@ -298,6 +298,9 @@ if [ "$name" = modules-ui ]; then
 fi
 fixture=tests/fake_host.py
 [ "$name" = recordings ] && fixture=tests/recordings_host.py
+# What an idle window costs includes describing itself for remote control and
+# the stall watchdog, both on in an installed window.
+[ "$name" = chat-energy ] && { fixture=tests/control_host.py; export CLARP_STALL_THRESHOLD_MS="${CLARP_STALL_THRESHOLD_MS:-150}"; }
 [ "$name" = gallery-intentions ] && fixture=tests/intentions_host.py
 if [ "$name" = gallery-exports ]; then
     fixture=tests/export_host.py

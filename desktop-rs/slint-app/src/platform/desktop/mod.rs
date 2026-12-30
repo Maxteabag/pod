@@ -139,6 +139,8 @@ fn schedule_unfocused_trim() {
 
 #[cfg(feature = "e2e")]
 pub(crate) fn headless_focus(focused: bool) {
+    // As for the window system's own event (`watch_window`).
+    crate::control::soon();
     FOCUSED.with(|f| f.set(focused));
     crate::headless::set_active(focused);
     crate::motion::on_focus_changed(focused);
@@ -239,6 +241,7 @@ fn watch_window() {
             crate::perf::redraw_started();
         } else {
             super::diagnostics::active();
+            crate::control::soon();
         }
         caret.observe(native, event);
         match event {

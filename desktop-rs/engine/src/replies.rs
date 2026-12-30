@@ -579,6 +579,30 @@ mod history_tests {
         }
     }
 
+    /// What applying `page` as a delta tells the views about the chat.
+    fn told_by_delta(page: Value) -> Vec<crate::Change> {
+        let session = "oak:two";
+        let mut engine = cached(session);
+        engine.pump();
+        engine.with_conversation(session, |log| log.apply_log(page.as_object().unwrap(), LoadKind::Delta));
+        std::mem::take(&mut engine.changes)
+    }
+
+    #[test]
+    fn only_a_delta_that_changes_the_chat_presents_it_again() {
+        let session = || "oak:two".to_owned();
+        let nothing = json!({"latest_revision":1, "conversation_id":"row", "turns":[]});
+        assert_eq!(told_by_delta(nothing), [crate::Change::HistoryRead(session())]);
+        let row = json!({"latest_revision":2, "conversation_id":"row", "turns":[
+            {"role":"assistant","id":"next","revision":2,"text":"More"}
+        ]});
+        assert_eq!(told_by_delta(row), [crate::Change::Conversation(session())]);
+        // The rows stay, the line saying what was left out does not.
+        let left_out = json!({"latest_revision":1, "conversation_id":"row", "turns":[],
+            "coordination":{"hidden":true}, "hidden_after":{"count":2}});
+        assert_eq!(told_by_delta(left_out), [crate::Change::Conversation(session())]);
+    }
+
     #[test]
     fn a_queued_reply_from_before_reconnect_cannot_settle_a_new_visit() {
         let session = "oak:two";

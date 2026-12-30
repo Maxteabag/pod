@@ -104,13 +104,15 @@ pub(crate) fn describe(app: &App, w: &AppWindow) -> usize {
 
 /// How often the window's state is compared with what the Host was told.
 /// Every comparison describes the whole window, so it is quick only while
-/// someone uses the window or a call is on. In the background it changes
-/// little, and a command from the Host does not wait for it (`wake`).
+/// a call is on, a report is under way or audio plays in the window in front,
+/// and soon after someone used that window or the engine changed (`soon`).
+/// Otherwise it changes little, and a command from the Host does not wait
+/// for it (`wake`).
 const ATTENDED: Duration = Duration::from_millis(180);
 const UNATTENDED: Duration = Duration::from_secs(1);
 
-fn pace(focused: bool, call: bool, underway: bool) -> Duration {
-    if focused || call || underway { ATTENDED } else { UNATTENDED }
+fn pace(playing: bool, call: bool, underway: bool) -> Duration {
+    if playing || call || underway { ATTENDED } else { UNATTENDED }
 }
 
 thread_local! {
@@ -122,6 +124,19 @@ thread_local! {
 pub(crate) fn wake() {
     if let Some(clock) = CLOCK.with_borrow(std::rc::Weak::upgrade) {
         clock.set_interval(Duration::from_millis(1));
+    }
+}
+
+/// Input reached the window in front, or the engine changed under it: what
+/// that did is compared within `ATTENDED`. More of it does not put that off.
+pub(crate) fn soon() {
+    if !crate::platform::desktop::window_focused() {
+        return;
+    }
+    if let Some(clock) = CLOCK.with_borrow(std::rc::Weak::upgrade)
+        && clock.interval() > ATTENDED
+    {
+        clock.set_interval(ATTENDED);
     }
 }
 
@@ -166,7 +181,8 @@ pub(super) fn start(app: &Rc<App>, w: &AppWindow) -> Rc<slint::Timer> {
         ATTENDED,
         move || {
             tick(&app, &state, &busy);
-            let next = pace(crate::platform::desktop::window_focused(), voice::active().is_some(), busy.get());
+            let playing = crate::platform::desktop::window_focused() && state.borrow().playing();
+            let next = pace(playing, voice::active().is_some(), busy.get());
             if let Some(clock) = CLOCK.with_borrow(std::rc::Weak::upgrade)
                 && clock.interval() != next
             {
@@ -186,6 +202,11 @@ struct Batch {
 }
 
 impl Sync {
+    /// Audio moves on by itself: its place is told every second.
+    fn playing(&self) -> bool {
+        self.last["ui"]["audio_playback"]["state"] == "playing"
+    }
+
     fn next(&mut self, app: &App, w: &AppWindow, scope: (u64, u64)) -> Option<Batch> {
         if self.retry.is_some_and(|at| at > Instant::now()) {
             return None;
@@ -433,7 +454,7 @@ mod tests {
     use super::{ATTENDED, UNATTENDED, pace};
 
     #[test]
-    fn the_window_is_described_often_only_while_someone_is_at_it() {
+    fn the_window_is_described_often_only_while_it_changes_by_itself() {
         assert_eq!(pace(false, false, false), UNATTENDED);
         for attended in [(true, false, false), (false, true, false), (false, false, true)] {
             assert_eq!(pace(attended.0, attended.1, attended.2), ATTENDED, "{attended:?}");

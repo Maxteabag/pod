@@ -11,8 +11,19 @@ use serde_json::{Value, json};
 
 use crate::{
     Change, DELIVERY_TIMEOUT, Engine, MAX_INACTIVE_CONVERSATIONS, Message, PendingSend,
-    TRANSCRIPT_SAVE_BUSY_RETRY, TRANSCRIPT_SAVE_COOLDOWN, viewport,
+    TRANSCRIPT_SAVE_COOLDOWN, viewport,
 };
+
+/// While its agent is busy a chat's write is put off by this much.
+const TRANSCRIPT_SAVE_BUSY_RETRY: Duration = Duration::from_secs(2);
+
+/// Whether `op` only says that a history read began, ended or was applied.
+fn only_reads(op: &ConversationOp) -> bool {
+    matches!(
+        op,
+        ConversationOp::Signal(ConversationSignal::LoadingChanged | ConversationSignal::BatchStarted | ConversationSignal::BatchFinished)
+    )
+}
 
 impl Engine {
     // ---- selection and conversations ------------------------------------
@@ -327,11 +338,15 @@ impl Engine {
         let conversation = self.conversations.get_mut(session)?;
         let before = conversation.durable_version();
         let result = change(conversation);
-        if self.peer && self.transcript_cache.is_some() && conversation.durable_version() != before {
+        let durable_changed = conversation.durable_version() != before;
+        if self.peer && self.transcript_cache.is_some() && durable_changed {
             self.transcript_scope.peer_rows_changed(session);
         }
         let ops = conversation.take_ops();
-        if !ops.is_empty() {
+        // What a delta left out changes no row, only the durable version.
+        if !durable_changed && !ops.is_empty() && ops.iter().all(only_reads) {
+            self.changes.push(Change::HistoryRead(session.to_owned()));
+        } else if !ops.is_empty() {
             self.changes.push(Change::Conversation(session.to_owned()));
             self.search.changed(session);
         }

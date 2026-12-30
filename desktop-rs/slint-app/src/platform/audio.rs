@@ -68,6 +68,8 @@ pub struct Audio {
     media: Option<Media>,
     /// The artifact whose audio last played to its end, until audio is played again.
     ended: Option<String>,
+    /// A look at the waiting clips is on its way (`retry_waiting_clips`).
+    retrying: bool,
 }
 
 /// How an artifact's audio is going.
@@ -112,6 +114,7 @@ pub fn with<R>(act: impl FnOnce(&mut Audio) -> R) -> Option<R> {
         let mut audio = audio.borrow_mut();
         let audio = audio.as_mut()?;
         let result = act(audio);
+        audio.retry_waiting_clips();
         let notices = (!audio.notices.is_empty()).then(|| (audio.api.reply_scope(), std::mem::take(&mut audio.notices)));
         Some((result, notices))
     })?;
@@ -174,10 +177,10 @@ pub fn start(muted: bool) {
         notices: Vec::new(),
         media: None,
         ended: None,
+        retrying: false,
     };
     audio.set_muted(muted);
     AUDIO.with(|slot| *slot.borrow_mut() = Some(audio));
-    pending_playback_after();
 }
 
 /// Stops everything as the window closes.
@@ -197,21 +200,27 @@ pub fn stop() {
     });
 }
 
-/// Queued clips retry on a timer: a recording may have ended meanwhile.
-fn pending_playback_after() {
-    super::runtime::after(Duration::from_millis(PENDING_PLAYBACK_MS), || {
-        later(|audio| {
-            let hold = audio.hold();
-            let coordinator = audio.coordinator.clone();
-            let mut begin = |event: &Object| coordinator.as_ref().is_some_and(|c| c.begin(event));
-            let effects = audio.player.start_next(hold, &mut begin);
-            audio.apply(effects);
-            pending_playback_after();
-        });
-    });
-}
-
 impl Audio {
+    /// Queued clips retry on a timer: a recording may have ended meanwhile,
+    /// in another window too. Every change to the queue comes through `with`,
+    /// which asks here, so nothing ticks while no clip waits.
+    fn retry_waiting_clips(&mut self) {
+        if self.retrying || !self.player.waiting() {
+            return;
+        }
+        self.retrying = true;
+        super::runtime::after(Duration::from_millis(PENDING_PLAYBACK_MS), || {
+            later(|audio| {
+                audio.retrying = false;
+                let hold = audio.hold();
+                let coordinator = audio.coordinator.clone();
+                let mut begin = |event: &Object| coordinator.as_ref().is_some_and(|c| c.begin(event));
+                let effects = audio.player.start_next(hold, &mut begin);
+                audio.apply(effects);
+            });
+        });
+    }
+
     pub fn recording(&self) -> bool {
         self.recording
     }

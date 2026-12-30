@@ -87,6 +87,9 @@ pub fn full_frame() {
 thread_local! {
     static PACING: Cell<Pacing> = const { Cell::new(Pacing { partial: false, hz: 0 }) };
     static LAST_DRAWN: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
+    /// Turns of the loop that had a due timer or a queued task: what wakes a
+    /// real window's loop, without this one's own 16 ms poll.
+    static WAKES: Cell<u64> = const { Cell::new(0) };
     static FULL_NEXT: Cell<bool> = const { Cell::new(false) };
     static WINDOW: RefCell<Option<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) };
     /// The last frame drawn (width, height, pixels) and how many so far.
@@ -314,11 +317,15 @@ impl Platform for Headless {
         let display_clock = std::env::var("CLARP_BUDGET_CLOCK").as_deref() == Ok("display");
         let mut origin = None;
         loop {
+            let due = slint::platform::duration_until_next_timer_update().is_some_and(|left| left.is_zero());
             slint::platform::update_timers_and_animations();
             let tasks: Vec<Task> = match self.queue.tasks.lock() {
                 Ok(mut tasks) => tasks.drain(..).collect(),
                 Err(_) => return Err(PlatformError::Other("the event queue is poisoned".into())),
             };
+            if due || !tasks.is_empty() {
+                WAKES.with(|n| n.set(n.get() + 1));
+            }
             for task in tasks {
                 task();
             }
@@ -585,6 +592,12 @@ pub fn type_text(text: &str) {
 }
 
 const MARGIN: usize = 8;
+
+/// How often a timer or a task has woken the event loop so far.
+#[cfg(feature = "e2e")]
+pub fn loop_wakes() -> u64 {
+    WAKES.with(Cell::get)
+}
 
 /// How many frames have been drawn so far.
 pub fn frames_drawn() -> u64 {

@@ -329,6 +329,7 @@ fn an_early_final_releases_only_its_own_lease_before_a_roster_refresh() {
         notices: vec![],
         media: None,
         ended: None,
+        retrying: false,
     };
     let commit = |text: &str| LiveOutcome::Committed {
         target_session: "x".into(),

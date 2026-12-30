@@ -2,6 +2,10 @@
 //! Time the first populated paint and the first paint with all rows. The
 //! explorer opens a 100-row tail. Ask for the rest immediately after that
 //! paint, without including the stage driver's 100 ms poll in either time.
+//!
+//! The idle stages say what a window nobody touches costs per second: the
+//! wakes of its event loop (the stage driver's own ten left out), those of
+//! the threads beside it, and CPU. The fake Host has remote control on.
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -28,34 +32,103 @@ pub(crate) fn measurement_tick() {
     MEASURING.with(|n| n.set(n.get() + 1));
 }
 
+/// What the process has spent so far.
+#[derive(Clone, Copy)]
+struct Spent {
+    at: Instant,
+    frames: u64,
+    recordings: u32,
+    measurements: u32,
+    loop_wakes: u64,
+    thread_wakes: u64,
+    ui: Duration,
+    process: Duration,
+}
+
+impl Spent {
+    fn now() -> Self {
+        Self {
+            at: Instant::now(),
+            frames: headless::frames_drawn(),
+            recordings: RECORDING.get(),
+            measurements: MEASURING.get(),
+            loop_wakes: headless::loop_wakes(),
+            thread_wakes: thread_wakes(),
+            ui: perf::thread_cpu(),
+            process: process_cpu(),
+        }
+    }
+}
+
+/// User and system time of every thread.
+#[cfg(windows)]
+fn process_cpu() -> Duration {
+    Duration::from_nanos(crate::platform::diagnostics::cpu_time(false).unwrap_or_default() as u64 * 100)
+}
+
+#[cfg(unix)]
+fn process_cpu() -> Duration {
+    // SAFETY: getrusage fills the zeroed struct it is given.
+    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) };
+    let part = |t: libc::timeval| Duration::new(t.tv_sec as u64, t.tv_usec as u32 * 1000);
+    part(usage.ru_utime) + part(usage.ru_stime)
+}
+
+/// One `/proc` status field, a number.
+fn status(path: &std::path::Path, field: &str) -> u64 {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| text.lines().find_map(|l| l.strip_prefix(field)?.split_whitespace().next()?.parse().ok()))
+        .unwrap_or(0)
+}
+
+/// How often the threads beside the UI thread slept and were woken.
+fn thread_wakes() -> u64 {
+    let ui = std::process::id().to_string();
+    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else { return 0 };
+    tasks
+        .flatten()
+        .filter(|task| task.file_name().to_string_lossy() != ui)
+        .map(|task| status(&task.path().join("status"), "voluntary_ctxt_switches:"))
+        .sum()
+}
+
 fn idle(name: &'static str, focused: bool, shown: bool, seconds: u64) -> Stage {
-    let mut start: Option<(Instant, u64, u32, u32, Duration)> = None;
+    let mut start: Option<Spent> = None;
+    let mut driven = 0;
     (
         name,
-        Box::new(move |_, window, _| {
-            let Some((at, frames, recordings, measurements, cpu)) = start else {
-                desktop::headless_focus(focused);
-                desktop::set_shown(window, shown);
-                check(desktop::window_focused() == focused, name);
-                start = Some((
-                    Instant::now(),
-                    headless::frames_drawn(),
-                    RECORDING.get(),
-                    MEASURING.get(),
-                    perf::thread_cpu(),
-                ));
+        Box::new(move |_, window, elapsed| {
+            let Some(before) = start else {
+                if driven == 0 {
+                    driven = 1;
+                    desktop::headless_focus(focused);
+                    desktop::set_shown(window, shown);
+                    check(desktop::window_focused() == focused, name);
+                }
+                // What the change of focus itself asks for is over by then.
+                if elapsed >= Duration::from_millis(500) {
+                    driven = 0;
+                    start = Some(Spent::now());
+                }
                 return false;
             };
-            if at.elapsed() < Duration::from_secs(seconds) {
+            driven += 1;
+            if before.at.elapsed() < Duration::from_secs(seconds) {
                 return false;
             }
+            let after = Spent::now();
+            let took = after.at.duration_since(before.at).as_secs_f64();
             println!(
-                "perf {name} {:.3}s recording={} measurement={} frames={} UI-CPU={:.2}ms",
-                at.elapsed().as_secs_f64(),
-                RECORDING.get() - recordings,
-                MEASURING.get() - measurements,
-                headless::frames_drawn() - frames,
-                perf::ms(perf::thread_cpu().saturating_sub(cpu))
+                "perf {name} {took:.3}s recording={} measurement={} frames={} loop-wakes={:.1}/s thread-wakes={:.1}/s UI-CPU={:.2}ms/s CPU={:.2}ms/s",
+                after.recordings - before.recordings,
+                after.measurements - before.measurements,
+                after.frames - before.frames,
+                (after.loop_wakes - before.loop_wakes).saturating_sub(driven) as f64 / took,
+                (after.thread_wakes - before.thread_wakes) as f64 / took,
+                perf::ms(after.ui - before.ui) / took,
+                perf::ms(after.process - before.process) / took,
             );
             true
         }),
@@ -99,7 +172,8 @@ fn report(label: &str, values: &mut [f64]) {
 }
 
 fn opens() -> Stage {
-    let mut samples: [Vec<f64>; 3] = Default::default();
+    let mut samples: [Vec<f64>; 5] = Default::default();
+    let mut spent = Duration::ZERO;
     let mut next = 0;
     let done = Rc::new(Cell::new(None));
     let mut opening = false;
@@ -125,10 +199,11 @@ fn opens() -> Stage {
                     samples[0].push(first);
                 }
                 samples[if warm { 2 } else { 1 }].push(full);
+                samples[if warm { 4 } else { 3 }].push(perf::ms(process_cpu() - spent));
                 opening = false;
                 next += 1;
                 if next == 2 * CHATS {
-                    for (label, values) in ["cold tail", "cold full", "warm full"].into_iter().zip(&mut samples) {
+                    for (label, values) in ["cold tail", "cold full", "warm full", "cold CPU", "warm CPU"].into_iter().zip(&mut samples) {
                         report(label, values);
                     }
                     return true;
@@ -148,6 +223,7 @@ fn opens() -> Stage {
             let last = format!("{chat}-{}", ROWS - 1);
             let result = done.clone();
             let first = Cell::new(None);
+            spent = process_cpu();
             let at = Instant::now();
             headless::after_draw(Some(Box::new(move || {
                 if result.get().is_some() {
@@ -217,7 +293,12 @@ pub(super) fn run() {
             Box::new(|app, window, _| {
                 desktop::set_shown(window, true);
                 let (known, missing) = app.measured_height("").1;
-                known > 0 && missing == 0
+                let resumed = known > 0 && missing == 0;
+                if resumed {
+                    let peak = status(std::path::Path::new("/proc/self/status"), "VmHWM:");
+                    println!("perf peak RSS {:.1} MB", peak as f64 / 1024.0);
+                }
+                resumed
             }),
         ),
     ];

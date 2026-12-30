@@ -287,6 +287,7 @@ pub fn pump() {
     crate::control::revision_seen(app.engine.borrow().control_revision());
     if !changes.is_empty() {
         platform::diagnostics::active();
+        crate::control::soon();
         let engine = started.elapsed();
         app.refresh(&changes);
         playback::refresh_overlays(&app);
@@ -334,6 +335,7 @@ pub fn pump_pending(app: &Rc<App>) {
 }
 
 fn pump_showing(app: &Rc<App>, sessions: Vec<String>) {
+    crate::control::soon();
     let started = std::time::Instant::now();
     let mut changes = app.engine.borrow_mut().pump();
     changes.extend(sessions.into_iter().map(Change::Conversation));

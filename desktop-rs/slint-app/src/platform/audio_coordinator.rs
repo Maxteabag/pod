@@ -59,6 +59,9 @@ struct Shared {
 pub struct Coordinator {
     shared: Arc<Mutex<Shared>>,
     sink: Sink,
+    /// Ends the owner's rest (`rests`): there is something to do again.
+    #[cfg(target_os = "linux")]
+    due: Arc<tokio::sync::Notify>,
 }
 
 fn lock(shared: &Mutex<Shared>) -> std::sync::MutexGuard<'_, Shared> {
@@ -172,7 +175,12 @@ impl AudioBus {
 
 impl Coordinator {
     pub fn new(sink: Sink) -> Self {
-        Self { shared: Arc::default(), sink }
+        Self {
+            shared: Arc::default(),
+            sink,
+            #[cfg(target_os = "linux")]
+            due: Arc::default(),
+        }
     }
 
     pub fn configured(&self) -> bool {
@@ -242,12 +250,35 @@ impl Coordinator {
             }
             loop {
                 coordinator.tick(generation).await;
-                tokio::time::sleep(Duration::from_millis(TICK_MS)).await;
+                coordinator.pause(generation).await;
                 if lock(&coordinator.shared).generation != generation {
                     return;
                 }
             }
         });
+    }
+
+    /// The owner plays and answers on the bus, and with every clip handed
+    /// over it has nothing to poll. Another window's player is polled, and a
+    /// clip that could not be handed over is offered again.
+    #[cfg(target_os = "linux")]
+    fn rests(&self, generation: u64) -> bool {
+        let state = lock(&self.shared);
+        state.generation == generation && state.owner && state.outbox.is_empty()
+    }
+
+    /// Until the next tick: `TICK_MS`, or for a resting owner until a clip
+    /// is left waiting or the election ends.
+    #[cfg(target_os = "linux")]
+    async fn pause(&self, generation: u64) {
+        let mut due = std::pin::pin!(self.due.notified());
+        // Listening before looking: a clip left between the two is heard.
+        due.as_mut().enable();
+        if self.rests(generation) {
+            due.await;
+        } else {
+            tokio::time::sleep(Duration::from_millis(TICK_MS)).await;
+        }
     }
 
     /// Leaves the election; an owner gives the name up for the next window.
@@ -257,6 +288,8 @@ impl Coordinator {
             let generation = state.generation + 1;
             std::mem::replace(&mut *state, Shared { generation, ..Default::default() })
         };
+        #[cfg(target_os = "linux")]
+        self.due.notify_waiters();
         let was_owner = old.owner;
         #[cfg(not(target_os = "linux"))]
         drop(old);
@@ -488,7 +521,12 @@ impl Coordinator {
             }
         }
         let (coordinator, generation) = (self.clone(), lock(&self.shared).generation);
-        crate::platform::runtime::handle().spawn(async move { coordinator.tick(generation).await });
+        crate::platform::runtime::handle().spawn(async move {
+            coordinator.tick(generation).await;
+            if !lock(&coordinator.shared).outbox.is_empty() {
+                coordinator.due.notify_waiters();
+            }
+        });
     }
 
     /// `asked` is true only for the reader's own playback control (a stop,
@@ -573,5 +611,51 @@ impl Coordinator {
         if state.owner {
             state.state = State { muted: false, playing, paused, available };
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    fn owner() -> Coordinator {
+        let coordinator = Coordinator::new(Arc::new(|_| {}));
+        lock(&coordinator.shared).owner = true;
+        coordinator
+    }
+
+    /// Whether a pause that begins now ends within a few ticks.
+    async fn ticks_again(coordinator: &Coordinator) -> bool {
+        tokio::time::timeout(Duration::from_millis(TICK_MS * 3), coordinator.pause(0)).await.is_ok()
+    }
+
+    fn run(test: impl Future<Output = ()>) {
+        tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap().block_on(test);
+    }
+
+    #[test]
+    fn only_an_owner_with_nothing_to_hand_over_rests() {
+        run(async {
+            let coordinator = owner();
+            assert!(!ticks_again(&coordinator).await, "nothing to do");
+            lock(&coordinator.shared).outbox.push(("clip".into(), Object::new()));
+            assert!(ticks_again(&coordinator).await, "a clip is offered again");
+            let mirror = Coordinator::new(Arc::new(|_| {}));
+            assert!(ticks_again(&mirror).await, "another window's player is polled");
+        });
+    }
+
+    #[test]
+    fn leaving_the_election_ends_the_owners_rest() {
+        run(async {
+            let coordinator = owner();
+            let leaving = coordinator.clone();
+            let leave = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(50));
+                leaving.stop();
+            });
+            assert!(ticks_again(&coordinator).await);
+            leave.join().unwrap();
+        });
     }
 }

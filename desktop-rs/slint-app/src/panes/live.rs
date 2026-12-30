@@ -315,6 +315,8 @@ impl App {
                 || preference
                 || pane.dirty_messages
                 || changes.iter().any(|c| matches!(c, Change::Narrator | Change::Updates) || matches!(c, Change::Conversation(s) if *s == session));
+            // A read that brought nothing new leaves the rows as they are.
+            let history_read = changes.iter().any(|c| matches!(c, Change::HistoryRead(s) if *s == session));
             let live_only = !full_conv && changes.iter().any(|c| matches!(c, Change::Live(s) if *s == session));
             let composer = fresh
                 || everything
@@ -331,7 +333,7 @@ impl App {
                     pane.dirty_messages = true;
                     sync_pictures = true;
                 }
-                if full_conv || live_only {
+                if full_conv || history_read || live_only {
                     pane.dirty_messages = true;
                 }
                 if composer || everything || avatar_only || changes.contains(&Change::HostDown) {
@@ -353,6 +355,8 @@ impl App {
                 }
                 self.messages(pane);
                 sync_pictures |= had_images || pane.has_images;
+            } else if history_read && !pane.dirty_messages {
+                self.fill_conversation(pane, !pane.fill.0.is_empty());
             }
             // A portrait made since: the header's avatar takes it.
             if avatar_only {
@@ -369,7 +373,7 @@ impl App {
                 pane.view = view;
             }
             if composer || everything || changes.contains(&Change::HostDown) { crate::host_down_view::pane(&self.engine.borrow(), &mut pane.view, &session); }
-            if full_conv || live_only || composer || changes.contains(&Change::Connection) {
+            if full_conv || history_read || live_only || composer || changes.contains(&Change::Connection) {
                 let engine = self.engine.borrow();
                 pane.view.branch_ready = engine.branch_ready(&session);
                 pane.view.history_offered = engine.history_offered(&session);
