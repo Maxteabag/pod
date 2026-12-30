@@ -297,8 +297,6 @@ pub const ABSENT: &[(&str, &str)] = &[
 /// Names shaped like a variable in a file that reads the environment that are not read from it:
 /// a marker, a word of a protocol, a file's name.
 pub const NOT_READ: &[&str] = &[
-    // Base32 alphabet literal in agy_acp/lane.rs.
-    "0123456789abcdefghijklmnopqrstuv",
     // Attention arbiter verdict & schema literals, never environment variables.
     "ASKED_AS",
     // Native artifact / dashboard / widget hooks receive these from the current action and

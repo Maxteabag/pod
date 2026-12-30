@@ -408,6 +408,7 @@ fn every_variable_the_hosts_crates_read_is_one_the_harness_decided_on() {
             }
         }
     }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
     assert!(files.len() > 100, "the scan found {} files", files.len());
     let shaped = |word: &str| {
         let upper = word.len() > 1
@@ -425,9 +426,8 @@ fn every_variable_the_hosts_crates_read_is_one_the_harness_decided_on() {
             .filter(|word| shaped(word))
             .collect()
     };
-    // The constants of the workspace that are text: by their names.
-    let mut constants = std::collections::BTreeMap::new();
-    for (_, text) in &files {
+    let parse_constants = |text: &str| -> std::collections::BTreeMap<String, String> {
+        let mut found = std::collections::BTreeMap::new();
         for line in text.lines() {
             let line = line
                 .trim_start()
@@ -437,9 +437,16 @@ fn every_variable_the_hosts_crates_read_is_one_the_harness_decided_on() {
                 && let Some((name, value)) = rest.split_once(": &str = \"")
                 && let Some((value, _)) = value.split_once('"')
             {
-                constants.insert(name.to_string(), value.to_string());
+                found.insert(name.to_string(), value.to_string());
             }
         }
+        found
+    };
+    // The constants of the workspace that are text: by their names. Same-file constants win
+    // over unrelated modules so local names like `TOKEN` stay deterministic across filesystems.
+    let mut constants = std::collections::BTreeMap::new();
+    for (_, text) in &files {
+        constants.extend(parse_constants(text));
     }
     let reads = ["env::var(", "var_os(", "env::vars("];
     let mut read = std::collections::BTreeMap::<String, String>::new();
@@ -447,6 +454,7 @@ fn every_variable_the_hosts_crates_read_is_one_the_harness_decided_on() {
         if !reads.iter().any(|mark| text.contains(mark)) {
             continue;
         }
+        let local_constants = parse_constants(text);
         let file = path.strip_prefix(&crates).unwrap().display().to_string();
         for name in strings(text) {
             read.entry(name).or_insert_with(|| file.clone());
@@ -459,7 +467,11 @@ fn every_variable_the_hosts_crates_read_is_one_the_harness_decided_on() {
                     .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == ':')
                     .collect();
                 let last = named.rsplit("::").next().unwrap_or_default();
-                if let Some(value) = constants.get(last) {
+                let value = (!named.contains("::"))
+                    .then(|| local_constants.get(last))
+                    .flatten()
+                    .or_else(|| constants.get(last));
+                if let Some(value) = value {
                     read.entry(value.clone()).or_insert_with(|| file.clone());
                 }
             }
