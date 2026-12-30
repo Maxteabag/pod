@@ -2,15 +2,33 @@
 
 Scope of the audit is the Rust Host at `8dcb7ec0f1`. The accompanying change
 checks the source on the agent thread for fresh, compacted and restored
-chats. Automatic rotation remains a proposal.
+chats. Automatic rotation remains off.
+
+## Performance evidence gate
+
+**Failed for an on-demand, single-reply handoff.** In the
+[paired ACP experiment](../../evals/session_rotation/README.md), preparing
+the brief and answering took longer than the full log in 19 of 20 pairs.
+Both conditions passed every synthetic task. The shorter reply latency
+with a brief already in hand excludes its preparation. Reuse across later
+turns remains unverified.
+
+**Unverified for production.** The writer check is a correctness fix.
+Its CPU, memory, latency and token effects have no paired benchmark.
+The architecture below is a design for evaluation. There is no measured
+performance claim for automatic rotation, generation switching, idle lane
+retirement, background preparation, native disk compaction, segmented
+summaries, or any change to the Host. The earlier pilot data below lack
+paired CPU and tail latency measurements. They cannot establish a speedup
+or eliminate the possibility of a quality regression.
 
 ## Three things that grow independently
 
 The Host keeps an agent log and turn spools. The tool keeps its native
-session. An optional lane may keep a process warm. Evicting an idle lane can
-free RAM while the next turn reopens the same native history. A provider
-cache hit can save work while the same input still occupies the context
-window. The Host already shares a memory budget across lanes and evicts idle
+session. An optional lane may keep a process warm. Eviction ends an idle process
+while the next turn can reopen the same native history. A provider
+cache hit still counts toward input context when the tool reports a cached
+prefix. The Host already shares a memory budget across lanes and evicts idle
 ones (`clarp-host/src/lane/{mod,room}.rs`).
 
 - **Claude** resumes a project JSONL by ID. It alone implements
@@ -93,14 +111,14 @@ log and spool, reseeding, indexing the archive and updating fleet identity
 remain separate operations. A crash or I/O failure between them can lose
 state (`clarp-host/src/agent/services.rs`).
 
-## Recommended order
+## Unverified design for evaluation
 
 1. Keep automatic switches off. Record per-agent observations on completed
    turns with backend, binding, native ID, turn count, last request context
    and window, cache reads and writes where reported, native and Host bytes
    including WAL, and lane PSS. Keep missing readings unknown. For shared
    files report their scope. Separate memory pressure, disk growth and
-   prompt pressure. First retire eligible idle processes for RAM pressure.
+   prompt pressure. Measure idle process retirement separately under memory pressure.
 2. Make rotation recoverable. Persist a request keyed by agent, conversation,
    revision and binding. Stage the complete old journal, bodies, spool and
    immutable native reference under the original access policy. Preserve
@@ -131,7 +149,7 @@ state (`clarp-host/src/agent/services.rs`).
    cold reopen and cache loss. Verify that the previous record remains
    retrievable. A summary alone cannot guarantee lossless recall.
 
-## Synthetic continuity measurements
+## Earlier synthetic pilots (incomplete for the performance gate)
 
 Each trial serialized N user and assistant pairs as text. Numbered checks
 and acknowledgments surrounded 12 shuffled facts spanning the history.
