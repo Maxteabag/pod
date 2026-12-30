@@ -13,6 +13,11 @@ pub fn text(value: &Value, key: &str) -> String {
     }
 }
 
+/// Whether two lines say the same, however they are spaced.
+pub(crate) fn same_words(a: &str, b: &str) -> bool {
+    a.split_whitespace().eq(b.split_whitespace())
+}
+
 /// Borrow large bodies and patches while keeping the number-to-text fallback.
 pub(super) fn body_text<'a>(artifact: &'a Value, key: &str) -> std::borrow::Cow<'a, str> {
     match artifact.get(key) {

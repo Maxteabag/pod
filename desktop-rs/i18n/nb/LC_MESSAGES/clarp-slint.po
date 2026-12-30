@@ -523,10 +523,6 @@ msgstr "Svar"
 msgid "Answer a call from an agent."
 msgstr "Svar på et anrop fra en agent."
 
-#. decision card once answered: the answer was kept
-msgid "Answer saved"
-msgstr "Svar lagret"
-
 #. chat, chip on an answered question card when the answer has no words of its own (past participle)
 #. chat, compact form card once answered (past participle)
 msgid "Answered"
@@ -8672,6 +8668,10 @@ msgstr "Type-ID"
 msgid "Type to find a font"
 msgstr "Skriv for å finne en skrift"
 
+#. decision card asking for a typed value such as a code: opens the text field, and its placeholder (imperative)
+msgid "Type your answer"
+msgstr "Skriv svaret ditt"
+
 #. Updates page, title at the top (noun, plural; written in capitals where the script has them)
 msgid "UPDATES"
 msgstr "OPPDATERINGER"
@@ -9227,12 +9227,6 @@ msgstr "Arbeidsområde {}"
 #. code viewer, accessibility label of the toggle icon button that wraps long lines (an action)
 msgid "Wrap lines"
 msgstr "Bryt linjer"
-
-#. decision card in the chat, placeholder of the last option's text field, where the user types an answer of their own instead of picking one
-#. decision card in the chat, accessibility label of the text field for an answer of the user's own
-#. answered decision card in the chat, the last option (not chosen): an answer of the user's own
-msgid "Write my own answer"
-msgstr "Skriv mitt eget svar"
 
 #. Settings page and Ctrl+K, the line under the setting “Export settings” saying what it does
 msgid "Writes every preference to ~/Downloads/pod-settings.json to keep or share."

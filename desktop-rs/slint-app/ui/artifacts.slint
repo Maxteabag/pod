@@ -40,6 +40,8 @@ export component ArtifactCard inherits Rectangle {
     }
     property <color> tint: ArtifactLook.tint(root.artifact.kind, root.artifact.failed);
     property <bool> decision: root.artifact.kind == "decision" || root.artifact.kind == "question";
+    // A decision is headed by what it asks; its title only stands in.
+    property <string> heading: root.decision && root.artifact.question != "" ? root.artifact.question : root.artifact.title;
     property <bool> inline-file-info: root.artifact.file-info != "" && root.artifact.action != "";
     property <bool> show-hints: root.artifact.hints.length > 0
         && (root.artifact.kind == "native_ui" || (root.artifact.selected && Focus.mode == "pane"));
@@ -66,7 +68,7 @@ export component ArtifactCard inherits Rectangle {
         : root.html ? "html-card:" + root.artifact.id
         : root.artifact.kind == "native_ui" ? "native-card:" + root.artifact.id
         : root.decision ? "decision-card:" + root.artifact.id : "";
-    accessible-label: root.artifact.label + " " + root.artifact.title;
+    accessible-label: root.artifact.label + " " + root.heading;
     accessible-description: root.artifact.action;
     function activate-card() {
         if (root.measuring || root.artifact.action == "") { return; }
@@ -116,7 +118,7 @@ export component ArtifactCard inherits Rectangle {
                 horizontal-stretch: 1;
                 spacing: Space.pin;
                 Text {
-                    text: root.artifact.title;
+                    text: root.heading;
                     color: Palette.text;
                     font-size: ChatText.lead;
                     font-weight: 600;

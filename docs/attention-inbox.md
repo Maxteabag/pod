@@ -13,7 +13,8 @@ remain reachable. Unread chat is not automatically a completed deliverable.
 
 Both Updates and the originating conversation render the same native question
 control: two or more options with stable IDs, optional descriptions and a
-recommended option, plus **Write my own answer**. Selecting an option does not
+recommended option, plus **Write my own answer** (not in Pod Desktop's chat
+cards, where the user replies in the chat instead). Selecting an option does not
 submit it; the user explicitly sends the selected or custom answer. Existing
 Yes/No approvals remain explicit authorization requests. An ordinary question
 answer does not grant unrelated authorization.

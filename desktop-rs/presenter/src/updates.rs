@@ -4,7 +4,7 @@ use clarp_core::json::{self, Object};
 use clarp_core::tr;
 use serde_json::Value;
 
-use crate::artifacts::card_label;
+use crate::artifacts::{card_label, same_words};
 use crate::ports::{Presenter, UpdatesDataPort};
 use crate::processes::{is_active_job, status_word};
 
@@ -306,15 +306,24 @@ pub fn project_attention(port: &(impl UpdatesDataPort + ?Sized), item: &Object) 
         (false, true) => name,
         (false, false) => format!("{name} ({host})"),
     };
+    // i18n: updates, a decision without a title (noun)
+    let title = first(item, &["title"], &tr!("Decision"));
+    let mut question = first(item, &["question", "summary"], "");
+    let mut context = text(item, "context");
+    if same_words(&context, &title) || same_words(&context, &question) {
+        context.clear();
+    }
+    if same_words(&question, &title) {
+        question.clear();
+    }
     AttentionVm {
         can_snooze: !id.is_empty() && port.can_snooze_decision(&session),
         session,
         artifact_id: text(item, "artifact_id"),
         pending: port.update_action_pending("decision", &id),
-        // i18n: updates, a decision without a title (noun)
-        title: first(item, &["title"], &tr!("Decision")),
-        question: first(item, &["question", "summary"], ""),
-        context: text(item, "context"),
+        title,
+        question,
+        context,
         meta,
         // i18n: decision card, answer button that declines, when the agent names none
         no_label: first(item, &["no_label"], &tr!("answer" => "No")),

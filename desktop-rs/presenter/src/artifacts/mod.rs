@@ -10,6 +10,7 @@ pub use card::project_artifact_card;
 pub use detail::{
     CardHintInput, goal_history_lines, has_artifact_detail, plan_outcome, project_artifact_detail, project_card_hints,
 };
+pub(crate) use helpers::same_words;
 pub use helpers::{
     badge, card_label, clipped_cells, clock_now, countdown, epoch, host_path, https_sources,
     is_drawn_render_spec, is_report, markdown_table, number, plan_items, plan_steps_markdown,
@@ -77,12 +78,12 @@ pub struct ArtifactCardVm {
     pub options: Vec<ArtifactOptionVm>,
     pub pending: bool,
     pub chosen: i32,
+    /// A request for a typed value: the card has a field, not choices.
     pub allow_custom: bool,
     pub meta: String,
     pub resolved: String,
     pub resolved_ok: bool,
     pub answer: String,
-    pub draft: String,
     pub delivery: String,
     pub data_note: String,
     pub head: Vec<String>,

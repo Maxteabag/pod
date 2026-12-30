@@ -1,5 +1,5 @@
 use super::*;
-use crate::e2e::native_ui_checks::{click, element};
+use crate::e2e::native_ui_checks::{click, drawn_in, element};
 
 // ---- decision
 
@@ -15,6 +15,8 @@ pub(super) fn decision_stages(out: &str) -> Vec<Stage> {
             }
             let deploy = card(window, "dec-deploy").expect("deploy");
             check(deploy.label == "Decision" && deploy.pending && deploy.approval, &format!("a pending approval: {:?} pending {} approval {}", deploy.label, deploy.pending, deploy.approval));
+            check(drawn_in("dec-click", "Back up every night at 03:00?") == 1 && drawn_in("dec-click", "Turn on the nightly backups") == 0,
+                "an approval's question is its only heading");
             check(deploy.question == "Deploy the billing migration tonight?" && deploy.context.starts_with("All checks are green"), &format!("it asks its question with its context: {:?}", deploy.question));
             check(deploy.meta.contains("Blocks the release train") && deploy.meta.contains("Needs a closer look") && deploy.meta.contains("Time sensitive"), &format!("why, how much effort, how urgent: {:?}", deploy.meta));
             let labels: Vec<String> = deploy.options.iter().map(|o| o.label.to_string()).collect();
@@ -134,10 +136,16 @@ pub(super) fn decision_stages(out: &str) -> Vec<Stage> {
 
 // ---- question
 
+/// The keyboard is on the card and the card is on screen: until then its
+/// digits do nothing.
+fn landed(app: &crate::App, window: &crate::AppWindow, id: &str) -> bool {
+    selected(window) == id && crate::artifacts_view::selected(app).as_deref() == Some(id)
+}
+
 pub(super) fn question_stages(out: &str) -> Vec<Stage> {
     let (out, out2, out3) = (out.to_owned(), out.to_owned(), out.to_owned());
-    let draft_out = out.clone();
-    let ids = ["q-trip", "q-custom", "q-picked", "q-written", "q-ranking", "q-escape", "q-click"];
+    let (draft_out, settled_out) = (out.clone(), out.clone());
+    let ids = ["q-trip", "q-custom", "q-code", "q-picked", "q-written", "q-ranking", "q-escape", "q-click"];
     let tall: Rc<Cell<f32>> = Rc::default();
     let tall2 = tall.clone();
     let mut stages = load_chat("art-question", &["question"]);
@@ -147,7 +155,7 @@ pub(super) fn question_stages(out: &str) -> Vec<Stage> {
                 return false;
             }
             let trip = card(window, "q-trip").expect("trip");
-            check(trip.label == "Question" && trip.pending && !trip.approval && trip.allow_custom, &format!("a pending question with a custom answer: {:?} {} {} {}", trip.label, trip.pending, trip.approval, trip.allow_custom));
+            check(trip.label == "Question" && trip.pending && !trip.approval && !trip.allow_custom, &format!("a pending question offers its options and no field: {:?} {} {} {}", trip.label, trip.pending, trip.approval, trip.allow_custom));
             let options: Vec<(String, String, bool)> = trip.options.iter().map(|o| (o.label.to_string(), o.detail.to_string(), o.recommended)).collect();
             check(
                 options.len() == 3 && options[0] == ("Bergen".into(), "Fjords and rain; seven hours by train from Oslo.".into(), false) && options[1].2 && !options[2].2,
@@ -155,9 +163,9 @@ pub(super) fn question_stages(out: &str) -> Vec<Stage> {
             );
             check(trip.meta.contains("About a minute") && trip.context.starts_with("Budget is 40k"), &format!("its effort and context: {:?}", trip.meta));
             let picked = card(window, "q-picked").expect("picked");
-            check(!picked.pending && picked.resolved == "Answer saved" && picked.answer == "SQLite" && picked.chosen == 1, &format!("an answered one names the option, marked: {:?} {:?} {}", picked.resolved, picked.answer, picked.chosen));
+            check(!picked.pending && picked.resolved.is_empty() && picked.answer.is_empty() && picked.chosen == 1, &format!("an answered one marks the option and adds no line: {:?} {:?} {}", picked.resolved, picked.answer, picked.chosen));
             let written = card(window, "q-written").expect("written");
-            check(written.answer == "Let's call it Fjord instead" && written.draft == "Let's call it Fjord instead", &format!("or the answer written: {:?}", written.answer));
+            check(written.answer == "Let's call it Fjord instead" && written.resolved.is_empty() && written.chosen == -1, &format!("words sent from another device show as they were written: {:?}", written.answer));
             let ranking = card(window, "q-ranking").expect("ranking");
             check(ranking.options.row_count() == 0 && ranking.meta.contains("Update Pod"), &format!("a kind of question this app cannot answer says so: {:?}", ranking.meta));
             app.focus_transcript();
@@ -208,38 +216,57 @@ pub(super) fn question_stages(out: &str) -> Vec<Stage> {
         })),
         ("question answered", Box::new(|_, window, elapsed| {
             let sent = posts("/decisions/q-trip/resolve");
-            let shown = card(window, "q-trip").is_some_and(|c| c.resolved == "Answer saved" && c.answer == "Tromsø");
+            let shown = card(window, "q-trip").is_some_and(|c| !c.pending && c.chosen == 1 && c.resolved.is_empty() && c.answer.is_empty());
             if (sent.is_empty() || !shown) && elapsed < Duration::from_secs(4) {
                 return false;
             }
             let body = sent.last().map(|e| e["body"].clone()).unwrap_or(Value::Null);
             check(body == json!({"answer": {"option_id": "tromso"}, "expected_revision": 7}), &format!("2 again sends the chosen option: {body}"));
-            check(shown, "the card shows the answer saved");
+            check(shown, "the card marks the option");
+            headless::press("j");
+            true
+        })),
+        ("choices take no typed answer", Box::new(move |app, window, elapsed| {
+            if !landed(app, window, "q-custom") {
+                return elapsed > Duration::from_secs(2) && { check(false, &format!("J moves to the next question: {:?}", selected(window))); true };
+            }
+            // One heading, the question; the card's title is not drawn too.
+            check(drawn_in("q-custom", "Which day suits the demo?") == 1 && drawn_in("q-custom", "Pick the demo day") == 0,
+                "the question is the card's only heading");
+            check(element("decision-custom:q-custom").is_none() && element("decision-send:q-custom").is_none()
+                && element("decision-choice:q-custom:1").is_some(), "the card offers its options and no answer of one's own");
+            // The number after the last option does nothing.
+            headless::press("3");
+            check(card(window, "q-custom").is_some_and(|c| c.chosen == -1 && !c.editing) && crate::commands::context(app, window) == "pane",
+                "3 opens nothing on a question with two options");
+            shot(&settled_out, "artifacts-04d-question-settled");
+            // The option just marked says it; no line repeats it under the options.
+            check(drawn_in("q-trip", "Tromsø") == 1 && drawn_in("q-trip", "Answered") == 0, "the picked option is named once");
             headless::press("j");
             true
         })),
         ("custom answer", Box::new(move |app, window, elapsed| {
-            if selected(window) != "q-custom" {
+            if !landed(app, window, "q-code") {
                 return elapsed > Duration::from_secs(2) && {
                     check(false, &format!("J moves to the next question: {:?} (cursor {:?}, keyboard in {}, field {}) of {:?}", selected(window), app.artifact_cursor.borrow(), crate::commands::context(app, window), window.global::<ArtifactBridge>().get_editing(), crate::artifacts_view::on_screen(app)));
                     true
                 };
             }
-            check(element("decision-custom:q-custom").is_some() && element("decision-send:q-custom").is_none(),
-                "the custom option starts as a choice without an editor or Send button");
-            tall.set(height_of(app, "q-custom"));
-            // Its last number writes an answer of one's own.
-            headless::press("3");
+            check(element("decision-custom:q-code").is_some() && element("decision-send:q-code").is_none(),
+                "a request for a typed value starts closed, without an editor or Send button");
+            tall.set(height_of(app, "q-code"));
+            // Its only number opens the field.
+            headless::press("1");
             true
         })),
         ("writing", Box::new(|app, window, elapsed| {
-            let editing = card(window, "q-custom").is_some_and(|c| c.chosen == 2 && c.editing);
+            let editing = card(window, "q-code").is_some_and(|c| c.chosen == 0 && c.editing);
             if !editing || elapsed < Duration::from_millis(300) {
-                return elapsed > Duration::from_secs(2) && { check(false, "3 opens the answer of one's own"); true };
+                return elapsed > Duration::from_secs(2) && { check(false, "1 opens the field"); true };
             }
             check(crate::commands::context(app, window) == "composer", &format!("the keyboard types into it (letters are not shortcuts): context {}, field focused {}", crate::commands::context(app, window), window.global::<ArtifactBridge>().get_editing()));
-            check(element("decision-custom:q-custom").is_none() && element("decision-send:q-custom").is_some(),
-                "Send is available while the custom answer is active");
+            check(element("decision-custom:q-code").is_none() && element("decision-send:q-code").is_some(),
+                "Send is available while the field is open");
             headless::type_text("Friday, after lunch");
             true
         })),
@@ -247,25 +274,25 @@ pub(super) fn question_stages(out: &str) -> Vec<Stage> {
             if elapsed < Duration::from_millis(400) {
                 return false;
             }
-            let (before, after) = (tall2.get(), height_of(app, "q-custom"));
-            check(before > 0.0 && (before - after).abs() < 0.5, &format!("opening the answer of one's own and typing keep the card's height: {before} then {after}"));
+            let (before, after) = (tall2.get(), height_of(app, "q-code"));
+            check(before > 0.0 && (before - after).abs() < 0.5, &format!("opening the field and typing keep the card's height: {before} then {after}"));
             headless::press(slint::platform::Key::Return);
             true
         })),
         ("custom answer sent", Box::new(move |_, window, elapsed| {
-            let sent = posts("/decisions/q-custom/resolve");
-            let shown = card(window, "q-custom").is_some_and(|c| c.resolved == "Answer saved" && c.answer == "Friday, after lunch");
+            let sent = posts("/decisions/q-code/resolve");
+            let shown = card(window, "q-code").is_some_and(|c| c.resolved.is_empty() && c.answer == "Friday, after lunch") && drawn_in("q-code", "Friday, after lunch") == 1;
             if (sent.is_empty() || !shown) && elapsed < Duration::from_secs(4) {
                 return false;
             }
             let body = sent.last().map(|e| e["body"].clone()).unwrap_or(Value::Null);
             check(body == json!({"answer": {"text": "Friday, after lunch"}, "expected_revision": 7}), &format!("Enter in it sends the written answer: {body}"));
-            check(shown, "and the card shows it");
+            check(shown, "and the card shows it once");
             shot(&out, "artifacts-04-question");
             true
         })),
         ("keyboard back", Box::new(|_, window, elapsed| {
-            let back = report().transcript_focused && !window.global::<ArtifactBridge>().get_editing() && card(window, "q-custom").is_some_and(|c| !c.editing && !c.pending);
+            let back = report().transcript_focused && !window.global::<ArtifactBridge>().get_editing() && card(window, "q-code").is_some_and(|c| !c.editing && !c.pending);
             if !back && elapsed < Duration::from_secs(1) {
                 return false;
             }
@@ -283,19 +310,19 @@ pub(super) fn question_stages(out: &str) -> Vec<Stage> {
             true
         })),
         ("escape writing", Box::new(|app, window, elapsed| {
-            if selected(window) != "q-escape" {
+            if !landed(app, window, "q-escape") {
                 return elapsed > Duration::from_secs(2) && {
                     check(false, &format!("K reaches the question above the latest: {:?} (cursor {:?}) of {:?}", selected(window), app.artifact_cursor.borrow(), crate::artifacts_view::on_screen(app)));
                     true
                 };
             }
-            headless::press("3");
+            headless::press("1");
             true
         })),
         ("escape typed", Box::new(|app, window, elapsed| {
             let editing = window.global::<ArtifactBridge>().get_editing();
             if !editing {
-                return elapsed > Duration::from_secs(2) && { check(false, "3 opens its field"); true };
+                return elapsed > Duration::from_secs(2) && { check(false, "1 opens its field"); true };
             }
             headless::type_text("Somewhere warm");
             headless::press(slint::platform::Key::Escape);
@@ -350,10 +377,12 @@ pub(super) fn question_stages(out: &str) -> Vec<Stage> {
             true
         })),
         ("clicked question answered", Box::new(move |_, window, elapsed| {
-            let done = card(window, "q-click").is_some_and(|c| c.resolved == "Answer saved");
+            let done = card(window, "q-click").is_some_and(|c| !c.pending && c.chosen == 1);
             if !done || elapsed < Duration::from_millis(500) {
                 return elapsed > Duration::from_secs(4) && { check(false, "the clicked question is answered"); true };
             }
+            check(drawn_in("q-click", "Tea") == 1 && element("decision-choice:q-click:1").is_some_and(|e| e.accessible_checked() == Some(true)),
+                "the clicked option stays marked and is named once");
             shot(&out2, "artifacts-04b-question-clicked");
             true
         })),

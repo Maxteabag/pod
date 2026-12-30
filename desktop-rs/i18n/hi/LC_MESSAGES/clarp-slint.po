@@ -416,10 +416,6 @@ msgid ""
 msgstr ""
 "किसी दूसरी विंडो ने नया लेआउट सेव किया है। इस विंडो का लेआउट रिकवरी में रखा गया है।"
 
-#. decision card once answered: the answer was kept
-msgid "Answer saved"
-msgstr "जवाब सेव हो गया"
-
 #. chat, chip on an answered question card when the answer has no words of its own (past participle)
 #. chat, compact form card once answered (past participle)
 msgid "Answered"
@@ -2770,6 +2766,10 @@ msgstr ""
 #. Settings > connected computer, description under Kept processes & limits disclosure
 msgid "Tools kept running between messages, memory limits and the current load."
 msgstr "संदेशों के बीच चालू रखे गए टूल, मेमोरी की सीमाएं और मौजूदा लोड।"
+
+#. decision card asking for a typed value such as a code: opens the text field, and its placeholder (imperative)
+msgid "Type your answer"
+msgstr "अपना जवाब लिखें"
 
 #. Intentions list, filter for questions without an answer; {} is how many
 msgid "Unanswered ({})"
@@ -6858,12 +6858,6 @@ msgstr "वर्कस्पेस {}"
 #. code viewer, accessibility label of the toggle icon button that wraps long lines (an action)
 msgid "Wrap lines"
 msgstr "लाइनें रैप करें"
-
-#. decision card in the chat, placeholder of the last option's text field, where the user types an answer of their own instead of picking one
-#. decision card in the chat, accessibility label of the text field for an answer of the user's own
-#. answered decision card in the chat, the last option (not chosen): an answer of the user's own
-msgid "Write my own answer"
-msgstr "अपना जवाब लिखें"
 
 #. Settings page and Ctrl+K, the line under the setting “Export settings” saying what it does
 msgid "Writes every preference to ~/Downloads/pod-settings.json to keep or share."

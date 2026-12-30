@@ -347,12 +347,22 @@ fn fill_decision_fields(item: &mut ArtifactCardVm, artifact: &Value) {
     let status = text(decision, "status");
     item.question = text(decision, "question");
     item.context = text(decision, "context");
+    // The card has one heading: the question, or the title without one.
+    let heading = if item.question.trim().is_empty() {
+        item.question.clear();
+        &item.title
+    } else {
+        &item.question
+    };
+    if same_words(&item.context, heading) {
+        item.context.clear();
+    }
     // The Host also publishes the question as the artifact summary. The
     // card already wraps it in full, as it does the context.
     let repeated = |line: &str| {
-        [&item.question, &item.context]
+        [heading, &item.context]
             .iter()
-            .any(|body| body.split_whitespace().eq(line.split_whitespace()))
+            .any(|body| same_words(body, line))
     };
     if repeated(&item.summary) {
         item.summary.clear();
@@ -405,11 +415,9 @@ fn fill_decision_fields(item: &mut ArtifactCardVm, artifact: &Value) {
     };
     item.pending = status == "pending";
     item.chosen = -1;
-    item.allow_custom = !item.approval
-        && decision
-            .get("allow_custom_text")
-            .and_then(Value::as_bool)
-            == Some(true);
+    // A request for a typed value has no choices, so its card takes the text.
+    // Beside choices, the user's own words go in the chat the card is in.
+    item.allow_custom = response == "text_input";
     if response == "single_choice" {
         item.options = options.clone();
     }
@@ -447,7 +455,7 @@ fn fill_decision_fields(item: &mut ArtifactCardVm, artifact: &Value) {
             // i18n: decision card: the answer is urgent
             meta.push(tr!("Time sensitive"));
         }
-        if !item.approval && response != "single_choice" {
+        if !item.approval && !item.allow_custom && response != "single_choice" {
             // i18n: decision card: this app is too old for the kind of question asked
             meta.push(tr!("Update Pod to answer this kind of question"));
         }
@@ -458,8 +466,7 @@ fn fill_decision_fields(item: &mut ArtifactCardVm, artifact: &Value) {
         return;
     }
     let (resolved, ok) = match status.as_str() {
-        // i18n: decision card once answered: the answer was kept
-        "answered" => (tr!("Answer saved"), true),
+        "answered" => (settle_answer(item, &decision["answer"]), true),
         // i18n: chat, chip on a resolved decision card: the user approved it (past participle)
         "accepted" => (tr!("preview.decision.approved" => "Approved"), true),
         // i18n: chat, chip on a resolved decision card: the user declined it (past participle)
@@ -478,31 +485,36 @@ fn fill_decision_fields(item: &mut ArtifactCardVm, artifact: &Value) {
     };
     item.resolved = resolved;
     item.resolved_ok = ok;
-    let answer = decision.get("answer").cloned().unwrap_or(Value::Null);
-    let chosen = text(&answer, "option_id");
-    item.answer = [text(&answer, "text"), text(&answer, "label")]
-        .into_iter()
-        .find(|t| !t.is_empty())
-        .or_else(|| {
-            options
-                .iter()
-                .find(|o| !chosen.is_empty() && o.id == chosen.as_str())
-                .map(|o| o.label.clone())
-        })
-        .unwrap_or_default();
-    if !text(&answer, "text").is_empty() {
-        item.chosen = options.len() as i32;
-        item.draft = text(&answer, "text");
-    } else if let Some(index) = options
-        .iter()
-        .position(|o| !chosen.is_empty() && o.id == chosen.as_str())
-    {
-        item.chosen = index as i32;
-    }
     if decision.get("delivery_pending").and_then(Value::as_bool) == Some(true) {
         // i18n: decision card: the answer is kept and will reach the agent when it runs
         item.delivery = tr!("Saved. Waiting to deliver to the agent.");
     }
+}
+
+/// Marks the option that was picked, which says it all. Words no option on
+/// the card stands for are written out. Returns the state only when there is
+/// neither to show.
+fn settle_answer(item: &mut ArtifactCardVm, answer: &Value) -> String {
+    let id = text(answer, "option_id");
+    let words = [text(answer, "text"), text(answer, "label")]
+        .into_iter()
+        .find(|t| !t.trim().is_empty())
+        .unwrap_or_default();
+    if let Some(index) = item.options.iter().position(|o| {
+        if id.is_empty() {
+            o.label.trim() == words.trim()
+        } else {
+            o.id == id
+        }
+    }) {
+        item.chosen = index as i32;
+    } else if words.is_empty() {
+        // i18n: chat, chip on an answered question card when the answer has no words of its own (past participle)
+        return tr!("Answered");
+    } else {
+        item.answer = words;
+    }
+    String::new()
 }
 
 /// A read-only sample of the first visible content. Hidden tabs, folded

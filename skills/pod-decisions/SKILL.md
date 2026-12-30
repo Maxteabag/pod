@@ -217,6 +217,10 @@ back with status `answered` and the text, and the message says it is not approva
 no approval: read what they wrote, adjust, and ask again if you still need a yes. Apps that do
 not support these features show the cards as before.
 
+In Pod Desktop's chat, a card with choices offers only those choices. A user who wants something
+else says it in the chat, and the card stays open: act on what they wrote and withdraw the card
+if it answers it. A request for a typed value still has its text field there.
+
 ## Keep your requests current
 
 Updates is only useful if every card in it still matters. You own your cards:

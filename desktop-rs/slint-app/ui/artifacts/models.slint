@@ -172,7 +172,8 @@ export struct ArtifactItem {
     selected: bool,
     // decision / question: what is asked, why, how urgent; while pending
     // its answers (an approval's are Yes and No) and the one the keyboard
-    // chose (-1 for none); once answered, how, with what, delivered yet.
+    // chose (-1 for none). Once answered, a listed option is marked in place;
+    // only other outcomes, and words no option stands for, get a line.
     question: string,
     context: string,
     meta: string,
@@ -188,8 +189,8 @@ export struct ArtifactItem {
     resolved-ok: bool,
     answer: string,
     delivery: string,
-    // A question that takes an answer of one's own: its text, and whether
-    // the keyboard is writing it (its option is the last number).
+    // A request for a typed value, which has no options: its text, and
+    // whether the keyboard is writing it (it opens with 1).
     allow-custom: bool,
     draft: string,
     editing: bool,
@@ -283,7 +284,7 @@ export global ArtifactBridge {
     callback send(string);
     callback discard(string);
     callback snooze-decision(string, int, int);
-    // The answer of one's own as typed, and whether a card's field has the
+    // A requested value as typed, and whether a card's field has the
     // keyboard (letters then type, they are not shortcuts).
     callback draft-edited(string, string);
     in-out property <bool> editing;

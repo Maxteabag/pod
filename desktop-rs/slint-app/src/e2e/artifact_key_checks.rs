@@ -491,23 +491,23 @@ fn decision_stages(out: &str) -> Vec<Stage> {
     stages.extend(reach("q-trip-k"));
     stages.push(keys("question option", vec![c("2"), c("2")]));
     stages.push(wait_for("question answered", Duration::from_secs(4), |_, _| last_post("/decisions/q-trip-k/resolve")["answer"]["option_id"] == "tromso", "2 then 2 again answers a question with its second option"));
-    stages.extend(reach("q-custom-k"));
-    stages.push(keys("own answer", vec![c("3")]));
-    stages.push(("own answer typed", Box::new(|app, window, elapsed| {
-        let editing = card("q-custom-k").is_some_and(|c| c.editing) && crate::commands::context(app, window) == "composer";
+    stages.extend(reach("q-code-k"));
+    stages.push(keys("typed answer", vec![c("1")]));
+    stages.push(("typed answer typed", Box::new(|app, window, elapsed| {
+        let editing = card("q-code-k").is_some_and(|c| c.editing) && crate::commands::context(app, window) == "composer";
         if !editing {
-            return elapsed > Duration::from_secs(2) && { check(false, "the last number opens the answer of one's own, typing into it"); true };
+            return elapsed > Duration::from_secs(2) && { check(false, "1 opens the field of a request for a typed value"); true };
         }
         headless::type_text("Friday, after lunch");
         headless::press(Key::Return);
         true
     })));
-    stages.push(wait_for("own answer sent", Duration::from_secs(4), |_, _| last_post("/decisions/q-custom-k/resolve")["answer"]["text"] == "Friday, after lunch", "Enter in it sends the written answer"));
+    stages.push(wait_for("typed answer sent", Duration::from_secs(4), |_, _| last_post("/decisions/q-code-k/resolve")["answer"]["text"] == "Friday, after lunch", "Enter in it sends what was typed"));
     stages.extend(reach("q-escape-k"));
-    stages.push(keys("own answer kept", vec![c("3")]));
-    stages.push(("own answer escaped", Box::new(|_, window, elapsed| {
+    stages.push(keys("typed answer kept", vec![c("1")]));
+    stages.push(("typed answer escaped", Box::new(|_, window, elapsed| {
         if !window.global::<crate::ArtifactBridge>().get_editing() {
-            return elapsed > Duration::from_secs(2) && { check(false, "3 opens its field"); true };
+            return elapsed > Duration::from_secs(2) && { check(false, "1 opens its field"); true };
         }
         headless::type_text("Somewhere warm");
         headless::press(Key::Escape);

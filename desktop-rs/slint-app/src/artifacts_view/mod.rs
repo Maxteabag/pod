@@ -137,7 +137,6 @@ pub fn artifact_item(artifact: &Value) -> ArtifactItem {
         resolved: vm.resolved.into(),
         resolved_ok: vm.resolved_ok,
         answer: vm.answer.into(),
-        draft: vm.draft.into(),
         delivery: vm.delivery.into(),
         data_note: vm.data_note.into(),
         head: if head.is_empty() {
@@ -503,7 +502,7 @@ pub fn send(app: &App, id: &str) {
             return;
         }
         if written.is_empty() {
-            // i18n: decision card status: Send was pressed with the own-answer field empty
+            // i18n: decision card status: Send was pressed with the answer field empty
             app.engine
                 .borrow_mut()
                 // i18n: Artifact question form, validation message prompting the user to write a custom answer

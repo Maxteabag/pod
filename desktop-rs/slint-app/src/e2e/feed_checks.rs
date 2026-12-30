@@ -449,6 +449,8 @@ pub(super) fn decision_snooze_check(out: String) {
             check(!card.question.is_empty() && !card.context.is_empty()
                 && card.summary.is_empty() && card.meta.is_empty() && !card.keep_line,
                 "the card keeps the full question and context without duplicate lines");
+            check(native_ui_checks::drawn_in("ferry", &card.question) == 1 && native_ui_checks::drawn_in("ferry", &card.title) == 0,
+                "the question is the card's only heading");
             headless::pointer_exit();
             true
         })),

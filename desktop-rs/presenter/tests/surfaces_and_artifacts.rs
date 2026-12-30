@@ -133,6 +133,10 @@ fn updates_presenter_filters_ci_runs_and_projects_armed_delete() {
     assert_eq!(vm.attention_count, 1);
     assert!(vm.attention[0].pending);
     assert_eq!(vm.attention[0].meta, "Ada (host-a)");
+    assert_eq!((vm.attention[0].title.as_str(), vm.attention[0].question.as_str()), ("Approve deploy", "Ship now?"));
+    let repeated = clarp_presenter::updates::project_attention(&port, json!({
+        "title": "Ship now?", "question": "Ship now?", "context": "Ship  now?"}).as_object().unwrap());
+    assert!(repeated.question.is_empty() && repeated.context.is_empty(), "Updates says each line once");
     assert_eq!(vm.jobs[0].status, "", "the spinner says that it runs");
     assert!(vm.jobs[0].active);
     assert!(vm.jobs[1].cancelled && !vm.jobs[1].failed && !vm.jobs[0].cancelled);
@@ -391,6 +395,71 @@ fn decision_card_shows_each_field_once_and_keeps_distinct_metadata() {
     assert!(project_artifact_card(&artifact, |_| false).summary.is_empty());
     artifact["decision"] = Value::Null;
     assert_eq!(project_artifact_card(&artifact, |_| false).summary, "Wait for the train?");
+}
+
+#[test]
+fn a_decision_context_that_repeats_the_heading_is_left_out() {
+    clarp_core::i18n::set_current("en");
+    let mut artifact = json!({
+        "type": "question", "title": "Ferry times",
+        "decision": {"status": "pending", "response_type": "single_choice",
+            "question": "Which ferry?", "context": " Which  ferry? "}
+    });
+    let context = |artifact: &Value| project_artifact_card(artifact, |_| false).context;
+    assert!(context(&artifact).is_empty(), "the question is the heading");
+    artifact["decision"]["context"] = json!("The last one leaves at nine.");
+    assert_eq!(context(&artifact), "The last one leaves at nine.");
+    // Without a question the title is the heading.
+    artifact["decision"]["question"] = json!(" ");
+    artifact["decision"]["context"] = json!("Ferry times");
+    let card = project_artifact_card(&artifact, |_| false);
+    assert!(card.question.is_empty() && card.context.is_empty());
+    assert_eq!(card.title, "Ferry times");
+}
+
+#[test]
+fn an_answered_question_marks_its_option_and_writes_out_only_other_answers() {
+    clarp_core::i18n::set_current("en");
+    let settled = |answer: Value| {
+        let card = project_artifact_card(&json!({
+            "type": "question", "title": "Database",
+            "decision": {"status": "answered", "response_type": "single_choice", "allow_custom_text": true,
+                "options": [{"id": "pg", "label": "Postgres"}, {"id": "lite", "label": "SQLite"}], "answer": answer}
+        }), |_| false);
+        assert_eq!(card.options.len(), 2, "the options stay on the card");
+        (card.chosen, card.answer, card.resolved)
+    };
+    let row = |chosen: i32, answer: &str, resolved: &str| (chosen, answer.to_owned(), resolved.to_owned());
+    assert_eq!(settled(json!({"option_id": "lite", "label": "SQLite"})), row(1, "", ""));
+    assert_eq!(settled(json!({"text": " Postgres "})), row(0, "", ""), "an option's own words mark it");
+    assert_eq!(settled(json!({"text": "Neither, use a file"})), row(-1, "Neither, use a file", ""));
+    assert_eq!(settled(json!({"option_id": "gone", "label": "MySQL"})), row(-1, "MySQL", ""));
+    assert_eq!(settled(Value::Null), row(-1, "", "Answered"));
+
+    // An approval answered in the user's own words is not an approval.
+    let words = project_artifact_card(&json!({"type": "decision", "decision": {
+        "status": "answered", "response_type": "approval", "answer": {"text": "After lunch"}}}), |_| false);
+    assert_eq!((words.answer.as_str(), words.resolved.as_str()), ("After lunch", ""));
+    let approved = project_artifact_card(&json!({"type": "decision", "decision": {
+        "status": "accepted", "response_type": "approval", "yes_label": "Ship it"}}), |_| false);
+    assert_eq!((approved.answer.as_str(), approved.resolved.as_str()), ("", "Approved"));
+}
+
+#[test]
+fn only_a_request_for_a_typed_value_has_a_field() {
+    clarp_core::i18n::set_current("en");
+    let pending = |response: &str, options: Value| project_artifact_card(&json!({
+        "type": "question", "title": "Sign in",
+        "decision": {"status": "pending", "response_type": response, "allow_custom_text": true, "options": options}
+    }), |_| false);
+    let choice = pending("single_choice", json!([{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]));
+    assert!(!choice.allow_custom && choice.options.len() == 2);
+    assert!(!pending("approval", json!([])).allow_custom);
+    // Nothing else on the card could answer this one.
+    let typed = pending("text_input", json!([]));
+    assert!(typed.allow_custom && typed.options.is_empty() && !typed.meta.contains("Update Pod"));
+    let unknown = pending("ranking", json!([]));
+    assert!(!unknown.allow_custom && unknown.meta.contains("Update Pod"));
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! `--check native-ui` uses a fake Host and the production Slint window.
 //! Click actual controls, type and navigate by key, then check the wire.
-use i_slint_backend_testing::{ElementHandle, ElementQuery};
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use serde_json::json;
 use slint::{ComponentHandle, Model, ModelRc, platform::Key};
 use std::time::Duration;
@@ -25,6 +25,23 @@ pub(super) fn element(id: &str) -> Option<ElementHandle> {
                 && e.size().height > 0.0
         })
         .find_first()
+}
+
+/// How many times a decision card on screen draws exactly this text.
+pub(super) fn drawn_in(id: &str, text: &str) -> usize {
+    let (Some(shown), text) = (element(&format!("decision-card:{id}")), text.to_owned()) else {
+        return 0;
+    };
+    shown
+        .query_descendants()
+        .match_predicate(move |e| {
+            e.accessible_role() == Some(AccessibleRole::Text)
+                && e.size().height > 0.0
+                && e.accessible_label()
+                    .is_some_and(|label| label == text.as_str())
+        })
+        .find_all()
+        .len()
 }
 
 pub(super) fn click(id: &str) -> bool {

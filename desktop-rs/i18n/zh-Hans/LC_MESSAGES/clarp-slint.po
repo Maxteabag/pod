@@ -407,10 +407,6 @@ msgid ""
 "Another window saved a newer layout. This window's layout is kept in recovery."
 msgstr "另一个窗口保存了较新的布局。此窗口的布局已保存在恢复项中。"
 
-#. decision card once answered: the answer was kept
-msgid "Answer saved"
-msgstr "回答已保存"
-
 #. chat, chip on an answered question card when the answer has no words of its own (past participle)
 #. chat, compact form card once answered (past participle)
 msgid "Answered"
@@ -2731,6 +2727,10 @@ msgstr "这会让对方退出登录、撤销其邀请和访问权限，并暂停
 #. Settings > connected computer, description under Kept processes & limits disclosure
 msgid "Tools kept running between messages, memory limits and the current load."
 msgstr "在消息之间保持运行的工具、内存限制和当前负载。"
+
+#. decision card asking for a typed value such as a code: opens the text field, and its placeholder (imperative)
+msgid "Type your answer"
+msgstr "输入你的回答"
 
 #. Intentions list, filter for questions without an answer; {} is how many
 msgid "Unanswered ({})"
@@ -6776,12 +6776,6 @@ msgstr "工作区 {}"
 #. code viewer, accessibility label of the toggle icon button that wraps long lines (an action)
 msgid "Wrap lines"
 msgstr "自动换行"
-
-#. decision card in the chat, placeholder of the last option's text field, where the user types an answer of their own instead of picking one
-#. decision card in the chat, accessibility label of the text field for an answer of the user's own
-#. answered decision card in the chat, the last option (not chosen): an answer of the user's own
-msgid "Write my own answer"
-msgstr "自己写回答"
 
 #. Settings page and Ctrl+K, the line under the setting “Export settings” saying what it does
 msgid "Writes every preference to ~/Downloads/pod-settings.json to keep or share."
