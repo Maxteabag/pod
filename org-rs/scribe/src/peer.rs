@@ -107,7 +107,8 @@ pub struct Peer {
     arrived: Arc<Mutex<Arrived>>,
     sounds: Arc<AtomicU64>,
     pictures: Arc<AtomicU64>,
-    ears: Vec<JoinHandle<()>>,
+    /// What looks and listens to each track of the other one.
+    ears: HashMap<TrackSid, JoinHandle<()>>,
     tones: Tones,
 }
 
@@ -177,7 +178,7 @@ impl Peer {
             arrived: Arc::default(),
             sounds,
             pictures: Arc::default(),
-            ears: Vec::new(),
+            ears: HashMap::new(),
             tones,
         };
         Ok((peer, events))
@@ -225,7 +226,15 @@ impl Peer {
                 })
             }
         };
-        self.ears.push(ear);
+        self.ears.insert(track.sid(), ear);
+    }
+
+    /// This track is no more. The library may use its place for the next one, and whoever listened
+    /// on would hear that one twice.
+    pub fn ignore(&mut self, track: &RemoteTrack) {
+        if let Some(ear) = self.ears.remove(&track.sid()) {
+            ear.abort();
+        }
     }
 
     /// What arrived since this was asked last.
@@ -337,7 +346,7 @@ impl Peer {
 
     pub async fn leave(mut self) {
         self.speaking.abort();
-        self.ears.drain(..).for_each(|ear| ear.abort());
+        self.ears.values().for_each(JoinHandle::abort);
         if let Some(camera) = self.camera.take() {
             camera.work.abort();
         }

@@ -394,6 +394,7 @@ A Host with an agent in the room reads calls that are over, from the start of th
 - To mute, or to turn a camera on or off, is between the apps and the media server. This server is not told, and `media` stays what it was.
 - The media server has one place for each name. A client that is put out because somebody else came in under its name, though it did not connect again itself, says so with `POST /v1/calls/:id/end` `{"reason":"replaced"}`. The call ends with `security`.
 - Anybody in the room of a call who is neither of the two devices nor the transcriber is put out, and the call ends with `security`.
+- This server closes the room when the call is over, and only then. An app may be put out (`ROOM_DELETED`) a moment before `call_updated` tells it why. It does not ask for another way in then.
 
 ### `call_updated`
 

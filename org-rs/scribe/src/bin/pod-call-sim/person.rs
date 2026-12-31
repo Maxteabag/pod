@@ -529,10 +529,15 @@ impl Person {
                 track("on", who(&participant), publication.source());
             }
             Some(RoomEvent::TrackUnsubscribed {
+                track: gone,
                 publication,
                 participant,
-                ..
-            }) => track("off", who(&participant), publication.source()),
+            }) => {
+                if let Some(talk) = &mut self.talk {
+                    talk.peer.ignore(&gone);
+                }
+                track("off", who(&participant), publication.source());
+            }
             Some(RoomEvent::TrackMuted {
                 participant: Participant::Remote(participant),
                 publication,

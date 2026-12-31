@@ -455,7 +455,8 @@ def decline(case: Case) -> None:
     case.same("bob declines", 200, box.bob.tell("decline", call_id=call_id)["status"])
     over = box.desktop.wait("ring_over", 5, call_id=call_id, state="declined")
     case.within("bob-desktop stops ringing, after ms", 2000, over["at"] - asked)
-    box.alice.wait("left", 5, call_id=call_id)
+    # The media server may put her out before she hears why.
+    box.alice.wait("state", 5, call_id=call_id, state="declined")
     for one in (box.alice, box.bob, box.desktop):
         case.same(f"what {one.name} saw", ["ringing", "declined"], one.states(call_id))
     gone(case, call_id)
@@ -683,24 +684,37 @@ def new_address(case: Case) -> None:
     hang_up(case, box.alice, call_id, box.bob)
 
 
-@scenario(25)
+@scenario(45)
 def app_killed(case: Case) -> None:
-    """The app of bob's phone is gone and started again, and goes back into the call."""
+    """The app of bob's phone is gone and started again, and goes back into the call. The text has
+    what they said before and after that, and everything once."""
     box = case.box
     call_id = talk(case, box.alice, box.bob)
+    agree(case, call_id, box.alice, box.bob)
+    said = [say(box.alice, "alice-before"), say(box.bob, "bob-before")]
+    before = box.alice.here()
     killed = now()
     box.bob.kill()
     place = box.bob.here()
     box.bob.start()
     found = box.bob.wait("state", 10, place, state="active")
     case.same("the app finds the call that it was in", call_id, found["call_id"])
-    said = box.bob.tell("join", call_id=call_id)
-    case.same("it gets another way in", [200, True], [said["status"], said.get("joined")])
+    joined = box.bob.tell("join", call_id=call_id)
+    case.same("it gets another way in", [200, True], [joined["status"], joined.get("joined")])
     case.within("it is back, after ms", 20_000, now() - killed)
     for one in (box.bob, box.alice):
         hears_again(case, one, killed)
+    box.alice.wait("state", 5, before, call_id=call_id, transcript_state="recording")
+    said += [say(box.alice, "alice-back"), say(box.bob, "bob-back")]
     case.same("it was one call all the time", ["ringing", "connecting", "active"], box.alice.states(call_id))
     hang_up(case, box.bob, call_id, box.alice)
+    text = text_of(case, call_id)
+    is_right(case, text, said)
+    # That nothing came from bob for a moment may be in the text or not: he was away for about as
+    # long as it takes to be missed.
+    others = [gap for gap in text["gaps"] if gap["speaker"] != box.bob.user_id]
+    case.same("it paused until his app had shown the sign again", ["paused"], [gap["reason"] for gap in others])
+    case.within("for how long, in ms", 2000, others[0]["end_ms"] - others[0]["start_ms"])
 
 
 @scenario(50)
