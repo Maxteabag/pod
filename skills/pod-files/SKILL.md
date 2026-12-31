@@ -6,7 +6,7 @@ description: Publish a previewable and downloadable file, or deliver a report, f
 
 ## A new version of something you have published
 
-It goes into the **same** artifact (feature `artifact_history`, Host contract 347):
+It goes into the **same** artifact (feature `artifact_history`, Host contract 349):
 
 ```sh
 pod-agent-artifacts publish-version ARTIFACT_ID --file FILE --version-label "v2"

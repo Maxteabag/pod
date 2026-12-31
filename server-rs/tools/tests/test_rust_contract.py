@@ -127,7 +127,7 @@ def test_optional_features_keep_their_introduction_contract():
         336: {"oracle_work_timestamps"},
         345: {"browser_handoff_parent_chat"},
         346: {"multi_org", "org_rooms", "org_artifact_share", "org_shield"},
-        347: {
+        349: {
             "artifact_history",
             "org_artifact_refs",
             "org_people",

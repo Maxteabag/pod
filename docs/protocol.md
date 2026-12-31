@@ -4134,7 +4134,7 @@ report. Create it with `POST /artifacts`:
 
 ### What an artifact was: revisions and restore
 
-Feature `artifact_history` (Rust Host contract 347). Before it only reports kept what they had been.
+Feature `artifact_history` (Rust Host contract 349). Before it only reports kept what they had been.
 
 An artifact keeps every version of itself: what it was called, who wrote it, and its whole content
 with the files it names. The kinds that have a life of their own do not: `decision`, `question`,
@@ -4352,7 +4352,7 @@ boolean `favorite`, `404` for an unknown id, `410` (below) for a deleted image, 
 
 **Delete.** `DELETE /media/<asset_id>` answers `200 {"asset_id", "deleted": true,
 "deleted_at", "still_used_as"}`; `still_used_as` is the row's `used_as` (a portrait made
-from the image is not affected: it keeps showing), and since Host contract 347 also `{"kind":
+from the image is not affected: it keeps showing), and since Host contract 349 also `{"kind":
 "artifact", "artifact_id", "title"}` for an artifact that shows it, now or in an earlier
 [revision](#what-an-artifact-was-revisions-and-restore); the id and the title are left out for a caller
 that may not read that artifact. Repeating it answers the same `200`
@@ -4371,10 +4371,10 @@ same id removes it.
 An image that an artifact shows, now or in a revision it can go back to, leaves the gallery
 all the same: it is in no list, it is in `GET /media/deleted`, and it takes no favourite. But
 `GET /media/<asset_id>` goes on answering it, so that the artifact and its history stay whole
-(Host contract 347). Discarding the last artifact that shows it is what removes the bytes.
+(Host contract 349). Discarding the last artifact that shows it is what removes the bytes.
 
 **Afterwards.** `GET /media/<asset_id>` answers `410 {"error": "removed", "asset_id",
-"deleted_at"}` for ever, once no artifact shows the image (before Host contract 347 also while
+"deleted_at"}` for ever, once no artifact shows the image (before Host contract 349 also while
 one did): show
 "Image removed" and offer no retry. `404` stays an id the Host never had; any other
 status that is not `200` is "not reachable", retry as before. The chat's `/log` row is not
@@ -4521,13 +4521,13 @@ For the user (the administrator or a full device) and the agent that made the ar
 
 `title`, `summary` and `payload` may be sent; `payload_patch` is another name for `payload`. What is left
 out stays. In the payload only `chapters`, `chapter_sections`, `author` and `thumbnail_url` can be
-changed, and since Host contract 347 the recording itself with its `url`
+changed, and since Host contract 349 the recording itself with its `url`
 ([a new version](#what-an-artifact-was-revisions-and-restore)); before, the recording was what was
 published. `chapters` is replaced as a whole, **with its headings**:
 to keep them, send them too. Send each chapter with the fields it was read with, its `url` above all.
 A `thumbnail_url` left out of a chapter or a heading is taken away, so one picture is changed by sending
 the whole list with that one changed.
-The answer is `{"artifact": {…}, "changed": true}` (`false`, since Host contract 347, where nothing new
+The answer is `{"artifact": {…}, "changed": true}` (`false`, since Host contract 349, where nothing new
 was said), and the row carries `playback_progress` as elsewhere.
 With `?validate_only=1` nothing is written and the answer is `{"valid": true}`. Agents' tools without a
 turn use `POST /artifacts/<id>` with `payload_patch`, as before, which takes the same forms.
@@ -4620,13 +4620,13 @@ on every device and after a restart. The artifact's `updated_at` does not move w
 | `chapter_index` | integer 0 to 4294967295, or `null` | Zero-based index into the artifact's `chapters`; `null` where it has none. The Host does not check it against the list: a client that finds no such chapter starts from the beginning. |
 | `updated_at_ms` | integer | When the user was there, in epoch milliseconds. |
 | `finished` | boolean | The user heard it to the end. Playing it again starts from the beginning. |
-| `revision` | integer ≥ 1 | Since Host contract 347: the [revision](#what-an-artifact-was-revisions-and-restore) that was playing. Absent where that is not known. |
+| `revision` | integer ≥ 1 | Since Host contract 349: the [revision](#what-an-artifact-was-revisions-and-restore) that was playing. Absent where that is not known. |
 
 `position_sec` is in the file being played: the chapter's own file where that chapter has a `url`,
 otherwise the artifact's main file. In a one-file audiobook it is therefore the time in the whole
 recording, not the time since the chapter's `start_ms`.
 
-A place belongs to the revision that was played (Host contract 347). When the artifact has another
+A place belongs to the revision that was played (Host contract 349). When the artifact has another
 one, the place is shown as it stands in that: as it is where that has such a place, and as the
 beginning (`position_sec` 0, `chapter_index` `null`, `finished` `false`) where the new recording
 ends before it, or where the user had heard another recording to its end. A new title or picture
@@ -4649,7 +4649,7 @@ or `{"playback_progress": null}` while nothing is kept.
 
 - `position_sec` (required), `duration_sec`, `chapter_index` and `finished` as above. A key left
   out or `null` means `null`, and `false` for `finished`: a report replaces the place whole.
-- `revision` (optional, Host contract 347): the revision the device is playing. Send it where you
+- `revision` (optional, Host contract 349): the revision the device is playing. Send it where you
   know it, so that a device that still plays the one before moves nobody in the new one. Left out it
   is the one that is shown now.
 - `updated_at_ms` (optional). Leave it out for a report of now: the Host stamps it, and it always
