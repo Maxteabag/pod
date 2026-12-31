@@ -58,7 +58,8 @@ fn a_person_is_seen_with_the_picture_that_their_agent_showed_them() {
     assert!(!alpha.knows(BEHIND));
 
     // Its owner asks nobody.
-    let none = alice.org(&["profile", "set", "--no-avatar"]).done();
+    let none = alice.org(&["profile", "set", "--no-avatar", "--org", ALPHA]);
+    let none = none.done();
     assert_eq!(none["profile"]["has_avatar"], false, "{none}");
     assert_eq!(alpha.picture(&person), None);
 }
