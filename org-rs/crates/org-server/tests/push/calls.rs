@@ -69,7 +69,9 @@ fn words(told: &[(String, Notification)]) -> Vec<(&str, &str)> {
 async fn a_phone_that_can_ring_rings() {
     let scene = Scene::with_calls().await;
     let call = scene.call().await;
-    let until = call["expires_at"].as_i64().unwrap();
+    // At once, for nobody waits with a call for whether it was read.
+    let told = scene.told_by(0).await;
+    let until = told[0].1.payload["expires_at"].as_i64().unwrap();
     let payload = json!({
         "kind": "org-call",
         "org_id": scene.org.state.org_id,
@@ -82,8 +84,7 @@ async fn a_phone_that_can_ring_rings() {
     });
     let name = format!("org-call:{}", text(&call["call_id"]));
     let ring = Notification::call(name, until / 1000, payload);
-    // At once, for nobody waits with a call for whether it was read.
-    assert_eq!(scene.told_by(0).await, [(VOIP.to_string(), ring)]);
+    assert_eq!(told, [(VOIP.to_string(), ring)]);
     assert_eq!(scene.told_by(0).await, []);
     // bob answers, and there is nothing more to tell anybody.
     scene.act(&scene.bob, &call, "answer").await;
@@ -109,14 +110,32 @@ async fn a_phone_that_cannot_ring_is_told_in_words() {
         let told = scene.told_by(0).await;
         assert_eq!(words(&told), [("pg1.bob", "alice is calling")], "{but}");
         let push = &told[0].1;
-        let until = call["expires_at"].as_i64().unwrap();
         assert_eq!(push.push_type, org_core::push::Kind::Alert);
-        assert_eq!(push.expiration, Some(until / 1000));
         assert_eq!(push.payload["kind"], "org-call-alert");
-        assert_eq!(push.payload["expires_at"], until);
         assert_eq!(push.payload["aps"]["interruption-level"], "time-sensitive");
         scene.act(&scene.bob, &call, "decline").await;
         assert_eq!(scene.told().await, [], "{but}");
+    }
+}
+
+#[tokio::test]
+async fn a_phone_rings_for_less_than_the_relay_allows() {
+    let scene = Scene::with_calls().await;
+    // The relay refuses a call that rings for longer than 45 seconds, and may have another time.
+    for grant in [json!(VOIP), Value::Null] {
+        scene.can_ring(json!({"voip_grant":grant})).await;
+        for (after, left) in [(0, 44_000), (900, 44_000), (10_300, 34_700)] {
+            let call = scene.call().await;
+            let now = call["expires_at"].as_i64().unwrap() - RING + after;
+            for push in org_server::push::due(&scene.org.state, now).unwrap() {
+                push.send(&scene.org.state).await.unwrap();
+            }
+            let (_, push) = scene.phones.given.lock().unwrap().pop().unwrap();
+            assert_eq!(push.payload["expires_at"], now + left);
+            assert_eq!(push.expiration, Some((now + left) / 1000));
+            scene.act(&scene.bob, &call, "decline").await;
+            assert_eq!(scene.told().await, []);
+        }
     }
 }
 

@@ -411,7 +411,7 @@ With [`org_push`](#notifications), a phone rings while the app is closed. A devi
 
 `{"kind":"org-call","org_id","origin","call_id","room_id","caller_name","media","expires_at"}`
 
-- It expires with the ring. The app then reads the call, and stops ringing if it is over.
+- It expires with the ring, and at most 44 seconds after it is sent, because a relay takes no call for longer than 45 seconds by its own clock. `expires_at` in it can therefore be up to a second before that of the call. The app then reads the call, and stops ringing if it is over.
 - Any other device gets an ordinary alert of the kind `org-call-alert` with the same fields, and so does one whose VoIP push cannot be delivered while it still rings.
 - A call that is `missed` or `cancelled` becomes one alert of the kind `org-call-missed`, without `expires_at`.
 - `calls` at `silent` keeps a phone from ringing. A conversation that is muted, or has `notify` at `none`, still rings, but its missed calls are not told.

@@ -19,6 +19,9 @@ const TRIES: u32 = 12;
 /// What an app says that shows a call for a push that rings. To another one none is sent: it would
 /// be ended for not showing any, and after a few of those the phone hears of nothing more.
 const RINGS: &str = "org_call/1";
+/// How long after a push a phone rings at the most. The relay takes none for more than 45 seconds
+/// by its own clock, which may be a little behind this one.
+const RINGS_MS: i64 = 44_000;
 
 /// A phone, and whose it is.
 struct Phone {
@@ -154,6 +157,7 @@ impl Phone {
         if until - now < 1_000 {
             return Ok(None);
         }
+        let until = until.min(now + RINGS_MS);
         // In whole seconds, and never for longer than it rings.
         let expiration = until / 1000;
         payload["expires_at"] = json!(until);
