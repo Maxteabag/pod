@@ -3,14 +3,14 @@
 use pod_org_scribe::capture::capture;
 use pod_org_scribe::doctor;
 use pod_org_scribe::server::{Failure, Job, Phase, Server};
-use pod_org_scribe::transcribe::transcribe;
+use pod_org_scribe::transcribe::{transcribe, Turns};
 use std::num::NonZeroU8;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::signal::unix::{signal, SignalKind};
-use tokio::sync::{watch, Semaphore};
+use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 
@@ -34,8 +34,7 @@ pub struct Settings {
     audio: PathBuf,
     media_url: Option<String>,
     engine_key: Option<String>,
-    /// How many of the calls may ask the engine something at the same time.
-    engine_turns: Semaphore,
+    turns: Turns,
 }
 
 fn setting(name: &str) -> Option<String> {
@@ -74,7 +73,7 @@ impl Settings {
             audio: PathBuf::from(needed("POD_ORG_CALLS_AUDIO")?),
             media_url: setting("POD_ORG_SCRIBE_MEDIA_URL"),
             engine_key,
-            engine_turns: Semaphore::new(at_once.get().into()),
+            turns: Turns::new(at_once.get().into()),
         })
     }
 }
@@ -85,7 +84,7 @@ async fn work(settings: &Settings, job: &Job, closing: watch::Receiver<bool>) {
         audio,
         media_url,
         engine_key,
-        engine_turns,
+        turns,
     } = settings;
     let done = match job.phase {
         Phase::Capture => capture(server, job, audio, media_url.as_deref(), closing)
@@ -97,7 +96,7 @@ async fn work(settings: &Settings, job: &Job, closing: watch::Receiver<bool>) {
                     "was cut off"
                 }
             }),
-        Phase::Transcribe => transcribe(server, job, audio, engine_key.as_deref(), engine_turns)
+        Phase::Transcribe => transcribe(server, job, audio, engine_key.as_deref(), turns)
             .await
             .map(|()| "done")
             .map_err(|err| err.to_string()),

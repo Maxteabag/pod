@@ -64,7 +64,7 @@ struct Both {
     /// What the transcriber said to the server, by what it is about.
     told: Arc<Mutex<Vec<(String, Value)>>>,
     asked: Arc<Mutex<Asked>>,
-    turns: Arc<Semaphore>,
+    turns: Arc<Turns>,
     model: &'static str,
     engine_is_down: bool,
     /// It is gone when it is asked for this time, and there again for the next one.
@@ -80,7 +80,7 @@ impl Default for Both {
         Self {
             told: Arc::default(),
             asked: Arc::default(),
-            turns: Arc::new(Semaphore::new(1)),
+            turns: Arc::new(Turns::new(1)),
             model: "example",
             engine_is_down: false,
             engine_fails_at: 0,
@@ -329,27 +329,52 @@ async fn without_an_engine_the_recording_stays_and_the_server_hears_why() {
 #[tokio::test]
 async fn calls_that_wait_for_the_engine_take_turns() {
     let time = (5_000, 40_000);
-    let first = Both::default();
-    let calls: Vec<_> = (0..3)
-        .map(|_| {
-            let both = Both {
-                told: Arc::default(),
-                ..first.clone()
-            };
-            tokio::spawn(async move {
-                let audio = Audio::new();
-                let said = [(10_000, "alice-01"), (30_000, "alice-02")];
-                audio.holds("usr_alice", time, &said);
-                both.transcribes(&audio, &[time]).await.unwrap();
-                who_and_when(&both.told()[0].1["segments"]).len()
+    for keeps in [Duration::from_secs(300), Duration::ZERO] {
+        let mut turns = Turns::new(1);
+        turns.keeps = keeps;
+        let first = Both {
+            turns: Arc::new(turns),
+            ..Both::default()
+        };
+        let calls: Vec<_> = (0..3)
+            .map(|_| {
+                let both = Both {
+                    told: Arc::default(),
+                    ..first.clone()
+                };
+                tokio::spawn(async move {
+                    let audio = Audio::new();
+                    let said = [(10_000, "alice-01"), (30_000, "alice-02")];
+                    audio.holds("usr_alice", time, &said);
+                    audio.holds("usr_bob", time, &[(20_000, "bob-02")]);
+                    both.transcribes(&audio, &[time]).await.unwrap();
+                    let (_, handed_in) = &both.told()[0];
+                    let said = handed_in["segments"].as_array().unwrap().iter();
+                    let mut lines: Vec<_> = said.map(|said| said["text"].to_string()).collect();
+                    lines.sort();
+                    lines.join(" ")
+                })
             })
-        })
-        .collect();
-    for call in calls {
-        assert_eq!(call.await.unwrap(), 2);
+            .collect();
+        let mut lines = Vec::new();
+        for call in calls {
+            lines.push(call.await.unwrap());
+        }
+        lines.sort();
+        if keeps.is_zero() {
+            // Each of them got everything, whoever was next.
+            assert_eq!(first.asked(), 9);
+        } else {
+            // One is done before the next one begins.
+            let one_by_one = [
+                r#""line 1" "line 2" "line 3""#,
+                r#""line 4" "line 5" "line 6""#,
+                r#""line 7" "line 8" "line 9""#,
+            ];
+            assert_eq!(lines, one_by_one);
+        }
+        assert_eq!(first.asked.lock().unwrap().most_at_once, 1);
     }
-    assert_eq!(first.asked(), 6);
-    assert_eq!(first.asked.lock().unwrap().most_at_once, 1);
 }
 
 /// It may be at a call for hours, and somebody may start it again meanwhile.

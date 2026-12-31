@@ -8,7 +8,7 @@ use crate::written::{write, written};
 use crate::PER_MS;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio::time::sleep;
 
 /// A little longer than a file is. One that begins earlier than this holds nothing of a time.
@@ -97,6 +97,43 @@ fn holes(windows: &[Window], mut kept: Vec<Span>) -> Vec<Span> {
     holes
 }
 
+/// Whose turn it is at the engine. An engine does one thing after the other. Calls wait here for it
+/// and not there, where each would lose patience in the end.
+pub struct Turns {
+    at_once: Semaphore,
+    /// For how long a call goes on while others wait. A short one is done by then, and a long one
+    /// does not hold them up for hours.
+    keeps: Duration,
+}
+
+impl Turns {
+    /// `at_once` is how many may ask it something at the same time.
+    pub fn new(at_once: usize) -> Self {
+        Self {
+            at_once: Semaphore::new(at_once),
+            keeps: Duration::from_secs(300),
+        }
+    }
+}
+
+/// The turn of one call, for as long as it has it.
+#[derive(Default)]
+struct Turn<'a>(Option<(SemaphorePermit<'a>, Instant)>);
+
+impl<'a> Turn<'a> {
+    async fn take(&mut self, turns: &'a Turns) {
+        let since = self.0.as_ref().map(|(_, since)| since.elapsed());
+        if since.is_some_and(|since| since < turns.keeps) {
+            return;
+        }
+        // It goes to whoever has waited longest, if somebody has.
+        self.0 = None;
+        if let Ok(turn) = turns.at_once.acquire().await {
+            self.0 = Some((turn, Instant::now()));
+        }
+    }
+}
+
 /// Tells the server that this run is still at it, until it has the job no more.
 async fn stay(server: &Server, job: &Job) -> Failure {
     let lease = Duration::from_millis(job.lease_ms);
@@ -119,14 +156,13 @@ async fn stay(server: &Server, job: &Job) -> Failure {
     }
 }
 
-/// Makes the text of a call, or says why there is none now. `turns` is what all calls that wait for
-/// the engine have in common.
+/// Makes the text of a call, or says why there is none now. All calls have the same `turns`.
 pub async fn transcribe(
     server: &Server,
     job: &Job,
     audio: &Path,
     key: Option<&str>,
-    turns: &Semaphore,
+    turns: &Turns,
 ) -> Result<(), Failure> {
     let other = |why: String| Failure::Other(why);
     let dir = dir_of(audio, &job.call_id).map_err(|err| other(err.to_string()))?;
@@ -164,7 +200,7 @@ async fn listen(
     job: &Job,
     dir: &Path,
     engine: &Engine,
-    turns: &Semaphore,
+    turns: &Turns,
 ) -> Result<Result<Heard, &'static str>, Failure> {
     let read = |who: &str| read(dir.to_path_buf(), who.to_string(), job.windows.clone());
     let Some(nobody) = read(NOBODY).await? else {
@@ -173,6 +209,7 @@ async fn listen(
     };
     let mut kept = nobody.away;
     let mut heard = Heard::default();
+    let mut turn = Turn::default();
     for speaker in &job.speakers {
         let who = &speaker.user_id;
         let spoken = read(who).await?.unwrap_or_default();
@@ -187,12 +224,8 @@ async fn listen(
                 heard.segments.extend(said);
                 continue;
             }
-            // An engine does one thing after the other. Calls wait here for it and not there, where
-            // each would lose patience in the end. With every piece it is the turn of the next one.
-            let turn = turns.acquire().await;
-            let said = engine.hear(who, &clip).await;
-            drop(turn);
-            let said = match said {
+            turn.take(turns).await;
+            let said = match engine.hear(who, &clip).await {
                 Ok(said) => said,
                 Err(err) => {
                     eprintln!("{}: {}", job.call_id, err.why());

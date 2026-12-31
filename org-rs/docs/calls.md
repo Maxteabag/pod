@@ -143,7 +143,7 @@ POD_ORG_CALLS_STT_LANGUAGE=no
 
 Never leave out the language with a model like this. Left to find it out by itself, this one took Norwegian for English, and wrote down a translation. Where people speak several languages in their calls, take a large model of whisper.cpp and leave the language at `auto`.
 
-The engine takes as long for a single word as for half a minute, and longer with `auto`, because it looks for the language first. On four processors `small-q5_1` takes about ten seconds for everything that somebody says between two pauses, and a large model a minute or more. For a large one, run an engine on a machine with a graphics card and name it with `POD_ORG_STT_URL`. Nobody has to wait for the text: people see that it is being made, and find it when it is done. If several calls end at the same time they take turns, one piece of speech each, so that a long one does not hold up the short ones.
+The engine takes as long for a single word as for half a minute, and longer with `auto`, because it looks for the language first. On four processors `small-q5_1` takes about ten seconds for everything that somebody says between two pauses, and a large model a minute or more. For a large one, run an engine on a machine with a graphics card and name it with `POD_ORG_STT_URL`. Nobody has to wait for the text: people see that it is being made, and find it when it is done. If several calls end at the same time they take turns, five minutes each, so that a short one is soon done and a long one does not hold up the others.
 
 ### What it says to the organization server
 
