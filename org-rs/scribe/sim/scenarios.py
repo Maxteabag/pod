@@ -672,7 +672,8 @@ def new_address(case: Case) -> None:
     case.numbers["what bob's app was told"] = [line["say"] for line in box.bob.heard(
         ("reconnecting", "reconnected", "cut_off", "joined"))]
     case.same("who is in the room", two(box, call_id), box.in_media_room(call_id))
-    hang_up(case, box.bob, call_id, box.alice)
+    # So bob's phone hears of the end only if it hears from the server again.
+    hang_up(case, box.alice, call_id, box.bob)
 
 
 @scenario(25)

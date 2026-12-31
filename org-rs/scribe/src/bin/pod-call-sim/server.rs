@@ -3,6 +3,7 @@ use futures_util::StreamExt;
 use reqwest::{Client, Method, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::net::{SocketAddr, UdpSocket};
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -144,9 +145,16 @@ impl Server {
                     if to.send(None).is_err() {
                         return;
                     }
+                    let elsewhere = elsewhere(answer.remote_addr());
+                    tokio::pin!(elsewhere);
                     let mut stream = answer.bytes_stream();
                     let mut lines = Lines::default();
-                    while let Ok(Some(Ok(piece))) = timeout(SILENCE, stream.next()).await {
+                    loop {
+                        let piece = tokio::select! {
+                            piece = timeout(SILENCE, stream.next()) => piece,
+                            () = &mut elsewhere => break,
+                        };
+                        let Ok(Some(Ok(piece))) = piece else { break };
                         for event in lines.add(&piece) {
                             last_id = event.id.or(last_id);
                             if to.send(Some((event.name, event.data))).is_err() {
@@ -158,6 +166,22 @@ impl Server {
             }
             sleep(Duration::from_millis(500)).await;
         }
+    }
+}
+
+/// Returns once this machine has another address towards the server than now. It went to another
+/// network then, and what was open before is dead. Nobody at the other end says so, but an app
+/// hears it from its system.
+async fn elsewhere(server: Option<SocketAddr>) {
+    let own = || {
+        let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+        // This sends nothing. It only asks which way it would go.
+        socket.connect(server?).ok()?;
+        Some(socket.local_addr().ok()?.ip())
+    };
+    let first = own();
+    while own().is_none_or(|now| Some(now) == first) {
+        sleep(Duration::from_millis(500)).await;
     }
 }
 
