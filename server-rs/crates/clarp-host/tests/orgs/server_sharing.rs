@@ -82,22 +82,35 @@ impl State {
     }
 
     /// Whoever sends the other one of a chat an artifact of theirs shows it to them.
-    pub(super) fn shown_by_message(&mut self, by: By<'_>, room_id: &str, said: &Value) -> Result<(), Refused> {
+    pub(super) fn shown_by_message(
+        &mut self,
+        by: By<'_>,
+        room_id: &str,
+        said: &Value,
+    ) -> Result<(), Refused> {
         if self.before_chats || self.rooms[room_id].kind != "dm" {
             return Ok(());
         }
-        let named: Vec<String> = serde_json::from_value(said["artifacts"].clone()).unwrap_or_default();
+        let named: Vec<String> =
+            serde_json::from_value(said["artifacts"].clone()).unwrap_or_default();
         for id in &named {
-            self.readable(by, id).map_err(|_| refused(400, "artifact_not_readable"))?;
+            self.readable(by, id)
+                .map_err(|_| refused(400, "artifact_not_readable"))?;
         }
         if self.before_refs {
             return Ok(());
         }
-        let other = self.rooms[room_id].members.iter().find(|member| *member != by.person).cloned();
+        let other = self.rooms[room_id]
+            .members
+            .iter()
+            .find(|member| *member != by.person)
+            .cloned();
         for id in named {
             let kept = &self.artifacts[&id];
             let other = other.clone().filter(|other| {
-                kept.owner() == by.person && kept.room().is_none() && self.role(other, kept).is_none()
+                kept.owner() == by.person
+                    && kept.room().is_none()
+                    && self.role(other, kept).is_none()
             });
             if let Some(other) = other {
                 let before = self.readers(&id);
@@ -124,7 +137,9 @@ impl State {
         if asked["expected_sharing_revision"] != kept.sharing_revision {
             let Refused(status, mut why) = refused(409, "sharing_conflict");
             let now = self.sharing(by, id)?;
-            why.as_object_mut().unwrap().extend(now.as_object().unwrap().clone());
+            why.as_object_mut()
+                .unwrap()
+                .extend(now.as_object().unwrap().clone());
             return Err(Refused(status, why));
         }
         let members = self.asked_members(&asked["members"], person)?;
@@ -180,7 +195,14 @@ impl OrgServer {
                 "scope": scope, "scope_role": "edit", "members": members,
                 "expected_sharing_revision": now,
             });
-            state.share(By { person, host: false }, id, &asked)
+            state.share(
+                By {
+                    person,
+                    host: false,
+                },
+                id,
+                &asked,
+            )
         };
         self.told();
         done.unwrap_or_else(|why| panic!("{}", why.1))
@@ -190,7 +212,12 @@ impl OrgServer {
     pub fn shared(&self, id: &str) -> Value {
         let state = self.state();
         let owner = state.artifacts[id].owner().to_owned();
-        let by = By { person: &owner, host: false };
-        state.sharing(by, id).unwrap_or_else(|why| panic!("{}", why.1))
+        let by = By {
+            person: &owner,
+            host: false,
+        };
+        state
+            .sharing(by, id)
+            .unwrap_or_else(|why| panic!("{}", why.1))
     }
 }

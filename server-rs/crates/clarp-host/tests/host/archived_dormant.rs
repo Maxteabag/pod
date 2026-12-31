@@ -985,24 +985,24 @@ fn dormant_slim_boot_view_shrinks_goals_and_preserves_full_api_parity() {
         &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "1")],
     );
     let pid_retire = host_retire.process.id();
-    wait_for(
-        "slim agent to retire and write slim boot-view.json",
-        || {
-            slim_agent_thread_count(pid_retire) == 0
-                && std::fs::read(&boot_view_path)
-                    .ok()
-                    .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-                    .is_some_and(|v| {
-                        v["version"] == SLIM_VERSION
-                            && v["goals"]["plans"].get(&p1).is_some()
-                            && v["goals"]["plans"].get(&p2).is_some()
-                    })
-        },
-    );
+    wait_for("slim agent to retire and write slim boot-view.json", || {
+        slim_agent_thread_count(pid_retire) == 0
+            && std::fs::read(&boot_view_path)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+                .is_some_and(|v| {
+                    v["version"] == SLIM_VERSION
+                        && v["goals"]["plans"].get(&p1).is_some()
+                        && v["goals"]["plans"].get(&p2).is_some()
+                })
+    });
 
     let slim_bytes = std::fs::read(&boot_view_path).unwrap();
     let slim_json: Value = serde_json::from_slice(&slim_bytes).unwrap();
-    assert_eq!(slim_json["version"], SLIM_VERSION, "expected the slim boot view");
+    assert_eq!(
+        slim_json["version"], SLIM_VERSION,
+        "expected the slim boot view"
+    );
     assert_eq!(slim_json["goals"]["documents"], json!([]));
     assert_eq!(slim_json["goals"]["documents_dehydrated"], json!(true));
     for pid in [&p1, &p2] {
@@ -1198,12 +1198,15 @@ fn dormant_slim_boot_view_shrinks_goals_and_preserves_full_api_parity() {
 
     let host3 = place.start_in("", &[], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "1")]);
     let pid3 = host3.process.id();
-    wait_for("legacy v1 boot-view.json auto-upgraded to the slim one", || {
-        std::fs::read(&boot_view_path)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-            .is_some_and(|v| v["version"] == SLIM_VERSION)
-    });
+    wait_for(
+        "legacy v1 boot-view.json auto-upgraded to the slim one",
+        || {
+            std::fs::read(&boot_view_path)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+                .is_some_and(|v| v["version"] == SLIM_VERSION)
+        },
+    );
     assert_eq!(
         slim_agent_thread_count(pid3),
         0,

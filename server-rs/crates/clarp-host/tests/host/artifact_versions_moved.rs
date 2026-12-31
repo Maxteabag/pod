@@ -25,9 +25,14 @@ fn loses(place: &Place, words: &str) {
     let files = folders.flat_map(|folder| std::fs::read_dir(folder.unwrap().path()).unwrap());
     let holds = |path: &PathBuf| {
         let bytes = std::fs::read(path).unwrap();
-        bytes.windows(words.len()).any(|part| part == words.as_bytes())
+        bytes
+            .windows(words.len())
+            .any(|part| part == words.as_bytes())
     };
-    let found: Vec<PathBuf> = files.map(|file| file.unwrap().path()).filter(holds).collect();
+    let found: Vec<PathBuf> = files
+        .map(|file| file.unwrap().path())
+        .filter(holds)
+        .collect();
     assert_eq!(found.len(), 1, "{words}: {found:?}");
     std::fs::remove_file(&found[0]).unwrap();
 }
@@ -67,14 +72,26 @@ fn an_agent_that_moves_brings_what_its_artifacts_were_and_goes_on_with_them() {
         book
     };
     let whole = [
-        ("notes", "document", vec![words("one"), words("two"), words("three")]),
-        ("findings", "html_form", vec![report("first"), report("second")]),
+        (
+            "notes",
+            "document",
+            vec![words("one"), words("two"), words("three")],
+        ),
+        (
+            "findings",
+            "html_form",
+            vec![report("first"), report("second")],
+        ),
         ("book", "audio", vec![book(2), book(3)]),
         ("paper", "file", vec![paper("draft"), paper("final")]),
     ];
     // And two of which the Host itself loses something.
     let torn = [
-        ("torn", "document", vec![words("a torn draft"), words("a whole one")]),
+        (
+            "torn",
+            "document",
+            vec![words("a torn draft"), words("a whole one")],
+        ),
         ("gone", "html_form", vec![report("a lost page")]),
     ];
     for (id, kind, payloads) in whole.iter().chain(&torn) {
@@ -92,7 +109,10 @@ fn an_agent_that_moves_brings_what_its_artifacts_were_and_goes_on_with_them() {
     old.kill();
     loses(&old_place, "a torn draft");
     loses(&old_place, "a lost page");
-    let (old, new) = (old_place.start_with_token(TOKEN), new_place.start_with_token(TOKEN));
+    let (old, new) = (
+        old_place.start_with_token(TOKEN),
+        new_place.start_with_token(TOKEN),
+    );
 
     let told = moved(&old, &new_place, &new, &session);
     let lost = format!(
@@ -100,12 +120,23 @@ fn an_agent_that_moves_brings_what_its_artifacts_were_and_goes_on_with_them() {
          content any more.\n",
         old.address
     );
-    assert!(told.contains(&lost) && !told.contains("did not arrive"), "{told}");
+    assert!(
+        told.contains(&lost) && !told.contains("did not arrive"),
+        "{told}"
+    );
     for (id, _, payloads) in &whole {
         let path = format!("/artifacts/{id}");
-        assert_eq!(new.get(&path)["artifact"], old.get(&path)["artifact"], "{id}");
+        assert_eq!(
+            new.get(&path)["artifact"],
+            old.get(&path)["artifact"],
+            "{id}"
+        );
         let rows = history(&new, id);
-        assert_eq!((rows.len(), &rows), (payloads.len(), &history(&old, id)), "{id}");
+        assert_eq!(
+            (rows.len(), &rows),
+            (payloads.len(), &history(&old, id)),
+            "{id}"
+        );
         for number in numbers(&rows) {
             let (here, there) = (one(&new, id, number), one(&old, id, number));
             assert_eq!(here, there, "{id} {number}");
@@ -117,11 +148,17 @@ fn an_agent_that_moves_brings_what_its_artifacts_were_and_goes_on_with_them() {
     }
     assert_eq!(numbers(&history(&new, "torn")), [2]);
     let gone = new.get("/artifacts/gone")["artifact"].clone();
-    assert_eq!((&gone["content"], &gone["content_missing"]), (&json!(""), &json!(true)));
+    assert_eq!(
+        (&gone["content"], &gone["content_missing"]),
+        (&json!(""), &json!(true))
+    );
 
     // It goes on here: what was there comes back with its files, and its chapters are its own.
     let back = restored(&new, "book", 1)["artifact"].clone();
-    assert_eq!(back["chapters"], one(&new, "book", 1)["payload"]["chapters"]);
+    assert_eq!(
+        back["chapters"],
+        one(&new, "book", 1)["payload"]["chapters"]
+    );
     assert_eq!(back["chapters"][2]["url"], tracks[2]["url"]);
     let change = json!({ "payload": book(3), "version_label": "v4" });
     let changed = new.ask("PATCH", "/artifacts/book", Some(&change));
@@ -132,7 +169,12 @@ fn an_agent_that_moves_brings_what_its_artifacts_were_and_goes_on_with_them() {
 
     // Its owner sees what is kept for the sake of earlier versions alone: a part of the book, and
     // the final paper.
-    let (_, out, err) = tool(&new, &new_place.root, None, &["pod-admin", "doctor", "--json"]);
+    let (_, out, err) = tool(
+        &new,
+        &new_place.root,
+        None,
+        &["pod-admin", "doctor", "--json"],
+    );
     let doctor: Value = serde_json::from_str(&out).unwrap_or_else(|why| panic!("{why}: {err}"));
     let kept = &doctor["disk"]["artifact_history"];
     let alone = wav(1, 3).len() + "%PDF-1.7 final".len();

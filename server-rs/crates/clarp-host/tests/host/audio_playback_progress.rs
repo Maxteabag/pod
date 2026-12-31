@@ -288,7 +288,10 @@ fn a_place_belongs_to_the_revision_that_was_played() {
     let shows = |position: f64, finished: bool| {
         let alone = host.get(PLACE)["playback_progress"].clone();
         shown_everywhere(&host, &alone);
-        assert_eq!((&alone["position_sec"], &alone["finished"]), (&json!(position), &json!(finished)));
+        assert_eq!(
+            (&alone["position_sec"], &alone["finished"]),
+            (&json!(position), &json!(finished))
+        );
         alone
     };
     let change = |body: Value| {
@@ -296,13 +299,29 @@ fn a_place_belongs_to_the_revision_that_was_played() {
         assert_eq!(status, 200, "{answer}");
     };
     let next = |name: &str, seconds: i64| {
-        let file = upload(&host, &author, name, "audio/mpeg", format!("ID3{name}").as_bytes());
-        change(json!({ "payload": { "url": file["url"], "duration_ms": seconds * 1000,
-                                    "chapters": [{ "title": "All", "start_ms": 0 }] } }));
+        let file = upload(
+            &host,
+            &author,
+            name,
+            "audio/mpeg",
+            format!("ID3{name}").as_bytes(),
+        );
+        change(
+            json!({ "payload": { "url": file["url"], "duration_ms": seconds * 1000,
+                                    "chapters": [{ "title": "All", "start_ms": 0 }] } }),
+        );
     };
-    put(&host, PLACE, &json!({ "position_sec": 312.5, "chapter_index": 1 }));
+    put(
+        &host,
+        PLACE,
+        &json!({ "position_sec": 312.5, "chapter_index": 1 }),
+    );
     change(json!({ "title": "A better title" }));
-    assert_eq!(shows(312.5, false)["chapter_index"], 1, "it plays what it played");
+    assert_eq!(
+        shows(312.5, false)["chapter_index"],
+        1,
+        "it plays what it played"
+    );
 
     // The new recording ends before the place: it begins there from the start.
     next("short.mp3", 200);
@@ -310,14 +329,28 @@ fn a_place_belongs_to_the_revision_that_was_played() {
     assert!(begins["chapter_index"].is_null(), "{begins}");
     assert_eq!(begins["revision"], 1);
     // A device that has not noticed goes on in the old one, and moves nobody in the new one.
-    let (_, still) = put(&host, PLACE, &json!({ "position_sec": 320, "chapter_index": 1 }));
-    assert_eq!((&still["changed"], &still["playback_progress"]["position_sec"]), (&json!(true), &json!(0.0)));
+    let (_, still) = put(
+        &host,
+        PLACE,
+        &json!({ "position_sec": 320, "chapter_index": 1 }),
+    );
+    assert_eq!(
+        (
+            &still["changed"],
+            &still["playback_progress"]["position_sec"]
+        ),
+        (&json!(true), &json!(0.0))
+    );
     shows(0.0, false);
     // One that says what it plays is taken at its word.
     let (_, heard) = put(&host, PLACE, &json!({ "position_sec": 150, "revision": 1 }));
     assert_eq!(heard["playback_progress"]["revision"], 1);
     shows(150.0, false);
-    let (_, heard) = put(&host, PLACE, &json!({ "position_sec": 200, "finished": true }));
+    let (_, heard) = put(
+        &host,
+        PLACE,
+        &json!({ "position_sec": 200, "finished": true }),
+    );
     assert_eq!(heard["playback_progress"]["revision"], 3);
     shows(200.0, true);
 
@@ -328,10 +361,16 @@ fn a_place_belongs_to_the_revision_that_was_played() {
     shows(0.0, false);
     // The one that was heard is brought back, and is heard as it was, after a restart too.
     let back = json!({ "revision": 3 });
-    assert_eq!(host.ask("POST", "/artifacts/book/restore", Some(&back)).0, 200);
+    assert_eq!(
+        host.ask("POST", "/artifacts/book/restore", Some(&back)).0,
+        200
+    );
     shows(200.0, true);
     host.kill();
     let host = place.start_with_token(TOKEN);
     let kept = host.get(PLACE)["playback_progress"].clone();
-    assert_eq!((&kept["position_sec"], &kept["revision"]), (&json!(200.0), &json!(3)));
+    assert_eq!(
+        (&kept["position_sec"], &kept["revision"]),
+        (&json!(200.0), &json!(3))
+    );
 }

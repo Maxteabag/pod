@@ -169,7 +169,9 @@ impl State {
         if since.is_some_and(|since| found.created_at() < since.ms) {
             return Err(refused(403, "forbidden"));
         }
-        let role = self.role(by.person, found).ok_or_else(|| refused(403, "forbidden"))?;
+        let role = self
+            .role(by.person, found)
+            .ok_or_else(|| refused(403, "forbidden"))?;
         Ok((found, role))
     }
 
@@ -189,7 +191,9 @@ impl State {
         let file = file.ok_or_else(|| refused(404, "media_not_found"))?;
         if let Some(room) = &file.room {
             let there = self.since(by, room);
-            return there.map(|_| file).map_err(|_| refused(403, "media_forbidden"));
+            return there
+                .map(|_| file)
+                .map_err(|_| refused(403, "media_forbidden"));
         }
         let shown = |(id, kept): (&String, &Kept)| {
             let mut all = kept.revisions.iter();
@@ -205,12 +209,7 @@ impl State {
     }
 
     /// The fields of `asked`, as they are taken into an artifact with this scope.
-    fn taken(
-        &self,
-        by: By<'_>,
-        asked: &Value,
-        scope: &str,
-    ) -> Result<Map<String, Value>, Refused> {
+    fn taken(&self, by: By<'_>, asked: &Value, scope: &str) -> Result<Map<String, Value>, Refused> {
         let mut fields = Map::new();
         let known: &[&str] = if self.before_refs {
             &["title", "summary", "content_type", "content", "media_id"]
@@ -250,7 +249,10 @@ impl State {
             }
         }
         // One without a label has none, however that was said.
-        if fields.get("version_label").is_some_and(|label| *label == "") {
+        if fields
+            .get("version_label")
+            .is_some_and(|label| *label == "")
+        {
             fields.insert("version_label".to_owned(), Value::Null);
         }
         Ok(fields)
@@ -258,14 +260,21 @@ impl State {
 
     /// What is told of an artifact to this person, with what is counted of it.
     pub(super) fn described(&self, person: &str, mut artifact: Value) -> Value {
-        let file = artifact["media_id"].as_str().and_then(|id| self.media.get(id));
+        let file = artifact["media_id"]
+            .as_str()
+            .and_then(|id| self.media.get(id));
         let content = artifact["content"].as_str().unwrap_or_default();
         artifact["sha256"] = match file {
             Some(file) if content.is_empty() => json!(clarp_org::sha256_hex(&file.bytes)),
             _ => json!(clarp_org::sha256_hex(content.as_bytes())),
         };
         if self.before_refs {
-            for name in ["artifact_kind", "version_label", "payload", "updated_by_agent"] {
+            for name in [
+                "artifact_kind",
+                "version_label",
+                "payload",
+                "updated_by_agent",
+            ] {
                 artifact.as_object_mut().unwrap().remove(name);
             }
             return artifact;
@@ -275,7 +284,14 @@ impl State {
         let mut sharing = self.shown_sharing(person, kept);
         artifact["members"] = sharing["members"].take();
         artifact["sharing"] = json!({});
-        for name in ["mode", "shared_count", "scope_role", "sharing_revision", "can_manage", "my_role"] {
+        for name in [
+            "mode",
+            "shared_count",
+            "scope_role",
+            "sharing_revision",
+            "can_manage",
+            "my_role",
+        ] {
             artifact["sharing"][name] = sharing[name].take();
         }
         artifact
@@ -296,7 +312,9 @@ impl State {
         } else {
             &OF_A_REVISION
         };
-        row.as_object_mut().unwrap().retain(|name, _| told.contains(&name.as_str()));
+        row.as_object_mut()
+            .unwrap()
+            .retain(|name, _| told.contains(&name.as_str()));
         row
     }
 
@@ -306,7 +324,9 @@ impl State {
 
     /// Whether whoever listens is told this now.
     pub(super) fn hears(&self, by: By<'_>, told: &OrgTold) -> bool {
-        let there = told.data["room_id"].as_str().filter(|room| self.rooms.contains_key(*room));
+        let there = told.data["room_id"]
+            .as_str()
+            .filter(|room| self.rooms.contains_key(*room));
         let message = told.data["seq"].as_u64().unwrap_or(u64::MAX);
         match &told.to {
             To::These(people) => {
@@ -335,7 +355,11 @@ impl State {
             data["artifact_kind"] = shown("artifact_kind");
             data["version_label"] = shown("version_label");
             let counted = self.described(kept.owner(), now.clone());
-            data["sha256"] = if open { counted["sha256"].clone() } else { Value::Null };
+            data["sha256"] = if open {
+                counted["sha256"].clone()
+            } else {
+                Value::Null
+            };
         }
         let room = now["source_room_id"].as_str().map(str::to_owned);
         self.tells(name, data.clone(), To::Readers(id.to_owned()));
@@ -365,7 +389,8 @@ impl State {
         }
         // What was made between two people stays with the two.
         let from = asked["source_room_id"].as_str();
-        let of_two = from.filter(|room| self.rooms.get(*room).is_some_and(|room| room.kind == "dm"));
+        let of_two =
+            from.filter(|room| self.rooms.get(*room).is_some_and(|room| room.kind == "dm"));
         if of_two.is_some_and(|room| scope != format!("room:{room}")) {
             return Err(refused(400, "dm_scope_required"));
         }
@@ -374,10 +399,12 @@ impl State {
             false => self.asked_members(&asked["members"], by.person)?,
         };
         let content = asked["content"].as_str().unwrap_or_default().to_owned();
-        let kind = file.filter(|_| content.is_empty()).map(|file| file.kind.clone());
-        fields.entry("content_type").or_insert_with(|| {
-            json!(kind.unwrap_or_else(|| "text/markdown".to_owned()))
-        });
+        let kind = file
+            .filter(|_| content.is_empty())
+            .map(|file| file.kind.clone());
+        fields
+            .entry("content_type")
+            .or_insert_with(|| json!(kind.unwrap_or_else(|| "text/markdown".to_owned())));
         let id = random("art_");
         let mut artifact = json!({
             "id": id, "artifact_id": id, "org_id": self.org_id, "scope": scope, "summary": "",
@@ -423,8 +450,12 @@ impl State {
         if fields.is_empty() {
             return Err(refused(400, "empty_update"));
         }
-        let of_content = ["content", "media_id", "payload"].iter().any(|name| fields.contains_key(*name));
-        let kind = fields.get("artifact_kind").filter(|kind| **kind != kept.now()["artifact_kind"]);
+        let of_content = ["content", "media_id", "payload"]
+            .iter()
+            .any(|name| fields.contains_key(*name));
+        let kind = fields
+            .get("artifact_kind")
+            .filter(|kind| **kind != kept.now()["artifact_kind"]);
         if kind.is_some() && !of_content {
             return Err(refused(400, "invalid_artifact_kind"));
         }
@@ -500,7 +531,9 @@ impl State {
         }
         let mut all = kept.revisions.iter();
         let then = all.find(|one| one["revision"] == asked["revision"]);
-        let then = then.ok_or_else(|| refused(404, "revision_not_found"))?.clone();
+        let then = then
+            .ok_or_else(|| refused(404, "revision_not_found"))?
+            .clone();
         if alike(&then, &current) {
             return Ok(self.described(by.person, current));
         }
@@ -522,7 +555,12 @@ impl State {
         }
         let readers: BTreeSet<String> = self.readers(id).into_keys().collect();
         let gone = self.artifacts.remove(id).unwrap();
-        let of = |kept: &Kept| kept.revisions.iter().flat_map(named_files).collect::<BTreeSet<_>>();
+        let of = |kept: &Kept| {
+            kept.revisions
+                .iter()
+                .flat_map(named_files)
+                .collect::<BTreeSet<_>>()
+        };
         let still: BTreeSet<String> = self.artifacts.values().flat_map(of).collect();
         for media_id in of(&gone).difference(&still) {
             self.media.remove(media_id);
@@ -548,9 +586,8 @@ impl State {
         room: Option<&str>,
     ) -> Value {
         let mut all = self.media.iter().filter(|_| room.is_none());
-        let known = all.find(|(_, file)| {
-            file.room.is_none() && file.kind == kind && file.bytes == bytes
-        });
+        let known =
+            all.find(|(_, file)| file.room.is_none() && file.kind == kind && file.bytes == bytes);
         let id = known.map_or_else(|| random("med_"), |(id, _)| id.clone());
         self.media.entry(id.clone()).or_insert_with(|| File {
             kind: kind.to_owned(),
@@ -605,7 +642,11 @@ impl State {
 }
 
 /// What two made of the same revision, put together, and what is said of that beside it.
-fn merged(base: &Value, one: &Value, other: &Value) -> Result<(Value, Map<String, Value>), Refused> {
+fn merged(
+    base: &Value,
+    one: &Value,
+    other: &Value,
+) -> Result<(Value, Map<String, Value>), Refused> {
     let said = |of: &Value| Said::from_wire(of).unwrap().said;
     let (was, mine, theirs) = (said(base), said(one), said(other));
     let now = other["revision"].as_u64().unwrap();
@@ -619,7 +660,9 @@ fn merged(base: &Value, one: &Value, other: &Value) -> Result<(Value, Map<String
     // A text that is too long to be sent as one lies in a file, and is one whole like any file.
     let in_file = |of: &Value| of["content"] == "" && !of["media_id"].is_null();
     if [base, one, other].into_iter().any(in_file) {
-        let changed = ["content", "media_id"].iter().any(|name| one[name] != base[name]);
+        let changed = ["content", "media_id"]
+            .iter()
+            .any(|name| one[name] != base[name]);
         let stands = if changed { one } else { other };
         for name in ["content", "content_type", "media_id"] {
             next[name] = stands[name].clone();
@@ -635,9 +678,11 @@ fn merged(base: &Value, one: &Value, other: &Value) -> Result<(Value, Map<String
         let is = (!texts).then(|| json!([of["artifact_kind"], of["content_type"], of["content"]]));
         json!([of["media_id"], of["payload"], is])
     };
-    let has_files = |of: &Value| !of["media_id"].is_null() || !named_files(&of["payload"]).is_empty();
+    let has_files =
+        |of: &Value| !of["media_id"].is_null() || !named_files(&of["payload"]).is_empty();
     let [was, mine, theirs] = of_all.map(whole);
-    let replaced = of_all.into_iter().any(has_files) && mine != was && theirs != was && mine != theirs;
+    let replaced =
+        of_all.into_iter().any(has_files) && mine != was && theirs != was && mine != theirs;
     let mut more = Map::new();
     if replaced {
         more.insert("replaced_revision".to_owned(), json!(now));
@@ -659,7 +704,8 @@ impl OrgServer {
     pub fn artifacts(&self) -> Vec<Value> {
         let state = self.state();
         let all = state.artifacts.values();
-        all.map(|kept| state.described(kept.owner(), kept.now().clone())).collect()
+        all.map(|kept| state.described(kept.owner(), kept.now().clone()))
+            .collect()
     }
 
     /// Every revision of an artifact whole, the oldest first.
@@ -713,7 +759,13 @@ impl OrgServer {
 
     /// Has an artifact be gone.
     pub fn removes(&self, person: &str, id: &str) {
-        let done = self.state().removes(By { person, host: false }, id);
+        let done = self.state().removes(
+            By {
+                person,
+                host: false,
+            },
+            id,
+        );
         self.told();
         done.unwrap_or_else(|why| panic!("{}", why.1));
     }
@@ -732,7 +784,8 @@ impl OrgServer {
     pub fn files(&self) -> Vec<(String, Vec<u8>)> {
         let state = self.state();
         let all = state.media.values();
-        all.map(|file| (file.kind.clone(), file.bytes.clone())).collect()
+        all.map(|file| (file.kind.clone(), file.bytes.clone()))
+            .collect()
     }
 
     /// The bytes of a file by its name there.

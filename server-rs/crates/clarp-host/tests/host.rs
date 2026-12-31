@@ -11143,7 +11143,10 @@ fn an_agent_moves_from_one_host_to_another_with_its_conversation() {
     // The image, the document, the other agent's image, the report's two pages, and the
     // picture the agent wears: the image once more, under the name an agent's picture is
     // kept by. And what the notes, the report and the paper said in each of their versions.
-    assert_eq!(files_under(&new_place.root.join("data").join("media")), 6 + 4);
+    assert_eq!(
+        files_under(&new_place.root.join("data").join("media")),
+        6 + 4
+    );
     // The file its conversation names that the first Host does not have is on a third: a
     // conversation that came from another Host names files that stayed there. Asked for
     // there, it comes too, and is fetched here under the id that names it.
@@ -11202,7 +11205,10 @@ fn an_agent_moves_from_one_host_to_another_with_its_conversation() {
     assert!(came.body == long_ago);
     let gallery = new_host.get(&format!("/media?session={session}"));
     assert_eq!(gallery["assets"].as_array().unwrap().len(), 1);
-    assert_eq!(files_under(&new_place.root.join("data").join("media")), 7 + 4);
+    assert_eq!(
+        files_under(&new_place.root.join("data").join("media")),
+        7 + 4
+    );
     // Only the administrator says which id a file has, and an id is one file's.
     let taken = [
         ("X-Session", session.as_str()),

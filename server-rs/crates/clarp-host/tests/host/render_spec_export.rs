@@ -92,7 +92,12 @@ fn the_administrator_exports_a_render_spec_with_its_accepted_answer_as_the_pytho
     assert_eq!(ours["artifact"]["history_revision"], 1, "{ours}");
     assert_eq!(ours["artifact"]["can_share"], false, "{ours}");
     let mut our_artifact_keys = keys(&ours["artifact"]);
-    let added = ["library_id", "library_name", "history_revision", "can_share"];
+    let added = [
+        "library_id",
+        "library_name",
+        "history_revision",
+        "can_share",
+    ];
     our_artifact_keys.retain(|key| !added.contains(&key.as_str()));
     assert_eq!(our_artifact_keys, keys(&theirs_now["artifact"]), "{ours}");
     for field in [

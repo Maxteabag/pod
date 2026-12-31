@@ -64,7 +64,9 @@ pub(super) fn history(host: &Host, id: &str) -> Vec<Value> {
 }
 
 pub(super) fn numbers(rows: &[Value]) -> Vec<u64> {
-    rows.iter().map(|row| row["revision"].as_u64().unwrap()).collect()
+    rows.iter()
+        .map(|row| row["revision"].as_u64().unwrap())
+        .collect()
 }
 
 /// One revision whole.
@@ -106,10 +108,34 @@ fn versions(host: &Host, session: &str) -> Vec<(&'static str, [Value; 3])> {
         json!({ "content": format!("<form>{text}</form>"), "version": text, "answer_schema": answers })
     };
     let table = |cell: &str| json!({ "columns": ["name"], "rows": [[cell]] });
-    let sound = |at: u8| file(&format!("talk-{at}.wav"), "audio/x-wav", &wav(u32::from(at), at));
-    let picture = |at: u8| file(&format!("plan-{at}.png"), "image/png", &png(&at.to_string()));
-    let paper = |at: u8| file(&format!("paper-{at}.pdf"), "application/pdf", &[b"%PDF-", &[at][..]].concat());
-    let clip = |at: u8| file(&format!("clip-{at}.mp4"), "video/mp4", &film(u32::from(at) * 1_000));
+    let sound = |at: u8| {
+        file(
+            &format!("talk-{at}.wav"),
+            "audio/x-wav",
+            &wav(u32::from(at), at),
+        )
+    };
+    let picture = |at: u8| {
+        file(
+            &format!("plan-{at}.png"),
+            "image/png",
+            &png(&at.to_string()),
+        )
+    };
+    let paper = |at: u8| {
+        file(
+            &format!("paper-{at}.pdf"),
+            "application/pdf",
+            &[b"%PDF-", &[at][..]].concat(),
+        )
+    };
+    let clip = |at: u8| {
+        file(
+            &format!("clip-{at}.mp4"),
+            "video/mp4",
+            &film(u32::from(at) * 1_000),
+        )
+    };
     vec![
         ("document", [words("one"), words("two"), words("three")]),
         ("html_form", [report("1"), report("2"), report("3")]),
@@ -135,16 +161,30 @@ fn each_kind_lists_what_it_was_and_an_earlier_revision_comes_back_with_its_files
             &json!({ "session": session, "artifact_id": id, "type": kind, "title": "Work",
                      "payload": payloads[0], "version_label": "v1" }),
         );
-        assert_eq!((&first["history_revision"], &first["version_label"]), (&json!(1), &json!("v1")));
+        assert_eq!(
+            (&first["history_revision"], &first["version_label"]),
+            (&json!(1), &json!("v1"))
+        );
         for (at, payload) in payloads.iter().enumerate().skip(1) {
             let change = json!({ "payload": payload, "version_label": format!("v{}", at + 1) });
             let (status, answer) = host.ask("PATCH", &path, Some(&change));
-            assert_eq!((status, &answer["changed"]), (200, &json!(true)), "{kind}: {answer}");
-            assert_eq!(answer["artifact"]["history_revision"], at + 1, "{kind}: {answer}");
+            assert_eq!(
+                (status, &answer["changed"]),
+                (200, &json!(true)),
+                "{kind}: {answer}"
+            );
+            assert_eq!(
+                answer["artifact"]["history_revision"],
+                at + 1,
+                "{kind}: {answer}"
+            );
         }
         let rows = history(&host, &id);
         assert_eq!(numbers(&rows), [3, 2, 1], "{kind}");
-        assert!(rows.iter().all(|row| row["author"] == "human" && row["restored_from"].is_null()));
+        assert!(
+            rows.iter()
+                .all(|row| row["author"] == "human" && row["restored_from"].is_null())
+        );
         let before: Vec<Value> = (1..=3).map(|number| one(&host, &id, number)).collect();
         for (row, payload) in before.iter().zip(&payloads) {
             for (key, value) in payload.as_object().unwrap() {
@@ -157,12 +197,23 @@ fn each_kind_lists_what_it_was_and_an_earlier_revision_comes_back_with_its_files
         let answer = restored(&host, &id, 1);
         assert_eq!(answer["changed"], true, "{kind}: {answer}");
         let now = &answer["artifact"];
-        assert_eq!((&now["history_revision"], &now["version_label"]), (&json!(4), &json!("v1")));
+        assert_eq!(
+            (&now["history_revision"], &now["version_label"]),
+            (&json!(4), &json!("v1"))
+        );
         let rows = history(&host, &id);
         assert_eq!(numbers(&rows), [4, 3, 2, 1], "{kind}");
         assert_eq!(rows[0]["restored_from"], 1);
-        assert_eq!(one(&host, &id, 4)["payload"], before[0]["payload"], "{kind}");
-        assert_eq!(host.get(&path)["artifact"]["payload"], first["payload"], "{kind}");
+        assert_eq!(
+            one(&host, &id, 4)["payload"],
+            before[0]["payload"],
+            "{kind}"
+        );
+        assert_eq!(
+            host.get(&path)["artifact"]["payload"],
+            first["payload"],
+            "{kind}"
+        );
         let after: Vec<Value> = (1..=3).map(|number| one(&host, &id, number)).collect();
         assert_eq!(after, before, "{kind}: what it was stays what it was");
         // What it says already is no new version, and no change of one is.
@@ -183,24 +234,48 @@ fn a_revision_is_brought_back_only_by_who_may_change_it_and_only_where_it_was_re
                            "title": "Note", "payload": { "content": "one" } });
         made(host, &body);
         let change = json!({ "payload": { "content": "two" } });
-        assert_eq!(host.ask("PATCH", &format!("/artifacts/{id}"), Some(&change)).0, 200);
+        assert_eq!(
+            host.ask("PATCH", &format!("/artifacts/{id}"), Some(&change))
+                .0,
+            200
+        );
     };
     note("note", &maker);
     let refused = |body: Value| host.ask("POST", "/artifacts/note/restore", Some(&body));
 
     let (status, why) = refused(json!({ "revision": 1, "expected_revision": 1 }));
-    assert_eq!((status, &why["code"]), (409, &json!("revision_conflict")), "{why}");
+    assert_eq!(
+        (status, &why["code"]),
+        (409, &json!("revision_conflict")),
+        "{why}"
+    );
     assert_eq!(why["current_revision"], 2);
     let (status, why) = refused(json!({ "revision": 9, "expected_revision": 2 }));
-    assert_eq!((status, &why["code"]), (404, &json!("revision_not_found")), "{why}");
-    for body in [json!({}), json!({ "revision": 0 }), json!({ "revision": "1" })] {
+    assert_eq!(
+        (status, &why["code"]),
+        (404, &json!("revision_not_found")),
+        "{why}"
+    );
+    for body in [
+        json!({}),
+        json!({ "revision": 0 }),
+        json!({ "revision": "1" }),
+    ] {
         assert_eq!(refused(body).0, 400);
     }
-    let nowhere = host.ask("POST", "/artifacts/nowhere/restore", Some(&json!({ "revision": 1 })));
+    let nowhere = host.ask(
+        "POST",
+        "/artifacts/nowhere/restore",
+        Some(&json!({ "revision": 1 })),
+    );
     assert_eq!(nowhere.0, 404);
     let change = json!({ "title": "Late", "expected_revision": 1 });
     let (status, why) = host.ask("PATCH", "/artifacts/note", Some(&change));
-    assert_eq!((status, &why["current_revision"]), (409, &json!(2)), "{why}");
+    assert_eq!(
+        (status, &why["current_revision"]),
+        (409, &json!(2)),
+        "{why}"
+    );
     assert_eq!(history(host, "note").len(), 2, "nothing was changed");
 
     // An answered request must not come back to life.
@@ -211,22 +286,40 @@ fn a_revision_is_brought_back_only_by_who_may_change_it_and_only_where_it_was_re
     let ship = asked["artifact"]["artifact_id"].as_str().unwrap();
     let path = format!("/artifacts/{ship}/restore");
     let (status, why) = host.ask("POST", &path, Some(&json!({ "revision": 1 })));
-    assert_eq!((status, &why["code"]), (409, &json!("not_restorable")), "{why}");
+    assert_eq!(
+        (status, &why["code"]),
+        (409, &json!("not_restorable")),
+        "{why}"
+    );
 
     // A device that may only read and send, a tool without a turn, a private agent's own.
     let back = json!({ "revision": 1 });
     let (phone, _) = pair(host, "Phone", "limited");
-    assert_eq!(host.ask_as(&phone, "POST", "/artifacts/note/restore", Some(&back)).0, 403);
+    assert_eq!(
+        host.ask_as(&phone, "POST", "/artifacts/note/restore", Some(&back))
+            .0,
+        403
+    );
     assert_eq!(at.from("", "POST", "/artifacts/note/restore", &back).0, 403);
     let (private, turn) = at.private(&place);
     note("hidden", &private);
     for (path, body) in [("restore", &back), ("revisions", &Value::Null)] {
         let method = if body.is_null() { "GET" } else { "POST" };
         let (status, why) = at.ask(method, &format!("/artifacts/hidden/{path}"), body);
-        assert_eq!((status, &why["error"]), (403, &json!("bound_conversation")), "{why}");
+        assert_eq!(
+            (status, &why["error"]),
+            (403, &json!("bound_conversation")),
+            "{why}"
+        );
     }
-    assert_eq!(at.from(&turn, "POST", "/artifacts/note/restore", &back).0, 403);
-    assert_eq!(at.from(&turn, "POST", "/artifacts/hidden/restore", &back).0, 200);
+    assert_eq!(
+        at.from(&turn, "POST", "/artifacts/note/restore", &back).0,
+        403
+    );
+    assert_eq!(
+        at.from(&turn, "POST", "/artifacts/hidden/restore", &back).0,
+        200
+    );
     assert_eq!(history(host, "note").len(), 2);
 }
 
@@ -242,19 +335,31 @@ fn the_author_of_a_revision_is_who_asked_for_it_and_never_who_the_body_names() {
     let (phone, _) = pair(host, "Phone", "full");
     let path = "/artifacts/note";
     let renamed = |title: &str| json!({ "title": title });
-    assert_eq!(host.ask_as(&phone, "PATCH", path, Some(&renamed("By hand"))).0, 200);
+    assert_eq!(
+        host.ask_as(&phone, "PATCH", path, Some(&renamed("By hand")))
+            .0,
+        200
+    );
     // The old way to change it writes in the same book.
     let forged = json!({ "title": "By the agent", "author": "human", "by": "human" });
     assert_eq!(at.ask("POST", path, &forged).0, 200);
     let forged = json!({ "title": "Forged", "author": "human" });
-    assert_eq!(at.ask("PATCH", path, &forged).0, 400, "it takes no such field");
+    assert_eq!(
+        at.ask("PATCH", path, &forged).0,
+        400,
+        "it takes no such field"
+    );
     // An agent of the owner's that changes what another made says who it is.
     let maker = host.new_agent("Maker");
     let theirs = json!({ "session": maker, "artifact_id": "theirs", "type": "document",
                          "title": "Theirs", "payload": { "content": "one" } });
     made(host, &theirs);
     at.done("PATCH", "/artifacts/theirs", &renamed("Changed"));
-    at.done("POST", "/artifacts/theirs/restore", &json!({ "revision": 1 }));
+    at.done(
+        "POST",
+        "/artifacts/theirs/restore",
+        &json!({ "revision": 1 }),
+    );
     // A tool that proves no turn is nobody.
     let headers = [("content-type", "application/json")];
     let tools = clarp_host::tool_token(TOKEN);
@@ -266,7 +371,10 @@ fn the_author_of_a_revision_is_who_asked_for_it_and_never_who_the_body_names() {
         let rows = history(host, id);
         rows.iter().map(|row| row["author"].clone()).collect()
     };
-    assert_eq!(authors("note"), ["unknown", "agent:Open", "human", "agent:Open"]);
+    assert_eq!(
+        authors("note"),
+        ["unknown", "agent:Open", "human", "agent:Open"]
+    );
     assert_eq!(authors("theirs"), ["agent:Open", "agent:Open", "human"]);
 }
 
@@ -276,7 +384,13 @@ fn a_host_killed_between_the_files_and_the_version_shows_the_whole_version_befor
     let host = place.start_with_token(TOKEN);
     let session = host.new_agent("Maker");
     let talk = |host: &Host, name: &str, seconds: u32| {
-        upload(host, &session, name, "audio/x-wav", &wav(seconds, seconds as u8))
+        upload(
+            host,
+            &session,
+            name,
+            "audio/x-wav",
+            &wav(seconds, seconds as u8),
+        )
     };
     let one_file = talk(&host, "talk-1.wav", 4);
     let first = made(
@@ -292,7 +406,8 @@ fn a_host_killed_between_the_files_and_the_version_shows_the_whole_version_befor
     let host = place.start_with_token(TOKEN);
     assert_eq!(host.get("/artifacts/talk")["artifact"], first);
     assert_eq!(numbers(&history(&host, "talk")), [1]);
-    let change = json!({ "payload": { "url": next_file["url"], "chapters": [] }, "version_label": "v2" });
+    let change =
+        json!({ "payload": { "url": next_file["url"], "chapters": [] }, "version_label": "v2" });
     let (status, answer) = host.ask("PATCH", "/artifacts/talk", Some(&change));
     assert_eq!(status, 200, "{answer}");
     host.kill();
@@ -300,7 +415,10 @@ fn a_host_killed_between_the_files_and_the_version_shows_the_whole_version_befor
     let host = place.start_with_token(TOKEN);
     let now = host.get("/artifacts/talk")["artifact"].clone();
     assert_eq!(now, answer["artifact"]);
-    assert_eq!((&now["file_name"], &now["duration_ms"]), (&json!("talk-2.wav"), &json!(2_000)));
+    assert_eq!(
+        (&now["file_name"], &now["duration_ms"]),
+        (&json!("talk-2.wav"), &json!(2_000))
+    );
     let was = one(&host, "talk", 1);
     assert_eq!(was["payload"], first["payload"]);
     let mut files = Vec::new();
@@ -323,7 +441,10 @@ fn a_picture_only_an_old_revision_shows_outlives_the_gallery() {
                  "payload": shown }),
     );
     let change = json!({ "payload": { "url": second["url"], "file_name": "second.png" } });
-    assert_eq!(host.ask("PATCH", "/artifacts/drawing", Some(&change)).0, 200);
+    assert_eq!(
+        host.ask("PATCH", "/artifacts/drawing", Some(&change)).0,
+        200
+    );
     let path = |file: &Value| format!("/media/{}", file["asset_id"].as_str().unwrap());
     let get = |host: &Host, file: &Value| fetch(host, TOKEN, "GET", &path(file), &[], b"");
 
@@ -336,7 +457,10 @@ fn a_picture_only_an_old_revision_shows_outlives_the_gallery() {
     let used = json!([{ "kind": "artifact", "artifact_id": "drawing", "title": "Drawing" }]);
     assert_eq!((status, &answer["still_used_as"]), (200, &used), "{answer}");
     let gallery = host.get(&format!("/media?session={session}"));
-    assert_eq!((&gallery["total"], &gallery["assets"][0]["asset_id"]), (&json!(1), &second["asset_id"]));
+    assert_eq!(
+        (&gallery["total"], &gallery["assets"][0]["asset_id"]),
+        (&json!(1), &second["asset_id"])
+    );
     assert_eq!(get(&host, &first).body, png("first.png"));
     host.kill();
 
@@ -370,14 +494,15 @@ fn weight(place: &Place) -> (u64, u64) {
     let mut rows = 0;
     for agent in std::fs::read_dir(agents).unwrap().flatten() {
         let log = agent.path().join("log.db");
-        let Ok(log) = rusqlite::Connection::open_with_flags(
-            &log,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        ) else {
+        let Ok(log) =
+            rusqlite::Connection::open_with_flags(&log, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        else {
             continue;
         };
         let sum = "SELECT COALESCE(SUM(LENGTH(body)), 0) FROM item";
-        rows += log.query_row(sum, [], |row| row.get::<_, u64>(0)).unwrap_or(0);
+        rows += log
+            .query_row(sum, [], |row| row.get::<_, u64>(0))
+            .unwrap_or(0);
     }
     fn under(dir: &std::path::Path) -> u64 {
         let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
@@ -420,14 +545,22 @@ fn a_change_costs_what_the_artifact_weighs_however_often_it_was_changed() {
         ((rows_after - rows) / 10, (files_after - files) / 10)
     };
     let (early, late) = (each(0), each(2));
-    eprintln!("bytes an edit of a 100 KB document adds: (log, files) {early:?} at 20, {late:?} at 200");
+    eprintln!(
+        "bytes an edit of a 100 KB document adds: (log, files) {early:?} at 20, {late:?} at 200"
+    );
     for (early, late) in [(early.0, late.0), (early.1, late.1)] {
-        assert!(late.abs_diff(early) * 10 <= early, "{early} and then {late}");
+        assert!(
+            late.abs_diff(early) * 10 <= early,
+            "{early} and then {late}"
+        );
     }
     assert_eq!(numbers(&history(&host, "book")).len(), 50, "a page of them");
     let whole = host.get("/artifacts/book/revisions?limit=100&offset=101");
     assert_eq!(whole["revisions"].as_array().unwrap().len(), 100);
     assert_eq!(whole["has_more"], false);
     let first = one(&host, "book", 1);
-    assert!(first["payload"]["content"] == text, "the first one is whole");
+    assert!(
+        first["payload"]["content"] == text,
+        "the first one is whole"
+    );
 }

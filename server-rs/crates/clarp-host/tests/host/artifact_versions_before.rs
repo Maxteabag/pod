@@ -56,7 +56,11 @@ fn laid_down(place: &Place, left: &Value) -> PathBuf {
                 said => said.to_string().into_bytes(),
             };
             let (table, key) = (row[0].as_str(), row[1].as_str());
-            kv.execute("INSERT INTO kv VALUES (?1, ?2, ?3)", params![table, key, value]).unwrap();
+            kv.execute(
+                "INSERT INTO kv VALUES (?1, ?2, ?3)",
+                params![table, key, value],
+            )
+            .unwrap();
         }
     }
     for (path, file) in left["files"].as_object().unwrap() {
@@ -79,12 +83,17 @@ fn laid_down(place: &Place, left: &Value) -> PathBuf {
 fn but_for_what_is_new(was: &Value, now: &Value) -> Value {
     match (was, now) {
         (Value::Object(was), Value::Object(now)) => {
-            let old = now.iter().filter_map(|(name, now)| Some((name, was.get(name)?, now)));
-            old.map(|(name, was, now)| (name.clone(), but_for_what_is_new(was, now))).collect()
+            let old = now
+                .iter()
+                .filter_map(|(name, now)| Some((name, was.get(name)?, now)));
+            old.map(|(name, was, now)| (name.clone(), but_for_what_is_new(was, now)))
+                .collect()
         }
-        (Value::Array(was), Value::Array(now)) if was.len() == now.len() => {
-            was.iter().zip(now).map(|(was, now)| but_for_what_is_new(was, now)).collect()
-        }
+        (Value::Array(was), Value::Array(now)) if was.len() == now.len() => was
+            .iter()
+            .zip(now)
+            .map(|(was, now)| but_for_what_is_new(was, now))
+            .collect(),
         _ => now.clone(),
     }
 }
@@ -105,8 +114,12 @@ fn answers_as_before(host: &Host, left: &Value) {
 
 fn rows_of(log: &std::path::Path) -> Vec<(i64, i64)> {
     let log = Connection::open_with_flags(log, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-    let mut rows = log.prepare("SELECT seq, kind FROM item ORDER BY seq").unwrap();
-    let rows = rows.query_map([], |row| Ok((row.get(0)?, row.get(1)?))).unwrap();
+    let mut rows = log
+        .prepare("SELECT seq, kind FROM item ORDER BY seq")
+        .unwrap();
+    let rows = rows
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap();
     rows.map(Result::unwrap).collect()
 }
 
@@ -122,31 +135,51 @@ fn what_an_older_host_left_is_answered_as_it_was_and_gets_a_history_when_it_is_c
     // Nobody knows who wrote what was there, or what it was before it was last changed. A report's
     // versions were kept, and are its revisions.
     let plan = history(&host, "doc-plan");
-    assert_eq!((numbers(&plan), &plan[0]["author"]), (vec![1], &json!("unknown")));
+    assert_eq!(
+        (numbers(&plan), &plan[0]["author"]),
+        (vec![1], &json!("unknown"))
+    );
     let report = history(&host, "report-weekly");
     assert_eq!(numbers(&report), [3, 2, 1]);
-    assert!(report.iter().all(|row| row["author"] == "unknown"), "{report:?}");
+    assert!(
+        report.iter().all(|row| row["author"] == "unknown"),
+        "{report:?}"
+    );
     drop(host);
-    assert_eq!(rows_of(&log), before, "to start and to read writes nothing about them");
+    assert_eq!(
+        rows_of(&log),
+        before,
+        "to start and to read writes nothing about them"
+    );
 
     // The first change keeps what stood there, once for each.
     let host = place.start_with_token(TOKEN);
     let changes = [
         ("doc-plan", json!({ "payload": { "content": "Four.\n" } })),
-        ("report-weekly", json!({ "payload": { "content": "<p>Week 4</p>", "version": "4", "read_only": true },
-                                   "expected_revision": 3 })),
+        (
+            "report-weekly",
+            json!({ "payload": { "content": "<p>Week 4</p>", "version": "4", "read_only": true },
+                                   "expected_revision": 3 }),
+        ),
         ("audio-talk", json!({ "title": "The long talk" })),
     ];
     for (id, change) in &changes {
         let (status, answer) = host.ask("PATCH", &format!("/artifacts/{id}"), Some(change));
         assert_eq!(status, 200, "{id}: {answer}");
     }
-    let expected = [("doc-plan", vec![2, 1]), ("report-weekly", vec![4, 3, 2, 1]), ("audio-talk", vec![2, 1])];
+    let expected = [
+        ("doc-plan", vec![2, 1]),
+        ("report-weekly", vec![4, 3, 2, 1]),
+        ("audio-talk", vec![2, 1]),
+    ];
     let told = |host: &Host| {
         for (id, expected) in &expected {
             assert_eq!(&numbers(&history(host, id)), expected, "{id}");
         }
-        assert_eq!(one(host, "doc-plan", 1)["payload"]["content"], "One.\n\nThree.\n");
+        assert_eq!(
+            one(host, "doc-plan", 1)["payload"]["content"],
+            "One.\n\nThree.\n"
+        );
         for week in 1..=3 {
             let page = format!("<!doctype html><title>Weekly</title><p>Week {week}</p>");
             assert_eq!(one(host, "report-weekly", week)["payload"]["content"], page);
@@ -163,5 +196,8 @@ fn what_an_older_host_left_is_answered_as_it_was_and_gets_a_history_when_it_is_c
     let page = "<!doctype html><title>Weekly</title><p>Week 1</p>";
     assert_eq!(back["artifact"]["payload"]["content"], page, "{back}");
     let back = restored(&host, "doc-plan", 1);
-    assert_eq!(back["artifact"]["payload"]["content"], "One.\n\nThree.\n", "{back}");
+    assert_eq!(
+        back["artifact"]["payload"]["content"], "One.\n\nThree.\n",
+        "{back}"
+    );
 }

@@ -8,7 +8,10 @@ pub(super) fn routes() -> Router<Arc<World>> {
         .route("/v1/peers/self/card", get(card))
         .route("/v1/events", get(told))
         .route("/v1/artifacts", get(listed).post(publish))
-        .route("/v1/artifacts/{id}", get(artifact).put(revise).delete(remove))
+        .route(
+            "/v1/artifacts/{id}",
+            get(artifact).put(revise).delete(remove),
+        )
         .route("/v1/artifacts/{id}/revisions", get(revisions))
         .route("/v1/artifacts/{id}/revisions/{revision}", get(revision))
         .route("/v1/artifacts/{id}/restore", post(restore))
@@ -49,13 +52,11 @@ async fn card(In(world): In<Arc<World>>) -> Answer {
 }
 
 /// Everything that happens in the organization, for whoever asks.
-async fn told(
-    In(world): In<Arc<World>>,
-    Query(asked): Query<Asked>,
-    headers: HeaderMap,
-) -> Answer {
+async fn told(In(world): In<Arc<World>>, Query(asked): Query<Asked>, headers: HeaderMap) -> Answer {
     let who = asks(&world, &headers)?;
-    let heard = headers.get("last-event-id").and_then(|id| id.to_str().ok()?.parse().ok());
+    let heard = headers
+        .get("last-event-id")
+        .and_then(|id| id.to_str().ok()?.parse().ok());
     let (at, cut) = {
         let mut state = world.state();
         if state.before_refs {
@@ -68,35 +69,45 @@ async fn told(
     };
     let news = world.news.subscribe();
     let follow = (world, news, who, at, cut, false);
-    let told = stream::unfold(follow, |(world, mut news, who, mut at, cut, opened)| async move {
-        if !opened {
-            // Whoever is cut off before anything happened has a place to go on from too.
-            let first = Event::default().id(at.to_string()).comment("open");
-            return Some((Ok::<_, Infallible>(first), (world, news, who, at, cut, true)));
-        }
-        loop {
-            news.borrow_and_update();
-            let next = {
-                let state = world.state();
-                if state.cut != cut {
-                    return None;
-                }
-                let from = usize::try_from(at).unwrap();
-                let mut new = state.told.iter().enumerate().skip(from);
-                let found = new.find(|(_, told)| state.hears(who.by(), told));
-                let found = found.map(|(nth, told)| (nth as u64 + 1, told.clone()));
-                at = found.as_ref().map_or(state.told.len() as u64, |(at, _)| *at);
-                found
-            };
-            if let Some((_, told)) = next {
-                let event = Event::default().id(at.to_string()).event(told.name);
-                let event = event.json_data(told.data).unwrap();
-                return Some((Ok(event), (world, news, who, at, cut, true)));
+    let told = stream::unfold(
+        follow,
+        |(world, mut news, who, mut at, cut, opened)| async move {
+            if !opened {
+                // Whoever is cut off before anything happened has a place to go on from too.
+                let first = Event::default().id(at.to_string()).comment("open");
+                return Some((
+                    Ok::<_, Infallible>(first),
+                    (world, news, who, at, cut, true),
+                ));
             }
-            news.changed().await.ok()?;
-        }
-    });
-    Ok(Sse::new(told).keep_alive(KeepAlive::default()).into_response())
+            loop {
+                news.borrow_and_update();
+                let next = {
+                    let state = world.state();
+                    if state.cut != cut {
+                        return None;
+                    }
+                    let from = usize::try_from(at).unwrap();
+                    let mut new = state.told.iter().enumerate().skip(from);
+                    let found = new.find(|(_, told)| state.hears(who.by(), told));
+                    let found = found.map(|(nth, told)| (nth as u64 + 1, told.clone()));
+                    at = found
+                        .as_ref()
+                        .map_or(state.told.len() as u64, |(at, _)| *at);
+                    found
+                };
+                if let Some((_, told)) = next {
+                    let event = Event::default().id(at.to_string()).event(told.name);
+                    let event = event.json_data(told.data).unwrap();
+                    return Some((Ok(event), (world, news, who, at, cut, true)));
+                }
+                news.changed().await.ok()?;
+            }
+        },
+    );
+    Ok(Sse::new(told)
+        .keep_alive(KeepAlive::default())
+        .into_response())
 }
 
 async fn listed(
@@ -107,7 +118,9 @@ async fn listed(
     let who = asks(&world, &headers)?;
     let state = world.state();
     let words = asked.get("q").map(|words| words.to_lowercase());
-    let room = asked.get("scope").and_then(|scope| scope.strip_prefix("room:"));
+    let room = asked
+        .get("scope")
+        .and_then(|scope| scope.strip_prefix("room:"));
     if let Some(room) = room {
         state.since(who.by(), room)?;
     }
@@ -160,7 +173,9 @@ async fn revise(
         let seen = seen.to_str().unwrap().trim_matches('"');
         seen.parse().map_err(|_| refused(400, "invalid_revision"))
     });
-    let made = world.state().revise(who.by(), &id, &asked, seen.transpose()?)?;
+    let made = world
+        .state()
+        .revise(who.by(), &id, &asked, seen.transpose()?)?;
     world.told();
     whole(200, made)
 }
@@ -234,7 +249,10 @@ async fn revisions(
     let earlier = all.filter(|one| one["revision"].as_u64().unwrap() < before);
     let rows: Vec<Value> = earlier.clone().take(limit).map(row).collect();
     let more = earlier.count() > rows.len();
-    done(200, json!({ "artifact_id": id, "revisions": rows, "has_more": more }))
+    done(
+        200,
+        json!({ "artifact_id": id, "revisions": rows, "has_more": more }),
+    )
 }
 
 async fn revision(
@@ -245,7 +263,10 @@ async fn revision(
     let who = asks(&world, &headers)?;
     let state = world.state();
     let (kept, _) = state.readable(who.by(), &id)?;
-    let found = kept.revisions.iter().find(|one| one["revision"] == revision);
+    let found = kept
+        .revisions
+        .iter()
+        .find(|one| one["revision"] == revision);
     let found = found.ok_or_else(|| refused(404, "revision_not_found"))?;
     whole(200, state.described(&who.person, found.clone()))
 }
@@ -282,8 +303,14 @@ async fn upload(
 
 /// The part of a file that is asked for, as `bytes=2-5`, `bytes=2-` or `bytes=-3`.
 fn part(headers: &HeaderMap, etag: &str, most: usize) -> Option<Result<(usize, usize), ()>> {
-    let asked = headers.get(header::RANGE)?.to_str().ok()?.strip_prefix("bytes=")?;
-    let same = headers.get(header::IF_RANGE).is_none_or(|known| *known == *etag);
+    let asked = headers
+        .get(header::RANGE)?
+        .to_str()
+        .ok()?
+        .strip_prefix("bytes=")?;
+    let same = headers
+        .get(header::IF_RANGE)
+        .is_none_or(|known| *known == *etag);
     if !same {
         return None;
     }
@@ -294,7 +321,11 @@ fn part(headers: &HeaderMap, etag: &str, most: usize) -> Option<Result<(usize, u
         (Err(_), Ok(last)) => (most.saturating_sub(last), most.saturating_sub(1)),
         _ => return None,
     };
-    Some(if from <= to && from < most { Ok((from, to)) } else { Err(()) })
+    Some(if from <= to && from < most {
+        Ok((from, to))
+    } else {
+        Err(())
+    })
 }
 
 async fn file(In(world): In<Arc<World>>, Path(id): Path<String>, headers: HeaderMap) -> Answer {
