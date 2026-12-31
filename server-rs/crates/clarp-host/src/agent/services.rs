@@ -260,8 +260,6 @@ impl Worker {
         self.actor = None;
     }
 
-    /// The agent's native session is about to change hands. An active
-    /// driver owns its Stop protocol, so only ask an idle keeper to leave.
     /// What the agent's ACP lane is started with, beside a turn's own order.
     pub(super) fn agy_start(&self) -> crate::lane::agy::Start {
         crate::lane::agy::Start {
@@ -289,6 +287,8 @@ impl Worker {
         }
     }
 
+    /// The agent's native session is about to change hands. An active
+    /// driver owns its Stop protocol, so only ask an idle keeper to leave.
     pub(super) fn end_acp_lane(&self) {
         if self.setup.record.backend != "agy-acp" {
             return;

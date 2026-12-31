@@ -45,7 +45,7 @@ impl Engine {
     /// The user began to write or dictate to `session`.
     pub fn warm_on_intent(&self, session: &str) {
         on_peer!(self.peer_ref(session), |engine, local| engine.warm_on_intent(local));
-        if self.connected && self.warming.asks(session, Instant::now()) {
+        if self.connected && self.lanes.warming.asks(session, Instant::now()) {
             let path = format!("/agents/{}/warm", clarp_core::endpoint::percent_encode_segment(session));
             self.api.post_json(TAG, &path, json!({}), Some(Duration::from_secs(5)));
         }
@@ -53,7 +53,7 @@ impl Engine {
 
     /// `/server-info` answered.
     pub(crate) fn warm_on_intent_server_info(&mut self, info: &Object) {
-        self.warming.offered = info
+        self.lanes.warming.offered = info
             .get("capabilities")
             .and_then(|c| c.get("features"))
             .and_then(Value::as_array)
