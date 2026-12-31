@@ -19,7 +19,9 @@ const NOW: Card = Card {
 const BEFORE: Card = Card { refs: false, ..NOW };
 
 fn blobs() -> Arc<dyn Blobs> {
-    clarp_store_mem::MemBlobs::new().open(Path::new("files")).unwrap()
+    clarp_store_mem::MemBlobs::new()
+        .open(Path::new("files"))
+        .unwrap()
 }
 
 fn asset(id: &str, mime: &str) -> Asset {
@@ -73,10 +75,19 @@ fn it_says_what_the_artifact_shows_and_nothing_of_where_it_was_made() {
     );
     let made = goes(&file, Scrub::Everything);
     let sent = Value::Object(made.whole(NOW)).to_string();
-    for inside in ["alice@", key.as_str(), "asset_1", "/home/alice", "agent-alice"] {
+    for inside in [
+        "alice@",
+        key.as_str(),
+        "asset_1",
+        "/home/alice",
+        "agent-alice",
+    ] {
         assert!(!sent.contains(inside), "{inside}: {sent}");
     }
-    assert!(sent.contains("notes.txt") && sent.contains("/v1/media/med_1"), "{sent}");
+    assert!(
+        sent.contains("notes.txt") && sent.contains("/v1/media/med_1"),
+        "{sent}"
+    );
     assert_eq!(made.said.title, "Plan for [REDACTED:EMAIL]");
     let kinds: Vec<&str> = made.taken_out.kinds.iter().map(String::as_str).collect();
     assert_eq!(
@@ -86,12 +97,18 @@ fn it_says_what_the_artifact_shows_and_nothing_of_where_it_was_made() {
 
     // Contact details stay where the organization and the owner both let them. A key never does.
     let sent = Value::Object(goes(&file, Scrub::AllButContactDetails).whole(NOW)).to_string();
-    assert!(sent.contains("Ask alice@example.test") && !sent.contains(&key), "{sent}");
+    assert!(
+        sent.contains("Ask alice@example.test") && !sent.contains(&key),
+        "{sent}"
+    );
 }
 
 #[test]
 fn what_stands_there_already_is_not_taken_out_of_it_again() {
-    let text = says("document", json!({ "content": "Write to bob@example.test and to carol@example.test." }));
+    let text = says(
+        "document",
+        json!({ "content": "Write to bob@example.test and to carol@example.test." }),
+    );
     let whole = for_others(&text, None, &MediaBook::new());
     let mut there = whole.clone();
     there.title = "A list".to_owned();
@@ -123,15 +140,29 @@ fn a_change_names_only_what_is_another() {
     for name in ["artifact_kind", "content", "content_type", "payload"] {
         assert!(whole.iter().any(|named| named == name), "{name}: {whole:?}");
     }
-    assert!(!whole.iter().any(|name| name == "title" || name == "summary"), "{whole:?}");
+    assert!(
+        !whole
+            .iter()
+            .any(|name| name == "title" || name == "summary"),
+        "{whole:?}"
+    );
 }
 
 /// A server that does not keep what an artifact is has no word for that.
 #[test]
 fn a_server_that_is_behind_gets_what_it_knows() {
-    let made = goes(&says("document", json!({ "content": "One.", "format": "markdown" })), Scrub::Everything);
+    let made = goes(
+        &says(
+            "document",
+            json!({ "content": "One.", "format": "markdown" }),
+        ),
+        Scrub::Everything,
+    );
     let sent = made.whole(BEFORE);
-    assert!(ONLY_LATER.iter().all(|name| !sent.contains_key(*name)), "{sent:?}");
+    assert!(
+        ONLY_LATER.iter().all(|name| !sent.contains_key(*name)),
+        "{sent:?}"
+    );
     assert_eq!(sent["content"], "One.");
     let mut label = made.clone();
     label.said.version_label = "v2".to_owned();
@@ -144,7 +175,15 @@ fn what_asks_the_owner_or_works_on_this_computer_is_not_shared() {
     let refused = |kind: &&str| shareable(kind).is_err_and(|why| why.code == "not_shareable");
     let not: Vec<&str> = artifacts::kinds().filter(refused).collect();
     let native = clarp_artifacts::native_ui::KIND;
-    for kind in ["decision", "question", "plan", "widget", "browser_handoff", "render_spec", native] {
+    for kind in [
+        "decision",
+        "question",
+        "plan",
+        "widget",
+        "browser_handoff",
+        "render_spec",
+        native,
+    ] {
         assert!(not.contains(&kind), "{kind}");
     }
     assert_eq!(not.len(), 7, "{not:?}");
@@ -166,13 +205,27 @@ fn what_is_too_large_for_the_server_is_refused_with_its_limit() {
     let fields = |name: &str, value: Value| Map::from_iter([(name.to_owned(), value)]);
     let long = json!({ "rows": "x".repeat(PAYLOAD_MOST) });
     let refused = way.fits(&fields("payload", long)).unwrap_err();
-    assert_eq!((refused.status, refused.code.as_str()), (413, "payload_too_large"));
+    assert_eq!(
+        (refused.status, refused.code.as_str()),
+        (413, "payload_too_large")
+    );
     let label = "x".repeat(LABEL_MOST + 1);
-    let refused = way.fits(&fields("version_label", json!(label))).unwrap_err();
+    let refused = way
+        .fits(&fields("version_label", json!(label)))
+        .unwrap_err();
     assert_eq!(refused.code, "version_label_too_long");
-    let refused = way.takes(NOW.media_bytes + 1, "The file talk.mp3").unwrap_err();
-    assert_eq!((refused.status, refused.code.as_str()), (413, "media_too_large"));
-    assert!(refused.message.starts_with("The file talk.mp3 is larger"), "{}", refused.message);
+    let refused = way
+        .takes(NOW.media_bytes + 1, "The file talk.mp3")
+        .unwrap_err();
+    assert_eq!(
+        (refused.status, refused.code.as_str()),
+        (413, "media_too_large")
+    );
+    assert!(
+        refused.message.starts_with("The file talk.mp3 is larger"),
+        "{}",
+        refused.message
+    );
     assert!(way.takes(NOW.media_bytes, "The file talk.mp3").is_ok());
 }
 
@@ -193,18 +246,30 @@ fn a_file_of_another_agents_stops_all_of_it() {
     };
     let names = |file: &str| {
         let text = format!("![a]({file})");
-        for_others(&says("document", json!({ "content": text })), None, &published)
+        for_others(
+            &says("document", json!({ "content": text })),
+            None,
+            &published,
+        )
     };
     for (file, code) in [
         ("/media/asset_other", "file_of_another"),
-        ("/orgs/org-beta/artifacts/art_1/media/med_1", "file_of_another"),
+        (
+            "/orgs/org-beta/artifacts/art_1/media/med_1",
+            "file_of_another",
+        ),
         // It is this agent's, and its bytes are not here any more.
         ("/media/asset_own", "file_gone"),
     ] {
         let mut link = link();
         let refused = way.bring_files(&names(file), &mut link).unwrap_err();
         assert_eq!(refused.code, code, "{file}");
-        assert!(refused.message.contains("talk.mp3") || refused.message.contains(file.trim_start_matches("/media/")), "{}", refused.message);
+        assert!(
+            refused.message.contains("talk.mp3")
+                || refused.message.contains(file.trim_start_matches("/media/")),
+            "{}",
+            refused.message
+        );
         assert!(link.files.is_empty());
     }
 }

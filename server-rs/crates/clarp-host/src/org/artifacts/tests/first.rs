@@ -9,15 +9,32 @@ async fn an_answer_that_is_lost_makes_no_second_artifact() {
     let other = scene.org.publish("usr-alice", "org", "The plan", "Same.");
     let id = scene.writes(OWN, "Same.").await;
     scene.org.loses("POST /v1/artifacts");
-    let shared = scene.artifact("", &["share", &id, "--org", "org-alpha"]).await;
+    let shared = scene
+        .artifact("", &["share", &id, "--org", "org-alpha"])
+        .await;
     // It is not known to be there, and nobody is told that it were.
     assert_eq!(shared.exit, 1, "{shared:?}");
-    assert!(shared.out["note"].as_str().unwrap().starts_with("Not sent yet."), "{shared:?}");
+    assert!(
+        shared.out["note"]
+            .as_str()
+            .unwrap()
+            .starts_with("Not sent yet."),
+        "{shared:?}"
+    );
     assert_eq!(shared.out["org_sync"]["state"], "sending");
     scene.stands(&id, "live", 1).await;
-    let there = scene.sync_of(&id).await["org_artifact_id"].as_str().unwrap().to_owned();
+    let there = scene.sync_of(&id).await["org_artifact_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     assert_ne!(there, other);
-    assert_eq!((scene.org.artifacts().len(), scene.org.asked("POST", "/v1/artifacts")), (2, 1));
+    assert_eq!(
+        (
+            scene.org.artifacts().len(),
+            scene.org.asked("POST", "/v1/artifacts")
+        ),
+        (2, 1)
+    );
     scene.rewrites(&id, "Another.").await;
     assert_eq!(scene.there(&there, 2).await["content"], "Another.");
     assert_eq!(scene.org.artifact(&other).unwrap()["revision"], 1);
@@ -30,7 +47,10 @@ async fn what_is_written_before_the_answer_comes_goes_on_top_of_it() {
     scene.org.holds("POST /v1/artifacts");
     let line = ["share", &id, "--org", "org-alpha"];
     let (shared, ()) = tokio::join!(scene.artifact("", &line), async {
-        until("the request", async || scene.org.asked("POST", "/v1/artifacts") == 1).await;
+        until("the request", async || {
+            scene.org.asked("POST", "/v1/artifacts") == 1
+        })
+        .await;
         scene.rewrites(&id, "Second.").await;
         scene.org.lets_through();
     });
@@ -45,16 +65,28 @@ async fn what_is_written_before_the_answer_comes_goes_on_top_of_it() {
 #[tokio::test]
 async fn one_that_cannot_get_there_now_is_sent_when_the_server_is_back() {
     let scene = Scene::new("artifacts-first-away").await;
-    let (id, other) = (scene.writes(OWN, "First.").await, scene.writes(OWN, "Never.").await);
+    let (id, other) = (
+        scene.writes(OWN, "First.").await,
+        scene.writes(OWN, "Never.").await,
+    );
     scene.org.away(true);
     for id in [&id, &other] {
-        let shared = scene.artifact("", &["share", id, "--org", "org-alpha"]).await;
-        assert_eq!((shared.exit, &shared.out["org_sync"]["state"]), (1, &json!("sending")));
+        let shared = scene
+            .artifact("", &["share", id, "--org", "org-alpha"])
+            .await;
+        assert_eq!(
+            (shared.exit, &shared.out["org_sync"]["state"]),
+            (1, &json!("sending"))
+        );
         assert_eq!(shared.out["org_sync"]["org_artifact_id"], "", "{shared:?}");
     }
     // Nothing of it has got there: it is taken back at once.
     let ended = scene.artifact("", &["unshare", &other]).await;
-    assert_eq!((ended.exit, &ended.out["org_sync"]), (0, &Value::Null), "{ended:?}");
+    assert_eq!(
+        (ended.exit, &ended.out["org_sync"]),
+        (0, &Value::Null),
+        "{ended:?}"
+    );
     scene.rewrites(&id, "Second.").await;
     scene.org.away(false);
     scene.stands(&id, "live", 1).await;
@@ -72,14 +104,21 @@ async fn one_that_may_have_got_there_is_found_and_taken_back() {
     scene.org.holds("POST /v1/artifacts");
     let line = ["share", &id, "--org", "org-alpha"];
     let (shared, ()) = tokio::join!(scene.artifact("", &line), async {
-        until("the request", async || scene.org.asked("POST", "/v1/artifacts") == 1).await;
+        until("the request", async || {
+            scene.org.asked("POST", "/v1/artifacts") == 1
+        })
+        .await;
         scene.org.loses("POST /v1/artifacts");
         scene.org.lets_through();
     });
     assert_eq!(shared.exit, 1, "{shared:?}");
     assert_eq!(scene.org.artifacts().len(), 1);
     let ended = scene.artifact("", &["unshare", &id]).await;
-    assert_eq!((ended.exit, &ended.out["org_sync"]), (0, &Value::Null), "{ended:?}");
+    assert_eq!(
+        (ended.exit, &ended.out["org_sync"]),
+        (0, &Value::Null),
+        "{ended:?}"
+    );
     assert!(scene.org.artifacts().is_empty());
     assert_eq!(scene.text_of(&id).await, "First.");
 }
@@ -91,7 +130,10 @@ async fn it_is_shared_with_those_who_are_named_and_nobody_else() {
     let line = ["share", &id, "--org", "org-alpha", "--with", "usr-bob:view"];
     let shared = scene.artifact("", &line).await;
     assert_eq!(shared.exit, 0, "{shared:?}");
-    let there = shared.out["org_sync"]["org_artifact_id"].as_str().unwrap().to_owned();
+    let there = shared.out["org_sync"]["org_artifact_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let readers = scene.org.shared(&there);
     assert_eq!(
         (&readers["scope"], &readers["members"]),
@@ -113,8 +155,18 @@ async fn it_is_shared_with_those_who_are_named_and_nobody_else() {
     assert_eq!(scene.org.shared(&there)["scope"], "private");
     // Somebody who is not there cannot be let in, and nothing is left waiting for them.
     let other = scene.writes(HERS, "For nobody.").await;
-    let line = ["share", &other, "--org", "org-alpha", "--with", "usr-nobody:view"];
+    let line = [
+        "share",
+        &other,
+        "--org",
+        "org-alpha",
+        "--with",
+        "usr-nobody:view",
+    ];
     let refused = scene.artifact("", &line).await;
-    assert!(refused.exit == 1 && refused.err.contains("unknown_member"), "{refused:?}");
+    assert!(
+        refused.exit == 1 && refused.err.contains("unknown_member"),
+        "{refused:?}"
+    );
     assert_eq!(scene.sync_of(&other).await, Value::Null);
 }

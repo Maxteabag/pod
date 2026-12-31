@@ -58,7 +58,9 @@ impl Meant {
             return Ok(Self { org, id, here });
         }
         // One of somebody else's has a name here too.
-        let theirs = Theirs::of(&app.org, org_id).ok().and_then(|theirs| theirs.named(id));
+        let theirs = Theirs::of(&app.org, org_id)
+            .ok()
+            .and_then(|theirs| theirs.named(id));
         let named = || clarp_org::artifact_id(id).filter(|known| known == id);
         let id = theirs.or_else(named).ok_or_else(no_such_artifact)?;
         let here = Shared::of_org(app, org_id, &id);
@@ -70,7 +72,10 @@ impl Meant {
     /// of it stays.
     pub(super) async fn read(&self, app: &App, rest: &str) -> Result<Value, OrgRefusal> {
         let org_id = self.org.org_id();
-        let (files, theirs) = (Files::of(&app.org, &org_id)?, Theirs::of(&app.org, &org_id)?);
+        let (files, theirs) = (
+            Files::of(&app.org, &org_id)?,
+            Theirs::of(&app.org, &org_id)?,
+        );
         let (orgs, org, id) = (app.org.clone(), self.org.clone(), self.id.clone());
         let path = format!("/v1/artifacts/{id}{rest}");
         let read = beside(move || match org.server().get(&path) {
@@ -90,7 +95,11 @@ impl Meant {
         if read.as_ref().is_err_and(OrgRefusal::no_access) {
             self.changed(app);
             let known = Theirs::of(&app.org, &org_id)?.get(&self.id).gone;
-            return Err(if known { no_longer_shared() } else { no_such_artifact() });
+            return Err(if known {
+                no_longer_shared()
+            } else {
+                no_such_artifact()
+            });
         }
         read
     }
@@ -100,9 +109,13 @@ impl Meant {
         let org_id = self.org.org_id();
         let waits = |theirs: Theirs| theirs.get(&self.id).waits.is_some();
         if let Some(shared) = &self.here {
-            app.org.desk().hears(&shared.artifact.artifact_id, super::ANY);
+            app.org
+                .desk()
+                .hears(&shared.artifact.artifact_id, super::ANY);
         } else if Theirs::of(&app.org, &org_id).is_ok_and(waits) {
-            app.org.desk().hears(&local_id(&org_id, &self.id), super::ANY);
+            app.org
+                .desk()
+                .hears(&local_id(&org_id, &self.id), super::ANY);
         }
     }
 
@@ -115,7 +128,11 @@ impl Meant {
         }
         let theirs = Theirs::of(&app.org, &self.org.org_id())?;
         let known = theirs.is_gone_for(&self.id, asker);
-        Err(if known { no_longer_shared() } else { no_such_artifact() })
+        Err(if known {
+            no_longer_shared()
+        } else {
+            no_such_artifact()
+        })
     }
 
     /// Whether whoever asks reads what stands in it there (`true`), or has to do with it only

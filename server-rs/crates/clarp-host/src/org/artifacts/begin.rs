@@ -22,7 +22,9 @@ impl Work {
                 self.keep(None)?;
                 Ok(Step::Again)
             }
-            None => self.first(now, begun).inspect_err(|why| self.never_shared(why)),
+            None => self
+                .first(now, begun)
+                .inspect_err(|why| self.never_shared(why)),
             Some(sent) => {
                 let there = match begun.ends {
                     true => self.reaches(&now.link.org_id)?,
@@ -69,7 +71,10 @@ impl Work {
         }
         let mut asked = begun.asked.clone();
         for_whom(&there.server, &mut asked)?;
-        let begun = Begun { asked, ..begun.clone() };
+        let begun = Begun {
+            asked,
+            ..begun.clone()
+        };
         let way = self.way(now, &there, &begun.asked["scope"]);
         let link = self.bring(now, &way)?;
         let (_, whole) = self.shown(now, &link)?;
@@ -81,7 +86,10 @@ impl Work {
             number: now.number,
             title: text(&fields, "title").to_owned(),
             sha256: sha256_hex(text(&fields, "content").as_bytes()),
-            media_id: fields.get("media_id").and_then(Value::as_str).map(str::to_owned),
+            media_id: fields
+                .get("media_id")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
             known: self.mine(&there, &begun)?.into_iter().collect(),
         };
         // From here on it may be there, whatever happens to this computer.
@@ -133,7 +141,10 @@ impl Work {
             sharing_revision: made["sharing"]["sharing_revision"].as_u64().unwrap_or(1),
             ..sent.clone()
         };
-        let author = now.row(number).map(|row| row.author.clone()).unwrap_or_default();
+        let author = now
+            .row(number)
+            .map(|row| row.author.clone())
+            .unwrap_or_default();
         let by = self.by_me(there, &link, revision, &author);
         self.accepted(number, by, &link, link.taken_out.clone())?;
         there.org.shelf.is_at(&link.org_artifact_id, made);
@@ -163,8 +174,14 @@ impl Work {
         };
         let said = there.server.get(&path)?;
         let rows = said["artifacts"].as_array().into_iter().flatten();
-        let mine = rows.filter(|row| row["owner_user_id"].as_str().is_some_and(|who| there.is_me(who)));
-        Ok(mine.filter_map(|row| row["id"].as_str().map(str::to_owned)).collect())
+        let mine = rows.filter(|row| {
+            row["owner_user_id"]
+                .as_str()
+                .is_some_and(|who| there.is_me(who))
+        });
+        Ok(mine
+            .filter_map(|row| row["id"].as_str().map(str::to_owned))
+            .collect())
     }
 
     /// The one that was made of what was sent, where it got there.
@@ -183,7 +200,9 @@ impl Work {
                 continue;
             }
             // Whatever somebody has made of it since, this is what it was at first.
-            let first = there.server.get(&format!("/v1/artifacts/{id}/revisions/1"))?;
+            let first = there
+                .server
+                .get(&format!("/v1/artifacts/{id}/revisions/1"))?;
             let content = first["content"].as_str().unwrap_or_default();
             let title = first["title"].as_str().unwrap_or_default();
             if title.trim() == sent.title.trim()

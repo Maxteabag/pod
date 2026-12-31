@@ -71,7 +71,11 @@ pub(super) struct Files {
 }
 
 fn not_kept(why: impl std::fmt::Display) -> OrgRefusal {
-    OrgRefusal::new(503, "not_kept", format!("The file could not be kept: {why}"))
+    OrgRefusal::new(
+        503,
+        "not_kept",
+        format!("The file could not be kept: {why}"),
+    )
 }
 
 /// The names of the files a text at the organization shows.
@@ -84,7 +88,9 @@ pub(super) fn named(said: &Said) -> impl Iterator<Item = String> {
 
 impl Files {
     pub(super) fn of(orgs: &Orgs, org_id: &str) -> Result<Self, OrgRefusal> {
-        let folder = orgs.folder(org_id).ok_or_else(|| not_kept("this Host keeps no data"))?;
+        let folder = orgs
+            .folder(org_id)
+            .ok_or_else(|| not_kept("this Host keeps no data"))?;
         Ok(Self {
             dir: folder.join(FOLDER),
             one: orgs.desk().files.clone(),
@@ -126,13 +132,18 @@ impl Files {
     /// The artifacts that files are known of here.
     pub(super) fn artifacts(&self) -> BTreeSet<String> {
         let (_one, index) = self.index();
-        index.into_values().flat_map(|entry| entry.artifacts).collect()
+        index
+            .into_values()
+            .flat_map(|entry| entry.artifacts)
+            .collect()
     }
 
     /// Whether this artifact shows this file, as far as is known here.
     pub(super) fn is_shown_by(&self, artifact_id: &str, media_id: &str) -> bool {
         let (_one, index) = self.index();
-        index.get(media_id).is_some_and(|entry| entry.artifacts.contains(artifact_id))
+        index
+            .get(media_id)
+            .is_some_and(|entry| entry.artifacts.contains(artifact_id))
     }
 
     /// What is known of these files. Where nothing is yet, the `server` is asked, if there is one
@@ -177,7 +188,11 @@ impl Files {
     }
 
     /// A file, fetched where it is not here yet.
-    pub(super) fn get(&self, server: &Server, media_id: &str) -> Result<(PathBuf, Came), OrgRefusal> {
+    pub(super) fn get(
+        &self,
+        server: &Server,
+        media_id: &str,
+    ) -> Result<(PathBuf, Came), OrgRefusal> {
         if !valid(media_id) {
             return Err(no_such_file());
         }
@@ -234,7 +249,11 @@ impl Files {
                 _ => {}
             }
         }
-        if self.dir.join(INDEX).exists() { self.write(&index) } else { Ok(()) }
+        if self.dir.join(INDEX).exists() {
+            self.write(&index)
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -256,12 +275,19 @@ struct Part {
 impl Part {
     fn new(dir: &Path) -> io::Result<Self> {
         let path = dir.join(format!(".{}.part", crate::ids::hex(8)));
-        OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)?;
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)?;
         Ok(Self { path })
     }
 
     fn file(&self) -> Result<File, OrgRefusal> {
-        OpenOptions::new().write(true).open(&self.path).map_err(not_kept)
+        OpenOptions::new()
+            .write(true)
+            .open(&self.path)
+            .map_err(not_kept)
     }
 }
 

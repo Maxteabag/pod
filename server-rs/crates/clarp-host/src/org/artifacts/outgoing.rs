@@ -8,9 +8,9 @@
 
 use std::collections::BTreeSet;
 
+use clarp_kernel::artifacts;
 use clarp_kernel::artifacts::history::{LABEL_MOST, shown_payload};
 use clarp_kernel::artifacts::shared::Says;
-use clarp_kernel::artifacts;
 use clarp_kernel::media::{Asset, MediaBook};
 use clarp_org::said::File;
 use clarp_org::{OrgLink, Said, Scrub, TakenOut, Upload};
@@ -24,7 +24,13 @@ use crate::org::server::{Card, OrgRefusal, Server, too_long};
 /// The largest payload an organization's server takes.
 const PAYLOAD_MOST: usize = 1024 * 1024;
 /// The fields that are one whole: chapters belong to their recording.
-const WHOLE: [&str; 5] = ["artifact_kind", "content_type", "content", "media_id", "payload"];
+const WHOLE: [&str; 5] = [
+    "artifact_kind",
+    "content_type",
+    "content",
+    "media_id",
+    "payload",
+];
 /// Those an organization's server has no word for before it keeps what an artifact is.
 const ONLY_LATER: [&str; 3] = ["artifact_kind", "payload", "version_label"];
 
@@ -43,7 +49,11 @@ pub(super) struct Way<'a> {
 
 /// The room that an artifact with this scope belongs to.
 pub(super) fn chat_of(scope: &Value) -> Option<String> {
-    scope.as_str()?.trim().strip_prefix("room:").map(str::to_owned)
+    scope
+        .as_str()?
+        .trim()
+        .strip_prefix("room:")
+        .map(str::to_owned)
 }
 
 /// Whether an artifact of this kind is for others at all.
@@ -82,7 +92,11 @@ impl Outgoing {
         let known = there.map(texts).unwrap_or_default();
         let (said, mut taken_out) = whole.scrubbed(scrub, &|found| known.contains(found));
         let names: BTreeSet<String> = super::media::named(whole).collect();
-        for upload in link.files.values().filter(|upload| names.contains(&upload.media_id)) {
+        for upload in link
+            .files
+            .values()
+            .filter(|upload| names.contains(&upload.media_id))
+        {
             taken_out.and(&upload.taken_out);
         }
         Self { said, taken_out }
@@ -98,7 +112,11 @@ impl Outgoing {
             .into_iter()
             .filter(|name| differs(name))
             .collect();
-        if WHOLE.iter().filter(|name| known(name)).any(|name| differs(name)) {
+        if WHOLE
+            .iter()
+            .filter(|name| known(name))
+            .any(|name| differs(name))
+        {
             names.extend(WHOLE);
         }
         let fields = names.into_iter().filter(known);
@@ -134,7 +152,9 @@ pub(super) fn over_what_was_read(
     read: impl FnOnce() -> Result<Value, OrgRefusal>,
 ) -> Result<(Map<String, Value>, TakenOut), OrgRefusal> {
     let has_some = |value: &Value| {
-        value.as_str().is_some_and(|text| Scrub::Everything.done(text).redactions_count > 0)
+        value
+            .as_str()
+            .is_some_and(|text| Scrub::Everything.done(text).redactions_count > 0)
     };
     let mut taken_out = TakenOut::default();
     if !fields.values().any(has_some) {
@@ -168,13 +188,18 @@ impl Way<'_> {
     /// Refuses what the organization's server would not take whole. Nothing is ever left out of an
     /// artifact so that the rest gets through.
     pub(super) fn fits(&self, fields: &Map<String, Value>) -> Result<(), OrgRefusal> {
-        let payload = fields.get("payload").map_or(0, |payload| payload.to_string().len());
+        let payload = fields
+            .get("payload")
+            .map_or(0, |payload| payload.to_string().len());
         if payload > PAYLOAD_MOST {
             let why = "The fields of this artifact are longer than an organization's server takes \
                        (1 MiB).";
             return Err(OrgRefusal::new(413, "payload_too_large", why));
         }
-        let label = fields.get("version_label").and_then(Value::as_str).unwrap_or_default();
+        let label = fields
+            .get("version_label")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         if label.chars().count() > LABEL_MOST {
             let why = format!("A version's name has at most {LABEL_MOST} characters there.");
             return Err(OrgRefusal::new(400, "version_label_too_long", why));
@@ -217,7 +242,10 @@ impl Way<'_> {
             OrgRefusal::new(409, "file_gone", why)
         };
         let size = usize::try_from(asset.bytes).map_err(|_| gone())?;
-        let bytes = self.blobs.read(&asset.blob(), 0, size).map_err(|_| gone())?;
+        let bytes = self
+            .blobs
+            .read(&asset.blob(), 0, size)
+            .map_err(|_| gone())?;
         if bytes.is_empty() || bytes.len() != size {
             return Err(gone());
         }
@@ -247,7 +275,9 @@ impl Way<'_> {
     /// Uploads these bytes. Answers what they are called there.
     fn sent_up(&self, content_type: &str, bytes: &[u8]) -> Result<String, OrgRefusal> {
         self.takes(bytes.len() as u64, "This artifact")?;
-        let said = self.server.upload(content_type, bytes, self.chat.as_deref())?;
+        let said = self
+            .server
+            .upload(content_type, bytes, self.chat.as_deref())?;
         let media_id = said["media_id"].as_str().unwrap_or_default().to_owned();
         // It goes into an address and into the text.
         if clarp_org::artifact_id(&media_id).as_deref() != Some(media_id.as_str()) {
@@ -259,11 +289,17 @@ impl Way<'_> {
     /// A report with its pictures in it can be longer than any request may be. It is a file there,
     /// and the artifact has nothing but that file for its text.
     pub(super) fn as_file(&self, fields: &mut Map<String, Value>) -> Result<(), OrgRefusal> {
-        let text = fields.get("content").and_then(Value::as_str).unwrap_or_default();
+        let text = fields
+            .get("content")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         if !too_long(text) {
             return Ok(());
         }
-        let kind = fields.get("content_type").and_then(Value::as_str).unwrap_or_default();
+        let kind = fields
+            .get("content_type")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         let media_id = self.sent_up(kind, text.as_bytes())?;
         fields.insert("content".to_owned(), json!(""));
         fields.insert("media_id".to_owned(), json!(media_id));

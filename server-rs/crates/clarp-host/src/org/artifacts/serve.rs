@@ -13,8 +13,8 @@ use futures_util::stream;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _};
 
-use super::media::{Came, Files, named, no_such_file, valid};
 use super::meant::Meant;
+use super::media::{Came, Files, named, no_such_file, valid};
 use crate::edge::App;
 use crate::media::if_none_match;
 use crate::org::routes::beside;
@@ -28,10 +28,16 @@ const PIECE: usize = 64 * 1024;
 
 /// The files an artifact shows, as its server answered with it: its own first, and each once.
 pub(super) fn files_of(artifact: &Value) -> Vec<String> {
-    let own = artifact["media_id"].as_str().filter(|id| valid(id)).map(str::to_owned);
+    let own = artifact["media_id"]
+        .as_str()
+        .filter(|id| valid(id))
+        .map(str::to_owned);
     let mut all: Vec<String> = own.into_iter().collect();
     if let Some(read) = Said::read_over(&Said::default(), artifact) {
-        for id in named(&read.said).chain(read.text_in.clone()).filter(|id| valid(id)) {
+        for id in named(&read.said)
+            .chain(read.text_in.clone())
+            .filter(|id| valid(id))
+        {
             if !all.contains(&id) {
                 all.push(id);
             }
@@ -95,14 +101,19 @@ pub(super) async fn file(
     };
     let server = meant.org.server();
     let got = beside(move || files.get(&server, &media_id)).await;
-    if got.as_ref().is_err_and(|why| matches!(why.status, 403 | 404)) {
+    if got
+        .as_ref()
+        .is_err_and(|why| matches!(why.status, 403 | 404))
+    {
         // Of a file nobody is told why it is not for them. It may be the artifact that was closed
         // to this member, and then nothing of it stays here.
         meant.read(app, "").await?;
     }
     let (path, came) = got?;
     // It is gone again where the artifact was closed to this member in that moment.
-    let file = tokio::fs::File::open(path).await.map_err(|_| no_such_file())?;
+    let file = tokio::fs::File::open(path)
+        .await
+        .map_err(|_| no_such_file())?;
     answered(file, &came, asked).await
 }
 
@@ -115,8 +126,14 @@ fn no_file_of_its_own() -> OrgRefusal {
 /// The type a file is served under, of the one it is said to have.
 fn served_as(said: &str) -> &str {
     let plain = said.split(';').next().unwrap_or_default().trim();
-    let plays = ["audio/", "video/"].iter().any(|kind| plain.starts_with(kind));
-    if plays || is_image(plain) { plain } else { BYTES }
+    let plays = ["audio/", "video/"]
+        .iter()
+        .any(|kind| plain.starts_with(kind));
+    if plays || is_image(plain) {
+        plain
+    } else {
+        BYTES
+    }
 }
 
 async fn answered(
@@ -136,7 +153,10 @@ async fn answered(
         .header(SAID_TO_BE, said.unwrap_or(bytes))
         .header(header::CONTENT_DISPOSITION, "attachment")
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
-        .header(header::CONTENT_SECURITY_POLICY, "sandbox; default-src 'none'")
+        .header(
+            header::CONTENT_SECURITY_POLICY,
+            "sandbox; default-src 'none'",
+        )
         // Whoever has it asks again before they show it: it may be closed to them by then.
         .header(header::CACHE_CONTROL, "private, no-cache")
         .header(header::ETAG, &tag);
@@ -144,9 +164,17 @@ async fn answered(
         built.map_err(|_| OrgRefusal::new(500, "not_answered", "The file could not be answered."))
     };
     if if_none_match(asked, &came.sha256) {
-        return built(response.status(StatusCode::NOT_MODIFIED).body(Body::empty()));
+        return built(
+            response
+                .status(StatusCode::NOT_MODIFIED)
+                .body(Body::empty()),
+        );
     }
-    let field = |name| asked.get(name).and_then(|value: &HeaderValue| value.to_str().ok());
+    let field = |name| {
+        asked
+            .get(name)
+            .and_then(|value: &HeaderValue| value.to_str().ok())
+    };
     // A part of another file than the one they have is of no use to them.
     let same = field(header::IF_RANGE).is_none_or(|theirs| theirs.trim() == tag);
     let range = field(header::RANGE).filter(|_| same);
@@ -160,10 +188,13 @@ async fn answered(
         }
         Part::Whole => (response, total),
         Part::Bytes { first, last } => {
-            file.seek(std::io::SeekFrom::Start(first)).await.map_err(broken)?;
-            let response = response
-                .status(StatusCode::PARTIAL_CONTENT)
-                .header(header::CONTENT_RANGE, format!("bytes {first}-{last}/{total}"));
+            file.seek(std::io::SeekFrom::Start(first))
+                .await
+                .map_err(broken)?;
+            let response = response.status(StatusCode::PARTIAL_CONTENT).header(
+                header::CONTENT_RANGE,
+                format!("bytes {first}-{last}/{total}"),
+            );
             (response, last - first + 1)
         }
     };

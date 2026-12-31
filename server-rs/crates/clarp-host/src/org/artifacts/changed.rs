@@ -13,8 +13,8 @@ use serde_json::Value;
 
 use super::access::{Place, Reads, listed, query};
 use super::incoming::{Revision, Source};
-use super::media::Files;
 use super::meant::Meant;
+use super::media::Files;
 use crate::edge::App;
 use crate::org::members::Membership;
 use crate::org::rooms;
@@ -128,7 +128,9 @@ pub(in crate::org) async fn in_words(
             files: &files,
             artifact_id: &id,
         };
-        Ok(source.read(&there, &Said::default(), &HashMap::new())?.in_words())
+        Ok(source
+            .read(&there, &Said::default(), &HashMap::new())?
+            .in_words())
     })
     .await
 }
@@ -147,9 +149,13 @@ pub(in crate::org) async fn under(
         let seat = rooms::seat_in(app, &org.org_id(), room_id, agent_id).await?;
         group = seat.and_then(|seat| seat.group_slug);
         let scope = format!("room:{room_id}");
-        here = inside(agent_id).list(app, org, Some(&scope), &query(&scope)).await?;
+        here = inside(agent_id)
+            .list(app, org, Some(&scope), &query(&scope))
+            .await?;
     }
-    let rows = [listed, &here].into_iter().filter_map(|list| list["artifacts"].as_array());
+    let rows = [listed, &here]
+        .into_iter()
+        .filter_map(|list| list["artifacts"].as_array());
     let is_followed = |row: &Value| {
         let id = row["id"].as_str()?;
         let placed = Placed {
@@ -172,7 +178,9 @@ pub(in crate::org) async fn outside(org: &Arc<Membership>) -> Result<Value, OrgR
 pub(in crate::org) fn told_as(persona: &str) -> String {
     let by = clarp_kernel::artifacts::history::Author::Agent(persona.to_owned());
     let named = super::settle::named_as_agent(&by);
-    named.and_then(|(_, name)| name.as_str().map(str::to_owned)).unwrap_or_default()
+    named
+        .and_then(|(_, name)| name.as_str().map(str::to_owned))
+        .unwrap_or_default()
 }
 
 /// What is new in an artifact that was [`open_to`] an agent, which saw it at revision `seen` last.
@@ -200,7 +208,10 @@ pub(in crate::org) async fn since(
 
 fn read(source: &Source<'_>, there: Value, seen: u64) -> Result<Changed, OrgRefusal> {
     let (rows, whole) = source.pages(PAGES_MOST)?;
-    let numbered = rows.iter().map(|(number, row)| (*number, row.clone())).collect();
+    let numbered = rows
+        .iter()
+        .map(|(number, row)| (*number, row.clone()))
+        .collect();
     let words = |there: &Value| -> Result<(String, Revision), OrgRefusal> {
         let read = source.read(there, &Said::default(), &numbered)?;
         Ok((read.in_words(), read))
@@ -218,7 +229,9 @@ fn read(source: &Source<'_>, there: Value, seen: u64) -> Result<Changed, OrgRefu
         },
     };
     let text = |row: &Value, name: &str| row[name].as_str().unwrap_or_default().to_owned();
-    let since = rows.range(seen + 1..).filter(|(number, _)| **number < revision);
+    let since = rows
+        .range(seen + 1..)
+        .filter(|(number, _)| **number < revision);
     let mut made: Vec<Made> = since
         .map(|(number, row)| Made {
             by: InOrg {

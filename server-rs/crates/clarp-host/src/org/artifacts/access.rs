@@ -186,7 +186,11 @@ impl Reads {
             Self::Inside { .. } => {
                 let seats = self.seats(app, &org.org_id()).await?;
                 let mut lists = vec!["/v1/artifacts".to_owned()];
-                lists.extend(seats.iter().map(|seat| under(&format!("room:{}", seat.room_id))));
+                lists.extend(
+                    seats
+                        .iter()
+                        .map(|seat| under(&format!("room:{}", seat.room_id))),
+                );
                 let mut place = org.shelf.place(id);
                 for list in lists {
                     if place.is_some() {
@@ -261,7 +265,11 @@ impl Reads {
             && *self != Self::Everything
             && !seats.iter().any(|seat| seat.room_id == room)
         {
-            return Err(OrgRefusal::new(404, "room_not_found", "There is no such room."));
+            return Err(OrgRefusal::new(
+                404,
+                "room_not_found",
+                "There is no such room.",
+            ));
         }
         let mut listed = listed(org, format!("/v1/artifacts?{asked}")).await?;
         if let Some(rows) = listed["artifacts"].as_array_mut() {
@@ -302,7 +310,8 @@ mod tests {
             agent_id: "id-agent-alice".into(),
         };
         let seats = [seat("r1", 100)];
-        let row = |scope: &str, created_at: i64| json!({ "scope": scope, "created_at": created_at });
+        let row =
+            |scope: &str, created_at: i64| json!({ "scope": scope, "created_at": created_at });
         for (row, agent, published) in [
             (row("org", 1), true, true),
             (row("group:ops", 1), true, true),

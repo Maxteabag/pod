@@ -116,7 +116,11 @@ pub(super) struct Version {
 impl Now {
     /// The revisions here, the last first.
     pub(super) fn rows(&self) -> impl Iterator<Item = &revisions::Revision> {
-        self.books.artifacts.rows(&self.artifact.artifact_id).iter().rev()
+        self.books
+            .artifacts
+            .rows(&self.artifact.artifact_id)
+            .iter()
+            .rev()
     }
 
     pub(super) fn row(&self, number: u64) -> Option<&revisions::Revision> {
@@ -125,14 +129,15 @@ impl Now {
 
     /// Who wrote what is shown.
     pub(super) fn author(&self) -> Author {
-        self.row(self.number).map(|row| row.author.clone()).unwrap_or_default()
+        self.row(self.number)
+            .map(|row| row.author.clone())
+            .unwrap_or_default()
     }
 
     /// The last revision here that is this one there.
     pub(super) fn row_of(&self, revision: u64) -> Option<&revisions::Revision> {
-        let is = |org: &InOrg| {
-            org.artifact_id == self.link.org_artifact_id && org.revision == revision
-        };
+        let is =
+            |org: &InOrg| org.artifact_id == self.link.org_artifact_id && org.revision == revision;
         self.rows().find(|row| row.org.as_ref().is_some_and(is))
     }
 
@@ -269,12 +274,11 @@ impl Work {
         let failed = done.as_ref().err().map(|why| why.code.clone());
         if let Some(now) = self.now()?
             && now.link.failed != failed
-            && !failed.as_deref().is_some_and(|code| code == REVISION_CONFLICT)
+            && !failed
+                .as_deref()
+                .is_some_and(|code| code == REVISION_CONFLICT)
         {
-            let link = OrgLink {
-                failed,
-                ..now.link
-            };
+            let link = OrgLink { failed, ..now.link };
             self.keep(Some(&link))?;
         }
         done
@@ -397,7 +401,10 @@ impl Work {
     /// What a revision here says, both ways. `None`: this computer does not have it any more.
     pub(super) fn earlier(&self, now: &Now, number: u64) -> Option<(Said, Said)> {
         let body = |body: &_| library::kept_body(self.app.blobs.as_ref(), body);
-        let says = now.books.artifacts.said_at(&self.artifact_id, number, &body)?;
+        let says = now
+            .books
+            .artifacts
+            .said_at(&self.artifact_id, number, &body)?;
         let (own, theirs) = self.sides_of(now, &says).ok()?;
         Some((own, names::outwards(&theirs, &now.link)))
     }
@@ -413,7 +420,9 @@ impl Work {
         let revision = now.link.revision;
         let kept = match now.is_changed() {
             false => Some(self.shown(now, &now.link)?),
-            true => now.row_of(revision).and_then(|row| self.earlier(now, row.number)),
+            true => now
+                .row_of(revision)
+                .and_then(|row| self.earlier(now, row.number)),
         };
         let source = there.source(&now.link);
         let before = match &kept {
@@ -547,7 +556,10 @@ impl Work {
         let mut fields = out.over(&at.shared, there.card);
         if fields.is_empty() {
             // The others have it already, or it says nothing they could see.
-            let by = there.source(&link).read(current, &at.shared, &HashMap::new())?.by;
+            let by = there
+                .source(&link)
+                .read(current, &at.shared, &HashMap::new())?
+                .by;
             self.accepted(now.number, by, &link, out.taken_out)?;
             return Ok(Step::Sent);
         }
@@ -559,7 +571,9 @@ impl Work {
             fields.extend(named_as_agent(&author));
         }
         let path = format!("/v1/artifacts/{}", link.org_artifact_id);
-        let answer = there.server.put_over(&path, &Value::Object(fields), link.revision);
+        let answer = there
+            .server
+            .put_over(&path, &Value::Object(fields), link.revision);
         let made = match answer {
             Err(why) if why.no_access() => return self.lost(now, there),
             Err(why) if why.code == REVISION_CONFLICT => return self.overtaken(now, &why),
@@ -632,7 +646,11 @@ impl Work {
                 return Ok(());
             }
         }
-        Err(OrgRefusal::new(503, "artifact_busy", "The artifact changes too fast."))
+        Err(OrgRefusal::new(
+            503,
+            "artifact_busy",
+            "The artifact changes too fast.",
+        ))
     }
 
     /// An older Host wrote the link, or the server was set back. Where the two say the same they

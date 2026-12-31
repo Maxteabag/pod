@@ -63,7 +63,10 @@ impl<'a> News<'a> {
     ) -> Result<Self, OrgRefusal> {
         let at = work.at_link(now, there, None)?;
         let revision = now.link.revision;
-        let made_from = now.link.pending().map_or(revision, |waits| waits.base_revision);
+        let made_from = now
+            .link
+            .pending()
+            .map_or(revision, |waits| waits.base_revision);
         let base = now.is_changed().then(|| {
             let before = now.row_of(made_from).filter(|_| made_from != revision);
             let before = before.and_then(|row| work.earlier(now, row.number));
@@ -186,7 +189,9 @@ impl<'a> News<'a> {
     fn brought_back(&self, made: &Revision) -> Option<(u64, Said, Said)> {
         let number = self.now.row_of(made.restored_from?)?.number;
         let (own, whole) = self.work.earlier(self.now, number)?;
-        let out = self.work.outgoing(self.now, self.there, &whole, Some(&made.said));
+        let out = self
+            .work
+            .outgoing(self.now, self.there, &whole, Some(&made.said));
         (out.said == made.said).then_some((number, own, whole))
     }
 
@@ -210,7 +215,9 @@ impl<'a> News<'a> {
 
     /// Whether this is what was written on this side alone.
     fn is_the_agents(&self, version: &Version) -> bool {
-        let own = self.work.sides_of(self.now, &self.now.artifact.says_itself());
+        let own = self
+            .work
+            .sides_of(self.now, &self.now.artifact.says_itself());
         own.is_ok_and(|(_, theirs)| names::outwards(&theirs, &self.now.link) == version.whole)
     }
 
@@ -236,7 +243,9 @@ impl<'a> News<'a> {
 
     /// Puts what waits here on top of the revisions up to this one.
     pub(super) fn written(mut self, to: u64) -> Result<Worked, OrgRefusal> {
-        let out = self.work.outgoing(self.now, self.there, &self.at.whole, Some(&self.at.shared));
+        let out = self
+            .work
+            .outgoing(self.now, self.there, &self.at.whole, Some(&self.at.shared));
         let mut link = OrgLink {
             taken_out: out.taken_out,
             ..self.now.link.clone()

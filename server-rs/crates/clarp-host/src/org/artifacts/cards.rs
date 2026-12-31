@@ -120,7 +120,11 @@ fn members(sharing: &Value) -> impl Iterator<Item = (&str, &str)> {
 }
 
 fn may(role: &str) -> &'static str {
-    if role == "edit" { "reads and changes it" } else { "reads it" }
+    if role == "edit" {
+        "reads and changes it"
+    } else {
+        "reads it"
+    }
 }
 
 /// Who can read it, by the ids their server gave them.
@@ -128,7 +132,10 @@ fn readers(org: &str, sharing: &Value) -> String {
     let scope = sharing["scope"].as_str().unwrap_or_default();
     let role = may(sharing["scope_role"].as_str().unwrap_or_default());
     let mut all: Vec<String> = match scope.strip_prefix("group:") {
-        Some(group) => vec![format!("everybody in the group {} ({role})", plain_name(group))],
+        Some(group) => vec![format!(
+            "everybody in the group {} ({role})",
+            plain_name(group)
+        )],
         None if scope == "org" => vec![format!("everybody in {org} ({role})")],
         None => Vec::new(),
     };
@@ -146,7 +153,8 @@ fn beside(org: &str, now: &Value, next: &Value, names: &BTreeMap<String, String>
         let _ = writeln!(said, "{user_id} is called {} there.", plain_name(name));
     }
     let _ = writeln!(said, "Now it is for: {}.", readers(org, now));
-    let gone = members(now).filter(|(user_id, _)| members(next).all(|(other, _)| other != *user_id));
+    let gone =
+        members(now).filter(|(user_id, _)| members(next).all(|(other, _)| other != *user_id));
     let gone: Vec<&str> = gone.map(|(user_id, _)| user_id).collect();
     if !gone.is_empty() {
         let _ = writeln!(said, "No longer named: {}.", gone.join(", "));
@@ -196,16 +204,18 @@ mod tests {
 
     #[test]
     fn the_question_names_everybody_by_id_and_role() {
-        let of = |scope: &str, members: &[(&str, &str)]| {
-            readers("org-alpha", &sharing(scope, members))
-        };
+        let of =
+            |scope: &str, members: &[(&str, &str)]| readers("org-alpha", &sharing(scope, members));
         assert_eq!(of("private", &[]), "you alone");
         assert_eq!(of("private", &[("usr-alice", "owner")]), "you alone");
         assert_eq!(
             of("org", &[("usr-bob", "edit")]),
             "everybody in org-alpha (reads it), usr-bob (reads and changes it)"
         );
-        assert_eq!(of("group:ops", &[]), "everybody in the group ops (reads it)");
+        assert_eq!(
+            of("group:ops", &[]),
+            "everybody in the group ops (reads it)"
+        );
     }
 
     /// What others are called is for the owner alone, and cannot pass for words of the Host's.
@@ -219,7 +229,12 @@ mod tests {
         let next = sharing("private", &[("usr-bob", "view")]);
         let said = beside("org-alpha", &now, &next, &names);
         assert!(said.starts_with("usr-bob is called bob Now it is for: you alone. there.\n"));
-        assert_eq!(said.lines().filter(|line| line.starts_with("Now it is for:")).count(), 1);
+        assert_eq!(
+            said.lines()
+                .filter(|line| line.starts_with("Now it is for:"))
+                .count(),
+            1
+        );
         assert!(said.contains("No longer named: usr-carol."), "{said}");
         assert!(!readers("org-alpha", &next).contains("called"));
     }

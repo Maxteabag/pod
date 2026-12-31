@@ -100,14 +100,20 @@ pub(super) async fn written(
     let made = beside(move || {
         let made = server.put(&path, &sharing)?;
         // One that answers with something else is asked how it stands.
-        if made["sharing_revision"].is_u64() { Ok(made) } else { server.get(&path) }
+        if made["sharing_revision"].is_u64() {
+            Ok(made)
+        } else {
+            server.get(&path)
+        }
     })
     .await?;
     let here = Shared::of_org(app, org_id, org_artifact_id);
     if let (Some(shared), Some(revision)) = (here, made["sharing_revision"].as_u64()) {
         let id = shared.artifact.artifact_id.clone();
         let one = app.org.desk().one(&id).lock_owned().await;
-        let told = shared.work(app).on_its_own(one, move |work| work.shared_as(revision));
+        let told = shared
+            .work(app)
+            .on_its_own(one, move |work| work.shared_as(revision));
         if told.await.is_err() {
             app.org.desk().hears(&id, ANY);
         }
@@ -135,12 +141,17 @@ fn member(one: &Value) -> Result<(String, String), OrgRefusal> {
     let user_id = one["user_id"].as_str().unwrap_or_default().trim();
     let role = one["role"].as_str().unwrap_or("view");
     if user_id.is_empty() || !matches!(role, "view" | "edit") {
-        return Err(invalid("Name people as {user_id, role}, and a role is view or edit."));
+        return Err(invalid(
+            "Name people as {user_id, role}, and a role is view or edit.",
+        ));
     }
     Ok((user_id.to_owned(), role.to_owned()))
 }
 
-fn listed<'a>(asked: &'a Map<String, Value>, name: &str) -> Result<Option<&'a Vec<Value>>, OrgRefusal> {
+fn listed<'a>(
+    asked: &'a Map<String, Value>,
+    name: &str,
+) -> Result<Option<&'a Vec<Value>>, OrgRefusal> {
     match asked.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Array(all)) => Ok(Some(all)),
@@ -160,7 +171,9 @@ fn next(now: &Value, asked: &Map<String, Value>) -> Result<Value, OrgRefusal> {
         return Err(OrgRefusal::new(403, "not_artifact_owner", why));
     }
     let revision = &now["sharing_revision"];
-    let expected = asked.get("expected_sharing_revision").filter(|given| !given.is_null());
+    let expected = asked
+        .get("expected_sharing_revision")
+        .filter(|given| !given.is_null());
     if expected.is_some_and(|expected| expected != revision) {
         let why = "Who can read this artifact was changed since. Look at it again.";
         let fields = now.as_object().into_iter().flatten();
@@ -174,7 +187,12 @@ fn next(now: &Value, asked: &Map<String, Value>) -> Result<Value, OrgRefusal> {
         Some(_) => Err(invalid(format!("{name} has to be a word."))),
     };
     let (scope, scope_role) = (word("scope")?, word("scope_role")?);
-    let known = |scope: &str| matches!(scope, "private" | "org") || scope.strip_prefix("group:").is_some_and(|group| !group.is_empty());
+    let known = |scope: &str| {
+        matches!(scope, "private" | "org")
+            || scope
+                .strip_prefix("group:")
+                .is_some_and(|group| !group.is_empty())
+    };
     if !scope.as_str().is_some_and(known) {
         return Err(invalid("scope is private, org or group:<slug>."));
     }
@@ -184,7 +202,11 @@ fn next(now: &Value, asked: &Map<String, Value>) -> Result<Value, OrgRefusal> {
     let all = listed(asked, "members")?.or(now["members"].as_array());
     let owner = now["owner_user_id"].as_str();
     let mut members: Vec<(String, String)> = Vec::new();
-    for one in all.into_iter().flatten().filter(|one| one["user_id"].as_str() != owner) {
+    for one in all
+        .into_iter()
+        .flatten()
+        .filter(|one| one["user_id"].as_str() != owner)
+    {
         members.push(member(one)?);
     }
     for one in listed(asked, "with")?.into_iter().flatten() {
@@ -222,7 +244,10 @@ fn named(sharing: &Value) -> BTreeMap<String, String> {
 
 /// Whether the two let the same people do the same.
 fn same(now: &Value, next: &Value) -> bool {
-    ["scope", "scope_role"].iter().all(|name| now[*name] == next[*name]) && named(now) == named(next)
+    ["scope", "scope_role"]
+        .iter()
+        .all(|name| now[*name] == next[*name])
+        && named(now) == named(next)
 }
 
 /// Everybody named in either, with what they are called where that is known already.
@@ -306,9 +331,15 @@ mod tests {
             asked(json!({ "scope": "private", "with": [{ "user_id": "usr-carol" }] })),
             Ok(whole("private", json!([bob, carol])))
         );
-        assert_eq!(asked(json!({ "without": ["usr-bob"] })), Ok(whole("org", json!([]))));
+        assert_eq!(
+            asked(json!({ "without": ["usr-bob"] })),
+            Ok(whole("org", json!([])))
+        );
         let views = json!([{ "user_id": "usr-bob", "role": "view" }]);
-        assert_eq!(asked(json!({ "with": views })), Ok(whole("org", views.clone())));
+        assert_eq!(
+            asked(json!({ "with": views })),
+            Ok(whole("org", views.clone()))
+        );
         assert_eq!(asked(json!({ "members": [] })), Ok(whole("org", json!([]))));
     }
 
@@ -318,17 +349,26 @@ mod tests {
             (json!({ "scope": "room:r1" }), "invalid_request"),
             (json!({ "scope": "group:" }), "invalid_request"),
             (json!({ "scope_role": "owner" }), "invalid_request"),
-            (json!({ "with": [{ "user_id": "usr-carol", "role": "owner" }] }), "invalid_request"),
+            (
+                json!({ "with": [{ "user_id": "usr-carol", "role": "owner" }] }),
+                "invalid_request",
+            ),
             (json!({ "with": "usr-carol" }), "invalid_request"),
             (json!({ "without": ["usr-carol"] }), "unknown_member"),
-            (json!({ "scope": "private", "expected_sharing_revision": 3 }), "sharing_conflict"),
+            (
+                json!({ "scope": "private", "expected_sharing_revision": 3 }),
+                "sharing_conflict",
+            ),
         ] {
             assert_eq!(asked(wrong.clone()), Err(code.to_owned()), "{wrong}");
         }
         // How it stands is told beside the code, as its server tells it.
         let late = json!({ "scope": "private", "expected_sharing_revision": 3 });
         let refused = next(&now(), late.as_object().unwrap()).unwrap_err().body();
-        assert_eq!((&refused["sharing_revision"], &refused["scope"]), (&json!(4), &json!("org")));
+        assert_eq!(
+            (&refused["sharing_revision"], &refused["scope"]),
+            (&json!(4), &json!("org"))
+        );
         assert_eq!(refused["members"], now()["members"]);
         assert_eq!(refused["error"], "sharing_conflict");
         let mut rooms = now();
@@ -337,6 +377,9 @@ mod tests {
         assert_eq!(refused.code, "dm_scope_fixed");
         let mut others = now();
         others["can_manage"] = json!(false);
-        assert_eq!(next(&others, &Map::new()).unwrap_err().code, "not_artifact_owner");
+        assert_eq!(
+            next(&others, &Map::new()).unwrap_err().code,
+            "not_artifact_owner"
+        );
     }
 }

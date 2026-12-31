@@ -69,7 +69,9 @@ pub(super) fn outwards(said: &Said, link: &OrgLink) -> Said {
 /// A text of an artifact of the organization ([`shown_here`]) after somebody here changed it, as
 /// it goes back.
 pub(super) fn sent_back(text: &str, org_id: &str, artifact_id: &str) -> String {
-    unmarked(&renamed(text, &mut |named| through(named, (org_id, artifact_id))))
+    unmarked(&renamed(text, &mut |named| {
+        through(named, (org_id, artifact_id))
+    }))
 }
 
 /// An artifact of the organization, as its server answered with it, for somebody who is shown it
@@ -126,7 +128,10 @@ fn written_here(text: &str, own: &BTreeSet<String>, theirs: &dyn Fn(&str) -> Str
 
 /// A file of the organization, as it is named here: one this computer brought there is its own.
 fn file_here(link: &OrgLink, media_id: &str) -> String {
-    let own = link.files.iter().find(|(_, upload)| upload.media_id == media_id);
+    let own = link
+        .files
+        .iter()
+        .find(|(_, upload)| upload.media_id == media_id);
     match own {
         Some((id, _)) => format!("/media/{id}"),
         None => address(&link.org_id, &link.org_artifact_id, media_id),
@@ -182,7 +187,13 @@ mod tests {
         );
         assert_eq!(inwards(&there, &own, &there, &link), own);
         // What others add names their file through this Host, and this one's own as its own.
-        let theirs = text(&there.text.clone().unwrap().replace("End", "![b](/v1/media/med_b) ![a](/v1/media/med_a)"));
+        let theirs = text(
+            &there
+                .text
+                .clone()
+                .unwrap()
+                .replace("End", "![b](/v1/media/med_b) ![a](/v1/media/med_a)"),
+        );
         let here = inwards(&theirs, &own, &there, &link);
         let added = "\n![b](/orgs/org-alpha/artifacts/art_1/media/med_b) ![a](/media/asset_a)";
         assert!(here.text.as_deref().unwrap().ends_with(added), "{here:?}");
@@ -197,7 +208,8 @@ mod tests {
         let own = text("![a](/media/asset_new)\nEnd");
         let there = outwards(&own, &link);
         assert_eq!(there, own);
-        let together = text("![a](/media/asset_new)\nEnd\n![b](/v1/media/med_b) ![c](/media/asset_secret)");
+        let together =
+            text("![a](/media/asset_new)\nEnd\n![b](/v1/media/med_b) ![c](/media/asset_secret)");
         let here = inwards(&together, &own, &there, &link).text.unwrap();
         let (first, last) = here.rsplit_once('\n').unwrap();
         assert_eq!(first, "![a](/media/asset_new)\nEnd");
@@ -219,14 +231,23 @@ mod tests {
         let mut here = there.clone();
         shown_here(&mut here, "org-alpha", "art_1");
         let at = |media_id: &str| address("org-alpha", "art_1", media_id);
-        assert_eq!((&here["title"], &here["media_id"]), (&there["title"], &there["media_id"]));
+        assert_eq!(
+            (&here["title"], &here["media_id"]),
+            (&there["title"], &there["media_id"])
+        );
         assert_eq!(
             here["payload"],
             json!({ "url": at("med_b"), "chapters": [{ "url": at("med_c") }] })
         );
         let content = here["content"].as_str().unwrap();
-        assert_eq!(content, format!("![b]({}) ![x](/media/theirs-asset_secret)", at("med_b")));
-        assert_eq!(sent_back(content, "org-alpha", "art_1"), there["content"].as_str().unwrap());
+        assert_eq!(
+            content,
+            format!("![b]({}) ![x](/media/theirs-asset_secret)", at("med_b"))
+        );
+        assert_eq!(
+            sent_back(content, "org-alpha", "art_1"),
+            there["content"].as_str().unwrap()
+        );
         // One of another artifact is not this one's.
         let other = address("org-alpha", "art_2", "med_b");
         assert_eq!(sent_back(&other, "org-alpha", "art_1"), other);

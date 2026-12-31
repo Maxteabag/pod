@@ -11,8 +11,8 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 
 use super::access::{Reads, query};
-use super::media::Files;
 use super::meant::Meant;
+use super::media::Files;
 use super::settle::Asking;
 use super::theirs::{self, Known, Theirs, local_id};
 use super::{Shared, serve};
@@ -84,7 +84,9 @@ pub(super) async fn pull(
         reads,
         theirs: Theirs::of(&app.org, org_id)?,
         who: asker.0.agent_id().unwrap_or_default().to_owned(),
-        own: super::routes::names_here(app, asker, org_id).into_iter().collect(),
+        own: super::routes::names_here(app, asker, org_id)
+            .into_iter()
+            .collect(),
         org,
     };
     let (rows, gone) = asked.found(&which).await?;
@@ -100,8 +102,10 @@ pub(super) async fn pull(
         "gone": gone,
     });
     if nothing_yet {
-        said["note"] = json!("Nothing is followed here yet: ask about everything once, about a \
-                              chat or about one artifact. What is told then is followed.");
+        said["note"] = json!(
+            "Nothing is followed here yet: ask about everything once, about a \
+                              chat or about one artifact. What is told then is followed."
+        );
     }
     Ok(said)
 }
@@ -117,7 +121,11 @@ impl Asked<'_> {
         };
         let followed = self.followed();
         let of_a_room = |id: &String| self.theirs.get(id).room;
-        for room in followed.iter().filter_map(of_a_room).collect::<BTreeSet<_>>() {
+        for room in followed
+            .iter()
+            .filter_map(of_a_room)
+            .collect::<BTreeSet<_>>()
+        {
             match self.listed(Some(&room)).await {
                 Ok(of_it) => rows.extend(of_it.into_iter().filter(|(id, _)| followed.contains(id))),
                 Err(why) if why.passing() => return Err(why),
@@ -129,7 +137,11 @@ impl Asked<'_> {
             rows.retain(|id, _| followed.contains(id));
         }
         let mut gone = Vec::new();
-        for id in followed.iter().filter(|id| !rows.contains_key(*id)).collect::<Vec<_>>() {
+        for id in followed
+            .iter()
+            .filter(|id| !rows.contains_key(*id))
+            .collect::<Vec<_>>()
+        {
             match self.one(id).await {
                 Ok(of_it) => rows.extend(of_it),
                 Err(why) if !why.no_access() => return Err(why),
@@ -145,7 +157,10 @@ impl Asked<'_> {
     async fn listed(&self, room: Option<&str>) -> Result<Rows, OrgRefusal> {
         let scope = room.map(|room| format!("room:{room}"));
         let asked = scope.as_deref().map(query).unwrap_or_default();
-        let mut listed = self.reads.list(self.app, &self.org, scope.as_deref(), &asked).await?;
+        let mut listed = self
+            .reads
+            .list(self.app, &self.org, scope.as_deref(), &asked)
+            .await?;
         let rows = listed["artifacts"].as_array_mut().map(std::mem::take);
         Ok(rows.into_iter().flatten().filter_map(by_id).collect())
     }
@@ -186,7 +201,10 @@ impl Asked<'_> {
         if before == Some(revision) {
             return Ok(None);
         }
-        let (files, server) = (Files::of(&self.app.org, &self.org.org_id())?, self.org.server());
+        let (files, server) = (
+            Files::of(&self.app.org, &self.org.org_id())?,
+            self.org.server(),
+        );
         let (whole, shown_by) = (row.clone(), id.to_owned());
         let files = beside(move || {
             files.shown_by(&shown_by, serve::files_of(&whole))?;
@@ -221,30 +239,40 @@ impl Asked<'_> {
             return Ok(Value::Null);
         };
         if shared.link().is_some_and(|link| link.revision < revision) {
-            let settled = shared.work(self.app).on_its_own(one, |work| work.settle(Asking::Itself));
+            let settled = shared
+                .work(self.app)
+                .on_its_own(one, |work| work.settle(Asking::Itself));
             if settled.await.is_err_and(|why| why.passing()) {
                 self.app.org.desk().changed(local);
             }
         }
         let link = Shared::find(self.app, local).and_then(|shared| shared.link());
-        Ok(link.map(|link| link.told()["state"].clone()).unwrap_or_default())
+        Ok(link
+            .map(|link| link.told()["state"].clone())
+            .unwrap_or_default())
     }
 
     /// Writes down what whoever asks is told now. Where that fails they are told once more.
     async fn is_told(&self, changed: &[Value], gone: &[Value]) {
-        for (row, is_gone) in changed.iter().map(|row| (row, false)).chain(gone.iter().map(|row| (row, true))) {
+        for (row, is_gone) in changed
+            .iter()
+            .map(|row| (row, false))
+            .chain(gone.iter().map(|row| (row, true)))
+        {
             let id = row["artifact_id"].as_str().unwrap_or_default();
             let (who, room) = (self.who.clone(), self.org.shelf.room_of(id));
             let revision = row["revision"].as_u64().filter(|_| !is_gone);
-            let kept = self.theirs.note(id, move |known: &mut Known| match revision {
-                Some(revision) => {
-                    known.told.insert(who, revision);
-                    known.room = room;
-                }
-                None => {
-                    known.told.remove(&who);
-                }
-            });
+            let kept = self
+                .theirs
+                .note(id, move |known: &mut Known| match revision {
+                    Some(revision) => {
+                        known.told.insert(who, revision);
+                        known.room = room;
+                    }
+                    None => {
+                        known.told.remove(&who);
+                    }
+                });
             if let Err(why) = kept.await {
                 eprintln!("clarp-host: what was told of an artifact is not written down: {why}");
             }
@@ -276,7 +304,12 @@ mod tests {
 
     #[test]
     fn a_word_that_says_something_is_not_told() {
-        for word in ["text/html", "usr-bob", "application/vnd.a+json;v=1", "med_1"] {
+        for word in [
+            "text/html",
+            "usr-bob",
+            "application/vnd.a+json;v=1",
+            "med_1",
+        ] {
             assert_eq!(plain(&json!(word)), json!(word));
         }
         let says = [
@@ -295,8 +328,14 @@ mod tests {
         let read = |asked: Value| Which::read(asked.as_object().unwrap()).ok();
         assert_eq!(read(json!({})), Some(Which::Followed));
         assert_eq!(read(json!({ "all": true })), Some(Which::All));
-        assert_eq!(read(json!({ "artifact_id": " art_1 " })), Some(Which::One("art_1".into())));
-        assert_eq!(read(json!({ "room_id": "r1" })), Some(Which::Room("r1".into())));
+        assert_eq!(
+            read(json!({ "artifact_id": " art_1 " })),
+            Some(Which::One("art_1".into()))
+        );
+        assert_eq!(
+            read(json!({ "room_id": "r1" })),
+            Some(Which::Room("r1".into()))
+        );
         for both in [
             json!({ "artifact_id": "art_1", "all": true }),
             json!({ "artifact_id": "art_1", "room_id": "r1" }),

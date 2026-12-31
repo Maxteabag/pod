@@ -46,7 +46,9 @@ impl Meant {
         let there = self.read(app, "").await?;
         let is = |who: &Value, id: &str| who["user_id"] == id;
         if there["owner_user_id"] != self.org.joined().user_id.as_str()
-            || there["members"].as_array().is_some_and(|all| all.iter().any(|who| is(who, other)))
+            || there["members"]
+                .as_array()
+                .is_some_and(|all| all.iter().any(|who| is(who, other)))
         {
             return Ok(true);
         }

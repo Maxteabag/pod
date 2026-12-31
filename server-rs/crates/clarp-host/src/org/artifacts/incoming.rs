@@ -86,7 +86,9 @@ impl Source<'_> {
         let mut before = None;
         for _ in 0..most {
             let from = before.map_or_else(String::new, |before| format!("&before={before}"));
-            let said = self.server.get(&self.at(&format!("/revisions?limit=100{from}")))?;
+            let said = self
+                .server
+                .get(&self.at(&format!("/revisions?limit=100{from}")))?;
             let known = all.len();
             for row in said["revisions"].as_array().into_iter().flatten() {
                 if let Some(revision) = row["revision"].as_u64() {

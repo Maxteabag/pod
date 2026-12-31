@@ -204,11 +204,15 @@ fn readers(asked: &Map<String, Value>) -> Result<Readers, OrgRefusal> {
     let mut fields = Map::new();
     if let Some(members) = asked.get("members").filter(|members| !members.is_null()) {
         let one = |member: &Value| {
-            let id = member["user_id"].as_str().filter(|id| !id.trim().is_empty())?;
+            let id = member["user_id"]
+                .as_str()
+                .filter(|id| !id.trim().is_empty())?;
             let role = member["role"].as_str().filter(|role| is_role(role))?;
             Some(json!({ "user_id": id.trim(), "role": role }))
         };
-        let members = members.as_array().and_then(|all| all.iter().map(one).collect());
+        let members = members
+            .as_array()
+            .and_then(|all| all.iter().map(one).collect());
         let members: Vec<Value> = members.ok_or_else(|| {
             invalid("members is a list of {user_id, role}, and a role is view or edit.")
         })?;
@@ -387,7 +391,11 @@ impl Work {
         };
         // What waits here is a revision too before another takes its place.
         let apart = matches!(now.link.state, State::Conflict(..));
-        self.settle(if apart { Asking::Theirs } else { Asking::ByHand })?;
+        self.settle(if apart {
+            Asking::Theirs
+        } else {
+            Asking::ByHand
+        })?;
         let Some(after) = self.now()?.filter(|after| after.link.state == State::Live) else {
             return Ok(None);
         };
@@ -442,9 +450,15 @@ mod tests {
     #[test]
     fn who_is_to_read_it_is_what_somebody_said() {
         assert_eq!(read(json!({})), Ok((json!({}), false)));
-        assert_eq!(read(json!({ "source_room_id": "r1" })), Ok((json!({ "source_room_id": "r1" }), false)));
+        assert_eq!(
+            read(json!({ "source_room_id": "r1" })),
+            Ok((json!({ "source_room_id": "r1" }), false))
+        );
         let bob = json!([{ "user_id": "usr-bob", "role": "edit" }]);
-        assert_eq!(read(json!({ "members": bob })), Ok((json!({ "members": bob }), true)));
+        assert_eq!(
+            read(json!({ "members": bob })),
+            Ok((json!({ "members": bob }), true))
+        );
         assert_eq!(
             read(json!({ "scope": "group:ops", "scope_role": "view", "source_room_id": "r1" })),
             Ok((
@@ -463,7 +477,11 @@ mod tests {
             json!({ "members": [{ "role": "view" }] }),
             json!({ "members": "usr-bob" }),
         ] {
-            assert_eq!(read(asked.clone()), Err("invalid_request".to_owned()), "{asked}");
+            assert_eq!(
+                read(asked.clone()),
+                Err("invalid_request".to_owned()),
+                "{asked}"
+            );
         }
     }
 }
