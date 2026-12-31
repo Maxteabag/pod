@@ -221,26 +221,26 @@ def recorded(box: Sandbox, call_id: str) -> list[str]:
     return [file for file in box.recordings() if call_id in file]
 
 
-def text_of(case: Case, call_id: str, state: str = "ready", soon: bool = True) -> dict:
+def text_of(case: Case, call_id: str, state: str = "ready", soon: bool = True, reader: Device | None = None) -> dict:
     """The transcript, once there is one. No sound is left then. `soon`: nothing holds it up."""
-    alice, asked, is_real = case.box.alice, now(), case.box.is_real
-    done = alice.wait("state", 900 if is_real else 60, call_id=call_id, transcript_state=("ready", "partial", "failed"))
+    reader, asked, is_real = reader or case.box.alice, now(), case.box.is_real
+    done = reader.wait("state", 900 if is_real else 60, call_id=call_id, transcript_state=("ready", "partial", "failed"))
     case.same("what became of the recording", state, done["transcript_state"])
     took = max(0, done["at"] - asked)
     if soon and not is_real:
         case.within("the text is there, ms after the end", 8000, took)
     case.numbers["the text is there, ms after the end"] = took
-    status, text = alice.ask("GET", f"/v1/calls/{call_id}/transcript")
-    case.same("alice reads the transcript", 200, status)
+    status, text = reader.ask("GET", f"/v1/calls/{call_id}/transcript")
+    case.same(f"{reader.person} reads the transcript", 200, status)
     case.soon("no sound is left on disk", 5, [], lambda: recorded(case.box, call_id))
     return text
 
 
-def written_of(box: Sandbox, text: dict, said: list[tuple[str, int]]) -> list[dict]:
+def written_of(pair: tuple[Device, Device], text: dict, said: list[tuple[str, int]]) -> list[dict]:
     """What the text has of each line that was said, and from when. A line may come in pieces, and a
     piece belongs to the line that its speaker began last. Where it ends does not say so much: a real
-    engine is not exact there."""
-    names = {box.alice.user_id: "alice", box.bob.user_id: "bob"}
+    engine is not exact there. The first of the two says alice's lines, and the other one bob's."""
+    names = dict(zip((one.user_id for one in pair), ("alice", "bob")))
     lines = [{"who": LINES[line]["speaker"], "said": at, "text": "", "at": None} for line, at in said]
     for part in text["segments"]:
         at, who = text["started_at"] + part["start_ms"], names.get(part["speaker"])
@@ -267,11 +267,12 @@ def wrong_words(expected: list[str], actual: list[str]) -> int:
     return row[-1]
 
 
-def is_right(case: Case, text: dict, said: list[tuple[str, int]], worse: int = 0) -> tuple[int, int]:
+def is_right(case: Case, text: dict, said: list[tuple[str, int]], worse: int = 0,
+             pair: tuple[Device, Device] | None = None) -> tuple[int, int]:
     """Every line has its words, its speaker and its time, and there is nothing else. A real engine
     may get some of the words wrong, and `worse` of a hundred more. Returns how many are wrong, and
     of how many."""
-    lines = written_of(case.box, text, said)
+    lines = written_of(pair or (case.box.alice, case.box.bob), text, said)
     expected, written = [LINES[line]["text"] for line, _ in said], [line["text"] for line in lines]
     wrong = sum(wrong_words(words(one), words(other)) for one, other in zip(expected, written))
     of = sum(len(words(one)) for one in expected)
@@ -544,6 +545,34 @@ def busy(case: Case) -> None:
     case.same("nothing else rings at bob", [], [line for one in (box.bob, box.desktop) for line in one.heard("ring")
                                                 if line["call_id"] != call_id])
     hang_up(case, box.dave, call_id, box.bob)
+
+
+@scenario(40)
+def two_calls(case: Case) -> None:
+    """alice talks with bob, and carol with dave, at the same time. Each call has a text of its own."""
+    box = case.box
+    pairs = [(box.alice, box.bob), (box.carol, box.dave)]
+    lines = [["alice-01", "bob-01", "alice-02", "bob-02"], ["alice-03", "bob-03", "alice-04", "bob-04"]]
+    ids, said = [talk(case, box.alice, box.bob), calls(case, box.carol, box.dave)], [[], []]
+    answers(case, box.dave, ids[1])
+    # dave knows bob by his tone and not carol, so it is she who says that sound arrives.
+    box.carol.wait("audio", 10, call_id=ids[1])
+    for call_id, pair in zip(ids, pairs):
+        agree(case, call_id, *pair)
+    for turn in range(4):
+        # alice and carol speak at the same time, and then bob and dave.
+        for which, pair in enumerate(pairs):
+            line = lines[which][turn]
+            said[which].append((line, pair[turn % 2].tell("speak", line=line)["at"]))
+        time.sleep(max(LINES[one[turn]]["ms"] for one in lines) / 1000 + 1.6)
+    for call_id, (one, other) in zip(ids, pairs):
+        hang_up(case, one, call_id, other)
+    for call_id, pair, theirs in zip(ids, pairs, said):
+        text = text_of(case, call_id, reader=pair[0])
+        is_right(case, text, theirs, pair=pair)
+        case.same("nothing is missing", [], text["gaps"])
+    case.same("alice and carol cannot read each other's", [403, 403],
+              [one.ask("GET", f"/v1/calls/{other}/transcript")[0] for (one, _), other in zip(pairs, reversed(ids))])
 
 
 def nobody_answers(case: Case, meanwhile=None) -> None:
