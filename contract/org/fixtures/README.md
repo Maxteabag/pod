@@ -36,3 +36,6 @@ page marks (`after_…`) and the text of `message` are examples, and only their 
 
 Fields may be added to an answer. A client passes over what it does not know, and over a `change`,
 `state` or `reason` that it has no word for.
+
+`calls-v1/speech/` is no wire: it is what simulated callers say to each other. Its
+[README](calls-v1/speech/README.md) says how it was made.

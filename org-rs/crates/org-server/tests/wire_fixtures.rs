@@ -4,6 +4,7 @@ use idp::Idp;
 use org::*;
 use org_core::calls::Locality;
 use serde_json::{json, Value};
+use std::fs;
 use wire::Wire;
 
 #[path = "wire_fixtures/calls.rs"]
@@ -47,4 +48,26 @@ async fn the_examples_of_calls() {
     calls::some_calls_go_another_way(&mut wire).await;
     calls::some_calls_are_not_made(&mut wire).await;
     wire.is_complete();
+}
+
+#[test]
+fn what_the_simulated_callers_say_is_what_the_list_has_of_it() {
+    let dir = wire::fixtures().join("calls-v1/speech");
+    let list: Value = serde_json::from_slice(&fs::read(dir.join("speech.json")).unwrap()).unwrap();
+    let lines = list["lines"].as_object().unwrap();
+    for (name, line) in lines {
+        let sound = fs::read(dir.join(format!("{name}.flac"))).unwrap();
+        assert_eq!(line["sha256"], org_core::sha256_hex(&sound), "{name}");
+    }
+    let sounds = fs::read_dir(&dir).unwrap();
+    let sounds = sounds.filter(|file| {
+        let file = file.as_ref().unwrap().path();
+        file.extension().is_some_and(|kind| kind == "flac")
+    });
+    assert_eq!(sounds.count(), lines.len());
+    for conversation in ["turns", "turns_norwegian"] {
+        for turn in list[conversation].as_array().unwrap() {
+            assert!(lines.contains_key(turn["line"].as_str().unwrap()), "{turn}");
+        }
+    }
 }

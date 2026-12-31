@@ -62,17 +62,21 @@ fn organization() -> (Org, Arc<Phones>) {
     (org, phones)
 }
 
+/// Where all examples are.
+pub fn fixtures() -> PathBuf {
+    PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../contract/org/fixtures"
+    ))
+}
+
 impl Wire {
     /// The examples of a directory, in an organization of their own.
     pub fn new(dir: &str) -> Self {
         let (org, phones) = organization();
-        let root = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../../contract/org/fixtures"
-        );
         let ids = "usr|dev|org|room|msg|art|med|call|seat|hst|code|after|pod_rt";
         let mut wire = Self {
-            dir: PathBuf::from(root).join(dir),
+            dir: fixtures().join(dir),
             used: BTreeSet::new(),
             people: BTreeMap::new(),
             names: BTreeMap::new(),
@@ -368,8 +372,10 @@ impl Wire {
 
     /// Every file of the directory was used.
     pub fn is_complete(&self) {
-        let files = std::fs::read_dir(&self.dir).unwrap();
-        let names = files.map(|file| file.unwrap().file_name().into_string().unwrap());
+        let files = std::fs::read_dir(&self.dir).unwrap().map(Result::unwrap);
+        // What the simulated callers say is in a directory beside them.
+        let files = files.filter(|file| file.file_type().unwrap().is_file());
+        let names = files.map(|file| file.file_name().into_string().unwrap());
         let left: Vec<_> = names.filter(|name| !self.used.contains(name)).collect();
         assert_eq!(left, Vec::<String>::new(), "nothing checks these");
     }
