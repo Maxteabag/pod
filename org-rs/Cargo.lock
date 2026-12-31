@@ -1031,6 +1031,7 @@ dependencies = [
  "org-core",
  "org-desk",
  "org-mcp",
+ "org-merge",
  "org-rooms",
  "pod-oauth",
  "pod-ui-v1",

@@ -10,8 +10,8 @@ use std::time::Duration;
 use tokio::fs::File;
 use tokio::io::AsyncWriteExt;
 
-/// The largest file, in bytes.
-pub const MAX_MEDIA_BYTES: u64 = 50 * 1024 * 1024;
+/// The largest file, in bytes. A Pod Host takes in as much.
+pub const MAX_MEDIA_BYTES: u64 = 75 * 1024 * 1024;
 
 const PART: &str = "part";
 /// An upload that nothing was added to for this long has been abandoned.

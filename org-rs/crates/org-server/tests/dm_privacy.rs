@@ -481,7 +481,7 @@ async fn the_database_itself_keeps_it_between_two() {
             "dm_scope_fixed",
         ),
         (
-            format!("INSERT INTO artifact_grants VALUES ('{plan}', '{carol}')"),
+            format!("INSERT INTO artifact_grants VALUES ('{plan}', '{carol}', 'view')"),
             "dm_scope_fixed",
         ),
         (

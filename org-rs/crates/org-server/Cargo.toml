@@ -18,6 +18,7 @@ org-calls.workspace = true
 org-core.workspace = true
 org-desk.workspace = true
 org-mcp.workspace = true
+org-merge.workspace = true
 org-rooms.workspace = true
 org-agents.workspace = true
 axum = { workspace = true, features = ["ws"] }

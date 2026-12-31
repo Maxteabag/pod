@@ -3,6 +3,7 @@
 //! changes it, and either of the two deletes it with everything that it was made of.
 use crate::rules::{Call, Detail, Pause, TranscriptState};
 use crate::store::{self, Kept};
+use org_core::artifacts::TRANSCRIPT;
 use org_core::events::{record_artifact, record_artifact_deleted, ARTIFACT_CREATED};
 use org_core::people::Profile;
 use org_core::{sha256_hex, ApiError, AppState};
@@ -12,7 +13,6 @@ use serde_json::{json, Value};
 use std::fmt::Write as _;
 use std::io::ErrorKind;
 
-const KIND: &str = "call_transcript";
 const SCHEMA: &str = "pod.call-transcript/1";
 /// Why something is missing.
 const PAUSED: &str = Pause::Paused.as_str();
@@ -370,13 +370,14 @@ fn keep(
             owner,
             call.created_at,
             now,
-            KIND
+            TRANSCRIPT
         ],
     )?;
     conn.execute(
         "INSERT INTO artifact_revisions (artifact_id, revision, title, summary, content_type,
-                                         content, sha256, updated_at, updated_by)
-         SELECT id, revision, title, summary, content_type, content, sha256, updated_at, updated_by
+                                         content, sha256, updated_at, updated_by, artifact_kind)
+         SELECT id, revision, title, summary, content_type, content, sha256, updated_at, updated_by,
+                artifact_kind
          FROM artifacts WHERE id = ?1",
         [artifact_id],
     )?;
@@ -386,9 +387,13 @@ fn keep(
         "artifact_id": artifact_id,
         "org_id": state.org_id,
         "revision": 1,
+        "restored_from": null,
         "updated_at": now,
         "updated_by": owner,
+        "updated_by_agent": null,
         "title": null,
+        "artifact_kind": null,
+        "version_label": null,
         "content_type": null,
         "media_id": null,
         "sha256": null,
@@ -444,15 +449,6 @@ pub(crate) fn delete(
     store::audit(conn, &kept.call, Some(by), "call.transcript_delete", &said)?;
     let deleted: (TranscriptState, Option<Detail>) = (TranscriptState::Deleted, None);
     store::becomes(conn, state, kept, deleted, now)
-}
-
-/// Overwrites what is left of deleted words in the log of the database. In the database itself
-/// that happened with the deletion.
-pub(crate) fn leave_no_trace(state: &AppState) -> Result<(), ApiError> {
-    state.db.with_conn(|conn| {
-        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
-        Ok(())
-    })
 }
 
 /// Whether a directory of this name is one of a call.

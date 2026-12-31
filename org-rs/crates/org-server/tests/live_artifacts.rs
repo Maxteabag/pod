@@ -28,7 +28,7 @@ mod sse;
 const ARTIFACTS: &str = "/v1/artifacts";
 const EVENTS: &str = "/v1/events";
 const MEDIA: &str = "/v1/media";
-const LIMIT: usize = 50 * 1024 * 1024;
+const LIMIT: usize = 75 * 1024 * 1024;
 
 #[derive(Clone)]
 struct Org {
@@ -240,13 +240,14 @@ impl Org {
             .unwrap()
     }
 
-    /// There is no endpoint for these yet.
-    fn grant(&self, artifact: &Value, who: &Person) {
-        self.sql(&format!(
-            "INSERT INTO artifact_grants(artifact_id, user_id) VALUES ('{}', '{}')",
-            artifact["id"].as_str().unwrap(),
-            who.id
-        ));
+    /// The owner lets one more read it, and nobody else by name.
+    async fn grant(&self, owner: &Person, artifact: &Value, who: &Person) {
+        let path = format!("{}/sharing", path_of(artifact));
+        let now = self.get(&path, owner).await;
+        let wish = json!({"scope": now["scope"], "scope_role": now["scope_role"],
+            "members": [{"user_id": who.id, "role": "view"}],
+            "expected_sharing_revision": now["sharing_revision"]});
+        self.call("PUT", &path, owner, wish, 200).await;
     }
 
     /// Ends the session of this person, as a sign-out elsewhere does.

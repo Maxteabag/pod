@@ -8,7 +8,7 @@ mod files;
 mod page;
 mod text;
 
-pub use files::{each_text, files_in};
+pub use files::{each_text, files_in, ADDRESS};
 pub use page::is_whole;
 pub use text::lines;
 

@@ -1,3 +1,4 @@
+use crate::artifacts;
 use crate::crypto::{now_ms, random_token_hex, sha256_hex};
 use crate::devices::DeviceKind;
 use crate::error::ApiError;
@@ -39,6 +40,11 @@ impl Principal {
         !self.is_runner && self.host_id.is_none() && self.device_id.is_some()
     }
 
+    /// Somebody themselves, and none of their agents. A Host may also be signed in as a device.
+    pub fn is_person(&self) -> bool {
+        self.is_human() && self.device_kind != DeviceKind::Host
+    }
+
     pub fn is_org_owner(&self) -> bool {
         self.role == Role::OrgOwner
     }
@@ -76,16 +82,7 @@ impl Principal {
     }
 
     pub fn can_read_scope(&self, scope: &str) -> bool {
-        if self.is_external_guest() {
-            return false;
-        }
-        if scope == "org" {
-            return true;
-        }
-        if let Some(slug) = scope.strip_prefix("group:") {
-            return !slug.is_empty() && (self.is_org_admin() || self.is_member_of(slug));
-        }
-        false
+        artifacts::reads_scope(&self.role, &self.groups, scope)
     }
 
     pub fn trust_tier(&self) -> &'static str {

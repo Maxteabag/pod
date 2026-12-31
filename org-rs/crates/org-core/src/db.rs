@@ -352,6 +352,15 @@ impl Db {
         })
     }
 
+    /// Overwrites what is left of deleted words in the log of the database. In the database itself
+    /// that happened with the deletion.
+    pub fn leave_no_trace(&self) -> Result<(), ApiError> {
+        self.with_conn(|conn| {
+            conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+            Ok(())
+        })
+    }
+
     pub fn audit(
         &self,
         actor_user_id: Option<&str>,
@@ -532,12 +541,29 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
             "ALTER TABLE org_events ADD COLUMN audience_user_id TEXT",
             // Who may read a room only from some moment on does not hear what was before.
             "ALTER TABLE org_events ADD COLUMN at_ms INTEGER",
-            // What the server made it as. Nobody else says so of an artifact.
+            // What it is taken for, beside the type of its text. NULL: nobody said.
             "ALTER TABLE artifacts ADD COLUMN artifact_kind TEXT",
+            // Everything that its maker holds of it and the server does not read.
+            "ALTER TABLE artifacts ADD COLUMN payload_json TEXT",
+            "ALTER TABLE artifacts ADD COLUMN version_label TEXT",
+            "ALTER TABLE artifacts ADD COLUMN updated_by_agent TEXT",
+            "ALTER TABLE artifacts ADD COLUMN restored_from INTEGER",
+            // Before there was a choice, everybody in the scope could change it.
+            "ALTER TABLE artifacts ADD COLUMN scope_role TEXT NOT NULL DEFAULT 'edit'",
+            "ALTER TABLE artifacts ADD COLUMN sharing_revision INTEGER NOT NULL DEFAULT 1",
+            "ALTER TABLE artifact_revisions ADD COLUMN artifact_kind TEXT",
+            "ALTER TABLE artifact_revisions ADD COLUMN payload_json TEXT",
+            "ALTER TABLE artifact_revisions ADD COLUMN version_label TEXT",
+            "ALTER TABLE artifact_revisions ADD COLUMN updated_by_agent TEXT",
+            "ALTER TABLE artifact_revisions ADD COLUMN restored_from INTEGER",
+            "ALTER TABLE artifact_grants ADD COLUMN role TEXT NOT NULL DEFAULT 'view'",
+            // 1: an artifact has shown it, now or once.
+            "ALTER TABLE media_blobs ADD COLUMN shown INTEGER NOT NULL DEFAULT 0",
             // For devices.private_from_ms of a device that signs in by this issuer.
             "ALTER TABLE login_issuers ADD COLUMN private_from_ms INTEGER DEFAULT 0",
         ],
     )?;
+    tx.execute_batch(include_str!("artifact_access.sql"))?;
     tx.execute_batch(include_str!("people.sql"))?;
     tx.execute_batch(include_str!("push.sql"))?;
     crate::rooms::migrate(&tx)?;
@@ -548,18 +574,11 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
 
 /// An artifact from before there were revisions is at its first, by whoever made it.
 fn first_revisions(conn: &Connection) -> Result<(), ApiError> {
-    let old = conn
-        .prepare("SELECT 1 FROM artifacts WHERE updated_at = 0")?
-        .exists([])?;
-    if old {
-        // A front desk loses what somebody changed. Nobody changes anything here, so the trigger
-        // is taken away for as long as this takes. `front_desk.sql` puts it back.
-        conn.execute_batch(
-            "DROP TRIGGER IF EXISTS withdraw_desk_publication;
-             UPDATE artifacts SET updated_at = created_at, updated_by = owner_user_id
-             WHERE updated_at = 0;",
-        )?;
-    }
+    conn.execute(
+        "UPDATE artifacts SET updated_at = created_at, updated_by = owner_user_id
+         WHERE updated_at = 0",
+        [],
+    )?;
     conn.execute(
         "INSERT INTO artifact_revisions (artifact_id, revision, title, summary, content_type,
                                          content, media_id, sha256, updated_at, updated_by)
@@ -683,8 +702,11 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(SCHEMA_SQL).unwrap();
         conn.execute_batch(include_str!("front_desk.sql")).unwrap();
+        // As it was then: a front desk lost whatever changed in any way.
         conn.execute_batch(
-            "INSERT INTO users(id,email,display_name,role,created_at)
+            "CREATE TRIGGER withdraw_desk_publication AFTER UPDATE ON artifacts
+             BEGIN DELETE FROM desk_publications WHERE artifact_id=OLD.id; END;
+             INSERT INTO users(id,email,display_name,role,created_at)
                  VALUES ('u','u@example.test','U','member',1);
              INSERT INTO groups(id,slug,name,created_at) VALUES ('g','team','Team',1);
              INSERT INTO group_members(group_id,user_id) VALUES ('g','u');

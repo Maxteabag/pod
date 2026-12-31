@@ -177,7 +177,8 @@ async fn an_artifact_of_a_room_is_changed_there_and_moved_nowhere() {
     assert_eq!(
         event.data,
         json!({"artifact_id":made["id"],"org_id":org.state.org_id,"revision":2,
-            "updated_at":changed["updated_at"],"updated_by":bob.id,"title":null,
+            "restored_from":null,"updated_at":changed["updated_at"],"updated_by":bob.id,
+            "updated_by_agent":null,"title":null,"artifact_kind":null,"version_label":null,
             "content_type":null,"media_id":null,"sha256":null,"source_room_id":two.room})
     );
     let moved = json!({"scope":"org","content":"three","expected_revision":2});

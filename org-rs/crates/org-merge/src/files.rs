@@ -2,7 +2,7 @@
 use serde_json::Value;
 
 /// What an organization's file is named with, from the address of its server on.
-const ADDRESS: &str = "/v1/media/";
+pub const ADDRESS: &str = "/v1/media/";
 
 /// Every text in a value, at any depth, and the names of its fields as well.
 pub fn each_text(value: &Value, see: &mut impl FnMut(&str)) {

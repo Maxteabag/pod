@@ -640,7 +640,7 @@ async fn delete_transcript(
     })?;
     state.org_events.send_replace(());
     transcript::forget_audio(&state, &id);
-    transcript::leave_no_trace(&state)?;
+    state.db.leave_no_trace()?;
     Ok(Json(json!({ "call": call })))
 }
 

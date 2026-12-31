@@ -27,12 +27,17 @@ async fn a_new_artifact_carries_its_whole_state() {
         artifact,
         json!({
             "id": artifact["id"], "artifact_id": artifact["id"], "org_id": org.state.org_id,
-            "scope": "org", "title": "Plan", "summary": "first",
+            "scope": "org", "title": "Plan", "summary": "first", "artifact_kind": null,
             "content_type": "text/markdown", "content": "# One", "media_id": null,
-            "sha256": sha256_hex(b"# One"), "revision": 1,
+            "size_bytes": null, "sha256": sha256_hex(b"# One"), "payload": null,
+            "version_label": null, "members": [],
+            "sharing": {"mode": "org", "shared_count": 0, "scope_role": "edit",
+                "sharing_revision": 1, "can_manage": true, "my_role": "owner"},
+            "revision": 1, "restored_from": null,
             "created_at": artifact["created_at"], "updated_at": artifact["created_at"],
-            "created_by": alice.id, "updated_by": alice.id, "owner_user_id": alice.id,
-            "source_room_id": null, "source_agent": null, "artifact_kind": null,
+            "created_by": alice.id, "updated_by": alice.id, "updated_by_name": "alice",
+            "updated_by_agent": null, "owner_user_id": alice.id, "source_room_id": null,
+            "source_agent": null,
         })
     );
 
@@ -60,6 +65,12 @@ async fn every_revision_can_be_read_back() {
     let changed = org.ask(put(&bob, &first, "\"1\"", body)).await;
     assert_eq!((changed.status, changed.header("etag")), (200, "\"2\""));
     let second = changed.json();
+    // What the two of them may do with it is not the same.
+    let as_bob = org.get(&format!("{path}/revisions/1"), &bob).await["sharing"].clone();
+    assert_eq!(
+        (&as_bob["my_role"], &as_bob["can_manage"]),
+        (&json!("edit"), &json!(false))
+    );
     let mut expected = first.clone();
     for (name, value) in [
         ("content", json!("two")),
@@ -68,6 +79,8 @@ async fn every_revision_can_be_read_back() {
         ("revision", json!(2)),
         ("updated_at", second["updated_at"].clone()),
         ("updated_by", json!(bob.id)),
+        ("updated_by_name", json!("bob")),
+        ("sharing", as_bob),
     ] {
         expected[name] = value;
     }
@@ -80,23 +93,44 @@ async fn every_revision_can_be_read_back() {
         (&third["title"], &third["content_type"], &third["content"]),
         (&json!("Plan B"), &json!("text/plain"), &json!("two"))
     );
-    assert_eq!(org.get(&path, &bob).await, third);
+    let same = |one: &Value, other: &Value| {
+        let but_for_the_reader = |artifact: &Value| {
+            let mut artifact = artifact.clone();
+            artifact.as_object_mut().unwrap().remove("sharing");
+            artifact
+        };
+        assert_eq!(but_for_the_reader(one), but_for_the_reader(other));
+    };
+    same(&org.get(&path, &bob).await, &third);
 
     let history = org.get(&format!("{path}/revisions"), &bob).await;
     let entry = |artifact: &Value| {
-        json!({
-            "revision": artifact["revision"], "sha256": artifact["sha256"],
-            "updated_at": artifact["updated_at"], "updated_by": artifact["updated_by"],
-            "summary": artifact["summary"],
-        })
+        let mut entry = json!({});
+        for field in [
+            "revision",
+            "version_label",
+            "title",
+            "summary",
+            "sha256",
+            "media_id",
+            "updated_at",
+            "updated_by",
+            "updated_by_name",
+            "updated_by_agent",
+            "restored_from",
+        ] {
+            entry[field] = artifact[field].clone();
+        }
+        entry
     };
     assert_eq!(
         history,
-        json!({"artifact_id":first["id"],"revisions":[entry(&third),entry(&second),entry(&first)]})
+        json!({"artifact_id":first["id"],"has_more":false,
+            "revisions":[entry(&third),entry(&second),entry(&first)]})
     );
     for artifact in [&first, &second, &third] {
         let path = format!("{path}/revisions/{}", artifact["revision"]);
-        assert_eq!(&org.get(&path, &bob).await, artifact);
+        same(&org.get(&path, &bob).await, artifact);
     }
     for missing in ["0", "4", "-1"] {
         org.refuse(&format!("{path}/revisions/{missing}"), &bob, 404)
@@ -125,7 +159,7 @@ async fn a_stale_writer_is_told_the_current_revision() {
         assert_eq!(reply.json()["current_revision"], 2);
         assert_eq!(reply.header("etag"), "\"2\"");
     }
-    assert_eq!(org.get(&path_of(&artifact), &bob).await, current);
+    assert_eq!(org.get(&path_of(&artifact), &alice).await, current);
     assert_eq!(org.count("artifact_revisions"), 2);
     assert_eq!(org.count("audit_log"), log);
 
@@ -261,7 +295,7 @@ async fn the_audit_chain_covers_each_change_and_each_file() {
         json!(entries),
         json!([
             ["artifact.create", alice.id, id, "success", {
-                "scope": "org", "sha256": artifact["sha256"]
+                "scope": "org", "members": [], "sha256": artifact["sha256"]
             }],
             ["artifact.update", alice.id, id, "success", {
                 "revision": 2, "sha256": changed["sha256"]

@@ -1,17 +1,64 @@
-//! Who may read an artifact, and who may write one.
+//! What somebody may do with an artifact. To read one, to change it, to find it in a list, to open
+//! its files and to hear that it changed all come down to the answer of [`access`].
 use crate::rooms::{self, Kind};
-use crate::{ApiError, Principal};
+use crate::{ApiError, Principal, Role};
 use axum::http::StatusCode;
 use rusqlite::{params, Connection, OptionalExtension};
 
-/// What it depends on who may read an artifact.
+pub mod sharing;
+
+/// The kind of an artifact that the server itself wrote, of what was said in a call.
+pub const TRANSCRIPT: &str = "call_transcript";
+
+/// From the least on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Access {
+    None,
+    /// Reads it, and what it was before.
+    View,
+    /// Changes it too, and brings back what it was.
+    Edit,
+    /// Decides who else may, and deletes it.
+    Own,
+}
+
+impl Access {
+    /// As it is stored. A word that this server does not know lets nobody do more than read.
+    pub fn from_column(role: &str) -> Self {
+        match role {
+            "edit" => Self::Edit,
+            _ => Self::View,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::View => "view",
+            Self::Edit => "edit",
+            Self::Own => "owner",
+        }
+    }
+}
+
+/// What it depends on who may do what with an artifact, beside the members it is shared with.
 #[derive(Debug, Clone, Copy)]
 pub struct Placed<'a> {
     pub id: &'a str,
     pub scope: &'a str,
+    /// What everybody in the scope may do.
+    pub scope_role: Access,
     pub owner_user_id: &'a str,
     pub source_room_id: Option<&'a str>,
     pub created_at: i64,
+}
+
+pub fn not_found() -> ApiError {
+    ApiError::not_found("artifact_not_found", "artifact not found")
+}
+
+fn no_access() -> ApiError {
+    ApiError::forbidden("forbidden", "caller does not have access to this artifact")
 }
 
 pub fn dm_scope_required() -> ApiError {
@@ -46,10 +93,19 @@ pub fn authorize_publish(conn: &Connection, who: &Principal, scope: &str) -> Res
         _ if scope == "org" => "external guests cannot publish org-scoped artifacts",
         _ => return invalid("scope must be private, org, group:<slug> or room:<id>"),
     };
-    if who.can_read_scope(scope) {
-        return Ok(());
+    if !who.can_read_scope(scope) {
+        return Err(ApiError::forbidden("forbidden", refusal));
     }
-    Err(ApiError::forbidden("forbidden", refusal))
+    // An administrator may name any group, and so also one that is not there.
+    if let Some(slug) = scope.strip_prefix("group:") {
+        let exists = conn
+            .prepare_cached("SELECT 1 FROM groups WHERE slug = ?1")?
+            .exists([slug])?;
+        if !exists {
+            return Err(ApiError::not_found("group_not_found", "group not found"));
+        }
+    }
+    Ok(())
 }
 
 /// The room that a new artifact comes from, once it is one that the caller may enter and goes with
@@ -108,74 +164,141 @@ fn seen_in(
     Ok(())
 }
 
-/// Lets the caller read the artifact, or says why not. The room that it belongs to is asked first,
-/// and what is said of the artifact itself can only take away from that.
-pub fn check_read(
-    conn: &Connection,
-    who: &Principal,
-    artifact: &Placed<'_>,
-) -> Result<(), ApiError> {
-    let refused =
-        || ApiError::forbidden("forbidden", "caller does not have access to this artifact");
-    let room = room_of(conn, artifact.scope, artifact.source_room_id)?;
-    if let Some(room) = room {
-        seen_in(conn, who, room, artifact.created_at)?;
+/// Whether a scope outside of the rooms names somebody with this role in these groups. A guest is
+/// in none.
+pub fn reads_scope(role: &Role, groups: &[String], scope: &str) -> bool {
+    if *role == Role::ExternalGuest {
+        return false;
     }
-    let by_scope = match artifact.scope.strip_prefix("room:") {
-        Some(named) if room != Some(named) => {
-            seen_in(conn, who, named, artifact.created_at)?;
-            true
-        }
-        Some(_) => true,
-        None if artifact.scope == "private" => artifact.owner_user_id == who.user_id,
-        None => who.can_read_scope(artifact.scope),
+    let is_admin = matches!(role, Role::OrgOwner | Role::OrgAdmin);
+    match scope.strip_prefix("group:") {
+        Some(slug) => !slug.is_empty() && (is_admin || groups.iter().any(|group| group == slug)),
+        None => scope == "org",
+    }
+}
+
+/// What an artifact that belongs to no room lets somebody do: the most of what its scope and its
+/// owner gave them. A guest only ever reads. What the organization has among itself is closed to
+/// them, also where they made it before they became one.
+fn allowed(
+    artifact: &Placed<'_>,
+    user_id: &str,
+    role: &Role,
+    groups: &[String],
+    given: Access,
+) -> Access {
+    let is_guest = *role == Role::ExternalGuest;
+    if artifact.owner_user_id == user_id && (!is_guest || artifact.scope == "private") {
+        return Access::Own;
+    }
+    let by_scope = match reads_scope(role, groups, artifact.scope) {
+        true => artifact.scope_role,
+        false => Access::None,
     };
-    if by_scope {
-        return Ok(());
+    match by_scope.max(given) {
+        Access::Edit if is_guest => Access::View,
+        access => access,
     }
-    if room.is_some() {
-        return Err(refused());
-    }
-    // Explicit per-artifact grant (e.g. for external_guest).
-    let granted = conn
-        .prepare_cached("SELECT 1 FROM artifact_grants WHERE artifact_id = ?1 AND user_id = ?2")?
-        .exists(params![artifact.id, who.user_id])?;
-    granted.then_some(()).ok_or_else(refused)
 }
 
-pub fn may_read(
+/// What the owner of an artifact gave this member by name.
+fn given(conn: &Connection, artifact_id: &str, user_id: &str) -> Result<Access, ApiError> {
+    let role: Option<String> = conn
+        .prepare_cached("SELECT role FROM artifact_grants WHERE artifact_id = ?1 AND user_id = ?2")?
+        .query_row([artifact_id, user_id], |row| row.get(0))
+        .optional()?;
+    Ok(role.map_or(Access::None, |role| Access::from_column(&role)))
+}
+
+/// What the caller may do with the artifact, or why they may not even read it.
+///
+/// Where it belongs to a room the room is asked first, and what is said of the artifact itself can
+/// only take away from that: whoever is in the room reads and changes it, and a guest there reads.
+pub fn access(
     conn: &Connection,
     who: &Principal,
     artifact: &Placed<'_>,
-) -> Result<bool, ApiError> {
-    match check_read(conn, who, artifact) {
-        Ok(()) => Ok(true),
-        Err(err) if err.status == StatusCode::FORBIDDEN => Ok(false),
-        Err(err) => Err(err),
+) -> Result<Access, ApiError> {
+    let Some(room) = room_of(conn, artifact.scope, artifact.source_room_id)? else {
+        let given = given(conn, artifact.id, &who.user_id)?;
+        return match allowed(artifact, &who.user_id, &who.role, &who.groups, given) {
+            Access::None => Err(no_access()),
+            access => Ok(access),
+        };
+    };
+    seen_in(conn, who, room, artifact.created_at)?;
+    let own = artifact.owner_user_id == who.user_id;
+    match artifact.scope.strip_prefix("room:") {
+        Some(named) if named != room => seen_in(conn, who, named, artifact.created_at)?,
+        Some(_) => {}
+        // One from before what is made in a direct message had the scope of it.
+        None if own || who.can_read_scope(artifact.scope) => {}
+        None => return Err(no_access()),
+    }
+    Ok(if own {
+        Access::Own
+    } else if who.is_external_guest() {
+        Access::View
+    } else {
+        Access::Edit
+    })
+}
+
+/// As [`access`], for whoever only wants to know whether.
+pub fn seen(conn: &Connection, who: &Principal, artifact: &Placed<'_>) -> Result<Access, ApiError> {
+    match access(conn, who, artifact) {
+        Err(err) if err.status == StatusCode::FORBIDDEN => Ok(Access::None),
+        access => access,
     }
 }
 
-/// Lets the caller, who may read it, change it too: whoever may publish to its readers. A private
-/// one is its owner's alone, and a grant is for reading.
+/// Lets the caller, who has this access to it, change the artifact.
 pub fn authorize_change(
     conn: &Connection,
     who: &Principal,
     artifact: &Placed<'_>,
+    access: Access,
 ) -> Result<(), ApiError> {
+    if access < Access::Edit {
+        return Err(ApiError::forbidden(
+            "forbidden",
+            "caller may read this artifact but not change it",
+        ));
+    }
     if let Some(room) = room_of(conn, artifact.scope, artifact.source_room_id)? {
         if rooms::kind_of(conn, room)? == Some(Kind::Dm) {
             rooms::require_open(conn, room, &who.user_id)?;
         }
-        return Ok(());
     }
-    let own = artifact.scope == "private" && artifact.owner_user_id == who.user_id;
-    if own || who.can_read_scope(artifact.scope) {
-        return Ok(());
-    }
-    Err(ApiError::forbidden(
-        "forbidden",
-        "caller may read this artifact but not change it",
-    ))
+    Ok(())
+}
+
+/// Asks something about an artifact of which only the ID is known. `None`: there is none.
+pub fn placed<T>(
+    conn: &Connection,
+    id: &str,
+    ask: impl FnOnce(&Placed<'_>) -> Result<T, ApiError>,
+) -> Result<Option<T>, ApiError> {
+    type Found = (String, String, String, Option<String>, i64);
+    let found: Option<Found> = conn
+        .prepare_cached(
+            "SELECT scope, scope_role, owner_user_id, source_room_id, created_at FROM artifacts
+             WHERE id = ?1",
+        )?
+        .query_row([id], |row| row.try_into())
+        .optional()?;
+    let Some((scope, scope_role, owner, source, created_at)) = found else {
+        return Ok(None);
+    };
+    ask(&Placed {
+        id,
+        scope: &scope,
+        scope_role: Access::from_column(&scope_role),
+        owner_user_id: &owner,
+        source_room_id: source.as_deref(),
+        created_at,
+    })
+    .map(Some)
 }
 
 /// Whether there is such an artifact and the caller may read it.
@@ -184,24 +307,23 @@ pub fn is_readable(
     who: &Principal,
     artifact_id: &str,
 ) -> Result<bool, ApiError> {
-    type Row = (String, String, Option<String>, i64);
-    let found: Option<Row> = conn
-        .prepare_cached(
-            "SELECT scope, owner_user_id, source_room_id, created_at FROM artifacts WHERE id = ?1",
-        )?
-        .query_row([artifact_id], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-        })
-        .optional()?;
-    let Some((scope, owner, source, created_at)) = found else {
-        return Ok(false);
-    };
-    let placed = Placed {
-        id: artifact_id,
-        scope: &scope,
-        owner_user_id: &owner,
-        source_room_id: source.as_deref(),
-        created_at,
-    };
-    may_read(conn, who, &placed)
+    let access = placed(conn, artifact_id, |artifact| seen(conn, who, artifact))?;
+    Ok(access.is_some_and(|access| access > Access::None))
 }
+
+/// Whether whoever owns it cannot see to it any more: they have left, or are a guest now to whom
+/// it is closed.
+pub fn is_left_behind(conn: &Connection, artifact: &Placed<'_>) -> Result<bool, ApiError> {
+    let is_there = conn
+        .prepare_cached(
+            "SELECT 1 FROM users WHERE id = ?1 AND active != 0
+                AND (?2 = 'private' OR role != 'external_guest')
+             UNION ALL
+             SELECT 1 FROM runners WHERE 'runner:' || id = ?1 AND enrolled = 1 AND revoked = 0",
+        )?
+        .exists(params![artifact.owner_user_id, artifact.scope])?;
+    Ok(!is_there)
+}
+
+#[cfg(test)]
+mod tests;

@@ -73,6 +73,15 @@ CREATE TABLE IF NOT EXISTS room_media (
 CREATE INDEX IF NOT EXISTS room_media_by_room ON room_media(room_id);
 CREATE INDEX IF NOT EXISTS room_media_by_hash ON room_media(sha256);
 
+-- The artifacts that show it, or did at an earlier revision. That opens it to nobody: it says what
+-- goes with an artifact that is deleted.
+CREATE TABLE IF NOT EXISTS artifact_room_media (
+    media_id TEXT NOT NULL REFERENCES room_media(id) ON DELETE CASCADE,
+    artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+    PRIMARY KEY (media_id, artifact_id)
+);
+CREATE INDEX IF NOT EXISTS room_media_of_artifact ON artifact_room_media(artifact_id);
+
 -- Lines in a direct message that the server itself has to say about one of the two.
 CREATE TABLE IF NOT EXISTS dm_notices (
     room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,

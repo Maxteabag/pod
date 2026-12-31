@@ -14,6 +14,7 @@ pub use messages::RoomMessage;
 use axum::extract::{Path, State};
 use axum::routing::get;
 use axum::{Json, Router};
+use org_core::media::MAX_MEDIA_BYTES;
 use org_core::{ApiError, AppState};
 use serde_json::{json, Value};
 
@@ -43,6 +44,7 @@ async fn get_peer_card(
         "mcp_gateway",
         "artifacts",
         "artifact_revisions",
+        "artifact_refs",
         "media",
         "org_events",
         "signed_bundles",
@@ -67,6 +69,7 @@ async fn get_peer_card(
         "public_key": state.signing_key.public_key_b64(),
         "protocol_version": "1",
         "capabilities": capabilities,
+        "limits": {"media_bytes": MAX_MEDIA_BYTES},
     })))
 }
 

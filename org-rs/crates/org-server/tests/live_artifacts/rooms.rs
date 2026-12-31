@@ -27,9 +27,10 @@ async fn a_change_to_what_was_made_in_a_room_is_told_there() {
         event.data,
         json!({
             "artifact_id": linked["id"], "org_id": org.state.org_id, "revision": 2,
-            "updated_at": changed["updated_at"], "updated_by": alice.id, "title": "Plan",
-            "content_type": "text/markdown", "media_id": null, "sha256": changed["sha256"],
-            "source_room_id": room,
+            "restored_from": null, "updated_at": changed["updated_at"], "updated_by": alice.id,
+            "updated_by_agent": null, "title": "Plan", "artifact_kind": null,
+            "version_label": null, "content_type": "text/markdown", "media_id": null,
+            "sha256": changed["sha256"], "source_room_id": room,
         })
     );
     assert_eq!(events.next("message").await.id, later.to_string());
@@ -46,7 +47,7 @@ async fn a_room_does_not_tell_a_guest_of_what_it_may_not_read() {
     org.change(&alice, &linked, json!({"content":"two"})).await;
     org.say(&alice, &room, "not for you").await;
     events.next("message").await;
-    org.grant(&linked, &guest);
+    org.grant(&alice, &linked, &guest).await;
     org.change(&alice, &linked, json!({"content":"three"}))
         .await;
     let event = events.next("artifact_updated").await;

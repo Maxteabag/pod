@@ -239,6 +239,47 @@ async fn what_was_made_in_a_direct_room_before_is_closed_to_everybody_else() {
 }
 
 #[tokio::test]
+async fn what_was_shared_before_is_shared_with_the_same_people_and_no_more() {
+    let disk = before();
+    let old = Connection::open(disk.0.join("org.db")).unwrap();
+    let given = "INSERT INTO artifact_grants SELECT a.id, u.id FROM artifacts a, users u
+                 WHERE a.title = 'Launch plan' AND u.email = 'dave@example.test'";
+    old.execute(given, []).unwrap();
+    drop(old);
+    let once = disk.open().rows();
+    assert_eq!(disk.open().rows(), once);
+
+    let org = with_apps(&disk);
+    let launch = artifact(&org, "Launch plan");
+    let mut revision = 2;
+    for (name, role) in [
+        ("alice", "owner"),
+        ("bob", "edit"),
+        ("carol", "edit"),
+        ("frank", "edit"),
+        ("dave", "view"),
+    ] {
+        let person = signed_in(&org, name);
+        let sharing = org.get(&format!("{launch}/sharing"), &person).await;
+        assert_eq!(sharing["my_role"], role, "{name}");
+        assert_eq!(
+            (&sharing["scope"], &sharing["scope_role"]),
+            (&json!("org"), &json!("edit"))
+        );
+        let change = json!({"content":name,"expected_revision":revision});
+        let changed = org.ask("PUT", &launch, &person).json(change).await;
+        if role == "view" {
+            changed.refused(403, "forbidden");
+        } else {
+            revision += 1;
+            assert_eq!(changed.is(200)["revision"], revision, "{name}");
+        }
+    }
+    let shown = "SELECT json_group_array(shown) FROM media_blobs";
+    assert_eq!(org.look(shown), json!([1]));
+}
+
+#[tokio::test]
 async fn an_invitation_from_before_lets_nobody_into_a_direct_message() {
     let disk = before();
     let org = with_apps(&disk);

@@ -11,7 +11,7 @@ const NAME_CHARS: usize = 80;
 const BIO_CHARS: usize = 280;
 
 /// What is not seen, or turns around what is beside it. One name could pass for another by it.
-fn is_hidden(ch: char) -> bool {
+pub fn is_hidden(ch: char) -> bool {
     ch.is_control()
         || matches!(ch, '\u{061C}' | '\u{200B}' | '\u{200E}' | '\u{200F}'
             | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}'

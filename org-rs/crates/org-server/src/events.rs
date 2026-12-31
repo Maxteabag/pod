@@ -6,12 +6,14 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::routing::get;
 use axum::Router;
 use futures_util::stream::{self, Stream};
+use org_core::artifacts::Access;
 use org_core::auth::Session;
-use org_core::events::last_place;
+use org_core::events::{last_place, ACCESS_CHANGED, ARTIFACT_DELETED};
 use org_core::people::MEMBER_UPDATED;
 use org_core::{artifacts, rooms, ApiError, AppState, Principal};
 use rusqlite::{params, Connection};
 use serde::Deserialize;
+use serde_json::{json, Value};
 use std::convert::Infallible;
 use std::time::Duration;
 use tokio::sync::watch;
@@ -41,7 +43,7 @@ struct Logged {
     message_seq: Option<i64>,
     /// `None` for one from before this was written down. It is as old as can be.
     at_ms: Option<i64>,
-    /// The only member who hears it, on the devices that are theirs.
+    /// The only one who hears it.
     audience: Option<String>,
     data: String,
 }
@@ -49,8 +51,14 @@ struct Logged {
 impl Logged {
     fn is_for(&self, conn: &Connection, reader: &Principal) -> Result<bool, ApiError> {
         if let Some(member) = &self.audience {
-            if *member != reader.user_id || !reader.is_human() {
+            // What somebody may still do with an artifact is for their Hosts to know too. Anything
+            // else is only for the devices that are theirs.
+            let is_access = [ACCESS_CHANGED, ARTIFACT_DELETED].contains(&&*self.event_type);
+            if *member != reader.user_id || !(is_access || reader.is_human()) {
                 return Ok(false);
+            }
+            if is_access {
+                return Ok(true);
             }
         }
         if let Some(artifact) = &self.artifact_id {
@@ -65,6 +73,25 @@ impl Logged {
             // Of a type that this server does not know, nobody can say whom it is for.
             None => Ok(self.event_type == MEMBER_UPDATED && !reader.is_external_guest()),
         }
+    }
+
+    /// Promises nobody more than they may do by now. A Host that the organization manages may also
+    /// do less than whoever it works for.
+    fn for_reader(mut self, conn: &Connection, reader: &Principal) -> Result<Self, ApiError> {
+        if self.event_type != ACCESS_CHANGED {
+            return Ok(self);
+        }
+        let mut said: Value = serde_json::from_str(&self.data)?;
+        let word = said["access"].as_str().unwrap_or_default();
+        if word != Access::None.as_str() {
+            let id = said["artifact_id"].as_str().unwrap_or_default();
+            let now =
+                artifacts::placed(conn, id, |artifact| artifacts::seen(conn, reader, artifact))?;
+            let access = Access::from_column(word).min(now.unwrap_or(Access::None));
+            said["access"] = json!(access.as_str());
+            self.data = said.to_string();
+        }
+        Ok(self)
     }
 }
 
@@ -96,7 +123,7 @@ fn look(conn: &Connection, reader: &Principal, place: i64) -> Result<Next, ApiEr
             data: row.get(7)?,
         };
         if event.is_for(conn, reader)? {
-            return Ok(Next::Told(event));
+            return Ok(Next::Told(event.for_reader(conn, reader)?));
         }
         next = Next::PassedOver(event.seq);
     }

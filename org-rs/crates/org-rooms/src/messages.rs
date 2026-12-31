@@ -4,12 +4,12 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use org_core::artifacts::sharing;
 use org_core::auth::Session;
 use org_core::events::record_room_notice;
-use org_core::push;
 use org_core::rooms::{self, room_access, Kind, RoomAccess, Since};
-use org_core::{artifacts, canonical_json_bytes, now_ms, ApiError, AppState, Principal};
-use org_core::{OrgSigningKey, RoomSseEvent};
+use org_core::{artifacts, canonical_json_bytes, now_ms, push, record_audit};
+use org_core::{ApiError, AppState, OrgSigningKey, Principal, RoomSseEvent};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -385,6 +385,7 @@ fn post_new(
     } else {
         who.trust_tier()
     };
+    let by_person = who.is_person();
     let mut message = RoomMessage {
         id: format!("msg_{}", uuid::Uuid::new_v4().simple()),
         seq: 0,
@@ -459,7 +460,26 @@ fn post_new(
             message.from_agent.is_some(),
         )?;
     }
+    if room.kind == Kind::Dm && by_person {
+        let_read(conn, &state.org_id, &message)?;
+    }
     Ok(message)
+}
+
+/// Whoever sends something of their own to somebody lets them read it. An agent does not decide
+/// that for its owner.
+fn let_read(conn: &Connection, org_id: &str, message: &RoomMessage) -> Result<(), ApiError> {
+    let sender = &message.from_user_id;
+    let Some(peer) = rooms::peer(conn, &message.room_id, sender)? else {
+        return Ok(());
+    };
+    for id in &message.artifacts {
+        if sharing::send_along(conn, org_id, id, sender, &peer.user_id)? {
+            let said = json!({"given_to": peer.user_id, "role": "view"});
+            record_audit(conn, Some(sender), "artifact.share", id, "success", &said)?;
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Deserialize)]

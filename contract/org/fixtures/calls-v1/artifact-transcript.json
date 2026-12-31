@@ -15,12 +15,25 @@
       "org_id": "org_alpha",
       "title": "Call between alice and bob",
       "summary": "",
+      "artifact_kind": "call_transcript",
       "content_type": "text/markdown",
       "media_id": null,
+      "size_bytes": null,
       "sha256": "634b89c913c332c73b7267902cc98f7762ede1e518af212115f1132cf3ca5be6",
+      "payload": null,
+      "version_label": null,
       "scope": "room:room_alice_bob",
-      "artifact_kind": "call_transcript",
+      "members": [],
+      "sharing": {
+        "mode": "room",
+        "shared_count": null,
+        "scope_role": "edit",
+        "sharing_revision": 1,
+        "can_manage": false,
+        "my_role": "view"
+      },
       "revision": 1,
+      "restored_from": null,
       "source_room_id": "room_alice_bob",
       "source_agent": null,
       "owner_user_id": "usr_alice",
@@ -28,6 +41,8 @@
       "created_by": "usr_alice",
       "updated_at": 1767225600000,
       "updated_by": "usr_alice",
+      "updated_by_name": "alice",
+      "updated_by_agent": null,
       "content": "# Call between alice and bob\n2026-01-01 00:00 UTC · 12 min · transcribed with consent from both\n\n**alice** 00:03  Shall we ship on Friday?  \n**bob** 00:07  Yes, if the migration test is green.  \n_Transcription paused 04:10–04:32_  \n"
     }
   }

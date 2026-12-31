@@ -102,6 +102,7 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
         let path = format!("/v1/artifacts/{id}{more}");
         let route = match more {
             "" => "/v1/artifacts/{id}",
+            "/sharing" => "/v1/artifacts/{id}/sharing",
             "/revisions" => "/v1/artifacts/{id}/revisions",
             _ => "/v1/artifacts/{id}/revisions/{rev}",
         };
@@ -157,6 +158,23 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
             [200; 3],
         )
         .json(json!({"content":WORD,"expected_revision":2})),
+        Door::new(
+            "POST",
+            "/v1/artifacts/{id}/restore",
+            format!("/v1/artifacts/{plan}/restore"),
+            [200; 3],
+        )
+        .json(json!({"revision":1,"expected_revision":3})),
+        artifact(plan, "/sharing"),
+        // Whoever is in the room is told that it stays there.
+        Door::new(
+            "PUT",
+            "/v1/artifacts/{id}/sharing",
+            format!("/v1/artifacts/{plan}/sharing"),
+            [400; 3],
+        )
+        .json(json!({"scope":"org","scope_role":"view","members":[],
+            "expected_sharing_revision":1})),
         publish(format!("room:{room}"), [201; 3]),
         // Whoever may not enter the room is not told how to publish from it.
         publish("org".to_string(), [400; 3]).says(&["room_forbidden", "forbidden"]),
@@ -190,6 +208,13 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
         artifact(transcript, "").shows(),
         artifact(transcript, "/revisions"),
         artifact(transcript, "/revisions/1").shows(),
+        artifact(transcript, "/sharing"),
+        Door::new(
+            "DELETE",
+            "/v1/artifacts/{id}",
+            format!("/v1/artifacts/{transcript}"),
+            [403; 3],
+        ),
         Door::new(
             "GET",
             "/v1/artifacts",
@@ -219,6 +244,13 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
         )
         .json(json!({"desk_id":"desk","group_slug":"team","artifact_ids":[plan]}))
         .says(&["desk_forbidden", "forbidden"]),
+        // It is alice who made it, and her agents do what she can.
+        Door::new(
+            "DELETE",
+            "/v1/artifacts/{id}",
+            format!("/v1/artifacts/{notes}"),
+            [200, 403, 200],
+        ),
         Door::new(
             "POST",
             "/v1/rooms/{id}/agents/{seat}/answer",

@@ -19,6 +19,7 @@
         "mcp_gateway",
         "artifacts",
         "artifact_revisions",
+        "artifact_refs",
         "media",
         "org_events",
         "signed_bundles",
@@ -28,7 +29,10 @@
         "org_push",
         "calls",
         "call_transcripts"
-      ]
+      ],
+      "limits": {
+        "media_bytes": 78643200
+      }
     }
   }
 }

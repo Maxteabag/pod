@@ -3,9 +3,10 @@
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query, State};
 use axum::http::header::{
-    CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, ETAG, IF_NONE_MATCH, X_CONTENT_TYPE_OPTIONS,
+    ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG, IF_NONE_MATCH,
+    IF_RANGE, RANGE, X_CONTENT_TYPE_OPTIONS,
 };
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -18,7 +19,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
-use tokio::io::AsyncReadExt;
+use std::io::SeekFrom;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 const READ_BYTES: usize = 256 * 1024;
 
@@ -36,6 +38,8 @@ pub(crate) struct Media {
     /// The room that it was sent to, if it was sent to one.
     pub room_id: Option<String>,
     created_at: i64,
+    /// Whether an artifact shows it, or did once.
+    shown: bool,
 }
 
 pub(crate) fn not_found() -> ApiError {
@@ -52,11 +56,11 @@ fn forbidden() -> ApiError {
 pub(crate) fn load(conn: &Connection, id: &str) -> Result<Option<Media>, ApiError> {
     let found = conn
         .prepare_cached(
-            "SELECT id, sha256, size_bytes, content_type, NULL, created_at FROM media_blobs
-             WHERE id = ?1
+            "SELECT id, sha256, size_bytes, content_type, NULL, created_at, shown
+             FROM media_blobs WHERE id = ?1
              UNION ALL
-             SELECT id, sha256, size_bytes, content_type, room_id, created_at FROM room_media
-             WHERE id = ?1",
+             SELECT id, sha256, size_bytes, content_type, room_id, created_at, 0
+             FROM room_media WHERE id = ?1",
         )?
         .query_row([id], |row| {
             Ok(Media {
@@ -66,6 +70,7 @@ pub(crate) fn load(conn: &Connection, id: &str) -> Result<Option<Media>, ApiErro
                 content_type: row.get(3)?,
                 room_id: row.get(4)?,
                 created_at: row.get(5)?,
+                shown: row.get(6)?,
             })
         })
         .optional()?;
@@ -93,8 +98,8 @@ fn check_room(
 }
 
 /// The file, if the caller may read it: they sent it, or they may read an artifact that shows it.
-/// What no artifact shows is open to every member who was given its ID. Nobody is told that there
-/// is a file they may not read, but for one that belongs to a room.
+/// What no artifact ever showed is open to every member who was given its ID. Nobody is told that
+/// there is a file they may not read, but for one that belongs to a room.
 pub(crate) fn readable(
     conn: &Connection,
     principal: &Principal,
@@ -116,24 +121,31 @@ pub(crate) fn readable(
     let mut stmt =
         conn.prepare_cached("SELECT artifact_id FROM artifact_media WHERE media_id = ?1")?;
     let mut rows = stmt.query([id])?;
-    let mut shown = false;
     while let Some(row) = rows.next()? {
         if artifacts::is_readable(conn, principal, &row.get::<_, String>(0)?)? {
             return Ok(Some(media));
         }
-        shown = true;
     }
-    let open = !shown && !principal.is_external_guest();
+    let open = !media.shown && !principal.is_external_guest();
     Ok(open.then_some(media))
+}
+
+const PREFIX: &str = "med_";
+const ID_LENGTH: usize = PREFIX.len() + 32;
+
+/// Whether this has the form of the ID of a file.
+pub(crate) fn is_id(text: &str) -> bool {
+    text.len() == ID_LENGTH
+        && text
+            .strip_prefix(PREFIX)
+            .is_some_and(|rest| rest.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 /// The IDs of files that a text names, wherever in it they are.
 pub(crate) fn named_in(text: &str) -> BTreeSet<&str> {
-    const PREFIX: &str = "med_";
-    const LENGTH: usize = PREFIX.len() + 32;
     text.match_indices(PREFIX)
-        .filter_map(|(at, _)| text.get(at..at + LENGTH))
-        .filter(|id| id[PREFIX.len()..].bytes().all(|b| b.is_ascii_hexdigit()))
+        .filter_map(|(at, _)| text.get(at..at + ID_LENGTH))
+        .filter(|id| is_id(id))
         .collect()
 }
 
@@ -380,34 +392,101 @@ async fn download(
     State(state): State<AppState>,
     session: Session,
     Path(id): Path<String>,
+    method: Method,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let media = session
         .read(&state.db, |conn, principal| readable(conn, &principal, &id))?
         .ok_or_else(not_found)?;
-    serve(&state, media, &headers, "private, immutable").await
+    serve(&state, media, &method, &headers, "private, immutable").await
 }
 
-/// The bytes of a file, unless the client has them already.
+/// What a request wants of a file.
+enum Part {
+    Whole,
+    /// From one byte to another, both of them included.
+    Bytes(u64, u64),
+    /// Something that comes after its end.
+    Beyond,
+}
+
+/// Players ask for one part after the other. Of any other request for parts, as for several at
+/// once, they get the whole file, and so they do when they hold a part of another one.
+fn part(headers: &HeaderMap, etag: &str, size: u64) -> Part {
+    if headers.get(IF_RANGE).is_some_and(|known| known != etag) {
+        return Part::Whole;
+    }
+    let range = headers.get(RANGE).and_then(|range| range.to_str().ok());
+    let Some((unit, range)) = range.and_then(|range| range.split_once('=')) else {
+        return Part::Whole;
+    };
+    let Some((from, to)) = range.trim().split_once('-') else {
+        return Part::Whole;
+    };
+    let is_number = |text: &str| text.bytes().all(|b| b.is_ascii_digit());
+    if !unit.trim().eq_ignore_ascii_case("bytes") || !is_number(from) || !is_number(to) {
+        return Part::Whole;
+    }
+    // One that is too large for a number is after the end too.
+    let number = |text: &str| (!text.is_empty()).then(|| text.parse().unwrap_or(u64::MAX));
+    let last = size.saturating_sub(1);
+    match (number(from), number(to)) {
+        (None, None) => Part::Whole,
+        (Some(from), Some(to)) if to < from => Part::Whole,
+        (Some(from), _) if from > last => Part::Beyond,
+        (Some(from), to) => Part::Bytes(from, to.unwrap_or(last).min(last)),
+        (None, Some(0)) => Part::Beyond,
+        (None, Some(count)) => Part::Bytes(size.saturating_sub(count), last),
+    }
+}
+
+/// The bytes of a file, or those that the client asks for, unless it has them already.
 pub(crate) async fn serve(
     state: &AppState,
     media: Media,
+    method: &Method,
     headers: &HeaderMap,
     cache: &'static str,
 ) -> Result<Response, ApiError> {
+    let size = media.size_bytes;
     let etag = format!("\"{}\"", media.sha256);
-    let kept = [(ETAG, etag.clone()), (CACHE_CONTROL, cache.to_string())];
+    let kept = [
+        (ETAG, etag.clone()),
+        (CACHE_CONTROL, cache.to_string()),
+        (ACCEPT_RANGES, "bytes".to_string()),
+    ];
     let known = headers.get(IF_NONE_MATCH).and_then(|v| v.to_str().ok());
     if known.is_some_and(|known| crate::policy::etag_matches(known, &etag)) {
         return Ok((StatusCode::NOT_MODIFIED, kept).into_response());
     }
+    // Whoever only asks what a file is asks about all of it.
+    let wanted = match *method {
+        Method::GET => part(headers, &etag, size),
+        _ => Part::Whole,
+    };
+    let (status, from, count) = match wanted {
+        Part::Whole => (StatusCode::OK, 0, size),
+        Part::Bytes(from, to) => (StatusCode::PARTIAL_CONTENT, from, to - from + 1),
+        Part::Beyond => {
+            let refusal = ApiError::new(
+                StatusCode::RANGE_NOT_SATISFIABLE,
+                "range_not_satisfiable",
+                format!("the file has {size} bytes"),
+            );
+            let end = [
+                (CONTENT_RANGE, format!("bytes */{size}")),
+                (ACCEPT_RANGES, "bytes".to_string()),
+            ];
+            return Ok((end, refusal).into_response());
+        }
+    };
 
-    let file = state
-        .media
-        .read(&media.sha256, media.size_bytes)
-        .await
-        .map_err(|err| ApiError::internal(format!("cannot read media {}: {err}", media.id)))?;
-    let bytes = stream::try_unfold(file, |mut file| async move {
+    let failed =
+        |err: std::io::Error| ApiError::internal(format!("cannot read media {}: {err}", media.id));
+    let file = state.media.read(&media.sha256, size).await;
+    let mut file = file.map_err(failed)?;
+    file.seek(SeekFrom::Start(from)).await.map_err(failed)?;
+    let bytes = stream::try_unfold(file.take(count), |mut file| async move {
         let mut chunk = Vec::with_capacity(READ_BYTES);
         file.read_buf(&mut chunk).await?;
         let more = (!chunk.is_empty()).then(|| (Bytes::from(chunk), file));
@@ -415,8 +494,12 @@ pub(crate) async fn serve(
     });
     let described = [
         (CONTENT_TYPE, media.content_type),
-        (CONTENT_LENGTH, media.size_bytes.to_string()),
+        (CONTENT_LENGTH, count.to_string()),
         (X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
     ];
-    Ok((kept, described, Body::from_stream(bytes)).into_response())
+    let which = (status == StatusCode::PARTIAL_CONTENT).then(|| {
+        let to = from + count - 1;
+        [(CONTENT_RANGE, format!("bytes {from}-{to}/{size}"))]
+    });
+    Ok((status, kept, described, which, Body::from_stream(bytes)).into_response())
 }

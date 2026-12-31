@@ -1,6 +1,7 @@
 //! What happened in the organization, in the order it was committed. A change records its event in
 //! its own transaction, so that neither is there without the other, and a stream that reads the
 //! log can go on from any place in it.
+use crate::artifacts::Access;
 use crate::{now_ms, ApiError};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
@@ -13,6 +14,8 @@ pub const DM_UPDATED: &str = "dm_updated";
 /// Something about a call changed, or about its transcript.
 pub const CALL_UPDATED: &str = "call_updated";
 pub const ARTIFACT_DELETED: &str = "artifact_deleted";
+/// Somebody may do more with an artifact than before, or less. `artifact_access.sql` writes it too.
+pub const ACCESS_CHANGED: &str = "artifact_access_changed";
 
 /// `room_id` is where the artifact came from. It need not be a room of this organization.
 pub fn record_artifact(
@@ -117,6 +120,63 @@ pub fn record_artifact_deleted(
         "INSERT INTO org_events (event_type, room_id, at_ms, data_json) VALUES (?1, ?2, ?3, ?4)",
         params![ARTIFACT_DELETED, room_id, at_ms, data.to_string()],
     )?;
+    Ok(())
+}
+
+/// Says that an artifact that belonged to no room is gone, to one who could read it.
+pub fn record_artifact_gone(
+    conn: &Connection,
+    org_id: &str,
+    artifact_id: &str,
+    by: &str,
+    reader: &str,
+) -> Result<(), ApiError> {
+    let now = now_ms();
+    let data = json!({
+        "org_id": org_id,
+        "room_id": null,
+        "artifact_id": artifact_id,
+        "deleted_by": by,
+        "ts_ms": now,
+    });
+    record_for(conn, ARTIFACT_DELETED, reader, now, &data)
+}
+
+/// Says to somebody what they may do with an artifact from now on. What it is called is not in it,
+/// for they may just have lost it.
+pub fn record_access_changed(
+    conn: &Connection,
+    org_id: &str,
+    artifact_id: &str,
+    sharing_revision: i64,
+    reader: &str,
+    access: Access,
+) -> Result<(), ApiError> {
+    let now = now_ms();
+    let data = json!({
+        "org_id": org_id,
+        "artifact_id": artifact_id,
+        "access": access.min(Access::Edit).as_str(),
+        "sharing_revision": sharing_revision,
+        "ts_ms": now,
+    });
+    record_for(conn, ACCESS_CHANGED, reader, now, &data)
+}
+
+/// It hangs on nobody but the reader. On the artifact it would be gone with it, and be kept from
+/// those who may not read it any more.
+fn record_for(
+    conn: &Connection,
+    event_type: &str,
+    reader: &str,
+    now: i64,
+    data: &Value,
+) -> Result<(), ApiError> {
+    conn.prepare_cached(
+        "INSERT INTO org_events (event_type, audience_user_id, at_ms, data_json)
+         VALUES (?1, ?2, ?3, ?4)",
+    )?
+    .execute(params![event_type, reader, now, data.to_string()])?;
     Ok(())
 }
 

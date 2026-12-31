@@ -49,3 +49,6 @@ CREATE TABLE IF NOT EXISTS org_events (
     data_json TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS events_by_room ON org_events(room_id, event_type, seq);
+
+-- It took back from a front desk what changed in any way. `artifact_access.sql` has another.
+DROP TRIGGER IF EXISTS withdraw_desk_publication;

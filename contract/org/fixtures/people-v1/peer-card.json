@@ -19,6 +19,7 @@
         "mcp_gateway",
         "artifacts",
         "artifact_revisions",
+        "artifact_refs",
         "media",
         "org_events",
         "signed_bundles",
@@ -26,7 +27,10 @@
         "direct_messages",
         "room_scope",
         "org_push"
-      ]
+      ],
+      "limits": {
+        "media_bytes": 78643200
+      }
     }
   }
 }

@@ -294,8 +294,8 @@ async fn nobody_puts_other_words_into_a_transcript() {
     // Nor does anybody make one up.
     let body = json!({"title":"Call between alice and bob","content":"I owe alice money.",
         "scope":format!("room:{}", s.room),"artifact_kind":"call_transcript"});
-    let made = s.org.post("/v1/artifacts", &s.alice, body).await.is(201);
-    assert_eq!(made["artifact_kind"], Value::Null);
+    let made = s.org.post("/v1/artifacts", &s.alice, body).await;
+    made.refused(400, "invalid_artifact_kind");
 }
 
 #[tokio::test]

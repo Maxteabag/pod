@@ -8,9 +8,13 @@ fn told(artifact: &Value) -> Value {
     for field in [
         "org_id",
         "revision",
+        "restored_from",
         "updated_at",
         "updated_by",
+        "updated_by_agent",
         "title",
+        "artifact_kind",
+        "version_label",
         "content_type",
         "media_id",
         "sha256",
@@ -142,10 +146,12 @@ async fn a_reader_is_told_only_of_what_it_may_read() {
         );
     }
     // The guest was not told of that one, and hears of it from the grant on.
-    org.grant(&open, &guest);
+    org.grant(&alice, &open, &guest).await;
     org.change(&alice, &open, json!({"content":"two"})).await;
     let first = outside.next("artifact_created").await;
     assert_eq!(first.data["artifact_id"], open["id"]);
+    let granted = outside.next("artifact_access_changed").await;
+    assert_eq!(granted.data["access"], "view");
     let second = outside.next("artifact_updated").await;
     assert_eq!(second.data["revision"], 2);
 }

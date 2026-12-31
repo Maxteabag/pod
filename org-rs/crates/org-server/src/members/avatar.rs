@@ -5,7 +5,7 @@ use crate::media;
 use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::http::header::CONTENT_LENGTH;
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, Method};
 use axum::response::Response;
 use axum::routing::{get, put};
 use axum::Router;
@@ -129,6 +129,7 @@ async fn show(
     State(state): State<AppState>,
     session: Session,
     Path(id): Path<String>,
+    method: Method,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let picture = session.read(&state.db, |conn, principal| {
@@ -140,5 +141,6 @@ async fn show(
         found.ok_or_else(|| ApiError::not_found("avatar_not_found", "the member has no picture"))
     })?;
     // Another picture has another address, so this one may be kept for a day.
-    media::serve(&state, picture, &headers, "private, max-age=86400").await
+    let cache = "private, max-age=86400";
+    media::serve(&state, picture, &method, &headers, cache).await
 }

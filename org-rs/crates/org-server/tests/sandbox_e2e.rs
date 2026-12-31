@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 mod sse;
 
 const BOOTSTRAP: &str = "synthetic-bootstrap-token";
-const LIMIT: usize = 50 * 1024 * 1024;
+const LIMIT: usize = 75 * 1024 * 1024;
 
 struct Person {
     id: String,
@@ -250,6 +250,13 @@ impl Drop for Data {
     }
 }
 
+/// An artifact without what it says of its reader.
+fn for_anybody(mut artifact: Value) -> Value {
+    let sharing = artifact.as_object_mut().unwrap().remove("sharing");
+    assert!(sharing.is_some(), "{artifact}");
+    artifact
+}
+
 /// `alice` founded this one and `bob` joined it. The room is theirs.
 struct Org {
     host: Host,
@@ -336,7 +343,8 @@ async fn a_live_artifact_reaches_everybody_and_a_stale_writer_is_refused() {
     assert_eq!(event.data["artifact_id"], artifact["id"]);
 
     // bob reads it, alice changes it, and bob is told on both streams.
-    assert_eq!(host.get(&path, &bob).await, artifact);
+    let read = host.get(&path, &bob).await;
+    assert_eq!(for_anybody(read), for_anybody(artifact.clone()));
     let changed = host.put(&artifact, &alice, 1, "# Two").await;
     assert_eq!(changed.status(), 200);
     assert_eq!(changed.headers()["etag"], "\"2\"");
@@ -384,10 +392,8 @@ async fn a_live_artifact_reaches_everybody_and_a_stale_writer_is_refused() {
     let revisions: Vec<_> = history["revisions"].as_array().unwrap().iter().collect();
     let numbers: Vec<_> = revisions.iter().map(|r| r["revision"].clone()).collect();
     assert_eq!(json!(numbers), json!([5, 4, 3, 2, 1]));
-    assert_eq!(
-        host.get(&format!("{path}/revisions/1"), &bob).await,
-        artifact
-    );
+    let first = host.get(&format!("{path}/revisions/1"), &bob).await;
+    assert_eq!(for_anybody(first), for_anybody(artifact));
     host.audited(&alice).await;
 }
 
@@ -467,6 +473,51 @@ async fn files_travel_with_the_artifacts_that_show_them() {
     assert!(answer.starts_with("HTTP/1.1 413 "), "{answer}");
     assert!(answer.contains("media_too_large"), "{answer}");
     host.audited(&alice).await;
+}
+
+/// It also runs on machines with less memory than a few such files take.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn the_largest_files_pass_through_little_memory() {
+    let Org {
+        host, alice, bob, ..
+    } = org("org-alpha").await;
+    let peak_kib = || {
+        let status = format!("/proc/{}/status", host.process.id());
+        let status = std::fs::read_to_string(status).unwrap();
+        let peak = status.lines().find_map(|line| line.strip_prefix("VmHWM:"));
+        let peak = peak.unwrap().trim().trim_end_matches(" kB");
+        peak.parse::<u64>().unwrap()
+    };
+    let before = peak_kib();
+    let sent = (0..4_u8).map(|n| {
+        let (host, alice) = (&host, &alice);
+        async move {
+            let media = host.upload(alice, "audio/mpeg", &vec![n; LIMIT]).await;
+            assert_eq!(media["size_bytes"], LIMIT);
+            format!(
+                "{}/v1/media/{}",
+                host.url,
+                media["media_id"].as_str().unwrap()
+            )
+        }
+    });
+    let addresses = futures_util::future::join_all(sent).await;
+    let (client, token) = (&host.client, &bob.token);
+    let fetched = addresses.iter().map(|address| async move {
+        let ask = client.get(address).bearer_auth(token);
+        // From the second byte on, as somebody goes on with it.
+        let mut answer = ask.header("range", "bytes=1-").send().await.unwrap();
+        assert_eq!(answer.status(), 206);
+        let mut length = 0;
+        while let Some(chunk) = answer.chunk().await.unwrap() {
+            length += chunk.len();
+        }
+        assert_eq!(length, LIMIT - 1);
+    });
+    futures_util::future::join_all(fetched).await;
+    let grown = peak_kib() - before;
+    assert!(grown < 64 * 1024, "it took {grown} KiB more, over {before}");
 }
 
 #[tokio::test]
@@ -663,7 +714,8 @@ async fn a_restart_keeps_what_there_was() {
         "/v1/artifacts/{}/revisions/1",
         artifact["id"].as_str().unwrap()
     );
-    assert_eq!(host.get(&path, &bob).await, artifact);
+    let first = host.get(&path, &bob).await;
+    assert_eq!(for_anybody(first), for_anybody(artifact.clone()));
     assert_eq!(host.upload(&bob, "image/png", b"picture").await, media);
     assert_eq!(host.put(&artifact, &bob, 1, "lost").await.status(), 409);
     assert_eq!(host.put(&artifact, &bob, 2, "three").await.status(), 200);
