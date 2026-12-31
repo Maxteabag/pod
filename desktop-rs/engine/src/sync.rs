@@ -181,6 +181,7 @@ impl Engine {
         self.reset_launch_capabilities();
         self.reset_live();
         self.reset_lanes();
+        self.warming = Default::default();
         self.reset_form_events();
         self.reset_artifact_summary();
         self.reset_render_specs();

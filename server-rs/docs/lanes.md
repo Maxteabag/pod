@@ -379,6 +379,28 @@ session.
   Host's 30 s). It is the one place a turn waits on a lane, and it stands in for the per-turn
   process's own start and load of the conversation, which that turn would pay instead.
 
+## A lane started while the user writes
+
+`POST /agents/{session}/warm` (`crates/clarp-host/src/agent/warm.rs`, contract 346) starts an idle
+agent's lane before its message comes, so that a user who writes for a second or more does not wait
+for it after Send. An app asks it once, when the draft goes from empty to not empty or dictation
+starts. No word of the draft comes with it, and no model is asked anything.
+
+- It starts what the agent's next turn would start, with that turn's options and thread
+  (`Actor::order_ahead`): a lane is taken up only where both match, so a lane started otherwise
+  would be ended by the turn.
+- Claude, OpenCode and Muse start with the agent's session. Codex is then told to load its thread
+  (`Request::Load`, `thread/resume`), which its lane otherwise does with its first prompt. For
+  Antigravity the turn's own driver runs with `prepare`: it opens the conversation on the lane
+  and leaves without a prompt.
+- It is for an idle agent with a session and no lane. A working or held agent, one with a goal of
+  its own or an open terminal, and one the owner keeps no lane for are left as they are.
+- No other lane is asked to leave for it (`Endpoint::has_a_place`): nobody may ever press Send. At
+  the limit the next turn makes its room itself, as before.
+- A turn launched while the lane starts waits for that start, at most until 10 seconds after it
+  began. A stop takes such a turn back at once.
+- A lane nobody then writes to leaves when its idle time is over, as after a turn.
+
 ## A follow-up turn in the same process
 
 A tool may run words steered during its final answer as a turn of their own, in the same

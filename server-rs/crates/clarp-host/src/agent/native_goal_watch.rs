@@ -223,7 +223,7 @@ impl Worker {
     }
 }
 
-pub(super) fn reap(child: Option<std::process::Child>) {
+pub(in crate::agent) fn reap(child: Option<std::process::Child>) {
     if let Some(mut child) = child {
         let _ = std::thread::Builder::new()
             .name("codex-lane-reaper".into())

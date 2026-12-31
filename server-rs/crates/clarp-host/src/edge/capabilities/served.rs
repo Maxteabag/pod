@@ -5,6 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // `POST /agents/{session}/warm`: an agent's lane started while its user still writes.
+    ("agent_warm_on_intent", 346),
     // The card of a helper's `/browser-handoffs` is in the chat of the agent it works for, which
     // `card_session` names; the helper is told how it ended.
     ("browser_handoff_parent_chat", 345),

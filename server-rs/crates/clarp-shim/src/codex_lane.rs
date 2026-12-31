@@ -48,6 +48,9 @@ pub enum Request {
     Inspect,
     /// Read native state without loading the thread or activating a goal.
     Probe,
+    /// Load the conversation's thread ahead of its next prompt, which then need not. Nothing is
+    /// asked of the model. A lane with no thread yet, or one that holds a claim, does nothing.
+    Load,
     /// Inspect first, then receive subsequent snapshots when something changes.
     Watch,
     /// Reopen a thread with a previously stored active goal in its reserved slot.

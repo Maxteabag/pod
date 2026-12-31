@@ -3453,6 +3453,32 @@ sent nothing). It is sent once per turn and reason, however many clips of that r
 - Lines spoken outside a turn (announcements, notes) have no reply row and send nothing yet.
 - An older client shows `message` where it shows `tts-error` today (a status line).
 
+### A lane started while the user writes: `POST /agents/{session}/warm` (feature `agent_warm_on_intent`, Rust Host contract 346)
+
+An app may tell the Host that its user began to write or dictate to an agent. The Host then starts
+the agent's lane as the agent's next turn would, so that the message finds it there. The request has
+no body: what the user writes stays on the device until they send it, and a request with anything
+in its body is `400 body_not_allowed`. No model is asked anything.
+
+The answer comes at once and does not wait for the lane:
+
+```json
+{"ok": true, "warming": true}
+{"ok": true, "warming": false, "reason": "already_warm"}
+```
+
+`reason` says why nothing starts: `already_warm` (the agent has a lane), `starting` (an earlier ask
+is starting it), `busy` (it works, its queue is held, it has a goal of its own or an open terminal),
+`lane_off` (the owner keeps no lane for it) or `no_session` (its first message has not been sent).
+Treat one you do not know as any other. `warming: true` is no promise: where the lanes' limits
+have no place left, none starts, and no other agent's lane is sent away for it.
+
+Ask once when the draft goes from empty to not empty or when dictation starts, not at each key, and
+not again for the same agent within a minute. Never wait for the answer, and never show an error of
+it: `POST /send` does the same without it. A send that comes while the lane starts waits for that
+start, which it would have made itself. `403 owner_only` for an agent's own request, `404` for an
+unknown agent, and the Lockdown refusal of `POST /send` where that holds.
+
 ### The owner's settings of lanes: `/lane-settings` (feature `lane_settings`, Rust Host contract 178)
 
 A Rust Host can keep an agent's tool running between its chat turns (a lane: Codex's app-server,

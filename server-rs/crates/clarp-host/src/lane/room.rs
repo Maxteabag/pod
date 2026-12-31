@@ -19,6 +19,37 @@ pub(super) fn make_room(
     Start::look(run, own, room).finish(needed)
 }
 
+/// Whether the new lane fits within `room` beside the lanes there now, none of them asked to
+/// leave: for a lane that no turn waits for.
+pub(super) fn has_a_place(run: &Path, own: &Endpoint, room: Room) -> bool {
+    let Start {
+        room,
+        mut look,
+        looked,
+        new,
+        ..
+    } = Start::look(run, own, room);
+    let idle_codex = looked
+        .idle
+        .iter()
+        .filter(|idle| idle.lane.tool == Tool::Codex)
+        .count();
+    if own.tool == Tool::Codex && room.max_idle_codex.is_some_and(|most| idle_codex >= most) {
+        return false;
+    }
+    look.choose(&looked.lanes, |seen| {
+        let coming = seen.coming();
+        let live = looked.lanes.len() + 1 - seen.since.left + coming.count;
+        let held = looked
+            .held
+            .saturating_add(new)
+            .saturating_sub(seen.since.freed)
+            .saturating_add(coming.bytes);
+        let new = new.saturating_add(coming.bytes);
+        (room.fits(live, held, new, seen.since.freed), Vec::new())
+    })
+}
+
 /// A start's look at the lanes, made once it was counted at the gate.
 pub(super) struct Start<'a> {
     own: &'a Endpoint,

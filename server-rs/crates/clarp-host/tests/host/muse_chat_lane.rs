@@ -181,7 +181,7 @@ pub(super) fn noted(place: &Place, name: &str) -> String {
 
 /// How many times the stand-in was started as each of its commands, in the order of their names:
 /// the lane starts beside an exec turn, so the order of the two is not fixed.
-fn launched(place: &Place) -> Vec<(&'static str, usize)> {
+pub(super) fn launched(place: &Place) -> Vec<(&'static str, usize)> {
     let said = noted(place, "launches");
     ["exec", "serve"]
         .into_iter()

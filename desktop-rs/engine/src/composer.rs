@@ -72,6 +72,7 @@ impl Engine {
         }
         if started {
             self.wake_chat(session);
+            self.warm_on_intent(session);
         }
         self.draft_flush_deadline = Some(std::time::Instant::now() + DRAFT_FLUSH_DELAY);
         if !self.draft_flush_scheduled {

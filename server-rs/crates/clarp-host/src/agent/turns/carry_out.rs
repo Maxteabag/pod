@@ -85,10 +85,17 @@ impl Worker {
             Action::Stop { turn, .. } if self.muse_stopped_waiting(turn) => return,
             // So is one that waits for an idle Codex lane to leave.
             Action::Stop { turn, .. } if self.native_stopped_waiting(turn) => return,
-            Action::Launch(order) => match self.muse_holds(order) {
-                Some(order) => Action::Launch(order),
-                None => return,
-            },
+            // And one that waits for the agent's lane, started ahead of it.
+            Action::Stop { turn, .. } if self.ahead_stopped_waiting(turn) => return,
+            Action::Launch(order) => {
+                match self
+                    .ahead_holds(order)
+                    .and_then(|order| self.muse_holds(order))
+                {
+                    Some(order) => Action::Launch(order),
+                    None => return,
+                }
+            }
             other => other,
         };
         let action = match action {
@@ -242,30 +249,7 @@ impl Worker {
                     (self.setup.record.backend == "claude").then(|| self.claude_lane());
                 let claude_run = (self.setup.record.backend == "claude")
                     .then(|| self.setup.profile.run_dir.clone());
-                let agy =
-                    (self.setup.record.backend == "agy-acp").then(|| crate::lane::agy::Start {
-                        run: self.setup.profile.run_dir.clone(),
-                        agent: self.setup.record.agent_id.clone(),
-                        session: self.setup.record.session.clone(),
-                        epoch: self.setup.hub.epoch().to_owned(),
-                        conversation: self.setup.record.conversation_id.clone(),
-                        // A changed persona is another lane's: the kept process has the old
-                        // one in its instructions.
-                        guidance: clarp_backend::agy_acp::standing(
-                            self.setup
-                                .profile
-                                .told
-                                .as_ref()
-                                .and_then(|told| told.identity.as_deref()),
-                            &self.setup.record.persona,
-                            &self.setup.record.session,
-                        ),
-                        login_lock: self
-                            .setup
-                            .pool()
-                            .and_then(|pool| pool.login_lock())
-                            .map(std::path::Path::to_owned),
-                    });
+                let agy = (self.setup.record.backend == "agy-acp").then(|| self.agy_start());
                 let claude_agent_id = self.setup.record.agent_id.clone();
                 let binding = self.setup.record.binding();
                 let backend = self.setup.record.backend.clone();

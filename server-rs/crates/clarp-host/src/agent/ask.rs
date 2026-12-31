@@ -28,6 +28,12 @@ pub(super) enum Ask {
     MuseTake,
     /// The Muse lane's take of the session answered.
     MuseTaken,
+    /// Start the agent's lane ahead of a turn ([`warm`]).
+    Warm {
+        answer: Answer<warm::Warm>,
+    },
+    /// The start of the lane ahead of a turn is over, or has had its time.
+    Warmed,
     /// The OpenCode lane refused an attempt before anything reached OpenCode: it runs on its
     /// own server.
     OpenCodeOwnServer(Box<ShimOrder>, launcher::Starting),
@@ -535,6 +541,8 @@ impl Ask {
             Self::MuseMissed(..) => "MuseMissed",
             Self::MuseTake => "MuseTake",
             Self::MuseTaken => "MuseTaken",
+            Self::Warm { .. } => "Warm",
+            Self::Warmed => "Warmed",
             Self::NativeGoal { .. } => "NativeGoal",
             Self::NativeGoalReply { .. } => "NativeGoalReply",
             Self::NativeGoalSeen(..) => "NativeGoalSeen",

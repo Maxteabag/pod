@@ -417,6 +417,8 @@ mod voice_names;
 mod voice_pool;
 #[path = "host/voice_timeline.rs"]
 mod voice_timeline;
+#[path = "host/warm_on_intent.rs"]
+mod warm_on_intent;
 #[path = "host/wave2_features.rs"]
 mod wave2_features;
 #[path = "host/wave4_features.rs"]
