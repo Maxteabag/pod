@@ -1,8 +1,9 @@
 # Wire fixtures
 
 One file for each request, answer, refusal, push and event of member profiles and direct messages
-(`people-v1/`) and of calls (`calls-v1/`). [SPEC.md](../SPEC.md) says what they mean. A client builds
-and tests against these files alone; no server is needed.
+(`people-v1/`), of calls (`calls-v1/`), and of artifacts that people share, change together and
+restore (`artifact-refs-v1/`). [SPEC.md](../SPEC.md) says what they mean. A client builds and tests
+against these files alone; no server is needed.
 
 `org-rs/crates/org-server/tests/wire_fixtures.rs` sends every request in here to the real server and
 compares the answer, so a file that is wrong fails the build of the server. A change to the wire
@@ -22,11 +23,13 @@ An exchange:
   direct messages. `bob-desktop` is his second device. `alice-new` is a device of hers that nobody
   has approved, and `alice-old` one whose app has not said what it is. `alice-host` is her Host with
   its Host token, with an agent of hers in the conversation, and `alice-host-session` that Host with
-  a sign-in of its member. `carol` owns the
-  organization and is in none of these conversations. `dave` is an external guest in `people-v1`,
-  and a member in `calls-v1`. `nobody` sends no token.
+  a sign-in of its member. `bob-host` is the Host of bob. `carol` owns the
+  organization and is in none of these conversations. `dave` is a member in `calls-v1`, and an
+  external guest elsewhere. `nobody` sends no token.
 - `file` in a request is a file of the same directory that is sent as the body, and `bytes` a body of
-  that many bytes. Without either, `body` is sent as JSON.
+  that many zero bytes. Without either, `body` is sent as JSON. In it `{"$repeat": ["x", 3]}` stands
+  for the text `xxx`.
+- `bytes` in a response is how long its body is, where that is a file or a part of one.
 - An event has `to`, who hears it, and `stream`, where. `data` is the data of the SSE frame.
 - A push has `to`, whose phone it is for, and `push`, one entry of `notifications` as the relay takes it.
 

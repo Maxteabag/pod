@@ -1,0 +1,25 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/artifacts/art_podcast/sharing",
+    "body": {
+      "scope": "private",
+      "scope_role": "view",
+      "members": [
+        {
+          "user_id": "usr_dave",
+          "role": "edit"
+        }
+      ],
+      "expected_sharing_revision": 2
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "guest_view_only",
+      "message": "usr_dave is a guest, and guests can only view"
+    }
+  }
+}

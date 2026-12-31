@@ -1,0 +1,28 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "POST",
+    "path": "/v1/artifacts",
+    "body": {
+      "title": "Somebody else's sound",
+      "content": "",
+      "scope": "private",
+      "artifact_kind": "audio",
+      "payload": {
+        "chapters": [
+          {
+            "title": "Opening",
+            "url": "/v1/media/med_unknown"
+          }
+        ]
+      }
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "media_not_readable",
+      "message": "the payload names a file that you may not read"
+    }
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/artifacts/art_plan",
+    "body": {
+      "content": "# Release plan\n\nFreeze on Tuesday.\n\nTest on Thursday.\n\nShip on Friday.\n",
+      "expected_revision": 1,
+      "on_conflict": "merge"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "ETag": "\"3\""
+    },
+    "body": {
+      "artifact_id": "art_plan",
+      "id": "art_plan",
+      "org_id": "org_alpha",
+      "title": "Release plan",
+      "summary": "",
+      "artifact_kind": "document",
+      "content_type": "text/markdown",
+      "media_id": null,
+      "size_bytes": null,
+      "sha256": "de5fef341f42547f2deb24abe0217043a4e0ecefb0677d571f05cf55f3af7b20",
+      "payload": null,
+      "version_label": null,
+      "scope": "group:engineering",
+      "members": [],
+      "sharing": {
+        "mode": "group",
+        "shared_count": 0,
+        "scope_role": "edit",
+        "sharing_revision": 1,
+        "can_manage": true,
+        "my_role": "owner"
+      },
+      "revision": 3,
+      "restored_from": null,
+      "source_room_id": null,
+      "source_agent": null,
+      "owner_user_id": "usr_alice",
+      "created_at": 1767225600000,
+      "created_by": "usr_alice",
+      "updated_at": 1767225600000,
+      "updated_by": "usr_alice",
+      "updated_by_agent": null,
+      "content": "# Release plan\n\nFreeze on Tuesday.\n\nTest on Thursday and Friday morning.\n\nShip on Friday.\n",
+      "merged_from": [
+        1,
+        2
+      ]
+    }
+  }
+}

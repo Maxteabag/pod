@@ -1,0 +1,14 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/artifacts/art_plan"
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "error": "artifact_not_found",
+      "message": "artifact not found"
+    }
+  }
+}

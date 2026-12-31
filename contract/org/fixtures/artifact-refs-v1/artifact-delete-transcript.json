@@ -1,0 +1,14 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/artifacts/art_transcript"
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "transcript_fixed",
+      "message": "a transcript is deleted with DELETE /v1/calls/{call_id}/transcript"
+    }
+  }
+}

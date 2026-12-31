@@ -1,0 +1,22 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/artifacts/art_podcast",
+    "body": {
+      "title": "Weekly news",
+      "expected_revision": 1
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "ETag": "\"2\""
+    },
+    "body": {
+      "error": "revision_conflict",
+      "message": "the artifact is at revision 2 now",
+      "current_revision": 2
+    }
+  }
+}

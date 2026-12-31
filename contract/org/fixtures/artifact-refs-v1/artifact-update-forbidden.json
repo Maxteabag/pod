@@ -1,0 +1,18 @@
+{
+  "as": "dave",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/artifacts/art_podcast",
+    "body": {
+      "title": "Weekly news",
+      "expected_revision": 4
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "forbidden",
+      "message": "caller may read this artifact but not change it"
+    }
+  }
+}

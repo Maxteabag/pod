@@ -1,0 +1,14 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/artifacts/art_plan"
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "not_artifact_owner",
+      "message": "only its owner deletes an artifact"
+    }
+  }
+}

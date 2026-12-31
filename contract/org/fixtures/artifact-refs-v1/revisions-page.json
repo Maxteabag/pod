@@ -1,0 +1,29 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/artifacts/art_podcast/revisions?limit=1"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "artifact_id": "art_podcast",
+      "revisions": [
+        {
+          "revision": 3,
+          "version_label": "v1",
+          "title": "Weekly update",
+          "summary": "What happened this week",
+          "sha256": "fc19b1997119425765295aeab72d76faa6927d4f83985d328c26f20468d6cc76",
+          "media_id": "med_episode",
+          "updated_at": 1767225600000,
+          "updated_by": "usr_bob",
+          "updated_by_name": "bob",
+          "updated_by_agent": null,
+          "restored_from": 1
+        }
+      ],
+      "has_more": true
+    }
+  }
+}
