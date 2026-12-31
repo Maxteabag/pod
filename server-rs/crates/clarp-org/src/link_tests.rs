@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
-use crate::link::{Begun, Conflict, INTERNAL, OrgLink, Pending, Role, State, Upload};
+use crate::link::{Begun, Conflict, First, INTERNAL, OrgLink, Pending, Role, State, Upload};
 use crate::said::TakenOut;
 
 fn shared() -> OrgLink {
@@ -20,6 +20,14 @@ fn begun() -> Begun {
     Begun {
         since: 10,
         asked: asked.as_object().cloned().unwrap_or_default(),
+        sent: Some(First {
+            number: 3,
+            title: "The plan".into(),
+            sha256: "0".repeat(64),
+            media_id: None,
+            known: vec!["art_before".into()],
+        }),
+        ends: false,
     }
 }
 
@@ -28,16 +36,11 @@ fn pending(base_revision: u64, author: &str, since: i64) -> Pending {
         base_revision,
         author: author.into(),
         since,
-        sent: None,
     }
 }
 
 fn wire(link: &OrgLink) -> Value {
-    let mut wire = serde_json::to_value(link).unwrap_or_default();
-    if let Some(fields) = wire.as_object_mut() {
-        fields.remove(INTERNAL);
-    }
-    wire
+    link.told()
 }
 
 fn read_back(link: &OrgLink) -> Option<OrgLink> {
@@ -62,35 +65,92 @@ fn a_change_made_here_waits_on_the_revision_it_was_made_from() {
     assert_eq!(wire(&link).get("pending"), None);
 }
 
-/// An answer that never came, because the Host was stopped or something was written meanwhile, is
-/// no reason to send the same twice or to take one's own words for somebody else's.
 #[test]
 fn what_was_sent_is_accepted_and_what_was_written_since_waits_on_it() {
     let mut link = shared();
     link.edited("human", 20);
-    link.sends(7);
-    let sent = |link: &OrgLink| link.pending().and_then(|pending| pending.sent);
-    assert_eq!(read_back(&link).as_ref().and_then(sent), Some(7));
-    let told = json!({ "base_revision": 4, "author": "human", "since": 20 });
-    assert_eq!(wire(&link)["pending"], told);
     link.edited("agent:agent-alice", 30);
-    assert_eq!(sent(&link), Some(7));
-    link.accepted(5, 8, 40);
-    assert_eq!(link.state, State::Sending(pending(5, "agent:agent-alice", 40)));
-    link.sends(8);
-    link.accepted(6, 8, 50);
+    link.accepted(5, Some("human"), 40);
+    assert_eq!(link.state, State::Sending(pending(5, "human", 40)));
+    link.accepted(6, None, 50);
     assert_eq!((link.revision, &link.state), (6, &State::Live));
+    // So it is with the first one that is sent, which waited on no revision.
+    let mut first = OrgLink::begun("org-alpha", true, true, begun());
+    first.accepted(1, Some("human"), 60);
+    assert_eq!((first.revision, &first.state), (1, &State::Sending(pending(1, "human", 60))));
+}
+
+/// What others made is told here first. What waits is then made on top of that, whether the two
+/// had been apart or not.
+#[test]
+fn what_waits_goes_on_top_of_what_others_made_since() {
+    let mut link = shared();
+    link.follows(5);
+    assert_eq!((link.revision, &link.state), (5, &State::Live));
+    link.edited("human", 20);
+    link.follows(6);
+    assert_eq!((link.revision, &link.state), (6, &State::Sending(pending(6, "human", 20))));
+    link.conflicted("human", 30, apart(8));
+    link.follows(8);
+    assert_eq!(link.state, State::Sending(pending(8, "human", 20)));
+}
+
+/// What nobody had changed may turn out not to be what was sent. It is kept, by whoever wrote it.
+#[test]
+fn what_is_shown_waits_too_where_the_two_turn_out_to_be_apart() {
+    for state in [State::Live, State::Uncompared { conflict: None }] {
+        let mut link = OrgLink { state, ..shared() };
+        link.conflicted("agent:agent-alice", 30, apart(6));
+        let waits = pending(4, "agent:agent-alice", 30);
+        assert_eq!(link.state, State::Conflict(waits, apart(6)));
+    }
+}
+
+fn apart(org_revision: u64) -> Conflict {
+    Conflict {
+        org_revision,
+        places: vec!["content".into()],
+    }
+}
+
+/// What the desk looks at by itself: a change that is sent by hand waits for that, and what does
+/// not go together for a person.
+#[test]
+fn what_a_person_has_to_decide_does_not_go_on_by_itself() {
+    let waits = |state: State, auto_push: bool| {
+        let link = OrgLink {
+            state,
+            auto_push,
+            ..shared()
+        };
+        link.waits()
+    };
+    let change = || pending(4, "human", 20);
+    assert!(waits(State::Sending(change()), true) && !waits(State::Sending(change()), false));
+    for state in [
+        State::Beginning(begun()),
+        State::Stopping { private: false },
+        State::Stopping { private: true },
+        State::Uncompared { conflict: None },
+    ] {
+        assert!(waits(state.clone(), false), "{state:?}");
+    }
+    for state in [
+        State::Live,
+        State::Revoked,
+        State::Conflict(change(), apart(6)),
+        State::Uncompared { conflict: Some(7) },
+    ] {
+        assert!(!waits(state.clone(), true), "{state:?}");
+    }
 }
 
 #[test]
 fn a_change_that_does_not_go_together_with_another_waits_for_a_person() {
     let mut link = shared();
     link.edited("human", 20);
-    link.conflicted(6, vec!["content".into()]);
-    let conflict = Conflict {
-        org_revision: 6,
-        places: vec!["content".into()],
-    };
+    let conflict = apart(6);
+    link.conflicted("agent:agent-alice", 25, conflict.clone());
     assert_eq!(
         link.state,
         State::Conflict(pending(4, "human", 20), conflict.clone())
@@ -114,7 +174,6 @@ fn a_change_that_does_not_go_together_with_another_waits_for_a_person() {
 fn a_change_can_wait_on_an_earlier_revision_than_the_one_that_is_shown() {
     let mut link = shared();
     link.edited("human", 20);
-    link.sends(7);
     link.based_on(2);
     assert_eq!(link.state, State::Sending(pending(2, "human", 20)));
     assert_eq!(link.revision, 4);
@@ -171,11 +230,12 @@ fn a_link_is_kept_whole_and_told_without_what_is_only_for_this_computer() {
             taken_out: taken_out.clone(),
             files: BTreeMap::from([("asset_a".to_owned(), upload.clone())]),
             failed: Some("org_unreachable".into()),
+            written_over: Some(3),
             ..shared()
         };
         assert_eq!(read_back(&link).as_ref(), Some(&link));
         let told = wire(&link).to_string();
-        assert!(!told.contains("asset_a"), "{told}");
+        assert!(!told.contains("asset_a") && !told.contains("art_before"), "{told}");
     }
     let told = wire(&OrgLink {
         taken_out,
@@ -202,6 +262,21 @@ fn one_that_cannot_be_reached_says_so_unless_there_is_more_to_say() {
     assert_eq!(wire(&link)["state"], "stopping");
     link.taken(5);
     assert_eq!((wire(&link)["state"].as_str(), link.failed), (Some("live"), None));
+}
+
+/// Nobody is told that something is over before it is, nor that it is shared once nobody else can
+/// read it.
+#[test]
+fn an_end_is_told_as_far_as_it_came() {
+    let with = |state: State| OrgLink { state, ..shared() }.told();
+    let taken_back = State::Beginning(Begun {
+        ends: true,
+        ..begun()
+    });
+    assert_eq!(with(State::Beginning(begun()))["state"], "sending");
+    assert_eq!(with(taken_back)["state"], "stopping");
+    assert_eq!(with(State::Stopping { private: false })["state"], "stopping");
+    assert_eq!(with(State::Stopping { private: true }), Value::Null);
 }
 
 /// What the Host before this one wrote.
@@ -234,7 +309,7 @@ fn a_link_of_an_older_host_is_one_that_was_never_compared() {
 fn an_older_host_finds_the_fields_it_needs() {
     let mut link = shared();
     link.edited("human", 20);
-    link.conflicted(6, Vec::new());
+    link.conflicted("human", 20, apart(6));
     let written = serde_json::to_value(&link).expect("a link is written");
     assert!(written["org_id"].is_string() && written["org_artifact_id"].is_string());
     assert!(written["auto_push"].is_boolean());

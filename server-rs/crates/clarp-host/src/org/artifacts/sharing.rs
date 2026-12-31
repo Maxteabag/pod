@@ -1,0 +1,335 @@
+//! Who can read an artifact at an organization, as its server keeps it.
+//!
+//! All of it is written at once, on top of what was read: two who change it at the same time
+//! never undo each other without knowing. The owner in person does it, and an agent asks them.
+
+use std::collections::BTreeMap;
+
+use serde_json::{Map, Value, json};
+
+use super::cards::{self, About};
+use super::meant::Meant;
+use super::settle::Work;
+use super::{ANY, Shared};
+use crate::bound_privacy::Reader;
+use crate::edge::App;
+use crate::org::routes::beside;
+use crate::org::server::{OrgRefusal, Server};
+use crate::org::who::{Asker, Wants};
+
+fn at(org_artifact_id: &str) -> String {
+    format!("/v1/artifacts/{org_artifact_id}/sharing")
+}
+
+/// `GET …/sharing`: who can read it, and what each of them may do.
+pub(super) async fn read(
+    app: &App,
+    asker: &Asker,
+    org_id: &str,
+    id: &str,
+) -> Result<Value, OrgRefusal> {
+    asker.may(app, Wants::Into(org_id))?;
+    let meant = Meant::of(app, org_id, id)?;
+    let inside = meant.is_for(app, asker).await?;
+    let (server, path) = (meant.org.server(), at(&meant.id));
+    let mut sharing = beside(move || server.get(&path)).await?;
+    if !inside {
+        without_names(&mut sharing);
+    }
+    Ok(sharing)
+}
+
+/// What people there are called is theirs to say, and is read by those who work for it.
+fn without_names(sharing: &mut Value) {
+    for member in sharing["members"].as_array_mut().into_iter().flatten() {
+        if let Some(fields) = member.as_object_mut() {
+            fields.retain(|name, _| matches!(name.as_str(), "user_id" | "role"));
+        }
+    }
+}
+
+/// `PUT …/sharing` `{scope, scope_role, members, with, without, expected_sharing_revision}`: who
+/// can read it from now on. What is not named stays as it is.
+pub(super) async fn change(
+    app: &App,
+    asker: &Asker,
+    org_id: &str,
+    id: &str,
+    asked: &Map<String, Value>,
+) -> Result<Value, OrgRefusal> {
+    asker.may(app, Wants::Into(org_id))?;
+    let meant = Meant::of(app, org_id, id)?;
+    let inside = meant.is_for(app, asker).await?;
+    if let Some(shared) = &meant.here {
+        shared.may(asker, org_id)?;
+    }
+    let (server, path) = (meant.org.server(), at(&meant.id));
+    let now = beside(move || server.get(&path)).await?;
+    let next = next(&now, asked)?;
+    if same(&now, &next) {
+        let mut now = now;
+        if !inside {
+            without_names(&mut now);
+        }
+        return Ok(json!({ "ok": true, "changed": false, "sharing": now }));
+    }
+    if asker.0 == Reader::Owner {
+        let made = written(app, org_id, &meant.id, next).await?;
+        return Ok(json!({ "ok": true, "changed": true, "sharing": made }));
+    }
+    let (server, people) = (meant.org.server(), people(&now, &next));
+    let names = beside(move || names(&server, people)).await?;
+    let about = About {
+        org_id,
+        org_artifact_id: &meant.id,
+        here: meant.here.as_ref(),
+    };
+    cards::ask_sharing_of(app, asker, &about, &now, &next, &names).await
+}
+
+/// Has the organization's server write it, and tells the link of the artifact here, where there is
+/// one.
+pub(super) async fn written(
+    app: &App,
+    org_id: &str,
+    org_artifact_id: &str,
+    sharing: Value,
+) -> Result<Value, OrgRefusal> {
+    let org = app.org.reach(org_id);
+    let server = org.ok_or_else(|| OrgRefusal::not_joined(org_id))?.server();
+    let path = at(org_artifact_id);
+    let made = beside(move || {
+        let made = server.put(&path, &sharing)?;
+        // One that answers with something else is asked how it stands.
+        if made["sharing_revision"].is_u64() { Ok(made) } else { server.get(&path) }
+    })
+    .await?;
+    let here = Shared::of_org(app, org_id, org_artifact_id);
+    if let (Some(shared), Some(revision)) = (here, made["sharing_revision"].as_u64()) {
+        let id = shared.artifact.artifact_id.clone();
+        let one = app.org.desk().one(&id).lock_owned().await;
+        let told = shared.work(app).on_its_own(one, move |work| work.shared_as(revision));
+        if told.await.is_err() {
+            app.org.desk().hears(&id, ANY);
+        }
+    }
+    Ok(made)
+}
+
+impl Work {
+    fn shared_as(&self, sharing_revision: u64) -> Result<(), OrgRefusal> {
+        let Some(now) = self.now()? else {
+            return Ok(());
+        };
+        let mut link = now.link;
+        link.sharing_revision = sharing_revision;
+        self.keep(Some(&link))
+    }
+}
+
+fn invalid(why: impl Into<String>) -> OrgRefusal {
+    OrgRefusal::new(400, "invalid_request", why)
+}
+
+/// Somebody and what they may do, as an address or a body names them.
+fn member(one: &Value) -> Result<(String, String), OrgRefusal> {
+    let user_id = one["user_id"].as_str().unwrap_or_default().trim();
+    let role = one["role"].as_str().unwrap_or("view");
+    if user_id.is_empty() || !matches!(role, "view" | "edit") {
+        return Err(invalid("Name people as {user_id, role}, and a role is view or edit."));
+    }
+    Ok((user_id.to_owned(), role.to_owned()))
+}
+
+fn listed<'a>(asked: &'a Map<String, Value>, name: &str) -> Result<Option<&'a Vec<Value>>, OrgRefusal> {
+    match asked.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Array(all)) => Ok(Some(all)),
+        Some(_) => Err(invalid(format!("{name} has to be a list."))),
+    }
+}
+
+/// All of what is to be written, of how it is `now` and what is asked for.
+fn next(now: &Value, asked: &Map<String, Value>) -> Result<Value, OrgRefusal> {
+    let scope = now["scope"].as_str().unwrap_or_default();
+    if scope.starts_with("room:") {
+        let why = "This belongs to a chat: the people in it can read it, and nobody else.";
+        return Err(OrgRefusal::new(400, "dm_scope_fixed", why));
+    }
+    if now["can_manage"] == false {
+        let why = "Only whoever owns this artifact there changes who can read it.";
+        return Err(OrgRefusal::new(403, "not_artifact_owner", why));
+    }
+    let revision = &now["sharing_revision"];
+    let expected = asked.get("expected_sharing_revision").filter(|given| !given.is_null());
+    if expected.is_some_and(|expected| expected != revision) {
+        let why = "Who can read this artifact was changed since. Look at it again.";
+        return Err(OrgRefusal::new(409, "sharing_conflict", why).with("sharing", now.clone()));
+    }
+    let word = |name: &str| match asked.get(name) {
+        None | Some(Value::Null) => Ok(now[name].clone()),
+        Some(Value::String(word)) if !word.trim().is_empty() => Ok(json!(word.trim())),
+        Some(_) => Err(invalid(format!("{name} has to be a word."))),
+    };
+    let (scope, scope_role) = (word("scope")?, word("scope_role")?);
+    let known = |scope: &str| matches!(scope, "private" | "org") || scope.strip_prefix("group:").is_some_and(|group| !group.is_empty());
+    if !scope.as_str().is_some_and(known) {
+        return Err(invalid("scope is private, org or group:<slug>."));
+    }
+    if !matches!(scope_role.as_str(), Some("view" | "edit")) {
+        return Err(invalid("scope_role is view or edit."));
+    }
+    let all = listed(asked, "members")?.or(now["members"].as_array());
+    let owner = now["owner_user_id"].as_str();
+    let mut members: Vec<(String, String)> = Vec::new();
+    for one in all.into_iter().flatten().filter(|one| one["user_id"].as_str() != owner) {
+        members.push(member(one)?);
+    }
+    for one in listed(asked, "with")?.into_iter().flatten() {
+        let (user_id, role) = member(one)?;
+        members.retain(|(known, _)| *known != user_id);
+        members.push((user_id, role));
+    }
+    for one in listed(asked, "without")?.into_iter().flatten() {
+        let user_id = one.as_str().unwrap_or_default().trim();
+        if !members.iter().any(|(known, _)| known == user_id) {
+            let why = format!("{user_id} is not named among those who can read it.");
+            return Err(OrgRefusal::new(400, "unknown_member", why));
+        }
+        members.retain(|(known, _)| known != user_id);
+    }
+    let members: Vec<Value> = members
+        .into_iter()
+        .map(|(user_id, role)| json!({ "user_id": user_id, "role": role }))
+        .collect();
+    Ok(json!({
+        "scope": scope,
+        "scope_role": scope_role,
+        "members": members,
+        "expected_sharing_revision": revision,
+    }))
+}
+
+/// The people in it, but for its owner.
+fn named(sharing: &Value) -> BTreeMap<String, String> {
+    let all = sharing["members"].as_array().into_iter().flatten();
+    all.filter(|one| one["user_id"] != sharing["owner_user_id"])
+        .filter_map(|one| member(one).ok())
+        .collect()
+}
+
+/// Whether the two let the same people do the same.
+fn same(now: &Value, next: &Value) -> bool {
+    ["scope", "scope_role"].iter().all(|name| now[*name] == next[*name]) && named(now) == named(next)
+}
+
+/// Everybody named in either, with what they are called where that is known already.
+fn people(now: &Value, next: &Value) -> BTreeMap<String, Option<String>> {
+    let mut people: BTreeMap<String, Option<String>> = BTreeMap::new();
+    for user_id in named(now).into_keys().chain(named(next).into_keys()) {
+        people.insert(user_id, None);
+    }
+    for one in now["members"].as_array().into_iter().flatten() {
+        if let (Some(user_id), Some(name)) = (one["user_id"].as_str(), one["display_name"].as_str())
+            && let Some(known) = people.get_mut(user_id)
+        {
+            *known = Some(name.to_owned());
+        }
+    }
+    people
+}
+
+/// Asks what those are called that are not known yet. Somebody who is not there cannot be let in.
+fn names(
+    server: &Server,
+    people: BTreeMap<String, Option<String>>,
+) -> Result<BTreeMap<String, String>, OrgRefusal> {
+    let mut names = BTreeMap::new();
+    for (user_id, known) in people {
+        if let Some(name) = known {
+            names.insert(user_id, name);
+            continue;
+        }
+        let there: String = url::form_urlencoded::byte_serialize(user_id.as_bytes()).collect();
+        match server.get(&format!("/v1/members/{there}")) {
+            Ok(person) => {
+                if let Some(name) = person["display_name"].as_str() {
+                    names.insert(user_id, name.to_owned());
+                }
+            }
+            Err(why) if why.code == "member_not_found" => {
+                let why = format!("There is nobody called {user_id} in this organization.");
+                return Err(OrgRefusal::new(400, "unknown_member", why));
+            }
+            // A server that does not tell of its members says so when it is asked to let one in.
+            Err(why) if why.status == 404 || why.status == 403 => {}
+            Err(why) => return Err(why),
+        }
+    }
+    Ok(names)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    fn now() -> Value {
+        json!({
+            "scope": "org", "scope_role": "view", "owner_user_id": "usr-alice",
+            "members": [
+                { "user_id": "usr-alice", "role": "owner", "display_name": "alice" },
+                { "user_id": "usr-bob", "role": "edit", "display_name": "bob" },
+            ],
+            "sharing_revision": 4, "can_manage": true, "my_role": "owner",
+        })
+    }
+
+    fn asked(asked: Value) -> Result<Value, String> {
+        next(&now(), asked.as_object().unwrap()).map_err(|why| why.code)
+    }
+
+    #[test]
+    fn what_is_not_named_stays_as_it_is() {
+        let whole = |scope: &str, members: Value| {
+            json!({
+                "scope": scope, "scope_role": "view", "members": members,
+                "expected_sharing_revision": 4,
+            })
+        };
+        let bob = json!({ "user_id": "usr-bob", "role": "edit" });
+        assert_eq!(asked(json!({})), Ok(whole("org", json!([bob]))));
+        assert!(same(&now(), &asked(json!({})).unwrap()));
+        let carol = json!({ "user_id": "usr-carol", "role": "view" });
+        assert_eq!(
+            asked(json!({ "scope": "private", "with": [{ "user_id": "usr-carol" }] })),
+            Ok(whole("private", json!([bob, carol])))
+        );
+        assert_eq!(asked(json!({ "without": ["usr-bob"] })), Ok(whole("org", json!([]))));
+        let views = json!([{ "user_id": "usr-bob", "role": "view" }]);
+        assert_eq!(asked(json!({ "with": views })), Ok(whole("org", views.clone())));
+        assert_eq!(asked(json!({ "members": [] })), Ok(whole("org", json!([]))));
+    }
+
+    #[test]
+    fn what_cannot_be_is_refused_before_anybody_is_asked() {
+        for (wrong, code) in [
+            (json!({ "scope": "room:r1" }), "invalid_request"),
+            (json!({ "scope": "group:" }), "invalid_request"),
+            (json!({ "scope_role": "owner" }), "invalid_request"),
+            (json!({ "with": [{ "user_id": "usr-carol", "role": "owner" }] }), "invalid_request"),
+            (json!({ "with": "usr-carol" }), "invalid_request"),
+            (json!({ "without": ["usr-carol"] }), "unknown_member"),
+            (json!({ "scope": "private", "expected_sharing_revision": 3 }), "sharing_conflict"),
+        ] {
+            assert_eq!(asked(wrong.clone()), Err(code.to_owned()), "{wrong}");
+        }
+        let mut rooms = now();
+        rooms["scope"] = json!("room:r1");
+        let refused = next(&rooms, &Map::new()).unwrap_err();
+        assert_eq!(refused.code, "dm_scope_fixed");
+        let mut others = now();
+        others["can_manage"] = json!(false);
+        assert_eq!(next(&others, &Map::new()).unwrap_err().code, "not_artifact_owner");
+    }
+}

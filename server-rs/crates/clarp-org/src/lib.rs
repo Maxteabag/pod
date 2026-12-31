@@ -29,7 +29,7 @@ pub use model::{
     OwnerDecides,
     PolicyBundle, RoutingPolicy,
 };
-pub use link::{Begun, Conflict as Apart, OrgLink, Pending, Role, State as LinkState, Upload};
+pub use link::{Begun, Conflict as Apart, First, OrgLink, Pending, Role, State as LinkState, Upload};
 pub use policy::{EffectivePolicy, ToolDecision};
 pub use room::{
     DEFAULT_MAX_HOPS, Heard, NotTaken, Quiet, RoomMemory, RoomMessage, Seat, Stopped, StoppedBy,

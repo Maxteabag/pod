@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::commands::peer_command;
 use super::marked_request;
+use super::save::Called;
 use crate::ids;
 
 /// What a tool run by an agent ended with: its exit code, and what it prints.
@@ -407,6 +408,18 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
             std::thread::sleep(Duration::from_millis(again_ms.clamp(100, 60_000)));
             continue;
         }
+        // Files are written by whoever called the tool.
+        let save = answer.get("save").filter(|save| !save.is_null());
+        if let Some(save) = save.and_then(|save| serde_json::from_value(save.clone()).ok()) {
+            let turn = env.get(crate::turn_identity::TURN_ENV);
+            let called = Called {
+                address: &address,
+                token,
+                owner_mode,
+                turn: turn.map(String::as_str).filter(|turn| !turn.is_empty()),
+            };
+            return super::save::save(&called, &save);
+        }
         let exit = answer["exit"]
             .as_i64()
             .and_then(|code| u8::try_from(code).ok());
@@ -481,7 +494,7 @@ pub(super) fn is_write_tool(name: &str, argv: &[String]) -> bool {
                     ("" | "list", _)
                         | (
                             "room" | "artifact",
-                            "" | "list" | "history" | "show" | "revisions"
+                            "" | "list" | "history" | "show" | "revisions" | "download"
                         )
                         | ("shield", "" | "status")
                 )
@@ -607,7 +620,9 @@ pub(super) fn from_stdin(
         name,
         "pod-goal" | "pod-agent-tasks" | "clarp-goal" | "clarp-agent-tasks"
     );
-    if !org && !goal {
+    // Where a file goes is typed, and never piped.
+    let saves = org && argv.get(2).is_some_and(|verb| verb == "download");
+    if saves || (!org && !goal) {
         return Ok(argv);
     }
     let mut dashes = argv.iter().enumerate().filter(|(_, arg)| *arg == "-");

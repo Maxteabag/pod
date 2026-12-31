@@ -22,7 +22,7 @@ use crate::edge::{ApiError, App};
 use crate::library;
 use crate::tools::{ToolAnswer, ToolCall};
 
-pub(crate) use clarp_artifacts::cli::{Parsed, parse};
+pub(crate) use clarp_artifacts::cli::{Parsed, extract_repeated, parse};
 
 mod usage;
 use usage::{USAGE, ask_body, json_object, refusal};

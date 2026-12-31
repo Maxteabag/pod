@@ -54,6 +54,10 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/orgs/{org_id}/artifacts", Rows),
     ("/orgs/{org_id}/artifacts/{id}", Rows),
     ("/orgs/{org_id}/artifacts/{id}/revisions", Rows),
+    ("/orgs/{org_id}/artifacts/{id}/sharing", Rows),
+    ("/orgs/{org_id}/artifacts/{id}/media", Rows),
+    ("/orgs/{org_id}/artifacts/{id}/media/{media_id}", Rows),
+    ("/orgs/{org_id}/settings", Rows),
     ("/orgs/{org_id}/shield", Rows),
     // Owner recordings are shared with all agents, independent of chat history. The audio of a
     // call is left out for a reader who may not read one of its agents.

@@ -662,6 +662,11 @@ pub fn delivery_prompt(artifact: &Artifact) -> Option<String> {
              grant approval for unrelated protected actions.",
             python::dumps(&delivery.answer)
         ),
+        ("accepted", "approval") if decision.by_host => format!(
+            "{actor} approved this: {} The Host does it itself: do not do it again. You are told \
+             if it cannot be done.",
+            decision.question.trim()
+        ),
         ("accepted", "approval") => {
             let question = decision.question.trim();
             let scope = match decision.context.trim() {
@@ -686,15 +691,15 @@ pub fn delivery_prompt(artifact: &Artifact) -> Option<String> {
         ),
         _ => return None,
     };
+    // What stands beside a question of the Host's own is for the user alone.
+    let (context, payload) = match decision.by_host {
+        true => ("", Value::Object(Map::new())),
+        false => (decision.context.as_str(), Value::Object(artifact.payload.clone())),
+    };
     Some(format!(
         "[Clarp decision resolved]\nDecision ID: {}\nArtifact ID: {}\nResolved by: {resolved_by}\n\
-         Question: {}\nContext: {}\nReference: {}\nPayload: {}\n{outcome}",
-        decision.decision_id,
-        artifact.artifact_id,
-        decision.question,
-        decision.context,
-        artifact.reference_id,
-        Value::Object(artifact.payload.clone()),
+         Question: {}\nContext: {context}\nReference: {}\nPayload: {payload}\n{outcome}",
+        decision.decision_id, artifact.artifact_id, decision.question, artifact.reference_id,
     ))
 }
 

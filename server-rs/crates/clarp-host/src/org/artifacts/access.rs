@@ -1,0 +1,258 @@
+//! Which of an organization's artifacts somebody may read here.
+//!
+//! This computer is signed in as its owner, and what that sign-in can read is no measure of what
+//! an agent may. So the Host decides, and it does so before it asks the organization's server for
+//! anything of the artifact. The owner reads what they can read there. An agent that works for
+//! the organization reads the same, but for what belongs to a chat: that is for those who sit in
+//! it, from the moment they sat down. An agent of the owner's own reads nothing there, unless both
+//! the organization and the owner let it, and then what is published for everybody there or for a
+//! group.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use serde_json::Value;
+
+use super::held;
+use crate::bound_privacy::Reader;
+use crate::edge::App;
+use crate::org::members::Membership;
+use crate::org::rooms::{self, Seat};
+use crate::org::routes::beside;
+use crate::org::server::OrgRefusal;
+use crate::org::who::{Asker, Wants};
+
+/// Where an artifact is kept. That it is a chat's, and which one's, never changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Place {
+    room: Option<String>,
+    created_at: i64,
+}
+
+impl Place {
+    fn of(artifact: &Value) -> Option<Self> {
+        let scope = artifact["scope"].as_str()?;
+        Some(Self {
+            room: scope.strip_prefix("room:").map(str::to_owned),
+            // One that does not say when it was made was made before anybody sat down.
+            created_at: artifact["created_at"].as_i64().unwrap_or(0),
+        })
+    }
+}
+
+/// Where the artifacts of one organization are kept there, as far as was heard of them.
+#[derive(Debug, Default)]
+pub(in crate::org) struct Shelf(Mutex<HashMap<String, Place>>);
+
+impl Shelf {
+    /// An artifact, or a row of a list, as its server answered with it.
+    pub(super) fn is_at(&self, id: &str, artifact: &Value) {
+        if let Some(place) = Place::of(artifact) {
+            held(&self.0).insert(id.to_owned(), place);
+        }
+    }
+
+    pub(super) fn forget(&self, id: &str) {
+        held(&self.0).remove(id);
+    }
+
+    fn place(&self, id: &str) -> Option<Place> {
+        held(&self.0).get(id).cloned()
+    }
+
+    fn takes(&self, listed: &Value) {
+        for row in listed["artifacts"].as_array().into_iter().flatten() {
+            if let Some(id) = row["id"].as_str() {
+                self.is_at(id, row);
+            }
+        }
+    }
+}
+
+/// What of an organization's artifacts somebody may read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Reads {
+    /// All that this computer's sign-in can: the owner.
+    Everything,
+    /// That, and of a chat what was put into it since this agent sits there.
+    Inside { agent_id: String },
+    /// What is published for everybody there, or for a group.
+    Published,
+}
+
+/// Whether something under this scope is published, and not a member's own or a chat's.
+fn is_published(scope: &str) -> bool {
+    scope == "org" || scope.starts_with("group:")
+}
+
+pub(super) fn no_such_artifact() -> OrgRefusal {
+    let why = "There is no such artifact in the organization.";
+    OrgRefusal::new(404, "artifact_not_found", why)
+}
+
+/// Asks for a list, and remembers where everything on it is kept.
+async fn listed(org: &Arc<Membership>, path: String) -> Result<Value, OrgRefusal> {
+    let of = org.clone();
+    beside(move || {
+        let listed = of.server().get(&path)?;
+        of.shelf.takes(&listed);
+        Ok(listed)
+    })
+    .await
+}
+
+/// The list of what is kept under a scope, as an address names it.
+fn under(scope: &str) -> String {
+    let mut asked = url::form_urlencoded::Serializer::new(String::new());
+    asked.append_pair("scope", scope);
+    format!("/v1/artifacts?{}", asked.finish())
+}
+
+impl Reads {
+    pub(super) fn of(app: &App, asker: &Asker, org_id: &str) -> Result<Self, OrgRefusal> {
+        asker.may(app, Wants::Published(org_id))?;
+        Ok(match &asker.0 {
+            Reader::Agent { agent_id, .. } if asker.may(app, Wants::Out(org_id)).is_ok() => {
+                Self::Inside {
+                    agent_id: agent_id.clone(),
+                }
+            }
+            Reader::Agent { .. } => Self::Published,
+            _ => Self::Everything,
+        })
+    }
+
+    /// The seats this one has in the rooms of an organization.
+    async fn seats(&self, app: &App, org_id: &str) -> Result<Vec<Seat>, OrgRefusal> {
+        let Self::Inside { agent_id } = self else {
+            return Ok(Vec::new());
+        };
+        let mut seats = rooms::seats(app).await?;
+        seats.retain(|seat| seat.org_id == org_id && seat.agent_id == *agent_id);
+        Ok(seats)
+    }
+
+    /// Whether this one may read an artifact there, by the id it has there. The server is asked
+    /// for nothing of it: at most what there is.
+    pub(super) async fn opens(
+        &self,
+        app: &App,
+        org: &Arc<Membership>,
+        id: &str,
+    ) -> Result<bool, OrgRefusal> {
+        match self {
+            Self::Everything => Ok(true),
+            // Its owner may have closed it a moment ago.
+            Self::Published => {
+                let all = listed(org, "/v1/artifacts".to_owned()).await?;
+                let mut rows = all["artifacts"].as_array().into_iter().flatten();
+                let row = rows.find(|row| row["id"] == id);
+                Ok(row.is_some_and(|row| self.shows(row, &[])))
+            }
+            Self::Inside { .. } => {
+                let seats = self.seats(app, &org.org_id()).await?;
+                let mut lists = vec!["/v1/artifacts".to_owned()];
+                lists.extend(seats.iter().map(|seat| under(&format!("room:{}", seat.room_id))));
+                let mut place = org.shelf.place(id);
+                for list in lists {
+                    if place.is_some() {
+                        break;
+                    }
+                    match listed(org, list).await {
+                        // It may have been taken off a room that it sits in here.
+                        Err(why) if matches!(why.status, 403 | 404) => {}
+                        found => {
+                            found?;
+                        }
+                    }
+                    place = org.shelf.place(id);
+                }
+                Ok(place.is_some_and(|place| sits_there(&place, &seats)))
+            }
+        }
+    }
+
+    /// Whether a row of a list is for this one.
+    fn shows(&self, row: &Value, seats: &[Seat]) -> bool {
+        let scope = row["scope"].as_str().unwrap_or_default();
+        match self {
+            Self::Everything => true,
+            Self::Inside { .. } => Place::of(row).is_some_and(|place| sits_there(&place, seats)),
+            Self::Published => is_published(scope),
+        }
+    }
+
+    /// What there is for this one: `asked` are the fields of the query.
+    pub(super) async fn list(
+        &self,
+        app: &App,
+        org: &Arc<Membership>,
+        scope: Option<&str>,
+        asked: &str,
+    ) -> Result<Value, OrgRefusal> {
+        let seats = self.seats(app, &org.org_id()).await?;
+        let room = scope.and_then(|scope| scope.trim().strip_prefix("room:"));
+        if let Some(room) = room
+            && *self != Self::Everything
+            && !seats.iter().any(|seat| seat.room_id == room)
+        {
+            return Err(OrgRefusal::new(404, "room_not_found", "There is no such room."));
+        }
+        let mut listed = listed(org, format!("/v1/artifacts?{asked}")).await?;
+        if let Some(rows) = listed["artifacts"].as_array_mut() {
+            rows.retain(|row| self.shows(row, &seats));
+        }
+        Ok(listed)
+    }
+}
+
+/// Whether what is kept here is no chat's, or came to one after an agent with these seats sat down
+/// there.
+fn sits_there(place: &Place, seats: &[Seat]) -> bool {
+    let Some(room) = &place.room else {
+        return true;
+    };
+    let mut seats = seats.iter();
+    seats.any(|seat| seat.room_id == *room && place.created_at >= seat.seated_at_ms)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn seat(room: &str, seated_at_ms: i64) -> Seat {
+        serde_json::from_value(json!({
+            "org_id": "org-alpha", "room_id": room, "room_name": room,
+            "agent_id": "id-agent-alice", "seated_at_ms": seated_at_ms,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn each_reads_what_is_for_them() {
+        let inside = Reads::Inside {
+            agent_id: "id-agent-alice".into(),
+        };
+        let seats = [seat("r1", 100)];
+        let row = |scope: &str, created_at: i64| json!({ "scope": scope, "created_at": created_at });
+        for (row, agent, published) in [
+            (row("org", 1), true, true),
+            (row("group:ops", 1), true, true),
+            (row("private", 1), true, false),
+            (row("room:r1", 100), true, false),
+            // It came before the agent did.
+            (row("room:r1", 99), false, false),
+            (row("room:r2", 100), false, false),
+            // Whatever does not say where it is kept is for nobody but the owner.
+            (json!({ "created_at": 100 }), false, false),
+            (json!({ "scope": "room:r1" }), false, false),
+        ] {
+            assert!(Reads::Everything.shows(&row, &seats), "{row}");
+            assert_eq!(inside.shows(&row, &seats), agent, "{row}");
+            assert_eq!(Reads::Published.shows(&row, &seats), published, "{row}");
+        }
+    }
+}

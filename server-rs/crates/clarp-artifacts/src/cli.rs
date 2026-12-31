@@ -129,23 +129,33 @@ pub fn json_object(given: &str, what: &str) -> Result<Map<String, Value>, String
     }
 }
 
-/// Extracts repeated `--connect ORIGIN` / `--connect=ORIGIN` arguments from a CLI slice.
-pub fn extract_connect_args(rest: &[String]) -> Result<(Vec<String>, Vec<String>), String> {
-    let (mut connect, mut others) = (Vec::new(), Vec::new());
+/// Takes an option that may be given more than once (`NAME VALUE` or `NAME=VALUE`) out of a
+/// command line. Answers its values and what is left.
+pub fn extract_repeated(
+    rest: &[String],
+    name: &str,
+) -> Result<(Vec<String>, Vec<String>), String> {
+    let (mut given, mut others) = (Vec::new(), Vec::new());
     let mut args = rest.iter();
     while let Some(arg) = args.next() {
-        if arg == "--connect" {
-            let Some(origin) = args.next() else {
-                return Err("argument --connect: expected one argument".to_string());
+        let attached = arg.strip_prefix(name).and_then(|rest| rest.strip_prefix('='));
+        if arg == name {
+            let Some(value) = args.next() else {
+                return Err(format!("argument {name}: expected one argument"));
             };
-            connect.push(origin.clone());
-        } else if let Some(origin) = arg.strip_prefix("--connect=") {
-            connect.push(origin.to_string());
+            given.push(value.clone());
+        } else if let Some(value) = attached {
+            given.push(value.to_string());
         } else {
             others.push(arg.clone());
         }
     }
-    Ok((connect, others))
+    Ok((given, others))
+}
+
+/// Extracts repeated `--connect ORIGIN` / `--connect=ORIGIN` arguments from a CLI slice.
+pub fn extract_connect_args(rest: &[String]) -> Result<(Vec<String>, Vec<String>), String> {
+    extract_repeated(rest, "--connect")
 }
 
 /// Validates and normalizes the JSON choice objects (two or more) for `clarp-agent-artifacts question`.

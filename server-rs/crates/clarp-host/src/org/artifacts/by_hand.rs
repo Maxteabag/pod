@@ -1,0 +1,464 @@
+//! What somebody asks for about an artifact and an organization: to share it, to send it now, to
+//! say which of two versions stands, to bring an earlier one back, and to share it no more.
+//!
+//! What cannot get through now is not refused. It is written down, said to be so, and done by
+//! itself once the organization's server answers.
+
+use clarp_kernel::artifacts::history::{Author, REVISION_CONFLICT, REVISION_NOT_FOUND};
+use clarp_org::{Begun, LinkState as State, OrgLink};
+use serde_json::{Map, Value, json};
+
+use super::settle::{Asking, Now, Settled, Work, named_as_agent};
+use super::{Shared, no_such_artifact, outgoing, unshare};
+use crate::bound_privacy::Reader;
+use crate::edge::App;
+use crate::library::sides;
+use crate::org::routes::text;
+use crate::org::server::OrgRefusal;
+use crate::org::who::{Asker, Wants};
+
+/// `POST /artifacts/<id>/share-to-org` `{org_id, auto_push, scope, scope_role, members,
+/// source_room_id}`: shares an artifact with an organization. One that is shared there already is
+/// brought up to date.
+pub(crate) async fn share(
+    app: &App,
+    asker: &Asker,
+    artifact_id: &str,
+    asked: &Map<String, Value>,
+) -> Result<Value, OrgRefusal> {
+    let org_id = text(asked, "org_id");
+    if org_id.is_empty() {
+        let why = "Say which organization to share it with (org_id).";
+        return Err(OrgRefusal::new(400, "org_id_required", why));
+    }
+    asker.may(app, Wants::Into(&org_id))?;
+    let wish = Wish {
+        auto_push: truth(asked, "auto_push")?,
+        by_owner: asker.0 == Reader::Owner,
+        readers: readers(asked)?,
+        org_id,
+    };
+    let one = app.org.desk().one(artifact_id).lock_owned().await;
+    let shared = Shared::find(app, artifact_id).ok_or_else(no_such_artifact)?;
+    shared.may(asker, &wish.org_id)?;
+    outgoing::shareable(&shared.artifact.as_shown().kind)?;
+    if app.org.reach(&wish.org_id).is_none() {
+        return Err(OrgRefusal::not_joined(&wish.org_id));
+    }
+    let work = shared.work(app);
+    let done = work.on_its_own(one, move |work| work.share(&wish)).await;
+    answered(app, artifact_id, done)
+}
+
+/// `POST /artifacts/<id>/org-sync` `{auto_push, push, over, theirs, stop, org_id}`: sends a
+/// shared artifact now, changes whether it is sent on its own, says whose version stands where
+/// two do not go together, or ends that it is shared. One that is shared with another than
+/// `org_id` is left as it is.
+pub(crate) async fn change(
+    app: &App,
+    asker: &Asker,
+    artifact_id: &str,
+    asked: &Map<String, Value>,
+) -> Result<Value, OrgRefusal> {
+    let (auto_push, push) = (truth(asked, "auto_push")?, truth(asked, "push")?);
+    let is = |key: &str| truth(asked, key).map(|given| given == Some(true));
+    let (over, theirs, stop) = (is("over")?, is("theirs")?, is("stop")?);
+    if usize::from(over) + usize::from(theirs) + usize::from(stop) > 1 {
+        let why = "Say one of over, theirs and stop.";
+        return Err(OrgRefusal::new(400, "invalid_request", why));
+    }
+    let one = app.org.desk().one(artifact_id).lock_owned().await;
+    let shared = Shared::find(app, artifact_id).ok_or_else(no_such_artifact)?;
+    let link = shared.link().filter(|link| !link.told().is_null());
+    let Some(link) = link else {
+        return Err(not_shared());
+    };
+    asker.may(app, Wants::Into(&link.org_id))?;
+    let meant = text(asked, "org_id");
+    if !meant.is_empty() && meant != link.org_id {
+        let why = format!(
+            "This artifact is shared with {}, and not with {meant}.",
+            link.org_id
+        );
+        return Err(OrgRefusal::new(409, "not_shared", why));
+    }
+    if stop {
+        return unshare::asked(app, asker, &shared, &link, one).await;
+    }
+    shared.may(asker, &link.org_id)?;
+    let asking = match (over, theirs) {
+        (true, _) => Asking::Mine,
+        (_, true) => Asking::Theirs,
+        _ => Asking::ByHand,
+    };
+    let push = push.unwrap_or(auto_push != Some(false) || asking != Asking::ByHand);
+    let work = shared.work(app);
+    let done = work.on_its_own(one, move |work| {
+        let mut link = link;
+        if let Some(on) = auto_push.filter(|on| *on != link.auto_push) {
+            link.auto_push = on;
+            work.keep(Some(&link))?;
+        }
+        if push {
+            return work.settle(asking);
+        }
+        Ok(Settled {
+            link: Some(link),
+            sent: false,
+        })
+    });
+    answered(app, artifact_id, done.await)
+}
+
+/// Brings an earlier revision of a shared artifact back in the organization's record, so that the
+/// two have one history. Answers whether that changed anything. `None`: it is not shared, or its
+/// organization does not keep what it was: then its own history does it.
+pub(crate) async fn restore(
+    app: &App,
+    by: &Author,
+    artifact_id: &str,
+    revision: u64,
+    expected: Option<u64>,
+) -> Result<Option<bool>, OrgRefusal> {
+    let one = app.org.desk().one(artifact_id).lock_owned().await;
+    let Some(shared) = Shared::find(app, artifact_id).filter(|shared| shared.link().is_some())
+    else {
+        return Ok(None);
+    };
+    let (work, by) = (shared.work(app), by.clone());
+    let done = work.on_its_own(one, move |work| work.restore(&by, revision, expected));
+    done.await
+}
+
+pub(super) fn not_shared() -> OrgRefusal {
+    let why = "This artifact is shared with no organization: pod-admin org artifact share.";
+    OrgRefusal::new(409, "not_shared", why)
+}
+
+/// What whoever asked is told. Where the server could not be asked, what is written down is told,
+/// and it goes on by itself.
+fn answered(
+    app: &App,
+    artifact_id: &str,
+    done: Result<Settled, OrgRefusal>,
+) -> Result<Value, OrgRefusal> {
+    let (settled, note) = match done {
+        Ok(settled) => (settled, None),
+        Err(why) if why.passing() => {
+            let link = Shared::find(app, artifact_id).and_then(|shared| shared.link());
+            let link = link.ok_or(why)?;
+            app.org.desk().changed(artifact_id);
+            let note = format!("Not sent yet. It is sent when {} can be reached.", link.org_id);
+            let settled = Settled {
+                link: Some(link),
+                sent: false,
+            };
+            (settled, Some(note))
+        }
+        Err(why) => return Err(why),
+    };
+    let mut said = said(artifact_id, &settled);
+    if let Some(note) = note {
+        said["note"] = json!(note);
+    }
+    Ok(said)
+}
+
+pub(super) fn said(artifact_id: &str, settled: &Settled) -> Value {
+    let link = settled.link.as_ref();
+    let taken_out = link.map(|link| link.taken_out.clone()).unwrap_or_default();
+    json!({
+        "ok": true,
+        "artifact_id": artifact_id,
+        "org_sync": link.map_or(Value::Null, OrgLink::told),
+        "sent": settled.sent,
+        "taken_out": taken_out.row(),
+    })
+}
+
+pub(super) fn truth(asked: &Map<String, Value>, key: &str) -> Result<Option<bool>, OrgRefusal> {
+    match asked.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(truth)) => Ok(Some(*truth)),
+        Some(_) => {
+            let why = format!("{key} has to be true or false.");
+            Err(OrgRefusal::new(400, "invalid_request", why))
+        }
+    }
+}
+
+/// Who somebody wants to read an artifact, as the organization's server is asked for it.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Readers {
+    fields: Map<String, Value>,
+    /// Somebody said so, and it is not only what goes without saying.
+    said: bool,
+}
+
+/// Everybody in the organization, where nobody is named; and nobody but those who are, where
+/// somebody is.
+fn readers(asked: &Map<String, Value>) -> Result<Readers, OrgRefusal> {
+    let invalid = |why: &str| OrgRefusal::new(400, "invalid_request", why);
+    let mut fields = Map::new();
+    if let Some(members) = asked.get("members").filter(|members| !members.is_null()) {
+        let one = |member: &Value| {
+            let id = member["user_id"].as_str().filter(|id| !id.trim().is_empty())?;
+            let role = member["role"].as_str().filter(|role| is_role(role))?;
+            Some(json!({ "user_id": id.trim(), "role": role }))
+        };
+        let members = members.as_array().and_then(|all| all.iter().map(one).collect());
+        let members: Vec<Value> = members.ok_or_else(|| {
+            invalid("members is a list of {user_id, role}, and a role is view or edit.")
+        })?;
+        if !members.is_empty() {
+            fields.insert("members".to_owned(), json!(members));
+        }
+    }
+    let role = text(asked, "scope_role");
+    if !role.is_empty() {
+        if !is_role(&role) {
+            return Err(invalid("scope_role is view or edit."));
+        }
+        fields.insert("scope_role".to_owned(), json!(role));
+    }
+    let scope = text(asked, "scope");
+    let said = !scope.is_empty() || !fields.is_empty();
+    let scope = match (scope.as_str(), fields.contains_key("members")) {
+        ("", true) => "private",
+        ("", false) => "org",
+        (scope, _) => scope,
+    };
+    fields.insert("scope".to_owned(), json!(scope));
+    let room = text(asked, "source_room_id");
+    if !room.is_empty() {
+        fields.insert("source_room_id".to_owned(), json!(room));
+    }
+    Ok(Readers { fields, said })
+}
+
+fn is_role(role: &str) -> bool {
+    matches!(role, "view" | "edit")
+}
+
+/// How somebody wants an artifact shared.
+struct Wish {
+    org_id: String,
+    auto_push: Option<bool>,
+    /// The owner in person asks for it, and no agent.
+    by_owner: bool,
+    readers: Readers,
+}
+
+impl Work {
+    fn share(&self, wish: &Wish) -> Result<Settled, OrgRefusal> {
+        // What is over but for the record there is over first.
+        let over = |link: &OrgLink| matches!(link.state, State::Stopping { private: true });
+        if self.now()?.is_some_and(|now| over(&now.link)) {
+            self.settle(Asking::Leaving)?;
+        }
+        match self.now()? {
+            Some(now) if now.link.org_id == wish.org_id && now.link.is_shared() => {
+                self.shared_on(&now, wish)?;
+            }
+            // Where it was shared with one this computer has left, nothing can be sent any more.
+            Some(now) if now.link.is_shared() && self.app.org.knows(&now.link.org_id) => {
+                let org_id = &now.link.org_id;
+                let why = format!(
+                    "This artifact is shared with the organization {org_id} already. End that \
+                     first: pod-admin org artifact unshare {}.",
+                    self.artifact_id
+                );
+                let refused = OrgRefusal::new(409, "already_shared", why);
+                return Err(refused.with("org_id", org_id.as_str()));
+            }
+            _ => self.shared_anew(wish)?,
+        }
+        self.settle(Asking::ByHand)
+    }
+
+    fn shared_anew(&self, wish: &Wish) -> Result<(), OrgRefusal> {
+        let view = self.holder.agent.view();
+        let artifact = view.books.artifacts.get(&self.artifact_id);
+        let artifact = artifact.ok_or_else(no_such_artifact)?;
+        if artifact.there.is_some() && !wish.by_owner {
+            let why = "Others in an organization had a part in this artifact: only the owner in \
+                       person shares it again.";
+            return Err(OrgRefusal::new(403, "owner_only", why));
+        }
+        let begun = Begun {
+            since: self.clock(),
+            asked: wish.readers.fields.clone(),
+            sent: None,
+            ends: false,
+        };
+        let auto_push = wish.auto_push.unwrap_or(true);
+        let link = OrgLink::begun(&wish.org_id, auto_push, wish.by_owner, begun);
+        self.keep(Some(&link))
+    }
+
+    /// It is shared there already, or was to be no more: then it is, as before.
+    fn shared_on(&self, now: &Now, wish: &Wish) -> Result<(), OrgRefusal> {
+        let mut link = OrgLink {
+            auto_push: wish.auto_push.unwrap_or(now.link.auto_push),
+            by_owner: now.link.by_owner || wish.by_owner,
+            ..now.link.clone()
+        };
+        let mut other = false;
+        match &mut link.state {
+            State::Beginning(begun) => {
+                begun.ends = false;
+                other = wish.readers.said && begun.asked != wish.readers.fields;
+                if other && begun.sent.is_none() {
+                    begun.asked.clone_from(&wish.readers.fields);
+                    other = false;
+                }
+            }
+            state => {
+                if wish.readers.said {
+                    let there = self.there(&now.link.org_id)?;
+                    let scope = there.source(&now.link).current()?["scope"].clone();
+                    let fields = &wish.readers.fields;
+                    other = fields["scope"] != scope || fields.contains_key("members");
+                }
+                if matches!(state, State::Stopping { .. }) {
+                    let since = now.is_changed().then(|| now.author().to_string());
+                    link.accepted(now.link.revision, since.as_deref(), self.clock());
+                }
+            }
+        }
+        if other {
+            let why = format!(
+                "This artifact is shared with {} already. Who can read it is changed with: \
+                 pod-admin org artifact sharing {}.",
+                link.org_id, self.artifact_id
+            );
+            return Err(OrgRefusal::new(409, "already_shared", why).with("org_id", link.org_id));
+        }
+        if link != now.link {
+            self.keep(Some(&link))?;
+        }
+        Ok(())
+    }
+
+    fn restore(
+        &self,
+        by: &Author,
+        revision: u64,
+        expected: Option<u64>,
+    ) -> Result<Option<bool>, OrgRefusal> {
+        let Some(now) = self.now()? else {
+            return Ok(None);
+        };
+        let at_first = matches!(
+            now.link.state,
+            State::Beginning(_) | State::Revoked | State::Stopping { .. }
+        );
+        if at_first {
+            return Ok(None);
+        }
+        let there = self.there(&now.link.org_id)?;
+        if !there.card.refs {
+            return Ok(None);
+        }
+        let ground = sides::ground(&now.books.artifacts, &self.artifact_id, by);
+        if ground.still_at(&self.artifact_id, expected).is_err() {
+            return Err(self.changed_since(&now));
+        }
+        let row = now.row(revision).ok_or_else(|| {
+            let why = format!("This artifact has no revision {revision}.");
+            OrgRefusal::new(404, REVISION_NOT_FOUND, why)
+        })?;
+        let theirs = row.org.as_ref();
+        let theirs = theirs.filter(|org| org.artifact_id == now.link.org_artifact_id);
+        let Some(theirs) = theirs.map(|org| org.revision) else {
+            let why = format!(
+                "Revision {revision} is only on this computer: {} never had it, and it is not \
+                 sent there. Publish what it says as a new version, or end the sharing first.",
+                now.link.org_id
+            );
+            return Err(OrgRefusal::new(409, "revision_local_only", why));
+        };
+        // What waits here is a revision too before another takes its place.
+        let apart = matches!(now.link.state, State::Conflict(..));
+        self.settle(if apart { Asking::Theirs } else { Asking::ByHand })?;
+        let Some(after) = self.now()?.filter(|after| after.link.state == State::Live) else {
+            return Ok(None);
+        };
+        // Whoever asks for it has read something else than what is there now.
+        let same = after.shown.says_itself() == now.shown.says_itself();
+        if expected.is_some() && !apart && !same {
+            return Err(self.changed_since(&after));
+        }
+        let mut asked = Map::new();
+        asked.insert("revision".to_owned(), json!(theirs));
+        asked.insert("expected_revision".to_owned(), json!(after.link.revision));
+        asked.extend(named_as_agent(by));
+        let path = format!("/v1/artifacts/{}/restore", after.link.org_artifact_id);
+        match there.server.post(&path, &Value::Object(asked)) {
+            Ok(made) => {
+                let changed = made["revision"].as_u64() != Some(after.link.revision);
+                // Whatever becomes of the next question, it is told here in the end.
+                self.app.org.desk().hears(&self.artifact_id, super::ANY);
+                if changed {
+                    self.settle(Asking::Itself)?;
+                }
+                Ok(Some(changed))
+            }
+            Err(why) if why.code == REVISION_CONFLICT => {
+                self.settle(Asking::Itself)?;
+                Err(self.now()?.map_or(why, |now| self.changed_since(&now)))
+            }
+            Err(why) => Err(why),
+        }
+    }
+
+    fn changed_since(&self, now: &Now) -> OrgRefusal {
+        let why = format!(
+            "This artifact was changed since: it is at revision {} now. Look at it again.",
+            now.number
+        );
+        OrgRefusal::new(409, REVISION_CONFLICT, why).with("current_revision", now.number)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    fn read(asked: Value) -> Result<(Value, bool), String> {
+        let read = readers(asked.as_object().unwrap());
+        read.map(|read| (Value::Object(read.fields), read.said))
+            .map_err(|why| why.code)
+    }
+
+    #[test]
+    fn it_is_for_everybody_there_unless_somebody_is_named() {
+        assert_eq!(read(json!({})), Ok((json!({ "scope": "org" }), false)));
+        let bob = json!([{ "user_id": "usr-bob", "role": "edit" }]);
+        assert_eq!(
+            read(json!({ "members": bob })),
+            Ok((json!({ "members": bob, "scope": "private" }), true))
+        );
+        assert_eq!(
+            read(json!({ "scope": "group:ops", "scope_role": "view", "source_room_id": "r1" })),
+            Ok((
+                json!({ "scope": "group:ops", "scope_role": "view", "source_room_id": "r1" }),
+                true
+            ))
+        );
+    }
+
+    #[test]
+    fn a_role_nobody_knows_is_refused() {
+        for asked in [
+            json!({ "scope_role": "owner" }),
+            json!({ "members": [{ "user_id": "usr-bob", "role": "owner" }] }),
+            json!({ "members": [{ "user_id": "", "role": "view" }] }),
+            json!({ "members": [{ "role": "view" }] }),
+            json!({ "members": "usr-bob" }),
+        ] {
+            assert_eq!(read(asked.clone()), Err("invalid_request".to_owned()), "{asked}");
+        }
+    }
+}

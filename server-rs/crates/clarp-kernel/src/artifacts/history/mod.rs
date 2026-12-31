@@ -35,7 +35,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use super::reports::{self, Page};
-use super::shared::Side;
+use super::shared::{Says, Side};
 use super::{Artifact, Refused, Why, browser_handoffs};
 use crate::media::MediaBook;
 
@@ -243,6 +243,18 @@ impl Revision {
             .find(|name| !name.is_empty())
             .cloned()
             .unwrap_or_else(|| self.number.to_string())
+    }
+
+    /// What it said, with the payload it kept, as a revision of this artifact.
+    fn says(&self, of: &Artifact, payload: Map<String, Value>) -> Says {
+        Says {
+            kind: self.kind.clone().unwrap_or_else(|| of.kind.clone()),
+            title: self.title.clone(),
+            summary: self.summary.clone(),
+            version_label: self.version_label.clone(),
+            payload,
+            page: self.page.clone(),
+        }
     }
 
     /// What a list shows of it, among the revisions of this artifact.

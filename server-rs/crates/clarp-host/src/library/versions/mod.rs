@@ -185,7 +185,8 @@ pub(crate) fn expected(data: &Map<String, Value>, key: &str) -> Result<Option<u6
 }
 
 /// An earlier revision brought back, as the artifact's next one. `expected`: the revision its
-/// caller read.
+/// caller read. Of an artifact that an organization has too it is brought back there, so that the
+/// two have one history.
 pub(crate) async fn restored(
     app: &App,
     reader: &Reader,
@@ -195,8 +196,19 @@ pub(crate) async fn restored(
     access: render_spec::Access,
 ) -> Result<Value, ApiError> {
     let member = changeable(app, reader, writer, id).await?;
+    let by = writer.author(app).await?;
+    is_open(&member, id, revision, &by).await?;
+    let there = crate::org::artifacts::restore(app, &by, id, revision, expected).await;
+    if let Some(changed) = there.map_err(of_org)? {
+        let row = left(app, &member, id, writer.side()).ok_or_else(missing)?;
+        let artifact = shown(app, row, "", access).await;
+        return Ok(json!({
+            "artifact": artifact, "changed": changed,
+            "current_revision": number_of(&member, id, writer.side()),
+        }));
+    }
     let edit = Edit {
-        by: writer.author(app).await?,
+        by,
         expected,
         published: true,
     };
@@ -209,7 +221,54 @@ pub(crate) async fn restored(
     let done = done.map_err(conflict)?;
     let changed = done.changed;
     let artifact = shown(app, done.row(writer.side()), "", access).await;
-    Ok(json!({ "artifact": artifact, "changed": changed }))
+    Ok(json!({
+        "artifact": artifact, "changed": changed,
+        "current_revision": number_of(&member, id, writer.side()),
+    }))
+}
+
+/// The revision an artifact is at for whoever reads this side of it: what a next change expects.
+fn number_of(member: &Member, id: &str, side: Side) -> Option<u64> {
+    let view = member.agent.view();
+    let book = &view.books.artifacts;
+    let artifact = book.get(id)?.for_side(side);
+    Some(book.current_revision(&artifact))
+}
+
+/// Refuses an agent a revision that others in an organization had a part in: it cannot read what
+/// it would bring back.
+async fn is_open(member: &Member, id: &str, revision: u64, by: &Author) -> Result<(), ApiError> {
+    if member.agent.view().books.history_unread {
+        member.agent.queue().await?;
+    }
+    let view = member.agent.view();
+    let wanted = Wanted::Number(revision);
+    let read = view.books.artifacts.history(id, wanted, sides::side_of(by));
+    let closed = read.is_err_and(|why| why.why == Why::Permission);
+    if !closed {
+        return Ok(());
+    }
+    let why = "others in the organization had a part in this revision: bring it back there, with \
+               `pod-admin org artifact restore`, or have the owner do it";
+    let body = json!({ "error": why, "code": "owner_only" });
+    Err(ApiError::custom(StatusCode::FORBIDDEN, why, body))
+}
+
+/// An artifact as it is now, for whoever changed it by a way that does not answer with it.
+fn left(app: &App, member: &Member, id: &str, side: Side) -> Option<Value> {
+    let view = member.agent.view();
+    let artifact = view.books.artifacts.get(id)?;
+    let now = app.clock.now_ms();
+    Some(Done::of(artifact, &member.record, &view.books.goals, now).row(side))
+}
+
+/// A refusal of an organization's, told as this Host tells its own about revisions.
+fn of_org(why: crate::org::server::OrgRefusal) -> ApiError {
+    let status = StatusCode::from_u16(why.status).unwrap_or(StatusCode::BAD_GATEWAY);
+    let mut body = Map::clone(&why.more);
+    body.insert("error".to_owned(), json!(why.message));
+    body.insert("code".to_owned(), json!(why.code));
+    ApiError::custom(status, why.message, Value::Object(body))
 }
 
 /// Changes what an artifact says: one revision, or none where it is refused or says nothing new.
@@ -237,7 +296,9 @@ pub(crate) async fn publish(
     let artifact = shown(app, done.row(side), "", access).await;
     // Chapters written for another recording are kept where they fit it, and never in silence.
     let kept = artifact["chapters"].as_array().map_or(0, Vec::len);
-    let mut answer = json!({ "artifact": artifact, "changed": changed });
+    let mut answer = json!({
+        "artifact": artifact, "changed": changed, "current_revision": number_of(member, id, side),
+    });
     if keeps_chapters && kept > 0 {
         answer["chapters_kept"] = json!(kept);
     }

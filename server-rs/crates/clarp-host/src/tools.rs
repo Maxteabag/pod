@@ -70,6 +70,33 @@ pub struct ToolAnswer {
     /// for has not happened yet. Nothing is printed and nothing is exited with meanwhile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub again_ms: Option<u64>,
+    /// Files the tool is to write where it was called, and to answer with what came of that
+    /// instead of all this. A tool that knows nothing of it ends with what stands beside it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub save: Option<Save>,
+}
+
+/// Files of the Host's that whoever called a tool wants to have. They are written on the
+/// caller's side, with the caller's rights and where the caller stands.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Save {
+    /// The file to write, or the folder to write into, as the caller typed it.
+    pub output: String,
+    /// It is a folder, and is made where there is none.
+    #[serde(default)]
+    pub folder: bool,
+    /// Another file takes the place of one that is there.
+    #[serde(default)]
+    pub force: bool,
+    pub files: Vec<Saved>,
+}
+
+/// One file of a [`Save`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Saved {
+    pub media_id: String,
+    /// Where the Host gives it out.
+    pub path: String,
 }
 
 impl ToolAnswer {
@@ -92,9 +119,8 @@ impl ToolAnswer {
     pub(crate) fn said(exit: i32, line: impl AsRef<str>) -> Self {
         Self {
             exit,
-            stdout: String::new(),
             stderr: format!("{}\n", line.as_ref()),
-            again_ms: None,
+            ..Self::default()
         }
     }
 
@@ -103,8 +129,7 @@ impl ToolAnswer {
         Self {
             exit,
             stdout: format!("{}\n", line.as_ref()),
-            stderr: String::new(),
-            again_ms: None,
+            ..Self::default()
         }
     }
 }

@@ -125,7 +125,7 @@ pub(crate) fn kept_page(pages: &dyn Blobs, page: &Page) -> Option<String> {
 }
 
 /// The payload a revision kept, whole. On a thread that may wait for the disk.
-pub(super) fn kept_body(bodies: &dyn Blobs, body: &Blob) -> Option<Map<String, Value>> {
+pub(crate) fn kept_body(bodies: &dyn Blobs, body: &Blob) -> Option<Map<String, Value>> {
     let most = usize::try_from(body.size).ok()?;
     let bytes = bodies.read(&body.name(), 0, most.checked_add(1)?).ok()?;
     if Blob::of(&bytes) != *body {

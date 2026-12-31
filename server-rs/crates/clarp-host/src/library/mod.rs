@@ -54,7 +54,7 @@ use crate::render_spec;
 use clarp_kernel::notify_events::Loc;
 
 mod actor_ops;
-pub(crate) use actor_ops::kept_page;
+pub(crate) use actor_ops::{kept_body, kept_page};
 mod artifact_routes;
 #[cfg(test)]
 pub(crate) use artifact_routes::artifact_rest_param;
@@ -101,7 +101,7 @@ pub(crate) use cache::{
 };
 pub(crate) use decision_routes::KEPT as DECISION_OWNERS;
 pub(crate) use decision_routes::{
-    DecisionRequest, asked_of, decide, decision_notice, publish_request, request,
+    DecisionRequest, ask_of, asked_of, decide, decision_notice, publish_request, request,
 };
 pub use listening::Desk as ListeningDesk;
 pub(crate) use makers::{Makers, holder_of, maker_of, readable, side_of};

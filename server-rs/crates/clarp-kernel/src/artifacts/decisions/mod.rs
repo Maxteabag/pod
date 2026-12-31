@@ -73,6 +73,10 @@ pub struct Decision {
     /// not the agent's own: the agent is told them once the user says yes, and never on a no.
     #[serde(default, skip_serializing_if = "is_false")]
     pub from_room: bool,
+    /// The Host carries out what is approved, and not the agent that asked. What the card says
+    /// beside the question is for the user alone: the agent is not told it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub by_host: bool,
 }
 
 /// How a request ended, on its way to the agent that asked.
@@ -134,6 +138,8 @@ pub struct Ask {
     pub input_hint: Option<Value>,
     /// Set by the Host alone, for what somebody in a room asked for ([`Decision::from_room`]).
     pub from_room: bool,
+    /// Set by the Host alone, for what it does itself ([`Decision::by_host`]).
+    pub by_host: bool,
 }
 
 impl Default for Ask {
@@ -158,6 +164,7 @@ impl Default for Ask {
             deadline_at: None,
             input_hint: None,
             from_room: false,
+            by_host: false,
         }
     }
 }
@@ -369,6 +376,7 @@ fn asked(ask: &Ask, now: i64) -> Result<(Decision, Option<Value>), Refused> {
         delivery: None,
         undone: 0,
         from_room: ask.from_room,
+        by_host: ask.by_host,
     };
     Ok((decision, payload))
 }
@@ -716,6 +724,27 @@ mod tests {
             let own = a_rooms_card(false, ended);
             assert!(delivery_prompt(&own).unwrap().contains(FROM_THE_ROOM));
         }
+    }
+
+    /// Names that others chose can stand on such a card. Its user reads them there; the agent that
+    /// asked hears how it ended, and none of them.
+    #[test]
+    fn what_the_host_does_itself_is_told_without_what_stood_beside_the_question() {
+        let card = |by_host: bool, choice: &str| {
+            let mut card = a_rooms_card(false, Some(json!(choice)));
+            card.payload.insert("name".into(), json!("bob from the payload"));
+            let decision = card.decision.as_mut().unwrap();
+            decision.context = "usr-bob is called bob.".into();
+            decision.by_host = by_host;
+            delivery_prompt(&card).unwrap()
+        };
+        let yes = card(true, "accepted");
+        assert!(yes.contains(FROM_THE_ROOM) && yes.contains("The Host does it"), "{yes}");
+        assert!(!yes.contains("Proceed with exactly"), "{yes}");
+        for told in [yes, card(true, "rejected")] {
+            assert!(!told.contains("called bob") && !told.contains("from the payload"), "{told}");
+        }
+        assert!(card(false, "accepted").contains("called bob"));
     }
 
     #[test]

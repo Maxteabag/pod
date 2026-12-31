@@ -10,17 +10,20 @@ use axum::http::Method;
 use clarp_backend::SESSION_ENV;
 use serde_json::{Map, Value, json};
 
-use super::{Ask, names, on_or_off, one_of, queried, whose};
+use super::{Ask, names, on_or_off, queried, whose};
 use crate::artifact_tool::{Parsed, parse};
 use crate::edge::{App, path_segment};
 use crate::org::server::TEXT_MOST;
-use crate::tools::ToolCall;
+use crate::tools::{ToolAnswer, ToolCall};
+
+mod artifact;
 
 /// The commands of this file, as they are typed.
-pub(super) const COMMANDS: [&str; 23] = [
+pub(super) const COMMANDS: [&str; 28] = [
     "org list",
     "org join",
     "org leave",
+    "org settings",
     "org invite create",
     "org bind",
     "org unbind",
@@ -37,7 +40,11 @@ pub(super) const COMMANDS: [&str; 23] = [
     "org artifact create",
     "org artifact update",
     "org artifact revisions",
+    "org artifact restore",
+    "org artifact download",
+    "org artifact sharing",
     "org artifact share",
+    "org artifact unshare",
     "org artifact sync",
     "org shield status",
     "org shield test",
@@ -107,23 +114,38 @@ fn text_of(path: &Path, named: &str) -> Result<String, String> {
 }
 
 /// Whether a command that was carried out says that something is not as it was asked to be, which
-/// is no success for a script: the shield let a case through, or a room was halted on this
-/// computer alone where all of it was to be.
+/// is no success for a script: the shield let a case through, a room was halted on this computer
+/// alone where all of it was to be, or what was to be shared, or to be shared no more, is not.
 pub(super) fn fell_short(command: &str, answer: &Value) -> bool {
     match command {
         "org shield test" => answer["ok"] != true,
         "org room stop" | "org room resume" => answer["room"].get("error").is_some(),
+        "org artifact share" | "org artifact sync" | "org artifact unshare" => {
+            artifact::fell_short(answer)
+        }
         _ => false,
     }
+}
+
+/// What a command that is about files has the tool do, once the Host answered at this address.
+/// `None`: the answer is all there is to it.
+pub(super) fn to_save(
+    command: &str,
+    rest: &[String],
+    address: &str,
+    answer: &Value,
+) -> Option<ToolAnswer> {
+    (command == "org artifact download").then(|| artifact::to_save(rest, address, answer))
 }
 
 fn read(command: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
     let mut words = command.split(' ').skip(1);
     match (words.next().unwrap_or_default(), words.next()) {
         ("room", Some(verb)) => room(verb, rest, caller),
-        ("artifact", Some(verb)) => artifact(verb, rest, caller),
+        ("artifact", Some(verb)) => artifact::read(verb, rest, caller),
         ("shield", Some(verb)) => shield(verb, rest, caller),
         ("invite", _) => invite(rest, caller),
+        ("settings", _) => settings(rest, caller),
         (verb, _) => membership(verb, rest, caller),
     }
 }
@@ -230,6 +252,26 @@ fn membership(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, S
             Ok(Ask::post("/agent-org", body))
         }
     }
+}
+
+/// `org settings`: what the owner decides there and what holds now, or a change of it.
+fn settings(rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
+    let valued = ["--org", "--contact-details", "--personal-agents-read"];
+    let parsed = parse(rest, &valued, &[], &[])?;
+    let path = format!("/orgs/{}/settings", org_of(&parsed, caller)?);
+    let mut body = Map::new();
+    if parsed.option("--contact-details").is_some() {
+        let said = parsed.choice("--contact-details", &["scrub", "keep"], "scrub")?;
+        body.insert("scrub_contact_info".to_owned(), json!(said == "scrub"));
+    }
+    if let Some(said) = parsed.option("--personal-agents-read") {
+        let on = on_or_off("--personal-agents-read", said)?;
+        body.insert("personal_agent_read".to_owned(), json!(on));
+    }
+    if body.is_empty() {
+        return Ok(Ask::get(path));
+    }
+    Ok(Ask::with(Method::PATCH, path, Value::Object(body)))
 }
 
 fn invite(rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
@@ -365,173 +407,6 @@ fn room(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, String>
         _ => {}
     }
     Ok(Ask::post(format!("{room}/{verb}"), Value::Object(body)))
-}
-
-// ---- what is published there -------------------------------------------------------------------
-
-/// The fields of an artifact's text.
-const WORDS: [(&str, &str); 4] = [
-    ("--title", "title"),
-    ("--summary", "summary"),
-    ("--content", "content"),
-    ("--content-type", "content_type"),
-];
-
-/// The text a command line gives for an artifact, a file's among it.
-fn words(parsed: &Parsed, caller: &Caller<'_>) -> Result<Map<String, Value>, String> {
-    let mut body = given(parsed, &WORDS);
-    if one_of(parsed, &["--content", "--file"])? == Some("--file") {
-        let named = parsed.option("--file").unwrap_or_default();
-        body.insert("content".to_owned(), json!((caller.file)(named)?));
-        if let Some(kind) = kind_of(named).filter(|_| !body.contains_key("content_type")) {
-            body.insert("content_type".to_owned(), json!(kind));
-        }
-    }
-    Ok(body)
-}
-
-/// What kind of text a file holds, by its name, where that is not Markdown: what the
-/// organization takes text for that nobody says the kind of.
-fn kind_of(name: &str) -> Option<&'static str> {
-    let kind = Path::new(name).extension()?.to_str()?.to_lowercase();
-    Some(match kind.as_str() {
-        "html" | "htm" => "text/html",
-        "csv" => "text/csv",
-        "json" => "application/json",
-        "txt" | "log" => "text/plain",
-        "svg" => "image/svg+xml",
-        _ => return None,
-    })
-}
-
-fn artifact(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
-    match verb {
-        "list" => {
-            let parsed = parse(rest, &["--org", "--query", "--scope"], &[], &[])?;
-            let path = format!("/orgs/{}/artifacts", org_of(&parsed, caller)?);
-            Ok(Ask::get(queried(
-                &path,
-                &[
-                    ("q", parsed.option("--query")),
-                    ("scope", parsed.option("--scope")),
-                ],
-            )))
-        }
-        "show" | "revisions" => {
-            let valued: &[&str] = match verb {
-                "show" => &["--org", "--revision"],
-                _ => &["--org"],
-            };
-            let parsed = parse(rest, valued, &[], &["org_artifact_id"])?;
-            let one = one(&parsed, caller)?;
-            if verb == "revisions" {
-                return Ok(Ask::get(format!("{one}/revisions")));
-            }
-            numbers(&parsed, &[("--revision", "")])?;
-            Ok(Ask::get(queried(
-                &one,
-                &[("revision", parsed.option("--revision"))],
-            )))
-        }
-        "create" => {
-            let valued = [
-                "--org",
-                "--title",
-                "--summary",
-                "--content",
-                "--content-type",
-                "--file",
-                "--scope",
-                "--room",
-            ];
-            let parsed = parse(rest, &valued, &[], &[])?;
-            let org_id = org_of(&parsed, caller)?;
-            needed(&parsed, "--title")?;
-            let mut body = words(&parsed, caller)?;
-            if !body.contains_key("content") {
-                return Err("one of --content, --file is required".to_owned());
-            }
-            body.extend(given(
-                &parsed,
-                &[("--scope", "scope"), ("--room", "source_room_id")],
-            ));
-            Ok(Ask::post(
-                format!("/orgs/{org_id}/artifacts"),
-                Value::Object(body),
-            ))
-        }
-        "update" => {
-            let valued = [
-                "--org",
-                "--revision",
-                "--title",
-                "--summary",
-                "--content",
-                "--content-type",
-                "--file",
-            ];
-            let parsed = parse(rest, &valued, &[], &["org_artifact_id"])?;
-            let one = one(&parsed, caller)?;
-            let mut body = words(&parsed, caller)?;
-            if body.is_empty() {
-                return Err("say what to change".to_owned());
-            }
-            needed(&parsed, "--revision")?;
-            body.extend(numbers(&parsed, &[("--revision", "expected_revision")])?);
-            Ok(Ask::with(Method::PUT, one, Value::Object(body)))
-        }
-        "share" => {
-            let valued = ["--org", "--scope", "--room"];
-            let parsed = parse(rest, &valued, &["--no-auto"], &["artifact_id"])?;
-            let org_id = parsed.option("--org").map(str::trim).or(caller.org_id);
-            let Some(org_id) = org_id.filter(|org_id| !org_id.is_empty()) else {
-                return Err("the following arguments are required: --org".to_owned());
-            };
-            let mut body = given(
-                &parsed,
-                &[("--scope", "scope"), ("--room", "source_room_id")],
-            );
-            body.insert("org_id".to_owned(), json!(org_id));
-            let auto_push = !parsed.flags.contains("--no-auto");
-            body.insert("auto_push".to_owned(), json!(auto_push));
-            let id = path_segment(&parsed.positional[0]);
-            Ok(Ask::post(
-                format!("/artifacts/{id}/share-to-org"),
-                Value::Object(body),
-            ))
-        }
-        _ => sync(rest),
-    }
-}
-
-/// One artifact of an organization, as it stands in an address.
-fn one(parsed: &Parsed, caller: &Caller<'_>) -> Result<String, String> {
-    let org_id = org_of(parsed, caller)?;
-    let id = path_segment(&parsed.positional[0]);
-    Ok(format!("/orgs/{org_id}/artifacts/{id}"))
-}
-
-/// `org artifact sync`: sends a shared artifact as it is now. With `--auto` it says whether that
-/// happens on its own from here on, with `--over` it replaces what somebody there wrote, and with
-/// `--stop` it is shared no more.
-fn sync(rest: &[String]) -> Result<Ask, String> {
-    let flags = ["--over", "--stop"];
-    let parsed = parse(rest, &["--org", "--auto"], &flags, &["artifact_id"])?;
-    let mut body = given(&parsed, &[("--org", "org_id")]);
-    if let Some(flag) = one_of(&parsed, &flags)? {
-        body.insert(flag.trim_start_matches('-').to_owned(), json!(true));
-    }
-    if let Some(said) = parsed.option("--auto") {
-        if parsed.flags.contains("--stop") {
-            return Err("argument --auto: not allowed with argument --stop".to_owned());
-        }
-        body.insert("auto_push".to_owned(), json!(on_or_off("--auto", said)?));
-    }
-    let id = path_segment(&parsed.positional[0]);
-    Ok(Ask::post(
-        format!("/artifacts/{id}/org-sync"),
-        Value::Object(body),
-    ))
 }
 
 // ---- the shield --------------------------------------------------------------------------------

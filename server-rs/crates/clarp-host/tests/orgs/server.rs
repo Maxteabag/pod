@@ -102,8 +102,10 @@ struct State {
     told: Vec<artifacts::OrgTold>,
     received: Vec<Received>,
     away: bool,
-    /// The address whose requests wait until they are let through.
+    /// The address whose requests wait until they are let through, for one method or for all.
     held: Option<String>,
+    /// The next request like this is carried out, and its answer never comes.
+    lost: Option<String>,
     /// It is from before a room could be read from its end.
     older: bool,
     /// It is from before artifacts were shared by reference.
@@ -204,6 +206,7 @@ impl OrgServer {
             received: Vec::new(),
             away: false,
             held: None,
+            lost: None,
             older: false,
             before_refs: false,
             cut: 0,
@@ -406,7 +409,12 @@ impl OrgServer {
         }
     }
 
-    /// Has every request to this address wait for its answer.
+    /// Has the next request like this (`PUT /v1/…`) be carried out, and its answer be lost.
+    pub fn loses(&self, request: &str) {
+        self.state().lost = Some(request.to_owned());
+    }
+
+    /// Has every request to this address wait for its answer; with a method before it only those.
     pub fn holds(&self, path: &str) {
         self.state().held = Some(path.to_owned());
     }

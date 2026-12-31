@@ -423,17 +423,37 @@ fn what_nobody_touched_is_spelled_as_its_owner_spelled_it() {
         Named::There(id) => Some(format!("/media/asset_{}", id.trim_start_matches("med_"))),
         _ => None,
     };
-    assert_eq!(there.written_as(&own, &there, &mut name), own);
+    let mut write = |line: &str| renamed(line, &mut name);
+    assert_eq!(there.written_as(&own, &there, &mut write), own);
 
     // What somebody else wrote names its files the plain way, and so does a line that was changed.
     let text = there.text.clone().unwrap().replace("End", "![c](/v1/media/med_c), says bob");
     let now = Said { text: Some(text.replace("[b]", "[B]")), ..there.clone() };
-    let back = now.written_as(&own, &there, &mut name);
+    let back = now.written_as(&own, &there, &mut write);
     assert_eq!(
         back.text.as_deref(),
         Some("![a](clarp-media://asset/asset_a)\n![a](/media/asset_a)\n[B](/media/asset_b)\n![c](/media/asset_c), says bob\n")
     );
     assert_eq!(back.payload, own.payload);
+}
+
+/// Others may have newer computers, or programs of their own that say anything.
+#[test]
+fn what_cannot_be_shown_as_its_kind_is_shown_as_its_words() {
+    let hologram = Said {
+        kind: "hologram".into(),
+        title: "Plan".into(),
+        payload: json!({ "depth": 3 }).as_object().cloned().unwrap(),
+        ..Said::default()
+    };
+    let shown = hologram.plainly();
+    assert_eq!((shown.kind.as_str(), shown.title.as_str()), ("document", "Plan"));
+    assert_eq!(shown.text.as_deref(), Some("- **depth**: 3\n"));
+    assert!(shown.payload.is_empty());
+    let page = Said { kind: "html_form".into(), text: Some("<p>One</p>".into()), ..hologram };
+    let shown = page.plainly();
+    assert_eq!((shown.kind.as_str(), shown.text.as_deref()), ("html_form", Some("<p>One</p>")));
+    assert_eq!(shown.payload["read_only"], true, "it takes no answers");
 }
 
 /// A server that keeps no kind and no fields answers with what it does keep.
@@ -448,8 +468,15 @@ fn what_an_older_server_does_not_tell_is_as_it_was_sent() {
         there
     };
     for sent in every_kind() {
-        let there = Value::Object(older(&sent, 1));
-        assert_eq!(Said::read_over(&sent, &there).unwrap().said, sent, "{there}");
+        let mut there = older(&sent, 1);
+        let whole = Value::Object(there.clone());
+        assert_eq!(Said::read_over(&sent, &whole).unwrap().said, sent, "{whole}");
+        // A server that does keep them has none of what an older Host published.
+        for name in ["artifact_kind", "payload", "version_label"] {
+            there.insert(name.to_owned(), Value::Null);
+        }
+        let whole = Value::Object(there);
+        assert_eq!(Said::read_over(&sent, &whole).unwrap().said, sent, "{whole}");
     }
     // Others there changed the text, or the title.
     let sent = document("One\n");

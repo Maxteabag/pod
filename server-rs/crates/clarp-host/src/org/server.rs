@@ -4,19 +4,24 @@
 //! carries the sign-in back is no answer.
 
 use std::fmt;
-use std::io::Read;
+use std::fs::File;
+use std::io::{Read, Write as _};
 use std::time::Duration;
 
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use sha2::{Digest as _, Sha256};
 
 use crate::edge::ApiError;
 
 /// The largest answer read: a room's history, or an artifact with its content.
 const MOST: u64 = 16 * 1024 * 1024;
-/// The largest file an organization's server takes.
-pub(crate) const MEDIA_MOST: usize = 50 * 1024 * 1024;
+/// The largest file that is brought to an organization's server or fetched from one, whatever it
+/// says it takes; and what one takes that does not say.
+pub(crate) const MEDIA_MOST: u64 = 75 * 1024 * 1024;
+const MEDIA_UNTOLD: u64 = 50 * 1024 * 1024;
 /// The longest text sent as text. It is as long as it stands in a request, which the server
 /// takes up to 2 MiB of.
 pub(crate) const TEXT_MOST: usize = 1_500_000;
@@ -70,6 +75,21 @@ impl OrgRefusal {
         Self::new(404, "org_not_joined", why)
     }
 
+    /// Its server cannot do this yet. Nothing was changed.
+    pub(crate) fn outdated() -> Self {
+        let why = "This organization's server needs an update.";
+        Self::new(409, "org_server_outdated", why)
+    }
+
+    /// Whether this member cannot read it there: it is gone, or was never for them. The two are
+    /// one to whoever asks.
+    pub(crate) fn no_access(&self) -> bool {
+        matches!(
+            (self.status, self.code.as_str()),
+            (403, "forbidden") | (404, "artifact_not_found")
+        )
+    }
+
     /// Its server does not know this computer's sign-in, or has withdrawn it. Never told as 401:
     /// to an app that means its own pairing with this Host.
     pub(crate) fn signed_out(base: &str) -> Self {
@@ -111,6 +131,31 @@ impl IntoResponse for OrgRefusal {
     fn into_response(self) -> Response {
         ApiError::from(self).into_response()
     }
+}
+
+/// What an organization's server can do, as its card says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Card {
+    /// It keeps what an artifact is and all of its fields, puts two changes together, and lets an
+    /// artifact's owner say who reads it.
+    pub refs: bool,
+    /// The largest file it takes.
+    pub media_bytes: u64,
+}
+
+/// What a server says of a file before it is fetched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct About {
+    pub bytes: u64,
+    pub content_type: String,
+}
+
+/// A file that was fetched whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Fetched {
+    pub bytes: u64,
+    pub sha256: String,
+    pub content_type: String,
 }
 
 /// One membership's way to its server. The calls block: they are made off the Host's runtime.
@@ -158,9 +203,107 @@ impl Server {
         self.read(request.send_json(body))
     }
 
+    pub(crate) fn put(&self, path: &str, body: &Value) -> Result<Value, OrgRefusal> {
+        let request = self.signed(self.http.put(self.at(path)));
+        self.read(request.send_json(body))
+    }
+
     pub(crate) fn delete(&self, path: &str) -> Result<Value, OrgRefusal> {
         let request = self.signed(self.http.delete(self.at(path)));
         self.read(request.call())
+    }
+
+    /// What it says it can do. One without a card can do what they all could.
+    pub(crate) fn card(&self) -> Result<Card, OrgRefusal> {
+        let card = match self.get("/v1/peers/self/card") {
+            Err(why) if why.status == 404 => Value::Null,
+            card => card?,
+        };
+        let can = card["capabilities"].as_array().into_iter().flatten();
+        let most = card["limits"]["media_bytes"].as_u64();
+        Ok(Card {
+            refs: can.filter_map(Value::as_str).any(|can| can == "artifact_refs"),
+            media_bytes: most.unwrap_or(MEDIA_UNTOLD).min(MEDIA_MOST),
+        })
+    }
+
+    /// How large a file is and what it is said to be. Its first byte is asked for: an answer about
+    /// a part tells the size of the whole.
+    pub(crate) fn about(&self, media_id: &str) -> Result<About, OrgRefusal> {
+        let request = self.http.get(self.at(&format!("/v1/media/{media_id}")));
+        let request = self.signed_for(request, "*/*").header("Range", "bytes=0-0");
+        let answered = request.call();
+        let response = answered.map_err(|_| OrgRefusal::unreachable(&self.base))?;
+        let told = Told::of(response.headers());
+        let bytes = match response.status().as_u16() {
+            200 => told.bytes,
+            206 | 416 => told.of_bytes,
+            _ => return Err(self.read(Ok(response)).err().unwrap_or_else(|| self.not_read())),
+        };
+        Ok(About {
+            bytes: bytes.ok_or_else(|| self.not_read())?,
+            content_type: told.content_type,
+        })
+    }
+
+    fn not_read(&self) -> OrgRefusal {
+        OrgRefusal::unreadable(&self.base)
+    }
+
+    /// Fetches a file into `to`, piece by piece. It is all there and is what the server says it
+    /// is, or this is an error: then nothing in `to` is of any use.
+    pub(crate) fn download(&self, media_id: &str, to: &mut File) -> Result<Fetched, OrgRefusal> {
+        let slow = http(Some(Duration::from_secs(300)));
+        let request = slow.get(self.at(&format!("/v1/media/{media_id}")));
+        let answered = self.signed_for(request, "*/*").call();
+        let mut response = answered.map_err(|_| OrgRefusal::unreachable(&self.base))?;
+        if response.status().as_u16() != 200 {
+            return match self.read(Ok(response)) {
+                Err(refusal) => Err(refusal),
+                Ok(_) => Err(OrgRefusal::unreadable(&self.base)),
+            };
+        }
+        let told = Told::of(response.headers());
+        if told.bytes.is_some_and(|bytes| bytes > MEDIA_MOST) {
+            return Err(too_large());
+        }
+        let most = told.bytes.unwrap_or(MEDIA_MOST);
+        let mut from = response.body_mut().as_reader().take(most + 1);
+        let (mut bytes, mut digest) = (0_u64, Sha256::new());
+        let mut piece = vec![0; 64 * 1024];
+        loop {
+            let read = from.read(&mut piece).map_err(|_| self.broke_off(media_id))?;
+            if read == 0 {
+                break;
+            }
+            bytes += read as u64;
+            digest.update(&piece[..read]);
+            to.write_all(&piece[..read]).map_err(not_written)?;
+        }
+        let sha256 = format!("{:x}", digest.finalize());
+        if bytes > MEDIA_MOST {
+            return Err(too_large());
+        }
+        if told.bytes.is_some_and(|told| told != bytes)
+            || told.sha256.is_some_and(|told| told != sha256)
+        {
+            return Err(self.broke_off(media_id));
+        }
+        to.sync_all().map_err(not_written)?;
+        Ok(Fetched {
+            bytes,
+            sha256,
+            content_type: told.content_type,
+        })
+    }
+
+    /// A file that is not all there, or is another one than it is called.
+    fn broke_off(&self, media_id: &str) -> OrgRefusal {
+        let why = format!(
+            "The file {media_id} did not come whole from the organization's server at {}.",
+            self.base
+        );
+        OrgRefusal::new(502, "media_broken", why)
     }
 
     pub(crate) fn upload(&self, content_type: &str, bytes: &[u8]) -> Result<Value, OrgRefusal> {
@@ -253,7 +396,46 @@ impl Server {
     }
 }
 
-fn http(within: Option<Duration>) -> ureq::Agent {
+/// What the head of an answer says of the file that follows.
+struct Told {
+    bytes: Option<u64>,
+    /// How large the whole is that this is a part of.
+    of_bytes: Option<u64>,
+    /// The digest a server names its files by.
+    sha256: Option<String>,
+    content_type: String,
+}
+
+impl Told {
+    fn of(headers: &HeaderMap) -> Self {
+        let field = |name| headers.get(name).and_then(|value| value.to_str().ok());
+        let named = field(header::ETAG).map(|tag| tag.trim_start_matches("W/").trim_matches('"'));
+        let digest = |tag: &&str| {
+            tag.len() == 64 && tag.bytes().all(|byte| byte.is_ascii_hexdigit())
+        };
+        Self {
+            bytes: field(header::CONTENT_LENGTH).and_then(|bytes| bytes.parse().ok()),
+            of_bytes: field(header::CONTENT_RANGE)
+                .and_then(|range| range.rsplit_once('/'))
+                .and_then(|(_, whole)| whole.trim().parse().ok()),
+            sha256: named.filter(digest).map(str::to_ascii_lowercase),
+            content_type: field(header::CONTENT_TYPE).unwrap_or_default().to_owned(),
+        }
+    }
+}
+
+fn too_large() -> OrgRefusal {
+    let most = MEDIA_MOST / (1024 * 1024);
+    let why = format!("This file is larger than one from an organization may be ({most} MiB).");
+    OrgRefusal::new(413, "media_too_large", why)
+}
+
+#[allow(clippy::needless_pass_by_value, reason = "it stands behind map_err")]
+fn not_written(why: std::io::Error) -> OrgRefusal {
+    OrgRefusal::new(503, "not_kept", format!("The file could not be written: {why}"))
+}
+
+pub(crate) fn http(within: Option<Duration>) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(within)
         .max_redirects(0)
@@ -298,6 +480,8 @@ pub(crate) enum Line {
     /// The server says that it is there, and nothing more.
     Alive,
     Event(Event),
+    /// Everything up to this place in the stream was read: from here it goes on another time.
+    At(u64),
 }
 
 /// Reads a stream until it ends, `each` says to stop, or it breaks.
@@ -308,6 +492,7 @@ pub(crate) fn read_events(
     use std::io::BufRead as _;
     let mut lines = std::io::BufReader::new(stream);
     let mut event = Event::default();
+    let mut at = None;
     let mut line = Vec::new();
     loop {
         line.clear();
@@ -326,12 +511,19 @@ pub(crate) fn read_events(
             if !whole.data.is_empty() && each(Line::Event(whole)).is_break() {
                 return Ok(());
             }
+            if let Some(at) = at.take()
+                && each(Line::At(at)).is_break()
+            {
+                return Ok(());
+            }
         } else if text.starts_with(':') {
             if each(Line::Alive).is_break() {
                 return Ok(());
             }
         } else if let Some(name) = text.strip_prefix("event:") {
             event.name = name.trim().to_string();
+        } else if let Some(id) = text.strip_prefix("id:") {
+            at = id.trim().parse().ok();
         } else if let Some(data) = text.strip_prefix("data:") {
             if !event.data.is_empty() {
                 event.data.push('\n');

@@ -7,7 +7,7 @@ use clarp_artifacts::model::AUDIO_SECTIONS;
 use clarp_artifacts::native_ui;
 use serde_json::{Map, Value, json};
 
-use super::super::shared::Side;
+use super::super::shared::{Says, Side};
 use super::super::{Artifact, ArtifactBook, Refused, chapters, forbid, refuse, reports};
 use super::{
     Author, Blob, Change, History, One, Page, Past, REVISION_NOT_FOUND, Revision, RevisionRecord,
@@ -39,7 +39,7 @@ pub fn shown_payload(
 
 impl ArtifactBook {
     /// The revisions that are rows of the log, the oldest first.
-    pub(in crate::artifacts) fn rows(&self, artifact_id: &str) -> &[Revision] {
+    pub fn rows(&self, artifact_id: &str) -> &[Revision] {
         self.histories
             .get(artifact_id)
             .map_or(&[], |rows| rows.as_slice())
@@ -116,6 +116,25 @@ impl ArtifactBook {
             });
         }
         past
+    }
+
+    /// What an artifact said at one of its revisions, whatever became of its files since. `None`:
+    /// it has none with this number, or the bytes of it are not on this computer. `body` reads
+    /// what is kept beside the log.
+    pub fn said_at(
+        &self,
+        artifact_id: &str,
+        number: u64,
+        body: &dyn Fn(&Blob) -> Option<Map<String, Value>>,
+    ) -> Option<Says> {
+        let artifact = self.any(artifact_id)?;
+        let past = self.past(artifact);
+        let found = past.iter().rfind(|past| past.revision.number == number)?;
+        let payload = match found.here {
+            Some(here) => here.clone(),
+            None => body(&found.revision.body)?,
+        };
+        Some(found.revision.says(artifact, payload))
     }
 
     /// Whether a page once had this version, and if so whether it said the same then.

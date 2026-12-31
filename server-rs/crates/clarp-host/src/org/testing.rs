@@ -9,6 +9,7 @@ use axum::http::Method;
 use clarp_kernel::conversation::Message;
 use clarp_kernel::turn::Admission;
 use clarp_kernel::turn_identity::{KEY_BYTES, Standing, TURN_ENV, make};
+use clarp_ports::clock::Clock as _;
 use clarp_protocol::requests::CreateAgentRequest;
 use serde_json::{Value, json};
 
@@ -19,7 +20,7 @@ use crate::unkept::at_the_port::{Place, place};
 
 #[path = "../../tests/orgs/server.rs"]
 mod server;
-pub(crate) use server::{OrgServer, Says};
+pub(crate) use server::{Broken, OrgServer, Received, Says};
 
 /// A folder of its own for one test, gone with it.
 pub(crate) struct Scratch(PathBuf);
@@ -52,7 +53,7 @@ pub(crate) struct Host {
     pub(crate) data: Scratch,
     /// The token of one turn of each agent that asked something.
     turns: tokio::sync::Mutex<HashMap<String, String>>,
-    _place: Place,
+    place: Place,
 }
 
 /// What a tool printed.
@@ -83,8 +84,14 @@ impl Host {
             app,
             data,
             turns: tokio::sync::Mutex::default(),
-            _place: place,
+            place,
         }
+    }
+
+    /// Sets this Host's clock to the time it is. It stands still in between.
+    pub(crate) fn sets_its_clock(&self) {
+        let clock = &self.place.clock;
+        clock.advance_ms(crate::org::members::now_ms() - clock.now_ms());
     }
 
     /// Has the owner join as this person, who belongs to the organization already.
@@ -93,6 +100,22 @@ impl Host {
         let (status, said) = self.asks(Method::POST, "/orgs", asked).await;
         assert_eq!(status, 201, "{said}");
         said["org"].clone()
+    }
+
+    /// Changes the policy of an organization this Host has joined, and waits until it goes by it.
+    pub(crate) async fn goes_by(
+        &self,
+        org: &OrgServer,
+        change: impl FnOnce(&mut serde_json::Map<String, Value>),
+    ) {
+        org.policy(change);
+        let joined = self.app.org.members().into_iter();
+        let member = joined.into_iter().find(|member| member.joined().url == org.url).unwrap();
+        until("the policy", async || {
+            member.look_now();
+            member.state.revision() == org.revision()
+        })
+        .await;
     }
 
     /// A new agent, which works for this organization or for the owner alone.

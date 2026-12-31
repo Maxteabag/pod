@@ -57,7 +57,7 @@ impl Scene {
     async fn arrives(&self, id: &str, revision: u64, says: Says, texts: Vec<(Page, String)>) {
         let arrival = Arrival {
             says,
-            org: by(revision, "bob"),
+            org: Some(by(revision, "bob")),
             others: true,
             author: Author::Unknown,
             restored_from: None,

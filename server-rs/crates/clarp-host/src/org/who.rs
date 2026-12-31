@@ -3,8 +3,9 @@
 //! The owner may do everything. An agent that works for the organization reads and writes in it,
 //! and in no other. One that works for the owner alone looks after what this computer belongs to
 //! and brings things into an organization, and reads nothing there: what is kept there stays with
-//! those who work for it. Another organization's agent, and a tool that cannot say whose turn it
-//! is, may do nothing.
+//! those who work for it. Where the organization leaves it to its members and the owner has said
+//! so, it reads what is published there, and nothing else. Another organization's agent, and a
+//! tool that cannot say whose turn it is, may do nothing.
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
@@ -23,6 +24,8 @@ pub(crate) enum Wants<'a> {
     Into(&'a str),
     /// To read what is said and kept in this one.
     Out(&'a str),
+    /// To read what is published in this one, for everybody there or for a group.
+    Published(&'a str),
 }
 
 /// Whether this one may do that here.
@@ -37,6 +40,9 @@ pub(crate) fn allowed(orgs: &Orgs, reader: &Reader, wants: Wants<'_>) -> Result<
         }
     };
     let personal = of.is_none();
+    let stays = "What is said and kept in an organization is read by the owner and by the agents \
+                 that work for it. Ask one of those, or have an agent work for it: pod-admin org \
+                 bind.";
     let (may, why) = match wants {
         Wants::Belong => (
             personal,
@@ -47,11 +53,12 @@ pub(crate) fn allowed(orgs: &Orgs, reader: &Reader, wants: Wants<'_>) -> Result<
             personal || orgs.works_for(of, org_id),
             "This agent works for another organization.",
         ),
-        Wants::Out(org_id) => (
-            orgs.works_for(of, org_id),
-            "What is said and kept in an organization is read by the owner and by the agents that \
-             work for it. Ask one of those, or have an agent work for it: pod-admin org bind.",
-        ),
+        Wants::Out(org_id) => (orgs.works_for(of, org_id), stays),
+        Wants::Published(org_id) => {
+            let org = orgs.reach(org_id).filter(|_| personal);
+            let let_in = org.is_some_and(|org| org.personal_agent_read());
+            (orgs.works_for(of, org_id) || let_in, stays)
+        }
     };
     if may {
         Ok(())
@@ -107,7 +114,8 @@ mod tests {
             allowed(&orgs, reader, wants).map_err(|why| (why.status, why.code))
         };
         let (into, out) = (Wants::Into("org-alpha"), Wants::Out("org-alpha"));
-        for wants in [Wants::Belong, into, out] {
+        let published = Wants::Published("org-alpha");
+        for wants in [Wants::Belong, into, out, published] {
             assert_eq!(may(&Reader::Owner, wants), Ok(()));
             for nobody in [Reader::Unknown, Reader::Elsewhere] {
                 let refused = Err((403, "owner_only".to_string()));
@@ -119,8 +127,9 @@ mod tests {
         assert_eq!(may(&alphas, Wants::Belong), refused);
         assert_eq!(may(&alphas, into), Ok(()));
         assert_eq!(may(&alphas, out), Ok(()));
+        assert_eq!(may(&alphas, published), Ok(()));
         let betas = agent(Some("org-beta"));
-        for wants in [Wants::Belong, into, out] {
+        for wants in [Wants::Belong, into, out, published] {
             assert_eq!(may(&betas, wants), refused);
         }
         // The owner's own agent joins, invites and shares, and reads nothing there.
@@ -128,5 +137,6 @@ mod tests {
         assert_eq!(may(&personal, Wants::Belong), Ok(()));
         assert_eq!(may(&personal, into), Ok(()));
         assert_eq!(may(&personal, out), refused);
+        assert_eq!(may(&personal, published), refused);
     }
 }

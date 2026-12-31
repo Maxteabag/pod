@@ -236,14 +236,7 @@ impl ArtifactBook {
         if let Some(file) = lost_file(&payload, ctx.published) {
             return Err(lost(&format!("the file {file}")));
         }
-        Ok(Says {
-            kind: revision.kind.clone().unwrap_or_else(|| artifact.kind.clone()),
-            title: revision.title.clone(),
-            summary: revision.summary.clone(),
-            version_label: revision.version_label.clone(),
-            payload,
-            page: revision.page.clone(),
-        })
+        Ok(revision.says(artifact, payload))
     }
 
     /// An artifact for each of these published files that one names, now or in any revision of it.

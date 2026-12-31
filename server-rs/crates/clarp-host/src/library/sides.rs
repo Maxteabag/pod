@@ -62,7 +62,7 @@ pub(super) fn side_of(by: &Author) -> Side {
 }
 
 /// The book a change is made in: the artifact as whoever makes it was shown it.
-pub(super) fn ground<'a>(
+pub(crate) fn ground<'a>(
     book: &'a ArtifactBook,
     artifact_id: &str,
     by: &Author,

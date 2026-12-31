@@ -164,6 +164,9 @@ pub(super) async fn run(app: &App, call: &ToolCall, owner_token: bool) -> Option
     if !(200..300).contains(&status) {
         return Some(refused_by_host(status, &answer));
     }
+    if let Some(save) = org::to_save(command, rest, &ask.path, &answer) {
+        return Some(save);
+    }
     Some(match command {
         "persona list" => shown(&answer["personas"]),
         "coordination show" => shown(&coordination_of(&answer)),

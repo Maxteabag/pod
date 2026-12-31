@@ -76,7 +76,7 @@ pub(crate) async fn publish_request(
 }
 
 /// What a request for a decision asks, from its fields.
-pub(super) fn ask_of(data: &Map<String, Value>) -> Ask {
+pub(crate) fn ask_of(data: &Map<String, Value>) -> Ask {
     let given = |key: &str, otherwise: Value| data.get(key).cloned().unwrap_or(otherwise);
     Ask {
         title: said(data, "title", "Decision"),
@@ -98,6 +98,7 @@ pub(super) fn ask_of(data: &Map<String, Value>) -> Ask {
         deadline_at: data.get("deadline_at").cloned(),
         input_hint: data.get("input_hint").cloned(),
         from_room: false,
+        by_host: false,
     }
 }
 

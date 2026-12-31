@@ -194,10 +194,11 @@ host-activity		usage: pod-admin host-activity [-h]
 artifact-export		usage: pod-admin artifact-export [-h] artifact_id
 playback-report	--set	usage: pod-admin playback-report [-h] --set JSON artifact_id
 oracle meta-key		usage: pod-admin oracle meta-key [-h] api_key
-org		usage: pod-admin org [-h] {list,join,leave,invite,bind,unbind,room,artifact,shield} ...
+org		usage: pod-admin org [-h] {list,join,leave,settings,invite,bind,unbind,room,artifact,shield} ...
 org list		usage: pod-admin org list [-h]
 org join	--url --token --org --host-name	usage: pod-admin org join [-h] [--host-name NAME] (LINK [--url URL] | --url URL --token CODE_OR_TOKEN [--org ORG])   (- for one value reads it from standard input)
 org leave	--org	usage: pod-admin org leave [-h] --org ORG
+org settings	--org --contact-details --personal-agents-read	usage: pod-admin org settings [-h] [--org ORG] [--contact-details {scrub,keep}] [--personal-agents-read {on,off}]   (without an option it shows what holds; only the owner in person changes it)
 org invite		usage: pod-admin org invite [-h] {create} ...
 org invite create	--org --email --name --role --groups --rooms --ttl	usage: pod-admin org invite create [-h] [--org ORG] --email EMAIL [--name NAME] [--role ROLE] [--groups SLUG,SLUG] [--rooms ROOM,ROOM] [--ttl SECONDS]
 org bind	--session --org	usage: pod-admin org bind [-h] [--session SESSION] --org ORG
@@ -211,14 +212,18 @@ org room send	--org --room --text --session --reply-to --mention --artifact	usag
 org room history	--org --room --after --limit	usage: pod-admin org room history [-h] [--org ORG] --room ROOM [--after SEQ] [--limit N]
 org room stop	--org --room	usage: pod-admin org room stop [-h] [--org ORG] --room ROOM [--here]
 org room resume	--org --room	usage: pod-admin org room resume [-h] [--org ORG] --room ROOM [--here]
-org artifact		usage: pod-admin org artifact [-h] {list,show,create,update,revisions,share,sync} ...
-org artifact list	--org --query --scope	usage: pod-admin org artifact list [-h] [--org ORG] [--query WORDS] [--scope {private,org,group:SLUG}]
+org artifact		usage: pod-admin org artifact [-h] {list,show,create,update,revisions,restore,download,sharing,share,unshare,sync} ...
+org artifact list	--org --query --scope --kind	usage: pod-admin org artifact list [-h] [--org ORG] [--query WORDS] [--scope {private,org,group:SLUG,room:ROOM}] [--kind KIND]
 org artifact show	--org --revision	usage: pod-admin org artifact show [-h] [--org ORG] [--revision N] org_artifact_id
-org artifact create	--org --title --summary --content --content-type --file --scope --room	usage: pod-admin org artifact create [-h] [--org ORG] --title TITLE (--content TEXT | --file FILE) [--summary TEXT] [--content-type TYPE] [--scope {private,org,group:SLUG}] [--room ROOM]   (--content - reads it from standard input)
-org artifact update	--org --revision --title --summary --content --content-type --file	usage: pod-admin org artifact update [-h] [--org ORG] --revision N [--title TITLE] [--content TEXT | --file FILE] [--summary TEXT] [--content-type TYPE] org_artifact_id
-org artifact revisions	--org	usage: pod-admin org artifact revisions [-h] [--org ORG] org_artifact_id
-org artifact share	--org --scope --room	usage: pod-admin org artifact share [-h] [--org ORG] [--no-auto] [--scope {private,org,group:SLUG}] [--room ROOM] artifact_id
-org artifact sync	--org --auto	usage: pod-admin org artifact sync [-h] [--org ORG] [--auto {on,off}] [--over | --stop] artifact_id
+org artifact create	--org --title --summary --content --content-type --version-label --file --scope --role --with --room	usage: pod-admin org artifact create [-h] [--org ORG] --title TITLE (--content TEXT | --file FILE) [--summary TEXT] [--content-type TYPE] [--version-label TEXT] [--scope {private,org,group:SLUG}] [--role {view,edit}] [--with USER:ROLE ...] [--room ROOM]   (--content - reads it from standard input; --with may be given more than once)
+org artifact update	--org --revision --title --summary --content --content-type --version-label --file	usage: pod-admin org artifact update [-h] [--org ORG] --revision N [--title TITLE] [--content TEXT | --file FILE] [--summary TEXT] [--content-type TYPE] [--version-label TEXT] org_artifact_id   (--revision is the one you have read)
+org artifact revisions	--org --before --limit	usage: pod-admin org artifact revisions [-h] [--org ORG] [--before N] [--limit N] org_artifact_id
+org artifact restore	--org --revision	usage: pod-admin org artifact restore [-h] [--org ORG] --revision N org_artifact_id   (--revision is the one to bring back, as the organization counts them)
+org artifact download	--org --output --media	usage: pod-admin org artifact download [-h] [--org ORG] --output PATH [--media MEDIA_ID | --all] [--force] org_artifact_id   (without --media or --all it is the file the artifact is; --all writes every file it shows into the folder PATH)
+org artifact sharing	--org --scope --role --with --without	usage: pod-admin org artifact sharing [-h] [--org ORG] [--scope {private,org,group:SLUG}] [--role {view,edit}] [--with USER:ROLE ...] [--without USER ...] org_artifact_id   (without an option it shows who can read it)
+org artifact share	--org --scope --role --with --room	usage: pod-admin org artifact share [-h] [--org ORG] [--no-auto] [--scope {private,org,group:SLUG}] [--role {view,edit}] [--with USER:ROLE ...] [--room ROOM] artifact_id
+org artifact unshare	--org	usage: pod-admin org artifact unshare [-h] [--org ORG] artifact_id
+org artifact sync	--org --auto	usage: pod-admin org artifact sync [-h] [--org ORG] [--auto {on,off}] [--over | --theirs | --stop] artifact_id
 org shield		usage: pod-admin org shield [-h] {status,test} ...
 org shield status	--org	usage: pod-admin org shield status [-h] [--org ORG]
 org shield test	--org --session --cases	usage: pod-admin org shield test [-h] [--org ORG] [--live | --session SESSION] [--cases CASE,CASE]

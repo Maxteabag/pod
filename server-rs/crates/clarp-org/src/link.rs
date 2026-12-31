@@ -36,10 +36,6 @@ pub struct Pending {
     pub author: String,
     /// When the first change was made that is not there yet.
     pub since: i64,
-    /// The revision here that was sent last. An answer that came late, or never, is known by it:
-    /// the organization has what this revision says, whatever was written since.
-    #[serde(skip)]
-    pub sent: Option<u64>,
 }
 
 /// A change made there that does not go together with the one that waits here.
@@ -58,6 +54,27 @@ pub struct Begun {
     pub since: i64,
     /// Who is to read it.
     pub asked: Map<String, Value>,
+    /// What went out without an answer that is known here. `None`: nothing did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent: Option<First>,
+    /// Its owner took it back since. If it turns out to be there, it ends there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ends: bool,
+}
+
+/// A first version as it was sent. An answer that never came is known by it: an artifact of this
+/// member's that says this and was not there before is the one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct First {
+    /// The revision here that it says.
+    pub number: u64,
+    pub title: String,
+    /// The digest of its text.
+    pub sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media_id: Option<String>,
+    /// What this member had there before.
+    pub known: Vec<String>,
 }
 
 /// How what is shown here and what the organization has stand to each other.
@@ -109,6 +126,9 @@ pub struct OrgLink {
     pub failed: Option<String>,
     /// The owner shared it in person, and no agent on its own.
     pub by_owner: bool,
+    /// The last revision here that says what the owner wrote where others wrote something else
+    /// since, and could not see what stood there. In no version of theirs is it to be found.
+    pub written_over: Option<u64>,
     /// The files of it the organization has, by the id each has here: none is sent twice.
     pub files: BTreeMap<String, Upload>,
 }
@@ -127,6 +147,7 @@ impl OrgLink {
             taken_out: TakenOut::default(),
             failed: None,
             by_owner,
+            written_over: None,
             files: BTreeMap::new(),
         }
     }
@@ -140,7 +161,6 @@ impl OrgLink {
                     base_revision: self.revision,
                     author: author.to_owned(),
                     since: now,
-                    sent: None,
                 });
             }
             State::Sending(pending) | State::Conflict(pending, _) => {
@@ -157,29 +177,27 @@ impl OrgLink {
     pub fn based_on(&mut self, revision: u64) {
         if let State::Sending(pending) | State::Conflict(pending, _) = &mut self.state {
             pending.base_revision = revision;
-            pending.sent = None;
         }
     }
 
-    /// This revision here is being sent.
-    pub fn sends(&mut self, shown: u64) {
-        if let State::Sending(pending) | State::Conflict(pending, _) = &mut self.state {
-            pending.sent = Some(shown);
-        }
-    }
-
-    /// The organization has what was sent last, as this revision. `shown` is what is shown here
-    /// now: where it was written since, it waits on that one.
-    pub fn accepted(&mut self, revision: u64, shown: u64, now: i64) {
-        let since = match &self.state {
-            State::Sending(pending) | State::Conflict(pending, _) => Some(pending),
-            _ => None,
-        };
-        let since = since.filter(|pending| pending.sent != Some(shown));
-        let author = since.map(|pending| pending.author.clone());
+    /// The organization has what was sent, as this revision. `since`: who has changed it here
+    /// after that, where somebody has. Their change waits on that revision.
+    pub fn accepted(&mut self, revision: u64, since: Option<&str>, now: i64) {
         self.taken(revision);
-        if let Some(author) = author {
-            self.edited(&author, now);
+        if let Some(author) = since {
+            self.edited(author, now);
+        }
+    }
+
+    /// What was made there up to this revision is told here. What waits goes on top of it.
+    pub fn follows(&mut self, revision: u64) {
+        let state = std::mem::replace(&mut self.state, State::Live);
+        self.taken(revision);
+        if let State::Sending(pending) | State::Conflict(pending, _) = state {
+            self.state = State::Sending(Pending {
+                base_revision: revision,
+                ..pending
+            });
         }
     }
 
@@ -190,19 +208,20 @@ impl OrgLink {
         self.failed = None;
     }
 
-    /// What waits here does not go together with what the organization has.
-    pub fn conflicted(&mut self, org_revision: u64, places: Vec<String>) {
-        let conflict = Conflict {
-            org_revision,
-            places,
-        };
+    /// What is shown here does not go together with what the organization has. It waits, also
+    /// where it did not before: then it is by whoever wrote it, on the revision it was made from.
+    pub fn conflicted(&mut self, author: &str, now: i64, theirs: Conflict) {
+        self.failed = None;
         let state = std::mem::replace(&mut self.state, State::Live);
-        self.state = match state {
-            State::Sending(pending) | State::Conflict(pending, _) => {
-                State::Conflict(pending, conflict)
-            }
-            other => other,
+        let pending = match state {
+            State::Sending(pending) | State::Conflict(pending, _) => pending,
+            _ => Pending {
+                base_revision: self.revision,
+                author: author.to_owned(),
+                since: now,
+            },
         };
+        self.state = State::Conflict(pending, theirs);
     }
 
     /// The change that waits, where one does.
@@ -210,6 +229,20 @@ impl OrgLink {
         match &self.state {
             State::Sending(pending) | State::Conflict(pending, _) => Some(pending),
             _ => None,
+        }
+    }
+
+    /// Whether there is something to be done about it that this computer does by itself.
+    pub fn waits(&self) -> bool {
+        match self.state {
+            State::Sending(_) => self.auto_push,
+            State::Beginning(_)
+            | State::Stopping { .. }
+            | State::Uncompared { conflict: None } => true,
+            State::Live
+            | State::Conflict(..)
+            | State::Revoked
+            | State::Uncompared { conflict: Some(_) } => false,
         }
     }
 
@@ -221,8 +254,23 @@ impl OrgLink {
         )
     }
 
-    fn told(&self) -> &'static str {
+    /// What anybody may be told of it. `null` once nobody else can read it there: what is still to
+    /// be done about it then is this computer's alone.
+    pub fn told(&self) -> Value {
+        if matches!(self.state, State::Stopping { private: true }) {
+            return Value::Null;
+        }
+        let mut told = serde_json::to_value(self).unwrap_or_default();
+        if let Some(fields) = told.as_object_mut() {
+            fields.remove(INTERNAL);
+        }
+        told
+    }
+
+    /// The word the state is told by.
+    fn word(&self) -> &'static str {
         match &self.state {
+            State::Beginning(begun) if begun.ends => "stopping",
             State::Live if self.failed.is_some() => "unreachable",
             State::Live => "live",
             State::Sending(_) | State::Beginning(_) => "sending",
@@ -259,6 +307,8 @@ struct Row {
     taken_out: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     failed: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    written_over: Option<u64>,
     /// As an older Host wrote it.
     #[serde(default, skip_serializing)]
     media: BTreeMap<String, String>,
@@ -278,9 +328,6 @@ struct Kept {
     by_owner: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     begun: Option<Begun>,
-    /// [`Pending::sent`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    sent: Option<u64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     files: BTreeMap<String, UploadRow>,
 }
@@ -298,8 +345,7 @@ impl From<OrgLink> for Row {
             by_owner: link.by_owner,
             ..Kept::default()
         };
-        let told = link.told().to_owned();
-        kept.sent = link.pending().and_then(|pending| pending.sent);
+        let word = link.word().to_owned();
         let (mut pending, mut conflict) = (None, None);
         match link.state {
             State::Live | State::Revoked => {}
@@ -332,11 +378,12 @@ impl From<OrgLink> for Row {
             last_pushed_revision: link.revision,
             role: link.role,
             sharing_revision: link.sharing_revision,
-            state: told,
+            state: word,
             pending,
             conflict,
             taken_out: link.taken_out.row(),
             failed: link.failed,
+            written_over: link.written_over,
             media: BTreeMap::new(),
             kept: Some(kept),
         }
@@ -348,11 +395,8 @@ impl From<Row> for OrgLink {
         // An older Host wrote no state.
         let old = row.kept.is_none();
         let kept = row.kept.unwrap_or_default();
-        let pending = row.pending.map(|pending| Pending {
-            sent: kept.sent,
-            ..pending
-        });
-        let state = match (row.state.as_str(), pending, row.conflict) {
+        let state = match (row.state.as_str(), row.pending, row.conflict) {
+            _ if kept.begun.is_some() => State::Live,
             (_, _, conflict) if old || kept.uncompared => State::Uncompared {
                 conflict: conflict.map(|conflict| conflict.org_revision),
             },
@@ -362,11 +406,9 @@ impl From<Row> for OrgLink {
             ("revoked", ..) => State::Revoked,
             (_, Some(pending), Some(conflict)) => State::Conflict(pending, conflict),
             (_, Some(pending), None) => State::Sending(pending),
-            _ => match kept.begun {
-                Some(begun) => State::Beginning(begun),
-                None => State::Live,
-            },
+            _ => State::Live,
         };
+        let state = kept.begun.map_or(state, State::Beginning);
         let older = row.media.into_iter().map(|(id, media_id)| {
             let upload = Upload {
                 media_id,
@@ -396,6 +438,7 @@ impl From<Row> for OrgLink {
             taken_out: TakenOut::read(&row.taken_out),
             failed: row.failed,
             by_owner: kept.by_owner,
+            written_over: row.written_over,
             files: older.chain(files).collect(),
         }
     }

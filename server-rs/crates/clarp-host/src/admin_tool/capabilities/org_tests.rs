@@ -11,7 +11,7 @@ fn files(name: &str) -> Result<String, String> {
     }
 }
 
-fn told(line: &[&str], session: &str, org_id: Option<&str>) -> Result<Ask, String> {
+pub(super) fn told(line: &[&str], session: &str, org_id: Option<&str>) -> Result<Ask, String> {
     let argv: Vec<String> = line.iter().map(ToString::to_string).collect();
     let command = COMMANDS
         .into_iter()
@@ -26,17 +26,17 @@ fn told(line: &[&str], session: &str, org_id: Option<&str>) -> Result<Ask, Strin
 }
 
 /// What the owner's own agent asks with a command line.
-fn asks(line: &[&str]) -> Result<Ask, String> {
+pub(super) fn asks(line: &[&str]) -> Result<Ask, String> {
     told(line, "agent-alice", None)
 }
 
-fn get(line: &[&str]) -> String {
+pub(super) fn get(line: &[&str]) -> String {
     let ask = asks(line).unwrap();
     assert_eq!((ask.method, ask.body), (Method::GET, None), "{line:?}");
     ask.path
 }
 
-fn post(line: &[&str], path: &str, body: Value) {
+pub(super) fn post(line: &[&str], path: &str, body: Value) {
     assert_eq!(asks(line).unwrap(), Ask::post(path, body), "{line:?}");
 }
 
@@ -75,6 +75,28 @@ fn an_organization_is_joined_by_its_link_or_by_an_address_and_a_code() {
     assert!(asks(&["org", "join"]).unwrap_err().contains("--url"));
     let no_token = ["org", "join", "--url", "https://alpha.example"];
     assert!(asks(&no_token).unwrap_err().contains("--token"));
+}
+
+/// Without an option it only asks how things stand.
+#[test]
+fn what_the_owner_decides_is_shown_and_changed() {
+    let show = ["org", "settings", "--org", "org-alpha"];
+    let path = "/orgs/org-alpha/settings";
+    assert_eq!(get(&show), path);
+    let own = told(&["org", "settings"], "agent-alice", Some("org-alpha"));
+    assert_eq!(own.unwrap().path, path);
+    let change = |more: &[&'static str], body: Value| {
+        let ask = asks(&[&show[..], more].concat()).unwrap();
+        assert_eq!(ask, Ask::with(Method::PATCH, path, body), "{more:?}");
+    };
+    change(&["--contact-details", "keep"], json!({ "scrub_contact_info": false }));
+    change(
+        &["--contact-details", "scrub", "--personal-agents-read", "on"],
+        json!({ "scrub_contact_info": true, "personal_agent_read": true }),
+    );
+    for wrong in [["--contact-details", "off"], ["--personal-agents-read", "yes"]] {
+        assert!(asks(&[&show[..], &wrong].concat()).unwrap_err().contains("invalid choice"));
+    }
 }
 
 #[test]
@@ -247,153 +269,6 @@ fn a_room_is_read_written_to_and_halted() {
 }
 
 #[test]
-fn what_is_published_there_is_read_made_and_changed() {
-    let all = "/orgs/org-alpha/artifacts";
-    assert_eq!(get(&["org", "artifact", "list", "--org", "org-alpha"]), all);
-    let sought = [
-        "org",
-        "artifact",
-        "list",
-        "--org",
-        "org-alpha",
-        "--query",
-        "the plan",
-        "--scope",
-        "group:design",
-    ];
-    assert_eq!(
-        get(&sought),
-        format!("{all}?q=the+plan&scope=group%3Adesign")
-    );
-    let show = ["org", "artifact", "show", "art_1", "--org", "org-alpha"];
-    assert_eq!(get(&show), format!("{all}/art_1"));
-    let before = [&show[..], &["--revision", "2"]].concat();
-    assert_eq!(get(&before), format!("{all}/art_1?revision=2"));
-    let revisions = [
-        "org",
-        "artifact",
-        "revisions",
-        "art_1",
-        "--org",
-        "org-alpha",
-    ];
-    assert_eq!(get(&revisions), format!("{all}/art_1/revisions"));
-
-    let create = [
-        "org",
-        "artifact",
-        "create",
-        "--org",
-        "org-alpha",
-        "--title",
-        "Plan",
-    ];
-    post(
-        &[
-            &create[..],
-            &[
-                "--content",
-                "Text",
-                "--summary",
-                "Short",
-                "--room",
-                "room-shared",
-            ],
-        ]
-        .concat(),
-        all,
-        json!({
-            "title": "Plan", "summary": "Short", "content": "Text",
-            "source_room_id": "room-shared",
-        }),
-    );
-    post(
-        &[
-            &create[..],
-            &["--file", "page.html", "--scope", "group:design"],
-        ]
-        .concat(),
-        all,
-        json!({
-            "title": "Plan", "content": "<p>The page</p>", "content_type": "text/html",
-            "scope": "group:design",
-        }),
-    );
-    assert!(asks(&create).unwrap_err().contains("--content, --file"));
-    let twice = [&create[..], &["--content", "a", "--file", "plan.md"]].concat();
-    assert!(asks(&twice).unwrap_err().contains("not allowed"));
-    let gone = [&create[..], &["--file", "gone.md"]].concat();
-    assert!(asks(&gone).unwrap_err().contains("gone.md"));
-
-    let update = ["org", "artifact", "update", "art_1", "--org", "org-alpha"];
-    assert_eq!(
-        asks(&[&update[..], &["--revision", "3", "--file", "plan.md"]].concat()).unwrap(),
-        Ask::with(
-            Method::PUT,
-            format!("{all}/art_1"),
-            json!({ "content": "# The plan", "expected_revision": 3 }),
-        )
-    );
-    let blind = [&update[..], &["--content", "Text"]].concat();
-    assert!(asks(&blind).unwrap_err().contains("--revision"));
-    let nothing = [&update[..], &["--revision", "3"]].concat();
-    assert!(asks(&nothing).unwrap_err().contains("what to change"));
-}
-
-#[test]
-fn an_artifact_of_ones_own_is_shared_and_kept_up_to_date() {
-    let share = [
-        "org",
-        "artifact",
-        "share",
-        "artifact-1",
-        "--org",
-        "org-alpha",
-    ];
-    let path = "/artifacts/artifact-1/share-to-org";
-    post(
-        &share,
-        path,
-        json!({ "org_id": "org-alpha", "auto_push": true }),
-    );
-    let once = [
-        &share[..],
-        &["--no-auto", "--scope", "private", "--room", "room-shared"],
-    ];
-    post(
-        &once.concat(),
-        path,
-        json!({
-            "scope": "private", "source_room_id": "room-shared", "org_id": "org-alpha",
-            "auto_push": false,
-        }),
-    );
-    assert!(asks(&["org", "artifact", "share", "artifact-1"]).is_err());
-
-    let sync = |more: &[&'static str], body: Value| {
-        let line = [&["org", "artifact", "sync", "artifact-1"], more].concat();
-        post(&line, "/artifacts/artifact-1/org-sync", body);
-    };
-    sync(&[], json!({}));
-    sync(&["--org", "org-alpha"], json!({ "org_id": "org-alpha" }));
-    sync(&["--over"], json!({ "over": true }));
-    sync(&["--stop"], json!({ "stop": true }));
-    sync(&["--auto", "off"], json!({ "auto_push": false }));
-    let both = ["org", "artifact", "sync", "artifact-1", "--over", "--stop"];
-    assert!(asks(&both).unwrap_err().contains("not allowed"));
-    let ends = [
-        "org",
-        "artifact",
-        "sync",
-        "artifact-1",
-        "--stop",
-        "--auto",
-        "on",
-    ];
-    assert!(asks(&ends).unwrap_err().contains("not allowed"));
-}
-
-#[test]
 fn the_shield_is_shown_and_tried() {
     let status = ["org", "shield", "status", "--org", "org-alpha"];
     assert_eq!(get(&status), "/orgs/org-alpha/shield");
@@ -462,4 +337,23 @@ fn what_is_not_as_it_should_be_is_no_success() {
     assert!(!fell_short("org room stop", &whole));
     assert!(!fell_short("org room resume", &asked_here));
     assert!(!fell_short("org list", &json!({ "orgs": [] })));
+    // What waits, cannot be sent, or is shared still, is not as it was asked to be.
+    let sync = |org_sync: Value| json!({ "ok": true, "org_sync": org_sync });
+    for command in ["org artifact share", "org artifact sync", "org artifact unshare"] {
+        for (org_sync, short) in [
+            (Value::Null, false),
+            (json!({ "state": "live", "failed": null }), false),
+            // It is sent by hand alone, and nobody asked for that.
+            (json!({ "state": "sending", "failed": null }), false),
+            (json!({ "state": "sending", "failed": "unavailable" }), true),
+            (json!({ "state": "conflict", "failed": null }), true),
+            (json!({ "state": "stopping", "failed": "unavailable" }), true),
+            (json!({ "state": "revoked", "failed": null }), true),
+        ] {
+            assert_eq!(fell_short(command, &sync(org_sync.clone())), short, "{command} {org_sync}");
+        }
+        let mut asked = sync(json!({ "state": "conflict" }));
+        asked["asked"] = json!({ "decision_id": "decision-1" });
+        assert!(!fell_short(command, &asked), "its owner was asked");
+    }
 }

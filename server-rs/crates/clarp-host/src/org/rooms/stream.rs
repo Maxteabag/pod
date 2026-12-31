@@ -149,7 +149,8 @@ impl Hearing {
             .spawn(move || {
                 let _ = read_events(opened.stream, |line| {
                     let told = match line {
-                        Line::Alive => Told::Alive,
+                        // Where a room was read to stands with who sits in it.
+                        Line::Alive | Line::At(_) => Told::Alive,
                         Line::Event(event) => match heard_of(&event.name, &event.data) {
                             Some(told) => told,
                             None => return ControlFlow::Continue(()),

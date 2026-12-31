@@ -39,6 +39,7 @@ pub(super) fn served(world: Arc<World>) -> Router {
         .route("/v1/auth/device/poll", post(device_poll))
         .route("/v1/devices/{id}", delete(device_gone))
         .route("/v1/me", get(me))
+        .route("/v1/members/{id}", get(member))
         .route("/v1/bundle", get(bundle))
         .route("/v1/invites", post(invite))
         .route("/v1/rooms", get(rooms).post(open_room))
@@ -76,13 +77,21 @@ async fn kept(In(world): In<Arc<World>>, request: Request, next: Next) -> Respon
     if away {
         return refused(503, "unavailable").into_response();
     }
+    let (path, asked) = (parts.uri.path().to_owned(), format!("{} {}", parts.method, parts.uri.path()));
+    let like = |known: &Option<String>| known.as_ref().is_some_and(|it| *it == path || *it == asked);
     let mut news = world.news.subscribe();
-    while world.state().held.as_deref() == Some(parts.uri.path()) {
+    while like(&world.state().held) {
         if news.changed().await.is_err() {
             break;
         }
     }
-    next.run(Request::from_parts(parts, bytes.into())).await
+    let answer = next.run(Request::from_parts(parts, bytes.into())).await;
+    let lost = {
+        let mut state = world.state();
+        like(&state.lost).then(|| state.lost = None).is_some()
+    };
+    // Something between the two gave up.
+    if lost { StatusCode::BAD_GATEWAY.into_response() } else { answer }
 }
 
 /// Who asks, and whether they signed in themselves, and not a Host of theirs.
@@ -117,6 +126,14 @@ fn text<'a>(body: &'a Value, key: &str) -> &'a str {
 }
 
 // ---- belonging to it ---------------------------------------------------------------------------
+
+/// Somebody in the organization, as the others are told of them.
+async fn member(In(world): In<Arc<World>>, Path(id): Path<String>, headers: HeaderMap) -> Answer {
+    person(&world, &headers)?;
+    let state = world.state();
+    let who = state.people.get(&id).ok_or_else(|| refused(404, "member_not_found"))?;
+    done(200, json!({ "user_id": who.id, "display_name": who.name, "role": who.role }))
+}
 
 async fn discovery(In(world): In<Arc<World>>) -> Answer {
     let state = world.state();

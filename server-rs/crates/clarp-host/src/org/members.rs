@@ -13,16 +13,21 @@ use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::server::{OrgRefusal, Server};
-use super::{OrgState, PolicyBundle, policy};
+use super::artifacts::Shelf;
+use super::server::{Card, OrgRefusal, Server};
+use super::settings::{self, Settings};
+use super::{OrgState, PolicyBundle, artifacts, policy};
 use crate::config::{EffectiveGateway, GatewayConfig, HostMode};
 
 /// An access token is renewed this long before it ends.
 const RENEW_BEFORE_MS: i64 = 60_000;
+/// What a server says it can do is asked again after this long: it may have been updated.
+const CARD_GOOD_FOR: Duration = Duration::from_secs(300);
 
 /// A membership as it is kept: whose it is, whose key signs for the organization, and the
 /// sign-in. Not `Debug`: it holds tokens.
@@ -78,9 +83,41 @@ pub(crate) struct Membership {
     /// Why its policy could not be read when it was last asked for.
     pub(super) trouble: Mutex<Option<String>>,
     pub(super) policy_thread: OnceLock<std::thread::Thread>,
+    /// What its server last said it can do, and when.
+    card: Mutex<Option<(Instant, Card)>>,
+    /// What the owner decides for themselves in it.
+    pub(super) settings: RwLock<Settings>,
+    /// What is known here of the artifacts there: where each one is, and never what it says.
+    pub(super) shelf: Shelf,
 }
 
 impl Membership {
+    fn new(joined: Joined, state: OrgState, settings: Settings) -> Self {
+        Self {
+            joined: RwLock::new(joined),
+            renewing: Mutex::default(),
+            state,
+            left: AtomicBool::new(false),
+            trouble: Mutex::new(None),
+            policy_thread: OnceLock::new(),
+            card: Mutex::default(),
+            settings: RwLock::new(settings),
+            shelf: Shelf::default(),
+        }
+    }
+
+    /// What its server can do. Blocks where that is to be asked.
+    pub(crate) fn card(&self) -> Result<Card, OrgRefusal> {
+        if let Some((asked, card)) = *held(&self.card)
+            && asked.elapsed() < CARD_GOOD_FOR
+        {
+            return Ok(card);
+        }
+        let card = self.server().card()?;
+        *held(&self.card) = Some((Instant::now(), card));
+        Ok(card)
+    }
+
     pub(crate) fn joined(&self) -> Joined {
         self.joined
             .read()
@@ -365,14 +402,8 @@ impl Orgs {
     /// The organization the Host was started for is this one: its policy was read with this
     /// sign-in. It is no membership that is kept: it goes with how the Host is started.
     pub(super) fn started_for(&self, joined: Joined) {
-        let member = Membership {
-            joined: RwLock::new(joined),
-            renewing: Mutex::default(),
-            state: self.0.host.clone(),
-            left: AtomicBool::new(false),
-            trouble: Mutex::new(None),
-            policy_thread: OnceLock::new(),
-        };
+        let settings = self.settings_of(&joined.org_id);
+        let member = Membership::new(joined, self.0.host.clone(), settings);
         self.0.started_for.get_or_init(|| Arc::new(member));
     }
 
@@ -468,14 +499,13 @@ impl Orgs {
     fn membership(&self, joined: Joined) -> Arc<Membership> {
         let state = self.0.host.beside();
         state.require_bundle();
-        Arc::new(Membership {
-            joined: RwLock::new(joined),
-            renewing: Mutex::default(),
-            state,
-            left: AtomicBool::new(false),
-            trouble: Mutex::new(None),
-            policy_thread: OnceLock::new(),
-        })
+        let settings = self.settings_of(&joined.org_id);
+        Arc::new(Membership::new(joined, state, settings))
+    }
+
+    fn settings_of(&self, org_id: &str) -> Settings {
+        let folder = self.folder(org_id);
+        folder.map_or_else(Settings::default, |folder| settings::read(&folder))
     }
 
     /// Whether an organization that calls itself this may be joined. An id that is taken by
@@ -525,7 +555,8 @@ impl Orgs {
         Ok(member)
     }
 
-    /// Leaves an organization: its sign-in and its policy are gone from this computer.
+    /// Leaves an organization: its sign-in, its policy and what others there made are gone from
+    /// this computer.
     pub(crate) fn remove(&self, org_id: &str) -> Result<Option<Arc<Membership>>, OrgRefusal> {
         let one = held(&self.0.writing);
         let Some(member) = self.member(org_id) else {
@@ -541,6 +572,9 @@ impl Orgs {
         member.look_now();
         if let Some(folder) = self.folder(org_id) {
             let _ = fs::remove_file(folder.join(policy::KEPT));
+            settings::forget(&folder);
+            // What others there wrote was here for as long as this computer belonged to it.
+            artifacts::forget(&folder);
         }
         Ok(Some(member))
     }

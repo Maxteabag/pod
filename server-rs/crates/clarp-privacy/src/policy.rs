@@ -46,6 +46,15 @@ pub enum Change {
     },
     /// Have the agent work for this organization; `None` for the owner alone.
     Org { org_id: Option<String> },
+    /// Have these people read an artifact of an organization, and no others. `sharing` is all of
+    /// what its server is told, with the state it is to be written on top of.
+    Sharing {
+        org_id: String,
+        artifact_id: String,
+        sharing: Value,
+    },
+    /// Have an artifact of this computer be shared no more.
+    Unshare { artifact_id: String },
 }
 
 /// What a request to have an agent work for another organization, or for none, leads to.

@@ -403,7 +403,7 @@ pub async fn request(app: &App, args: &[String], token: Option<&str>) -> ToolAns
              nothing wakes you if none comes\n"
                 .to_string()
         },
-        again_ms: None,
+        ..ToolAnswer::default()
     }
 }
 

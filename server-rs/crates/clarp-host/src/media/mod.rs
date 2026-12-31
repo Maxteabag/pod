@@ -143,6 +143,32 @@ pub(crate) async fn store_bytes(
     .await
 }
 
+/// Keeps a file that others in an organization put into an artifact of this agent's. One of a kind
+/// that is not published here is kept as well: as bytes to be saved, and as nothing that is shown.
+pub(crate) async fn store_of_others(
+    app: &App,
+    member: &Member,
+    blob: Bytes,
+    (name, content_type): (&str, &str),
+    created_by: &str,
+) -> Result<Image, Denied> {
+    const BYTES: &str = "application/octet-stream";
+    let reading = match media::read(&blob, name, content_type) {
+        Err(media::Refused::Kind) => media::Reading {
+            name: media::safe_name(name, BYTES),
+            mime: BYTES.to_owned(),
+            extension: ".bin".to_owned(),
+            width: None,
+            height: None,
+        },
+        read => read.map_err(|refused| bad(refused.words()))?,
+    };
+    store_asset(
+        app, member, blob, reading, "", created_by, "", "", false,
+    )
+    .await
+}
+
 /// A file that an agent's tool is about to publish: read, known to be one that is taken, and as it
 /// will be kept.
 pub(crate) struct Ready {

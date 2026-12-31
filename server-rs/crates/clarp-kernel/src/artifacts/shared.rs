@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::history::{
-    Author, Change, Fresh, InOrg, Revision, RevisionRecord, changed_since, files_of,
+    Author, Blob, Change, Fresh, InOrg, Revision, RevisionRecord, changed_since, files_of, written,
 };
 use super::chapters::{self, Files};
 use super::reports::{self, Page};
@@ -59,12 +59,15 @@ pub enum Side {
     Agent,
 }
 
-/// A revision that was made in the organization.
+/// A revision that was made in the organization, or one that was made here and has to go on top of
+/// those.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Arrival {
     /// What it says, with the owner's own words where the others have a mark.
     pub says: Says,
-    pub org: InOrg,
+    /// What it is there. `None`: the organization does not have it. It is a change that waits
+    /// here, put together with what came before it.
+    pub org: Option<InOrg>,
     /// Somebody else had a part in it.
     pub others: bool,
     pub author: Author,
@@ -84,12 +87,16 @@ pub struct Linked {
     pub same: Option<(u64, InOrg)>,
     /// What was made there since, the oldest first. The last is shown from now on.
     pub arrivals: Vec<Arrival>,
+    /// Revisions here, by their numbers, as they are told from now on: they say what they said,
+    /// and call their files by other names.
+    pub again: Vec<(u64, Says)>,
 }
 
 /// What a change of a shared artifact writes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Written {
     pub artifact: Artifact,
+    /// Revisions to be kept, each in the place of the row that has its number, where one does.
     pub fresh: Vec<Fresh>,
     /// A row that was there already and is told more of now.
     pub marked: Option<RevisionRecord>,
@@ -182,13 +189,13 @@ impl Artifact {
         }
     }
 
-    /// Where it is shared, as anybody may be told.
+    /// Where it is shared, as anybody may be told. One that nobody else can read any more is not
+    /// shared, whatever this computer still has to do about it there.
     pub fn link(&self) -> Option<Value> {
         let mut link = self.org_sync.clone()?;
-        if let Some(fields) = link.as_object_mut() {
-            fields.remove(INTERNAL);
-        }
-        Some(link)
+        let internal = link.as_object_mut().and_then(|fields| fields.remove(INTERNAL));
+        let private = internal.is_some_and(|internal| internal["private"] == true);
+        (!private).then_some(link)
     }
 }
 
@@ -238,7 +245,8 @@ impl ArtifactBook {
             org_sync: linked.link.clone(),
             ..current.clone()
         };
-        if linked.same.is_none() && linked.arrivals.is_empty() {
+        let alone = linked.arrivals.is_empty() && linked.again.is_empty();
+        if linked.same.is_none() && alone {
             return Ok(Written {
                 artifact: next,
                 fresh: Vec::new(),
@@ -257,6 +265,9 @@ impl ArtifactBook {
         if next.there.is_none() {
             next.revision = last;
         }
+        for (number, says) in &linked.again {
+            next = self.told_again(next, *number, says, &files, &mut fresh);
+        }
         let now = now.max(shown.updated_at + 1);
         for arrival in &linked.arrivals {
             last += 1;
@@ -270,7 +281,7 @@ impl ArtifactBook {
                 page: None,
             };
             let (mut revision, body) = told.as_revision(last, &change, named);
-            revision.org = Some(arrival.org.clone());
+            revision.org.clone_from(&arrival.org);
             revision.others = arrival.others;
             revision.kind = (told.kind != next.kind).then(|| told.kind.clone());
             fresh.push(Fresh {
@@ -286,6 +297,52 @@ impl ArtifactBook {
             fresh,
             marked,
         })
+    }
+
+    /// Has a revision say this from now on, and the artifact, where it shows that one. When it was
+    /// made and by whom is as it was, and so is when the artifact last changed.
+    fn told_again(
+        &self,
+        artifact: Artifact,
+        number: u64,
+        says: &Says,
+        files: &dyn Fn(&Map<String, Value>, Option<&Page>) -> Vec<String>,
+        fresh: &mut Vec<Fresh>,
+    ) -> Artifact {
+        let new = fresh.iter().position(|one| one.record.revision.number == number);
+        let row = match new {
+            Some(at) => Some(fresh.remove(at).record.revision),
+            None => {
+                let rows = self.rows(&artifact.artifact_id).iter();
+                rows.rev().find(|row| row.number == number).cloned()
+            }
+        };
+        let Some(row) = row else {
+            return artifact;
+        };
+        let body = written(&says.payload);
+        let revision = Revision {
+            body: Blob::of(&body),
+            page: says.page.clone(),
+            files: files(&says.payload, says.page.as_ref()),
+            ..row
+        };
+        let record = RevisionRecord {
+            artifact_id: artifact.artifact_id.clone(),
+            revision,
+        };
+        fresh.push(Fresh { record, body });
+        match artifact.there.clone() {
+            Some(there) if there.revision == number => Artifact {
+                there: Some(Box::new(There {
+                    says: says.clone(),
+                    revision: number,
+                })),
+                ..artifact
+            },
+            _ if artifact.revision == number => artifact.saying(says.clone()),
+            _ => artifact,
+        }
     }
 
     /// Writes on a revision what it is in the organization: on one that is only being written

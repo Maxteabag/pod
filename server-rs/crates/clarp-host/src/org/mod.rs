@@ -17,6 +17,7 @@ mod policy;
 pub(crate) mod rooms;
 pub(crate) mod routes;
 pub(crate) mod server;
+pub(crate) mod settings;
 mod shield;
 mod skills;
 #[cfg(test)]

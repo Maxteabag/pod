@@ -49,7 +49,7 @@ fn text(content: &str) -> Says {
 fn from_bob() -> Arrival {
     Arrival {
         says: text(THEIRS),
-        org: by(2, "bob"),
+        org: Some(by(2, "bob")),
         others: true,
         author: Author::Unknown,
         restored_from: None,
@@ -248,14 +248,14 @@ fn revisions_that_were_made_in_between_are_kept_and_the_last_one_is_shown() {
     let mut shelf = shared();
     let own = Arrival {
         says: text("One\nTwo, from another computer"),
-        org: by(2, "alice"),
+        org: Some(by(2, "alice")),
         others: false,
         author: Author::Human,
         restored_from: None,
     };
     let bobs = Arrival {
         says: text("One\nTwo, from another computer, says bob"),
-        org: by(3, "bob"),
+        org: Some(by(3, "bob")),
         ..from_bob()
     };
     let news = Linked {
@@ -270,6 +270,95 @@ fn revisions_that_were_made_in_between_are_kept_and_the_last_one_is_shown() {
     assert_eq!(content(&agents), "One\nTwo, from another computer");
     assert_eq!(content(&owners), "One\nTwo, from another computer, says bob");
     assert_eq!((&agents["history_revision"], &owners["history_revision"]), (&json!(2), &json!(3)));
+}
+
+/// Somebody here had changed it as well, and the organization does not have that yet. It goes on
+/// top of what arrived, in the same write: at no time is one of the two gone.
+#[test]
+fn a_change_that_waits_is_put_on_top_of_what_arrived() {
+    let mut shelf = shared();
+    let change = json!({ "payload": { "content": "One, says Ada\nTwo" } });
+    shelf.update("doc", &change, &ada()).unwrap();
+    let waits = Arrival {
+        says: text("One, says Ada\nTwo, says bob"),
+        org: None,
+        others: true,
+        author: ada(),
+        restored_from: None,
+    };
+    let news = Linked {
+        at: Some(2),
+        link: link("sending"),
+        arrivals: vec![from_bob(), waits],
+        ..Linked::default()
+    };
+    shelf.linked("doc", &news).unwrap();
+    let (agents, owners) = both(&shelf);
+    assert_eq!(content(&agents), "One, says Ada\nTwo", "what the agent wrote is as it was");
+    assert_eq!(content(&owners), "One, says Ada\nTwo, says bob");
+    let (rows, current) = listed(&shelf, Side::Owner);
+    assert_eq!(current, 4);
+    assert_eq!((&rows[0]["local_only"], &rows[0]["author"]), (&json!(true), &json!("agent:Ada")));
+    assert_eq!((&rows[1]["org_revision"], &rows[1]["updated_by_name"]), (&json!(2), &json!("bob")));
+    assert_eq!((&rows[2]["local_only"], &rows[3]["org_revision"]), (&json!(true), &json!(1)));
+}
+
+/// What others put into it is the owner's own once it is not shared any more. Every revision that
+/// names such a file names it as one of the agent's from then on, and nothing else changes.
+#[test]
+fn a_file_that_is_called_something_else_is_called_so_in_every_revision() {
+    let mut shelf = shared();
+    let there = "/orgs/org-alpha/artifacts/art_1/media/med_9";
+    let shows = |file: &str| text(&format!("One\nTwo ![a]({file})"));
+    let news = Linked {
+        at: Some(1),
+        link: link("live"),
+        arrivals: vec![
+            Arrival { says: shows(there), ..from_bob() },
+            Arrival { org: Some(by(3, "bob")), ..from_bob() },
+            Arrival { says: shows(there), org: Some(by(4, "bob")), ..from_bob() },
+        ],
+        ..Linked::default()
+    };
+    shelf.linked("doc", &news).unwrap();
+    let before = listed(&shelf, Side::Owner).0;
+    let changed_at = shelf.book.get("doc").unwrap().updated_at;
+    let kept = Linked {
+        at: Some(4),
+        again: vec![(2, shows("/media/asset_f1")), (4, shows("/media/asset_f1"))],
+        ..Linked::default()
+    };
+    let wrote = shelf.linked("doc", &kept).unwrap();
+    let numbers: Vec<_> = wrote.fresh.iter().map(|one| one.record.revision.number).collect();
+    assert_eq!(numbers, [2, 4], "no new revision");
+    let (agents, owners) = both(&shelf);
+    assert_eq!((content(&agents), content(&owners)), (OURS, "One\nTwo ![a](/media/asset_f1)"));
+    assert_eq!(shelf.book.get("doc").unwrap().updated_at, changed_at);
+    let after = listed(&shelf, Side::Owner).0;
+    for (was, is) in before.iter().zip(&after) {
+        for told in ["revision", "created_at", "updated_by_name", "title", "others"] {
+            assert_eq!(was[told], is[told], "{told}");
+        }
+    }
+    for number in [2, 4] {
+        let said = shelf.one("doc", Wanted::Number(number)).1["content"].clone();
+        assert_eq!(said, "One\nTwo ![a](/media/asset_f1)");
+    }
+    assert_eq!(shelf.one("doc", Wanted::Number(3)).1["content"], THEIRS);
+    assert_eq!(shelf.names("asset_f1").as_deref(), Some("doc"), "and it stays for as long as they do");
+}
+
+/// What it said at a revision can be read by its number, on whichever side of it that stood.
+#[test]
+fn what_it_said_at_a_revision_is_read_whole() {
+    let shelf = changed_by_bob();
+    let said = |number: u64| {
+        let body = |body: &history::Blob| history::payload_of(&shelf.bodies[&body.name()]);
+        shelf.book.said_at("doc", number, &body)
+    };
+    assert_eq!((said(1), said(2), said(3)), (Some(text(OURS)), Some(text(THEIRS)), None));
+    let rows = shelf.book.rows("doc");
+    assert_eq!(rows.iter().map(|row| row.others).collect::<Vec<_>>(), [false, true]);
 }
 
 /// Shared again it is another artifact there: what a revision was in the one before is no number

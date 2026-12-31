@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use axum::http::StatusCode;
+use clarp_kernel::artifacts::decisions::Ask;
 pub use clarp_privacy::policy::{ASKED, Asked, Binding, Change, ReadersChange};
 use serde_json::{Value, json};
 
@@ -81,7 +82,7 @@ pub async fn change_readers(
             &bound.as_agent_privacy(),
             &agent.as_agent_privacy(),
         );
-        let made = ask_owner(app, &asker, bound, change, card).await?;
+        let made = ask_owner(app, &asker, bound, change, ask_of(&card)).await?;
         asked.push(json!({
             "reader": agent.session,
             "artifact_id": made["artifact_id"],
@@ -118,7 +119,7 @@ async fn ask_owner(
     asker: &Member,
     bound: &AgentRecord,
     change: Change,
-    card: Value,
+    card: Ask,
 ) -> Result<Value, (StatusCode, Value)> {
     let kept = app
         .fleet
@@ -147,8 +148,8 @@ async fn ask_owner(
     if let Some(made) = waiting {
         return Ok(made);
     }
-    let fields = card.as_object().cloned().unwrap_or_default();
-    let made = crate::library::asked_of(app, asker, &fields)
+    let request = crate::library::Want::Request(Box::new(card), None);
+    let made = crate::library::publish_request(app, asker, request)
         .await
         .map_err(|why| {
             let message = why.message().to_string();
@@ -197,7 +198,7 @@ pub async fn ask_binding(
         bound.bound_provider_name(),
         to,
     );
-    let made = ask_owner(app, &asker, bound, to.to_change(), card).await?;
+    let made = ask_owner(app, &asker, bound, to.to_change(), ask_of(&card)).await?;
     Ok(json!({
         "binding": {
             "codex_home": to.codex_home,
@@ -227,12 +228,36 @@ pub async fn ask_org(
         agent.org_id.as_deref(),
         to.as_deref(),
     );
-    let made = ask_owner(app, &asker, agent, Change::Org { org_id: to.clone() }, card).await?;
+    let change = Change::Org { org_id: to.clone() };
+    let made = ask_owner(app, &asker, agent, change, ask_of(&card)).await?;
     Ok(json!({
         "org_id": to,
         "artifact_id": made["artifact_id"],
         "decision_id": made["decision"]["decision_id"],
     }))
+}
+
+/// Asks the owner, on a card in the asking agent's chat, to change who can read an artifact at an
+/// organization. `of` is the agent whose artifact it is.
+pub(crate) async fn ask_sharing(
+    app: &App,
+    reader: &Reader,
+    of: &AgentRecord,
+    change: Change,
+    card: Ask,
+) -> Result<Value, (StatusCode, Value)> {
+    let why = "An agent asks for a change of who can read an artifact from its own turn.";
+    let asker = asker_of(app, reader, why)?;
+    let made = ask_owner(app, &asker, of, change, card).await?;
+    Ok(json!({
+        "artifact_id": made["artifact_id"],
+        "decision_id": made["decision"]["decision_id"],
+    }))
+}
+
+fn ask_of(card: &Value) -> Ask {
+    let fields = card.as_object().cloned().unwrap_or_default();
+    crate::library::ask_of(&fields)
 }
 
 async fn set_readers(
@@ -316,6 +341,11 @@ async fn apply(app: &App, asked: &Asked) {
         return;
     };
     match &asked.change {
+        // It asks the organization's server: whoever answers the card does not wait for that.
+        Change::Sharing { .. } | Change::Unshare { .. } => {
+            let (app, asked) = (app.clone(), asked.clone());
+            tokio::spawn(async move { crate::org::artifacts::approved(&app, &asked).await });
+        }
         Change::Org { org_id } => {
             let moved = crate::org::binding::moved(app, &bound.record, org_id.clone()).await;
             if let Err((_, why)) = moved {

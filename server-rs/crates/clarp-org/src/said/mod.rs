@@ -265,7 +265,7 @@ impl Said {
     }
 
     /// Every text in it, the names of its fields as well.
-    fn each_text(&self, see: &mut dyn FnMut(&str)) {
+    pub fn each_text(&self, see: &mut dyn FnMut(&str)) {
         see(&self.title);
         see(&self.summary);
         see(&self.version_label);
@@ -308,6 +308,27 @@ impl Said {
             _ => taken_out.note(how.done_but_for(text, there)),
         });
         (said, taken_out)
+    }
+
+    /// The same as something every computer can show, where this one does not know its kind or it
+    /// is not what its kind has to be: a page as one that is only read, and anything else as a
+    /// document of its fields in words.
+    #[must_use]
+    pub fn plainly(&self) -> Self {
+        let (kind, payload, text) = match &self.text {
+            Some(text) if self.kind == PAGE => {
+                let page = [("read_only".to_owned(), json!(true)), ("version".to_owned(), json!("1"))];
+                (PAGE, Map::from_iter(page), text.clone())
+            }
+            Some(text) => ("document", Map::new(), text.clone()),
+            None => ("document", Map::new(), words::of(&self.payload)),
+        };
+        Self {
+            kind: kind.to_owned(),
+            text: Some(text),
+            payload,
+            ..self.clone()
+        }
     }
 
     /// The same without what tells where it was made.

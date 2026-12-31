@@ -4,19 +4,19 @@ use std::collections::{HashMap, VecDeque};
 
 use serde_json::Value;
 
-use super::{Incoming, Named, Said, renamed};
+use super::{Incoming, Said};
 
 impl Said {
     /// What names its files as the organization does, as it is written on the computer `own` was
     /// written on; `there` is `own` by the names of the organization. A line that stands as it
     /// stood there is as its owner wrote it, letter by letter: a file can be named in more than
-    /// one way. In every other line `name` says what a file is called here.
+    /// one way. Every other line is as `write` has it, with its files by the names they have here.
     #[must_use]
     pub fn written_as(
         &self,
         own: &Self,
         there: &Self,
-        name: &mut dyn FnMut(Named<'_>) -> Option<String>,
+        write: &mut dyn FnMut(&str) -> String,
     ) -> Self {
         let lines = |said: &Self| {
             let mut lines = Vec::new();
@@ -34,18 +34,19 @@ impl Said {
                 // The last one stands for all that come after it.
                 Some(own) if own.len() > 1 => own.pop_front().unwrap_or(line).to_owned(),
                 Some(own) => own.front().copied().unwrap_or(line).to_owned(),
-                None => renamed(line, name),
+                None => write(line),
             });
             lines.collect::<Vec<_>>().join("\n")
         })
     }
 
-    /// Reads an artifact as a server answers with it that keeps no kind and no fields of one.
-    /// `before` is what was sent to it, or read from it, last: what it does not tell is as it was
-    /// there. One that does tell is read as it says.
+    /// Reads an artifact as a server answers with it that keeps no kind and no fields of one, or
+    /// one that a Host published before there were any. `before` is what was sent to it, or read
+    /// from it, last: what is not told is as it was there. Where a kind is told it is read as it
+    /// says.
     pub fn read_over(before: &Self, there: &Value) -> Option<Incoming> {
         let mut incoming = Self::from_wire(there)?;
-        if there.get("artifact_kind").is_some() {
+        if there["artifact_kind"].as_str().is_some_and(|kind| !kind.is_empty()) {
             return Some(incoming);
         }
         let was = before.to_wire();

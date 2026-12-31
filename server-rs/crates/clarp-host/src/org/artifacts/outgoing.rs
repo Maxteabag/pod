@@ -1,403 +1,242 @@
-//! What of a personal artifact goes to an organization.
+//! What of an artifact goes to an organization.
 //!
-//! It is what the artifact shows: its title, its summary, its text or its file, and the pictures
-//! its text names. Who made it here, in which conversation and what else the row holds stays
-//! here. Text is scrubbed, also the text of a file that is text; a picture, a recording or a PDF
-//! goes as it is.
+//! It goes as what it is: its kind, everything its kind shows, and all of its files. Who made it
+//! here, in which conversation, in which folder and what else its row holds stays here. Keys,
+//! tokens, invitations and home paths are taken out of every text, also of a file that is one;
+//! e-mail addresses and phone numbers too, unless the organization and the owner both let them
+//! stay ([`super::super::settings`]). A picture, a recording or a PDF goes as it is.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
+use std::collections::BTreeSet;
 
-use clarp_kernel::artifacts::{self, Artifact};
+use clarp_kernel::artifacts::history::{LABEL_MOST, shown_payload};
+use clarp_kernel::artifacts::shared::Says;
+use clarp_kernel::artifacts;
 use clarp_kernel::media::{Asset, MediaBook};
-use clarp_org::{scrub_egress, sha256_hex};
+use clarp_org::said::File;
+use clarp_org::{OrgLink, Said, Scrub, TakenOut, Upload};
 use clarp_ports::blobs::Blobs;
 use serde_json::{Map, Value, json};
 
-use crate::org::server::{MEDIA_MOST, OrgRefusal, Server, too_long};
+use super::names;
+use crate::library::sides;
+use crate::org::server::{Card, OrgRefusal, Server, too_long};
 
-const MARKDOWN: &str = "text/markdown";
-/// How a text here names a picture, and the address a file is fetched by.
-const NAMED_BY: [&str; 2] = ["clarp-media://asset/", "/media/"];
+/// The largest payload an organization's server takes.
+const PAYLOAD_MOST: usize = 1024 * 1024;
+/// The fields that are one whole: chapters belong to their recording.
+const WHOLE: [&str; 5] = ["artifact_kind", "content_type", "content", "media_id", "payload"];
+/// Those an organization's server has no word for before it keeps what an artifact is.
+const ONLY_LATER: [&str; 3] = ["artifact_kind", "payload", "version_label"];
 
-/// What was taken out before anything left.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct TakenOut {
-    pub count: usize,
-    pub kinds: BTreeSet<String>,
+/// The organization's server, with what is needed to bring it something.
+pub(super) struct Way<'a> {
+    pub server: &'a Server,
+    pub card: Card,
+    pub blobs: &'a dyn Blobs,
+    /// What the artifact's agent has published itself: nothing else of this Host goes along.
+    pub published: &'a MediaBook,
+    pub scrub: Scrub,
 }
 
-impl TakenOut {
-    pub(crate) fn scrub(&mut self, text: &str) -> String {
-        let done = scrub_egress(text);
-        self.count += done.redactions_count;
-        self.kinds.extend(done.redacted_categories);
-        done.scrubbed
+/// Whether an artifact of this kind is for others at all.
+pub(super) fn shareable(kind: &str) -> Result<(), OrgRefusal> {
+    if artifacts::for_others(kind) {
+        return Ok(());
     }
+    let why = format!(
+        "An artifact of the kind {kind} cannot be shared with an organization: it asks the owner \
+         something, or works on this computer alone. Share a document, a report or a file."
+    );
+    Err(OrgRefusal::new(409, "not_shareable", why))
+}
 
-    pub(crate) fn row(&self) -> Value {
-        json!({ "count": self.count, "kinds": self.kinds })
-    }
+/// What of an artifact is for others, by the names its files have here. Nothing is taken out of
+/// it yet.
+pub(super) fn for_others(says: &Says, page: Option<String>, published: &MediaBook) -> Said {
+    let says = Says {
+        payload: shown_payload(&says.kind, says.payload.clone(), published),
+        ..says.clone()
+    };
+    sides::said(&says, page).for_others()
 }
 
 /// An artifact as an organization gets it.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Outgoing {
-    title: String,
-    summary: String,
-    content_type: String,
-    content: Option<String>,
-    /// The file it is of, where it is one's.
-    file: Option<Asset>,
-    /// The files its text shows.
-    shown: Vec<Asset>,
+    pub said: Said,
     pub taken_out: TakenOut,
 }
 
 impl Outgoing {
-    /// `page`: a report's page, which is kept beside the artifact. Only files the agent published
-    /// itself go along: a text cannot fetch another's by naming it.
-    pub(super) fn of(
-        artifact: &Artifact,
-        page: Option<String>,
-        media: &MediaBook,
-    ) -> Result<Self, OrgRefusal> {
-        if !artifacts::for_others(&artifact.kind) {
-            let why = format!(
-                "An artifact of the kind {} cannot be shared with an organization: it asks the \
-                 owner something, or works on this computer alone. Share a document, a report or \
-                 a file.",
-                artifact.kind
-            );
-            return Err(OrgRefusal::new(409, "not_shareable", why));
+    /// `whole` is what is for others by the names of the organization, and `there` what the others
+    /// have of it now: contact details that stand in that are known to them already.
+    pub(super) fn of(whole: &Said, link: &OrgLink, scrub: Scrub, there: Option<&Said>) -> Self {
+        let known = there.map(texts).unwrap_or_default();
+        let (said, mut taken_out) = whole.scrubbed(scrub, &|found| known.contains(found));
+        let names: BTreeSet<String> = super::media::named(whole).collect();
+        for upload in link.files.values().filter(|upload| names.contains(&upload.media_id)) {
+            taken_out.count += upload.taken_out.count;
+            taken_out.kinds.extend(upload.taken_out.kinds.iter().cloned());
         }
-        let payload = artifact.public_payload();
-        let text = |key: &str| {
-            let text = payload.get(key).and_then(Value::as_str);
-            text.filter(|text| !text.trim().is_empty())
-        };
-        let file = text("url")
-            .and_then(|url| url.strip_prefix("/media/"))
-            .and_then(|id| media.own(id))
-            .cloned();
-        let written = page.or_else(|| text("content").map(str::to_string));
-        let (content_type, content) = match (written, &file) {
-            (Some(written), None) if artifact.kind == "html_form" => ("text/html", Some(written)),
-            (Some(written), None) => (MARKDOWN, Some(written)),
-            (written, Some(file)) => (file.mime_type.as_str(), written),
-            (None, None) => (MARKDOWN, Some(in_words(&payload))),
-        };
-        let content_type = content_type.to_string();
-        let mut taken_out = TakenOut::default();
-        let content = content.map(|content| taken_out.scrub(&content));
-        let shown = named_in(content.as_deref().unwrap_or_default())
+        Self { said, taken_out }
+    }
+
+    /// The fields that make this of what the others have: nothing else is sent, and nothing at
+    /// all where the two say the same.
+    pub(super) fn over(&self, there: &Said, card: Card) -> Map<String, Value> {
+        let (was, now) = (there.to_wire(), self.said.to_wire());
+        let differs = |name: &str| was.get(name) != now.get(name);
+        let known = |name: &&str| card.refs || !ONLY_LATER.contains(name);
+        let mut names: Vec<&str> = ["title", "summary", "version_label"]
             .into_iter()
-            .filter_map(|id| media.own(&id).cloned())
+            .filter(|name| differs(name))
             .collect();
-        Ok(Self {
-            title: taken_out.scrub(&artifact.title),
-            summary: taken_out.scrub(&artifact.summary),
-            content_type,
-            content,
-            file,
-            shown,
+        if WHOLE.iter().filter(|name| known(name)).any(|name| differs(name)) {
+            names.extend(WHOLE);
+        }
+        let fields = names.into_iter().filter(known);
+        fields
+            .filter_map(|name| Some((name.to_owned(), now.get(name)?.clone())))
+            .collect()
+    }
+
+    /// Every field, for a server that has none of it.
+    pub(super) fn whole(&self, card: Card) -> Map<String, Value> {
+        let mut fields = self.said.to_wire();
+        if !card.refs {
+            fields.retain(|name, _| !ONLY_LATER.contains(&name.as_str()));
+        }
+        if fields.get("media_id") == Some(&Value::Null) {
+            fields.remove("media_id");
+        }
+        fields
+    }
+}
+
+fn texts(said: &Said) -> String {
+    let mut all = String::new();
+    said.each_text(&mut |text| {
+        all.push_str(text);
+        all.push('\n');
+    });
+    all
+}
+
+impl Way<'_> {
+    /// Refuses what the organization's server would not take whole. Nothing is ever left out of an
+    /// artifact so that the rest gets through.
+    pub(super) fn fits(&self, fields: &Map<String, Value>) -> Result<(), OrgRefusal> {
+        let payload = fields.get("payload").map_or(0, |payload| payload.to_string().len());
+        if payload > PAYLOAD_MOST {
+            let why = "The fields of this artifact are longer than an organization's server takes \
+                       (1 MiB).";
+            return Err(OrgRefusal::new(413, "payload_too_large", why));
+        }
+        let label = fields.get("version_label").and_then(Value::as_str).unwrap_or_default();
+        if label.chars().count() > LABEL_MOST {
+            let why = format!("A version's name has at most {LABEL_MOST} characters there.");
+            return Err(OrgRefusal::new(400, "version_label_too_long", why));
+        }
+        Ok(())
+    }
+
+    /// Brings the files a text names to the organization, those it does not have yet, and writes
+    /// down on the link what each is called there. One that is not here any more, that is too
+    /// large or that is not this agent's own stops all of it: half a podcast is worse than none.
+    pub(super) fn bring_files(&self, said: &Said, link: &mut OrgLink) -> Result<(), OrgRefusal> {
+        for file in said.files() {
+            match file {
+                File::Here(id) if link.files.contains_key(&id) => {}
+                File::Here(id) => {
+                    let asset = self.published.own(&id).ok_or_else(|| anothers(&id))?;
+                    let upload = self.uploaded(asset)?;
+                    link.files.insert(id, upload);
+                }
+                File::Through {
+                    org_id,
+                    artifact_id,
+                    media_id,
+                } if (&org_id, &artifact_id) != (&link.org_id, &link.org_artifact_id)
+                    && !names::leads_nowhere(&media_id) =>
+                {
+                    return Err(anothers(&names::address(&org_id, &artifact_id, &media_id)));
+                }
+                File::Through { .. } | File::There(_) => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn uploaded(&self, asset: &Asset) -> Result<Upload, OrgRefusal> {
+        let name = &asset.source_name;
+        self.takes(asset.bytes, &format!("The file {name}"))?;
+        let gone = || {
+            let why = format!("The file {name} is no longer on this computer.");
+            OrgRefusal::new(409, "file_gone", why)
+        };
+        let size = usize::try_from(asset.bytes).map_err(|_| gone())?;
+        let bytes = self.blobs.read(&asset.blob(), 0, size).map_err(|_| gone())?;
+        if bytes.is_empty() || bytes.len() != size {
+            return Err(gone());
+        }
+        let mut taken_out = TakenOut::default();
+        let bytes = match String::from_utf8(bytes) {
+            Ok(text) => taken_out.note(self.scrub.done(&text)).into_bytes(),
+            Err(other) => other.into_bytes(),
+        };
+        Ok(Upload {
+            media_id: self.sent_up(&asset.mime_type, &bytes)?,
             taken_out,
         })
     }
 
-    /// What it says, as a digest: the same content is not sent twice. Files are known by what
-    /// they are here, so nothing has to be uploaded to tell.
-    pub(super) fn digest(&self) -> String {
-        let file = |asset: &Asset| asset.sha256.clone();
-        let said = json!([
-            self.title,
-            self.summary,
-            self.content_type,
-            self.content,
-            self.file.as_ref().map(file),
-            self.shown.iter().map(file).collect::<Vec<_>>(),
-        ]);
-        sha256_hex(said.to_string().as_bytes())
-    }
-
-    /// The fields the organization's server takes, with its files uploaded. `there` is what it
-    /// has already, by the name each has here, and is added to. Blocks.
-    pub(super) fn sent(
-        &mut self,
-        server: &Server,
-        blobs: &dyn Blobs,
-        there: &mut BTreeMap<String, String>,
-    ) -> Result<Map<String, Value>, OrgRefusal> {
-        let mut content = self.content.clone().unwrap_or_default();
-        for asset in &self.shown {
-            let media_id = uploaded(server, blobs, asset, there, &mut self.taken_out)?;
-            for marker in NAMED_BY {
-                let (here, named) = (
-                    format!("{marker}{}", asset.asset_id),
-                    format!("/v1/media/{media_id}"),
-                );
-                content = content.replace(&here, &named);
-            }
+    fn takes(&self, size: u64, what: &str) -> Result<(), OrgRefusal> {
+        let most = self.card.media_bytes;
+        if size <= most {
+            return Ok(());
         }
-        let file = match &self.file {
-            Some(asset) => Some(uploaded(server, blobs, asset, there, &mut self.taken_out)?),
-            // A report with its pictures in it can be longer than any request may be. It is a
-            // file there, and the artifact nothing but that file.
-            None if too_long(&content) => {
-                let text = std::mem::take(&mut content);
-                Some(sent_up(server, &self.content_type, text.as_bytes())?)
-            }
-            None => None,
-        };
-        let mut fields = Map::new();
-        fields.insert("title".into(), json!(self.title));
-        fields.insert("summary".into(), json!(self.summary));
-        fields.insert("content_type".into(), json!(self.content_type));
-        fields.insert("content".into(), json!(content));
-        if let Some(media_id) = file {
-            fields.insert("media_id".into(), json!(media_id));
-        }
-        Ok(fields)
-    }
-}
-
-/// Uploads a file the organization does not have yet. Answers what it is called there.
-fn uploaded(
-    server: &Server,
-    blobs: &dyn Blobs,
-    asset: &Asset,
-    there: &mut BTreeMap<String, String>,
-    taken_out: &mut TakenOut,
-) -> Result<String, OrgRefusal> {
-    if let Some(known) = there.get(&asset.asset_id) {
-        return Ok(known.clone());
-    }
-    let size = usize::try_from(asset.bytes).unwrap_or(usize::MAX);
-    fits(size, &format!("The file {}", asset.source_name))?;
-    let gone = || {
         let why = format!(
-            "The file {} is no longer on this computer.",
-            asset.source_name
+            "{what} is larger than this organization's server takes ({} MiB).",
+            most / (1024 * 1024)
         );
-        OrgRefusal::new(409, "file_gone", why)
-    };
-    let bytes = blobs.read(&asset.blob(), 0, size).map_err(|_| gone())?;
-    if bytes.is_empty() || bytes.len() != size {
-        return Err(gone());
+        Err(OrgRefusal::new(413, "media_too_large", why))
     }
-    let bytes = scrubbed(bytes, taken_out);
-    let media_id = sent_up(server, &asset.mime_type, &bytes)?;
-    there.insert(asset.asset_id.clone(), media_id.clone());
-    Ok(media_id)
-}
 
-fn fits(size: usize, what: &str) -> Result<(), OrgRefusal> {
-    if size <= MEDIA_MOST {
-        return Ok(());
-    }
-    let most = MEDIA_MOST / (1024 * 1024);
-    let why = format!("{what} is larger than an organization's server takes ({most} MiB).");
-    Err(OrgRefusal::new(413, "media_too_large", why))
-}
-
-/// Uploads these bytes. Answers what they are called there.
-fn sent_up(server: &Server, content_type: &str, bytes: &[u8]) -> Result<String, OrgRefusal> {
-    fits(bytes.len(), "This artifact")?;
-    let said = server.upload(content_type, bytes)?;
-    let media_id = said["media_id"].as_str().unwrap_or_default().to_string();
-    // It goes into an address and into the text.
-    if clarp_org::artifact_id(&media_id).as_deref() != Some(media_id.as_str()) {
-        return Err(OrgRefusal::unreadable(server.base()));
-    }
-    Ok(media_id)
-}
-
-/// A file as it leaves: one that is text is scrubbed like any text.
-pub(super) fn scrubbed(bytes: Vec<u8>, taken_out: &mut TakenOut) -> Vec<u8> {
-    match String::from_utf8(bytes) {
-        Ok(text) => taken_out.scrub(&text).into_bytes(),
-        Err(other) => other.into_bytes(),
-    }
-}
-
-/// The files of this Host a text names, each once. A path that merely has `/media/` in it names
-/// none: an id begins with `asset_`.
-fn named_in(text: &str) -> Vec<String> {
-    let mut found: Vec<String> = Vec::new();
-    for marker in NAMED_BY {
-        for after in text.split(marker).skip(1) {
-            let plain = |ch: &char| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-');
-            let id: String = after.chars().take_while(plain).collect();
-            if id.starts_with("asset_") && !found.contains(&id) {
-                found.push(id);
-            }
+    /// Uploads these bytes. Answers what they are called there.
+    fn sent_up(&self, content_type: &str, bytes: &[u8]) -> Result<String, OrgRefusal> {
+        self.takes(bytes.len() as u64, "This artifact")?;
+        let said = self.server.upload(content_type, bytes)?;
+        let media_id = said["media_id"].as_str().unwrap_or_default().to_owned();
+        // It goes into an address and into the text.
+        if clarp_org::artifact_id(&media_id).as_deref() != Some(media_id.as_str()) {
+            return Err(OrgRefusal::unreadable(self.server.base()));
         }
+        Ok(media_id)
     }
-    // The longest first: no name is replaced inside another that begins with it.
-    found.sort_by_key(|id| std::cmp::Reverse(id.len()));
-    found
-}
 
-/// What has no text of its own, in words: a table as a table, and every other field by its name.
-fn in_words(payload: &Map<String, Value>) -> String {
-    let mut words = String::new();
-    if let (Some(columns), Some(rows)) = (list(payload, "columns"), list(payload, "rows")) {
-        table(&mut words, columns, rows);
-    }
-    for (key, value) in payload {
-        if matches!(key.as_str(), "columns" | "rows" | "metadata") {
-            continue;
+    /// A report with its pictures in it can be longer than any request may be. It is a file there,
+    /// and the artifact has nothing but that file for its text.
+    pub(super) fn as_file(&self, fields: &mut Map<String, Value>) -> Result<(), OrgRefusal> {
+        let text = fields.get("content").and_then(Value::as_str).unwrap_or_default();
+        if !too_long(text) {
+            return Ok(());
         }
-        let name = key.replace('_', " ");
-        match value {
-            Value::Null => {}
-            Value::String(text) if text.trim().is_empty() => {}
-            Value::String(text) if text.contains('\n') => {
-                let _ = write!(words, "\n**{name}**\n\n{}\n", fenced(text));
-            }
-            Value::Array(_) | Value::Object(_) => {
-                let written = serde_json::to_string_pretty(value).unwrap_or_default();
-                let _ = write!(words, "\n**{name}**\n\n{}\n", fenced(&written));
-            }
-            _ => {
-                let _ = writeln!(words, "- **{name}**: {}", plain(value));
-            }
-        }
-    }
-    words
-}
-
-fn list<'a>(payload: &'a Map<String, Value>, key: &str) -> Option<&'a Vec<Value>> {
-    payload.get(key).and_then(Value::as_array)
-}
-
-/// A block no line of the text can close.
-fn fenced(text: &str) -> String {
-    let mut fence = "```".to_string();
-    while text.contains(&fence) {
-        fence.push('`');
-    }
-    format!("{fence}\n{}\n{fence}", text.trim_end())
-}
-
-fn plain(value: &Value) -> String {
-    match value {
-        Value::Null => String::new(),
-        Value::String(text) => text.clone(),
-        other => other.to_string(),
+        let kind = fields.get("content_type").and_then(Value::as_str).unwrap_or_default();
+        let media_id = self.sent_up(kind, text.as_bytes())?;
+        fields.insert("content".to_owned(), json!(""));
+        fields.insert("media_id".to_owned(), json!(media_id));
+        Ok(())
     }
 }
 
-/// A table in Markdown: names of columns, and rows of as many cells.
-fn table(words: &mut String, columns: &[Value], rows: &[Value]) {
-    let cell = |value: &Value| plain(value).replace('|', "\\|").replace(['\r', '\n'], " ");
-    let mut line = |cells: Vec<String>| {
-        let _ = writeln!(words, "| {} |", cells.join(" | "));
-    };
-    line(columns.iter().map(cell).collect());
-    line(columns.iter().map(|_| "---".to_string()).collect());
-    for row in rows.iter().filter_map(Value::as_array) {
-        line(row.iter().map(cell).collect());
-    }
+fn anothers(file: &str) -> OrgRefusal {
+    let why = format!(
+        "This artifact shows the file {file}, which its agent did not publish. Nothing was shared: \
+         publish the file with the agent whose artifact it is, or take it out of the artifact."
+    );
+    OrgRefusal::new(409, "file_of_another", why)
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
-mod tests {
-    use super::*;
-
-    fn artifact(kind: &str, payload: Value) -> Artifact {
-        serde_json::from_value(json!({
-            "artifact_id": "artifact-1", "agent_id": "id-agent-alice", "session": "agent-alice",
-            "type": kind, "title": "Plan for alice@example.org", "summary": "", "status": "ready",
-            "reference_id": "", "payload": payload, "created_at": 1, "updated_at": 1,
-        }))
-        .unwrap()
-    }
-
-    fn asset(id: &str, mime: &str) -> Asset {
-        serde_json::from_value(json!({
-            "asset_id": id, "session": "agent-alice", "source_name": "a.png", "sha256": id,
-            "extension": ".png", "mime_type": mime, "bytes": 3, "width": null, "height": null,
-            "caption": "", "created_by": "", "created_at": 1,
-        }))
-        .unwrap()
-    }
-
-    #[test]
-    fn it_says_what_the_artifact_shows_and_nothing_of_where_it_was_made() {
-        let mut media = MediaBook::new();
-        media.apply(&asset("asset_ab", "image/png"));
-        let text = "Ask alice@example.org. ![a](clarp-media://asset/asset_ab) \
-                    ![b](/media/asset_of_another)";
-        let made = Outgoing::of(
-            &artifact("document", json!({ "content": text })),
-            None,
-            &media,
-        );
-        let made = made.unwrap();
-        assert_eq!(made.title, "Plan for [REDACTED:EMAIL]");
-        assert_eq!(made.content_type, MARKDOWN);
-        assert_eq!(made.taken_out.count, 2);
-        assert!(!made.content.as_deref().unwrap().contains("alice@"));
-        let shown: Vec<_> = made
-            .shown
-            .iter()
-            .map(|asset| asset.asset_id.as_str())
-            .collect();
-        assert_eq!(shown, ["asset_ab"], "only the agent's own file goes along");
-        assert!(made.file.is_none());
-    }
-
-    #[test]
-    fn the_digest_is_another_when_anything_shown_is() {
-        let media = MediaBook::new();
-        let of = |content: &str| {
-            let made = artifact("document", json!({ "content": content }));
-            Outgoing::of(&made, None, &media).unwrap().digest()
-        };
-        assert_eq!(of("one"), of("one"));
-        assert_ne!(of("one"), of("two"));
-    }
-
-    #[test]
-    fn what_asks_the_owner_or_works_on_this_computer_is_not_shared() {
-        let refused = |kind: &&str| {
-            let made = Outgoing::of(&artifact(kind, json!({})), None, &MediaBook::new());
-            made.is_err_and(|why| why.code == "not_shareable")
-        };
-        let not: Vec<&str> = artifacts::kinds().filter(refused).collect();
-        let native = clarp_artifacts::native_ui::KIND;
-        for kind in ["decision", "question", "plan", "widget", "browser_handoff", "render_spec", native] {
-            assert!(not.contains(&kind), "{kind}");
-        }
-        assert_eq!(not.len(), 7, "{not:?}");
-    }
-
-    #[test]
-    fn a_table_and_a_release_are_told_in_words() {
-        let table = json!({
-            "columns": ["Place", "Count"],
-            "rows": [["North | East", 2], ["South", 3]],
-        });
-        assert_eq!(
-            in_words(table.as_object().unwrap()),
-            "| Place | Count |\n| --- | --- |\n| North \\| East | 2 |\n| South | 3 |\n"
-        );
-        let release = json!({ "version": "1.2", "notes": "One\n```\nTwo", "metadata": { "a": 1 } });
-        assert_eq!(
-            in_words(release.as_object().unwrap()),
-            "- **version**: 1.2\n\n**notes**\n\n````\nOne\n```\nTwo\n````\n"
-        );
-    }
-
-    #[test]
-    fn a_file_that_is_text_is_scrubbed_and_any_other_is_left_as_it_is() {
-        let mut taken_out = TakenOut::default();
-        let text = b"write to bob@example.org".to_vec();
-        assert_eq!(scrubbed(text, &mut taken_out), b"write to [REDACTED:EMAIL]");
-        assert_eq!(taken_out.count, 1);
-        let picture = vec![0x89, b'P', b'N', b'G', 0xff];
-        assert_eq!(scrubbed(picture.clone(), &mut taken_out), picture);
-    }
-}
+mod tests;
