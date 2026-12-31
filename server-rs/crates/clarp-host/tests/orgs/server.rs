@@ -46,6 +46,8 @@ struct Person {
     groups: Vec<String>,
     /// What they say of themselves.
     bio: String,
+    /// The picture the others see of them: what it is called, and the bytes it was brought as.
+    picture: Option<(String, Vec<u8>)>,
     /// Counts the changes of what they are called and say of themselves.
     profile: u64,
 }
@@ -538,6 +540,7 @@ fn named(who: &str, role: &str, groups: &[String]) -> Person {
         role: role.to_owned(),
         groups: groups.to_vec(),
         bio: String::new(),
+        picture: None,
         profile: 1,
     }
 }
@@ -608,8 +611,9 @@ impl State {
             "id": person.id, "user_id": person.id, "kind": "human", "email": person.email,
             "display_name": person.name, "bio": person.bio, "role": person.role,
             "status": "active", "groups": person.groups, "admin_groups": [],
-            "group_admin_group_ids": [], "avatar_media_id": null, "avatar_url": null,
-            "profile_revision": person.profile, "device_id": null,
+            "group_admin_group_ids": [], "avatar_media_id": person.picture_id(),
+            "avatar_url": person.picture_at(), "profile_revision": person.profile,
+            "device_id": null,
         })
     }
 

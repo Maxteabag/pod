@@ -1,4 +1,5 @@
 use super::*;
+use crate::org::testing::{Scratch, photo};
 
 /// The files of the folder the command is called in.
 fn files(name: &str) -> Result<String, String> {
@@ -8,6 +9,14 @@ fn files(name: &str) -> Result<String, String> {
         other => Err(format!(
             "argument --file: {other}: No such file or directory"
         )),
+    }
+}
+
+/// The photos there, as what is made of them.
+fn photos(name: &str) -> Result<String, String> {
+    match name {
+        "me.png" => Ok("/9j/".to_owned()),
+        other => Err(format!("argument --avatar: {other}: is none")),
     }
 }
 
@@ -23,6 +32,7 @@ pub(super) fn told(line: &[&str], session: &str, org_id: Option<&str>) -> Result
         waited: 0,
         called: "this-one",
         file: &files,
+        photo: &photos,
     };
     read(command, &argv[command.split(' ').count()..], &caller)
 }
@@ -538,4 +548,42 @@ fn an_agent_follows_something_itself_or_is_named_by_the_owner() {
         Ask::delete(format!("{path}/sub_1"))
     );
     assert!(asks(&line("unsubscribe", &[])).is_err());
+}
+
+#[test]
+fn only_a_file_is_read_and_none_that_is_longer_than_is_taken() {
+    let folder = Scratch::new("named");
+    let at = |name: &str| folder.path().join(name);
+    std::fs::write(at("plan.md"), "# The plan").unwrap();
+    std::fs::write(at("me.jpg"), photo(60, 40, 1)).unwrap();
+    assert_eq!(text_of(&at("plan.md"), "plan.md").unwrap(), "# The plan");
+    let made = picture_of(&at("me.jpg"), "me.jpg").unwrap();
+    assert!(made.starts_with("/9j/"), "{made}");
+
+    std::fs::write(at("bytes"), [0xff, 0xfe]).unwrap();
+    std::fs::write(at("long.md"), "a".repeat(TEXT_MOST + 1)).unwrap();
+    let large = std::fs::File::create(at("large.jpg")).unwrap();
+    large.set_len(picture::MOST_BYTES + 1).unwrap();
+    // Nobody writes into the pipe, and the device has no end.
+    nix::unistd::mkfifo(&at("pipe"), nix::sys::stat::Mode::S_IRWXU).unwrap();
+    let none = ["pipe", "/dev/zero", "."].map(|name| (name, "no file"));
+    let of_text = [("bytes", "not text"), ("long.md", "longer than")];
+    for (name, why) in none.into_iter().chain(of_text).chain([("gone", "No such")]) {
+        let said = text_of(&at(name), name).unwrap_err();
+        let named = format!("argument --file: {name}");
+        assert!(said.starts_with(&named) && said.contains(why), "{said}");
+    }
+    let of_a_photo = [
+        ("plan.md", "JPEG, PNG or WebP"),
+        ("large.jpg", "at most 48 MiB"),
+    ];
+    for (name, why) in none
+        .into_iter()
+        .chain(of_a_photo)
+        .chain([("gone", "No such")])
+    {
+        let said = picture_of(&at(name), name).unwrap_err();
+        let named = format!("argument --avatar: {name}: ");
+        assert!(said.starts_with(&named) && said.contains(why), "{said}");
+    }
 }

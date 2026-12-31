@@ -5373,9 +5373,11 @@ runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
 
 ### Belonging to one
 
-- `GET /orgs`: `{orgs: [{org_id, name, url, user_id, display_name, role, joined_at_ms, started_for,
+- `GET /orgs`: `{orgs: [{org_id, name, url, user_id, host_id, display_name, role, joined_at_ms, started_for,
   can_invite, policy: {verified, revision, trouble}, agents: [session]}]}`. An organization's agent is
-  answered its own organization alone.
+  answered its own organization alone. `host_id` is what the organization calls this computer: an app names it
+  where it lets an agent of this computer into a chat. It is `null` where this computer has not learned it yet,
+  which it does at the latest when it first asks for an agent to come into a chat.
 - `POST /orgs`: joins one, and answers `201 {ok, org}`. The body has `link`, an invitation
   (`pod://org-join?org_id=…&code=…&url=…`, or the page its server has for it,
   `https://…/join#org_id=…&code=…`; a code that stands before the `#` was read on its way and is not
@@ -5445,7 +5447,8 @@ verifies each message against the organization's pinned key, and has the agent a
 mentioned.
 
 - `GET /orgs/{org_id}/rooms`: the server's rows, each with `agents_here: [{agent_id, session, persona,
-  wake, mentioned_by, brief, stopped_by, answering, files}]`.
+  wake, mentioned_by, brief, history, stopped_by, answering, files}]`. `history` is what the agent reads of a
+  chat between two people: `all` of it, or what is `new` since it was let in. It is `null` in other rooms.
 - `POST /orgs/{org_id}/rooms` `{name, kind, group_slug, member_user_ids, guest_user_ids, max_hops}`:
   `201 {ok, org_id, room}`.
 - `POST …/rooms/{room_id}/join` `{session, wake, handles, brief}`: seats an agent. `wake` is `mention`
@@ -5492,24 +5495,38 @@ agent's answer has a `note` that others wrote it.
   status, groups}], next_after}`, those whose name holds `q` where it is given. `next_after` is the `after` of the
   next page, and `null` on the last. `GET …/members/{user_id}`: `{org_id, member}`. The other routes take the
   `user_id`. E-mail addresses are not told.
-- `GET /orgs/{org_id}/profile`: `{org_id, profile, can_change}`: what the owner is called there, and what they say
-  of themselves. `PATCH` `{display_name, bio}` changes what is named: `{ok, org_id, changed, profile, taken_out}`.
-  The owner does it at once. An agent asks them on a card that shows both, the text now and the text after a yes
-  (`asked`, `note`), and the yes counts for the profile that it showed alone. It takes the owner's own sign-in:
+- `GET /orgs/{org_id}/profile`: `{org_id, profile, can_change}`: what the owner is called there, what they say of
+  themselves, and whether the others see a picture of them (`has_avatar`). `PATCH` `{display_name, bio,
+  avatar_base64 | remove_avatar}` changes what is named: `{ok, org_id, changed, profile, taken_out}`. The owner
+  does it at once. An agent asks them on a card that shows both, the text now and the text after a yes (`asked`,
+  `note`), and the yes counts for the profile that it showed alone. It takes the owner's own sign-in:
   `can_change` is `false`, and a change `409 no_member_sign_in`, where the organization was joined with a Host's.
+- **The picture** is a JPEG, PNG or WebP file in `avatar_base64`, with at most 40 megapixels; a request has at most
+  16 MiB, so a larger photo is made smaller first, as `pod-admin org profile set --avatar FILE` does. The upright
+  square in its middle goes to the organization, at most 1024 pixels wide and made anew, without the place, the
+  time and whatever else stands in the file. Where an agent asks, that square is a file in its gallery and the one
+  that a yes brings there: `picture` `{asset_id, markdown}` names it, and the card has it as a photo in `cards`.
+  Not every app draws that, so the agent puts the `markdown` into its answer. `remove_avatar: true` has the others
+  see none. The words are changed before the picture. Where only the picture is then refused, the refusal says so
+  with `changed: true`.
 
 **A chat of the owner's with somebody.** It is theirs, and nothing on a Host writes there as its owner. An agent
 comes in once its owner says yes, in an app of theirs that shows such chats.
 
-- `POST /orgs/{org_id}/dms` `{user_id | room_id, session, wake, handles, brief}`: has them be asked, and opens the
-  chat where there was none. `202 {ok, org_id, room_id, with, session, asked: true, note}`: once they say yes, the
-  agent sits there by itself, on the terms it asked for, and is told so in its own conversation. `200` with
+- `POST /orgs/{org_id}/dms` `{user_id | room_id, session, wake, handles, brief, history}`: has them be asked, and
+  opens the chat where there was none. `202 {ok, org_id, room_id, with, session, asked: true, note}`: once they say
+  yes, the agent sits there by itself, on the terms it asked for, and is told so in its own conversation. `200` with
   `asked: false` and its `seat` where it was let in before. No Host hears of a no: the request then stays in
   `waiting` until `…/rooms/{room_id}/leave` takes it back (`stopped_asking`).
+- `history` is what of the chat it asks to read: `new`, what is written once it is in (the default), or `all`, what
+  was written there before, too. It is a wish: whoever lets the agent in chooses, in their app, and what they chose is
+  the `history` of its seat. The apps do not show what was asked for, so the `note` has the agent say it. One that
+  sits there with `new` and asks for `all` stays as it is, and is told so in a `note`: it leaves and asks again.
 - `GET /orgs/{org_id}/dms`: `{org_id, dms: [{room_id, with: {user_id, display_name, status}, stopped, max_hops,
   last_seq, last_activity_ms, agents: [{agent_name, owner_user_id, owner_display_name}], agents_here}], waiting:
-  [{room_id, with, session, asked_at_ms}]}`: the chats that agents of this computer were let into, and what they
-  asked for. An agent is told of its own. What was written there is not in it: that is `…/rooms/{room_id}/history`.
+  [{room_id, with, session, history, asked_at_ms}]}`: the chats that agents of this computer were let into, and what
+  they asked for. An agent is told of its own. What was written there is not in it: that is
+  `…/rooms/{room_id}/history`.
 - `POST /orgs/{org_id}/dms/send` `{user_id | room_id, text, session, reply_to, mentions, artifacts, file}`: `201`,
   as `…/rooms/{room_id}/send`, and always as an agent that sits there. `file` `{name, content, content_type}` is a
   text that goes with the message and belongs to the chat. Where the message then does not get there, the refusal
@@ -5529,10 +5546,12 @@ answers, or hears that it rings.
   `state` is `ready`, or `partial` where some of it is missing.
 
 Refusals: `400 session_required`, `400 text_required`, `400 invalid_peer`, `400 invalid_paging`, `400
-invalid_display_name`, `400 invalid_bio`, `403 agent_seat_required`, `403 guest_forbidden`, `403
-other_organization`, `403 owner_only`, `404 member_not_found`, `404 call_not_found`, `404 transcript_not_found`,
-`410 transcript_deleted`, `409 agent_not_in_org`, `409 room_stopped`, `409 no_member_sign_in`, `409
-calls_unavailable` (this organization has no calls), `409 org_server_outdated`, `412 stale_revision`.
+invalid_history`, `400 invalid_display_name`, `400 invalid_bio`, `403 agent_seat_required`, `403 guest_forbidden`,
+`403 other_organization`, `403 owner_only`, `404 member_not_found`, `404 call_not_found`, `404
+transcript_not_found`, `410 transcript_deleted`, `409 agent_not_in_org`, `409 room_stopped`, `409
+no_member_sign_in`, `409 calls_unavailable` (this organization has no calls), `409 org_server_outdated`, `412
+stale_revision`, `413 image_too_large`, `415 unsupported_image`, `503 not_kept` (a picture that this computer could
+not keep just now).
 
 ### What a room can have done here (`org_shield`)
 
@@ -5652,13 +5671,14 @@ agent's own change that had not got through becomes an artifact of its own.
 **What is taken out** before anything leaves: known kinds of keys, tokens, invitations and home paths,
 always; e-mail addresses and phone numbers unless the organization leaves that to its members, the owner
 keeps them (`GET /orgs/{org_id}/settings`) and shares it in person. Passwords are not known, and nothing
-in a picture, a recording or a PDF is looked at. `taken_out` `{count, kinds}` tells it, and the own text
-stays as it was written. The `kinds` are `private_key`, `bearer_token`, `org_token`, `api_secret_key`,
+in a picture, a recording or a PDF is looked at. `taken_out` `{count, kinds, by_kind?}` tells it, and the own
+text stays as it was written. The `kinds` are `private_key`, `bearer_token`, `org_token`, `api_secret_key`,
 `github_token`, `slack_token`, `aws_access_key`, `org_invitation` (a link that lets somebody into an
 organization, or a device into this Host), `local_home_path`, `email_address` and `international_phone`;
-an app shows one it does not know as something else that was private. Where somebody changes an
-artifact, the contact details that stand in the revision they changed stay in it, and no new ones get
-there.
+an app shows one it does not know as something else that was private. `by_kind` says how many there were of each
+(`{"email_address": 2, "org_token": 1}`). It is left out where that is not known: of what was shared by an older
+Host. Where somebody changes an artifact, the contact details that stand in the revision they changed stay in it,
+and no new ones get there.
 
 Refusals: `404 artifact_not_found`, `404 media_not_found`, `404 org_not_joined`, `409 already_shared` (one
 organization for each artifact), `409 not_shared`, `409 not_shareable` (a decision, a question, a plan, a

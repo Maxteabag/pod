@@ -11,6 +11,7 @@ use std::process::{Child, Stdio};
 
 use super::super::artifact_versions::png;
 use super::artifacts::{KEY, TAKEN_OUT, org, text};
+use super::people::{photo, sides};
 use super::podcast::Edition;
 use super::*;
 
@@ -577,25 +578,30 @@ fn an_agent_comes_into_a_chat_once_its_owner_says_so_in_an_app() {
     };
     let too_early = writes(&[]);
     assert!(too_early.refused("agent_seat_required"), "{too_early:?}");
-    let seats = format!("/v1/rooms/{room}/agents");
-    let seat = both.alices.gets(&seats)["agents"][0].clone();
-    assert_eq!(
-        (&seat["agent_name"], &seat["state"]),
-        (&json!("agent-alice"), &json!("requested"))
-    );
-    let seat = format!("{seats}/{}", text(&seat["seat_id"]));
-    both.bobs.says(&room, "canary-before");
-    both.alices.posts(
-        &format!("{seat}/answer"),
-        json!({ "answer": "yes", "history": "new" }),
-    );
     let sits = || {
         let told = both.types(alice, &["dm", "list"]).done();
         !told["dms"][0]["agents_here"]
             .as_array()
             .is_none_or(Vec::is_empty)
     };
-    wait_for("its seat", sits);
+    // Her app shows that it asks, and she says from when on it reads. Answers where its seat is.
+    let seats = format!("/v1/rooms/{room}/agents");
+    let lets_in = |history: &str| {
+        let there = both.alices.gets(&seats);
+        let mut asking = there["agents"].as_array().unwrap().iter();
+        let asking = asking.find(|seat| seat["state"] == "requested");
+        let asking = asking.unwrap_or_else(|| panic!("{there}"));
+        assert_eq!(asking["agent_name"], "agent-alice", "{there}");
+        let seat = format!("{seats}/{}", text(&asking["seat_id"]));
+        both.alices.posts(
+            &format!("{seat}/answer"),
+            json!({ "answer": "yes", "history": history }),
+        );
+        wait_for("its seat", sits);
+        seat
+    };
+    both.bobs.says(&room, "canary-before");
+    let seat = lets_in("new");
 
     // It answers him, writes to him, and reads what came after it was let in.
     both.bobs.says(&room, "When is it?");
@@ -632,6 +638,46 @@ fn an_agent_comes_into_a_chat_once_its_owner_says_so_in_an_app() {
     assert!(
         read.exit != 0 && !read.said.contains("When is it"),
         "{read:?}"
+    );
+
+    // It asks once more, for all that was written there, and she lets it read that.
+    let invite = ["dm", "invite", "--room", &room, "--history", "all"];
+    assert_eq!(asks(&invite).done()["asked"], true);
+    lets_in("all");
+    let read = asks(&["dm", "history", "--room", &room]).done();
+    assert!(read.to_string().contains("canary-before"), "{read}");
+}
+
+#[test]
+#[ignore = "runs an organization's own server: needs CLARP_TEST_ORG_HOST"]
+fn a_person_is_seen_with_a_picture_of_theirs_and_then_with_none() {
+    let Some(both) = Both::new("real-picture") else {
+        return;
+    };
+    let alice = &both.alice;
+    let member = format!("/v1/members/{}", both.alices.user_id);
+    // Where Bob's app has the picture of her.
+    let seen = || both.bobs.gets(&member)["avatar_url"].clone();
+    assert_eq!(seen(), Value::Null);
+    let photo = photo(alice);
+    let sets = ["pod-admin", "org", "profile", "set", "--avatar", &photo];
+    alice.run("agent-alice", &sets).done();
+    alice.answers(&alice.cards("agent-alice")[0], "accepted");
+    wait_for("the picture there", || seen().is_string());
+    let (address, token) = (&both.bobs.address, &both.bobs.token);
+    let drawn = fetch_at(address, token, "GET", &text(&seen()), &[], &[]);
+    assert_eq!(sides(&drawn.body), (512, 512));
+
+    // The same photo makes the same picture, and nobody is told of another one.
+    let sets = |more: &[&str]| {
+        let set = both.types(alice, &[&["profile", "set"], more].concat());
+        set.done()["changed"].clone()
+    };
+    assert_eq!(sets(&["--avatar", &photo]), false);
+    assert_eq!(sets(&["--no-avatar"]), true);
+    assert_eq!(
+        (seen(), sets(&["--no-avatar"])),
+        (Value::Null, json!(false))
     );
 }
 

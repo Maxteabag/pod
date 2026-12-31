@@ -13,6 +13,7 @@ mod apart;
 mod around;
 mod artifacts;
 mod follows;
+mod people;
 mod podcast;
 mod real;
 mod rooms;

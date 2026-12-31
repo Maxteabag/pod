@@ -52,7 +52,7 @@ pub(super) fn member(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result
 }
 
 /// `org profile show`: what the owner is called there. `org profile set`: what they are called from
-/// now on, and say of themselves.
+/// now on, say of themselves and are seen with.
 pub(super) fn profile(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
     if verb == "show" {
         let parsed = parse(rest, &["--org"], &[], &[])?;
@@ -61,11 +61,22 @@ pub(super) fn profile(verb: &str, rest: &[String], caller: &Caller<'_>) -> Resul
             org_of(&parsed, caller)?
         )));
     }
-    let parsed = parse(rest, &["--org", "--name", "--bio"], &[], &[])?;
+    let valued = ["--org", "--name", "--bio", "--avatar"];
+    let parsed = parse(rest, &valued, &["--no-avatar"], &[])?;
     let path = format!("/orgs/{}/profile", org_of(&parsed, caller)?);
-    let body = given(&parsed, &[("--name", "display_name"), ("--bio", "bio")]);
+    let mut body = given(&parsed, &[("--name", "display_name"), ("--bio", "bio")]);
+    match one_of(&parsed, &["--avatar", "--no-avatar"])? {
+        Some("--avatar") => {
+            let photo = (caller.photo)(needed(&parsed, "--avatar")?)?;
+            body.insert("avatar_base64".to_owned(), json!(photo));
+        }
+        Some(_) => {
+            body.insert("remove_avatar".to_owned(), json!(true));
+        }
+        None => {}
+    }
     if body.is_empty() {
-        return Err("say what to change: --name or --bio".to_owned());
+        return Err("say what to change: --name, --bio, --avatar or --no-avatar".to_owned());
     }
     Ok(Ask::with(Method::PATCH, path, Value::Object(body)))
 }

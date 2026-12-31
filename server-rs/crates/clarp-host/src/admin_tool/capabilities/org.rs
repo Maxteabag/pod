@@ -5,15 +5,19 @@
 //! Every step of it can be taken by an agent, without the user at a screen. Each command is one
 //! request to a route of [`crate::org`], and who may do what is decided there.
 
+use std::io::Read as _;
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
 
 use axum::http::Method;
 use clarp_backend::SESSION_ENV;
+use clarp_kernel::python::b64encode;
 use serde_json::{Map, Value, json};
 
 use super::{Ask, names, on_or_off, whose};
 use crate::artifact_tool::{Parsed, parse};
 use crate::edge::{App, path_segment};
+use crate::org::picture;
 use crate::org::server::TEXT_MOST;
 use crate::tools::{ToolAnswer, ToolCall};
 
@@ -101,6 +105,8 @@ struct Caller<'a> {
     called: &'a str,
     /// Reads a file where the command was called.
     file: &'a dyn Fn(&str) -> Result<String, String>,
+    /// The same for a photo: answers the picture that is made of it, in base64.
+    photo: &'a dyn Fn(&str) -> Result<String, String>,
 }
 
 /// What a command line of this file asks. A file it names is read first, beside the runtime.
@@ -120,12 +126,14 @@ pub(super) async fn asked(
     let called = format!("{}-{}", call.started_ms, call.ppid);
     tokio::task::spawn_blocking(move || {
         let file = |name: &str| text_of(&super::super::written_from(&call, name), name);
+        let photo = |name: &str| picture_of(&super::super::written_from(&call, name), name);
         let caller = Caller {
             session: &session,
             org_id: org_id.as_deref(),
             waited,
             called: &called,
             file: &file,
+            photo: &photo,
         };
         read(command, &rest, &caller)
     })
@@ -141,22 +149,46 @@ fn waited(app: &App, call: &ToolCall) -> u64 {
     u64::try_from((app.clock.now_ms() - call.started_ms) / 1_000).unwrap_or(0)
 }
 
+/// A file that a command line names. `None`: it is longer than `most`. Only a file is read: what has
+/// no end, or waits for somebody to write into it, would hold up this computer.
+fn bytes_of(path: &Path, most: u64) -> std::io::Result<Option<Vec<u8>>> {
+    let file = std::fs::File::options()
+        .read(true)
+        .custom_flags(nix::libc::O_NONBLOCK)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::other("this is no file"));
+    }
+    let mut bytes = Vec::new();
+    file.take(most.saturating_add(1)).read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= most).then_some(bytes))
+}
+
 /// A file as text. One that is none goes there another way.
 fn text_of(path: &Path, named: &str) -> Result<String, String> {
-    let unread = |why: std::io::Error| format!("argument --file: {named}: {why}");
-    let size = std::fs::metadata(path).map_err(unread)?.len();
     let otherwise = |why: &str| {
         format!(
             "argument --file: {named} is {why}. Publish it as an artifact of yours first, and \
              then share that: pod-admin org artifact share ARTIFACT_ID"
         )
     };
-    if size > TEXT_MOST as u64 {
-        return Err(otherwise(
-            "longer than an organization's server takes as text",
-        ));
-    }
-    String::from_utf8(std::fs::read(path).map_err(unread)?).map_err(|_| otherwise("not text"))
+    let read = bytes_of(path, TEXT_MOST as u64);
+    let read = read.map_err(|why| format!("argument --file: {named}: {why}"))?;
+    let bytes =
+        read.ok_or_else(|| otherwise("longer than an organization's server takes as text"))?;
+    String::from_utf8(bytes).map_err(|_| otherwise("not text"))
+}
+
+/// What is made of a photo for somebody's profile, in base64. A photo may be larger than a request
+/// is, and what is made of it is not.
+fn picture_of(path: &Path, named: &str) -> Result<String, String> {
+    let read = bytes_of(path, picture::MOST_BYTES).map_err(|why| why.to_string());
+    let made = read.and_then(|photo| {
+        let photo = photo.ok_or_else(|| picture::too_large().message)?;
+        picture::made(&photo).map_err(|why| why.message)
+    });
+    let made = made.map_err(|why| format!("argument --avatar: {named}: {why}"))?;
+    Ok(b64encode(&made))
 }
 
 /// Whether a command that was carried out says that something is not as it was asked to be, which

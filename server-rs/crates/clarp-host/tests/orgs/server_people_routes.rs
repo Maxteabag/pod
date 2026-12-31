@@ -1,7 +1,7 @@
 //! What the stand-in for an organization's server tells of the people there, and what it does for a
 //! Host that wants an agent of its owner's in a chat between two people.
 
-use axum::routing::patch;
+use axum::routing::{patch, put};
 
 use super::super::artifacts::To;
 use super::super::chats::Seat;
@@ -11,6 +11,7 @@ use super::*;
 pub(super) fn routes() -> Router<Arc<World>> {
     Router::new()
         .route("/v1/me", patch(change_me))
+        .route("/v1/me/avatar", put(picture).delete(no_picture))
         .route("/v1/members", get(members))
         .route("/v1/members/{id}", get(member))
         .route("/v1/dms", get(chats).post(open_chat))
@@ -34,9 +35,20 @@ impl Person {
         };
         json!({
             "user_id": self.id, "kind": "human", "display_name": self.name, "bio": self.bio,
-            "role": role, "status": "active", "groups": self.groups, "avatar_media_id": null,
-            "avatar_url": null, "profile_revision": self.profile,
+            "role": role, "status": "active", "groups": self.groups,
+            "avatar_media_id": self.picture_id(), "avatar_url": self.picture_at(),
+            "profile_revision": self.profile,
         })
+    }
+
+    pub(in super::super) fn picture_id(&self) -> Option<&str> {
+        self.picture.as_ref().map(|(id, _)| id.as_str())
+    }
+
+    /// Where the others have it, by an address that is another one for every picture.
+    pub(in super::super) fn picture_at(&self) -> Option<String> {
+        let id = self.picture_id()?;
+        Some(format!("/v1/members/{}/avatar?v={id}", self.id))
     }
 }
 
@@ -148,6 +160,47 @@ async fn change_me(
     person.bio = bio.map_or(person.bio.clone(), str::to_owned);
     state.profile_changed(&who.person);
     let answer = state.shown(&state.people[&who.person]);
+    drop(state);
+    world.told();
+    done(200, answer)
+}
+
+/// The most bytes a picture has.
+const PICTURE_MOST: usize = 5 * 1024 * 1024;
+
+/// It is known by what it is. What a real server draws anew is kept here as it was brought.
+async fn picture(In(world): In<Arc<World>>, headers: HeaderMap, bytes: Bytes) -> Answer {
+    let (who, true) = signed_in(&world, &headers)? else {
+        return Err(refused(403, "forbidden"));
+    };
+    if bytes.len() > PICTURE_MOST {
+        return Err(refused(413, "image_too_large"));
+    }
+    let begins = [&b"\xff\xd8\xff"[..], b"\x89PNG", b"RIFF"];
+    if !begins.iter().any(|begins| bytes.starts_with(begins)) {
+        return Err(refused(415, "unsupported_image"));
+    }
+    seen_as(&world, &who.person, Some(bytes.to_vec()))
+}
+
+async fn no_picture(In(world): In<Arc<World>>, headers: HeaderMap) -> Answer {
+    let (who, true) = signed_in(&world, &headers)? else {
+        return Err(refused(403, "forbidden"));
+    };
+    seen_as(&world, &who.person, None)
+}
+
+/// The others see this of somebody from now on. The same once more changes nothing.
+fn seen_as(world: &World, person: &str, picture: Option<Vec<u8>>) -> Answer {
+    let mut state = world.state();
+    state.has_people()?;
+    let who = state.people.get_mut(person).unwrap();
+    let before = who.picture.as_ref().map(|(_, bytes)| bytes);
+    if before != picture.as_ref() {
+        who.picture = picture.map(|bytes| (random("med_"), bytes));
+        state.profile_changed(person);
+    }
+    let answer = state.shown(&state.people[person]);
     drop(state);
     world.told();
     done(200, answer)
@@ -335,6 +388,13 @@ impl OrgServer {
         let state = self.state();
         let person = &state.people[person];
         (person.name.clone(), person.bio.clone())
+    }
+
+    /// The picture the others see of somebody.
+    pub fn picture(&self, person: &str) -> Option<Vec<u8>> {
+        let state = self.state();
+        let picture = state.people[person].picture.as_ref();
+        picture.map(|(_, bytes)| bytes.clone())
     }
 
     /// Has it be a server from before anybody could look for the people there.

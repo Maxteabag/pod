@@ -48,11 +48,25 @@ fn a_profile_is_shown_and_changed_by_what_is_named() {
             &["--name", "Alice", "--bio", "Release notes."],
             json!({ "display_name": "Alice", "bio": "Release notes." }),
         ),
+        (&["--avatar", "me.png"], json!({ "avatar_base64": "/9j/" })),
+        (
+            &["--bio", "Release notes.", "--avatar", "me.png"],
+            json!({ "bio": "Release notes.", "avatar_base64": "/9j/" }),
+        ),
+        (&["--no-avatar"], json!({ "remove_avatar": true })),
     ] {
         let ask = asks(&[&set[..], more].concat()).unwrap();
         assert_eq!(ask, Ask::with(Method::PATCH, path, body), "{more:?}");
     }
-    assert!(asks(&set).unwrap_err().contains("--name"));
+    for (more, why) in [
+        (&[][..], "--name, --bio, --avatar or --no-avatar"),
+        (&["--avatar", "notes.txt"], "notes.txt: is none"),
+        (&["--avatar", " "], "is empty"),
+        (&["--avatar", "me.png", "--no-avatar"], "not allowed with"),
+    ] {
+        let refused = asks(&[&set[..], more].concat()).unwrap_err();
+        assert!(refused.contains(why), "{more:?}: {refused}");
+    }
 }
 
 #[test]

@@ -44,6 +44,32 @@ pub(crate) fn records(folder: &str) -> Vec<(String, Value)> {
     records
 }
 
+/// What a photo of [`photo`] says beside its picture.
+pub(crate) const TAKEN_AT: &str = "taken at home";
+
+/// A photo as a telephone takes it: red on its left and blue on its right, with a note of how it
+/// was held (`1`: upright, `6`: it is to be turned to the right by a quarter) and of where it was
+/// taken.
+pub(crate) fn photo(width: u32, height: u32, held: u8) -> Vec<u8> {
+    let halves = image::RgbImage::from_fn(width, height, |x, _| {
+        image::Rgb(if x < width / 2 {
+            [220, 20, 20]
+        } else {
+            [20, 20, 220]
+        })
+    });
+    let mut jpeg = std::io::Cursor::new(Vec::new());
+    halves
+        .write_to(&mut jpeg, image::ImageFormat::Jpeg)
+        .unwrap();
+    let jpeg = jpeg.into_inner();
+    let mut note = b"Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0".to_vec();
+    note.extend([held, 0, 0, 0, 0, 0, 0]);
+    note.extend(TAKEN_AT.as_bytes());
+    let length = u16::try_from(note.len() + 2).unwrap().to_be_bytes();
+    [&jpeg[..2], b"\xff\xe1", &length, &note, &jpeg[2..]].concat()
+}
+
 /// A folder of its own for one test, gone with it.
 pub(crate) struct Scratch(PathBuf);
 

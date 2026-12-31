@@ -222,7 +222,7 @@ org member list	--org --query --after --limit	usage: pod-admin org member list [
 org member show	--org --user	usage: pod-admin org member show [-h] [--org ORG] --user USER
 org profile		usage: pod-admin org profile [-h] {show,set} ...
 org profile show	--org	usage: pod-admin org profile show [-h] [--org ORG]
-org profile set	--org --name --bio	usage: pod-admin org profile set [-h] [--org ORG] [--name NAME] [--bio TEXT]   (what the owner is called there and says of themselves; an agent asks them for it)
+org profile set	--org --name --bio --avatar	usage: pod-admin org profile set [-h] [--org ORG] [--name NAME] [--bio TEXT] [--avatar FILE | --no-avatar]   (what the owner is called there, says of themselves and is seen with; an agent asks them for it. FILE is a JPEG, PNG or WebP: the square in its middle is what the others see)
 org dm		usage: pod-admin org dm [-h] {list,open,send,history,invite,remove,stop,resume} ...
 org dm list	--org	usage: pod-admin org dm list [-h] [--org ORG]
 org dm open	--org --with --session --wake --handles --brief --history	usage: pod-admin org dm open [-h] [--org ORG] --with USER [--session SESSION] [--wake {mention,every}] [--handles NAME,NAME] [--brief TEXT] [--history {new,all}]   (asks the owner of the agent, in an app of theirs, whether it may come into their chat with somebody; --history all asks for what was written before, too, and the owner chooses)

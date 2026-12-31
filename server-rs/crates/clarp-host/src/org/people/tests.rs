@@ -1,5 +1,7 @@
 //! Looking up who is in an organization, and what the owner of this computer is called there.
 
+mod pictures;
+
 use axum::http::Method;
 use serde_json::{Value, json};
 
@@ -211,7 +213,7 @@ async fn the_owner_changes_what_they_are_called_at_once() {
     let shown = done(scene.reads("", "/profile").await);
     let expected = json!({
         "user_id": "usr-alice", "kind": "human", "display_name": "Alice", "bio": "",
-        "role": "member", "status": "active", "groups": [],
+        "role": "member", "status": "active", "groups": [], "has_avatar": false,
     });
     assert_eq!(
         (&shown["profile"], &shown["can_change"]),

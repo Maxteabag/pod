@@ -121,7 +121,7 @@ pub fn made(picture: &[u8], px: u32) -> Option<Vec<u8>> {
 }
 
 /// A picture without what is see-through in it: laid on white.
-fn on_white(picture: &DynamicImage) -> RgbImage {
+pub(crate) fn on_white(picture: &DynamicImage) -> RgbImage {
     if !picture.color().has_alpha() {
         return picture.to_rgb8();
     }

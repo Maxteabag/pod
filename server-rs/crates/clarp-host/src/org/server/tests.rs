@@ -246,6 +246,8 @@ async fn the_stand_in_answers_as_the_contract_has_it() {
     as_recorded(&recorded, answers.await.unwrap());
 }
 
+const AVATAR: &str = "/v1/me/avatar";
+
 /// The same for the people there, for chats between two of them, and for their calls.
 #[tokio::test]
 async fn the_stand_in_tells_of_people_and_of_what_two_of_them_have_as_the_contract_has_it() {
@@ -275,15 +277,20 @@ async fn the_stand_in_tells_of_people_and_of_what_two_of_them_have_as_the_contra
             &format!("{at}/request"),
             &json!({ "agent_name": "agent-alice" }),
         )?;
+        let me = orgs.device(&alice)?;
         Ok(vec![
             ("members-page", server.get("/v1/members?limit=1")?),
             ("member", server.member("usr-bob")?),
             ("me", server.get("/v1/me")?),
             (
                 "me-patch",
-                orgs.device(&alice)?
-                    .patch_over("/v1/me", &json!({ "bio": "Here." }), 1)?,
+                me.patch_over("/v1/me", &json!({ "bio": "Here." }), 1)?,
             ),
+            (
+                "me-avatar-put",
+                me.put_picture(AVATAR, "image/png", b"\x89PNG of her")?,
+            ),
+            ("me-avatar-delete", me.delete(AVATAR)?),
             ("dms-open-by-host", opened),
             ("agent-request", again),
         ])
@@ -321,7 +328,16 @@ async fn the_stand_in_tells_of_people_and_of_what_two_of_them_have_as_the_contra
         let me = orgs.device(&alice)?;
         let mine = |fields: Value, seen| me.patch_over("/v1/me", &fields, seen).unwrap_err();
         let hidden = json!({ "display_name": "" });
+        let seen_as = |picture: &[u8]| {
+            let put = me.put_picture(AVATAR, "image/png", picture);
+            put.unwrap_err()
+        };
         Ok(vec![
+            ("me-avatar-unsupported", seen_as(b"Release notes")),
+            (
+                "me-avatar-too-large",
+                seen_as(&vec![0; 5 * 1024 * 1024 + 1]),
+            ),
             ("member-not-found", asker.member("usr-nobody").unwrap_err()),
             (
                 "dms-open-self",

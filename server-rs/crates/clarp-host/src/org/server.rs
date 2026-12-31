@@ -396,6 +396,18 @@ impl Server {
         self.read(request.send(bytes))
     }
 
+    /// Puts a picture at `path`.
+    pub(crate) fn put_picture(
+        &self,
+        path: &str,
+        content_type: &str,
+        picture: &[u8],
+    ) -> Result<Value, OrgRefusal> {
+        let request = self.signed(self.http.put(self.at(path)));
+        let request = request.header("Content-Type", content_type);
+        self.read(request.send(picture))
+    }
+
     /// Opens a stream of events, from after `after` when this computer has heard any.
     pub(crate) fn events(
         &self,

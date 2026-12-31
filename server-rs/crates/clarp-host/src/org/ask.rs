@@ -10,6 +10,7 @@ use clarp_kernel::turn::{Admission, Origin};
 use serde_json::Value;
 
 use super::artifacts;
+use super::people::picture::Picture;
 use super::people::{self, Words};
 use super::rooms::{History, Wish};
 use super::server::OrgRefusal;
@@ -67,13 +68,17 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
             org_id,
             display_name,
             bio,
+            avatar,
             revision,
         } => {
             let words = Words {
                 display_name: display_name.clone(),
                 bio: bio.clone(),
             };
-            let done = people::written(app, org_id, words, *revision).await;
+            let done = match Picture::shown(app, avatar.as_ref()).await {
+                Ok(picture) => people::written(app, org_id, (words, picture), *revision).await,
+                Err(why) => Err(why),
+            };
             (
                 format!("change your owner's profile in {org_id}"),
                 done.map(|_| ()),
@@ -95,9 +100,13 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
         .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
         .collect();
     let code: String = code.chars().take(60).collect();
+    let undone = match why.more.get(people::CHANGED) {
+        Some(Value::Bool(true)) => "Not all of it was done",
+        _ => "It was not done",
+    };
     let text = format!(
-        "Your owner said yes to a request of yours: to {what}. It was not done ({code}). Look at \
-         how it stands before you ask again."
+        "Your owner said yes to a request of yours: to {what}. {undone} ({code}). Look at how it \
+         stands before you ask again."
     );
     tell(
         app,

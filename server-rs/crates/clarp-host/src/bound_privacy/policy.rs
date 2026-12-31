@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use axum::http::StatusCode;
 use clarp_kernel::artifacts::decisions::Ask;
-pub use clarp_privacy::policy::{ASKED, Asked, Binding, Change, ReadersChange};
+pub use clarp_privacy::policy::{ASKED, Asked, Avatar, Binding, Change, ReadersChange};
 use serde_json::{Value, json};
 
 use super::{AsAgentPrivacy as _, Reader};

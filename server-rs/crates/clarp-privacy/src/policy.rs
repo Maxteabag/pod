@@ -55,16 +55,29 @@ pub enum Change {
     },
     /// Have an artifact of this computer be shared no more.
     Unshare { artifact_id: String },
-    /// Have the owner be called this in an organization, and say this of themselves there. What
-    /// is not named stays. `revision` is their profile as the card showed it.
+    /// Have the owner be called this in an organization, say this of themselves and be seen with
+    /// this picture there. What is not named stays. `revision` is their profile as the card
+    /// showed it.
     Profile {
         org_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         display_name: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         bio: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        avatar: Option<Avatar>,
         revision: u64,
     },
+}
+
+/// The picture that others are to see of the owner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Avatar {
+    /// This file of this computer's, as long as it holds these bytes.
+    File { asset_id: String, sha256: String },
+    /// None any more.
+    Removed,
 }
 
 /// What a request to have an agent work for another organization, or for none, leads to.
