@@ -78,13 +78,14 @@ async fn archived(
         routing: &crate::config::EffectiveGateway::for_app(&app),
         directory: &directory,
         families: &families,
-        faces: &app.faces,
+        faces: &app.faces.alone(),
         owners: &owners,
         quota: &quota,
         forks: &forks,
         at: &at,
         mcp_strict: app.config.mcp_strict,
         org_active: app.org_mcp_active(),
+        codex_window: crate::wire::codex_configured_context_window(),
     };
     if edge::is_owner_reader(&principal, &headers) {
         let agents: Vec<crate::wire::WireAgentRow> = order[page.start..page.end]

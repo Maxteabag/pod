@@ -121,7 +121,11 @@ impl Rows {
     /// Full per-window account quota for the composer meter (even below the `near` threshold),
     /// absent where the Host has no reading for `tool` (issue 869).
     pub fn account_quota(&self, tool: &str) -> Option<Value> {
-        self.looked.meter.get(tool).cloned()
+        self.account_quota_ref(tool).cloned()
+    }
+
+    pub(crate) fn account_quota_ref(&self, tool: &str) -> Option<&Value> {
+        self.looked.meter.get(tool)
     }
 
     /// Which tools' accounts are used up for an agent on the tool's default model: the tools

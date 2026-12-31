@@ -15,7 +15,7 @@
 //! `origin` and `silent_reason` are open sets: a client shows plain words for one it does not
 //! know.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{Map, Value, json};
 
@@ -65,7 +65,7 @@ impl Choice {
 
 /// Effective managed speech for a roster, without endpoint or credentials.
 /// Session overrides identify the actual agent even when personas are shared.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Organization {
     pub default_allowed: bool,
     pub allowed: BTreeMap<String, bool>,
@@ -87,7 +87,7 @@ pub const ORGANIZATION_VOICE: &str = "pilot";
 pub const ORGANIZATION_ENGINE: &str = "organization:transcribe";
 
 /// Everything a profile needs that is the same for every agent: made once a snapshot.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HostView {
     /// The owner's settings of speech: the provider, the one tried after it, the entries of
     /// single agents, the persona lists, Gemini's voice for all.
@@ -465,54 +465,74 @@ pub struct Row<'a> {
     pub janitor: bool,
 }
 
-/// Every row's profile as an app is told it, with `speech.shared_with`: how many OTHER
-/// active agents speak with the same provider and voice (0: its own). One pass.
-pub fn profiles(view: &HostView, rows: &[Row<'_>]) -> Vec<Value> {
-    let made: Vec<(Speech, Value)> = rows
-        .iter()
-        .map(|row| {
-            let (mut speech, hearing) = profile(view, row.agent);
-            if row.janitor {
-                let route = view.voices.route(row.agent.who);
-                let (provider_label, streaming) = provider_row(&route.provider);
-                speech = Speech {
-                    provider: route.provider,
-                    provider_label,
-                    streaming,
-                    voice_id: None,
-                    voice_label: None,
-                    origin: None,
-                    silent_reason: Some(VOICELESS_ROLE),
-                };
-            }
-            (speech, hearing)
-        })
-        .collect();
-    let key = |speech: &Speech| {
-        speech
-            .voice_id
-            .clone()
-            .map(|voice| (speech.provider.clone(), voice))
-    };
-    let mut users: BTreeMap<(String, String), usize> = BTreeMap::new();
-    for ((speech, _), row) in made.iter().zip(rows) {
-        if let (false, Some(key)) = (row.inactive, key(speech)) {
-            *users.entry(key).or_default() += 1;
-        }
-    }
-    made.into_iter()
-        .zip(rows)
-        .map(|((speech, hearing), row)| {
-            let shared = key(&speech).map_or(0, |key| users.get(&key).copied().unwrap_or(0));
-            let shared = if row.inactive {
-                shared
-            } else {
-                shared.saturating_sub(1)
+/// A row's profile before it is known who shares its voice: what follows from the row and the
+/// Host's view alone, so it stands for as long as those two do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Spoken {
+    pub speech: Speech,
+    pub hearing: Value,
+}
+
+impl Spoken {
+    pub fn of(view: &HostView, row: &Row<'_>) -> Self {
+        let (mut speech, hearing) = profile(view, row.agent);
+        if row.janitor {
+            let route = view.voices.route(row.agent.who);
+            let (provider_label, streaming) = provider_row(&route.provider);
+            speech = Speech {
+                provider: route.provider,
+                provider_label,
+                streaming,
+                voice_id: None,
+                voice_label: None,
+                origin: None,
+                silent_reason: Some(VOICELESS_ROLE),
             };
-            let mut told = speech.told();
-            told.insert("shared_with".into(), json!(shared));
-            json!({ "speech": told, "hearing": hearing })
-        })
+        }
+        Self { speech, hearing }
+    }
+
+    fn voice(&self) -> Option<(&str, &str)> {
+        let voice = self.speech.voice_id.as_deref()?;
+        Some((&self.speech.provider, voice))
+    }
+
+    /// As an app is told it, `shared` other active agents speaking with the same voice.
+    pub fn told(&self, shared: usize) -> Value {
+        let mut told = self.speech.told();
+        told.insert("shared_with".into(), json!(shared));
+        json!({ "speech": told, "hearing": self.hearing })
+    }
+}
+
+/// How many active agents speak with each voice of each provider.
+pub struct Sharing<'a>(HashMap<(&'a str, &'a str), usize>);
+
+impl<'a> Sharing<'a> {
+    /// Counted over the rows given, each with whether it is inactive ([`Row::inactive`]).
+    pub fn of(rows: impl Iterator<Item = (&'a Spoken, bool)>) -> Self {
+        let mut users = HashMap::new();
+        for voice in rows.filter_map(|(row, inactive)| row.voice().filter(|_| !inactive)) {
+            *users.entry(voice).or_default() += 1;
+        }
+        Self(users)
+    }
+
+    /// How many OTHER active agents speak with the row's voice (0: its own).
+    pub fn others(&self, row: &Spoken, inactive: bool) -> usize {
+        let users = row.voice().and_then(|voice| self.0.get(&voice).copied());
+        users.unwrap_or(0).saturating_sub(usize::from(!inactive))
+    }
+}
+
+/// Every row's profile as an app is told it, with `speech.shared_with`
+/// ([`Sharing::others`]). One pass.
+pub fn profiles(view: &HostView, rows: &[Row<'_>]) -> Vec<Value> {
+    let made: Vec<Spoken> = rows.iter().map(|row| Spoken::of(view, row)).collect();
+    let sharing = Sharing::of(made.iter().zip(rows.iter().map(|row| row.inactive)));
+    made.iter()
+        .zip(rows)
+        .map(|(spoken, row)| spoken.told(sharing.others(spoken, row.inactive)))
         .collect()
 }
 

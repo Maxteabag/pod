@@ -353,6 +353,8 @@ mod server_update;
 mod session_history;
 #[path = "host/shift_left_delegator.rs"]
 mod shift_left_delegator;
+#[path = "host/snapshot_rows.rs"]
+mod snapshot_rows;
 #[path = "host/source_trace.rs"]
 mod source_trace;
 #[path = "host/speech_unset.rs"]

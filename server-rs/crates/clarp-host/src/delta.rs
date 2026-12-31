@@ -26,11 +26,20 @@ pub enum DeltaOutcome {
     Full { revision: u64 },
 }
 
+struct Row {
+    digest: [u8; 32],
+    /// The revision at which this row last changed.
+    changed: u64,
+    /// The last observation that named it.
+    observed: u64,
+}
+
 #[derive(Default)]
 struct State {
     revision: u64,
-    /// Map of row ID -> (content digest, revision at which this row last changed).
-    rows: HashMap<String, ([u8; 32], u64)>,
+    rows: HashMap<String, Row>,
+    /// Counts the observations, to tell which rows the last one named.
+    observed: u64,
     /// History of `(revision, removed_ids)` for the last `MAX_HISTORY` revisions.
     removals: VecDeque<(u64, Vec<String>)>,
     /// Oldest `after_revision` we can still answer incrementally.
@@ -39,59 +48,55 @@ struct State {
 
 impl State {
     fn observe(&mut self, items: &[(&str, [u8; 32])]) -> u64 {
-        let mut seen = BTreeSet::new();
+        self.observed += 1;
+        let observed = self.observed;
+        let next = self.revision.saturating_add(1);
         let mut any_changed = false;
-        let mut newly_removed = Vec::new();
-
+        let mut named = 0;
         for &(id, digest) in items {
-            seen.insert(id);
-            match self.rows.get(id) {
-                Some((prev, _)) if *prev == digest => {}
-                _ => {
-                    any_changed = true;
-                }
+            let Some(row) = self.rows.get_mut(id) else {
+                let row = Row {
+                    digest,
+                    changed: next,
+                    observed,
+                };
+                self.rows.insert(id.to_owned(), row);
+                any_changed = true;
+                named += 1;
+                continue;
+            };
+            if row.observed != observed {
+                row.observed = observed;
+                named += 1;
             }
-        }
-        for existing in self.rows.keys() {
-            if !seen.contains(existing.as_str()) {
-                newly_removed.push(existing.clone());
+            if row.digest != digest {
+                row.digest = digest;
+                row.changed = next;
                 any_changed = true;
             }
+        }
+        let mut removed = Vec::new();
+        if named < self.rows.len() {
+            self.rows.retain(|id, row| {
+                let stays = row.observed == observed;
+                if !stays {
+                    removed.push(id.clone());
+                }
+                stays
+            });
+            removed.sort();
         }
 
         if self.revision == 0 {
             self.revision = 1;
             self.base_revision = 1;
-            for &(id, digest) in items {
-                self.rows.insert(id.to_owned(), (digest, 1));
-            }
             return self.revision;
         }
-
-        if !any_changed {
+        if !any_changed && removed.is_empty() {
             return self.revision;
         }
-
-        let next = self.revision.saturating_add(1);
         self.revision = next;
-        for &(id, digest) in items {
-            let changed = match self.rows.get(id) {
-                Some((prev, _)) => *prev != digest,
-                None => true,
-            };
-            if changed {
-                self.rows.insert(id.to_owned(), (digest, next));
-            }
-        }
-        if !newly_removed.is_empty() {
-            newly_removed.sort();
-            for id in &newly_removed {
-                self.rows.remove(id);
-            }
-            self.removals.push_back((next, newly_removed));
-        } else {
-            self.removals.push_back((next, Vec::new()));
-        }
+        self.removals.push_back((next, removed));
         while self.removals.len() > MAX_HISTORY {
             if let Some((dropped_rev, _)) = self.removals.pop_front() {
                 self.base_revision = self.base_revision.max(dropped_rev);
@@ -110,7 +115,7 @@ impl State {
             if self
                 .rows
                 .get(id)
-                .is_some_and(|&(_, rev)| rev > after_revision)
+                .is_some_and(|row| row.changed > after_revision)
             {
                 changed.push(idx);
             }

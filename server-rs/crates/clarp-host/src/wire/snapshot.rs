@@ -660,12 +660,27 @@ pub fn summary(
 /// Old turn logs and boot views can hold a cumulative charge as the gauge.
 /// Omit impossible readings until a request supplies a new measurement.
 pub(crate) fn context_meter(record: &AgentRecord, status: &Status) -> (Option<u64>, Option<u64>) {
+    let codex = (record.backend == "codex")
+        .then(codex_configured_context_window)
+        .flatten();
+    context_meter_with(record, status, codex)
+}
+
+/// [`context_meter`], with the window Codex is configured with already read
+/// ([`codex_configured_context_window`]).
+pub(crate) fn context_meter_with(
+    record: &AgentRecord,
+    status: &Status,
+    codex_window: Option<u64>,
+) -> (Option<u64>, Option<u64>) {
     let model = if record.model.is_empty() {
         status.answered_by.as_deref().unwrap_or("")
     } else {
         record.model.as_str()
     };
-    let window = effective_context_window(&record.backend, model);
+    let window = codex_window
+        .filter(|_| record.backend == "codex")
+        .or_else(|| clarp_backend::context_window_for_model(&record.backend, model));
     let held = status.context_tokens.filter(|&tokens| {
         !matches!(record.backend.as_str(), "codex" | "opencode" | "grok")
             || window.is_none_or(|size| tokens <= size)
@@ -673,19 +688,10 @@ pub(crate) fn context_meter(record: &AgentRecord, status: &Status) -> (Option<u6
     (held, window)
 }
 
-/// Resolves the live context window for `(backend, model)`, honoring Codex's configured
-/// `model_context_window` in `$CODEX_HOME/config.toml` (or `~/.codex/config.toml`) so models
-/// running with a 1M window (e.g. `gpt-6.3-astra`) report their real window instead of 272K.
-pub(crate) fn effective_context_window(backend: &str, model: &str) -> Option<u64> {
-    if backend == "codex"
-        && let Some(configured) = codex_configured_context_window()
-    {
-        return Some(configured);
-    }
-    clarp_backend::context_window_for_model(backend, model)
-}
-
-fn codex_configured_context_window() -> Option<u64> {
+/// The window Codex is configured with: `model_context_window` in `$CODEX_HOME/config.toml` (or
+/// `~/.codex/config.toml`), so models running with a 1M window (e.g. `gpt-6.3-astra`) report
+/// their real window instead of 272K.
+pub(crate) fn codex_configured_context_window() -> Option<u64> {
     use std::path::PathBuf;
     use std::sync::{Mutex, OnceLock};
     use std::time::SystemTime;

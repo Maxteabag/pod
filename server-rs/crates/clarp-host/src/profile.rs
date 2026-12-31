@@ -126,6 +126,11 @@ fn row(member: &Member) -> Row<'_> {
     }
 }
 
+/// How a member sounds and is heard, before it is counted who shares its voice.
+pub(crate) fn spoken(view: &HostView, member: &Member) -> voice_profile::Spoken {
+    voice_profile::Spoken::of(view, &row(member))
+}
+
 /// Every active (non-archived) member's profile, by its session: archived agents speak to
 /// nobody and never contribute to voice sharing, so skipping them avoids building and dropping
 /// profiles for archived chats on every snapshot.

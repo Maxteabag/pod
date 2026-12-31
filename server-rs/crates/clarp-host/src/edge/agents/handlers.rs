@@ -1,4 +1,5 @@
 use super::super::*;
+use super::kept::{answer, tag};
 use super::rows::{
     AgentRows, PrefetchedRows, SnapshotQuery, TypedAgentRows, WireSnapshot, agent_rows,
     agent_rows_typed,
@@ -160,13 +161,14 @@ pub(in crate::edge) async fn one_agent(
             routing: &crate::config::EffectiveGateway::for_app(&app),
             directory: &directory,
             families: &families,
-            faces: &app.faces,
+            faces: &app.faces.alone(),
             owners: &owners,
             quota: &quota,
             forks: &forks,
             at: &at,
             mcp_strict: app.config.mcp_strict,
             org_active: app.org_mcp_active(),
+            codex_window: wire::codex_configured_context_window(),
         };
         let mut row = if member.record.is_janitor {
             let jobs = crate::janitors::jobs(&app).await;
@@ -215,8 +217,9 @@ pub(in crate::edge) async fn one_agent(
             row.cwd.clear();
         }
         let ttl_ms = row_ttl_ms(
-            Some(member),
+            member,
             row.snoozed_until,
+            attention_turns(member, now_ms),
             row.availability.as_ref(),
             row.busy.unwrap_or(false),
             now_ms,
@@ -317,35 +320,34 @@ pub(in crate::edge) async fn snapshot(
     let put_away = |member: &Arc<Member>| member.record.archived_at_ms.is_some();
     if let Some(after_rev) = query.after_revision {
         let families = Families::of(&directory);
-        let TypedAgentRows {
-            agents,
-            personas,
-            voices,
-            ..
-        } = agent_rows_typed(
+        let prefetched = PrefetchedRows::default();
+        let told = agent_rows_typed(
             &app,
             &directory,
             limited,
             &families,
             without_archived,
-            PrefetchedRows::default(),
-        )
-        .await;
+            prefetched,
+        );
+        let Ok(TypedAgentRows {
+            rows,
+            personas,
+            voices,
+            ..
+        }) = told.await
+        else {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        };
         let delta_key = format!("snap:{limited}:{without_archived}");
-        let digests: Vec<(String, [u8; 32])> = agents
+        let digests: Vec<(&str, [u8; 32])> = rows
             .iter()
-            .map(|row| {
-                let bytes = serde_json::to_vec(row).unwrap_or_default();
-                (row.agent_id.clone(), crate::delta::digest_bytes(&bytes))
-            })
+            .map(|row| (row.agent_id(&directory), row.digest))
             .collect();
-        let digest_refs: Vec<(&str, [u8; 32])> =
-            digests.iter().map(|(id, d)| (id.as_str(), *d)).collect();
         let outcome = app
             .snapshot_cache
             .snapshot_delta
-            .diff(&delta_key, &digest_refs, after_rev);
-        let (voice_defaults, voice_profile_version) = crate::profile::head(&voices);
+            .diff(&delta_key, &digests, after_rev);
+        let (voice_defaults, voice_profile_version) = voices.head();
         let available_mcp_servers = resolve_mcp_servers(&app).await;
         let model_avatars = clarp_kernel::portraits::model_avatars(
             directory.setting(clarp_kernel::portraits::MODEL_SETTING),
@@ -362,58 +364,45 @@ pub(in crate::edge) async fn snapshot(
             (None, None)
         };
         let archived_ancestors = without_archived.then(|| Families::archived_ancestors(&directory));
-        let mut body = match outcome {
+        let (revision, changed, removed, full) = match outcome {
             crate::delta::DeltaOutcome::Delta {
                 revision,
                 changed,
                 removed,
             } => {
-                let changed_rows: Vec<&wire::WireAgentRow> =
-                    changed.into_iter().map(|i| &agents[i]).collect();
-                json!({
-                    "agents": changed_rows,
-                    "removed": removed,
-                    "revision": revision,
-                    "delta": true,
-                    "full": false,
-                    "focus": directory.focus,
-                    "voice_defaults": voice_defaults,
-                    "voice_profile_version": voice_profile_version,
-                    "personas": personas,
-                    "available_mcp_servers": available_mcp_servers.as_slice(),
-                    "model_avatars": model_avatars,
-                    "tool_explanations": tool_explanations,
-                    "lockdown": lockdown,
-                })
+                let changed = changed.into_iter().map(|at| &rows[at].json).collect();
+                (revision, changed, removed, false)
             }
             crate::delta::DeltaOutcome::Full { revision } => {
-                json!({
-                    "agents": agents,
-                    "removed": [],
-                    "revision": revision,
-                    "delta": false,
-                    "full": true,
-                    "focus": directory.focus,
-                    "voice_defaults": voice_defaults,
-                    "voice_profile_version": voice_profile_version,
-                    "personas": personas,
-                    "available_mcp_servers": available_mcp_servers.as_slice(),
-                    "model_avatars": model_avatars,
-                    "tool_explanations": tool_explanations,
-                    "lockdown": lockdown,
-                })
+                let every = rows.iter().map(|row| &row.json).collect::<Vec<_>>();
+                (revision, every, Vec::new(), true)
             }
         };
+        let mut rest = json!({
+            "removed": removed,
+            "revision": revision,
+            "delta": !full,
+            "full": full,
+            "focus": directory.focus,
+            "voice_defaults": voice_defaults,
+            "voice_profile_version": voice_profile_version,
+            "personas": personas,
+            "available_mcp_servers": available_mcp_servers.as_slice(),
+            "model_avatars": model_avatars,
+            "tool_explanations": tool_explanations,
+            "lockdown": lockdown,
+        });
         if let Some(count) = archived_count {
-            body["archived_count"] = json!(count);
+            rest["archived_count"] = json!(count);
         }
         if let Some(parents) = archived_parents {
-            body["archived_parents"] = json!(parents);
+            rest["archived_parents"] = json!(parents);
         }
         if let Some(links) = archived_ancestors {
-            body["archived_ancestors"] = json!(links);
+            rest["archived_ancestors"] = json!(links);
         }
-        return Json(body).into_response();
+        let body = answer(&changed, rest.to_string().as_bytes());
+        return ([(header::CONTENT_TYPE, "application/json")], body).into_response();
     }
     if owner_reader {
         let now_ms = app.clock.now_ms();
@@ -482,22 +471,25 @@ pub(in crate::edge) async fn snapshot(
             .is_some()
             .then(|| collect_views_and_alive(&directory, now_ms));
         let families = Families::of(&directory);
-        let TypedAgentRows {
-            agents,
-            personas,
-            voices,
-            quota_epoch,
-            limits_after,
-        } = agent_rows_typed(
+        let told = agent_rows_typed(
             &app,
             &directory,
             limited,
             &families,
             without_archived,
             prefetched,
-        )
-        .await;
-        let mut ttl_ms = snapshot_ttl_ms(&agents, &directory, now_ms);
+        );
+        let Ok(TypedAgentRows {
+            rows,
+            personas,
+            voices,
+            quota_epoch,
+            limits_after,
+            mut ttl_ms,
+        }) = told.await
+        else {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        };
         if let Some(cap) = app.lockdown.ttl_cap_ms(now_ms) {
             ttl_ms = ttl_ms.min(cap);
         }
@@ -517,8 +509,6 @@ pub(in crate::edge) async fn snapshot(
             }
         }
         drop(offered);
-        let (voice_defaults, voice_profile_version) = crate::profile::head(&voices);
-        drop(voices);
         let available_mcp_servers = match &cache_probe {
             Some(probe) => Arc::clone(&probe.key.mcp_servers),
             None => resolve_mcp_servers(&app).await,
@@ -538,29 +528,24 @@ pub(in crate::edge) async fn snapshot(
         let tool_explanations = apps::explanations_told(&app);
         let lockdown = app.lockdown.summary_for_caller(now_ms, caller_device_id);
         let delta_key = format!("snap:{limited}:{without_archived}");
-        let digests: Vec<(String, [u8; 32])> = agents
+        let digests: Vec<(&str, [u8; 32])> = rows
             .iter()
-            .map(|row| {
-                let bytes = serde_json::to_vec(row).unwrap_or_default();
-                (row.agent_id.clone(), crate::delta::digest_bytes(&bytes))
-            })
+            .map(|row| (row.agent_id(&directory), row.digest))
             .collect();
-        let digest_refs: Vec<(&str, [u8; 32])> =
-            digests.iter().map(|(id, d)| (id.as_str(), *d)).collect();
         let revision = Some(
             app.snapshot_cache
                 .snapshot_delta
-                .observe(&delta_key, &digest_refs),
+                .observe(&delta_key, &digests),
         );
-        let should_tag = cache_probe.is_some() && miss_views_and_alive.is_some();
+        let told_rows = rows.clone();
         let built = crate::packed::run_heavy(move || {
-            let roster_refs: Vec<&str> = roster.iter().map(String::as_str).collect();
-            let wire_snapshot = WireSnapshot {
-                agents: &agents,
+            let (voice_defaults, voice_profile_version) = voices.head();
+            let roster: Vec<&str> = roster.iter().map(String::as_str).collect();
+            let rest = serde_json::to_vec(&WireSnapshot {
                 focus: &focus,
-                roster: &roster_refs,
-                voice_defaults: &voice_defaults,
-                voice_profile_version: &voice_profile_version,
+                roster: &roster,
+                voice_defaults,
+                voice_profile_version,
                 personas: &personas,
                 available_mcp_servers: available_mcp_servers.as_slice(),
                 model_avatars,
@@ -570,92 +555,74 @@ pub(in crate::edge) async fn snapshot(
                 archived_parents,
                 archived_ancestors,
                 revision,
+            })
+            .ok()?;
+            let rows: Vec<&axum::body::Bytes> = told_rows.iter().map(|row| &row.json).collect();
+            let body = axum::body::Bytes::from(answer(&rows, &rest));
+            let caller = crate::tagged::Caller {
+                reader: crate::bound_privacy::Reader::Owner,
+                limited,
             };
-            let mut serialized =
-                Vec::with_capacity(agents.len().saturating_mul(1950).max(16 * 1024));
-            let ok = serde_json::to_writer(&mut serialized, &wire_snapshot).is_ok();
-            drop(wire_snapshot);
-            drop(roster_refs);
-            drop(roster);
-            drop(agents);
-            drop(personas);
-            drop(available_mcp_servers);
-            if !ok {
-                return None;
-            }
-            if serialized.capacity() > serialized.len() + serialized.len() / 8 {
-                serialized.shrink_to_fit();
-            }
-            let digested = should_tag.then(|| {
-                let caller = crate::tagged::Caller {
-                    reader: crate::bound_privacy::Reader::Owner,
-                    limited,
-                };
-                let (tag, exact) = crate::tagged::snapshot_tag(&caller, &serialized);
-                (Arc::<str>::from(tag), exact)
-            });
-            Some((axum::body::Bytes::from(serialized), digested))
+            let (tag, exact) = tag(&caller, &told_rows, &rest);
+            Some((body, Arc::<str>::from(tag), exact))
         })
         .await
         .flatten();
-        if let Some((bytes, digested)) = built {
-            if let (Some(mut probe), Some((views, alive_hash)), Some((etag, exact_digest))) =
-                (cache_probe, miss_views_and_alive, digested)
+        let Some((bytes, etag, exact_digest)) = built else {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        };
+        app.snapshot_cache.kept_rows[usize::from(limited)]
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .settle(&rows, &bytes);
+        if let (Some(mut probe), Some((views, alive_hash))) = (cache_probe, miss_views_and_alive)
+            && ttl_ms > 0
+            && let Some(quota_epoch) = quota_epoch
+            && app.limits.version() == limits_after
+            && app.fleet.directory_epoch() == probe.key.directory_epoch
+            && (!app.config.contact_pictures
+                || app.fleet.computer_jobs_epoch() == probe.key.computer_jobs_epoch)
+            && (directory.janitors.is_empty()
+                || app.fleet.janitors_kept_epoch() == probe.key.janitors_kept_epoch)
+        {
+            probe.key.quota_epoch = quota_epoch;
+            let mut entries = app
+                .snapshot_cache
+                .snapshots
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            entries.retain(|entry| {
+                !(entry.key.without_archived == probe.key.without_archived
+                    && entry.key.limited == probe.key.limited)
+            });
+            let mut total_bytes: usize = entries.iter().map(|entry| entry.body.len()).sum();
+            while entries.len() >= SNAPSHOT_CACHE_MAX
+                || total_bytes.saturating_add(bytes.len()) > SNAPSHOT_CACHE_TOTAL_MAX_BYTES
             {
-                if ttl_ms > 0
-                    && let Some(quota_epoch) = quota_epoch
-                    && app.limits.version() == limits_after
-                    && app.fleet.directory_epoch() == probe.key.directory_epoch
-                    && (!app.config.contact_pictures
-                        || app.fleet.computer_jobs_epoch() == probe.key.computer_jobs_epoch)
-                    && (directory.janitors.is_empty()
-                        || app.fleet.janitors_kept_epoch() == probe.key.janitors_kept_epoch)
-                {
-                    probe.key.quota_epoch = quota_epoch;
-                    let mut entries = app
-                        .snapshot_cache
-                        .snapshots
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    entries.retain(|entry| {
-                        !(entry.key.without_archived == probe.key.without_archived
-                            && entry.key.limited == probe.key.limited)
-                    });
-                    let mut total_bytes: usize = entries.iter().map(|entry| entry.body.len()).sum();
-                    while entries.len() >= SNAPSHOT_CACHE_MAX
-                        || total_bytes.saturating_add(bytes.len()) > SNAPSHOT_CACHE_TOTAL_MAX_BYTES
-                    {
-                        if entries.is_empty() {
-                            break;
-                        }
-                        let evicted = entries.remove(0);
-                        total_bytes = total_bytes.saturating_sub(evicted.body.len());
-                    }
-                    entries.push(CachedSnapshot {
-                        key: probe.key,
-                        directory: Arc::downgrade(&directory),
-                        availability_quota: Arc::downgrade(&probe.availability_quota),
-                        cartesia_voices: probe.cartesia_voices.as_ref().map(Arc::downgrade),
-                        views,
-                        alive_hash,
-                        etag: Arc::clone(&etag),
-                        exact_digest,
-                        body: bytes.clone(),
-                        cached_at_ms: now_ms,
-                        ttl_ms,
-                    });
+                if entries.is_empty() {
+                    break;
                 }
-                if if_none_match_hits(&headers, &etag) {
-                    return crate::tagged::not_modified(&etag);
-                }
-                return cached_snapshot_response(&etag, exact_digest, bytes);
+                let evicted = entries.remove(0);
+                total_bytes = total_bytes.saturating_sub(evicted.body.len());
             }
-            return Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(axum::body::Body::from(bytes))
-                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+            entries.push(CachedSnapshot {
+                key: probe.key,
+                directory: Arc::downgrade(&directory),
+                availability_quota: Arc::downgrade(&probe.availability_quota),
+                cartesia_voices: probe.cartesia_voices.as_ref().map(Arc::downgrade),
+                views,
+                alive_hash,
+                etag: Arc::clone(&etag),
+                exact_digest,
+                body: bytes.clone(),
+                cached_at_ms: now_ms,
+                ttl_ms,
+            });
         }
+        if if_none_match_hits(&headers, &etag) {
+            return crate::tagged::not_modified(&etag);
+        }
+        return cached_snapshot_response(&etag, exact_digest, bytes);
     }
     let now_ms = app.clock.now_ms();
     let families = Families::of(&directory);

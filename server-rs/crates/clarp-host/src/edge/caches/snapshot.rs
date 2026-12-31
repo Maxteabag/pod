@@ -142,6 +142,8 @@ pub(in crate::edge) type CachedMcpServers = (Option<crate::owner::FileStamp>, Ar
 pub struct SnapshotCache {
     pub(in crate::edge) snapshots: Mutex<Vec<CachedSnapshot>>,
     pub(in crate::edge) scoped_snapshots: Mutex<Vec<ScopedCachedSnapshot>>,
+    /// The rows of the list, for a reader with full access and for one with limited access.
+    pub(in crate::edge) kept_rows: [Mutex<KeptRows>; 2],
     pub(in crate::edge) one_agent: Mutex<Vec<CachedOneAgent>>,
     pub(in crate::edge) background_jobs: Mutex<Vec<CachedBackgroundJobs>>,
     pub(in crate::edge) snapshot_delta: crate::delta::KeyedDeltaLog,
@@ -318,21 +320,16 @@ pub(in crate::edge) fn row_next_transition_ms(
 }
 
 /// How long one agent's row stays what it is by the clock alone: until its snooze ends, a request
-/// of its enters or leaves attention, or its availability turns.
+/// of its enters or leaves attention (`attention`), or its availability turns.
 pub(in crate::edge) fn row_ttl_ms(
-    member: Option<&Member>,
+    member: &Member,
     snoozed_until: Option<i64>,
+    attention: Option<i64>,
     availability: Option<&crate::availability::Availability>,
     busy: bool,
     now_ms: i64,
 ) -> i64 {
-    let attention = member.and_then(|member| {
-        let view = member.agent.view();
-        view.books.artifacts.next_attention_deadline(now_ms)
-    });
-    let last_alive = member
-        .filter(|_| busy)
-        .and_then(|member| member.agent.last_alive_ms());
+    let last_alive = busy.then(|| member.agent.last_alive_ms()).flatten();
     let turns = availability.and_then(|row| row_next_transition_ms(row, busy, last_alive, now_ms));
     [snoozed_until, attention, turns]
         .into_iter()
@@ -341,26 +338,14 @@ pub(in crate::edge) fn row_ttl_ms(
         .fold(SNAPSHOT_TTL_QUIET_MS, i64::min)
 }
 
-pub(in crate::edge) fn snapshot_ttl_ms(
-    agents: &[wire::WireAgentRow],
-    directory: &Directory,
-    now_ms: i64,
-) -> i64 {
-    let of_row = |row: &wire::WireAgentRow| {
-        let member = directory
-            .by_session_any(&row.session)
-            .map(|member| &**member);
-        let busy = row.busy.unwrap_or(false);
-        let availability = row.availability.as_ref();
-        row_ttl_ms(member, row.snoozed_until, availability, busy, now_ms)
-    };
-    agents
-        .iter()
-        .map(of_row)
-        .fold(SNAPSHOT_TTL_QUIET_MS, i64::min)
+/// When a request of the agent next enters or leaves attention.
+pub(in crate::edge) fn attention_turns(member: &Member, now_ms: i64) -> Option<i64> {
+    let view = member.agent.view();
+    view.books.artifacts.next_attention_deadline(now_ms)
 }
 
-/// Equivalent of [`snapshot_ttl_ms`] for JSON-value agent rows built on the non-owner path.
+/// How long the JSON-value rows built on the non-owner path stay what they are by the clock
+/// alone ([`row_ttl_ms`]).
 pub(in crate::edge) fn snapshot_value_ttl_ms(
     agents: &[Value],
     directory: &Directory,
@@ -389,7 +374,17 @@ pub(in crate::edge) fn snapshot_value_ttl_ms(
         });
         let snoozed_until = row["snoozed_until"].as_i64();
         let busy = row["busy"].as_bool().unwrap_or(false);
-        row_ttl_ms(member, snoozed_until, availability.as_ref(), busy, now_ms)
+        member.map_or(SNAPSHOT_TTL_QUIET_MS, |member| {
+            let attention = attention_turns(member, now_ms);
+            row_ttl_ms(
+                member,
+                snoozed_until,
+                attention,
+                availability.as_ref(),
+                busy,
+                now_ms,
+            )
+        })
     };
     agents
         .iter()

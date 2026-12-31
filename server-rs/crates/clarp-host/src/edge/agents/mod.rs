@@ -4,7 +4,7 @@ use super::*;
 use std::collections::BTreeMap;
 
 /// The agents an agent made, as its row counts them.
-#[derive(Default)]
+#[derive(Default, PartialEq, Eq)]
 pub(super) struct Family {
     pub(super) children: usize,
     /// The sessions of the helpers among them.
@@ -17,7 +17,7 @@ pub(super) struct Family {
 /// every agent of the fleet, whichever agents the list shows. A helper counts as working while
 /// it works or a helper below it, at any depth, does (issue 936).
 pub(crate) struct Families {
-    pub(super) families: HashMap<String, Family>,
+    families: HashMap<String, Arc<Family>>,
     pub(super) above: crate::fleet::AboveWork,
 }
 
@@ -48,7 +48,7 @@ impl Families {
         wanted: impl Fn(&str) -> bool,
         above: crate::fleet::AboveWork,
     ) -> Self {
-        let mut families: HashMap<String, Family> = HashMap::new();
+        let mut families: HashMap<&str, Family> = HashMap::new();
         for member in &directory.members {
             let record = &member.record;
             let Some(parent) = record
@@ -58,7 +58,7 @@ impl Families {
             else {
                 continue;
             };
-            let family = families.entry(parent.clone()).or_default();
+            let family = families.entry(parent).or_default();
             family.children += 1;
             if record.is_helper() {
                 family.helper_sessions.push(record.session.clone());
@@ -112,7 +112,16 @@ impl Families {
                 });
             }
         }
+        let families = families
+            .into_iter()
+            .map(|(maker, family)| (maker.to_owned(), Arc::new(family)))
+            .collect();
         Self { families, above }
+    }
+
+    /// The agents this one made. `None`: it made none.
+    pub(super) fn made_by(&self, agent_id: &str) -> Option<&Arc<Family>> {
+        self.families.get(agent_id)
     }
 
     /// The helper state the agent is shown in ([`crate::fleet::AboveWork::helper_state`]).
@@ -124,56 +133,48 @@ impl Families {
     /// client that reads the list without them cannot tell such a maker from one that was
     /// removed: this tells them apart.
     pub(super) fn archived_parents(directory: &Directory) -> Vec<String> {
-        let put_away: HashSet<&str> = directory
-            .members
-            .iter()
-            .filter(|member| member.record.archived_at_ms.is_some())
-            .map(|member| member.record.agent_id.as_str())
+        let named: BTreeSet<&str> = listed_makers(directory)
+            .filter(|maker| put_away(directory, maker).is_some())
             .collect();
-        let named: BTreeSet<String> = directory
-            .members
-            .iter()
-            .filter(|member| member.record.archived_at_ms.is_none())
-            .filter_map(|member| member.record.parent_agent_id.clone())
-            .filter(|parent| put_away.contains(parent.as_str()))
-            .collect();
-        named.into_iter().collect()
+        named.into_iter().map(str::to_owned).collect()
     }
 
     /// The agents put away above the agents in the list, each with the agent that made it. A
     /// client that reads the list without them follows these from a helper to the nearest
     /// agent it does have.
     pub(super) fn archived_ancestors(directory: &Directory) -> BTreeMap<String, Option<String>> {
-        links_above(directory.members.iter().map(|member| {
-            let record = &member.record;
-            Made {
-                id: &record.agent_id,
-                by: record.parent_agent_id.as_deref(),
-                put_away: record.archived_at_ms.is_some(),
-            }
-        }))
+        links_above(listed_makers(directory), |id| {
+            put_away(directory, id).map(|record| record.parent_agent_id.as_deref())
+        })
     }
 }
 
-/// An agent, the one that made it, and whether it is put away.
-#[derive(Clone, Copy)]
-struct Made<'a> {
-    id: &'a str,
-    by: Option<&'a str>,
-    put_away: bool,
+/// The makers of the agents that are not put away.
+fn listed_makers(directory: &Directory) -> impl Iterator<Item = &str> {
+    let members = directory.members.iter().map(|member| &member.record);
+    members
+        .filter(|record| record.archived_at_ms.is_none())
+        .filter_map(|record| record.parent_agent_id.as_deref())
 }
 
-/// Every agent put away on the way up from one that is not, with its own maker. Each way up
-/// ends at an agent that is not put away, at one that was removed, or where a way went before.
-fn links_above<'a>(agents: impl Iterator<Item = Made<'a>>) -> BTreeMap<String, Option<String>> {
-    let (away, listed): (Vec<Made>, Vec<Made>) = agents.partition(|agent| agent.put_away);
-    let away: HashMap<&str, Option<&str>> =
-        away.into_iter().map(|agent| (agent.id, agent.by)).collect();
+/// The record of this agent, where it is one put away.
+fn put_away<'a>(directory: &'a Directory, id: &str) -> Option<&'a AgentRecord> {
+    let record = &directory.by_id(id)?.record;
+    (record.archived_at_ms.is_some() && !record.is_janitor).then_some(record)
+}
+
+/// Every agent put away on the way up from these makers, with its own maker (`away` gives it for
+/// an agent put away). Each way up ends at an agent that is not put away, at one that was
+/// removed, or where a way went before.
+fn links_above<'a>(
+    makers: impl Iterator<Item = &'a str>,
+    away: impl Fn(&str) -> Option<Option<&'a str>>,
+) -> BTreeMap<String, Option<String>> {
     let mut links = BTreeMap::new();
-    for agent in listed {
-        let mut above = agent.by;
+    for maker in makers {
+        let mut above = Some(maker);
         while let Some(id) = above
-            && let Some(by) = away.get(id).copied()
+            && let Some(by) = away(id)
             && !links.contains_key(id)
         {
             links.insert(id.to_owned(), by.map(str::to_owned));
@@ -185,13 +186,17 @@ fn links_above<'a>(agents: impl Iterator<Item = Made<'a>>) -> BTreeMap<String, O
 
 #[cfg(test)]
 mod links_above_tests {
-    use super::{Made, links_above};
+    use super::links_above;
 
     fn links(agents: &[(&str, Option<&str>, bool)]) -> Vec<(String, Option<String>)> {
-        let made = agents
-            .iter()
-            .map(|&(id, by, put_away)| Made { id, by, put_away });
-        links_above(made).into_iter().collect()
+        let listed = agents.iter().filter(|(_, _, put_away)| !put_away);
+        let away = |of: &str| {
+            let mut away = agents.iter().filter(|(_, _, put_away)| *put_away);
+            away.find(|(id, _, _)| *id == of).map(|&(_, by, _)| by)
+        };
+        links_above(listed.filter_map(|&(_, by, _)| by), away)
+            .into_iter()
+            .collect()
     }
 
     fn link(id: &str, by: Option<&str>) -> (String, Option<String>) {
@@ -320,7 +325,8 @@ pub(crate) fn preview_fields(
     let (mut latest_state, status_text) = wire::own_state(&view.status);
     let mut status_text = status_text.cloned();
     let families = Families::of_parent_with(directory, &member.record.agent_id, above);
-    let (_, _, processes, working) = busy_counts(&families, member, &view);
+    let family = families.made_by(&member.record.agent_id);
+    let (_, _, processes, working) = busy_counts(family.map(Arc::as_ref), &view);
     if !processes.is_empty() || !working.is_empty() {
         let at_work = ["thinking", "tool", "compacting", "background"];
         if !at_work.contains(&latest_state.as_str()) {
@@ -352,13 +358,15 @@ pub(crate) struct AgentRowContext<'a> {
     pub routing: &'a crate::config::EffectiveGateway,
     pub directory: &'a Directory,
     pub families: &'a Families,
-    pub faces: &'a crate::faces::Faces,
+    pub faces: &'a crate::faces::Lookup<'a>,
     pub owners: &'a toml::Table,
     pub quota: &'a crate::quota::Rows,
     pub forks: &'a crate::conversation_forks::Named,
     pub at: &'a crate::availability::At,
     pub mcp_strict: bool,
     pub org_active: bool,
+    /// The window Codex is configured with ([`wire::codex_configured_context_window`]).
+    pub codex_window: Option<u64>,
 }
 
 /// An agent's row in the snapshot: who it is and what it is doing.
@@ -374,6 +382,7 @@ pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value
         at,
         mcp_strict,
         org_active,
+        codex_window: _,
     } = *context;
     let view = member.agent.view();
     let mcp_mode = crate::mcp::effective_mode(
@@ -527,12 +536,10 @@ pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value
 }
 
 pub(super) fn busy_counts<'a>(
-    families: &'a Families,
-    member: &Member,
+    family: Option<&'a Family>,
     view: &crate::agent::View,
 ) -> (usize, usize, Vec<helpers::Process>, &'a [helpers::Working]) {
     static EMPTY_WORKING: [helpers::Working; 0] = [];
-    let family = families.families.get(&member.record.agent_id);
     let (children, helper_sessions, working) = match family {
         Some(family) => (
             family.children,
@@ -611,8 +618,11 @@ pub(super) fn default_model_for_backend(owners: &toml::Table, backend: &str) -> 
     }
 }
 
+mod around;
 mod handlers;
+mod kept;
 mod rows;
 
 pub(super) use handlers::{one_agent, snapshot};
+pub(super) use kept::KeptRows;
 pub(crate) use rows::{agent_row_typed, busy_with, family_fields};

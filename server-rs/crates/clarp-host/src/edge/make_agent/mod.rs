@@ -535,13 +535,14 @@ pub(super) async fn made_as(app: &App, record: &AgentRecord) -> Value {
                     routing: &crate::config::EffectiveGateway::for_app(app),
                     directory: &directory,
                     families: &families,
-                    faces: &app.faces,
+                    faces: &app.faces.alone(),
                     owners: &app.mouth.owners(),
                     quota: &unasked,
                     forks: &crate::conversation_forks::Named::read(),
                     at: &crate::availability::At::of(app),
                     mcp_strict: app.config.mcp_strict,
                     org_active: app.org_mcp_active(),
+                    codex_window: wire::codex_configured_context_window(),
                 },
             )
         })

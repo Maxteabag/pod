@@ -1,5 +1,7 @@
 use super::super::*;
-use super::{AgentRowContext, Families, Family, agent_row, busy_counts, default_model_for_backend};
+use super::around::{Call, RowAround};
+use super::kept::{Asked, ToldRow, Voices};
+use super::{AgentRowContext, Families, agent_row, busy_counts};
 use std::collections::BTreeMap;
 
 /// Typed agent snapshot row built directly without allocating intermediate `serde_json::Value`
@@ -10,24 +12,25 @@ pub(crate) fn agent_row_typed(
     live_call_available: bool,
     call_mode: &'static str,
 ) -> wire::WireAgentRow {
-    let AgentRowContext {
-        routing,
-        directory,
-        families,
-        faces,
-        owners,
-        quota,
-        forks,
-        at,
-        mcp_strict,
-        org_active,
-    } = *context;
-    let record = &member.record;
     let view = member.agent.view();
+    let call = Call {
+        live_available: live_call_available,
+        mode: call_mode,
+    };
+    let around = RowAround::of(member, &view, context, call, None);
+    agent_row_from(member, &view, &around)
+}
+
+/// The row that follows from a member's record, its view and what is around it, and from
+/// nothing else: the same three make the same row ([`super::kept`]).
+pub(super) fn agent_row_from(
+    member: &Member,
+    view: &crate::agent::View,
+    around: &RowAround,
+) -> wire::WireAgentRow {
+    let record = &member.record;
     let status = &view.status;
-    let focused = directory.focus.as_deref() == Some(record.agent_id.as_str());
-    let (global, choice) = crate::hidden_coordination::visibility(directory, &record.agent_id);
-    let visibility = choice.unwrap_or(global);
+    let visibility = around.visibility;
     let hides =
         view.can_leave_note && visibility == clarp_kernel::hidden_coordination::Visibility::Hide;
     let newest = if hides {
@@ -53,7 +56,7 @@ pub(crate) fn agent_row_typed(
     let (mut latest_state, status_text_ref) = wire::own_state(status);
     let mut status_text = status_text_ref.cloned();
     let (child_count, running_children, processes, working_family) =
-        busy_counts(families, member, &view);
+        busy_counts(around.family.as_deref(), view);
     if !processes.is_empty() || !working_family.is_empty() {
         let at_work = ["thinking", "tool", "compacting", "background"];
         if !at_work.contains(&latest_state.as_str()) {
@@ -76,18 +79,13 @@ pub(crate) fn agent_row_typed(
             view.stalled_since,
         );
         let working = view.working.as_ref();
-        let sender = working
-            .and_then(wire::WorkingWith::sender)
-            .and_then(|(id, _)| {
-                directory
-                    .named(id)
-                    .map(|known| (id, known.record.persona.as_str()))
-            });
+        let sender = around.works_with.as_ref();
         if hides
             && working.is_some_and(|with| with.audience() == clarp_kernel::coordination::AGENTS)
         {
-            let headline =
-                clarp_kernel::hidden_coordination::working_headline(sender.map(|(_, name)| name));
+            let headline = clarp_kernel::hidden_coordination::working_headline(
+                sender.map(|(_, name)| name.as_str()),
+            );
             wire::veil_activity_typed(&mut activity, &headline);
             wire::veil_live_typed(&mut live_activity, &headline);
         }
@@ -96,26 +94,10 @@ pub(crate) fn agent_row_typed(
             Some(live_activity),
             working.map(wire::WorkingWith::audience),
             sender.map(|(id, name)| wire::WireWorkingWith {
-                agent_id: id.to_owned(),
-                name: name.to_owned(),
+                agent_id: id.clone(),
+                name: name.clone(),
             }),
         )
-    };
-    let own = record.avatar.as_deref().map(|digest| {
-        let version = clarp_kernel::personas::version(digest);
-        clarp_kernel::portraits::address(crate::personas::OF_AGENTS, &record.agent_id, version)
-    });
-    let model_avatar_url = match &own {
-        Some(_) => String::new(),
-        None => {
-            let default = default_model_for_backend(owners, view.backend);
-            faces.on_model(&record.persona, view.backend, &record.model, &default)
-        }
-    };
-    let avatar_url = match own {
-        Some(own) => own,
-        None if record.avatar_symbol.is_empty() => faces.of(&record.persona, view.backend),
-        None => String::new(),
     };
     let bound = record.bound();
     let (codex_home, codex_provider) = if record.codex_bound() {
@@ -142,7 +124,8 @@ pub(crate) fn agent_row_typed(
     } else {
         record.model.clone()
     };
-    let (context_tokens, context_window) = crate::wire::context_meter(record, status);
+    let (context_tokens, context_window) =
+        wire::context_meter_with(record, status, around.codex_window);
     let keep_str = |value: String| (!archived || !value.is_empty()).then_some(value);
     let keep_bool = |value: bool| (!archived || value).then_some(value);
     let keep_usize = |value: usize| (!archived || value != 0).then_some(value);
@@ -152,28 +135,10 @@ pub(crate) fn agent_row_typed(
         let servers = record.mcp_servers.clone().unwrap_or_default();
         (!archived || !servers.is_empty()).then_some(servers)
     };
-    let mcp_mode = (!archived).then(|| {
-        crate::mcp::effective_mode(
-            mcp_strict,
-            record.claude_allow_user_mcp,
-            org_active,
-            record.is_janitor,
-        )
-        .as_str()
-    });
     let last_message_id = newest
         .map(|row| row.entry.id())
         .unwrap_or_default()
         .to_owned();
-    let backend_quota = (!archived)
-        .then(|| quota.of(view.backend, &record.model))
-        .filter(|value| !value.is_null());
-    let account_quota = (!archived)
-        .then(|| quota.account_quota(view.backend))
-        .flatten();
-    let transit = (!archived)
-        .then(|| crate::agent_transit::running_of(&record.agent_id))
-        .filter(|value| !value.is_null());
     let last_compaction = if archived {
         status.last_compaction.clone().map(Some)
     } else {
@@ -184,7 +149,7 @@ pub(crate) fn agent_row_typed(
     } else {
         Some(status.moved.clone())
     };
-    let pending_decision_ids = view.books.artifacts.pending_decision_ids(at.now_ms);
+    let pending_decision_ids = around.decisions.waiting.clone();
     let pending_decision_count = pending_decision_ids.len();
     let (pending_decision_ids, pending_decision_count) = if !archived || pending_decision_count > 0
     {
@@ -192,38 +157,31 @@ pub(crate) fn agent_row_typed(
     } else {
         (None, None)
     };
+    let cursor = around.cursor.as_ref();
+    let own_state = helpers::shown_state(record.helper_state.as_deref(), live.is_some());
     wire::WireAgentRow {
         agent_id: record.agent_id.clone(),
         session: record.session.clone(),
         persona: record.persona.clone(),
         backend: view.backend,
         cwd: record.cwd.clone(),
-        model_label: routing.model_label(view.backend, &model),
+        model_label: around.model_label.clone(),
         model,
         effort: record.effort.clone(),
         voice_id: record.voice_id.clone(),
         avatar_symbol: keep_str(record.avatar_symbol.clone()),
-        avatar_url,
-        avatar_generation_status: None,
-        model_avatar_url: keep_str(model_avatar_url),
+        avatar_url: around.pictures.avatar_url.to_string(),
+        avatar_generation_status: around.picture_status.clone(),
+        model_avatar_url: keep_str(around.pictures.model_avatar_url.to_string()),
         mcp_servers,
-        mcp_mode,
+        mcp_mode: (!archived).then_some(around.mcp_mode),
         claude_allow_user_mcp: record.claude_allow_user_mcp,
         heartbeat_enabled: keep_bool(record.heartbeat_enabled),
         muted: keep_bool(record.muted),
-        snoozed_until: record.active_snoozed_until(at.now_ms),
-        chat_cursor: directory
-            .cursors
-            .get(&record.agent_id)
-            .map(|row| row.cursor),
-        chat_cursor_message_id: directory
-            .cursors
-            .get(&record.agent_id)
-            .and_then(|row| row.source()),
-        chat_cursor_message_revision: directory
-            .cursors
-            .get(&record.agent_id)
-            .and_then(|row| row.source_revision()),
+        snoozed_until: around.snoozed_until,
+        chat_cursor: cursor.map(|cursor| cursor.at),
+        chat_cursor_message_id: cursor.and_then(|cursor| cursor.message_id.clone()),
+        chat_cursor_message_revision: cursor.and_then(|cursor| cursor.message_revision),
         quiet: keep_bool(record.is_quiet()),
         archived_at: record.archived_at_ms,
         archived_by: record.archived_by.clone(),
@@ -233,7 +191,7 @@ pub(crate) fn agent_row_typed(
         parent_agent_id: record.parent_agent_id.clone(),
         branch_from: record.branch_from.as_ref().map(|origin| origin.public()),
         branched_by: record.branched_by.clone(),
-        helper_state: families.helper_state(member).map(str::to_owned),
+        helper_state: helpers::shown_above(own_state, around.works_below).map(str::to_owned),
         child_count: keep_usize(child_count),
         running_children: keep_usize(running_children),
         schedules: (!archived).then_some(&[]),
@@ -241,7 +199,7 @@ pub(crate) fn agent_row_typed(
             .native_goal
             .as_ref()
             .map(clarp_kernel::agent_goal::Goal::public),
-        call_mode,
+        call_mode: around.call.mode,
         interaction_capabilities: (!archived).then_some(wire::WireInteractionCapabilities {
             can_chat: !record.is_janitor,
             can_inspect: true,
@@ -257,7 +215,7 @@ pub(crate) fn agent_row_typed(
         last_completed_message: keep_str(last_completed_message),
         alive: true,
         busy: keep_bool(live.is_some()),
-        focused: keep_bool(focused),
+        focused: keep_bool(around.focused),
         latest_state,
         latest_state_ts: wire::state_stamp(record, status),
         turn_started_at: keep_i64(live.map_or(0, |live| live.started_at_ms)),
@@ -273,8 +231,8 @@ pub(crate) fn agent_row_typed(
         queued_turn_count: keep_usize(status.queue_depth),
         queued_turn_revision: keep_u64(status.queue_revision),
         queue_paused: keep_bool(status.paused),
-        backend_quota,
-        account_quota,
+        backend_quota: around.backend_quota.clone(),
+        account_quota: around.account_quota.as_deref().cloned(),
         background_jobs: (!archived).then_some(wire::WireBackgroundJobs {
             count: processes.len(),
             sub_agents: running_children,
@@ -290,41 +248,34 @@ pub(crate) fn agent_row_typed(
         stalled_action: view.stalled_since.map(|_| "stop"),
         moved,
         coordination_visibility: visibility,
-        coordination_override: choice,
-        conversation_fork: keep_bool(
-            !archived && forks.allows(&record.backend, &record.agent_id, &record.session),
-        ),
-        chat_view: crate::chat_view::preference(directory, &record.agent_id),
-        second_thought: crate::proactive::choice(
-            directory,
-            crate::proactive::Track::SecondThought,
-            &record.agent_id,
-        )
-        .word(),
-        lingering: crate::proactive::choice(
-            directory,
-            crate::proactive::Track::Lingering,
-            &record.agent_id,
-        )
-        .word(),
+        coordination_override: around.coordination_choice,
+        conversation_fork: keep_bool(around.conversation_fork),
+        chat_view: around.choices.chat_view,
+        second_thought: around.choices.second_thought,
+        lingering: around.choices.lingering,
         proactive_eligible: crate::proactive::eligible(record),
         working_audience,
         working_with,
-        availability: (!archived).then(|| crate::availability::of_member_typed(member, &view, at)),
-        transit,
-        live_call_available: keep_bool(live_call_available),
-        voice_profile: None,
+        availability: around.availability.clone(),
+        transit: around.transit.clone(),
+        live_call_available: keep_bool(around.call.live_available),
+        voice_profile: around
+            .voice
+            .as_ref()
+            .map(|(voice, shared)| voice.told(*shared)),
         pending_decision_ids,
         pending_decision_count,
     }
 }
 
 pub(in crate::edge) struct TypedAgentRows {
-    pub(super) agents: Vec<wire::WireAgentRow>,
+    pub(super) rows: Vec<ToldRow>,
     pub(super) personas: Vec<Value>,
-    pub(super) voices: clarp_kernel::voice_profile::HostView,
+    pub(super) voices: Arc<Voices>,
     pub(super) quota_epoch: Option<u64>,
     pub(super) limits_after: u64,
+    /// How long all of the rows stay what they are by the clock alone.
+    pub(super) ttl_ms: i64,
 }
 
 #[derive(Default)]
@@ -340,7 +291,7 @@ pub(in crate::edge) async fn agent_rows_typed(
     families: &Families,
     without_archived: bool,
     prefetched: PrefetchedRows,
-) -> TypedAgentRows {
+) -> Result<TypedAgentRows, serde_json::Error> {
     let (quota, quota_epoch, limits_after) = match prefetched.quota {
         Some(prefetched_quota) => prefetched_quota,
         None => {
@@ -360,45 +311,26 @@ pub(in crate::edge) async fn agent_rows_typed(
         Some(taking) => taking,
         None => app.calls.taking(app).await,
     };
-    let owners = app.mouth.owners_from(directory);
+    let owners = app.mouth.owners_shared(directory);
     let forks = crate::conversation_forks::Named::read();
     let context = AgentRowContext {
         routing: &crate::config::EffectiveGateway::for_app(app),
         directory,
         families,
-        faces: &app.faces,
+        faces: &app.faces.listed(),
         owners: &owners,
         quota: &quota,
         forks: &forks,
         at: &at,
         mcp_strict: app.config.mcp_strict,
         org_active: app.org_mcp_active(),
+        codex_window: wire::codex_configured_context_window(),
     };
-    let wanted = |member: &Member| !(without_archived && member.record.archived_at_ms.is_some());
-    let mut agents: Vec<wire::WireAgentRow> = directory
-        .members
-        .iter()
-        .filter(|member| wanted(member))
-        .map(|member| {
-            let live_call_available = live_available.contains(&member.record.session);
-            let call_mode = if live_defaults.contains(&member.record.session) {
-                clarp_kernel::live_call::LIVE
-            } else {
-                "classic"
-            };
-            agent_row_typed(member, &context, live_call_available, call_mode)
-        })
-        .collect();
-    if directory.janitors.iter().any(|member| wanted(member)) {
-        let jobs = crate::janitors::jobs(app).await;
-        for member in directory.janitors.iter().filter(|member| wanted(member)) {
-            let mut row = agent_row_typed(member, &context, false, "classic");
-            let job = jobs.get(&member.record.agent_id).map_or("", String::as_str);
-            row.avatar_url = app.faces.janitor(clarp_kernel::janitors::portrait(job));
-            row.model_avatar_url = row.archived_at.is_none().then(String::new);
-            agents.push(row);
-        }
-    }
+    let jobs = if directory.janitors.is_empty() {
+        BTreeMap::new()
+    } else {
+        crate::janitors::jobs(app).await
+    };
     let under_way = crate::pictures::under_way(app).await;
     let [named, cartesia, gemini] = crate::owner::personas(&owners);
     let mut personas = directory.personas.listed(&clarp_kernel::personas::Owner {
@@ -406,8 +338,8 @@ pub(in crate::edge) async fn agent_rows_typed(
         cartesia: &cartesia,
         gemini: &gemini,
     });
+    let mut by_name = HashMap::new();
     if !under_way.is_empty() {
-        let mut by_name = HashMap::new();
         for persona in &mut personas {
             let id = persona["id"].as_str().unwrap_or("").to_string();
             if let Some(status) = under_way.get(&id) {
@@ -416,45 +348,40 @@ pub(in crate::edge) async fn agent_rows_typed(
                 by_name.insert(name, status.clone());
             }
         }
-        for row in &mut agents {
-            let bare = row.avatar_symbol.as_deref().unwrap_or("").is_empty()
-                && !row.is_janitor
-                && directory.by_session(&row.session).is_some_and(|member| {
-                    member.record.avatar.is_none() && member.record.avatar_symbol.is_empty()
-                });
-            if bare && let Some(status) = by_name.get(&row.persona.to_lowercase()) {
-                row.avatar_generation_status = Some(status.clone());
-            }
-        }
     }
     let voices = crate::profile::view(&app.mouth, &app.ears, directory, &owners);
-    let mut profiles: HashMap<String, Value> = crate::profile::all_active(&voices, directory)
-        .into_iter()
-        .collect();
-    for row in &mut agents {
-        if row.archived_at.is_none()
-            && let Some(profile) = profiles.remove(row.session.as_str())
-        {
-            row.voice_profile = Some(profile);
-        }
-    }
-    if limited {
-        for row in &mut agents {
-            row.cwd.clear();
-        }
-    }
-    TypedAgentRows {
-        agents,
+    let asked = Asked {
+        without_archived,
+        limited,
+        calls: &|session| Call {
+            live_available: live_available.contains(session),
+            mode: if live_defaults.contains(session) {
+                clarp_kernel::live_call::LIVE
+            } else {
+                Call::CLASSIC.mode
+            },
+        },
+        jobs: &jobs,
+        pictures_made: &by_name,
+    };
+    let kept = &app.snapshot_cache.kept_rows[usize::from(limited)];
+    let mut kept = kept
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (rows, voices, ttl_ms) = kept.told(&context, &owners, voices, &asked)?;
+    Ok(TypedAgentRows {
+        rows,
         personas,
         voices,
         quota_epoch,
         limits_after,
-    }
+        ttl_ms,
+    })
 }
 
+/// What a snapshot says besides its rows, which go before it ([`super::kept::answer`]).
 #[derive(Serialize)]
 pub(in crate::edge) struct WireSnapshot<'a> {
-    pub(super) agents: &'a [wire::WireAgentRow],
     pub(super) focus: &'a Option<String>,
     pub(super) roster: &'a [&'a str],
     pub(super) voice_defaults: &'a Value,
@@ -488,11 +415,10 @@ pub(crate) fn busy_with(
     // Two things keep an agent busy after its turn: helpers it made that are working, and
     // background processes it left running. A job that only mirrors one of its helpers is
     // not a process of its own.
-    let none = Family::default();
     let family = families
-        .families
-        .get(&member.record.agent_id)
-        .unwrap_or(&none);
+        .made_by(&member.record.agent_id)
+        .cloned()
+        .unwrap_or_default();
     let helper_sessions: Vec<&str> = family.helper_sessions.iter().map(String::as_str).collect();
     let processes: Vec<helpers::Process> = view
         .jobs
@@ -580,17 +506,23 @@ pub(in crate::edge) async fn agent_rows(
     let (live_defaults, live_available) = app.calls.taking(app).await;
     let owners = app.mouth.owners_from(directory);
     let forks = crate::conversation_forks::Named::read();
+    // A row alone asks for a few pictures, a list for some of every agent.
+    let faces = match single {
+        Some(_) => app.faces.alone(),
+        None => app.faces.listed(),
+    };
     let context = AgentRowContext {
         routing: &crate::config::EffectiveGateway::for_app(app),
         directory,
         families,
-        faces: &app.faces,
+        faces: &faces,
         owners: &owners,
         quota: &quota,
         forks: &forks,
         at: &at,
         mcp_strict: app.config.mcp_strict,
         org_active: app.org_mcp_active(),
+        codex_window: wire::codex_configured_context_window(),
     };
     let mut agents: Vec<Value> = if let Some(target) = single {
         if target.record.is_janitor {

@@ -47,8 +47,8 @@ pub(crate) use snapshot::preview_parts;
 pub use snapshot::summary;
 pub(crate) use snapshot::{
     WireAgentRow, WireBackgroundJobs, WireInteractionCapabilities, WireWorkingWith, activity_typed,
-    context_meter, live_activity_typed, preview, preview_and_parts, veil_activity_typed,
-    veil_live_typed,
+    codex_configured_context_window, context_meter, context_meter_with, live_activity_typed,
+    preview, preview_and_parts, veil_activity_typed, veil_live_typed,
 };
 
 /// A time as the contract writes it: `2026-09-02T05:41:00.123Z`.

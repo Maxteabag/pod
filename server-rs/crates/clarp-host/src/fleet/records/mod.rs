@@ -586,8 +586,13 @@ impl AboveWork {
     /// The helper state the agent is shown in, to the apps and to agents alike: its own
     /// ([`Member::shown_helper_state`]), or `running` while a helper below it works.
     pub(crate) fn helper_state<'a>(&self, member: &'a Member) -> Option<&'a str> {
-        let below = self.0.contains(&member.record.agent_id);
+        let below = self.lifts(&member.record.agent_id);
         helpers::shown_above(member.shown_helper_state(), below)
+    }
+
+    /// Whether a helper works below the agent, at any depth.
+    pub(crate) fn lifts(&self, agent_id: &str) -> bool {
+        self.0.contains(agent_id)
     }
 
     /// Whether it is shown `running` only for a helper below it: it is not at work itself.
