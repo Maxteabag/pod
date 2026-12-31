@@ -89,6 +89,8 @@ export component Composer inherits FocusScope {
     in property <bool> busy;
     in property <bool> can-send: true;
     in property <bool> active: true;
+    // The message goes to a person: no modes, skills or folders to send along.
+    in property <bool> no-agent;
     in property <string> agent-name;
     // @-mentions: the pane, the agents matching the `@` being typed, the
     // chosen one, and the agent a send goes to ("" for this chat).
@@ -144,9 +146,14 @@ export component Composer inherits FocusScope {
     }
     property <int> choice;
     property <bool> typing: root.draft != "";
-    property <bool> any-mode-active: MentionBridge.mode-plan || MentionBridge.mode-canvas || MentionBridge.mode-research;
-    property <bool> has-notices: root.starting != "" || root.recording || root.transcribing > 0 || root.quota-notice != "" || root.read-only-note != "" || root.stop-notice != "" || (root.queued > 0 && !root.strip-shown) || (root.any-mode-active || MentionBridge.policy-label != "") || root.route != "";
+    property <bool> any-mode-active: !root.no-agent && (MentionBridge.mode-plan || MentionBridge.mode-canvas || MentionBridge.mode-research);
+    property <string> policy-label: root.no-agent ? "" : MentionBridge.policy-label;
+    property <bool> has-notices: root.starting != "" || root.recording || root.transcribing > 0 || root.quota-notice != "" || root.read-only-note != "" || root.stop-notice != "" || (root.queued > 0 && !root.strip-shown) || (root.any-mode-active || root.policy-label != "") || root.route != "";
 
+    // i18n: composer in a chat with a colleague, accessibility label and tooltip of the "+" button (verb phrase)
+    property <string> add-label: root.no-agent ? @tr("Add files")
+        // i18n: composer, accessibility label and tooltip of the universal "+" context menu button
+        : @tr("Add context, files, or modes");
     // Universal "+" context & mode menu popover above the left "+" button.
     in property <bool> active-pane;
     property <int> context-request: MentionBridge.context-request;
@@ -159,6 +166,7 @@ export component Composer inherits FocusScope {
         width: Math.max(Grid.u128, 21 * ChromeText.hint);
         close-policy: close-on-click-outside;
         ComposerPlusMenuBody {
+            no-agent: root.no-agent;
             attach-file => { plus-menu.close(); root.attach(); }
             attach-folder => { plus-menu.close(); MentionBridge.attach-folder(root.pane-id); }
             capture-or-paste => { plus-menu.close(); MentionBridge.capture-or-paste(root.pane-id); }
@@ -263,6 +271,7 @@ export component Composer inherits FocusScope {
             queue-paused: root.queue-paused;
             strip-shown: root.strip-shown;
             any-mode-active: root.any-mode-active;
+            policy-label: root.policy-label;
             route: root.route;
             max-pill-width: root.width;
             cancel-transcription => { root.cancel-transcription(); }
@@ -361,10 +370,8 @@ export component Composer inherits FocusScope {
                             height: root.tool-size;
                             tip-start: true;
                             icon: @image-url("icons/plus.svg");
-                            // i18n: composer, accessibility label and tooltip of the universal "+" context menu button
-                            label: @tr("Add context, files, or modes");
-                            // i18n: Message composer, tooltip for the menu of attachments and task options
-                            tip: @tr("Add context, files, or modes");
+                            label: root.add-label;
+                            tip: root.add-label;
                             shortcut-action: root.active-pane ? "composer-menu" : "";
                             tint: root.any-mode-active ? Palette.accent : Palette.muted;
                             accessible-id: "composer-attach";

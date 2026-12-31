@@ -13,6 +13,7 @@ import { ThemeSample, ThemeSwatch } from "theme-sample.slint";
 import { Palette, Look, ChromeText, Focus } from "theme.slint";
 import { Field } from "fields.slint";
 import { SelectBox } from "agent_controls.slint";
+import { AgentAvatar } from "avatar.slint";
 import { TextButton } from "kit/buttons.slint";
 import { Switch } from "kit/switch.slint";
 
@@ -50,6 +51,9 @@ export struct SettingRow {
     // "client" or "host" (empty on section headers).
     scope: string,
     software-update: SoftwareUpdateCardData,
+    // The member's own row: their picture, or the first letter without one.
+    portrait: image,
+    initial: string,
 }
 
 // Search filters the model in Rust. Tab and arrows move between actions.
@@ -541,6 +545,14 @@ export component Settings inherits GlassPage {
                         if row.sample.present && setting.width >= Grid.u220: ThemeSwatch {
                             y: (parent.height - self.height) / 2;
                             sample: row.sample;
+                        }
+                        if row.initial != "": AgentAvatar {
+                            y: (parent.height - self.height) / 2;
+                            size: Grid.u18;
+                            portrait: row.portrait;
+                            name: row.label;
+                            initial: row.initial;
+                            accessible-role: none;
                         }
                         caption := VerticalLayout {
                             horizontal-stretch: 1;

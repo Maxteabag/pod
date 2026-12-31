@@ -60,6 +60,13 @@ export global ChatMenu {
     // Snooze (triage.rs): "Off" or until when, and its choices.
     in property <string> snooze-label;
     in property <[ChatChoice]> snooze-choices;
+    // A teammate's chat: how long its messages stay quiet, and whether the
+    // agents people invited may answer ("" when none is here).
+    in property <bool> mute-shown;
+    in property <string> mute-label;
+    in property <[ChatChoice]> mute-choices;
+    in property <string> agents-label;
+    callback agents-toggled();
     // Managed Host mode & loaded skills/MCP count for this chat's Host.
     in property <bool> managed-host;
     in property <int> skills-count;
@@ -299,6 +306,12 @@ export struct PaneView {
     skills-count: int,
     // True when this pane hosts the first-class Artifact / Living Canvas view.
     is-artifact: bool,
+    // Nobody works behind this chat: model, skills, modes and terminal are absent.
+    no-agent: bool,
+    // `availability` says something ordinary, not that the chat can't answer.
+    quiet-status: bool,
+    // More than two take part, so a message says who wrote it.
+    several-speakers: bool,
 }
 
 export struct SplitView {

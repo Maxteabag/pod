@@ -17,6 +17,7 @@ mod layout;
 mod live;
 #[cfg(test)]
 mod projection_tests;
+mod teammate;
 mod thinking;
 mod transcript;
 

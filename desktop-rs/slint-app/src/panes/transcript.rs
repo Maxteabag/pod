@@ -256,6 +256,10 @@ impl App {
         let Ok(mut panes) = self.pane_state.try_borrow_mut() else { return };
         for index in 0..panes.len() {
             let pane = &mut panes[index];
+            // No Host stands behind a chat between people.
+            if pane.view.no_agent {
+                continue;
+            }
             if !pane.view.shown {
                 pane.dirty_chrome = true;
                 continue;
@@ -313,7 +317,7 @@ impl App {
         let Ok(mut panes) = self.pane_state.try_borrow_mut() else { return };
         for index in 0..panes.len() {
             let pane = &mut panes[index];
-            if !pane.view.shown || pane.view.availability.is_empty() {
+            if !pane.view.shown || pane.view.no_agent || pane.view.availability.is_empty() {
                 continue;
             }
             let line = Self::availability_line(&engine, &pane.session);

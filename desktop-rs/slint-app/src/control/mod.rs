@@ -23,6 +23,29 @@ use std::{
     time::{Duration, Instant},
 };
 
+thread_local! {
+    /// What runs now was asked for by an agent or another device.
+    static COMMANDED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether somebody at this window is the one who acts. Every button and key
+/// is a command too, so without this an agent could speak as its owner.
+pub(crate) fn by_a_person() -> bool {
+    !COMMANDED.get()
+}
+
+/// Runs what an agent or another device asked for.
+fn commanded<R>(run: impl FnOnce() -> R) -> R {
+    struct Before(bool);
+    impl Drop for Before {
+        fn drop(&mut self) {
+            COMMANDED.set(self.0);
+        }
+    }
+    let _before = Before(COMMANDED.replace(true));
+    run()
+}
+
 fn now() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }

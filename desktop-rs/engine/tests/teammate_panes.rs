@@ -8,7 +8,7 @@ use std::time::Duration;
 use clarp_core::chat_key::{ChatKey, Session, UserId};
 use clarp_core::org_client::OrgKey;
 use clarp_core::settings::Settings;
-use clarp_engine::Config;
+use clarp_engine::{Change, Config};
 use common::{Driver, Host};
 use serde_json::json;
 
@@ -80,6 +80,23 @@ fn a_teammates_chat_stays_open_through_rosters_and_a_restart_and_no_host_hears_o
     for private in ["usr_bob", "org-alpha", WORDS, "teammate"] {
         assert!(!heard.contains(private), "a Host was told {private:?}");
     }
+}
+
+/// The list marks the chat that is open, and the composer takes the keyboard.
+/// Both follow the selection, so every other chat is one.
+#[test]
+fn going_from_one_teammate_to_another_is_a_selection_of_its_own() {
+    let mut engine = Driver::new("http://127.0.0.1:9").engine;
+    let carol = ChatKey::Teammate { org: OrgKey::new("org-alpha", "https://org-alpha.example.test"), user: UserId::new("usr_carol").unwrap() };
+    let mut opened = |chat: &ChatKey| {
+        engine.with_panes(|panes| panes.set_active_chat(chat));
+        engine.pump().iter().filter(|change| **change == Change::Selection).count()
+    };
+    assert_eq!(opened(&bob()), 1);
+    assert_eq!(opened(&carol), 1);
+    assert_eq!(opened(&carol), 0, "it is open already");
+    engine.with_panes(|panes| panes.split_active("vertical", &carol));
+    assert!(!engine.pump().contains(&Change::Selection), "the same chat beside itself");
 }
 
 #[test]

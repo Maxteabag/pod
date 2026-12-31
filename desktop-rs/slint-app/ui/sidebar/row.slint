@@ -62,6 +62,13 @@ export struct ChatRow {
     // Active Story ring indicator: accent for unseen stories, subtle border when all seen.
     story-unseen: bool,
     story-seen: bool,
+    // A teammate's chat: a badge says so where an agent's row names its
+    // computer, `mark` is the organization's colour when more than one is
+    // joined, and `label` what the row is called to a screen reader.
+    team: bool,
+    has-mark: bool,
+    mark: color,
+    label: string,
 }
 
 // One option of a chat row's right-click menu (triage.rs `RowMenu`).
@@ -268,7 +275,8 @@ export component Row inherits Rectangle {
         + (root.status-description != "" && root.has-branches ? ", " : "")
         + (root.has-branches ? root.chat.session + ", " + root.lineage : "");
     // "Rachel on workstation" when the row names its Host (as on iOS).
-    accessible-label: root.chat.host != ""
+    accessible-label: root.chat.label != "" ? root.chat.label
+        : root.chat.host != ""
         // i18n: chat list, accessibility label of a chat row that shows which computer the agent runs on; {0} is the agent's name, {1} the computer machine's name (e.g. "Rachel on workstation")
         ? @tr("{0} on {1}", root.chat.name, root.chat.host)
         : root.chat.name;
@@ -441,6 +449,48 @@ export component Row inherits Rectangle {
                         color: Palette.faint;
                         font-size: ChromeText.note;
                     }
+                }
+                if !root.compact && root.chat.team: Badge {
+                    horizontal-stretch: 0;
+                    min-width: 0px;
+                    preferred-width: Math.min(team-line.preferred-width + Grid.u6,
+                        Math.max(root.column-room * 0.4, root.column-room - name.preferred-width - Space.room));
+                    height: team-text.preferred-height + Grid.u2;
+                    y: Grid.pixel;
+                    clip: true;
+                    tone: Palette.faint;
+                    // The row's own label says it, with the organization.
+                    accessible-role: none;
+                    team-line := HorizontalLayout {
+                        x: Grid.u3;
+                        width: Math.max(0px, parent.width - Grid.u6);
+                        spacing: Space.tight;
+                        if root.chat.has-mark: Rectangle {
+                            width: Grid.u3;
+                            height: self.width;
+                            y: (parent.height - self.height) / 2;
+                            horizontal-stretch: 0;
+                            border-radius: Design.fine;
+                            background: root.chat.mark;
+                        }
+                        team-text := ChromeLabel {
+                            min-width: 0px;
+                            // i18n: chat list, small badge on the row of a chat with a colleague (noun: one of the team, not an agent)
+                            text: @tr("Team");
+                            color: Palette.faint;
+                            font-size: ChromeText.note;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                // Compact has no badge: the colour alone sits beside the name.
+                if root.compact && root.chat.has-mark: Rectangle {
+                    width: Grid.u3;
+                    height: self.width;
+                    y: (parent.height - self.height) / 2;
+                    horizontal-stretch: 0;
+                    border-radius: Design.fine;
+                    background: root.chat.mark;
                 }
                 // A snoozed row says until when in place of its time, so
                 // the preview below keeps its full width (#910 VQ-21).

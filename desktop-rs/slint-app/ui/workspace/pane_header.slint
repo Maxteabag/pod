@@ -97,7 +97,11 @@ export component PaneHeader inherits Rectangle {
     in property <string> model-label;
     callback open-picker(length);
     property <bool> compact-artifacts: self.width < Grid.u215;
-    property <bool> show-skills-pill: self.width >= Grid.u190;
+    property <bool> show-skills-pill: self.width >= Grid.u190 && !root.pane.no-agent;
+    // i18n: chat header, accessibility label of the name of the person this chat is with, which opens their profile (noun)
+    property <string> profile-label: root.pane.no-agent ? @tr("Profile")
+        // i18n: chat header, accessibility label of the agent's name, which opens the agent's profile (noun)
+        : @tr("Agent profile");
     // At 88px, two 2px gaps and 8/4px insets leave three 24px targets.
     property <bool> narrow: self.width < Grid.u90;
     property <bool> tight: self.width < Grid.u48;
@@ -176,12 +180,11 @@ export component PaneHeader inherits Rectangle {
       overflow: elide;
       accessible-role: button;
       accessible-id: "pane-name:" + root.pane.id;
-      // i18n: chat header, accessibility label of the agent's name, which opens the agent's profile (noun)
-      accessible-label: @tr("Agent profile");
+      accessible-label: root.profile-label;
       accessible-description: root.full-name;
       accessible-action-default => { ProfileBridge.open-for-pane(root.pane.id); }
       name-touch := TooltipArea {
-        tip: root.profile-tip == "" ? @tr("Agent profile") : root.profile-tip;
+        tip: root.profile-tip == "" ? root.profile-label : root.profile-tip;
         shortcut-action: root.pane.active ? "agent-profile" : "";
         tip-align: "start";
         tip-below: true;
@@ -205,7 +208,7 @@ export component PaneHeader inherits Rectangle {
         width: parent.width;
         slot-height: parent.height;
         text: root.header-info;
-        color: Palette.warning;
+        color: root.pane.quiet-status ? Palette.muted : Palette.warning;
         font-size: Look.header-note-size;
         font-weight: Look.weight;
         overflow: elide;

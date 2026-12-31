@@ -19,14 +19,26 @@ use super::refresh::change_names;
 /// A selected chat in a hidden window, a covered pane or another surface
 /// cannot acknowledge a reply. Keyboard focus alone is insufficient.
 fn visible_chat(app: &App, window: &AppWindow, session: &str) -> bool {
+    shows_chats(app, window) && !session.is_empty() && app.displays_chat(session)
+}
+
+/// Whether the person has the chats before them, and nothing over them.
+pub(crate) fn shows_chats(app: &App, window: &AppWindow) -> bool {
     platform::desktop::window_focused()
         && window.global::<crate::ChatLook>().get_window_shown()
         && window.get_surface() == "chats"
         && !window.get_switcher_open()
         && app.overlay.borrow().is_empty()
         && !window.global::<crate::ArtifactPanelBridge>().get_fullscreen()
-        && !session.is_empty()
-        && app.displays_chat(session)
+}
+
+/// Whether what is said in a chat is told in a popup.
+pub(crate) fn popups_wanted(engine: &clarp_engine::Engine) -> bool {
+    match engine.settings().string("control/popups", "follow_settings").as_str() {
+        "always" => true,
+        "never" => false,
+        _ => clarp_core::prefs::flag(engine.settings(), "notifyreplies"),
+    }
 }
 
 /// Recheck after layout. A tall reply may stop following the end when
@@ -41,6 +53,9 @@ pub(crate) fn check_visible_read() {
     slint::Timer::single_shot(std::time::Duration::ZERO, || {
         PENDING.with(|flag| flag.set(false));
         with_window(|app, window| {
+            if crate::people_view::read(app, window) {
+                return;
+            }
             let session = {
                 let engine = app.engine.borrow();
                 if !engine.selected_chat_unread() {
@@ -135,14 +150,7 @@ impl App {
     fn popup(&self, popup: &clarp_engine::Popup) {
         let (on, sound) = {
             let engine = self.engine.borrow();
-            (
-                match engine.settings().string("control/popups", "follow_settings").as_str() {
-                    "always" => true,
-                    "never" => false,
-                    _ => clarp_core::prefs::flag(engine.settings(), "notifyreplies"),
-                },
-                clarp_core::prefs::flag(engine.settings(), "notifysound"),
-            )
+            (popups_wanted(&engine), clarp_core::prefs::flag(engine.settings(), "notifysound"))
         };
         if !on || (popup.selected && self.window.upgrade().is_some_and(|w| visible_chat(self, &w, &popup.session))) {
             return;
@@ -328,6 +336,21 @@ pub fn pump_now(app: &Rc<App>) {
 /// beside it show what they did, unless the engine says that one changed.
 pub fn pump_opened(app: &Rc<App>, session: &str) {
     pump_showing(app, vec![session.to_owned()]);
+}
+
+/// Puts the chat the window calls `text` in the active pane, and shows it.
+pub(crate) fn show_chat(app: &Rc<App>, text: &str) {
+    match app.chat_named(text) {
+        Some(ChatKey::Agent(session)) => {
+            app.engine.borrow_mut().select(&session);
+            pump_opened(app, &session);
+        }
+        Some(teammate) => {
+            app.engine.borrow_mut().with_panes(|panes| panes.set_active_chat(&teammate));
+            pump_pending(app);
+        }
+        None => {}
+    }
 }
 
 /// The keyboard moved, from one pane or region to another: no transcript

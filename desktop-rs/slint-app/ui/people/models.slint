@@ -1,0 +1,156 @@
+// A teammate's profile and the member's own account: what is drawn, and what a
+// press asks for. Rust fills both (people_view, account_view).
+
+// i18n-screen: Colleague's profile
+
+// An agent somebody brought into the chat, or asked to bring.
+export struct PersonAgent {
+    seat: string,
+    name: string,
+    note: string,
+    // It waits for this member's answer.
+    asks: bool,
+    // This member may take it out.
+    removable: bool,
+}
+
+// A file, artifact or transcript from the chat.
+export struct PersonThing {
+    id: string,
+    title: string,
+    note: string,
+}
+
+export global PersonBridge {
+    in property <string> session;
+    in property <string> name;
+    in property <string> initial;
+    in property <image> portrait;
+    // "Team member, org-alpha", or why messages wait.
+    in property <string> status;
+    in property <bool> trouble;
+    in property <string> bio;
+    in property <string> role;
+    in property <string> groups;
+    in property <string> organization;
+    // A device signed in as them that none of theirs confirmed.
+    in property <string> device-note;
+    in property <string> problem;
+    // There is a chat to set something for.
+    in property <bool> has-chat;
+    in property <[string]> mute-choices;
+    in property <int> mute-index;
+    in property <bool> notify;
+    in property <bool> calls-offered;
+    in property <bool> ring;
+    in property <bool> transcripts-offered;
+    in property <[string]> transcribe-choices;
+    in property <int> transcribe-index;
+    in property <[PersonAgent]> agents;
+    // Stops the agents here, or lets them answer again ("" with none).
+    in property <string> stop-label;
+    in property <[string]> my-agents;
+    in property <[string]> my-agent-ids;
+    in property <int> invite-index: -1;
+    in property <bool> invite-all;
+    // Which agent, on which computer, and what it gets to read.
+    in property <string> invite-about;
+    in property <[PersonThing]> things;
+    in property <string> things-note;
+    // Who can read this chat.
+    in property <string> readers;
+    callback open-for(string);
+    callback close();
+    callback write();
+    callback call(bool);
+    callback set-mute(int);
+    callback set-notify(bool);
+    callback set-ring(bool);
+    callback set-transcribe(int);
+    callback stop-agents();
+    callback allow(string, bool);
+    callback decline(string);
+    callback take-out(string);
+    callback pick-agent(int);
+    callback pick-history(bool);
+    callback invite();
+    callback open-thing(string);
+}
+
+// One of the member's organizations, as the Account page lists it.
+export struct AccountOrganization {
+    id: string,
+    name: string,
+    letter: string,
+    color: color,
+    address: string,
+    role: string,
+    state: string,
+    trouble: bool,
+    signed-out: bool,
+}
+
+export struct AccountDevice {
+    id: string,
+    name: string,
+    note: string,
+}
+
+// What became of one organization's copy of the profile.
+export struct AccountResult {
+    organization: string,
+    text: string,
+    failed: bool,
+}
+
+export global AccountBridge {
+    in property <[AccountOrganization]> organizations;
+    // Every organization keeps its own profile: the one shown here.
+    in property <[string]> profile-names;
+    in property <[string]> profile-ids;
+    in property <int> profile-index;
+    in property <bool> has-profile;
+    // Why there is nothing to edit, or why it can't be saved now.
+    in property <string> profile-note;
+    in property <image> portrait;
+    in property <string> initial;
+    in property <string> email;
+    in-out property <string> name;
+    in-out property <string> bio;
+    // Bumped when `name` and `bio` were filled in anew.
+    in property <int> filled;
+    in property <bool> editable;
+    in property <bool> changed;
+    in property <bool> saving;
+    in property <string> problem;
+    in property <bool> has-picture;
+    // From 0 to 1 while a picture is on its way, else below 0.
+    in property <float> upload: -1;
+    in property <string> picture-problem;
+    in property <bool> drop-here;
+    in property <[AccountResult]> results;
+    // Devices signed in as the member that wait for a yes from this one.
+    in property <[AccountDevice]> devices;
+    // This computer waits for a yes from another device.
+    in property <string> waiting;
+    in property <string> device-problem;
+    // The organization a press on Leave asks about ("" none), and what it says.
+    in property <string> leaving;
+    in property <string> leaving-note;
+    callback open();
+    callback close();
+    callback choose-profile(int);
+    callback edited(string, string);
+    callback save();
+    callback save-everywhere();
+    callback choose-picture();
+    callback paste-picture();
+    callback remove-picture();
+    callback approve-device(string);
+    callback start-fresh();
+    callback open-organization(string);
+    callback sign-in(string);
+    callback ask-leave(string);
+    callback leave(string);
+    callback join();
+}

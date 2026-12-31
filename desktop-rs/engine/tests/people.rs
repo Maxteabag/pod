@@ -206,6 +206,25 @@ fn a_chat_read_here_or_elsewhere_is_not_new_any_more() {
 }
 
 #[test]
+fn a_chat_can_be_marked_as_read_without_being_opened() {
+    let org = org("people-read-all", &[]);
+    say(&org, "bob", "One");
+    say(&org, "bob", "Two");
+    let mut desk = Desk::at(&org);
+    let bob = desk.chat("bob");
+    desk.until("two are new", |people| people.chats().first().is_some_and(|row| row.unread == 2));
+    desk.people.seen(&bob);
+    assert_eq!(desk.people.chats()[0].unread, 2, "nobody has looked at it");
+    desk.people.read_all(&bob);
+    assert_eq!(desk.people.chats()[0].unread, 0, "at once");
+    desk.until("the server knows", |_| !org.requests("PUT", "/v1/rooms/room_alice_bob/read").is_empty());
+    let state = org.control_json("/__control/state", json!({}));
+    let newest = &state["rooms"]["room_alice_bob"]["messages"][1]["seq"];
+    assert_eq!(&org.requests("PUT", "/v1/rooms/room_alice_bob/read")[0]["body"]["seq"], newest);
+    assert!(desk.people.talk(&bob).is_none(), "it was not opened for that");
+}
+
+#[test]
 fn a_choice_for_one_chat_holds_at_once_and_goes_back_when_it_is_refused() {
     let org = org("people-settings", &[]);
     say(&org, "bob", "Hi");

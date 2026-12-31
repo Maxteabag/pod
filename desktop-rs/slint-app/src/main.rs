@@ -86,6 +86,7 @@ mod intentions_view;
 mod recordings;
 mod uploads;
 mod org_view;
+mod people_view;
 mod processes_view;
 mod updates_view;
 // ---- launch dialogs
@@ -154,6 +155,8 @@ pub(crate) fn trim_memory_if_needed() {
 
 pub struct App {
     pub engine: RefCell<Engine>,
+    /// Teammates, their chats and one's own accounts among them.
+    pub people: RefCell<clarp_engine::people::People>,
     pub window: slint::Weak<AppWindow>,
     pub(crate) chats: Rc<VecModel<ChatRow>>,
     pub(crate) rooms: Rc<VecModel<ChatRow>>,

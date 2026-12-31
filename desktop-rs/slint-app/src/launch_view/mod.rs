@@ -497,6 +497,7 @@ pub(super) fn show(app: &App, window: &AppWindow) {
                 subtitle: r.subtitle.into(),
                 initial: r.initial.into(),
                 in_chat: r.in_chat,
+                ..ContactCard::default()
             })
             .collect(),
     ));

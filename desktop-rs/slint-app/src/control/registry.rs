@@ -401,7 +401,7 @@ impl DesktopCommandRegistry {
         } else {
             Input::Remote(app, w, params)
         };
-        if Self::execute(cmd, input)?.is_none() {
+        if super::commanded(|| Self::execute(cmd, input))?.is_none() {
             super::legacy(app, w, net, c, generation).await?
         }
         Ok(())

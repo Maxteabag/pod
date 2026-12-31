@@ -144,6 +144,12 @@ pub fn close_read(session: &str, host: &str, target: &clarp_core::notify_events:
     close_where(|s| s.session == session && s.host == host && target.covers(s.order.as_ref(), &s.decision_id), logged);
 }
 
+/// A teammate's chat was read on some device: its popup goes. No Host knows
+/// of it, so it has none.
+pub fn close_teammate(chat: &str) {
+    close_where(|shown| shown.host.is_empty() && shown.session == chat, serde_json::json!({"closed": chat}));
+}
+
 /// Closes the popups `which` picks (`logged` is what a check records). A
 /// shown popup's buttons stop at once (its entry goes); its id is closed
 /// unless another popup's Notify is replacing it, which then owns the id. A
@@ -320,7 +326,8 @@ pub fn act_on(session: &str, message_id: &str, decision_id: &str, response_type:
 fn dispatch_click(popup: Shown, key: &str, waiting: Option<clarp_engine::ClickState>) {
     use clarp_engine::ClickState;
     let Some(app) = crate::app() else { return };
-    if key != "settings" {
+    let teammate = app.chat_named(&popup.session).filter(|chat| chat.is_teammate());
+    if key != "settings" && teammate.is_none() {
         if waiting.is_none()
             && VERIFYING.with(|pending| {
                 pending
@@ -362,7 +369,15 @@ fn dispatch_click(popup: Shown, key: &str, waiting: Option<clarp_engine::ClickSt
             close_id(popup.id);
         }
     }
-    act(&popup, key);
+    match teammate.zip(crate::window()).filter(|_| key != "settings") {
+        Some((chat, window)) => {
+            if !matches!(key, "mark-read" | "mute") {
+                perform(Action::Show);
+            }
+            crate::people_view::notice_clicked(&app, &window, &chat, key);
+        }
+        None => act(&popup, key),
+    }
 }
 
 /// Run after each pump, including a failed server-info request with no

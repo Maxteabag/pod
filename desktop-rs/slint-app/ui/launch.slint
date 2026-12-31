@@ -8,6 +8,7 @@ import { IconButton, TextButton } from "kit/buttons.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
 import { Modal } from "dialogs.slint";
 import { Row } from "primitives.slint";
+import { AgentAvatar } from "avatar.slint";
 
 // ---- launch dialogs: shared pieces ------------------------------------------
 
@@ -61,6 +62,7 @@ component ContactRow inherits Rectangle {
     background: root.selected ? Palette.accent.with-alpha(0.18) : touch.has-hover ? Palette.hover : transparent;
     accessible-role: list-item;
     accessible-label: root.card.name;
+    accessible-description: root.card.team ? root.card.subtitle : "";
     accessible-item-selected: root.selected;
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -71,13 +73,21 @@ component ContactRow inherits Rectangle {
         padding-left: Space.medium;
         padding-right: Space.medium;
         spacing: Space.medium;
-        Rectangle {
+        if !root.card.team: Rectangle {
             width: Grid.u18;
             height: Grid.u18;
             y: (parent.height - self.height) / 2;
             border-radius: Design.card;
             background: Palette.control;
             Text { text: root.card.initial; color: Palette.text; font-size: ChromeText.control; font-weight: 600; }
+        }
+        if root.card.team: AgentAvatar {
+            y: (parent.height - self.height) / 2;
+            size: Grid.u18;
+            portrait: root.card.portrait;
+            name: root.card.name;
+            initial: root.card.initial;
+            accessible-role: none;
         }
         VerticalLayout {
             alignment: center;
@@ -86,6 +96,15 @@ component ContactRow inherits Rectangle {
             Text { text: root.card.name; color: Palette.text; font-size: ChromeText.key; font-weight: 500; overflow: elide; }
             if root.card.subtitle != "": Text { text: root.card.subtitle; color: Palette.muted; font-size: ChromeText.note; overflow: elide; }
         }
+        if root.card.has-mark: Rectangle {
+            width: Grid.u3;
+            height: self.width;
+            y: (parent.height - self.height) / 2;
+            border-radius: Design.fine;
+            background: root.card.mark;
+        }
+        // i18n: New chat dialog, beside a colleague in the list of agents and people (noun: one of the team, not an agent)
+        if root.card.team: Text { text: @tr("Team"); color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
         // i18n: New chat dialog, beside an agent that already has an open chat
         if root.card.in-chat: Text { text: @tr("In chat"); color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
         Image {
@@ -186,7 +205,7 @@ struct LaunchFocus {
 export component NewSessionHub inherits Modal {
     card-width: Grid.u380;
     // Reserve contact list space only on the stages that need it.
-    card-height: !LaunchHub.connected ? Math.max(Grid.u80, 7 * ChromeText.body)
+    card-height: !LaunchHub.usable ? Math.max(Grid.u80, 7 * ChromeText.body)
         : root.form-only ? Math.min(Grid.u330, content.preferred-height + fields.preferred-height)
         : Grid.u330;
     // A name and the setup: without a list the card is as tall as its fields.
@@ -199,7 +218,9 @@ export component NewSessionHub inherits Modal {
     // A wheel can move the list without moving its keyboard selection.
     // Restore it only on a keyboard request, including Down at the last item.
     property <int> contact-request;
-    property <bool> short: !LaunchHub.connected || self.form-only || self.height-limit < Grid.u300;
+    // What a new agent runs on. A person has none of it.
+    property <bool> agent-setup: LaunchHub.connected && !LaunchHub.choosing-directory && !LaunchHub.person-chosen;
+    property <bool> short: !LaunchHub.usable || self.form-only || self.height-limit < Grid.u300;
     // Base compact padding on the height inside the modal margins.
     property <bool> shallow: self.height-limit < Grid.u175;
     property <length> section-gap: self.shallow ? Space.tight : self.short ? Space.small : Space.gutter;
@@ -209,6 +230,10 @@ export component NewSessionHub inherits Modal {
     property <bool> provider-inline: LaunchHub.providers.length <= 2 && self.width >= Grid.u300;
     property <bool> model-focus;
     property <bool> effort-focus;
+    // i18n: New chat dialog, field that filters the list of agents and colleagues (an action: search them)
+    property <string> search-label: LaunchHub.people-offered ? @tr("Search agents and people")
+        // i18n: New Session dialog, field that filters the agent cards (an action: search the agents)
+        : @tr("Search agents");
     keys := FocusScope {
         capture-key-pressed(event) => {
             if (!LaunchHub.choosing-directory && (root.model-focus
@@ -242,17 +267,17 @@ export component NewSessionHub inherits Modal {
             // Every other control has a Ctrl key (letters type in the fields).
             if (event.modifiers.control && !event.modifiers.alt && LaunchHub.connected && !LaunchHub.choosing-directory) {
                 let step = event.modifiers.shift ? -1 : 1;
-                if ((event.text == "m" || event.text == "M") && LaunchHub.model-labels.length > 0) {
+                if ((event.text == "m" || event.text == "M") && root.agent-setup && LaunchHub.model-labels.length > 0) {
                     LaunchHub.model-index = Math.mod(LaunchHub.model-index + step + LaunchHub.model-labels.length, LaunchHub.model-labels.length);
                     LaunchHub.model-chosen(LaunchHub.model-index);
                     return accept;
                 }
-                if ((event.text == "e" || event.text == "E") && LaunchHub.effort-labels.length > 0) {
+                if ((event.text == "e" || event.text == "E") && root.agent-setup && LaunchHub.effort-labels.length > 0) {
                     LaunchHub.effort-index = Math.mod(LaunchHub.effort-index + step + LaunchHub.effort-labels.length, LaunchHub.effort-labels.length);
                     LaunchHub.effort-chosen(LaunchHub.effort-index);
                     return accept;
                 }
-                if (event.text == "d" || event.text == "D") { LaunchHub.change-directory(); return accept; }
+                if ((event.text == "d" || event.text == "D") && root.agent-setup) { LaunchHub.change-directory(); return accept; }
                 if (event.text == "n" || event.text == "N") { LaunchHub.toggle-new-contact(); return accept; }
                 if (event.text == "t" || event.text == "T") { LaunchHub.toggle-show-all(); return accept; }
             }
@@ -331,7 +356,7 @@ export component NewSessionHub inherits Modal {
                             property <LaunchFocus> area: body.target(self.editing, self.search-top, self.search-span);
                             changed area => { body.reveal(self.area); }
                         }
-                        if LaunchHub.connected && !LaunchHub.choosing-directory: VerticalLayout {
+                        if LaunchHub.usable && !LaunchHub.choosing-directory: VerticalLayout {
                             spacing: Space.normal;
                             vertical-stretch: LaunchHub.new-contact ? 0 : 1;
                             HorizontalLayout {
@@ -352,13 +377,11 @@ export component NewSessionHub inherits Modal {
                                     changed request => { if (LaunchHub.focus-target == "name") { self.focus(); } }
                                 }
                                 if !LaunchHub.new-contact: Field {
-                                    // i18n: New Session dialog, placeholder of the field that filters the agent cards (an action: search the agents)
-                                    placeholder-text: @tr("Search agents");
+                                    placeholder-text: root.search-label;
                                     search-icon: true;
                                     clearable: true;
                                     text <=> LaunchHub.query;
-                                    // i18n: New Session dialog, accessibility label of the field that filters the agent cards (an action: search the agents)
-                                    accessible-label: @tr("Search agents");
+                                    accessible-label: root.search-label;
                                     edited(text) => { LaunchHub.search-edited(text); }
                                     init => { if (LaunchHub.open && LaunchHub.focus-target == "search") { self.focus(); } }
                                     property <LaunchFocus> area: body.target(self.has-focus, self.absolute-position.y,
@@ -371,7 +394,7 @@ export component NewSessionHub inherits Modal {
                                     property <int> request: LaunchHub.focus-request;
                                     changed request => { if (LaunchHub.focus-target == "search") { self.focus(); } }
                                 }
-                                if !LaunchHub.new-contact: VerticalLayout {
+                                if !LaunchHub.new-contact && LaunchHub.connected: VerticalLayout {
                                     alignment: center;
                                     CheckPill {
                                         // i18n: New chat dialog, checkbox beside the agent search: also list agents that already have a chat
@@ -380,7 +403,7 @@ export component NewSessionHub inherits Modal {
                                         toggled => { LaunchHub.toggle-show-all(); }
                                     }
                                 }
-                                VerticalLayout {
+                                if LaunchHub.connected: VerticalLayout {
                                     alignment: center;
                                     LinkButton {
                                         text: LaunchHub.new-contact
@@ -425,16 +448,36 @@ export component NewSessionHub inherits Modal {
                                     font-size: ChromeText.detail;
                                 }
                             }
+                            if !LaunchHub.new-contact && (LaunchHub.people-note != "" || LaunchHub.more-people): HorizontalLayout {
+                                vertical-stretch: 0;
+                                spacing: Space.normal;
+                                cross-axis-alignment: center;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    text: LaunchHub.people-note;
+                                    color: Palette.muted;
+                                    font-size: ChromeText.detail;
+                                    wrap: word-wrap;
+                                    accessible-role: text;
+                                    accessible-id: "launch-people-note";
+                                }
+                                if LaunchHub.more-people: LinkButton {
+                                    // i18n: New chat dialog, under the list: shows more colleagues that match (an action)
+                                    text: @tr("Show more people");
+                                    clicked => { LaunchHub.look-further(); }
+                                }
+                            }
                         }
-                        if LaunchHub.connected && !LaunchHub.choosing-directory: Divider { }
-                        if LaunchHub.connected && !LaunchHub.choosing-directory && root.offers-provider && !root.provider-inline: VerticalLayout {
+                        if root.agent-setup: Divider { }
+                        if root.agent-setup && root.offers-provider && !root.provider-inline: VerticalLayout {
                             vertical-stretch: 0;
                             spacing: Space.tight;
                             // i18n: New chat dialog, label above the row of providers to run the agent with (noun)
                             ChoiceLabel { text: @tr("Provider"); }
                             ProviderTrack { }
                         }
-                        if LaunchHub.connected && !LaunchHub.choosing-directory: HorizontalLayout {
+                        if root.agent-setup: HorizontalLayout {
                             vertical-stretch: 0;
                             spacing: Space.gutter;
                             if root.offers-provider && root.provider-inline: VerticalLayout {
@@ -491,7 +534,7 @@ export component NewSessionHub inherits Modal {
                                 }
                             }
                         }
-                        if !LaunchHub.connected || root.form-only: Rectangle { vertical-stretch: 1; }
+                        if !LaunchHub.usable || root.form-only: Rectangle { vertical-stretch: 1; }
                     }
                 }
                 ListScrollbar {
@@ -506,13 +549,14 @@ export component NewSessionHub inherits Modal {
                 compact: root.short;
                 message-size: ChromeText.body;
             }
-            if LaunchHub.connected && !LaunchHub.choosing-directory: HorizontalLayout {
+            if LaunchHub.usable && !LaunchHub.choosing-directory: HorizontalLayout {
                 vertical-stretch: 0;
                 spacing: Space.normal;
                 padding-right: Space.large;
+                if !root.agent-setup: Rectangle { horizontal-stretch: 1; }
                 // i18n: New chat dialog, footer, beside the folder the agent starts in (noun)
-                Text { text: @tr("Folder"); color: Palette.muted; font-size: ChromeText.detail; vertical-alignment: center; }
-                HorizontalLayout {
+                if root.agent-setup: Text { text: @tr("Folder"); color: Palette.muted; font-size: ChromeText.detail; vertical-alignment: center; }
+                if root.agent-setup: HorizontalLayout {
                     horizontal-stretch: 1;
                     alignment: start;
                     spacing: Space.normal;

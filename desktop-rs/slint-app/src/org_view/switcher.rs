@@ -20,8 +20,17 @@ const NEUTRAL: u32 = 0x8e9196;
 /// The letters on any of them.
 const INK: u32 = 0x14161a;
 
+fn rgb_of(color: Option<usize>) -> u32 {
+    color.and_then(|color| COLORS.get(color)).copied().unwrap_or(NEUTRAL)
+}
+
 fn rgb(org: &OrgConnection) -> u32 {
-    org.color.and_then(|color| COLORS.get(color)).copied().unwrap_or(NEUTRAL)
+    rgb_of(org.color)
+}
+
+/// The organization's colour, where only its number is known.
+pub(crate) fn mark(color: Option<usize>) -> Color {
+    opaque(rgb_of(color))
 }
 
 fn opaque(rgb: u32) -> Color {

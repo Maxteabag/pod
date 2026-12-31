@@ -1,6 +1,7 @@
-//! Listens to the organizations the member is signed in to while the page is
-//! open. What happens in the one on screen changes the page. In the others it
-//! counts as new, until the member looks there.
+//! Listens to the organizations the member is signed in to, as long as the app
+//! runs: a teammate may write at any time. What happens in the one on screen
+//! changes the page. In the others it counts as new, until the member looks
+//! there.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
@@ -10,7 +11,7 @@ use clarp_core::org_client::{OrgEvent, OrgKey};
 use clarp_net::org::OrgEventSignal;
 use tokio::task::JoinHandle;
 
-use super::{STATE, artifacts, renewal, rooms, switcher};
+use super::{STATE, artifacts, members, renewal, rooms, switcher};
 use crate::AppWindow;
 
 /// Ends with the last interest in it.
@@ -47,6 +48,8 @@ enum Told {
 thread_local! {
     static LINES: RefCell<HashMap<OrgKey, Line>> = RefCell::default();
     static RUNS: Cell<u64> = const { Cell::new(0) };
+    /// The Organization page is open.
+    static OPEN: Cell<bool> = const { Cell::new(false) };
 }
 
 impl Line {
@@ -87,10 +90,11 @@ impl Line {
     }
 }
 
-/// Listens to every organization somebody may look at now: all of them while
-/// the page is open, and otherwise the one the side panel shows a file of.
+/// Listens to every organization the member is signed in to.
 pub(super) fn sync(window: &AppWindow) {
+    members::sync();
     let open = window.get_surface() == "organization";
+    let opened = !OPEN.replace(open) && open;
     let (members, shown) = STATE.with_borrow(|st| {
         let members: Vec<_> = st.orgs.all().filter(|org| org.is_member()).cloned().collect();
         (members, st.orgs.active.key())
@@ -100,10 +104,12 @@ pub(super) fn sync(window: &AppWindow) {
     for org in members {
         let key = org.key();
         let line = lines.entry(key.clone()).or_insert_with(|| Line { user: org.user_id.clone(), ..Default::default() });
-        if !org.has_session() || !(open || artifacts::panel_belongs_to(window, &org)) {
+        if !org.has_session() {
             line.stop();
             continue;
         }
+        // A server that had no such stream is asked again on every visit.
+        line.refused &= !opened;
         if line.stream.is_some() || line.refused {
             continue;
         }
@@ -123,11 +129,21 @@ pub(super) fn sync(window: &AppWindow) {
         line.stream = Some(Stream(stream));
     }
     LINES.set(lines);
+    if opened {
+        // The page kept what it showed last, and did not follow since.
+        seen(&shown);
+        artifacts::catch_up(window);
+    }
 }
 
 fn heard(key: &OrgKey, run: u64, signal: OrgEventSignal) {
-    let Some(window) = crate::window() else { return };
-    let on_screen = STATE.with_borrow(|st| st.orgs.active.key() == *key);
+    let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
+    if !LINES.with_borrow(|lines| lines.get(key).is_some_and(|line| line.run == run)) {
+        return;
+    }
+    app.people.borrow_mut().heard(key, signal.clone());
+    let active = STATE.with_borrow(|st| st.orgs.active.clone());
+    let on_screen = active.key() == *key && (OPEN.get() || artifacts::panel_belongs_to(&window, &active));
     let told = LINES.with_borrow_mut(|lines| lines.get_mut(key)?.take(run, on_screen, signal));
     match told {
         Some(Told::Page(OrgEventSignal::Connected(true))) => artifacts::catch_up(&window),

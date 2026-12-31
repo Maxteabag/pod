@@ -1,7 +1,7 @@
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
-import { Palette, Look, Focus } from "theme.slint";
+import { Palette, Look } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Modal } from "dialogs.slint";
 import { AgentAvatar, AgentState, AvatarArt } from "avatar.slint";
@@ -14,67 +14,10 @@ import { PublicationsBridge } from "publications.slint";
 
 import { ProfileInfo, TransitChoice, PlanItem, PromptItem, NotifyChoice, NamedItem, ProfileArtifact, ProfileBridge } from "profile/models.slint";
 import { TransitStep } from "profile/transit.slint";
+import { Spot, RowLabel, SettingRow, SettingSection } from "profile/rows.slint";
 
 export { ProfileInfo, TransitChoice, PlanItem, PromptItem, NotifyChoice, NamedItem, ProfileArtifact, ProfileBridge }
 
-
-// A row the keyboard can be on: lit while the cursor is on it, and
-// scrolled into view when it gets there.
-component Spot inherits Rectangle {
-    in property <string> spot;
-    property <bool> on: Focus.mode == "profile" && ProfileBridge.cursor == root.spot;
-    border-radius: Design.chip;
-    background: transparent;
-    border-width: 0px;
-    border-color: Palette.focus;
-    animate background { duration: Design.feedback; easing: ease-out; }
-    changed on => {
-        if (root.on) {
-            ProfileBridge.reveal-y = root.absolute-position.y;
-            ProfileBridge.reveal-height = root.height;
-            ProfileBridge.reveal-request += 1;
-        }
-    }
-    HorizontalLayout {
-        @children
-    }
-}
-
-component RowLabel inherits Text {
-    color: Palette.muted;
-    font-size: ChromeText.hint;
-    vertical-alignment: center;
-}
-
-// One setting or fact: a rule above it, its name, then its value or control.
-component SettingRow inherits VerticalLayout {
-    in property <string> label;
-    in property <length> label-width;
-    Divider { }
-    HorizontalLayout {
-        min-height: Grid.u22;
-        padding-top: Space.tight;
-        padding-bottom: Space.tight;
-        spacing: Space.large;
-        cross-axis-alignment: center;
-        if root.label != "": RowLabel {
-            width: root.label-width;
-            text: root.label;
-            wrap: word-wrap;
-        }
-        @children
-    }
-}
-
-// Rows under one plain heading.
-component SettingSection inherits VerticalLayout {
-    in property <string> title;
-    spacing: Space.small;
-    Text { text: root.title; color: Palette.text; font-family: Palette.chrome-family; font-size: ChromeText.label; font-weight: 600; }
-    VerticalLayout {
-        @children
-    }
-}
 
 // AgentProfilePanel.qml: everything about one agent, and the settings that
 // change it.

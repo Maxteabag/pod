@@ -18,6 +18,12 @@ export struct ContactCard {
     subtitle: string,
     initial: string,
     in-chat: bool,
+    // A person, not an agent: their picture, and the organization's colour
+    // when more than one is joined.
+    team: bool,
+    portrait: image,
+    has-mark: bool,
+    mark: color,
 }
 
 // A folder the directory picker offers.
@@ -201,6 +207,15 @@ export component LinkButton inherits Rectangle {
 // What the hub shows and asks for; Rust (`launch_view.rs`) owns the state.
 export global LaunchHub {
     in property <bool> connected;
+    // People of the organizations can be written to, a computer or not.
+    in property <bool> people-offered;
+    out property <bool> usable: root.connected || root.people-offered;
+    // The chosen row is a person: nothing about an agent is asked for.
+    in property <bool> person-chosen;
+    // Under the list: people are being looked up, or could not be.
+    in property <string> people-note;
+    in property <bool> more-people;
+    callback look-further();
     in property <[ProviderChip]> providers;
     in property <int> provider-index;
     in property <bool> tiered;

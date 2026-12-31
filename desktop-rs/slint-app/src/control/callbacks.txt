@@ -150,6 +150,8 @@ BlockBridge open_message void string,string
 BlockBridge open_message_sources void string,string
 BlockBridge plan_approve void string,string,string
 BlockBridge plan_request_changes void string,string,string
+BlockBridge remove_unsent void string,string
+BlockBridge resend_message void string,string
 BlockBridge save_message_artifact void string,string
 BrowserHandoffBridge connect_again void -
 BrowserHandoffBridge finish void -

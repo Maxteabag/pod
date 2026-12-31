@@ -180,7 +180,7 @@ export component Pane inherits Rectangle {
 
     property <int> model-request: MentionBridge.model-request;
     changed model-request => {
-        if (root.accepts-focus && root.agent-header && !model-menu.is-open) {
+        if (root.accepts-focus && root.agent-header && !root.pane.no-agent && !model-menu.is-open) {
             root.open-picker(root.width - Space.medium);
         }
     }
@@ -541,7 +541,7 @@ export component Pane inherits Rectangle {
             cut-revision: root.pane.branch-links.length > 0 ? root.pane.branch-links[root.related].cut-revision : "";
             pane-id: root.pane.id;
             backend: root.pane.backend;
-            multi-speaker: root.pane.pair;
+            multi-speaker: root.pane.pair || root.pane.several-speakers;
             agent-name: root.pane.name;
             pane-shown: root.visible && !root.showing-canvas;
             pane-active: root.pane.active;
@@ -595,7 +595,7 @@ export component Pane inherits Rectangle {
                 : Design.glass ? Palette.raised.transparentize(1 - Design.surface-opacity)
                 : Design.tactile ? Palette.raised : root.background;
             pane: root.pane;
-            model-label: root.model-pill != "" ? root.model-pill : root.pane.active ? MentionBridge.model-pill-label : "";
+            model-label: root.pane.no-agent ? "" : root.model-pill != "" ? root.model-pill : root.pane.active ? MentionBridge.model-pill-label : "";
             open-picker(right) => { root.open-picker(right); }
           }
           if root.branch-height > 0px: BranchStrip {
@@ -765,6 +765,7 @@ export component Pane inherits Rectangle {
             silence => { root.silence(); }
             cancel-transcription => { root.cancel-transcription(); }
             cancel-recording => { root.cancel-recording(); }
+            no-agent: root.pane.no-agent && !root.instant-here;
             active: root.pane.session != "" || root.instant-here;
             active-pane: root.pane.active && root.pane.shown && root.chats-active;
             agent-name: root.instant-here ? LaunchHub.instant-backend-label : root.pane.name;

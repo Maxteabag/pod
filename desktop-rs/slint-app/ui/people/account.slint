@@ -1,0 +1,362 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
+import { Modal } from "../dialogs.slint";
+import { AgentAvatar } from "../avatar.slint";
+import { FollowSelect } from "../agent_controls.slint";
+import { Field, PlainEditor } from "../fields.slint";
+import { IconButton } from "../kit/buttons.slint";
+import { FocusBody, FocusPlace, KeyButton } from "../kit/focus.slint";
+import { SettingRow, SettingSection } from "../profile/rows.slint";
+import { OrgEmblem } from "../org/switcher.slint";
+import { AccountBridge, AccountOrganization, AccountDevice, AccountResult } from "models.slint";
+
+export { AccountBridge, AccountOrganization, AccountDevice, AccountResult }
+
+// i18n-screen: Account page
+
+component Note inherits Text {
+    min-width: 0px;
+    horizontal-stretch: 1;
+    color: Palette.muted;
+    font-size: ChromeText.detail;
+    wrap: word-wrap;
+}
+
+// How far a picture has come.
+component Progress inherits Rectangle {
+    in property <float> done;
+    height: Grid.u2;
+    border-radius: self.height / 2;
+    background: Palette.control;
+    clip: true;
+    accessible-role: progress-indicator;
+    // i18n: Account page, accessibility label of the bar while a new profile picture is on its way
+    accessible-label: @tr("Uploading the picture");
+    accessible-value: Math.round(root.done * 100) + " %";
+    Rectangle {
+        x: 0px;
+        width: parent.width * Math.clamp(root.done, 0, 1);
+        background: Palette.accent;
+    }
+}
+
+component ProfilePart inherits VerticalLayout {
+    spacing: Space.room;
+    // Every organization keeps its own: choose whose is shown.
+    if AccountBridge.profile-names.length > 1: FollowSelect {
+        // i18n: Account page, menu that picks which organization's copy of your profile is shown (noun phrase)
+        accessible-label: @tr("Your profile in");
+        accessible-id: "account-profile";
+        model: AccountBridge.profile-names;
+        option-ids: AccountBridge.profile-ids;
+        index: AccountBridge.profile-index;
+        selected => { AccountBridge.choose-profile(self.current-index); }
+        changed has-focus => { if (self.has-focus) { FocusPlace.at(self.absolute-position.y, self.height); } }
+    }
+    HorizontalLayout {
+        spacing: Space.gutter;
+        VerticalLayout {
+            alignment: start;
+            Rectangle {
+                width: Grid.u50;
+                height: self.width;
+                border-radius: Look.r-panel;
+                border-width: AccountBridge.drop-here ? Grid.u1 : 0px;
+                border-color: Palette.accent;
+                AgentAvatar {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    size: Grid.u45;
+                    portrait: AccountBridge.portrait;
+                    name: AccountBridge.name;
+                    initial: AccountBridge.initial;
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Space.small;
+            alignment: center;
+            if AccountBridge.email != "": Note { text: AccountBridge.email; accessible-id: "account-email"; }
+            HorizontalLayout {
+                alignment: start;
+                spacing: Space.small;
+                KeyButton {
+                    button-id: "account-picture";
+                    enabled: AccountBridge.editable && AccountBridge.upload < 0;
+                    // i18n: Account page, button that picks a file as your profile picture (verb phrase)
+                    text: @tr("Change picture…");
+                    // i18n: Account page, says how else a profile picture can be given
+                    about: @tr("You can also paste a picture or drop one here.");
+                    clicked => { AccountBridge.choose-picture(); }
+                }
+                KeyButton {
+                    button-id: "account-picture-paste";
+                    enabled: AccountBridge.editable && AccountBridge.upload < 0;
+                    // i18n: Account page, button that uses the copied picture as your profile picture (verb)
+                    text: @tr("Paste");
+                    clicked => { AccountBridge.paste-picture(); }
+                }
+                if AccountBridge.has-picture: KeyButton {
+                    button-id: "account-picture-remove";
+                    enabled: AccountBridge.editable && AccountBridge.upload < 0;
+                    // i18n: Account page, button that takes your profile picture away (verb)
+                    text: @tr("Remove");
+                    plain: true;
+                    clicked => { AccountBridge.remove-picture(); }
+                }
+            }
+            if AccountBridge.upload >= 0: Progress { done: AccountBridge.upload; }
+            if AccountBridge.picture-problem != "": Note {
+                text: AccountBridge.picture-problem;
+                color: Palette.danger;
+                accessible-id: "account-picture-problem";
+            }
+        }
+    }
+    VerticalLayout {
+        spacing: Space.tight;
+        // i18n: Account page, label of the field for the name colleagues see (noun)
+        Note { text: @tr("Name"); }
+        name := Field {
+            input-id: "account-name";
+            accessible-label: @tr("Name");
+            enabled: AccountBridge.editable;
+            text: AccountBridge.name;
+            edited(value) => { AccountBridge.edited(value, bio.text); }
+            accepted => { AccountBridge.save(); }
+            changed has-focus => { if (self.has-focus) { FocusPlace.at(self.absolute-position.y, self.height); } }
+            property <int> filled: AccountBridge.filled;
+            changed filled => { self.text = AccountBridge.name; }
+            init => { self.text = AccountBridge.name; self.focus(); }
+        }
+    }
+    VerticalLayout {
+        spacing: Space.tight;
+        // i18n: Account page, label of the field where you write a few words about yourself (noun phrase)
+        Note { text: @tr("About you"); }
+        Rectangle {
+            height: Math.max(Grid.u30, 4 * ChromeText.label * 1.4);
+            border-radius: Look.r-control;
+            background: AccountBridge.editable ? Palette.control : transparent;
+            border-width: Grid.pixel;
+            border-color: bio.has-focus ? Palette.accent : Palette.border;
+            bio := PlainEditor {
+                x: Space.normal;
+                y: Space.small;
+                width: Math.max(0px, parent.width - 2 * self.x);
+                height: Math.max(0px, parent.height - 2 * self.y);
+                enabled: AccountBridge.editable;
+                font-size: ChromeText.label;
+                wrap: word-wrap;
+                accessible-label: @tr("About you");
+                accessible-id: "account-bio";
+                text: AccountBridge.bio;
+                edited(value) => { AccountBridge.edited(name.text, value); }
+                changed has-focus => { if (self.has-focus) { FocusPlace.at(parent.absolute-position.y, parent.height); } }
+                property <int> filled: AccountBridge.filled;
+                changed filled => { self.text = AccountBridge.bio; }
+                init => { self.text = AccountBridge.bio; }
+            }
+        }
+    }
+    if AccountBridge.problem != "": Note {
+        text: AccountBridge.problem;
+        color: Palette.danger;
+        accessible-id: "account-problem";
+    }
+    HorizontalLayout {
+        alignment: start;
+        spacing: Space.small;
+        KeyButton {
+            button-id: "account-save";
+            // i18n: Account page, button while your name and words about yourself are being saved
+            text: AccountBridge.saving ? @tr("Saving…")
+                // i18n: Account page, button that saves your name and words about yourself (verb)
+                : @tr("Save");
+            primary: true;
+            enabled: AccountBridge.editable && AccountBridge.changed && !AccountBridge.saving;
+            clicked => { AccountBridge.save(); }
+        }
+        if AccountBridge.profile-names.length > 1: KeyButton {
+            button-id: "account-save-everywhere";
+            // i18n: Account page, button that gives every organization the same name, words and picture (verb phrase)
+            text: @tr("Use this in all my organizations");
+            enabled: AccountBridge.editable && !AccountBridge.saving;
+            clicked => { AccountBridge.save-everywhere(); }
+        }
+    }
+    for result[index] in AccountBridge.results: Note {
+        text: result.text;
+        color: result.failed ? Palette.danger : Palette.muted;
+        accessible-id: "account-result:" + index;
+    }
+}
+
+component OrganizationRow inherits VerticalLayout {
+    in property <AccountOrganization> org;
+    property <bool> asking: AccountBridge.leaving == root.org.id;
+    SettingRow {
+        OrgEmblem { letters: root.org.letter; tint: root.org.color; }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            spacing: Space.pin;
+            Text {
+                text: root.org.name;
+                min-width: 0px;
+                overflow: elide;
+                color: Palette.text;
+                font-size: ChromeText.hint;
+                font-weight: 500;
+                accessible-id: "account-org:" + root.org.id;
+                accessible-label: root.org.name;
+                accessible-description: root.org.state;
+            }
+            Note { text: root.org.role != "" ? root.org.address + ", " + root.org.role : root.org.address; font-size: ChromeText.note; }
+        }
+        Text {
+            text: root.org.state;
+            color: root.org.trouble ? Palette.warning : Palette.muted;
+            font-size: ChromeText.detail;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+        if root.org.signed-out: KeyButton {
+            button-id: "account-org-sign-in:" + root.org.id;
+            // i18n: Account page, button beside an organization where your session ended (verb phrase)
+            text: @tr("Sign in again");
+            clicked => { AccountBridge.sign-in(root.org.id); }
+        }
+        if !root.org.signed-out: KeyButton {
+            button-id: "account-org-open:" + root.org.id;
+            // i18n: Account page, button beside an organization that shows its page (verb)
+            text: @tr("Open");
+            clicked => { AccountBridge.open-organization(root.org.id); }
+        }
+        KeyButton {
+            button-id: "account-org-leave:" + root.org.id;
+            // i18n: Account page, button beside an organization: signs out and takes it off this computer, after a question (verb)
+            text: @tr("Leave…");
+            plain: true;
+            clicked => { AccountBridge.ask-leave(root.asking ? "" : root.org.id); }
+        }
+    }
+    if root.asking: VerticalLayout {
+        padding-bottom: Space.room;
+        spacing: Space.small;
+        Note { text: AccountBridge.leaving-note; accessible-id: "account-leaving"; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: Space.small;
+            KeyButton {
+                button-id: "account-leave-yes";
+                // i18n: Account page, button that answers the question about leaving an organization (verb)
+                text: @tr("Leave");
+                danger: true;
+                clicked => { AccountBridge.leave(root.org.id); }
+            }
+            KeyButton {
+                button-id: "account-leave-no";
+                // i18n: Account page, button that keeps the organization after all (verb: cancel)
+                text: @tr("Cancel");
+                init => { self.focus(); }
+                clicked => { AccountBridge.ask-leave(""); }
+            }
+        }
+    }
+}
+
+// The member's picture, name and organizations. Opened from the picture in
+// Settings, from the command palette and by an app command.
+export component AccountDialog inherits Modal {
+    card-id: "account-page";
+    card-width: Grid.u340;
+    card-height: Grid.u390;
+    dismissed => { AccountBridge.close(); }
+    VerticalLayout {
+        HorizontalLayout {
+            height: Grid.u26;
+            padding-left: Space.section;
+            padding-right: Space.gutter;
+            spacing: Space.medium;
+            Text {
+                horizontal-stretch: 1;
+                // i18n: Account page, title (noun): your own picture, name and organizations
+                text: @tr("Account");
+                color: Palette.text;
+                font-family: Palette.chrome-family;
+                font-size: ChromeText.heading;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("../icons/close.svg");
+                // i18n: agent profile, tooltip of the icon button at the top right that closes the profile panel (verb)
+                tip: @tr("Close");
+                shortcut-action: "escape";
+                clicked => { AccountBridge.close(); }
+            }
+        }
+        Rectangle { height: Grid.pixel; background: Palette.rule; }
+        FocusBody {
+            side: Space.section;
+            gap: Space.gutter;
+            // A device that signed in as the member waits for a yes: that is
+            // what somebody opens this page for.
+            for device in AccountBridge.devices: VerticalLayout {
+                spacing: Space.small;
+                Text {
+                    min-width: 0px;
+                    // i18n: Account page, question about a new device that is signed in as you
+                    text: @tr("New device signed in as you. Allow it to see your direct messages?");
+                    color: Palette.text;
+                    font-size: ChromeText.key;
+                    font-weight: 500;
+                    wrap: word-wrap;
+                }
+                Note { text: device.note != "" ? device.name + ", " + device.note : device.name; accessible-id: "account-device:" + device.id; }
+                HorizontalLayout {
+                    alignment: start;
+                    KeyButton {
+                        button-id: "account-device-allow:" + device.id;
+                        // i18n: Account page, button that lets a new device of yours read your direct messages (verb)
+                        text: @tr("Allow");
+                        clicked => { AccountBridge.approve-device(device.id); }
+                    }
+                }
+            }
+            if AccountBridge.waiting != "": VerticalLayout {
+                spacing: Space.small;
+                Note { text: AccountBridge.waiting; color: Palette.warning; accessible-id: "account-waiting"; }
+                HorizontalLayout {
+                    alignment: start;
+                    KeyButton {
+                        button-id: "account-start-fresh";
+                        // i18n: Account page, button for somebody without another device: use direct messages from now on, without the older ones (verb phrase)
+                        text: @tr("Continue without older messages");
+                        clicked => { AccountBridge.start-fresh(); }
+                    }
+                }
+            }
+            if AccountBridge.device-problem != "": Note { text: AccountBridge.device-problem; color: Palette.danger; accessible-id: "account-device-problem"; }
+            if AccountBridge.has-profile: ProfilePart { }
+            if AccountBridge.profile-note != "": Note { text: AccountBridge.profile-note; accessible-id: "account-note"; }
+            SettingSection {
+                // i18n: Account page, section title (noun): the organizations you are a member of
+                title: @tr("Organizations");
+                for org in AccountBridge.organizations: OrganizationRow { org: org; }
+            }
+            HorizontalLayout {
+                alignment: start;
+                KeyButton {
+                    button-id: "account-join";
+                    // i18n: Account page, button below your organizations: opens the form for an invitation (verb phrase)
+                    text: @tr("Join an organization…");
+                    clicked => { AccountBridge.join(); }
+                }
+            }
+        }
+    }
+}

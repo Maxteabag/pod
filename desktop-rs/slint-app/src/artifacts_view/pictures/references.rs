@@ -74,7 +74,8 @@ fn picture_block(found: Vec<(String, String)>, gallery: bool, resolve: impl Fn(&
 pub fn with_images(block: &clarp_engine::blocks::Block, literal: bool, session: &str, host: Option<&str>, upload_previews: bool) -> Vec<crate::MessageBlock> {
     use clarp_engine::blocks::Block;
     match block {
-        Block::Prose(text) if text.contains("/data/uploads/") => {
+        // Only the chat of a Host's agent has files that were uploaded to a Host.
+        Block::Prose(text) if !session.is_empty() && text.contains("/data/uploads/") => {
             let (caption, cards) = clarp_presenter::transcript::user_uploads(text, session);
             let mut out = Vec::new();
             if !caption.is_empty() {

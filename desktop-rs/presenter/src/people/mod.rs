@@ -7,7 +7,9 @@
 mod kept;
 mod list;
 mod pane;
+mod transcript;
 
 pub use kept::{Kept, PutOff};
 pub use list::{Count, Line, Place, counts, in_scope, line, matches, merge};
 pub use pane::{Standing, Status, status};
+pub use transcript::{Beside, WRITTEN, rows};

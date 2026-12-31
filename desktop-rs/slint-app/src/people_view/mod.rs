@@ -1,0 +1,212 @@
+//! Teammates in the window. What [`clarp_engine::people`] knows is drawn in
+//! the list, the panes and the composer that agents' chats have, and no Host
+//! is told of any of it.
+
+mod list;
+mod notify;
+mod pictures;
+mod things;
+
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use clarp_core::chat_key::ChatKey;
+use clarp_core::people::Attachment as Waiting;
+use clarp_engine::people::{NewFile, People, PeopleChange};
+use slint::SharedString;
+
+use crate::{App, AppWindow, Attachment, org_view, view};
+
+pub(crate) use list::Teammates;
+pub(crate) use notify::clicked as notice_clicked;
+pub(crate) use pictures::{portrait, trim_caches};
+pub(crate) use things::card;
+
+/// Answers that arrive together are taken in together.
+static SCHEDULED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn source(runtime: tokio::runtime::Handle) -> People {
+    People::new(runtime, folder(), || {
+        if !SCHEDULED.swap(true, Ordering::AcqRel) && slint::invoke_from_event_loop(woken).is_err() {
+            SCHEDULED.store(false, Ordering::Release);
+        }
+    })
+}
+
+/// Where chats and pictures are kept on this computer.
+fn folder() -> PathBuf {
+    let named = std::env::var_os("CLARP_PEOPLE").filter(|path| !path.is_empty()).map(PathBuf::from);
+    let usual = || clarp_core::dirs::data_home().map(|data| data.join("clarp").join("people"));
+    named.or_else(usual).unwrap_or_else(|| std::env::temp_dir().join(format!("clarp-people-{}", std::process::id())))
+}
+
+fn woken() {
+    SCHEDULED.store(false, Ordering::Release);
+    crate::with_window(settle);
+}
+
+/// Shows what was saved at once, and looks for the sign-ins.
+pub(crate) fn begin(app: &Rc<App>, window: &AppWindow) {
+    org_view::know_members(app, window);
+    settle(app, window);
+}
+
+/// Takes in what arrived, and shows it.
+pub(crate) fn settle(app: &Rc<App>, window: &AppWindow) {
+    let changes = app.people.borrow_mut().pump();
+    if !changes.is_empty() {
+        show(app, window, &changes);
+    }
+}
+
+/// Nothing borrows the source while the window changes: what is drawn asks it.
+fn show(app: &Rc<App>, window: &AppWindow, changes: &[PeopleChange]) {
+    if changes.iter().any(|change| matches!(change, PeopleChange::Chats | PeopleChange::Account | PeopleChange::Picture(..))) {
+        app.refresh_chat_list(window);
+    }
+    app.refresh_teammates(window, changes);
+    for change in changes {
+        if let PeopleChange::Arrived(news) = change {
+            notify::arrived(app, window, news);
+        }
+    }
+    if app.active_chat().is_some_and(|chat| chat.is_teammate()) {
+        crate::app::events::check_visible_read();
+    }
+}
+
+/// The teammate whose chat pane `pane` shows.
+pub(crate) fn with(app: &App, pane: &str) -> Option<ChatKey> {
+    app.chat_of(pane).filter(ChatKey::is_teammate)
+}
+
+/// Opens the chat with a teammate in the active pane. It exists for them
+/// too once something was sent.
+pub(crate) fn open(app: &Rc<App>, window: &AppWindow, chat: &ChatKey) {
+    crate::app::wire::show_chats(app, window);
+    app.engine.borrow_mut().with_panes(|panes| panes.set_active_chat(chat));
+    crate::pump_now(app);
+}
+
+/// Sends what is written in `pane` to the teammate whose chat it shows. None
+/// when it shows none. Nothing in the answer means that the words stay where
+/// they are, otherwise it is the message's row.
+pub(crate) fn send(app: &Rc<App>, window: &AppWindow, pane: &str, text: &str) -> Option<SharedString> {
+    let chat = with(app, pane)?;
+    // Whoever drives this window may write a draft, and never speaks as its owner.
+    if !crate::control::by_a_person() || !app.people.borrow_mut().send_draft(&chat, text) {
+        return Some(SharedString::new());
+    }
+    app.engine.borrow_mut().set_draft(&chat, "");
+    app.replace_draft(&chat, "", None);
+    let row = app.people.borrow().conversation(&chat).and_then(|conversation| {
+        conversation.rows().iter().rev().find(|message| message.pending && message.role == "user").map(|message| message.id.clone())
+    });
+    app.scroll_after_send(pane);
+    settle(app, window);
+    Some(row.unwrap_or_default().into())
+}
+
+/// A message that was refused goes once more. It speaks for the person, so
+/// only they ask for it.
+pub(crate) fn send_again(app: &Rc<App>, window: &AppWindow, pane: &str, row: &str) {
+    if let Some(chat) = with(app, pane).filter(|_| crate::control::by_a_person()) {
+        app.people.borrow_mut().retry(&chat, row);
+        settle(app, window);
+    }
+}
+
+pub(crate) fn remove_unsent(app: &Rc<App>, window: &AppWindow, pane: &str, row: &str) {
+    if let Some(chat) = with(app, pane) {
+        app.people.borrow_mut().discard(&chat, row);
+        settle(app, window);
+    }
+}
+
+/// Says why something did not happen, where the window says such things.
+fn refuse(app: &App, why: Option<String>) {
+    if let Some(why) = why {
+        app.engine.borrow_mut().report_error(&why);
+    }
+}
+
+pub(crate) fn attach(app: &Rc<App>, window: &AppWindow, chat: &ChatKey, paths: Vec<PathBuf>) {
+    for path in paths {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let content_type = content_type(&path, &name);
+        let refused = app.people.borrow_mut().attach(chat, NewFile { path, name, content_type });
+        refuse(app, refused);
+    }
+    settle(app, window);
+    crate::pump_now(app);
+}
+
+fn content_type(path: &std::path::Path, name: &str) -> String {
+    use std::io::Read;
+    let mut start = Vec::new();
+    if let Ok(file) = std::fs::File::open(path) {
+        let _ = file.take(64).read_to_end(&mut start);
+    }
+    clarp_core::attachments::content_type(name, &start)
+}
+
+/// A picture that was pasted.
+pub(crate) fn attach_picture(app: &Rc<App>, window: &AppWindow, chat: &ChatKey, png: Vec<u8>) {
+    // i18n: a teammate's chat: the name a pasted picture is sent with, without ".png"
+    let name = format!("{}.png", clarp_core::tr!("Picture"));
+    let refused = app.people.borrow_mut().attach_bytes(chat, &name, "image/png", png);
+    refuse(app, refused);
+    settle(app, window);
+    crate::pump_now(app);
+}
+
+/// A file that waits with the draft, as the composer shows it. The window
+/// calls the chat `name`.
+pub(crate) fn chip(file: &Waiting, name: &str) -> Attachment {
+    let picture = file.content_type.starts_with("image/") && !file.copying && file.problem.is_none();
+    let status = match (&file.problem, file.copying) {
+        (Some(_), _) => "failed",
+        (None, true) => "uploading",
+        (None, false) => "ready",
+    };
+    Attachment {
+        id: file.id.as_str().into(),
+        name: file.name.as_str().into(),
+        status: status.into(),
+        thumbnail: if picture { view::pictures::thumbnail(&file.path, name) } else { slint::Image::default() },
+    }
+}
+
+/// Takes a file away from the draft in `pane`. False when no teammate's chat
+/// is there.
+pub(crate) fn detach(app: &Rc<App>, window: &AppWindow, pane: &str, id: &str) -> bool {
+    let Some(chat) = with(app, pane) else { return false };
+    app.people.borrow_mut().detach(&chat, id);
+    settle(app, window);
+    true
+}
+
+pub(crate) fn load_older(app: &Rc<App>, window: &AppWindow, pane: &str) -> bool {
+    let Some(chat) = with(app, pane) else { return false };
+    app.people.borrow_mut().load_older(&chat);
+    settle(app, window);
+    true
+}
+
+/// The person looked at the active chat to its end. True when that chat is a
+/// teammate's.
+pub(crate) fn read(app: &Rc<App>, window: &AppWindow) -> bool {
+    let Some(chat) = app.active_chat().filter(ChatKey::is_teammate) else { return false };
+    if crate::app::events::shows_chats(app, window) && app.displays_teammate(&chat) && app.active_report().reading_the_end() {
+        app.people.borrow_mut().seen(&chat);
+        crate::platform::desktop::close_teammate(&app.name_for(&chat));
+        settle(app, window);
+    }
+    true
+}
+
+/// Everything is written before the app closes.
+pub(crate) fn finish(app: &App) {
+    app.people.borrow_mut().flush();
+}

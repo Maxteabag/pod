@@ -1,0 +1,361 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
+import { Modal } from "../dialogs.slint";
+import { AgentAvatar, AvatarArt } from "../avatar.slint";
+import { FollowSelect } from "../agent_controls.slint";
+import { IconButton } from "../kit/buttons.slint";
+import { FocusBody, FocusPlace, KeyButton, KeyToggle } from "../kit/focus.slint";
+import { RowLabel, SettingRow, SettingSection } from "../profile/rows.slint";
+import { PersonBridge, PersonAgent, PersonThing } from "models.slint";
+
+export { PersonBridge, PersonAgent, PersonThing }
+
+// i18n-screen: Colleague's profile
+
+component Words inherits Text {
+    min-width: 0px;
+    color: Palette.muted;
+    font-size: ChromeText.detail;
+    wrap: word-wrap;
+}
+
+// One fact about the person. What nobody filled in has no row.
+component Fact inherits SettingRow {
+    in property <string> value;
+    Text {
+        horizontal-stretch: 1;
+        min-width: 0px;
+        text: root.value;
+        color: Palette.text;
+        font-size: ChromeText.hint;
+        wrap: word-wrap;
+        vertical-alignment: center;
+        accessible-role: text;
+        accessible-label: root.label + ": " + root.value;
+    }
+}
+
+component Choice inherits FollowSelect {
+    horizontal-stretch: 1;
+    changed has-focus => { if (self.has-focus) { FocusPlace.at(self.absolute-position.y, self.height); } }
+}
+
+component Thing inherits FocusScope {
+    in property <PersonThing> thing;
+    callback opened();
+    focus-on-click: false;
+    changed has-focus => { if (self.has-focus) { FocusPlace.at(self.absolute-position.y, self.height); } }
+    key-pressed(event) => {
+        if (event.text == Key.Return || event.text == " ") {
+            if (!event.repeat) { root.opened(); }
+            return accept;
+        }
+        reject
+    }
+    height: Math.max(Grid.u18, line.preferred-height);
+    Rectangle {
+        border-radius: Look.r-option;
+        border-width: root.has-focus ? Grid.pixel : 0px;
+        border-color: Palette.focus;
+        background: touch.has-hover ? Palette.hover : transparent;
+        accessible-role: button;
+        accessible-id: "person-thing:" + root.thing.id;
+        accessible-label: root.thing.title;
+        accessible-description: root.thing.note;
+        accessible-action-default => { root.opened(); }
+        line := HorizontalLayout {
+            padding: Space.small;
+            padding-left: Space.normal;
+            padding-right: Space.normal;
+            spacing: Space.normal;
+            cross-axis-alignment: center;
+            Text {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                text: root.thing.title;
+                color: Palette.text;
+                font-size: ChromeText.hint;
+                overflow: elide;
+            }
+            Text { text: root.thing.note; color: Palette.muted; font-size: ChromeText.note; }
+        }
+        touch := TouchArea { mouse-cursor: pointer; clicked => { root.opened(); } }
+    }
+}
+
+// Everything about one person, and what is set for the chat with them: the
+// page an agent's profile is, with a person's cards.
+export component PersonProfile inherits Modal {
+    card-id: "person-profile";
+    card-width: Grid.u330;
+    card-height: Grid.u390;
+    dismissed => { PersonBridge.close(); }
+    property <length> label-width: Math.min(Grid.u95, labels.preferred-width);
+    labels := VerticalLayout {
+        visible: false;
+        // i18n: colleague's profile, row label (noun): their role in the organization, such as Member
+        RowLabel { text: @tr("Role"); }
+        // i18n: colleague's profile, row label (noun): the organization you share
+        RowLabel { text: @tr("Organization"); }
+        // i18n: colleague's profile, row label (noun): call transcripts in the chat with this colleague
+        RowLabel { text: @tr("Transcription"); }
+    }
+    VerticalLayout {
+        HorizontalLayout {
+            height: Grid.u34;
+            padding-left: Space.section;
+            padding-right: Space.gutter;
+            spacing: Space.medium;
+            AgentAvatar {
+                y: (parent.height - self.height) / 2;
+                portrait: PersonBridge.portrait;
+                name: PersonBridge.name;
+                initial: PersonBridge.initial;
+                size: AvatarArt.card;
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: Space.pin;
+                horizontal-stretch: 1;
+                Text {
+                    font-family: Palette.chrome-family;
+                    text: PersonBridge.name;
+                    color: Palette.text;
+                    font-size: ChromeText.heading;
+                    font-weight: 600;
+                    overflow: elide;
+                    accessible-id: "person-name";
+                }
+                Text {
+                    text: PersonBridge.status;
+                    color: PersonBridge.trouble ? Palette.warning : Palette.muted;
+                    font-size: ChromeText.note;
+                    overflow: elide;
+                    accessible-id: "person-status";
+                }
+            }
+            if PersonBridge.calls-offered: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("../icons/phone.svg");
+                // i18n: colleague's profile, icon button that starts a voice call with them (verb phrase)
+                label: @tr("Call");
+                clicked => { PersonBridge.call(false); }
+            }
+            if PersonBridge.calls-offered: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("../icons/camera.svg");
+                // i18n: colleague's profile, icon button that starts a call with the camera on (verb phrase)
+                label: @tr("Video call");
+                clicked => { PersonBridge.call(true); }
+            }
+            VerticalLayout {
+                alignment: center;
+                KeyButton {
+                    button-id: "person-write";
+                    // i18n: colleague's profile, button that goes to the chat with them (verb phrase)
+                    text: @tr("Open chat");
+                    primary: true;
+                    init => { self.focus(); }
+                    clicked => { PersonBridge.write(); }
+                }
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("../icons/close.svg");
+                // i18n: agent profile, tooltip of the icon button at the top right that closes the profile panel (verb)
+                tip: @tr("Close");
+                shortcut-action: "escape";
+                clicked => { PersonBridge.close(); }
+            }
+        }
+        Rectangle { height: Grid.pixel; background: Palette.rule; }
+        FocusBody {
+            side: Space.section;
+            gap: Space.gutter;
+            if PersonBridge.problem != "": Rectangle {
+                background: Palette.danger-surface;
+                border-radius: Design.control;
+                border-width: Grid.pixel;
+                border-color: Palette.danger.with-alpha(0.4);
+                HorizontalLayout {
+                    padding: Space.room;
+                    Words {
+                        horizontal-stretch: 1;
+                        text: PersonBridge.problem;
+                        color: Palette.danger;
+                        accessible-id: "person-problem";
+                    }
+                }
+            }
+            if PersonBridge.bio != "": Text {
+                text: PersonBridge.bio;
+                min-width: 0px;
+                color: Palette.text;
+                font-size: ChromeText.key;
+                wrap: word-wrap;
+                accessible-id: "person-bio";
+            }
+            if PersonBridge.device-note != "": HorizontalLayout {
+                spacing: Space.normal;
+                Image {
+                    source: @image-url("../icons/warning.svg");
+                    width: ChromeText.detail;
+                    height: ChromeText.detail;
+                    y: Space.pin;
+                    colorize: Palette.warning;
+                    accessible-role: none;
+                }
+                Words {
+                    horizontal-stretch: 1;
+                    text: PersonBridge.device-note;
+                    color: Palette.warning;
+                    accessible-id: "person-device-note";
+                }
+            }
+            VerticalLayout {
+                if PersonBridge.role != "": Fact { label: @tr("Role"); label-width: root.label-width; value: PersonBridge.role; }
+                // i18n: colleague's profile, row label (noun): the groups they belong to in the organization
+                if PersonBridge.groups != "": Fact { label: @tr("Groups"); label-width: root.label-width; value: PersonBridge.groups; }
+                Fact { label: @tr("Organization"); label-width: root.label-width; value: PersonBridge.organization; }
+            }
+            if PersonBridge.has-chat: SettingSection {
+                // i18n: colleague's profile, section title (noun): what is chosen for the chat with them
+                title: @tr("This chat");
+                SettingRow {
+                    // i18n: colleague's profile, row label and accessibility label of the menu for how long their messages stay quiet (verb)
+                    label: @tr("Mute");
+                    label-width: root.label-width;
+                    Choice {
+                        accessible-label: @tr("Mute");
+                        accessible-id: "person-mute";
+                        model: PersonBridge.mute-choices;
+                        index: PersonBridge.mute-index;
+                        selected => { PersonBridge.set-mute(self.current-index); }
+                    }
+                }
+                SettingRow {
+                    KeyToggle {
+                        horizontal-stretch: 1;
+                        control-id: "person-notify";
+                        // i18n: colleague's profile, switch label (noun): notifications about messages in this chat
+                        label: @tr("Notifications");
+                        checked: PersonBridge.notify;
+                        toggled(on) => { PersonBridge.set-notify(on); }
+                    }
+                }
+                if PersonBridge.calls-offered: SettingRow {
+                    KeyToggle {
+                        horizontal-stretch: 1;
+                        control-id: "person-ring";
+                        // i18n: colleague's profile, switch label (verb phrase): this computer rings when they call; off means it stays silent
+                        label: @tr("Ring when they call");
+                        checked: PersonBridge.ring;
+                        toggled(on) => { PersonBridge.set-ring(on); }
+                    }
+                }
+                if PersonBridge.transcripts-offered: SettingRow {
+                    label: @tr("Transcription");
+                    label-width: root.label-width;
+                    Choice {
+                        accessible-label: @tr("Transcription");
+                        accessible-id: "person-transcribe";
+                        model: PersonBridge.transcribe-choices;
+                        index: PersonBridge.transcribe-index;
+                        selected => { PersonBridge.set-transcribe(self.current-index); }
+                    }
+                }
+            }
+            if PersonBridge.has-chat && (PersonBridge.agents.length > 0 || PersonBridge.my-agents.length > 0): SettingSection {
+                // i18n: colleague's profile, section title: agents that you or the colleague brought into this chat
+                title: @tr("Agents in this chat");
+                for agent in PersonBridge.agents: SettingRow {
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: Space.pin;
+                        Text {
+                            text: agent.name;
+                            min-width: 0px;
+                            color: Palette.text;
+                            font-size: ChromeText.hint;
+                            wrap: word-wrap;
+                            accessible-id: "person-agent:" + agent.seat;
+                        }
+                        Words { text: agent.note; font-size: ChromeText.note; }
+                    }
+                    // i18n: colleague's profile, beside an agent the colleague wants to bring in: it may read what is written from now on (verb phrase)
+                    if agent.asks: KeyButton { button-id: "person-agent-allow:" + agent.seat; text: @tr("Allow new messages"); clicked => { PersonBridge.allow(agent.seat, false); } }
+                    // i18n: colleague's profile, beside an agent the colleague wants to bring in: it may also read everything written before (verb phrase)
+                    if agent.asks: KeyButton { button-id: "person-agent-allow-all:" + agent.seat; text: @tr("Allow all messages"); clicked => { PersonBridge.allow(agent.seat, true); } }
+                    // i18n: colleague's profile, beside an agent the colleague wants to bring in: say no (verb)
+                    if agent.asks: KeyButton { button-id: "person-agent-decline:" + agent.seat; text: @tr("Decline"); clicked => { PersonBridge.decline(agent.seat); } }
+                    // i18n: colleague's profile, beside an agent in the chat: take it out of the chat (verb)
+                    if agent.removable: KeyButton { button-id: "person-agent-remove:" + agent.seat; text: @tr("Remove"); clicked => { PersonBridge.take-out(agent.seat); } }
+                }
+                if PersonBridge.stop-label != "": SettingRow {
+                    KeyButton {
+                        button-id: "person-stop-agents";
+                        text: PersonBridge.stop-label;
+                        clicked => { PersonBridge.stop-agents(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                if PersonBridge.my-agents.length > 0: SettingRow {
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: Space.normal;
+                        HorizontalLayout {
+                            spacing: Space.normal;
+                            Choice {
+                                // i18n: colleague's profile, menu that picks which of your own agents to bring into the chat (verb phrase)
+                                accessible-label: @tr("Invite one of your agents");
+                                accessible-id: "person-invite-agent";
+                                placeholder-text: @tr("Invite one of your agents");
+                                model: PersonBridge.my-agents;
+                                option-ids: PersonBridge.my-agent-ids;
+                                index: PersonBridge.invite-index;
+                                selected => { PersonBridge.pick-agent(self.current-index); }
+                            }
+                            if PersonBridge.invite-index >= 0: Choice {
+                                // i18n: colleague's profile, menu: which messages the invited agent may read (question)
+                                accessible-label: @tr("What can it read?");
+                                accessible-id: "person-invite-history";
+                                model: [
+                                    // i18n: colleague's profile, option for what an invited agent may read: only what is written from now on
+                                    @tr("New messages only"),
+                                    // i18n: colleague's profile, option for what an invited agent may read: also everything written before
+                                    @tr("All messages")];
+                                index: PersonBridge.invite-all ? 1 : 0;
+                                selected => { PersonBridge.pick-history(self.current-index == 1); }
+                            }
+                            if PersonBridge.invite-index >= 0: KeyButton {
+                                button-id: "person-invite";
+                                // i18n: colleague's profile, button that brings the chosen agent into the chat (verb)
+                                text: @tr("Invite");
+                                clicked => { PersonBridge.invite(); }
+                            }
+                        }
+                        if PersonBridge.invite-about != "": Words {
+                            text: PersonBridge.invite-about;
+                            accessible-id: "person-invite-about";
+                        }
+                    }
+                }
+            }
+            if PersonBridge.has-chat && (PersonBridge.things.length > 0 || PersonBridge.things-note != ""): SettingSection {
+                // i18n: colleague's profile, section title: files, artifacts and call transcripts from the chat with them (participle)
+                title: @tr("Shared in this chat");
+                for thing in PersonBridge.things: Thing {
+                    thing: thing;
+                    opened => { PersonBridge.open-thing(thing.id); }
+                }
+                if PersonBridge.things-note != "": Words { text: PersonBridge.things-note; }
+            }
+            if PersonBridge.readers != "": SettingSection {
+                // i18n: colleague's profile, section title above the explanation of who has access to the messages (question)
+                title: @tr("Who can read this chat?");
+                Words { text: PersonBridge.readers; accessible-id: "person-readers"; }
+            }
+        }
+    }
+}

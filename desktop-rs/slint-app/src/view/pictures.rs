@@ -68,7 +68,7 @@ pub(crate) fn load(path: PathBuf, side: u32, deliver: impl FnOnce(Option<slint::
 
 /// The thumbnail of a file attached in `session`'s composer; empty until it
 /// is decoded, and the composer is then drawn again.
-pub(super) fn thumbnail(local: &str, session: &str) -> slint::Image {
+pub(crate) fn thumbnail(local: &str, session: &str) -> slint::Image {
     let path = Path::new(local);
     let Ok(meta) = std::fs::metadata(path) else {
         eprintln!("clarp-slint: no thumbnail for {local}");
@@ -91,9 +91,12 @@ pub(super) fn thumbnail(local: &str, session: &str) -> slint::Image {
     let session = session.to_owned();
     load(path.to_owned(), THUMB_SIDE, move |image| {
         THUMBS.with_borrow_mut(|thumbs| thumbs.insert(key, Thumb::Done(image.unwrap_or_default())));
-        if let Some(app) = crate::app() {
-            app.refresh(&[clarp_engine::Change::Composer(session)]);
-        }
+        crate::with_window(|app, window| match app.chat_named(&session) {
+            Some(chat) if chat.is_teammate() => {
+                app.refresh_teammates(window, &[clarp_engine::people::PeopleChange::Attached(chat)]);
+            }
+            _ => app.refresh(&[clarp_engine::Change::Composer(session)]),
+        });
     });
     slint::Image::default()
 }

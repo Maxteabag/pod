@@ -266,29 +266,34 @@ pub(crate) fn message_row(
     } else {
         "assistant"
     };
+    // Nothing is read into a person's words, whatever they look like.
+    let written = m.kind == clarp_presenter::people::WRITTEN;
     // A reply is only ever its written form: a row whose voice markup was
     // all there was shows nothing rather than the tags.
     let text = if row.body.is_empty() && !row.activity && author == "user" { m.text.clone() } else { row.body.clone() };
     // A reply that holds a spoken part shows it as a quiet summary line
     // above its written part (#823); spoken only, its words are its text.
-    let (spoken, text) = if author == "assistant" && clarp_core::text::carries_speech(&m.text) {
+    let (spoken, text) = if author == "assistant" && !written && clarp_core::text::carries_speech(&m.text) {
         clarp_core::text::reply_parts(&m.text, m.kind == "live")
     } else {
         (String::new(), text)
     };
-    let receipt = if author == "user" { receipt_row(m) } else { None };
+    let receipt = if author == "user" && !written { receipt_row(m) } else { None };
     // Another agent's message folds to one line until opened by its key
     // (a resolved decision is its receipt instead).
     let prompt = if author == "user" && receipt.is_none() { clarp_core::agent_prompt::of(m) } else { None };
     let prompt_open = prompt.as_ref().is_some_and(|p| prompt_open(expanded, &p.key));
     // The user's own words stay literal; replies and opened prompts are
     // Markdown. A resolved decision is its receipt, never the Host's prompt.
+    let literal = author == "user" && prompt.is_none() || written && author == "system";
     let blocks = match &prompt {
         _ if receipt.is_some() => Vec::new(),
+        // A teammate's file that came without a word is only its card.
+        _ if written && text.is_empty() => Vec::new(),
         // The card draws the sentence; the raw words wait in its Details.
         _ if author == "error" => Vec::new(),
         Some(_) if !prompt_open => Vec::new(),
-        None if author == "user" => vec![clarp_engine::blocks::Block::Prose(text.clone())],
+        None if literal => vec![clarp_engine::blocks::Block::Prose(text.clone())],
         _ => clarp_engine::blocks::blocks(&text),
     };
     let count = (row.activity_count as usize).max(row.tools.len()).max(row.display_cells.len());
@@ -307,7 +312,6 @@ pub(crate) fn message_row(
     // A group is keyed by its first member (presentation `toggle_group`).
     let group_id = if row.group_label.is_empty() { String::new() } else { m.id.clone() };
     let open = has_activity && (inline || if group_id.is_empty() { expanded.contains(&m.id) } else { row.group_expanded });
-    let literal = author == "user" && prompt.is_none();
     let host = source.map(|s| s.host);
     let uploads = source.is_some_and(|s| s.uploads && s.pairing.is_some());
     let raw_shown: Vec<crate::MessageBlock> = blocks.iter()
@@ -332,6 +336,7 @@ pub(crate) fn message_row(
         id: m.id.clone().into(),
         branch_revision: if m.revision > 0 { m.revision.to_string().into() } else { SharedString::new() },
         author: author.into(),
+        speaker: if written { m.sender_name.as_str().into() } else { SharedString::new() },
         spoken,
         spoken_styled,
         blocks: ModelRc::new(VecModel::from(shown)),
@@ -352,6 +357,7 @@ pub(crate) fn message_row(
         },
         failed: m.delivery_failed,
         failure: m.delivery_error.as_str().into(),
+        can_resend: written && m.role == "user" && m.delivery_failed,
         // A Stop withdrew this send before handoff (F4); never shown on a
         // send this client still has pending or failed.
         stopped: m.send_state == "stopped" && !m.pending && !m.delivery_failed,

@@ -121,6 +121,7 @@ pub(crate) fn row(entry: &Entry, blocks: Vec<crate::MessageBlock>) -> MessageRow
         id: entry.key.clone().into(),
         branch_revision: Default::default(),
         author: if message { "assistant" } else { "live" }.into(),
+        speaker: SharedString::new(),
         spoken,
         spoken_styled,
         blocks: if blocks.is_empty() {
@@ -138,6 +139,7 @@ pub(crate) fn row(entry: &Entry, blocks: Vec<crate::MessageBlock>) -> MessageRow
         edge_status: SharedString::new(),
         failed: false,
         failure: SharedString::new(),
+        can_resend: false,
         stopped: false,
         activity_label: SharedString::new(),
         group_id: SharedString::new(),

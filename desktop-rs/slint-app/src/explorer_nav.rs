@@ -8,7 +8,7 @@
 //! bursts trigger at most one `engine.preview_chat` + `pump_now` after movement
 //! pauses.
 
-use clarp_core::chat_key::Session;
+use clarp_core::chat_key::ChatKey;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
@@ -45,7 +45,7 @@ fn schedule_preview(state: &mut NavState, app: &App, session: &str) {
         let engine = app.engine.borrow();
         (
             engine.settings().boolean("explorer/livePreview", false),
-            engine.selected_session().to_owned(),
+            app.selected_text(),
         )
     };
     let now = state.epoch.elapsed();
@@ -74,14 +74,19 @@ fn fire_preview(generation: u64) {
             && window.get_sidebar_focused()
             && window.get_sidebar_cursor() == target.as_str()
             && !target.starts_with("pair:")
-            && engine.selected_session() != target.as_str()
+            && app.selected_text() != target
     };
     if !should_preview {
         return;
     }
     app.previewing.set(true);
-    app.engine.borrow_mut().preview_chat(&Session::new(&target));
-    crate::app::events::pump_opened(&app, &target);
+    match app.chat_named(&target) {
+        Some(ChatKey::Agent(session)) => {
+            app.engine.borrow_mut().preview_chat(&session);
+            crate::app::events::pump_opened(&app, &target);
+        }
+        _ => crate::app::events::show_chat(&app, &target),
+    }
     app.previewing.set(false);
     window.set_sidebar_cursor(target.as_str().into());
 }

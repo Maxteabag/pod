@@ -299,6 +299,11 @@ impl App {
                 pane.view = self.pane_view(pane);
                 continue;
             }
+            if let Some(chat) = pane.content.chat().filter(|chat| chat.is_teammate()).cloned() {
+                let due = super::teammate::Due { opened: rebound.contains(&pane.id), chrome: everything, rows: false };
+                self.teammate_pane(pane, &chat, due, resting);
+                continue;
+            }
             let presentation = self.presentation_key(&session);
             let fresh = rebound.contains(&pane.id);
             // A preference re-presents a transcript only when one its rows

@@ -1,0 +1,65 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
+import { Palette, Focus, ChromeText } from "../theme.slint";
+import { Divider } from "../kit/cards.slint";
+import { ProfileBridge } from "models.slint";
+
+// The rows of a profile, an agent's or a person's.
+
+// A row the keyboard can be on: lit while the cursor is on it, and
+// scrolled into view when it gets there.
+export component Spot inherits Rectangle {
+    in property <string> spot;
+    property <bool> on: Focus.mode == "profile" && ProfileBridge.cursor == root.spot;
+    border-radius: Design.chip;
+    background: transparent;
+    border-width: 0px;
+    border-color: Palette.focus;
+    animate background { duration: Design.feedback; easing: ease-out; }
+    changed on => {
+        if (root.on) {
+            ProfileBridge.reveal-y = root.absolute-position.y;
+            ProfileBridge.reveal-height = root.height;
+            ProfileBridge.reveal-request += 1;
+        }
+    }
+    HorizontalLayout {
+        @children
+    }
+}
+
+export component RowLabel inherits Text {
+    color: Palette.muted;
+    font-size: ChromeText.hint;
+    vertical-alignment: center;
+}
+
+// One setting or fact: a rule above it, its name, then its value or control.
+export component SettingRow inherits VerticalLayout {
+    in property <string> label;
+    in property <length> label-width;
+    Divider { }
+    HorizontalLayout {
+        min-height: Grid.u22;
+        padding-top: Space.tight;
+        padding-bottom: Space.tight;
+        spacing: Space.large;
+        cross-axis-alignment: center;
+        if root.label != "": RowLabel {
+            width: root.label-width;
+            text: root.label;
+            wrap: word-wrap;
+        }
+        @children
+    }
+}
+
+// Rows under one plain heading.
+export component SettingSection inherits VerticalLayout {
+    in property <string> title;
+    spacing: Space.small;
+    Text { text: root.title; color: Palette.text; font-family: Palette.chrome-family; font-size: ChromeText.label; font-weight: 600; }
+    VerticalLayout {
+        @children
+    }
+}

@@ -16,7 +16,7 @@ use crate::{
     artifacts_library_view, artifacts_view, block_view, chat_menu, commands, dashboards_view,
     find_view, font_view, form_view, host_down_view, intentions_view, keymap, keymap_view,
     launch_view, link_hints, look, mention_view, motion, orchestrator_view, org_view, panes,
-    platform, playback, processes_view, profile_view, publications_view, quick_summon,
+    people_view, platform, playback, processes_view, profile_view, publications_view, quick_summon,
     scroll_journal, select_text, settings_view, skills_inspector_view, stories_view, table_fit,
     triage, updates_view, view, voice_view,
 };
@@ -58,6 +58,21 @@ pub(crate) fn copy_brief(app: &std::rc::Rc<App>, window: &AppWindow) {
     } else {
         // i18n: short note after Copy brief put the fleet summary on the clipboard
         crate::artifact_panel::show_save_toast(window, &clarp_core::tr!("Brief copied"));
+    }
+}
+
+/// Goes to the chats from whatever page is open.
+pub(crate) fn show_chats(app: &Rc<App>, window: &AppWindow) {
+    if launch_view::is_instant_open() {
+        launch_view::close_instant(app, window);
+    }
+    if window.get_surface() != "chats" {
+        window.set_surface("chats".into());
+        updates_view::clear_if_hidden(window);
+        artifacts_library_view::clear_if_hidden(window);
+        intentions_view::clear_if_hidden(window);
+        dashboards_view::clear_if_hidden(window);
+        org_view::clear_if_hidden(window);
     }
 }
 
@@ -119,34 +134,23 @@ fn wire_sidebar(window: &AppWindow) {
         *hovered.borrow_mut() = session.clone();
         hover_timer.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(150), move || {
             if let Some(app) = crate::app() {
-                app.engine.borrow_mut().prefetch_chat(&session);
+                app.prefetch(&session);
             }
         });
     });
     window.bind_chat_prefetch(move |session| {
         dwell.stop();
         if let Some(app) = crate::app() {
-            app.engine.borrow_mut().prefetch_chat(&session);
+            app.prefetch(&session);
         }
     });
     window.bind_chat_chosen(|session| {
         crate::explorer_nav::cancel_preview();
         if let Some(app) = crate::app() {
             if let Some(window) = crate::window() {
-                if launch_view::is_instant_open() {
-                    launch_view::close_instant(&app, &window);
-                }
-                if window.get_surface() != "chats" {
-                    window.set_surface("chats".into());
-                    updates_view::clear_if_hidden(&window);
-                    artifacts_library_view::clear_if_hidden(&window);
-                    intentions_view::clear_if_hidden(&window);
-                    dashboards_view::clear_if_hidden(&window);
-                    org_view::clear_if_hidden(&window);
-                }
+                show_chats(&app, &window);
             }
-            app.engine.borrow_mut().select(&Session::new(&session));
-            super::events::pump_opened(&app, &session);
+            super::events::show_chat(&app, &session);
             if app.engine.borrow().conversation(&session).is_some_and(|chat| !chat.is_empty()) {
                 defer_wake_one_tick();
             }
@@ -187,8 +191,8 @@ fn wire_workspace_and_composer(window: &AppWindow) {
         };
         // An `@name` in a teammate's chat is somebody in that conversation,
         // never an agent of a Host.
-        if app.chat_of(&pane).is_some_and(|chat| chat.is_teammate()) {
-            return SharedString::new();
+        if let Some(row) = crate::window().and_then(|window| people_view::send(&app, &window, &pane, &text)) {
+            return row;
         }
         let session = app.session_of(&pane);
         let route = if text.contains('@') {
@@ -260,16 +264,21 @@ fn wire_workspace_and_composer(window: &AppWindow) {
     });
     window.bind_remove_attachment(|pane, id| {
         scroll_journal::input(&pane);
-        if let Some(app) = crate::app() {
-            let session = app.session_of(&pane);
-            app.engine.borrow_mut().remove_attachment(&session, &id);
-            pump_now(&app);
-        }
+        with_window(|app, window| {
+            if !people_view::detach(app, window, &pane, &id) {
+                let session = app.session_of(&pane);
+                app.engine.borrow_mut().remove_attachment(&session, &id);
+                pump_now(app);
+            }
+        });
     });
     window.bind_attach(|pane| {
-        if let Some(app) = crate::app() {
-            view::choose_attachment(app.session_of(&pane).to_string());
-        }
+        with_window(|app, _| match people_view::with(app, &pane) {
+            Some(chat) => view::choose_files(move |files| {
+                with_window(|app, window| people_view::attach(app, window, &chat, files));
+            }),
+            None => view::choose_attachment(app.session_of(&pane).to_string()),
+        });
     });
     window.bind_stop(|pane| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
@@ -383,11 +392,13 @@ fn wire_workspace_and_composer(window: &AppWindow) {
     });
     window.bind_link_clicked(|url| open_link(&url));
     window.bind_load_older(|pane| {
-        if let Some(app) = crate::app() {
-            let session = app.session_of(&pane);
-            app.engine.borrow_mut().load_older(&session);
-            pump_now(&app);
-        }
+        with_window(|app, window| {
+            if !people_view::load_older(app, window, &pane) {
+                let session = app.session_of(&pane);
+                app.engine.borrow_mut().load_older(&session);
+                pump_now(app);
+            }
+        });
     });
     window.bind_toggle_activity(|_pane, id, group| {
         if let Some(app) = crate::app() {

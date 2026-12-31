@@ -55,6 +55,8 @@ pub fn bind(window: &AppWindow) {
             crate::artifact_panel::save_message_as_artifact(&app, &window, &pane, &id);
         }
     });
+    bridge.bind_resend_message(|pane, id| crate::with_window(|app, window| crate::people_view::send_again(app, window, &pane, &id)));
+    bridge.bind_remove_unsent(|pane, id| crate::with_window(|app, window| crate::people_view::remove_unsent(app, window, &pane, &id)));
     bridge.on_message_sources_count(|pane, id, _rev| {
         crate::artifact_panel::message_sources_count(&pane, &id)
     });

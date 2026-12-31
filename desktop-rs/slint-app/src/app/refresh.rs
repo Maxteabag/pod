@@ -6,7 +6,8 @@ use clarp_presenter::refresh::RefreshPlan;
 use slint::{ComponentHandle, Model, SharedString};
 
 pub(crate) use clarp_presenter::refresh::change_names;
-pub(crate) use super::refresh_sidebar::{compact_width, sync_saved_hosts};
+pub(crate) use super::refresh_sidebar::sync_saved_hosts;
+#[cfg(test)]
 pub(super) use super::refresh_sidebar::resolve_compact_width;
 
 use crate::view::initial;
@@ -152,42 +153,9 @@ impl App {
                     let patched_in_place = !clock_changed
                         && !caught_up
                         && plan.selection_only_chats(changes)
-                        && self.patch_selected_chat(&selected);
+                        && self.patch_selected_chat(&self.selected_text());
                     if !patched_in_place {
-                        let chats = self.chat_rows(&self.engine.borrow(), &window);
-                        laps.lap("chat rows");
-                        let chats = self.with_portraits(&window, chats, avatar_view::List::Chats);
-                        laps.lap("portraits");
-                        let sidebar_held =
-                            self.list_frozen.get() || window.get_sidebar_list_held();
-                        let width_initialized = self.compact_width_initialized.get();
-                        if !width_initialized || !sidebar_held {
-                            let next_width =
-                                compact_width(&window, &chats, avatar_view::sizes(self).compact);
-                            if let Some(updated) = resolve_compact_width(
-                                window.get_explorer_compact_width(),
-                                next_width,
-                                width_initialized,
-                                sidebar_held,
-                            ) {
-                                window.set_explorer_compact_width(updated);
-                            }
-                            if !chats.is_empty() {
-                                self.compact_width_initialized.set(true);
-                            }
-                        }
-                        laps.lap("compact width");
-                        let chats = self.frozen_order(&self.chats, chats);
-                        let busy_indices: Vec<usize> = chats
-                            .iter()
-                            .enumerate()
-                            .filter_map(|(i, chat)| chat.busy.then_some(i))
-                            .collect();
-                        self.has_busy_chat.set(!busy_indices.is_empty());
-                        *self.busy_chat_indices.borrow_mut() = busy_indices;
-                        crate::model_sync::sync_vec_model(&self.chats, chats);
-                        crate::explorer_nav::invalidate_cursor();
-                        laps.lap("set");
+                        self.build_chat_list(&window, &mut laps);
                     } else {
                         laps.lap("select-in-place");
                     }
@@ -279,14 +247,7 @@ impl App {
         if plan.selected_name || plan.connection_chrome || plan.saved_hosts {
             let engine = self.engine.borrow();
             if plan.selected_name {
-                let selected_name = if selected.is_empty() {
-                    String::new()
-                } else {
-                    engine.chat_name(&selected)
-                };
-                if window.get_selected_name() != selected_name.as_str() {
-                    window.set_selected_name(selected_name.into());
-                }
+                self.show_selected_name(&engine, &window);
             }
             if plan.saved_hosts {
                 sync_saved_hosts(&engine, &window);
@@ -353,8 +314,10 @@ impl App {
                         };
                     let should_open = overlay.is_empty()
                         && empty
-                        // Organization onboarding works before any personal Host is paired.
+                        // Organization onboarding works before any personal Host is paired,
+                        // and so do the chats with its people.
                         && window.get_surface() != "organization"
+                        && self.people.borrow().chats().is_empty()
                         && !host_down_page
                         && matches!(conn, "offline" | "unauthorized")
                         && changes.contains(&Change::Connection);
@@ -597,6 +560,7 @@ impl App {
             engine.trim_memory();
         }
         avatar_view::trim_caches();
+        crate::people_view::trim_caches();
         artifacts_view::trim_caches();
         artifact_panel::trim_caches(window);
         publications_view::trim_caches(self);

@@ -50,6 +50,8 @@ export component EmptyChat inherits Rectangle {
             text: root.pane.loading-messages ? @tr("Loading messages…")
                 // i18n: Chat, failed to load the first page
                 : root.pane.messages-failed ? @tr("We couldn’t load the messages. Check your connection and try again.")
+                // i18n: a chat with a colleague where nothing was written yet; {} is the colleague's name
+                : root.pane.no-agent ? @tr("Write the first message to {}.", root.pane.name)
                 : root.pane.session != ""
                 ? (root.pane.pair || !VoiceBridge.input-enabled || root.pane.read-only-host != ""
                     // i18n: empty chat, example request when voice is unavailable

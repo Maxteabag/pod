@@ -20,6 +20,7 @@ mod groups;
 mod live;
 mod managed_host;
 mod media;
+mod members;
 mod oidc_callback;
 mod picks;
 mod pictures;
@@ -30,6 +31,8 @@ mod switcher;
 mod workspace;
 
 pub(crate) use credentials::finish as finish_saving;
+pub(crate) use members::begin as know_members;
+pub(crate) use switcher::mark;
 pub(crate) use pictures::document_blocks;
 pub use managed_host::add_managed_host_from_connection;
 

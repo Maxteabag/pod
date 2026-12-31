@@ -1,0 +1,116 @@
+import { ScrollView } from "std-widgets.slint";
+import { Grid } from "@beauty/tokens.slint";
+import { ToggleRow } from "../agent_controls.slint";
+import { TextButton } from "buttons.slint";
+
+// What a dialog needs to be used without a mouse: Tab goes through its fields,
+// choices and buttons, Enter or Space press the one it is on, and the part of
+// the dialog it is on scrolls into view.
+
+export global FocusPlace {
+    in-out property <length> top;
+    in-out property <length> span;
+    in-out property <int> request;
+    // The keyboard came to something drawn at `top` in the window.
+    public function at(top: length, span: length) {
+        self.top = top;
+        self.span = span;
+        self.request += 1;
+    }
+}
+
+export component KeyButton inherits FocusScope {
+    in property <string> text;
+    in property <string> button-id;
+    in property <string> about;
+    in property <bool> primary;
+    in property <bool> danger;
+    in property <bool> plain;
+    callback clicked();
+    focus-on-click: false;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    changed has-focus => { if (self.has-focus) { FocusPlace.at(self.absolute-position.y, self.height); } }
+    key-pressed(event) => {
+        if (event.text == Key.Return || event.text == " ") {
+            if (!event.repeat && root.enabled) { root.clicked(); }
+            return accept;
+        }
+        reject
+    }
+    HorizontalLayout {
+        TextButton {
+            text: root.text;
+            enabled: root.enabled;
+            primary: root.primary;
+            danger: root.danger;
+            plain: root.plain;
+            keyboard-selected: root.has-focus;
+            accessible-id: root.button-id;
+            accessible-description: root.about;
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+export component KeyToggle inherits FocusScope {
+    in property <string> label;
+    in property <string> note;
+    in property <bool> checked;
+    in property <string> control-id;
+    callback toggled(bool);
+    focus-on-click: false;
+    vertical-stretch: 0;
+    changed has-focus => { if (self.has-focus) { FocusPlace.at(self.absolute-position.y, self.height); } }
+    key-pressed(event) => {
+        if (event.text == Key.Return || event.text == " ") {
+            if (!event.repeat && root.enabled) { root.toggled(!root.checked); }
+            return accept;
+        }
+        reject
+    }
+    HorizontalLayout {
+        ToggleRow {
+            horizontal-stretch: 1;
+            label: root.label;
+            note: root.note;
+            checked: root.checked;
+            enabled: root.enabled;
+            keyboard-selected: root.has-focus;
+            control-id: root.control-id;
+            toggled(on) => { root.toggled(on); }
+        }
+    }
+}
+
+// A dialog's scrolling part, which follows the keyboard.
+export component FocusBody inherits ScrollView {
+    in property <length> side;
+    in property <length> gap;
+    property <int> request: FocusPlace.request;
+    changed request => {
+        let top = FocusPlace.top - root.absolute-position.y;
+        let bottom = top + FocusPlace.span;
+        if (top < 0px) {
+            root.content-y = Math.min(0px, root.content-y - top + Grid.u4);
+        } else if (bottom > root.visible-height) {
+            root.content-y = Math.max(Math.min(0px, root.visible-height - root.content-height),
+                root.content-y - (bottom - root.visible-height) - Grid.u4);
+        }
+    }
+    vertical-stretch: 1;
+    min-height: 0px;
+    horizontal-scrollbar-policy: always-off;
+    content-width: self.visible-width;
+    content-height: column.preferred-height;
+    column := VerticalLayout {
+        width: root.visible-width;
+        height: self.preferred-height;
+        padding-left: root.side;
+        padding-right: root.side;
+        padding-top: root.gap;
+        padding-bottom: root.gap;
+        spacing: root.gap;
+        @children
+    }
+}

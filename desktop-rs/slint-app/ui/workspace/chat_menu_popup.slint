@@ -77,10 +77,24 @@ export component ChatMenuPopup inherits GlassPopup {
           value: ChatMenu.snooze-label;
           clicked => { ChatMenu.submenu = "snooze"; }
       }
+      if ChatMenu.submenu == "" && ChatMenu.mute-shown: ChatMenuItem {
+          id: "chat-menu-mute";
+          // i18n: chat's ⋯ menu, item that opens the choices for how long a colleague's messages stay quiet (verb)
+          text: @tr("Mute");
+          value: ChatMenu.mute-label;
+          clicked => { ChatMenu.submenu = "mute"; }
+      }
+      if ChatMenu.submenu == "" && ChatMenu.agents-label != "": ChatMenuItem {
+          id: "chat-menu-agents";
+          text: ChatMenu.agents-label;
+          clicked => { ChatMenu.open = ""; ChatMenu.agents-toggled(); }
+      }
       if ChatMenu.submenu == "": ChatMenuItem {
           id: "chat-menu-profile";
-          // i18n: chat's ⋯ menu, opens the profile of this chat's agent
-          text: @tr("Agent profile");
+          // i18n: chat's ⋯ menu, opens the profile of the person this chat is with (noun)
+          text: root.pane.no-agent ? @tr("Profile")
+              // i18n: chat's ⋯ menu, opens the profile of this chat's agent
+              : @tr("Agent profile");
           clicked => {
               let pane = ChatMenu.open;
               ChatMenu.open = "";
@@ -94,14 +108,14 @@ export component ChatMenuPopup inherits GlassPopup {
           text: @tr("Artifacts");
           clicked => { ChatMenu.artifacts(); }
       }
-      if ChatMenu.submenu == "": ChatMenuItem {
+      if ChatMenu.submenu == "" && !root.pane.no-agent: ChatMenuItem {
           id: "chat-menu-skills";
           // i18n: chat's ⋯ menu, item that opens the Skills & tools inspector for this chat
           text: @tr("Skills & tools");
           value: ChatMenu.skills-count > 0 ? "" + ChatMenu.skills-count : "";
           clicked => { ChatMenu.loaded-skills(); }
       }
-      if ChatMenu.submenu == "" && !ChatMenu.managed-host && root.pane.session != "": ChatMenuItem {
+      if ChatMenu.submenu == "" && !ChatMenu.managed-host && !root.pane.no-agent && root.pane.session != "": ChatMenuItem {
           id: "chat-menu-terminal";
           // i18n: chat's ⋯ menu, item that opens the agent's terminal
           text: @tr("Open terminal");
@@ -132,6 +146,15 @@ export component ChatMenuPopup inherits GlassPopup {
               checkable: true;
               checked: choice.current;
               clicked => { ChatMenu.pick("snooze", choice.value); }
+          }
+      }
+      if ChatMenu.submenu == "mute": VerticalLayout {
+          for choice in ChatMenu.mute-choices: ChatMenuItem {
+              id: "chat-menu-mute:" + choice.value;
+              text: choice.label;
+              checkable: true;
+              checked: choice.current;
+              clicked => { ChatMenu.pick("mute", choice.value); }
           }
       }
       if ChatMenu.submenu == "activity": VerticalLayout {

@@ -36,7 +36,7 @@ pub(crate) fn sync_saved_hosts(engine: &Engine, window: &AppWindow) {
 }
 
 /// The compact explorer's width computed in O(1) space.
-pub(crate) fn compact_width(window: &AppWindow, chats: &[ChatRow], avatar: f32) -> f32 {
+fn compact_width(window: &AppWindow, chats: &[ChatRow], avatar: f32) -> f32 {
     let body_size = window.global::<Palette>().get_body_size();
     compute_compact_width(
         chats.iter().map(|c| (c.name.as_str(), c.queue)),
@@ -76,6 +76,60 @@ impl App {
         }
     }
 
+    /// The chat list again after something in teammates' chats changed, which
+    /// no Host tells of.
+    pub(crate) fn refresh_chat_list(&self, window: &AppWindow) {
+        if self.rests(window) {
+            let [_, rooms, archive] = self.lists_behind.get();
+            self.lists_behind.set([true, rooms, archive]);
+            return;
+        }
+        self.build_chat_list(window, &mut perf::Laps::new());
+        self.show_selected_name(&self.engine.borrow(), window);
+    }
+
+    /// The window's title is the name of the open chat.
+    pub(super) fn show_selected_name(&self, engine: &Engine, window: &AppWindow) {
+        let teammate = engine.panes().active_chat().filter(|chat| chat.is_teammate());
+        let name = match teammate {
+            Some(chat) => self.people.borrow().person(chat).map(|person| person.name.to_owned()).unwrap_or_default(),
+            None if engine.selected_session().is_empty() => String::new(),
+            None => engine.chat_name(engine.selected_session()),
+        };
+        if window.get_selected_name() != name.as_str() {
+            window.set_selected_name(name.into());
+        }
+    }
+
+    pub(super) fn build_chat_list(&self, window: &AppWindow, laps: &mut perf::Laps) {
+        let chats = self.chat_rows(&self.engine.borrow(), window);
+        laps.lap("chat rows");
+        let chats = self.with_portraits(window, chats, avatar_view::List::Chats);
+        laps.lap("portraits");
+        let sidebar_held = self.list_frozen.get() || window.get_sidebar_list_held();
+        let width_initialized = self.compact_width_initialized.get();
+        if !width_initialized || !sidebar_held {
+            let next_width = compact_width(window, &chats, avatar_view::sizes(self).compact);
+            if let Some(updated) =
+                resolve_compact_width(window.get_explorer_compact_width(), next_width, width_initialized, sidebar_held)
+            {
+                window.set_explorer_compact_width(updated);
+            }
+            if !chats.is_empty() {
+                self.compact_width_initialized.set(true);
+            }
+        }
+        laps.lap("compact width");
+        let chats = self.frozen_order(&self.chats, chats);
+        let busy_indices: Vec<usize> =
+            chats.iter().enumerate().filter_map(|(i, chat)| chat.busy.then_some(i)).collect();
+        self.has_busy_chat.set(!busy_indices.is_empty());
+        *self.busy_chat_indices.borrow_mut() = busy_indices;
+        model_sync::sync_vec_model(&self.chats, chats);
+        crate::explorer_nav::invalidate_cursor();
+        laps.lap("set");
+    }
+
     /// The chat list, through the same search/scope/nesting rules as the
     /// Qt sidebar (`clarp_core::sidebar`).
     pub(super) fn chat_rows(&self, engine: &Engine, window: &AppWindow) -> Vec<ChatRow> {
@@ -105,7 +159,9 @@ impl App {
         // The local filter changes only this list and its accessibility
         // descriptions. Acknowledging a reply still requires displaying it.
         clarp_presenter::triage::suppress_snoozed_unread(&mut rows, &snoozes);
-        window.global::<crate::NavBridge>().set_unread(rows.iter().filter(|r| r.unread).count() as i32);
+        let teammates = crate::people_view::Teammates::read(self);
+        let theirs = teammates.count();
+        window.global::<crate::NavBridge>().set_unread(rows.iter().filter(|r| r.unread).count() as i32 + theirs.unread);
         let include = |row: &clarp_core::roster::AgentRow| {
             if watching { brief.watch.contains_key(row.session.as_str()) }
             else { triage::in_scope(&scope, row, &pending, snoozes.contains_key(&row.session)) }
@@ -150,6 +206,7 @@ impl App {
                 .collect()
         };
         let (working, needs, snoozed) = triage::counts_from(&rows, &pending, &snoozes);
+        let (needs, snoozed) = (needs + theirs.needs_you, snoozed + theirs.snoozed);
         if window.get_triage_working() != working {
             window.set_triage_working(working);
         }
@@ -228,7 +285,17 @@ impl App {
             }
         }
         laps.lap("folding");
-        let chats = shown
+        let place = |row: &clarp_core::roster::AgentRow| {
+            let top = ancestor_chains.get(row.session.as_str()).and_then(|c| c.last().copied()).unwrap_or(&row.session);
+            clarp_presenter::people::Place {
+                pinned: engine.settings().boolean(&crate::control::actions::pin_key(engine, top), false),
+                snoozed: snoozes.contains_key(top),
+                at_ms: engine.roster().activity(&row.session),
+            }
+        };
+        // A chat and the helpers under it keep together.
+        let mut families: Vec<(clarp_presenter::people::Place, Vec<ChatRow>)> = Vec::new();
+        for (place, chat) in shown
             .into_iter()
             .map(|row| {
                 let mut chat = crate::view::session_row(
@@ -293,10 +360,17 @@ impl App {
                     chat.done_count = line.count as i32;
                     chat.done_expanded = line.expanded && !(chat.folded && chat.fold_count > 0);
                 }
-                chat
+                (place(row), chat)
             })
-            .collect();
+        {
+            match families.last_mut() {
+                Some((_, family)) if chat.depth > 0 => family.push(chat),
+                _ => families.push((place, vec![chat])),
+            }
+        }
         drop(unfolded_ref);
+        let theirs = teammates.rows(self, &scope, &sidebar.query);
+        let chats = clarp_presenter::people::merge(families, theirs).into_iter().flatten().collect();
         laps.lap("rows");
         laps.done("chat rows");
         chats
@@ -408,6 +482,9 @@ impl App {
     }
 
     fn portrait_for_session(&self, session: &str, logical: f32, images: &mut avatar_view::Rows) -> slint::Image {
+        if let Some(teammate) = self.chat_named(session).filter(|chat| chat.is_teammate()) {
+            return crate::people_view::portrait(self, &teammate, logical);
+        }
         if let Some(pair) = session.strip_prefix("pair:") {
             let sessions: Vec<String> = {
                 let engine = self.engine.borrow();

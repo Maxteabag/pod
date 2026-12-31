@@ -29,6 +29,8 @@ pub(crate) struct Panes {
     /// the final one.
     writer: Option<std::thread::JoinHandle<()>>,
     writing: bool,
+    /// The teammate whose chat is active.
+    teammate: Option<ChatKey>,
 }
 
 impl Panes {
@@ -39,7 +41,7 @@ impl Panes {
             Some(store) => PaneTree::persisted(store.as_ref(), restore),
             None => PaneTree::new(),
         };
-        Self { tree, store, writer: None, writing: false }
+        Self { tree, store, writer: None, writing: false, teammate: None }
     }
 }
 
@@ -95,10 +97,15 @@ impl Engine {
                     // No agent is selected while a teammate's chat is active,
                     // so nothing the reader does there reaches one.
                     let session = self.panes.tree.active_session();
+                    let teammate = self.panes.tree.active_chat().filter(|chat| chat.is_teammate()).cloned();
+                    let another = self.panes.teammate != teammate;
+                    self.panes.teammate = teammate;
                     if !session.is_empty() && session != self.selected {
                         self.select(&session);
                     } else if session.is_empty() && !self.selected.is_empty() {
                         self.take_chat_selection();
+                        self.changes.push(Change::Selection);
+                    } else if another {
                         self.changes.push(Change::Selection);
                     }
                 }

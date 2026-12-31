@@ -22,6 +22,7 @@ export component ComposerNotices inherits VerticalLayout {
     in property <bool> queue-paused;
     in property <bool> strip-shown;
     in property <bool> any-mode-active;
+    in property <string> policy-label;
     in property <string> route;
     in property <length> max-pill-width: Grid.u300;
 
@@ -234,7 +235,7 @@ export component ComposerNotices inherits VerticalLayout {
     }
     // Active mode toggle chips (Plan / Canvas / Deep Research) and quiet
     // Organization Policy badge (only shown when active).
-    if (root.any-mode-active || MentionBridge.policy-label != ""): FilterStrip {
+    if (root.any-mode-active || root.policy-label != ""): FilterStrip {
         inset: Space.small;
         if MentionBridge.mode-plan: RemovableFilter {
             accessible-id: "active-chip-plan";
@@ -261,14 +262,14 @@ export component ComposerNotices inherits VerticalLayout {
             remove => { MentionBridge.mode-research = false; }
         }
         Rectangle { horizontal-stretch: 1; }
-        if MentionBridge.policy-label != "": Rectangle {
+        if root.policy-label != "": Rectangle {
             height: Math.max(Grid.u12, pol-row.preferred-height + Space.small);
             width: Math.min(pol-row.preferred-width, Grid.u90);
             border-radius: Look.r-control;
             background: Palette.control;
             accessible-role: text;
             accessible-id: "composer-policy-badge";
-            accessible-label: MentionBridge.policy-label;
+            accessible-label: root.policy-label;
             accessible-description: MentionBridge.policy-tooltip;
             pol-row := HorizontalLayout {
                 padding-left: Space.normal;
@@ -281,7 +282,7 @@ export component ComposerNotices inherits VerticalLayout {
                     colorize: Palette.muted;
                     accessible-role: none;
                 }
-                Text { text: MentionBridge.policy-label; color: Palette.muted; font-size: ChromeText.caption; font-weight: 500; vertical-alignment: center; overflow: elide; }
+                Text { text: root.policy-label; color: Palette.muted; font-size: ChromeText.caption; font-weight: 500; vertical-alignment: center; overflow: elide; }
             }
             pol-touch := TooltipArea { tip: MentionBridge.policy-tooltip; }
         }

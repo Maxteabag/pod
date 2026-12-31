@@ -13,7 +13,7 @@ use clarp_net::org::{OrgAccess, OrgHttpClient};
 use slint::ComponentHandle;
 use tokio::sync::oneshot;
 
-use super::{STATE, ask_sign_in, console, credentials, set_busy, set_error, set_status, show_connection, switcher};
+use super::{STATE, ask_sign_in, console, credentials, live, set_busy, set_error, set_status, show_connection, switcher};
 use crate::{AppWindow, OrgBridge};
 
 type Access = Result<String, OrgAccess>;
@@ -143,6 +143,7 @@ fn ended(key: &OrgKey) {
     } else {
         switcher::sync(&window);
     }
+    live::sync(&window);
 }
 
 /// The button: renews access now, and says how it went.

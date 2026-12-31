@@ -305,16 +305,14 @@ pub(crate) fn attachment(value: &serde_json::Value, session: &str) -> Attachment
     }
 }
 
-/// Picks files to attach to the open chat. The chooser is the desktop's
-/// portal dialog, opened off the UI thread; `CLARP_TEST_ATTACH_FILE` names
-/// the file instead, so checks never open a chooser.
+/// Picks files to attach to the open chat.
 pub(crate) fn choose_attachment(session: String) {
     use crate::{app, pump_now};
     if session.is_empty() {
         return;
     }
     let Some(host) = app().map(|app| app.engine.borrow().base_url().to_owned()) else { return };
-    let attach = move |paths: Vec<std::path::PathBuf>| {
+    choose_files(move |paths| {
         let Some(app) = app() else { return };
         // The same chat name on another Host is another chat.
         if app.engine.borrow().base_url() != host {
@@ -324,7 +322,13 @@ pub(crate) fn choose_attachment(session: String) {
             app.engine.borrow_mut().attach_file(&Session::new(&session), &path);
         }
         pump_now(&app);
-    };
+    });
+}
+
+/// The desktop's file dialog, opened off the UI thread. `attach` gets what was
+/// chosen there. `CLARP_TEST_ATTACH_FILE` names the file instead, so checks
+/// never open a chooser.
+pub(crate) fn choose_files(attach: impl FnOnce(Vec<std::path::PathBuf>) + Send + 'static) {
     #[cfg(any(debug_assertions, feature = "e2e"))]
     if let Some(path) = std::env::var_os("CLARP_TEST_ATTACH_FILE") {
         attach(vec![path.into()]);

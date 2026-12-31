@@ -19,6 +19,13 @@ impl App {
         self.handles.borrow_mut().content(content).into()
     }
 
+    /// Reads ahead an agent's chat that may be opened next.
+    pub fn prefetch(&self, text: &str) {
+        if let Some(ChatKey::Agent(session)) = self.chat_named(text) {
+            self.engine.borrow_mut().prefetch_chat(&session);
+        }
+    }
+
     /// What pane `id` shows; None when there is no such pane.
     pub fn content_of(&self, id: &str) -> Option<Content> {
         self.pane_state.borrow().iter().find(|p| p.id == id).map(|p| p.content.clone())

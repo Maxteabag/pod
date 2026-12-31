@@ -8,7 +8,7 @@ import { OrgBridge } from "models.slint";
 
 // The organization's letters on its colour. The name always stands beside it:
 // a colour alone tells nothing to somebody who does not see it.
-component OrgEmblem inherits Rectangle {
+export component OrgEmblem inherits Rectangle {
     in property <string> letters;
     in property <color> tint;
     width: Math.max(Grid.u10, 2 * ChromeText.micro);

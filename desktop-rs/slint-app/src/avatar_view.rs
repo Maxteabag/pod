@@ -167,6 +167,11 @@ thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
 }
 
+/// The side in device pixels and the shape of a portrait `logical` pixels wide.
+pub(crate) fn made_for(logical: f32) -> (u32, Avatar) {
+    (device_side(logical, scale()), SHAPE.get())
+}
+
 pub(crate) fn set_shape(shape: Avatar) {
     if SHAPE.replace(shape) != shape {
         STATE.with_borrow_mut(|s| s.rings.clear());

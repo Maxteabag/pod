@@ -244,6 +244,7 @@ pub(crate) fn run() {
             std::process::exit(1);
         }
     };
+    let people = crate::people_view::source(engine.runtime());
     let chats = Rc::new(VecModel::<ChatRow>::default());
     let rooms = Rc::new(VecModel::<ChatRow>::default());
     let archived = Rc::new(VecModel::<ChatRow>::default());
@@ -254,6 +255,7 @@ pub(crate) fn run() {
     window.set_panes(ModelRc::from(pane_views.clone()));
     let state = Rc::new(App {
         engine: RefCell::new(engine),
+        people: RefCell::new(people),
         window: window.as_weak(),
         chats,
         rooms,
@@ -335,6 +337,7 @@ pub(crate) fn run() {
     if let Some(socket) = &socket {
         launch::listen(socket, &launch_args);
     }
+    crate::people_view::begin(&state, &window);
     pump_now(&state);
     let setting = state
         .engine
@@ -378,6 +381,7 @@ pub(crate) fn run() {
     platform::audio::stop();
     // exit() runs no destructors: save drafts and the layout first.
     if let Some(app) = crate::app() {
+        crate::people_view::finish(&app);
         crate::org_view::finish_saving(&platform::runtime::handle());
         app.engine.borrow_mut().shutdown();
     }

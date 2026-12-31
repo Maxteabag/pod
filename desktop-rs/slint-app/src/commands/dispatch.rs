@@ -1,11 +1,10 @@
 use std::rc::Rc;
 
-use clarp_core::chat_key::Session;
 use clarp_core::tr;
 use clarp_engine::Change;
 use slint::{ComponentHandle, Model};
 
-use crate::app::events::{pump_opened, pump_pending};
+use crate::app::events::{pump_pending, show_chat};
 use crate::{App, AppWindow, pump_now};
 use super::switcher_ops::{apply_setting, close_picker};
 use super::{
@@ -296,12 +295,11 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         "next-agent" | "previous-agent" => {
             crate::explorer_nav::cancel_preview();
             let delta = if action == "next-agent" { 1 } else { -1 };
-            let Some(next) = crate::explorer_nav::step_wrapping(window, &selected, delta) else {
+            let Some(next) = crate::explorer_nav::step_wrapping(window, &app.selected_text(), delta) else {
                 return false;
             };
             let (composer, sidebar) = (app.active_report().composer_focused, window.get_sidebar_focused());
-            app.engine.borrow_mut().select(&Session::new(&next));
-            pump_opened(app, &next);
+            show_chat(app, &next);
             if sidebar {
                 window.set_sidebar_cursor(next.as_str().into());
             } else if composer {
@@ -330,8 +328,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             crate::explorer_nav::cancel_preview();
             let cursor = window.get_sidebar_cursor().to_string();
             if !cursor.is_empty() {
-                app.engine.borrow_mut().select(&Session::new(&cursor));
-                pump_opened(app, &cursor);
+                show_chat(app, &cursor);
                 app.focus_composer();
             }
             return true;

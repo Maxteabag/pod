@@ -9,6 +9,8 @@ import { MentionBridge } from "models.slint";
 import { ScrollView } from "std-widgets.slint";
 
 export component ComposerPlusMenuBody inherits GlassPopup {
+    // A person gets files and pictures: folders, skills and modes are an agent's.
+    in property <bool> no-agent;
     callback attach-file();
     callback attach-folder();
     callback capture-or-paste();
@@ -19,8 +21,11 @@ export component ComposerPlusMenuBody inherits GlassPopup {
     drop-shadow-offset-y: Grid.u3;
     drop-shadow-color: Palette.shadow.with-alpha(0.220);
     accessible-role: list;
-    // i18n: composer, accessibility label of the universal "+" context menu
-    accessible-label: @tr("Add context or mode");
+    accessible-label: root.no-agent
+        // i18n: composer in a chat with a colleague, accessibility label and tooltip of the "+" button (verb phrase)
+        ? @tr("Add files")
+        // i18n: composer, accessibility label of the universal "+" context menu
+        : @tr("Add context or mode");
     VerticalLayout {
         padding: Space.small;
         spacing: Space.pin;
@@ -59,7 +64,7 @@ export component ComposerPlusMenuBody inherits GlassPopup {
             pm-file := TouchArea { mouse-cursor: pointer; clicked => { root.attach-file(); } }
         }
         // Attach folder / workspace path
-        Rectangle {
+        if !root.no-agent: Rectangle {
             height: Grid.u16;
             border-radius: Look.r-option;
             background: pm-folder.pressed ? Palette.control : pm-folder.has-hover ? Palette.hover : transparent;
@@ -101,7 +106,7 @@ export component ComposerPlusMenuBody inherits GlassPopup {
             pm-img := TouchArea { mouse-cursor: pointer; clicked => { root.capture-or-paste(); } }
         }
         // Browse "/" Skills
-        Rectangle {
+        if !root.no-agent: Rectangle {
             height: Grid.u16;
             border-radius: Look.r-option;
             background: pm-skills.pressed ? Palette.control : pm-skills.has-hover ? Palette.hover : transparent;
@@ -121,9 +126,9 @@ export component ComposerPlusMenuBody inherits GlassPopup {
             }
             pm-skills := TouchArea { mouse-cursor: pointer; clicked => { root.trigger-skills(); } }
         }
-        Rectangle { height: Grid.pixel; background: Palette.rule; }
+        if !root.no-agent: Rectangle { height: Grid.pixel; background: Palette.rule; }
         // Plan mode toggle
-        Rectangle {
+        if !root.no-agent: Rectangle {
             height: Grid.u15;
             border-radius: Look.r-option;
             background: pm-plan.pressed ? Palette.accent.with-alpha(0.22) : MentionBridge.mode-plan ? Palette.accent.with-alpha(0.14) : pm-plan.has-hover ? Palette.hover : transparent;
@@ -158,7 +163,7 @@ export component ComposerPlusMenuBody inherits GlassPopup {
             pm-plan := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-plan = !MentionBridge.mode-plan; } }
         }
         // Canvas mode toggle
-        Rectangle {
+        if !root.no-agent: Rectangle {
             height: Grid.u15;
             border-radius: Look.r-option;
             background: pm-canvas.pressed ? Palette.accent.with-alpha(0.22) : MentionBridge.mode-canvas ? Palette.accent.with-alpha(0.14) : pm-canvas.has-hover ? Palette.hover : transparent;
@@ -193,7 +198,7 @@ export component ComposerPlusMenuBody inherits GlassPopup {
             pm-canvas := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-canvas = !MentionBridge.mode-canvas; } }
         }
         // Deep Research mode toggle
-        Rectangle {
+        if !root.no-agent: Rectangle {
             height: Grid.u15;
             border-radius: Look.r-option;
             background: pm-research.pressed ? Palette.accent.with-alpha(0.22) : MentionBridge.mode-research ? Palette.accent.with-alpha(0.14) : pm-research.has-hover ? Palette.hover : transparent;

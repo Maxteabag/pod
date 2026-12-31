@@ -619,6 +619,20 @@ impl People {
         }
     }
 
+    /// The person says that they know what was said, without opening the chat.
+    pub fn read_all(&mut self, chat: &ChatKey) {
+        let Some((at, user)) = self.find(chat) else { return };
+        let org = &mut self.orgs[at];
+        let Some(known) = org.chats.get_mut(&user) else { return };
+        let seq = known.last_seq();
+        if seq > known.chat.last_read_seq {
+            known.read_to(seq);
+            org.unsaved.list = true;
+            self.tell(PeopleChange::Chats);
+            self.mark_read(at, &user);
+        }
+    }
+
     /// One that does not arrive is sent again after the next list.
     fn mark_read(&mut self, at: usize, user: &UserId) {
         let org = &self.orgs[at];

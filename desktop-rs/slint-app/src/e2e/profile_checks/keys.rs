@@ -5,7 +5,7 @@ use serde_json::json;
 use slint::platform::Key;
 use slint::{ComponentHandle, Model};
 
-use super::super::{Stage, check, control, headless, posts, report, rows, run_stages, shot};
+use super::super::{Stage, check, control, headless, posts, report, run_stages, shot};
 use super::{last_body, ready, recorded, scratch};
 use crate::ProfileBridge;
 
