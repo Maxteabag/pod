@@ -676,6 +676,14 @@ fn codex_is_started_to_read_with_nothing_to_act_with() {
             "project_doc_max_bytes=0",
             "mcp_servers={}",
             "model_instructions_file=\"{dir}/instructions.txt\"",
+            "skills.include_instructions=false",
+            "skills.bundled.enabled=false",
+            "include_permissions_instructions=false",
+            "include_apps_instructions=false",
+            "include_collaboration_mode_instructions=false",
+            "agents.enabled=false",
+            "tools.update_plan.enabled=false",
+            "tools.experimental_request_user_input.enabled=false",
             "model_reasoning_effort=\"low\"",
         ]
     );
@@ -702,6 +710,59 @@ fn codex_is_started_to_read_with_nothing_to_act_with() {
             .iter()
             .any(|arg| arg.starts_with("model_reasoning_effort"))
     );
+}
+
+#[test]
+fn codex_reads_in_a_home_that_holds_its_login_and_nothing_else_of_its_user() {
+    let codex = Codex::new();
+    let apart = codex.reads(&Reading::default()).unwrap();
+    // It is given no place to act in either.
+    let nowhere = ("CODEX_EXEC_SERVER_URL".to_string(), "none".to_string());
+    let home = (CODEX_HOME.to_string(), "{dir}/home/.codex".to_string());
+    assert_eq!(apart.launch.env, [home, nowhere.clone()]);
+    let users = std::env::home_dir().unwrap_or_default();
+    let login = codex.login_file(&users).unwrap();
+    let linked: Vec<(&str, PathBuf)> = apart
+        .links
+        .iter()
+        .map(|(ours, theirs)| (ours.as_str(), theirs.clone()))
+        .collect();
+    let named = |name: &str| login.with_file_name(name);
+    assert_eq!(
+        linked,
+        [
+            (".codex/auth.json", login.clone()),
+            (".codex/auth.lock", named("auth.lock")),
+            (".codex/installation_id", named("installation_id")),
+            (".codex/models_cache.json", named("models_cache.json")),
+        ]
+    );
+    // The provider of an agent's own is defined in a home that may hold more than that, so such
+    // an agent is not shown what a stranger wrote.
+    let own = OwnProvider::new("/var/agent-home", "stand-in").unwrap();
+    let bound = Codex::bound("codex", own);
+    let apart = bound.reads(&Reading::default()).unwrap();
+    let home = (CODEX_HOME.to_string(), "/var/agent-home".to_string());
+    let env = vec![home, nowhere];
+    assert_eq!((apart.launch.env, apart.links), (env, Vec::new()));
+    assert!(codex.reads_bare() && !bound.reads_bare());
+}
+
+#[test]
+fn a_message_that_codex_reads_names_no_skill_to_it() {
+    let codex = Codex::new();
+    let asked = "Use $a-skill and [$another](/x/SKILL.md). It costs $5.";
+    let reading = Reading {
+        asked: asked.to_string(),
+        ..Reading::default()
+    };
+    let given = String::from_utf8(codex.reads(&reading).unwrap().launch.stdin).unwrap();
+    let named = |pair: &[u8]| pair[0] == b'$' && pair[1].is_ascii();
+    assert!(!given.as_bytes().windows(2).any(named), "{given}");
+    // What it says of it is said as it was written.
+    let item = json!({"type": "agent_message", "text": given});
+    let said = json!({"type": "item.completed", "item": item}).to_string();
+    assert_eq!(codex.answered(&said).unwrap(), asked);
 }
 
 #[test]

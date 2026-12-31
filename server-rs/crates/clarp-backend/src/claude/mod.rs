@@ -25,6 +25,11 @@ pub use interpreter::ClaudeInterpreter;
 /// heavyweight coding-agent prompt so TTFT stays low without changing the configured model.
 const READ_SYSTEM_PROMPT: &str = "You are a fast read-only assistant. Follow the user instructions and return only the requested JSON object.";
 
+/// Set for every read-only call. Without it Claude Code puts the file before its model that
+/// somebody names with an `@` in what it is to read, wherever it lies on this computer and
+/// although every tool is off.
+const NO_FILE_BY_NAME: (&str, &str) = ("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1");
+
 /// Environment variables retained for isolated read-only Claude calls.
 const KEPT_APART: [&str; 25] = [
     "PATH",
@@ -409,8 +414,14 @@ impl Backend for Claude {
         Some(Apart {
             launch: self.launched(args, prompt.into_bytes()),
             files: Vec::new(),
+            links: Vec::new(),
             keeps: KEPT_APART.to_vec(),
         })
+    }
+
+    /// `--tools ""`, with no MCP server, no command and no setting of the user's.
+    fn reads_bare(&self) -> bool {
+        true
     }
 
     /// Claude Code stays for the next line of its input, and answers each with a `result`. It
@@ -436,6 +447,7 @@ impl Backend for Claude {
         Some(Apart {
             launch: self.launched(args, Vec::new()),
             files: vec![("system.txt".to_owned(), system)],
+            links: Vec::new(),
             keeps: KEPT_APART.to_vec(),
         })
     }
@@ -470,7 +482,7 @@ impl Claude {
             before_stop: None,
             program: self.program.clone(),
             args,
-            env: Vec::new(),
+            env: vec![(NO_FILE_BY_NAME.0.to_owned(), NO_FILE_BY_NAME.1.to_owned())],
             stdin,
         }
     }

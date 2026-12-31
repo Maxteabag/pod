@@ -67,6 +67,40 @@ pub const NOTHING_TO_ACT_WITH: [&str; 18] = [
     "goals",
     "sleep_tool",
 ];
+/// Leaves such a Codex no place to act in: no files, no shell, whatever it is asked to do there. It
+/// takes a patch from its model also where it offers no tool for one, and though it may write
+/// nothing, what it says of the patch tells whether a file is there and holds a line that was
+/// guessed.
+const NO_PLACE: (&str, &str) = ("CODEX_EXEC_SERVER_URL", "none");
+/// What Codex would tell its model by itself, and does not when it is only to read: the skills on
+/// this computer, each with the path it lies under, what may be done here, and whom it can ask or
+/// send for.
+const NOT_TOLD: [&str; 8] = [
+    "skills.include_instructions=false",
+    "skills.bundled.enabled=false",
+    "include_permissions_instructions=false",
+    "include_apps_instructions=false",
+    "include_collaboration_mode_instructions=false",
+    "agents.enabled=false",
+    "tools.update_plan.enabled=false",
+    "tools.experimental_request_user_input.enabled=false",
+];
+/// Codex's own home then, in the home it is given. The user's holds instructions for every
+/// conversation (`AGENTS.md`) and skills, and no setting leaves the first of them out.
+const HOME_APART: &str = "{dir}/home/.codex";
+/// What is linked there from the user's: the login with the lock it is saved under, which Codex
+/// writes through a link; which computer this is, so that each read is not taken for a new one;
+/// and the models it was told of last.
+const LINKED: [&str; 4] = [
+    "auth.json",
+    "auth.lock",
+    "installation_id",
+    "models_cache.json",
+];
+/// Stands unseen after each `$` of what Codex is to read. Codex puts the whole file of a skill
+/// before its model for `$its-name` in a message, whoever wrote that, and finds the machine's own
+/// skills (`/etc/codex/skills`) whatever its home and its settings are.
+const NO_SKILL: &str = "$\u{2060}";
 /// What of the Host's environment Codex is left with then: where it is, who it runs as,
 /// where its login lies, and how it reaches its provider.
 pub const KEPT_APART: [&str; 22] = [
@@ -132,6 +166,13 @@ impl Default for Codex {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Codex's directory of the user whose home this is.
+fn users_own(home: &Path) -> PathBuf {
+    std::env::var_os(CODEX_HOME)
+        .filter(|dir| !dir.is_empty())
+        .map_or_else(|| home.join(".codex"), PathBuf::from)
 }
 
 /// A value for `-c key=value`, which Codex reads as TOML: a JSON string is a TOML string.
@@ -268,13 +309,8 @@ impl Backend for Codex {
     /// Codex's own directory (`CODEX_HOME`, else `.codex` at home; the agent's own home for
     /// one bound to a provider of its own) holds the login it runs with.
     fn login_file(&self, home: &Path) -> Option<PathBuf> {
-        if let Some(own) = &self.own {
-            return Some(own.home.join("auth.json"));
-        }
-        let dir = std::env::var_os(CODEX_HOME)
-            .filter(|dir| !dir.is_empty())
-            .map_or_else(|| home.join(".codex"), PathBuf::from);
-        Some(dir.join("auth.json"))
+        let own = self.own.as_ref().map(|own| own.home.clone());
+        Some(own.unwrap_or_else(|| users_own(home)).join("auth.json"))
     }
 
     fn interpreter(&self, turn: u64, name: &str) -> Box<dyn Interpreter> {
@@ -336,7 +372,9 @@ impl Backend for Codex {
     /// One `codex exec` that can read and do nothing else: no shell, no tools, no plugins,
     /// no search, none of the user's own settings and rules, a sandbox it may only read in,
     /// and an answer that has to have the shape it is given. As the Python Host starts
-    /// Codex to explain the use of tools (`lib/tool_explanations.py`, `_run_codex`).
+    /// Codex to explain the use of tools (`lib/tool_explanations.py`, `_run_codex`), but with no
+    /// place to act in ([`NO_PLACE`]) and in a home of its own ([`HOME_APART`]): its model is told
+    /// of nothing that is its user's.
     fn reads(&self, reading: &Reading) -> Option<Apart> {
         let mut args: Vec<String> = [
             "exec",
@@ -368,17 +406,22 @@ impl Backend for Codex {
             "mcp_servers={}".to_string(),
             setting("model_instructions_file", "{dir}/instructions.txt"),
         ];
+        settings.extend(NOT_TOLD.map(str::to_string));
         if let Some(effort) = given(&reading.effort) {
             settings.push(setting("model_reasoning_effort", &effort));
         }
-        let mut env = Vec::new();
-        if let Some(own) = &self.own {
+        let mut links = Vec::new();
+        let home = if let Some(own) = &self.own {
             // The provider definition lives in the admitted home. Pin the provider
             // just as for a turn while keeping the read-only sandbox and tool bans.
             args.retain(|arg| arg != "--ignore-user-config");
-            env.push((CODEX_HOME.to_owned(), own.home.display().to_string()));
             settings.push(setting("model_provider", &own.provider));
-        }
+            own.home.display().to_string()
+        } else {
+            let users = users_own(Path::new(&std::env::var_os("HOME").unwrap_or_default()));
+            links.extend(LINKED.map(|name| (format!(".codex/{name}"), users.join(name))));
+            HOME_APART.to_owned()
+        };
         for setting in settings {
             args.push("-c".to_string());
             args.push(setting);
@@ -396,15 +439,27 @@ impl Backend for Codex {
                 before_stop: None,
                 program: self.program.clone(),
                 args,
-                env,
-                stdin: reading.asked.clone().into_bytes(),
+                env: [(CODEX_HOME, home.as_str()), NO_PLACE]
+                    .map(|(name, value)| (name.to_owned(), value.to_owned()))
+                    .to_vec(),
+                stdin: reading.asked.replace('$', NO_SKILL).into_bytes(),
             },
             files: vec![
                 ("schema.json".to_string(), reading.schema.clone()),
                 ("instructions.txt".to_string(), reading.instructions.clone()),
             ],
+            links,
             keeps: KEPT_APART.to_vec(),
         })
+    }
+
+    /// It has no place to act in ([`NO_PLACE`]), every feature that acts is off
+    /// ([`NOTHING_TO_ACT_WITH`]), there is no search and no MCP server, and the sandbox is
+    /// read-only beneath that. One bound to a provider of its own has
+    /// nothing to act with either, but it reads in the home its provider is defined in, and tells
+    /// its model what else stands there.
+    fn reads_bare(&self) -> bool {
+        self.own.is_none()
     }
 
     /// One `codex exec` with everything a turn has: no sandbox, no approval asked for, the
@@ -460,8 +515,7 @@ impl Backend for Codex {
             let text = item["text"].as_str().filter(|text| !text.trim().is_empty());
             text.filter(|_| is_message).map(str::to_string)
         });
-        messages
-            .next_back()
-            .ok_or_else(|| "codex orchestrator returned no agent message".to_string())
+        let said = messages.next_back().map(|said| said.replace(NO_SKILL, "$"));
+        said.ok_or_else(|| "codex orchestrator returned no agent message".to_string())
     }
 }

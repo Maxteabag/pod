@@ -26,10 +26,15 @@ pub struct Reading {
 /// than is named.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Apart {
-    /// `{dir}` in an argument stands for the directory the tool is started in.
+    /// `{dir}` in an argument or a variable stands for the directory that is made for it.
     pub launch: Launch,
     /// The files it is given there, each by its name.
     pub files: Vec<(String, String)>,
+    /// What is linked into a home of its own there (`{dir}/home`), each by its place in it: a
+    /// tool that tells its model what stands in its user's home runs in one that holds its login
+    /// and nothing else. The login is renewed where it lies, so only a tool that saves it through
+    /// a link may be given one. Empty: it runs in its user's home.
+    pub links: Vec<(String, PathBuf)>,
     /// The variables of the environment it is left with.
     pub keeps: Vec<&'static str>,
 }

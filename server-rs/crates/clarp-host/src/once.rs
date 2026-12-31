@@ -17,6 +17,7 @@ mod agent;
 mod conversation;
 mod copied;
 mod open;
+mod place;
 mod reader;
 mod tree;
 
@@ -26,13 +27,15 @@ pub(crate) use conversation::ask_conversation;
 pub use conversation::clear_copies;
 pub(crate) use copied::ask_copy;
 pub(crate) use open::Open;
+pub(crate) use place::{Scratch, a_place, own_home};
 pub(crate) use reader::Reader;
 
+use place::{private_place, set_apart};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use clarp_backend::{Launch, OwnHome, Question, Reading};
+use clarp_backend::{Launch, Question, Reading};
 use tokio::io::AsyncWriteExt as _;
 
 /// The least time a question is given.
@@ -69,15 +72,6 @@ impl Unanswered {
             Self::Failed(failed) => failed.line.clone(),
             Self::TimedOut => "the model did not answer in time".to_string(),
         }
-    }
-}
-
-/// The scratch home is removed when an in-flight model question is cancelled.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -229,48 +223,6 @@ pub fn sweep_routing(root: &Path, now: std::time::SystemTime) {
     }
 }
 
-/// A directory of the Host's own for one question, that nobody else may look into.
-pub(crate) fn a_place(what: &str) -> Result<PathBuf, Unanswered> {
-    private_place(&std::env::temp_dir(), what)
-}
-
-fn private_place(parent: &Path, what: &str) -> Result<PathBuf, Unanswered> {
-    use std::os::unix::fs::DirBuilderExt as _;
-    let place = std::path::absolute(parent)
-        .map_err(|e| Unanswered::NotStarted(e.to_string()))?
-        .join(format!("clarp-{what}-{}", crate::ids::hex(8)));
-    let made = std::fs::DirBuilder::new().mode(0o700).create(&place);
-    made.map_err(|error| Unanswered::NotStarted(format!("{}: {error}", place.display())))?;
-    Ok(place)
-}
-
-/// Makes a tool's own home in `place` (`home`), with what it is given of its user's: the
-/// login linked, the settings copied, and beside it an empty directory to work in
-/// (`work`). What its user has not got is left out. Answers the home.
-pub(crate) fn own_home(place: &Path, given: &OwnHome) -> Result<String, Unanswered> {
-    let failed = |error: std::io::Error| Unanswered::NotStarted(error.to_string());
-    let users = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
-    let home = place.join("home");
-    std::fs::create_dir_all(&home).map_err(failed)?;
-    std::fs::create_dir_all(place.join("work")).map_err(failed)?;
-    let both = given.linked.iter().map(|relative| (relative, true));
-    for (relative, linked) in both.chain(given.copied.iter().map(|relative| (relative, false))) {
-        let (theirs, ours) = (users.join(relative), home.join(relative));
-        if !theirs.exists() {
-            continue;
-        }
-        if let Some(parent) = ours.parent() {
-            std::fs::create_dir_all(parent).map_err(failed)?;
-        }
-        if linked {
-            std::os::unix::fs::symlink(&theirs, &ours).map_err(failed)?;
-        } else {
-            std::fs::copy(&theirs, &ours).map_err(failed)?;
-        }
-    }
-    Ok(home.to_string_lossy().into_owned())
-}
-
 pub(crate) async fn read_on(
     app: &crate::edge::App,
     tool: &str,
@@ -329,26 +281,8 @@ async fn read_answer(
     }
     let scratch = Scratch(a_place("reading")?);
     let place = &scratch.0;
-    // A tool that answers in a home of its own has it here, and works beside it: what it
-    // reads for is not where its login is linked.
-    let (home, default_work) = match tool.own_home().map(|given| own_home(place, &given)) {
-        Some(Ok(home)) => (Some(home), place.join("work")),
-        Some(Err(why)) => {
-            return Err(why);
-        }
-        None => (None, place.clone()),
-    };
-    let works_in = reading
-        .read_dir
-        .as_ref()
-        .filter(|dir| dir.is_dir())
-        .cloned()
-        .unwrap_or(default_work);
-    let at_home = |launch: &mut Launch| {
-        if let Some(home) = &home {
-            launch.env.push(("HOME".to_string(), home.clone()));
-        }
-    };
+    let named = reading.read_dir.as_ref().filter(|dir| dir.is_dir());
+    let works_in = |own: PathBuf| named.cloned().unwrap_or(own);
     // What the tool is asked, as the reference's `json_call` asks it: what a failure's words
     // are held against, also where the tool reads its instructions from a file of its own.
     let prompt = format!(
@@ -358,22 +292,12 @@ async fn read_answer(
     );
     let printed = match tool.reads(reading) {
         Some(apart) => {
-            let here = place.to_string_lossy();
-            let mut launch = apart.launch;
-            for arg in &mut launch.args {
-                *arg = arg.replace("{dir}", &here);
-            }
-            at_home(&mut launch);
+            let (launch, own) = set_apart(place, tool.as_ref(), &apart)?;
             clarp_kernel::janitors::routing_input::check(backend, &launch.args)
                 .map_err(Unanswered::PromptTooLarge)?;
-            let mut given = apart.files.iter();
-            match given.try_for_each(|(name, holds)| std::fs::write(place.join(name), holds)) {
-                Ok(()) => {
-                    let asked = (backend, prompt.as_str());
-                    run_with(shim, &launch, &works_in, within, Some(&apart.keeps), asked).await
-                }
-                Err(error) => Err(Unanswered::NotStarted(error.to_string())),
-            }
+            let asked = (backend, prompt.as_str());
+            let (cwd, keeps) = (works_in(own), Some(apart.keeps.as_slice()));
+            run_with(shim, &launch, &cwd, within, keeps, asked).await
         }
         None => {
             let question = Question {
@@ -383,17 +307,15 @@ async fn read_answer(
             };
             match tool.once(&question) {
                 Some(mut launch) => {
-                    at_home(&mut launch);
+                    let mut own = place.clone();
+                    if let Some(given) = tool.own_home() {
+                        let home = own_home(place, &given)?;
+                        launch.env.push(("HOME".to_string(), home));
+                        own.push("work");
+                    }
                     let _prompt_file = prepare(place, backend, &mut launch, &question.prompt)?;
-                    run_with(
-                        shim,
-                        &launch,
-                        &works_in,
-                        within,
-                        None,
-                        (backend, &question.prompt),
-                    )
-                    .await
+                    let asked = (backend, question.prompt.as_str());
+                    run_with(shim, &launch, &works_in(own), within, None, asked).await
                 }
                 None => Err(none()),
             }

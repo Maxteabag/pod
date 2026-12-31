@@ -297,8 +297,6 @@ pub const ABSENT: &[(&str, &str)] = &[
 /// Names shaped like a variable in a file that reads the environment that are not read from it:
 /// a marker, a word of a protocol, a file's name.
 pub const NOT_READ: &[&str] = &[
-    // Attention arbiter verdict & schema literals, never environment variables.
-    "ASKED_AS",
     // Native artifact / dashboard / widget hooks receive these from the current action and
     // artifact after env_clear. The Host does not read them from its own environment.
     "CLARP_ACTION",
@@ -317,6 +315,9 @@ pub const NOT_READ: &[&str] = &[
     "POD_",
     // Set from the chosen cwd for the shim child, never read from the ambient environment.
     "PWD",
+    // Set for a tool that is only to read, never read from the ambient environment.
+    "CLAUDE_CODE_DISABLE_ATTACHMENTS",
+    "CODEX_EXEC_SERVER_URL",
     "POST",
     "PUSH_NOW",
     "RING_URGENT",

@@ -1491,6 +1491,12 @@ fn a_tool_that_reads_on_is_as_apart_as_one_that_reads_once() {
         claude.reads_on(&reading).unwrap(),
     );
     assert_eq!((on.keeps, &on.launch.env), (once.keeps, &once.launch.env));
+    // Without this a file is read to the model whose path stands after an `@` in a message.
+    let no_file = [(
+        "CLAUDE_CODE_DISABLE_ATTACHMENTS".to_string(),
+        "1".to_string(),
+    )];
+    assert_eq!(on.launch.env, no_file);
     let has = |pair: [&str; 2]| on.launch.args.windows(2).any(|args| args == pair);
     for pair in [
         ["--tools", ""],

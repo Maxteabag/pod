@@ -339,6 +339,7 @@ impl Backend for AgyAcp {
         Some(Apart {
             launch: self.question(&question, true),
             files: Vec::new(),
+            links: Vec::new(),
             keeps: agy::KEPT_APART.to_vec(),
         })
     }
@@ -359,6 +360,7 @@ impl Backend for AgyAcp {
         Some(Apart {
             launch: self.launched(&order, true),
             files: Vec::new(),
+            links: Vec::new(),
             keeps: agy::KEPT_APART.to_vec(),
         })
     }

@@ -390,6 +390,13 @@ pub trait Backend: Send + Sync {
         None
     }
 
+    /// Whether the tool has none of its own tools left when it is held to reading
+    /// ([`Backend::reads`], with no directory named): it answers, and can do nothing else. One
+    /// that keeps any, if only a search of the web, is not shown what a stranger wrote to it.
+    fn reads_bare(&self) -> bool {
+        false
+    }
+
     /// How to start the tool so that it goes on reading: it is given the instructions and the
     /// shape of the answer as it starts, and then one message at a time on its standard input
     /// ([`Backend::next_message`]), each answered before the next. What is said is kept

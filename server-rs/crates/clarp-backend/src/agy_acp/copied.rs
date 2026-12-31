@@ -140,6 +140,7 @@ impl ConversationCopy {
                 ],
             },
             files: Vec::new(),
+            links: Vec::new(),
             keeps: agy::KEPT_APART.to_vec(),
         }
     }

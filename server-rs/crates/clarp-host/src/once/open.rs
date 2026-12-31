@@ -13,7 +13,7 @@ use clarp_backend::{Backend, Reading};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout};
 
-use super::{ChildGroup, Scratch, Unanswered, a_place, command_of, own_home};
+use super::{ChildGroup, Scratch, Unanswered, a_place, command_of, set_apart};
 use crate::edge::App;
 
 /// What is said of a tool that is no longer there, before the rest.
@@ -57,21 +57,7 @@ impl Open {
         };
         let not_started = |why: std::io::Error| Unanswered::NotStarted(why.to_string());
         let place = Scratch(a_place("reading")?);
-        for (file, holds) in &apart.files {
-            std::fs::write(place.0.join(file), holds).map_err(not_started)?;
-        }
-        let here = place.0.to_string_lossy();
-        let mut launch = apart.launch;
-        for arg in &mut launch.args {
-            *arg = arg.replace("{dir}", &here);
-        }
-        // A tool that keeps what it is told in its user's home is given one of its own here.
-        let mut works_in = place.0.clone();
-        if let Some(given) = tool.own_home() {
-            let home = own_home(&place.0, &given)?;
-            launch.env.push(("HOME".to_string(), home));
-            works_in.push("work");
-        }
+        let (launch, works_in) = set_apart(&place.0, tool.as_ref(), &apart)?;
         let mut child = command_of(&app.config.shim, &launch, &works_in, Some(&apart.keeps))?
             .stderr(Stdio::null())
             .spawn()
