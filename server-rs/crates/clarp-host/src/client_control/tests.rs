@@ -6,6 +6,7 @@ fn client_control_routes_are_classified_and_advertised() {
     assert!(FEATURES.contains(&("client_control", 274)));
     assert!(FEATURES.contains(&("client_control_v2", 275)));
     assert!(FEATURES.contains(&("client_control_android", 297)));
+    assert!(FEATURES.contains(&("client_control_state_delta", 344)));
     for path in [
         "devices",
         "devices/{device_id}/state",

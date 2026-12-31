@@ -11,11 +11,13 @@ mod tests;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use tokio::sync::{Mutex, oneshot};
 
 use crate::edge::{ApiError, App};
 use crate::kept::{self, Key, Kind};
+use clarp_kernel::python;
 pub(crate) use cli::tool;
 pub(crate) use http::routes;
 
@@ -158,12 +160,54 @@ pub(crate) async fn reported(app: &App, id: &str) -> Result<Option<Value>> {
     Ok(device.map(|device| device.view(app.clock.now_ms())))
 }
 
-/// Keeps what the app on a device says of itself now.
-pub(crate) async fn report(app: &App, id: &str, state: Value) -> Result<u64> {
+/// Names the command catalog a device has: the same for the same catalog, also after a restart,
+/// and never the same on two devices. `None` where the device never sent one.
+fn catalog_revision(id: &str, commands: &Value) -> Option<String> {
+    commands.is_array().then(|| {
+        let digest = Sha256::new()
+            .chain_update(python::canonical(&json!(id)))
+            .chain_update("\n")
+            .chain_update(python::canonical(commands))
+            .finalize();
+        format!("{digest:x}")
+    })
+}
+
+/// Keeps what the app on a device says of itself now, and answers what the app is told of that.
+pub(crate) async fn report(app: &App, id: &str, state: Value) -> Result<Value> {
     let _guard = app.client_control.writer.lock().await;
+    keep_state(app, id, state).await
+}
+
+/// As [`report`], for a state that names the catalog the device already has here in place of
+/// sending it again. Refused where that is not the very catalog this Host holds for the device.
+async fn report_delta(app: &App, id: &str, mut state: Value) -> Result<Value> {
+    let fields = state
+        .as_object_mut()
+        .ok_or_else(|| bad("invalid_device_state"))?;
+    if fields.contains_key("commands") {
+        return Err(bad("commands_not_allowed"));
+    }
+    let named = fields.shift_remove("catalog_revision");
+    // Held from the comparison to the write, so that no other report changes the catalog between.
+    let _guard = app.client_control.writer.lock().await;
+    let commands = read::<Device>(app, DEVICES, id)
+        .await?
+        .map(|mut device| device.state["commands"].take())
+        .filter(|commands| {
+            catalog_revision(id, commands).is_some_and(|held| named == Some(json!(held)))
+        })
+        .ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "catalog_revision_mismatch"))?;
+    fields.insert("commands".into(), commands);
+    keep_state(app, id, state).await
+}
+
+/// The caller holds the writer.
+async fn keep_state(app: &App, id: &str, state: Value) -> Result<Value> {
+    let catalog = catalog_revision(id, &state["commands"]);
     let (revision, row) = state_row(app, id, state).await?;
     app.fleet.keep_together(vec![row]).await.map_err(storage)?;
-    Ok(revision)
+    Ok(json!({"ok":true,"revision":revision,"catalog_revision":catalog}))
 }
 
 /// Has one device do something, and waits for its receipt for `wait_ms` at most. Answers the

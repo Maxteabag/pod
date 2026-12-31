@@ -5,6 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // `POST /client-control/state/delta`: a device's state without the catalog the Host has of it.
+    ("client_control_state_delta", 344),
     // `POST /browser-handoffs/{id}/cancel` by an agent in its own name, and `cancelled_by`.
     ("agent_browser_handoff_cancel", 343),
     // The rest of the owner's settings and actions, by an agent in its own name: an intention's

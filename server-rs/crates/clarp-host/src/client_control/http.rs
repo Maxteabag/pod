@@ -14,6 +14,7 @@ pub(crate) fn routes() -> Router<App> {
             get(state).put(sync),
         )
         .route("/client-control/state", post(upload))
+        .route("/client-control/state/delta", post(upload_delta))
         .route("/client-control/devices/{device_id}/commands", get(catalog))
         .route("/client-control/devices/{device_id}/ui", get(ui))
         .route("/client-control/schema", get(describe))
@@ -52,6 +53,11 @@ async fn upload(app: State<App>, Json(body): Json<Value>) -> Reply {
     sync(app, Path(id), Json(body)).await
 }
 
+async fn upload_delta(State(app): State<App>, Json(body): Json<Value>) -> Reply {
+    let id = text(&body, "device_id")?.to_owned();
+    report_delta(&app, &id, body).await.map(Json)
+}
+
 async fn catalog(State(app): State<App>, Path(id): Path<String>) -> Reply {
     let d = device(&app, &id).await?;
     Ok(Json(
@@ -69,8 +75,7 @@ async fn ui(State(app): State<App>, Path(id): Path<String>) -> Reply {
 }
 
 async fn sync(State(app): State<App>, Path(id): Path<String>, Json(body): Json<Value>) -> Reply {
-    let revision = report(&app, &id, body).await?;
-    Ok(Json(json!({"ok":true,"revision":revision})))
+    report(&app, &id, body).await.map(Json)
 }
 
 #[derive(Deserialize)]

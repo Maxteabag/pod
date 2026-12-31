@@ -705,3 +705,162 @@ fn audio_find_searches_readable_sessions_without_a_paired_device() {
         json!([])
     );
 }
+
+const DELTA: &str = "/client-control/state/delta";
+
+/// `state` as an app sends it once its catalog is on the Host.
+fn delta(state: &Value, catalog_revision: &Value) -> Value {
+    let mut delta = state.clone();
+    delta.as_object_mut().unwrap().remove("commands");
+    delta["catalog_revision"] = catalog_revision.clone();
+    delta
+}
+
+/// Everything a reader is told of a device, without the time of its last report.
+fn told(host: &Host, id: &str) -> Vec<Value> {
+    ["state", "commands", "ui"]
+        .map(|view| format!("/client-control/devices/{id}/{view}"))
+        .into_iter()
+        .chain([format!("/client-control/schema?device_id={id}")])
+        .map(|path| {
+            let mut answer = host.get(&path);
+            answer.as_object_mut().unwrap().remove("last_seen_ms");
+            answer
+        })
+        .collect()
+}
+
+fn refused(host: &Host, body: &Value) {
+    let (status, answer) = host.ask("POST", DELTA, Some(body));
+    assert_eq!(status, 409, "{answer}");
+    assert_eq!(answer["error"], "catalog_revision_mismatch");
+}
+
+#[test]
+fn a_state_without_its_catalog_is_kept_as_the_full_one_would_be() {
+    let place = Place::new("control-delta");
+    let host = place.start_with_token(OWNER);
+    assert!(
+        host.get("/server-info")["capabilities"]["features"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("client_control_state_delta"))
+    );
+    let (token, _) = pair(&host, "Desktop", "full");
+    let (limited, _) = pair(&host, "Watch", "limited");
+    let mut snapshot = registry();
+    snapshot["commands"][0]["params_schema"]["properties"]["factor"]["multipleOf"] =
+        json!(0.30000000000000004);
+    let full = host.post("/client-control/state", snapshot.clone());
+    assert_eq!(full["ok"], true);
+    assert_eq!(full["revision"], 1);
+    let catalog = &full["catalog_revision"];
+    assert!(catalog.as_str().is_some_and(|c| !c.is_empty()), "{full}");
+    let path = "/client-control/devices/d/state";
+    let (status, put) = host.ask("PUT", path, Some(&snapshot));
+    assert_eq!((status, &put["revision"]), (200, &json!(2)));
+    assert_eq!(&put["catalog_revision"], catalog);
+
+    snapshot["ui"]["composer_text"] = json!("a longer draft");
+    snapshot["settings"]["appearance"]["theme"] = json!("newer");
+    // Everything but the catalog is replaced, so what the app no longer says is gone.
+    snapshot.as_object_mut().unwrap().remove("hosts");
+    let body = delta(&snapshot, catalog);
+    assert_eq!(host.ask_as("", "POST", DELTA, Some(&body)).0, 401);
+    assert_eq!(host.ask_as(&limited, "POST", DELTA, Some(&body)).0, 403);
+    let (status, answer) = host.ask_as(&token, "POST", DELTA, Some(&body));
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(
+        answer,
+        json!({"ok":true,"revision":3,"catalog_revision":catalog})
+    );
+    let mut after_delta = told(&host, "d");
+    assert_eq!(after_delta[0]["commands"], snapshot["commands"]);
+    assert_eq!(after_delta[0]["revision"], 3);
+    host.post("/client-control/state", snapshot.clone());
+    after_delta[0]["revision"] = json!(4);
+    assert_eq!(after_delta, told(&host, "d"));
+
+    // A command of a catalog the delta left out can still be sent.
+    host.post(DELTA, body.clone());
+    host.post(
+        "/client-control/commands",
+        json!({"target":"d","action":"future.zoom"}),
+    );
+
+    // The catalog is kept, so its revision holds over a restart.
+    host.kill();
+    let host = place.start_with_token(OWNER);
+    assert_eq!(host.post(DELTA, body)["revision"], 6);
+    assert_eq!(host.get(path)["commands"], snapshot["commands"]);
+}
+
+#[test]
+fn a_delta_is_refused_unless_it_names_the_catalog_its_device_has() {
+    let place = Place::new("control-delta-refused");
+    let host = place.start_with_token(OWNER);
+    let mut snapshot = registry();
+    // No device, then a device that never said what it can do.
+    refused(&host, &delta(&snapshot, &json!("unknown")));
+    assert_eq!(host.get("/client-control/devices")["devices"], json!([]));
+    let answer = sync(&host, "d", "desktop", "old");
+    assert_eq!(answer["catalog_revision"], Value::Null);
+    refused(&host, &delta(&snapshot, &answer["catalog_revision"]));
+
+    let first = host.post("/client-control/state", snapshot.clone())["catalog_revision"].clone();
+    let mut other = snapshot.clone();
+    other["device_id"] = json!("other");
+    let others = host.post("/client-control/state", other)["catalog_revision"].clone();
+    assert_ne!(first, others, "one catalog on two devices");
+    let mut unnamed = delta(&snapshot, &first);
+    unnamed.as_object_mut().unwrap().remove("catalog_revision");
+    refused(&host, &unnamed);
+    for wrong in [Value::Null, json!(""), json!(1), others] {
+        refused(&host, &delta(&snapshot, &wrong));
+    }
+
+    snapshot["commands"][0]["available"] = json!(false);
+    let second = host.post("/client-control/state", snapshot.clone())["catalog_revision"].clone();
+    assert_ne!(first, second);
+    let before = told(&host, "d");
+    refused(&host, &delta(&snapshot, &first));
+
+    // The catalog itself belongs to a full state, and the rest is checked as there.
+    let mut both = delta(&snapshot, &second);
+    both["commands"] = snapshot["commands"].clone();
+    let (status, answer) = host.ask("POST", DELTA, Some(&both));
+    assert_eq!(status, 400);
+    assert_eq!(answer["error"], "commands_not_allowed");
+    both["commands"] = Value::Null;
+    assert_eq!(host.ask("POST", DELTA, Some(&both)).0, 400);
+    let mut invalid = delta(&snapshot, &second);
+    invalid["ui"]["route"] = json!(1);
+    let (status, answer) = host.ask("POST", DELTA, Some(&invalid));
+    assert_eq!(status, 400);
+    assert_eq!(answer["error"], "invalid_device_state");
+    for body in [json!([]), json!({"catalog_revision":second})] {
+        assert_eq!(host.ask("POST", DELTA, Some(&body)).0, 400);
+    }
+    assert_eq!(told(&host, "d"), before, "a refused delta changes nothing");
+
+    // A receipt may replace the catalog too.
+    let sent = host.post(
+        "/client-control/commands",
+        json!({"target":"d","action":"state.refresh"}),
+    );
+    let command = sent["commands"][0]["command_id"].as_str().unwrap();
+    let mut emptied = snapshot.clone();
+    emptied["commands"] = json!([]);
+    host.post(
+        &format!("/client-control/commands/{command}/receipt"),
+        json!({"device_id":"d","status":"applied","state":emptied}),
+    );
+    refused(&host, &delta(&snapshot, &second));
+    // A catalog of no commands is a catalog.
+    let empty = host.post("/client-control/state", emptied.clone())["catalog_revision"].clone();
+    host.post(DELTA, delta(&emptied, &empty));
+    assert_eq!(
+        host.get("/client-control/devices/d/commands")["commands"],
+        json!([])
+    );
+}

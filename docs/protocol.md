@@ -5234,6 +5234,34 @@ output takes effect immediately. Otherwise the Host runs `command` or uses
 the stored spec. The built-in actions are available alongside custom actions.
 
 
+## What an app reports of itself (feature `client_control`)
+
+`POST /client-control/state`, or `PUT /client-control/devices/{device_id}/state`, keeps what the app on a device
+says of itself: `device_id`, `platform`, `settings`, `ui`, and in `commands` the catalog of what it can do. Each
+report replaces the one before. The answer is `{"ok": true, "revision", "catalog_revision"}`: `revision` counts
+the reports of the device, and `catalog_revision` (contract 344) is a string that names the `commands` the Host now
+has of it, or `null` when the state had none. Older Hosts leave `catalog_revision` out.
+
+### A state without its catalog: `POST /client-control/state/delta` (feature `client_control_state_delta`, Rust Host contract 344)
+
+The catalog is most of a state and seldom changes. While it is the same, send the rest without it:
+
+- The body is the whole state as above, `device_id` included, without `commands` and with the `catalog_revision`
+  the Host last answered for this device. Only the catalog may be left out: any other field that is missing is gone
+  from the state, as in a full report.
+- The Host puts the catalog it holds back in and keeps the state as if it had come in full. The answer is that of a
+  full report, and every read of the device shows the full state, `commands` included.
+- `409 {"error": "catalog_revision_mismatch"}` when the Host does not hold that very catalog for that device: it does
+  not know the device, has no catalog of it, the catalog was changed since (by a full state or a receipt with one),
+  or the revision is missing, empty or another device's. Nothing was changed. Send the full state at once and go on
+  from the `catalog_revision` it answers.
+- `400 {"error": "commands_not_allowed"}` when the body has `commands`, even `null`. A changed catalog goes in a full
+  state. `400` also for a body without `device_id` and, as for a full state, for `invalid_device_state`.
+
+Take `catalog_revision` as it is: do not compute it or read anything out of it. It is the same for the same catalog
+on the same device, also after the Host restarted.
+
+
 ## The original of an uploaded image (feature `upload_original_upgrade`, Rust Host contract 341)
 
 An app can upload a small copy of a picture with `POST /upload`, so the agent has it at once, and send the
