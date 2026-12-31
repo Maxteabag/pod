@@ -1,5 +1,7 @@
 //! What the server lets this run do. What it hears needs a media server, and the sandbox has one.
 use super::*;
+use crate::recording::kept;
+use crate::recording::tests::Here;
 use crate::server::Phase;
 use axum::routing::post;
 use axum::{Json, Router};
@@ -21,22 +23,30 @@ async fn without_news() -> String {
     url
 }
 
-#[tokio::test]
-async fn as_long_as_the_server_answers_it_may_record_without_a_pause() {
-    let server = Server::new(&without_news().await, "scribe-key").unwrap();
-    let job = Job {
+/// To record alice.
+fn job() -> Job {
+    Job {
         call_id: "call_first".to_string(),
         run: "run_one".to_string(),
         phase: Phase::Capture,
         now: 0,
         lease_ms: 2_000,
-        speakers: Vec::new(),
+        speakers: vec![Speaker {
+            user_id: "usr_alice".to_string(),
+            identity: "usr_alice:dev_phone".to_string(),
+        }],
         join: None,
         windows: Vec::new(),
         engine: None,
-    };
+    }
+}
+
+#[tokio::test]
+async fn as_long_as_the_server_answers_it_may_record_without_a_pause() {
+    let server = Server::new(&without_news().await, "scribe-key").unwrap();
+    let job = job();
     let (_ready, is_ready) = watch::channel(true);
-    let (order, mut orders) = watch::channel(OVER);
+    let (order, mut orders) = watch::channel(Orders::over());
     let look = async {
         orders.changed().await.unwrap();
         let mut until = orders.borrow_and_update().record_until.unwrap();
@@ -52,4 +62,68 @@ async fn as_long_as_the_server_answers_it_may_record_without_a_pause() {
         () = stay(&server, &job, is_ready, order) => panic!("it does not stay"),
         () = look => {}
     }
+}
+
+/// Ten milliseconds of alice.
+fn sound(until: Instant) -> Sound {
+    Sound {
+        who: 0,
+        samples: vec![7; 160],
+        until,
+    }
+}
+
+/// Orders to record, or not to, that came at this moment.
+fn orders(since: Instant, records: bool) -> Orders {
+    Orders {
+        since,
+        record_until: records.then(|| since + Duration::from_secs(10)),
+        go_on: true,
+    }
+}
+
+/// How much of alice is written down when `heard` waited while `before` gave way to `now`.
+async fn written(heard: &[Instant], before: Orders, now: Orders) -> usize {
+    let (here, job) = (Here::new(), job());
+    let dir = here.0.join(&job.call_id);
+    let server = Server::new(&without_news().await, "scribe-key").unwrap();
+    // The answer says what time it is there.
+    server.heartbeat(&job, true, None).await.unwrap();
+    let mut notes = Notes::new(&server, &job, dir.clone());
+    let (say, mut sounds) = mpsc::channel(WAITING);
+    for until in heard {
+        say.send(sound(*until)).await.unwrap();
+    }
+    notes.catch_up(&mut sounds, before, now).unwrap();
+    notes.finish().await.unwrap();
+    let kept = kept(&dir, "usr_alice").unwrap().unwrap_or_default();
+    kept.iter().map(|one| one.read().unwrap().len()).sum()
+}
+
+/// Sound and orders come side by side, and it is chance which of them is looked at first.
+#[tokio::test]
+async fn what_held_when_it_was_heard_decides_whether_it_is_written_down() {
+    let order = Instant::now();
+    let earlier = |ms| order.checked_sub(Duration::from_millis(ms)).unwrap();
+    let begun = earlier(1_000);
+    let heard = [
+        earlier(20),
+        earlier(10),
+        order,
+        order + Duration::from_millis(10),
+        order + Duration::from_millis(20),
+    ];
+    let (yes, no) = (orders(order, true), orders(order, false));
+    assert_eq!(
+        written(&heard, orders(begun, false), yes).await,
+        3 * 160,
+        "what was heard since it may be recorded"
+    );
+    assert_eq!(
+        written(&heard, orders(begun, true), no).await,
+        2 * 160,
+        "what was heard until it might not be any more"
+    );
+    assert_eq!(written(&heard, orders(begun, true), yes).await, 5 * 160);
+    assert_eq!(written(&heard, orders(begun, false), no).await, 0);
 }

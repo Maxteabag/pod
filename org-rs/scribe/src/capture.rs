@@ -25,15 +25,21 @@ const GOODBYE: Duration = Duration::from_secs(3);
 /// What the organization server wants of this run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Orders {
+    since: Instant,
     /// Until when it may write down what it hears, if the server says no more.
     record_until: Option<Instant>,
     go_on: bool,
 }
 
-const OVER: Orders = Orders {
-    record_until: None,
-    go_on: false,
-};
+impl Orders {
+    fn over() -> Self {
+        Self {
+            since: Instant::now(),
+            record_until: None,
+            go_on: false,
+        }
+    }
+}
 
 /// Tells the server that this run is there and whether it hears, and passes on what the server
 /// says. Without an answer for as long as the lease is, the run is over.
@@ -65,6 +71,7 @@ async fn stay(
                 held_until = asked + lease;
                 revision = Some(told.revision);
                 orders.send_replace(Orders {
+                    since: Instant::now(),
                     record_until: told.recording.then_some(held_until),
                     go_on: told.go_on,
                 });
@@ -78,7 +85,7 @@ async fn stay(
             }
             Err(why) => {
                 eprintln!("{}: {why}", job.call_id);
-                orders.send_replace(OVER);
+                orders.send_replace(Orders::over());
                 return;
             }
         }
@@ -234,18 +241,32 @@ impl<'a> Notes<'a> {
         }
     }
 
-    fn hear(&mut self, sound: &Sound, until: Option<Instant>) -> Result<(), String> {
-        let (recorder, _) = &mut self.people[sound.who];
-        match self.server.time_at(sound.until) {
-            Some(end_ms) if until.is_some_and(|until| sound.until < until) => {
-                let written = recorder.hear(&sound.samples, end_ms);
-                written.map_err(|err| format!("the recordings: {err}"))
-            }
-            _ => {
-                recorder.close();
-                Ok(())
-            }
+    /// Writes it down if that was allowed when it was heard. `before` held until `now` came: it is
+    /// chance whether a sound or an order is looked at first.
+    fn hear(&mut self, sound: &Sound, before: Orders, now: Orders) -> Result<(), String> {
+        let held = if sound.until < now.since { before } else { now };
+        let is_allowed = held.record_until.is_some_and(|until| sound.until < until);
+        let end_ms = self.server.time_at(sound.until).filter(|_| is_allowed);
+        let Some(end_ms) = end_ms else {
+            self.people[sound.who].0.close();
+            return Ok(());
+        };
+        self.begin()?;
+        let written = self.people[sound.who].0.hear(&sound.samples, end_ms);
+        written.map_err(|err| format!("the recordings: {err}"))
+    }
+
+    /// Takes everything that waits. Most of it was heard while `before` held.
+    fn catch_up(
+        &mut self,
+        sounds: &mut mpsc::Receiver<Sound>,
+        before: Orders,
+        now: Orders,
+    ) -> Result<(), String> {
+        while let Ok(sound) = sounds.try_recv() {
+            self.hear(&sound, before, now)?;
         }
+        Ok(())
     }
 
     /// `None`: nothing is to come from this person now.
@@ -318,8 +339,8 @@ pub async fn capture(
 ) -> Result<bool, String> {
     let (ready, is_ready) = watch::channel(false);
     let (order, orders) = watch::channel(Orders {
-        record_until: None,
         go_on: true,
+        ..Orders::over()
     });
     let work = record(server, job, audio, media_url, ready, orders, closing);
     tokio::pin!(work);
@@ -369,6 +390,7 @@ async fn record(
     }
     let mut connected = true;
     let mut heard_all = false;
+    let mut held = *orders.borrow();
     let whole = loop {
         heard_all = heard_all || hears(&room, speakers);
         let now_is = connected && heard_all;
@@ -380,6 +402,8 @@ async fn record(
                 if changed.is_err() || !now.go_on {
                     break true;
                 }
+                notes.catch_up(&mut sounds, held, now)?;
+                held = now;
                 if now.record_until.is_none() {
                     notes.pause();
                 } else {
@@ -412,8 +436,8 @@ async fn record(
                 Some(_) => {}
             },
             Some(sound) = sounds.recv() => {
-                let until = orders.borrow().record_until;
-                notes.hear(&sound, until)?;
+                let now = *orders.borrow();
+                notes.hear(&sound, held, now)?;
             }
             Some(Count { who, packets, at }) = counts.recv() => notes.count(who, packets, at)?,
             _ = closing.wait_for(|closing| *closing) => break false,
@@ -421,6 +445,8 @@ async fn record(
     };
     ready.send_replace(false);
     drop(ears);
+    let now = *orders.borrow();
+    notes.catch_up(&mut sounds, held, now)?;
     let began = notes.began;
     notes.finish().await?;
     // Whoever is put out does not know yet whether the call is over: the media server may be faster
