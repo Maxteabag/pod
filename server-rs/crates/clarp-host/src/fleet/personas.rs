@@ -8,10 +8,12 @@ use clarp_kernel::{languages, roster};
 use tokio::sync::oneshot;
 
 use crate::agent::Unavailable;
+use crate::bound_privacy::Reader;
 use crate::{ids, wire};
 
 use super::{
-    AgentRecord, Fleet, LOOKS, NotMade, PERSONAS, PersonaRemoval, PersonaSaid, Told, picture_name,
+    AGENTS, AgentRecord, Fleet, LOOKS, NotMade, PERSONAS, PersonaRemoval, PersonaSaid, Told,
+    picture_name,
 };
 
 impl Fleet {
@@ -131,13 +133,15 @@ impl Fleet {
     }
 
     /// The owner makes a persona, or changes one. What is kept is written before anybody
-    /// is told: the picture first, then what names it.
+    /// is told: the picture first, then what names it. A change reaches the agents that go by
+    /// the persona's name, those `by` may read, in the same write ([`Self::following`]).
     pub(super) fn persona_write(
         &mut self,
         original: Option<&str>,
         said: &PersonaSaid,
         fetched: &VoiceCatalogue,
         announce: bool,
+        by: &Reader,
     ) -> Result<Result<serde_json::Value, String>, Unavailable> {
         let file = self.voice_pool_settings();
         let [roster, cartesia, gemini] = crate::owner::personas(&file);
@@ -202,10 +206,28 @@ impl Fleet {
             self.works.blobs.put(&name, bytes).map_err(failed)?;
         }
         let kept = kept.map_err(|error| Unavailable::new(error.to_string()))?;
-        self.store.put(table, id, &kept).map_err(failed)?;
         let told = book.told(&owner, &change.kept);
+        let following = original.map_or_else(Vec::new, |original| {
+            let now = told["name"].as_str().unwrap_or("");
+            match (self.book.worn(&owner, original), book.worn(&owner, now)) {
+                (Some(before), Some(now)) => self.following(original, &before, &now, by),
+                _ => Vec::new(),
+            }
+        });
+        let mut writes = vec![(table.to_string(), id.clone(), Some(kept))];
+        for (_, record) in &following {
+            let agent =
+                serde_json::to_vec(record).map_err(|error| Unavailable::new(error.to_string()))?;
+            writes.push((AGENTS.to_string(), record.agent_id.clone(), Some(agent)));
+        }
+        self.store.put_together(&writes).map_err(failed)?;
         self.book = Arc::new(book);
         self.publish();
+        for (at, record) in following {
+            // Its own thread has the change before the next message it is given.
+            let (took, _taken) = oneshot::channel();
+            self.replaced(at, record, took);
+        }
         let kind = if original.is_none() {
             "persona-created"
         } else {
@@ -217,6 +239,46 @@ impl Fleet {
                 .publish(wire::roster_personas(kind), self.now_ms());
         }
         Ok(Ok(told))
+    }
+
+    /// The agents a change of the persona `name` changes, each with its place and as it is to
+    /// be kept. What an agent was given itself stays its own ([`personas::Worn::following`]).
+    fn following(
+        &self,
+        name: &str,
+        before: &personas::Worn,
+        now: &personas::Worn,
+        by: &Reader,
+    ) -> Vec<(usize, AgentRecord)> {
+        let members = self.members.iter().enumerate();
+        members
+            .filter(|(_, member)| {
+                let record = &member.record;
+                !record.is_janitor
+                    && !record.is_oracle_internal
+                    && member.agent.accepting_work().is_ok()
+                    && roster::same_name(&record.persona, name)
+                    && crate::bound_privacy::may_read(by, record)
+            })
+            .filter_map(|(at, member)| {
+                let mut record = member.record.clone();
+                let worn = personas::Worn {
+                    personality: record.personality.clone(),
+                    voice_id: record.voice_id.clone(),
+                    avatar_symbol: record.avatar_symbol.clone(),
+                    avatar: record.avatar.clone(),
+                };
+                let next = worn.following(before, now);
+                if next == worn {
+                    return None;
+                }
+                record.personality = next.personality;
+                record.voice_id = next.voice_id;
+                record.avatar_symbol = next.avatar_symbol;
+                record.avatar = next.avatar;
+                Some((at, record))
+            })
+            .collect()
     }
 
     /// A picture made for a contact, kept in this turn: on the contact where it is still the
@@ -441,7 +503,7 @@ impl Fleet {
             name,
             ..PersonaSaid::default()
         };
-        let made = self.persona_write(None, &said, fetched, false)?;
+        let made = self.persona_write(None, &said, fetched, false, &Reader::Owner)?;
         Ok(made
             .ok()
             .and_then(|persona| persona["name"].as_str().map(str::to_string)))

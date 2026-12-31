@@ -112,7 +112,7 @@ fn answers(host: &Host, session: &str, text: &str) -> usize {
 }
 
 /// Sends `word` and waits for its answer and the end of its turn.
-fn asked(host: &Host, session: &str, word: &str) {
+pub(super) fn asked(host: &Host, session: &str, word: &str) {
     host.send(session, word, word);
     let answer = format!("said-{word}");
     wait_for(&answer, || answers(host, session, &answer) == 1);

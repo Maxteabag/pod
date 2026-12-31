@@ -92,7 +92,11 @@ pub(crate) async fn made(app: &App, asked: &Map<String, Value>) -> Result<Value,
     let voice = text(asked, "voice_id").trim().to_string();
     let voice = if voice == "{}" { String::new() } else { voice };
     let fetched = app.mouth.cached_voice_names().0;
-    let made = app.fleet.persona_write(None, said(asked, voice), fetched);
+    // Nobody goes by a persona that is new: whoever asks, no agent is changed.
+    let by = crate::bound_privacy::Reader::Owner;
+    let made = app
+        .fleet
+        .persona_write(None, said(asked, voice), fetched, by);
     let persona = made.await?.map_err(refused)?;
     // A persona made without a picture and without a symbol is asked one, unless the request
     // says not to (`generate_avatar: false`); nothing waits for it.
@@ -110,21 +114,26 @@ pub(crate) async fn made(app: &App, asked: &Map<String, Value>) -> Result<Value,
 }
 
 /// `POST /personas/update` with `{original_name, name, voice_id, ...}`. A signed agent may
-/// change an entry in this shared catalog under the same rules as the owner.
+/// change an entry in this shared catalog under the same rules as the owner. The agents that
+/// go by the persona's name change with it, but for what they were given themselves; an
+/// agent's change leaves out one whose words it may not read.
 async fn update(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    crate::controls::MutationCaller::from_request(&app, &principal, &headers).await?;
+    let by = crate::controls::MutationCaller::from_request(&app, &principal, &headers).await?;
     let asked = object(&body)?;
     let original = text(&asked, "original_name");
     let fetched = app.mouth.cached_voice_names().0;
     let voice = text(&asked, "voice_id");
-    let changed = app
-        .fleet
-        .persona_write(Some(original), said(&asked, voice), fetched);
+    let changed = app.fleet.persona_write(
+        Some(original),
+        said(&asked, voice),
+        fetched,
+        by.into_reader(),
+    );
     let persona = changed.await?.map_err(refused)?;
     Ok(Json(json!({ "persona": persona })))
 }

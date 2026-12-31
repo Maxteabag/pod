@@ -304,10 +304,12 @@ for line in sys.stdin:
         assert "threadId" not in params, params
         thread = "thread-" + str(os.getpid())
         note("threads", f"start {thread} model={params.get('model')}")
+        note("instructions", str(params.get("developerInstructions")))
         result = {"thread": {"id": thread}}
     elif method == "thread/resume":
         thread = params["threadId"]
         note("threads", f"resume {thread} model={params.get('model')}")
+        note("instructions", str(params.get("developerInstructions")))
         result = {"thread": {"id": thread}}
     elif method == "turn/start":
         text = params["input"][0]["text"]
@@ -390,7 +392,7 @@ pub(super) fn lane_place(name: &str, settings: &str) -> (Place, Vec<(String, Str
     (place, world)
 }
 
-fn start_lane_host(place: &Place, world: &[(String, String)]) -> Host {
+pub(super) fn start_lane_host(place: &Place, world: &[(String, String)]) -> Host {
     let world: Vec<(&str, &str)> = world
         .iter()
         .map(|(key, value)| (key.as_str(), value.as_str()))

@@ -440,18 +440,21 @@ impl FleetHandle {
     }
 
     /// Makes a persona, or changes the one named `original`. The inner error is why not,
-    /// in the Python Host's words. Answers the persona as an app is told it.
+    /// in the Python Host's words. Answers the persona as an app is told it. A change reaches
+    /// the agents that go by its name, where `by` may read them.
     pub async fn persona_write(
         &self,
         original: Option<String>,
         said: PersonaSaid,
         fetched: VoiceCatalogue,
+        by: crate::bound_privacy::Reader,
     ) -> Result<Result<serde_json::Value, String>, Unavailable> {
         self.ask(|answer| Ask::PersonaWrite {
             original,
             said,
             fetched,
             announce: true,
+            by,
             answer,
         })
         .await
@@ -469,6 +472,7 @@ impl FleetHandle {
             said,
             fetched,
             announce: false,
+            by: crate::bound_privacy::Reader::Owner,
             answer,
         })
         .await

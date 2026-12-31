@@ -119,9 +119,10 @@ pub struct AgentRecord {
     /// `{}` is the Python Host's word for none of its own.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub voice_id: String,
-    /// How it speaks: the clause its tool is told with its name. It is the agent's from
-    /// the day it is made, and stays when the agent is given another name. Empty: as the
-    /// persona of its name speaks.
+    /// How it speaks: the clause its tool is told with its name. A copy of its persona's
+    /// changes when the persona of its name is changed; one the agent was given itself does
+    /// not. It stays when the agent is given another name. Empty: as the persona of its name
+    /// speaks.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub personality: String,
     /// How much it says while it works, when its answer is read aloud: from 0, a line when
@@ -132,8 +133,8 @@ pub struct AgentRecord {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub avatar_symbol: String,
     /// The digest of the picture it has of its own: the one it was given when it was made,
-    /// else the one its persona had then. It is kept under that digest, and the beginning
-    /// of it is what the picture's address carries.
+    /// else its persona's, which changes with the persona. It is kept under that digest, and
+    /// the beginning of it is what the picture's address carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar: Option<String>,
     /// The portraits it keeps: the picture it wears, once a change has recorded it, and

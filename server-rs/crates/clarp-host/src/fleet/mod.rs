@@ -520,10 +520,11 @@ impl Fleet {
                     said,
                     fetched,
                     announce,
+                    by,
                     answer,
                 } => {
                     let written =
-                        self.persona_write(original.as_deref(), &said, &fetched, announce);
+                        self.persona_write(original.as_deref(), &said, &fetched, announce, &by);
                     let _ = answer.send(written);
                 }
                 Ask::PictureMade {

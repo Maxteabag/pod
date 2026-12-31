@@ -3394,6 +3394,11 @@ stored values to the map shape and writes only rows that sound the same under ev
   the incoming map is removed. Without `base_voice_id` nothing is removed by its absence; an
   empty value for a provider removes it. Only the incoming value is read by its form: an edit
   never moves a stored value to another provider.
+  The agent that goes by the persona's name, archived or not, changes with it (`personality`,
+  `voice_id` per provider, `avatar_symbol` with the picture) wherever it still has what the
+  persona had, and its tool is told from its next turn on in the same conversation. What the
+  agent was given itself stays, and so does its name. An agent's edit leaves out a private
+  agent that it may not read.
 
 ### A working voice for every new agent and contact (feature `voice_pool`)
 

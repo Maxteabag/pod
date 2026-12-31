@@ -50,6 +50,10 @@ impl MutationCaller {
         self.reader.agent_id()
     }
 
+    pub(crate) fn into_reader(self) -> Reader {
+        self.reader
+    }
+
     pub(crate) fn may_read(&self, record: &AgentRecord) -> bool {
         bound_privacy::may_read(&self.reader, record)
     }

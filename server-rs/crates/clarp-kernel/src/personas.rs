@@ -23,6 +23,9 @@ use sha2::{Digest, Sha256};
 
 use crate::{portraits, python, said};
 
+mod worn;
+pub use worn::Worn;
+
 fn lists() -> &'static Value {
     static LISTS: LazyLock<Value> = LazyLock::new(|| {
         serde_json::from_str(include_str!("persona-lists.json")).unwrap_or(Value::Null)
@@ -479,6 +482,18 @@ impl Book {
             .find(|made| made.persona_id == persona_id)?
             .avatar
             .clone()
+    }
+
+    /// What an agent that goes by this name has a copy of; `None` where no persona has it.
+    pub fn worn(&self, owner: &Owner<'_>, name: &str) -> Option<Worn> {
+        let persona = self.named(owner, name)?;
+        let of_persona = |key: &str| persona[key].as_str().unwrap_or("").to_string();
+        Some(Worn {
+            personality: of_persona("personality"),
+            voice_id: of_persona("voice_id"),
+            avatar_symbol: of_persona("avatar_symbol"),
+            avatar: self.picture_of(owner, &of_persona("id")),
+        })
     }
 
     /// The voices of Cartesia's that personas have: what a new persona is not given first.

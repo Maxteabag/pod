@@ -268,6 +268,8 @@ pub(super) enum Ask {
         /// Whether the apps are told the personas changed: not for a contact minted for an
         /// agent, of which the Python Host tells them nothing.
         announce: bool,
+        /// Who asks: a change reaches no agent whose words they may not read.
+        by: crate::bound_privacy::Reader,
         answer: Answer<Result<serde_json::Value, String>>,
     },
     /// A picture made for a contact (`persona_avatar_generation.generate_for_persona`): kept

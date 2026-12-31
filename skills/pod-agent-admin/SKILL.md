@@ -269,6 +269,22 @@ pod-admin persona delete "Nora"                     # refused while a chat uses 
 An edit keeps what you do not name. Of a built-in persona only the symbol can be changed, and none can
 be deleted. Delete a persona only when the user asked for it.
 
+An edit also changes the agent that goes by the persona's name, archived or not: personality, voices,
+symbol and picture, from its next turn on and in the same conversation. No new chat and no relaunch
+is needed. Three things do not change:
+
+- What the agent has of its own, such as a personality given to `POST /agents` or a voice set for it
+  alone. An agent whose copy was already out of date on an older Host counts as this: give it its
+  persona again, conversation kept, with `POST /agent-assign`
+  `{"session": "...", "mode": "choose", "name": "<persona>"}`. That replaces its own personality,
+  voice and picture too.
+- The agent's name. After `--name`, rename the agent as well (`pod-admin agent rename`), or later
+  edits do not reach it.
+- A private agent whose words you may not read. Only the user's own edit reaches it.
+
+Claude and Codex agents are told their personality. OpenCode, Antigravity, Muse and Grok agents are
+told only their name, so there an edit changes voice and picture alone.
+
 ## Archiving and restoring agents
 
 On a Rust Host with `archive_by_anyone` (contract 200), any agent may archive or restore any

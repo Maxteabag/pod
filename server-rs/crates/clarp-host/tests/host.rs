@@ -295,6 +295,8 @@ mod pairing_identity;
 mod peer_snapshot;
 #[path = "host/peers_named.rs"]
 mod peers_named;
+#[path = "host/persona_edit.rs"]
+mod persona_edit;
 #[path = "host/pictures.rs"]
 mod pictures;
 #[path = "host/plan_closed.rs"]
@@ -24096,7 +24098,7 @@ fn the_owner_makes_changes_and_removes_a_persona_and_an_agent_can_be_it() {
 }
 
 #[test]
-fn an_agent_made_as_a_persona_takes_on_what_the_persona_has_and_keeps_it() {
+fn an_agent_made_as_a_persona_takes_on_what_the_persona_has_and_changes_with_it() {
     let place = Place::new("as-persona");
     let args = place.root.join("args");
     let claude = place.root.join("claude");
@@ -24231,7 +24233,7 @@ fn an_agent_made_as_a_persona_takes_on_what_the_persona_has_and_keeps_it() {
     assert_eq!(told_last(), "You are Scout. Personality: curious.");
 
     // The persona is changed, and its removal is refused while a chat uses it (issue 314):
-    // the agent stays who it was made as.
+    // the agent changes with it.
     let (status, changed) = ask(
         "/personas/update",
         json!({
@@ -24244,14 +24246,17 @@ fn an_agent_made_as_a_persona_takes_on_what_the_persona_has_and_keeps_it() {
         host.ask("DELETE", "/personas/Scout", None),
         (409, json!({ "error": "contact is in use by a chat" }))
     );
-    assert_eq!(row(&host, &scout), listed);
+    let listed = row(&host, &scout);
+    assert_eq!(listed["voice_id"], changed["persona"]["voice_id"]);
+    let face = format!("/avatars/{id}?v=b2917681b4f4fee3");
+    assert_eq!(listed["avatar_url"], json!(face));
     let picture = fetch(&host, "secret", "GET", &face, &[], b"");
     assert_eq!(
         (picture.status, picture.text().as_str()),
-        (200, "a made-up picture")
+        (200, "another picture")
     );
     turn(&scout, "m2");
-    assert_eq!(told_last(), "You are Scout. Personality: curious.");
+    assert_eq!(told_last(), "You are Scout. Personality: another.");
 
     // An agent made as a persona that is built in has that persona's voices, and the
     // symbol the owner gave the persona.
