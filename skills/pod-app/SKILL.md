@@ -5,7 +5,7 @@ description: Discover and run Pod iOS, Android and Desktop commands, inspect liv
 
 # Pod app control
 
-Use on a Host advertising `client_control` (contract 274+) with an iOS, Android or Desktop app that publishes device state (Android needs `client_control_android`, contract 297+). The CLI uses the current turn's Host and credentials. No approval step is needed. An agent that works for an organization (`multi_org`, contract 345) is refused all of it with exit 77: the app is the user's own.
+Use on a Host advertising `client_control` (contract 274+) with an iOS, Android or Desktop app that publishes device state (Android needs `client_control_android`, contract 297+). The CLI uses the current turn's Host and credentials. No approval step is needed. An agent that works for an organization (`multi_org`, contract 346) is refused all of it with exit 77: the app is the user's own.
 
 **Inspect first.** Run `pod-app devices --json`, then `pod-app state --device ID --json` and `pod-app schema --device ID --json`. Use the actual device ID, setting paths, Host IDs and supported actions. Schema lists the Host vocabulary and the online clients' supported actions. State is the last report. Online means seen within 90 seconds. Ask for a new report with `pod-app do state.refresh --device ID`.
 
@@ -222,3 +222,25 @@ a private copy. Send to Agent attaches the existing file to the selected
 same-Host chat without sending the draft. Use `uploads.refresh` to reload.
 With the directory open, `uploads.delete` with `{"id":"UPLOAD_ID"}` shows a
 confirmation on the file row. A command receipt alone does not confirm deletion.
+
+### Desktop organizations
+
+On Desktop builds advertising `org.switch`, device state lists the member's
+organizations under `organizations`: `org_id`, `origin`, `name`, `role`,
+`active`, `signed_in` and `unseen` (rooms and artifacts there with something
+new). While the Organization page is open, `organization_page` has its `tab`,
+the open `artifact` with its `revision`, and the `status` or `error` it shows.
+
+- Show another one: `pod-app do org.switch --params '{"org_id":"ID"}' --device ID`.
+  Add `"origin"` from the state when two organizations have the same ID.
+- Start joining: `pod-app do org.join --params '{"link":"INVITATION"}' --device ID`
+  opens the form with the invitation filled in. It does not join. The user reads
+  where it leads and presses the button. Never repeat an invitation in chat.
+- Share a document: run `pod-app nav organization --device ID`, then `org.switch`
+  to the organization, then `org.share_artifact` with `org_id`, `title` and
+  `content`. Optional: `summary`, `content_type` (default `text/markdown`) and
+  `scope` (`org` by default, `private` or `group:SLUG`). It is refused when that
+  organization is not on screen. Read `organization_page` for the outcome.
+
+Sharing publishes to other people. Do it when the user asked for that document to
+go to that organization and audience.
