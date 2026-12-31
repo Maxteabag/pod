@@ -255,7 +255,7 @@ async fn an_agent_that_is_sent_away_ends_what_it_was_at_and_the_other_goes_on() 
         match (is_of(reading, HERS), before) {
             (true, 0) => return wants("run_shell", "make release", "", ""),
             (true, _) => {
-                let _ = wait.lock().unwrap().recv_timeout(Duration::from_secs(20));
+                let _ = wait.lock().unwrap().recv_timeout(PATIENCE);
             }
             _ => {}
         }

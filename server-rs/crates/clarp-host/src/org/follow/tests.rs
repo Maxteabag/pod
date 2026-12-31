@@ -8,7 +8,6 @@ mod watching;
 
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use axum::http::Method;
 use clarp_backend::Reading;
@@ -16,7 +15,7 @@ use clarp_org::{Asked, RoomAnswer};
 use clarp_protocol::requests::CreateAgentRequest;
 use serde_json::{Value, json};
 
-use crate::org::testing::{Host, OrgServer, Printed, Says, done, settled, until};
+use crate::org::testing::{Host, OrgServer, PATIENCE, Printed, Says, done, settled, until};
 
 const HERS: &str = "agent-alice";
 const ROOM: &str = "room-shared";
@@ -171,7 +170,7 @@ impl Scene {
         let wait = Mutex::new(wait);
         self.answers(move |reading, before| {
             if before == 0 {
-                let _ = wait.lock().unwrap().recv_timeout(Duration::from_secs(20));
+                let _ = wait.lock().unwrap().recv_timeout(PATIENCE);
             }
             answer(reading, before)
         });

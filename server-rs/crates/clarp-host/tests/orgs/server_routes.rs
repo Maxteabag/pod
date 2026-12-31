@@ -66,7 +66,8 @@ fn done(status: u16, body: Value) -> Answer {
     Ok((status, Json(body)).into_response())
 }
 
-/// Writes down every request, and answers none of them while the server is away.
+/// Writes down every request, and answers none of them while the server is away, nor one that it
+/// was asked just before.
 async fn kept(In(world): In<Arc<World>>, request: Request, next: Next) -> Response {
     let (parts, body) = request.into_parts();
     let bytes = axum::body::to_bytes(body, usize::MAX).await.unwrap();
@@ -97,20 +98,20 @@ async fn kept(In(world): In<Arc<World>>, request: Request, next: Next) -> Respon
         }
     }
     let answer = next.run(Request::from_parts(parts, bytes.into())).await;
-    let lost = {
+    let (lost, away) = {
         let mut state = world.state();
         let lost = like(&state.lost);
         if lost {
             state.lost = None;
             state.held = state.then_held.take();
         }
-        lost
+        (lost, state.away)
     };
-    // Something between the two gave up.
-    if lost {
-        StatusCode::BAD_GATEWAY.into_response()
-    } else {
-        answer
+    match (lost, away) {
+        // Something between the two gave up.
+        (true, _) => StatusCode::BAD_GATEWAY.into_response(),
+        (false, true) => refused(503, "unavailable").into_response(),
+        (false, false) => answer,
     }
 }
 

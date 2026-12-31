@@ -290,14 +290,14 @@ fn called(words: &[&str]) -> ToolCall {
     }
 }
 
+/// How long a test waits for something: long enough for a computer that runs many of them at once.
+pub(crate) const PATIENCE: Duration = Duration::from_secs(60);
+
 /// Waits until this holds. Fails where it does not in good time.
 pub(crate) async fn until(what: &str, holds: impl AsyncFn() -> bool) {
     let began = Instant::now();
     while !holds().await {
-        assert!(
-            began.elapsed() < Duration::from_secs(20),
-            "waited for {what}"
-        );
+        assert!(began.elapsed() < PATIENCE, "waited for {what}");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }

@@ -16,7 +16,7 @@ use clarp_org::{Asked, RoomAnswer};
 use clarp_protocol::requests::CreateAgentRequest;
 use serde_json::{Value, json};
 
-use crate::org::testing::{Host, OrgServer, Printed, Says, done, settled, until};
+use crate::org::testing::{Host, OrgServer, PATIENCE, Printed, Says, done, settled, until};
 
 const HERS: &str = "agent-alice";
 const ROOM: &str = "room-shared";
@@ -484,7 +484,7 @@ async fn a_halt_ends_the_answer_under_way() {
     let (go, wait) = std::sync::mpsc::channel::<()>();
     let wait = Mutex::new(wait);
     scene.answers(move |_, _| {
-        let _ = wait.lock().unwrap().recv_timeout(Duration::from_secs(10));
+        let _ = wait.lock().unwrap().recv_timeout(PATIENCE);
         says("Too late.")
     });
     scene.bob("@agent-alice think about it.");

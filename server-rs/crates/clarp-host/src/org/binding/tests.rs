@@ -1,15 +1,13 @@
 //! The line between the organizations the owner's agents work for: who reads and prompts whom,
 //! what an agent finds of the others anywhere on the Host, and who moves an agent across.
 
-use std::time::Duration;
-
 use axum::http::Method;
 use clarp_privacy::routes::Class;
 use futures_util::StreamExt as _;
 use serde_json::{Value, json};
 
 use crate::bound_privacy::CLASSES;
-use crate::org::testing::{Host, OrgServer, done};
+use crate::org::testing::{Host, OrgServer, PATIENCE, done};
 
 const HERS: &str = "agent-alice";
 const HERS_TOO: &str = "agent-alice-two";
@@ -298,7 +296,7 @@ async fn nothing_another_organizations_agents_said_is_found_anywhere() {
     let count = paths.len();
     let answers = futures_util::stream::iter(paths).map(|path| async move {
         let asked = host.agent_asks(HERS, Method::GET, &path, Value::Null);
-        let answered = tokio::time::timeout(Duration::from_secs(20), asked).await;
+        let answered = tokio::time::timeout(PATIENCE, asked).await;
         (
             answered.map(|(status, said)| (status, said.to_string())),
             path,

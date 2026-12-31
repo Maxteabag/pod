@@ -11,7 +11,7 @@ async fn one_person_does_not_have_an_agent_answer_without_end() {
     let wait = Mutex::new(wait);
     scene.answers(move |_, before| {
         if before == 0 {
-            let _ = wait.lock().unwrap().recv_timeout(Duration::from_secs(20));
+            let _ = wait.lock().unwrap().recv_timeout(PATIENCE);
         }
         says(&format!("Answer {}.", before + 1))
     });
