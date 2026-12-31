@@ -149,11 +149,65 @@ redaction rules. These endpoints require a signed-in internal user's device.
 
 ## 5. Shared Artifacts Library
 
-- `POST /v1/artifacts` -> `{"title":"...","summary":"...","content_type":"text/html|text/markdown|application/json","content":"...","scope":"private|group:<slug>|org|room:<room_id>","source_room_id":"...","source_agent":"..."}` -> `201 {"artifact_id":"...","sha256":"...","created_at":MS}`
-- `GET /v1/artifacts?scope=...&q=...` -> lists/searches artifacts visible to caller (strict ACL enforcement: `engineering` member cannot see `group:sales` artifacts; `external_guest` cannot see `org` artifacts).
-- `GET /v1/artifacts/:id` -> returns full artifact (`403` if unauthorized).
-- An artifact of the scope `room:<room_id>` is read by those who read that room, and listed only for `scope=room:<room_id>`. See [Direct messages](#files-and-artifacts).
-- `kind=<artifact_kind>` lists only those that the server made itself as something. The one kind today is `call_transcript`, of [calls](#the-transcript).
+The [guide](../../org-rs/docs/live-artifacts.md) shows how to use it, and every request, answer and refusal has an example in [`fixtures/artifact-refs-v1`](fixtures/README.md).
+A server that has all of it names `artifact_refs` among the capabilities of its peer card, and says there in `limits.media_bytes` how large a file may be.
+
+**There is one of each artifact.** To share it lets somebody read or change that one, and nothing is copied. So a new version reaches everybody under the same ID, and whoever is shut out has nothing left to read.
+
+### Publish, find and change
+
+- `POST /v1/artifacts` takes `title`, `scope` (`private`, `org`, `group:<slug>` or `room:<room_id>`) and at least one of `content`, `payload` and `media_id` (`400 missing_content`), and if wanted `summary`, `content_type`, `artifact_kind`, `version_label`, `scope_role`, `members`, `source_room_id`, `source_agent` and `updated_by_agent` -> `201` with the artifact.
+- `GET /v1/artifacts?scope=&kind=&q=` -> `{"artifacts":[...]}`: what the caller may read, the newest first, without its `content`. `kind` is an `artifact_kind`. What belongs to a room is listed only for `scope=room:<room_id>`. See [Direct messages](#files-and-artifacts).
+- `GET /v1/artifacts/:id` -> the artifact with its `content`. `403 forbidden` without access, `404 artifact_not_found`.
+- `artifact_kind` is its maker's word for what it is, such as `podcast`, `video` or `report`, so that a client opens it as that. It has at most 64 characters and changes only together with the content (`400 invalid_artifact_kind`). `call_transcript` is for what the server wrote of [a call](#the-transcript). `null` is none.
+- `payload` is a JSON object with what its kind needs beside the text, such as chapters or a duration. It comes back as it was sent, and has at most 1 MiB (`413 payload_too_large`, `400 invalid_payload`). The server looks in it for [files](#files) and at nothing else.
+- `version_label`, such as `v2`, is what its writer calls this version (at most 40 characters, `400 invalid_version_label`).
+- `PUT /v1/artifacts/:id` changes the fields that it names. `null` takes away the `media_id`, `payload`, `artifact_kind` or `version_label`. It says which revision the change was made from, in `If-Match` or as `expected_revision` (`428 revision_required`, `400 invalid_revision`). Where somebody else was first, nothing is stored: `409 revision_conflict` with `current_revision` and its `ETag`.
+- With `"on_conflict":"merge"` the server puts the two together itself, at once and by fixed rules, which [`fixtures/merge-v1`](fixtures/README.md) has as cases.
+  - Text comes together by its lines, a `payload` that names no file by its topmost fields, and `title`, `summary` and `version_label` each by itself: `200` with `"merged_from":[7,8]`, the revision that was changed and the one it was put into.
+  - Where both changed the same place: `409 revision_conflict` with `conflicts`, which names `content`, `payload`, `title`, `summary` or `version_label`. Nothing is stored.
+  - A file and its `payload` are one, because chapters belong to their recording. Of two, the one that was written last stands, with its title, summary and label, and the other is in the history: `200` with `"replaced_revision":8`.
+- `DELETE /v1/artifacts/:id` by its owner -> `{"ok":true,"artifact_id"}`, and the same again. Its text, all of its revisions, whom it was shared with and the files that nothing else shows are gone from the server.
+
+### Who may read and change it
+
+| Role | |
+| --- | --- |
+| `view` | Reads it as it is and as it was, with its files |
+| `edit` | Changes and restores it as well |
+| `owner` | Decides who else may, and deletes it |
+
+- `scope` says for whom it is: `private` for its owner and those named in `members`, `org` for all members, `group:<slug>` for that group and the administrators. `scope_role` is what everybody in the scope may do. Left out, it is `edit`, and `view` where the scope is `private`. Someone named in `members` has the higher one of the two roles.
+- A guest reads what somebody shared with them by name, and never more (`400 guest_view_only`).
+- `GET /v1/artifacts/:id/sharing`, for whoever may read it -> `{"artifact_id","owner_user_id","scope","scope_role","members":[{"user_id","display_name","role"}],"mode","shared_count","sharing_revision","can_manage","my_role"}`. `mode` is `private`, `members`, `group`, `org` or `room`. Whoever may decide is told of all `members`. Anybody else finds only themselves there, and `null` as `shared_count`. Every artifact has the same in `scope`, `members` and `sharing`.
+- `PUT /v1/artifacts/:id/sharing` `{"scope","scope_role","members":[{"user_id","role"}],"expected_sharing_revision"}` replaces all of it at once, by its owner (`403 not_artifact_owner`). `428 revision_required`, `409 sharing_conflict` with how it is now, `400 unknown_member`, `invalid_role` and `invalid_scope`, and what publishing in that scope refuses.
+- To take it back, send `private` and no members. From that moment on nobody else reads it, finds it, opens its files or is told of it.
+- What was shared with somebody by name ends with their membership. When its owner has left, an administrator who could read it all along can take access away, and give none.
+- What belongs to a room is for the room alone (`400 dm_scope_fixed`), and a transcript is changed and shared by nobody (`403 transcript_fixed`).
+
+### Revisions
+
+- `GET /v1/artifacts/:id/revisions?before=&limit=` -> `{"artifact_id","revisions":[...],"has_more"}`, the latest first, and without `limit` all of them. Each has `revision`, `version_label`, `title`, `summary`, `sha256`, `media_id`, `updated_at`, `updated_by`, `updated_by_name`, `updated_by_agent` and `restored_from`.
+- `GET /v1/artifacts/:id/revisions/:revision` -> the whole artifact as it was then, and shared as it is now. `404 revision_not_found`.
+- `POST /v1/artifacts/:id/restore` `{"revision":3,"expected_revision":7,"updated_by_agent":null}` -> `200` with the artifact at revision 8 and `"restored_from":3`. Nothing in the history changes. If it is like that already, it stays at revision 7. `409 revision_conflict`.
+- `updated_by` is the member. `updated_by_agent` is the agent that wrote for them, by what their Host says of it, and so only a Host or a runner sends it (`400 agent_name_not_allowed`, `invalid_agent_name`). Clients show both, as in `agent-alice (alice's agent)`, and the agent never as a person.
+
+### Files
+
+- `POST /v1/media` takes the bytes of a file, at most 75 MiB (`413 media_too_large`) -> `201 {"media_id","sha256","size_bytes","content_type"}`.
+- An artifact has a file in `media_id`, and names others as `/v1/media/<media_id>`, in its text or anywhere in its `payload`. One that its writer may not read is refused, with `404 media_not_found`, and in a payload with `400 media_not_readable`. A text that names such a file opens it to nobody.
+- A file opens to its sender, and to whoever reads an artifact that shows it or did at an earlier revision. It is kept for as long as one does, so that a version from before plays when it is restored. One that no artifact has ever shown is open to every member who has its ID.
+- `GET /v1/media/:id` with `Range` for one part -> `206` with `Content-Range`, or `416 range_not_satisfiable`. `If-Range` takes the `ETag`. Who may read it is asked for each part.
+
+### What changes are told
+
+`GET /v1/events` tells whoever may read the artifact at that moment:
+
+- `artifact_created` and `artifact_updated` with `artifact_id`, `org_id`, `revision`, `restored_from`, `updated_at`, `updated_by`, `updated_by_agent`, `title`, `artifact_kind`, `version_label`, `content_type`, `media_id`, `sha256` and `source_room_id`. Of what belongs to a room, all that says what it is about is `null`.
+- `artifact_access_changed` `{"org_id","artifact_id","access":"none|view|edit","sharing_revision","ts_ms"}`, only to the one whose access it is, whether its owner changed it, their group or their role.
+- `artifact_deleted` `{"org_id","room_id":null,"artifact_id","deleted_by","ts_ms"}` to all who could read it.
+
+After `none` every read is `403 forbidden`, and after a deletion `404 artifact_not_found`. A client takes away its saved copy in both cases.
 
 ---
 
@@ -333,9 +387,10 @@ Only a person lets an agent in, in an app of theirs. The server cannot tell what
 - `POST /v1/media?room_id=<room_id>` sends a file to the room. It has a `media_id` of its own, whatever else has the same bytes, and only those who read the room can open it. Everybody else gets `403 media_forbidden`.
 - An artifact with `"scope":"room:<room_id>"` belongs to the room. What names a direct message as its `source_room_id` has that scope and no other, and a file of the room is shown only by an artifact of the room (`400 dm_scope_required`). It is taken out of the room by no change (`400 dm_scope_fixed`), and neither a grant nor a front desk opens it. To show it to others, publish a new one.
 - To send a file: upload it with `room_id`, publish an artifact with that `media_id` and the scope of the room, and post a message that names the artifact.
+- An artifact from elsewhere is posted as it is, and stays the one there is. When a person posts one that they own, the other person may `view` it from then on, and hears so with `artifact_access_changed`. Its owner [takes that back](#who-may-read-and-change-it) like anything else. A message from an agent, or one that names what somebody else owns, gives nobody access.
 - `GET /v1/artifacts` without a scope, or with another one, never lists what belongs to a room, not even for those who read it. With `scope=room:<room_id>` it does, and answers `403` to whoever may not enter.
 - The room is asked first, whatever the artifact says of itself. One with the scope `org` that was made in a direct message is still read by nobody but those in it.
-- `artifact_kind` is `null` for what a member or an agent published. The server sets it on what it made itself.
+- The two of them, and their agents, change and restore it like any other. Whoever published it can delete it.
 
 ### `dm_updated`
 

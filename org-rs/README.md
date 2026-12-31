@@ -22,7 +22,7 @@ Keep `managed_mode` true and `allow_raw_models` explicitly false in organization
 
 [Propose a reusable skill or ask a team front desk](docs/team-sharing.md). Members choose their subscriptions. A desk answers from approved group publications and sends requests for judgment to its designated owner.
 
-[Publish an artifact that stays current](docs/live-artifacts.md). Every change is a revision that readers hear of at once. Pictures, videos and other files travel with it.
+[Publish an artifact that stays current](docs/live-artifacts.md), for everybody, a group or just some people. There is one of each, so every change reaches them all at once, and earlier versions can be brought back. Podcasts, videos and other files travel with it.
 
 ## Administration
 
