@@ -12,7 +12,7 @@ use super::join::{Way, invite, join, leave};
 use super::members::Membership;
 use super::server::OrgRefusal;
 use super::who::{Asker, Wants};
-use super::{artifacts, binding, rooms, settings, shield};
+use super::{artifacts, binding, follow, rooms, settings, shield};
 use crate::bound_privacy::Reader;
 use crate::edge::{ApiError, App};
 
@@ -24,6 +24,7 @@ pub(crate) fn routes() -> Router<App> {
         .route("/agent-org", post(bind))
         .merge(rooms::routes())
         .merge(artifacts::routes())
+        .merge(follow::routes())
         .merge(settings::routes())
         .merge(shield::routes())
 }

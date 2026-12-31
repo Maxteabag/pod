@@ -13,7 +13,10 @@ use crate::org::who::Asker;
 mod ending;
 mod first;
 mod going;
+mod heard;
+mod news;
 mod reading;
+mod theirs;
 mod together;
 mod wall;
 
@@ -151,6 +154,14 @@ impl Scene {
         let what = format!("revision {revision} there");
         until(&what, async || copy()["revision"] == revision).await;
         copy()
+    }
+
+    /// The names of what is kept here of the organization's artifacts in this folder.
+    fn kept(&self, folder: &str) -> Vec<String> {
+        let folder = self.host.app.org.folder("org-alpha").unwrap().join(folder);
+        let all = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        let names = all.map(|entry| entry.file_name().into_string().unwrap());
+        names.filter(|name| name != "index.json").collect()
     }
 
     /// Somebody there changed it, and this Host hears of it.

@@ -91,6 +91,11 @@ fn a_wait_for_a_card_is_asked_again_through_a_restart_and_nothing_else_is() {
         "a card is never made twice"
     );
     assert_eq!(wait(&[]), None);
+    // Who waits for what happens in an organization does so until somebody ends it.
+    let watch = |list: &[&str]| wait_ends("pod-admin", &args(list));
+    assert_eq!(watch(&["org", "watch", "--timeout", "60", "--once"]), minutes(1));
+    assert_eq!(watch(&["org", "watch"]), Some(Duration::from_secs(u64::MAX)));
+    assert_eq!(watch(&["org", "pull"]), None);
     let ring = args(&["call", "ring", "--wait", "--reason", "x"]);
     assert_eq!(
         wait_ends("clarp-admin", &ring),
@@ -699,6 +704,8 @@ fn write_tool_classification_and_unanswered_readback_hint() {
             &["org", "artifact", "show", "art_1"],
             &["org", "artifact", "revisions", "art_1"],
             &["org", "shield", "status"],
+            &["org", "watch", "--room", "r"],
+            &["org", "subscriptions"],
         ] {
             assert!(!is_write_tool(admin, &s(read)), "{read:?}");
         }
@@ -710,6 +717,9 @@ fn write_tool_classification_and_unanswered_readback_hint() {
             &["org", "room", "send", "--room", "r", "--text", "hi"],
             &["org", "room", "stop", "--room", "r"],
             &["org", "artifact", "share", "artifact-1"],
+            &["org", "pull"],
+            &["org", "subscribe", "--scope", "org"],
+            &["org", "unsubscribe", "sub_1"],
             &["org", "shield", "test"],
         ] {
             assert!(is_write_tool(admin, &s(write)), "{write:?}");

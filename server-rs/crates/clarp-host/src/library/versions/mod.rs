@@ -283,7 +283,7 @@ pub(crate) async fn publish(
     edit: Edit,
     access: render_spec::Access,
 ) -> Result<Value, ApiError> {
-    let keeps_chapters = measured::fill(app, member, id, &mut data).await;
+    let keeps_chapters = measured::fill(app, member, id, &mut data, &edit.by).await;
     let side = sides::side_of(&edit.by);
     let want = Want::Update {
         artifact_id: id.to_owned(),
@@ -312,11 +312,11 @@ pub(crate) fn checked(
     member: &Member,
     id: &str,
     data: Map<String, Value>,
-    expected: Option<u64>,
+    edit: &Edit,
     published: &MediaBook,
 ) -> Result<Artifact, ApiError> {
     let view = member.agent.view();
-    let book = &view.books.artifacts;
+    let book = sides::ground(&view.books.artifacts, id, &edit.by);
     let mut ctx = Ctx {
         now_ms: app.clock.now_ms(),
         token_hex: &mut ids::hex,
@@ -327,7 +327,7 @@ pub(crate) fn checked(
         body: &|_| None,
     };
     let next = book
-        .still_at(id, expected)
+        .still_at(id, edit.expected)
         .and_then(|()| book.update(id, &Value::Object(data), &mut ctx));
     next.map(|made| made.artifact).map_err(conflict)
 }

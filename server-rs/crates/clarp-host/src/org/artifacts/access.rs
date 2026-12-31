@@ -11,6 +11,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use clarp_org::follow::{Placed, To};
 use serde_json::Value;
 
 use super::held;
@@ -22,21 +23,40 @@ use crate::org::routes::beside;
 use crate::org::server::OrgRefusal;
 use crate::org::who::{Asker, Wants};
 
-/// Where an artifact is kept. That it is a chat's, and which one's, never changes.
+/// Where an artifact is kept. That it is a chat's, and which one's, never changes; under which
+/// other scope it is may, and this is what it was when it was last heard of.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Place {
-    room: Option<String>,
+pub(in crate::org) struct Place {
+    scope: String,
+    /// The chat it was made in, where it was in one.
+    from_room: Option<String>,
     created_at: i64,
 }
 
 impl Place {
-    fn of(artifact: &Value) -> Option<Self> {
-        let scope = artifact["scope"].as_str()?;
+    pub(super) fn of(artifact: &Value) -> Option<Self> {
         Some(Self {
-            room: scope.strip_prefix("room:").map(str::to_owned),
+            scope: artifact["scope"].as_str()?.to_owned(),
+            from_room: artifact["source_room_id"].as_str().map(str::to_owned),
             // One that does not say when it was made was made before anybody sat down.
             created_at: artifact["created_at"].as_i64().unwrap_or(0),
         })
+    }
+
+    /// The chat it belongs to, where it is one's.
+    fn room(&self) -> Option<&str> {
+        self.scope.strip_prefix("room:")
+    }
+
+    /// Whether the artifact with this id, which is kept here, is among what `to` names. `group` is
+    /// the group whose chat that is ([`To::has`]).
+    pub(in crate::org) fn is_among(&self, id: &str, to: &To, group: Option<&str>) -> bool {
+        let placed = Placed {
+            id,
+            scope: &self.scope,
+            from_room: self.from_room.as_deref(),
+        };
+        to.has(&placed, group)
     }
 }
 
@@ -56,11 +76,16 @@ impl Shelf {
         held(&self.0).remove(id);
     }
 
-    fn place(&self, id: &str) -> Option<Place> {
+    pub(in crate::org) fn place(&self, id: &str) -> Option<Place> {
         held(&self.0).get(id).cloned()
     }
 
-    fn takes(&self, listed: &Value) {
+    /// The chat it belongs to, as far as is known.
+    pub(super) fn room_of(&self, id: &str) -> Option<String> {
+        self.place(id)?.room().map(str::to_owned)
+    }
+
+    pub(super) fn takes(&self, listed: &Value) {
         for row in listed["artifacts"].as_array().into_iter().flatten() {
             if let Some(id) = row["id"].as_str() {
                 self.is_at(id, row);
@@ -71,7 +96,7 @@ impl Shelf {
 
 /// What of an organization's artifacts somebody may read.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Reads {
+pub(in crate::org) enum Reads {
     /// All that this computer's sign-in can: the owner.
     Everything,
     /// That, and of a chat what was put into it since this agent sits there.
@@ -91,7 +116,7 @@ pub(super) fn no_such_artifact() -> OrgRefusal {
 }
 
 /// Asks for a list, and remembers where everything on it is kept.
-async fn listed(org: &Arc<Membership>, path: String) -> Result<Value, OrgRefusal> {
+pub(super) async fn listed(org: &Arc<Membership>, path: String) -> Result<Value, OrgRefusal> {
     let of = org.clone();
     beside(move || {
         let listed = of.server().get(&path)?;
@@ -101,15 +126,24 @@ async fn listed(org: &Arc<Membership>, path: String) -> Result<Value, OrgRefusal
     .await
 }
 
+/// What a chat has, as far as this member may read it.
+pub(super) async fn in_room(org: &Arc<Membership>, room: &str) -> Result<Value, OrgRefusal> {
+    listed(org, under(&format!("room:{room}"))).await
+}
+
 /// The list of what is kept under a scope, as an address names it.
 fn under(scope: &str) -> String {
+    format!("/v1/artifacts?{}", query(scope))
+}
+
+/// The same as the query of the address alone.
+pub(super) fn query(scope: &str) -> String {
     let mut asked = url::form_urlencoded::Serializer::new(String::new());
-    asked.append_pair("scope", scope);
-    format!("/v1/artifacts?{}", asked.finish())
+    asked.append_pair("scope", scope).finish()
 }
 
 impl Reads {
-    pub(super) fn of(app: &App, asker: &Asker, org_id: &str) -> Result<Self, OrgRefusal> {
+    pub(in crate::org) fn of(app: &App, asker: &Asker, org_id: &str) -> Result<Self, OrgRefusal> {
         asker.may(app, Wants::Published(org_id))?;
         Ok(match &asker.0 {
             Reader::Agent { agent_id, .. } if asker.may(app, Wants::Out(org_id)).is_ok() => {
@@ -172,6 +206,37 @@ impl Reads {
         }
     }
 
+    /// Whether this one hears what is said in a room.
+    pub(in crate::org) async fn hears(
+        &self,
+        app: &App,
+        org: &Membership,
+        room_id: &str,
+    ) -> Result<bool, OrgRefusal> {
+        Ok(match self {
+            Self::Everything => true,
+            Self::Inside { .. } => {
+                let seats = self.seats(app, &org.org_id()).await?;
+                seats.iter().any(|seat| seat.room_id == room_id)
+            }
+            Self::Published => false,
+        })
+    }
+
+    /// Whether this one could read what was kept here, for as long as it was.
+    pub(in crate::org) async fn had(
+        &self,
+        app: &App,
+        org: &Membership,
+        was: &Place,
+    ) -> Result<bool, OrgRefusal> {
+        Ok(match self {
+            Self::Everything => true,
+            Self::Inside { .. } => sits_there(was, &self.seats(app, &org.org_id()).await?),
+            Self::Published => is_published(&was.scope),
+        })
+    }
+
     /// Whether a row of a list is for this one.
     fn shows(&self, row: &Value, seats: &[Seat]) -> bool {
         let scope = row["scope"].as_str().unwrap_or_default();
@@ -209,11 +274,11 @@ impl Reads {
 /// Whether what is kept here is no chat's, or came to one after an agent with these seats sat down
 /// there.
 fn sits_there(place: &Place, seats: &[Seat]) -> bool {
-    let Some(room) = &place.room else {
+    let Some(room) = place.room() else {
         return true;
     };
     let mut seats = seats.iter();
-    seats.any(|seat| seat.room_id == *room && place.created_at >= seat.seated_at_ms)
+    seats.any(|seat| seat.room_id == room && place.created_at >= seat.seated_at_ms)
 }
 
 #[cfg(test)]

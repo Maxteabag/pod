@@ -84,7 +84,7 @@ pub(super) struct OrgTold {
 }
 
 #[derive(Clone)]
-enum To {
+pub(super) enum To {
     /// Whoever may read this artifact when it is told.
     Readers(String),
     These(BTreeSet<String>),
@@ -254,7 +254,7 @@ impl State {
         row
     }
 
-    fn tells(&mut self, name: &'static str, data: Value, to: To) {
+    pub(super) fn tells(&mut self, name: &'static str, data: Value, to: To) {
         self.told.push(OrgTold { name, data, to });
     }
 
@@ -305,7 +305,13 @@ impl State {
         let file = media.map(|id| self.file(by.person, id)).transpose()?;
         let scope = asked["scope"].as_str().unwrap_or("private").to_owned();
         if let Some(room) = scope.strip_prefix("room:") {
-            self.enters(by.person, room)?;
+            self.enters_as(by, room)?;
+        }
+        // What was made between two people stays with the two.
+        let from = asked["source_room_id"].as_str();
+        let of_two = from.filter(|room| self.rooms.get(*room).is_some_and(|room| room.kind == "dm"));
+        if of_two.is_some_and(|room| scope != format!("room:{room}")) {
+            return Err(refused(400, "dm_scope_required"));
         }
         let members = match self.before_refs {
             true => BTreeMap::new(),
@@ -590,7 +596,8 @@ impl State {
     // ---- calls -------------------------------------------------------------------------------------
 
     /// Writes down what was said in a call of a room, and tells those who are in it.
-    fn transcribed(&mut self, room_id: &str, by: &str, text: &str, transcript: &str) -> String {
+    /// What was said in a call, as an artifact of its room's.
+    pub(super) fn transcript_of(&mut self, room_id: &str, by: &str, text: &str) -> String {
         let id = random("art_");
         let artifact = json!({
             "id": id, "artifact_id": id, "org_id": self.org_id, "scope": format!("room:{room_id}"),
@@ -610,14 +617,6 @@ impl State {
         };
         self.artifacts.insert(id.clone(), kept);
         self.told_of("artifact_created", &id);
-        let data = json!({
-            "org_id": self.org_id, "room_id": room_id, "call_id": random("call_"),
-            "state": "ended", "media": "audio", "caller_user_id": by, "expires_at": now_ms(),
-            "transcript_state": transcript, "revision": 9,
-        });
-        let people = self.people.keys().filter(|who| self.enters(who, room_id).is_ok());
-        let people: BTreeSet<String> = people.cloned().collect();
-        self.tells("call_updated", data, To::These(people));
         id
     }
 }
@@ -685,12 +684,23 @@ impl OrgServer {
         made["id"].as_str().unwrap().to_owned()
     }
 
-    /// The same with every field an artifact can have.
+    /// The same with every field an artifact can have. Where it names an agent, that one's Host
+    /// publishes it.
     pub fn publishes(&self, person: &str, made: Value) -> Value {
-        let by = By { person, host: true };
-        let made = self.state().publish(by, &made);
+        let host = !made["updated_by_agent"].is_null();
+        let made = self.state().publish(By { person, host }, &made);
         self.told();
         made.unwrap_or_else(|why| panic!("{}", why.1))
+    }
+
+    /// From where its stream was asked for, each time.
+    pub fn listened(&self) -> Vec<Option<u64>> {
+        self.state().listened.clone()
+    }
+
+    /// How much its stream has told so far.
+    pub fn told_so_far(&self) -> u64 {
+        self.state().told.len() as u64
     }
 
     /// Has somebody there change an artifact, on top of the revision it has.
@@ -703,8 +713,8 @@ impl OrgServer {
         let done = {
             let mut state = self.state();
             let now = state.artifacts[id].now()["revision"].as_u64();
-            let by = By { person, host: true };
-            state.revise(by, id, &change, now)
+            let host = !change["updated_by_agent"].is_null();
+            state.revise(By { person, host }, id, &change, now)
         };
         self.told();
         done.unwrap_or_else(|why| panic!("{}", why.1))
@@ -772,12 +782,5 @@ impl OrgServer {
     /// Has it be a server from before artifacts were shared by reference.
     pub fn before_refs(&self) {
         self.state().before_refs = true;
-    }
-
-    /// Has a call in a room be over and written down. `state` is what is told of the text.
-    pub fn transcribed(&self, room_id: &str, by: &str, text: &str, state: &str) -> String {
-        let id = self.state().transcribed(room_id, by, text, state);
-        self.told();
-        id
     }
 }

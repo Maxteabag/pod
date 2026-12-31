@@ -68,7 +68,7 @@ pub(super) fn can_sit(record: &AgentRecord) -> Result<(), OrgRefusal> {
 
 impl Mind {
     /// The agent's model, where its organization lets a turn of it run now. `Err`: why not.
-    pub(super) async fn of(app: &App, record: &AgentRecord) -> Result<Self, String> {
+    pub(in crate::org) async fn of(app: &App, record: &AgentRecord) -> Result<Self, String> {
         let governing = app.governing(record.org_id.as_deref());
         if let Some(why) = governing.forbids(&record.backend) {
             return Err(why);

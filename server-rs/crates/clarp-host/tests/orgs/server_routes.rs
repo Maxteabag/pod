@@ -18,6 +18,7 @@ use axum::{Json, Router};
 use futures_util::stream;
 use serde_json::{Map, Value, json};
 
+use super::artifacts::By;
 use super::{Invitation, Received, Refused, SignIn, Told, World, artifacts, named, random, refused};
 
 type Answer = Result<Response, Refused>;
@@ -48,6 +49,8 @@ pub(super) fn served(world: Arc<World>) -> Router {
         .route("/v1/rooms/{id}/events", get(events))
         .route("/v1/rooms/{id}/stop", post(stop))
         .route("/v1/rooms/{id}/resume", post(resume))
+        .route("/v1/rooms/{id}/agents", get(agents))
+        .route("/v1/calls/{id}/transcript", get(transcript))
         .merge(artifact_routes::routes())
         .layer(middleware::from_fn_with_state(world.clone(), kept))
         .layer(DefaultBodyLimit::disable())
@@ -109,6 +112,11 @@ fn signed_in(world: &World, headers: &HeaderMap) -> Result<(SignIn, bool), Refus
         .ok_or_else(|| refused(401, "unauthorized"))
 }
 
+/// Who asks, and whether by a Host.
+fn by(world: &World, headers: &HeaderMap) -> Result<(String, bool), Refused> {
+    signed_in(world, headers).map(|(who, themselves)| (who.person, !themselves))
+}
+
 fn person(world: &World, headers: &HeaderMap) -> Result<String, Refused> {
     signed_in(world, headers).map(|(who, _)| who.person)
 }
@@ -132,7 +140,14 @@ async fn member(In(world): In<Arc<World>>, Path(id): Path<String>, headers: Head
     person(&world, &headers)?;
     let state = world.state();
     let who = state.people.get(&id).ok_or_else(|| refused(404, "member_not_found"))?;
-    done(200, json!({ "user_id": who.id, "display_name": who.name, "role": who.role }))
+    // What they are there, as the organization calls it.
+    let role = match who.role.as_str() {
+        "owner" => "org_owner",
+        "admin" => "org_admin",
+        "guest" => "external_guest",
+        role => role,
+    };
+    done(200, json!({ "user_id": who.id, "display_name": who.name, "role": role }))
 }
 
 async fn discovery(In(world): In<Arc<World>>) -> Answer {
@@ -282,12 +297,12 @@ async fn invite(In(world): In<Arc<World>>, headers: HeaderMap, Json(asked): Json
 // ---- rooms -------------------------------------------------------------------------------------
 
 async fn rooms(In(world): In<Arc<World>>, headers: HeaderMap) -> Answer {
-    let who = person(&world, &headers)?;
+    let (who, host) = by(&world, &headers)?;
     let state = world.state();
     let mine = state
         .rooms
         .keys()
-        .filter(|id| state.enters(&who, id).is_ok());
+        .filter(|id| state.enters_as(By { person: &who, host }, id).is_ok());
     let rows: Vec<Value> = mine.map(|id| state.room_row(id)).collect();
     done(200, json!({ "rooms": rows }))
 }
@@ -308,8 +323,8 @@ async fn say(
     headers: HeaderMap,
     Json(asked): Json<Value>,
 ) -> Answer {
-    let who = person(&world, &headers)?;
-    let message = world.state().take(&who, &id, &asked)?;
+    let (who, host) = by(&world, &headers)?;
+    let message = world.state().take(By { person: &who, host }, &id, &asked)?;
     world.told();
     done(201, message)
 }
@@ -320,9 +335,9 @@ async fn history(
     Query(asked): Query<Asked>,
     headers: HeaderMap,
 ) -> Answer {
-    let who = person(&world, &headers)?;
+    let (who, host) = by(&world, &headers)?;
     let state = world.state();
-    state.enters(&who, &id)?;
+    state.enters_as(By { person: &who, host }, &id)?;
     let number = |key: &str, otherwise: u64| {
         asked
             .get(key)
@@ -365,6 +380,23 @@ async fn resume(In(world): In<Arc<World>>, Path(id): Path<String>, headers: Head
     done(200, json!({ "ok": true, "room_id": id, "stopped": false }))
 }
 
+async fn agents(In(world): In<Arc<World>>, Path(id): Path<String>, headers: HeaderMap) -> Answer {
+    let (who, host) = by(&world, &headers)?;
+    let state = world.state();
+    state.enters_as(By { person: &who, host }, &id)?;
+    done(200, json!({ "agents": state.agents(&id) }))
+}
+
+async fn transcript(
+    In(world): In<Arc<World>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Answer {
+    let (who, host) = by(&world, &headers)?;
+    let transcript = world.state().transcript(By { person: &who, host }, &id)?;
+    done(200, transcript)
+}
+
 /// A room's stream: what was said since the message named, and then what happens.
 async fn events(
     In(world): In<Arc<World>>,
@@ -372,13 +404,13 @@ async fn events(
     Query(asked): Query<Asked>,
     headers: HeaderMap,
 ) -> Answer {
-    let who = person(&world, &headers)?;
+    let who = by(&world, &headers)?;
     let heard = headers.get("last-event-id").and_then(|id| id.to_str().ok());
     let after = heard.or(asked.get("after_seq").map(String::as_str));
     let after: Option<u64> = after.map(|after| after.parse().unwrap());
     let (missed, at, cut) = {
         let state = world.state();
-        state.enters(&who, &id)?;
+        state.enters_as(By { person: &who.0, host: who.1 }, &id)?;
         let missed: Vec<Told> = after.map_or_else(Vec::new, |after| {
             let these = state
                 .log
@@ -392,6 +424,7 @@ async fn events(
     let follow = Follow {
         world,
         news,
+        who,
         room: id,
         waiting: missed.into_iter(),
         at,
@@ -411,6 +444,8 @@ async fn events(
 struct Follow {
     world: Arc<World>,
     news: tokio::sync::watch::Receiver<u64>,
+    /// Who listens, and whether by a Host.
+    who: (String, bool),
     room: String,
     waiting: std::vec::IntoIter<Told>,
     /// Where in the log this one has come to.
@@ -427,7 +462,9 @@ impl Follow {
             self.news.borrow_and_update();
             {
                 let state = self.world.state();
-                if state.cut != self.cut {
+                let (person, host) = (self.who.0.as_str(), self.who.1);
+                let enters = state.enters_as(By { person, host }, &self.room).is_ok();
+                if state.cut != self.cut || !enters {
                     return None;
                 }
                 let new: Vec<Told> = state.log[self.at.min(state.log.len())..].to_vec();

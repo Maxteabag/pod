@@ -16,7 +16,8 @@ use super::access::Reads;
 use super::media::{Files, valid};
 use super::meant::Meant;
 use super::settle::named_as_agent;
-use super::{links, serve, sharing};
+use super::theirs::{self, Written};
+use super::{links, pull, serve, sharing};
 use crate::bound_privacy::{Reader, may_read};
 use crate::edge::{ApiError, App};
 use crate::fleet::Member;
@@ -40,6 +41,7 @@ pub(in crate::org) fn routes() -> Router<App> {
         .route("/orgs/{org_id}/artifacts/{id}/sharing", get(readers).put(share_with))
         .route("/orgs/{org_id}/artifacts/{id}/media", get(own_file))
         .route("/orgs/{org_id}/artifacts/{id}/media/{media_id}", get(file))
+        .route("/orgs/{org_id}/pull", post(bring))
 }
 
 /// An answer with what others wrote in it, for whoever may read that.
@@ -95,6 +97,7 @@ async fn list(
     let asked = only(query.as_deref(), &["q", "scope", "kind"]);
     let mut listed = reads.list(&app, &org, scope.as_deref(), &asked).await?;
     let here = names_here(&app, &asker, &org_id);
+    let kept = theirs::Theirs::of(&app.org, &org_id)?.ids();
     let files = Files::of(&app.org, &org_id)?;
     for row in listed["artifacts"].as_array_mut().into_iter().flatten() {
         let of_it = serve::rows(&files, None, row);
@@ -110,6 +113,8 @@ async fn list(
         }
         if let Some((_, local)) = here.iter().find(|(there, _)| *there == id) {
             fields.insert("local_id".to_owned(), json!(local));
+        } else if kept.contains(&id) {
+            fields.extend(theirs::beside_it(&app, &asker, &org_id, &id).into_iter().flatten());
         }
     }
     Ok(told(&asker, &reads, &org_id, "artifacts of the organization", listed))
@@ -117,14 +122,14 @@ async fn list(
 
 /// What the artifacts of this computer that are shared there are called here, by the ids they have
 /// there: those whoever asks may read.
-fn names_here(app: &App, asker: &Asker, org_id: &str) -> Vec<(String, String)> {
-    let theirs = |id: &str| {
+pub(super) fn names_here(app: &App, asker: &Asker, org_id: &str) -> Vec<(String, String)> {
+    let is_theirs = |id: &str| {
         let holder = crate::library::holder_of(app, id);
         holder.is_some_and(|holder| may_read(&asker.0, &holder.record))
     };
     let of_it = links(app).into_iter().filter(|(_, link)| link.org_id == org_id);
     of_it
-        .filter(|(id, link)| !link.org_artifact_id.is_empty() && theirs(id))
+        .filter(|(id, link)| !link.org_artifact_id.is_empty() && is_theirs(id))
         .map(|(id, link)| (link.org_artifact_id, id))
         .collect()
 }
@@ -160,6 +165,8 @@ async fn read(
         let here = meant.here.as_ref();
         if let Some(here) = here.filter(|here| may_read(&asker.0, &here.member.record)) {
             fields.insert("local_id".to_owned(), json!(here.artifact.artifact_id));
+        } else if meant.here.is_none() {
+            fields.extend(theirs::beside_it(&app, &asker, &org_id, &meant.id).into_iter().flatten());
         }
     }
     let what = "an artifact of the organization";
@@ -322,7 +329,8 @@ async fn create(
 
 /// `PUT /orgs/{org_id}/artifacts/{id}` `{title, summary, content, content_type, version_label,
 /// expected_revision}`: changes one, on top of the revision the caller has read. What somebody
-/// else changed since stays, where the two go together.
+/// else changed since stays, where the two go together. What an agent writes into one of somebody
+/// else's while the server does not answer is sent once it does.
 async fn change(
     State(app): State<App>,
     Path((org_id, id)): Path<(String, String)>,
@@ -346,6 +354,17 @@ async fn change(
     let meant = Meant::of(&app, &org_id, &id)?;
     meant.opens(&app, &asker).await?;
     let agent = asker.agent(&app);
+    if let Some(agent) = agent.as_ref().filter(|_| meant.here.is_none()) {
+        let written = theirs::write(&app, &meant, agent, fields, expected).await?;
+        return Ok(Json(match written {
+            Written::There(made) => done(made, &taken_out),
+            Written::Waits(edit) => json!({
+                "ok": true, "sent": false, "taken_out": taken_out.row(),
+                "org_sync": theirs::told(&app, &org_id, &meant.id, Some(&edit)),
+                "note": theirs::not_sent_yet(&org_id),
+            }),
+        }));
+    }
     let (org, path) = (meant.org.clone(), format!("/v1/artifacts/{}", meant.id));
     let made = beside(move || {
         if org.card()?.refs {
@@ -396,6 +415,17 @@ async fn restore(
     let made = made.await;
     meant.changed(&app);
     Ok(Json(done(made?, &TakenOut::default())))
+}
+
+/// `POST /orgs/{org_id}/pull` `{artifact_id}`, `{room_id}`, `{all: true}` or nothing: what is new
+/// there for whoever asks.
+async fn bring(
+    State(app): State<App>,
+    Path(org_id): Path<String>,
+    asker: Asker,
+    body: axum::body::Bytes,
+) -> Result<Json<Value>, ApiError> {
+    Ok(Json(pull::pull(&app, &asker, &org_id, &fields(&body)?).await?))
 }
 
 /// `GET /orgs/{org_id}/artifacts/{id}/sharing`: who can read it.

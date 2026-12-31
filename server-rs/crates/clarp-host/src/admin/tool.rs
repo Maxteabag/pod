@@ -10,6 +10,7 @@ use super::commands::peer_command;
 use super::marked_request;
 use super::save::Called;
 use crate::ids;
+use crate::tools::On;
 
 /// What a tool run by an agent ended with: its exit code, and what it prints.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -408,6 +409,20 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
             std::thread::sleep(Duration::from_millis(again_ms.clamp(100, 60_000)));
             continue;
         }
+        // There may be more to come: this much of it is told now.
+        let on = answer.get("on").filter(|on| !on.is_null());
+        if let Some(on) = on.and_then(|on| serde_json::from_value::<On>(on.clone()).ok()) {
+            if print_now(&on).is_err() {
+                // Whoever read it has gone.
+                return ToolOutcome {
+                    exit: 0,
+                    stdout: String::new(),
+                    stderr: String::new(),
+                };
+            }
+            asked["argv"] = json!(on.argv);
+            continue;
+        }
         // Files are written by whoever called the tool.
         let save = answer.get("save").filter(|save| !save.is_null());
         if let Some(save) = save.and_then(|save| serde_json::from_value(save.clone()).ok()) {
@@ -434,6 +449,15 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
             stderr: answer["stderr"].as_str().unwrap_or("").to_string(),
         };
     }
+}
+
+fn print_now(on: &On) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut said = std::io::stderr();
+    said.write_all(on.stderr.as_bytes())?;
+    let mut told = std::io::stdout();
+    told.write_all(on.stdout.as_bytes())?;
+    told.flush()
 }
 
 /// Initial retry delay for idempotent write tools (1 s in production; overridable in debug
@@ -491,7 +515,7 @@ pub(super) fn is_write_tool(name: &str, argv: &[String]) -> bool {
                 let third = argv.get(2).map(String::as_str).unwrap_or("");
                 !matches!(
                     (second, third),
-                    ("" | "list", _)
+                    ("" | "list" | "watch" | "subscriptions", _)
                         | (
                             "room" | "artifact",
                             "" | "list" | "history" | "show" | "revisions" | "download"
@@ -640,18 +664,19 @@ pub(super) fn from_stdin(
 /// restarts the Host, and it is away for seconds.
 pub(super) const RESTART_GRACE: Duration = Duration::from_secs(120);
 
-/// How long a wait for a card's answer lasts by its own `--timeout` (600 seconds unless given,
-/// as the Host reads it): such a wait only reads, and every ask carries the time it began
-/// ([`crate::artifact_tool`]), so asking it again changes nothing. `None` for every other
-/// call, which is never asked again: a ring, for one, lives in the Host's memory, and asked
-/// again after a restart it would be refused as a call already made, or placed once more.
+/// How long a wait for a card's answer, or for what happens in an organization, lasts by its own
+/// `--timeout` (without one 600 seconds, as the Host reads it, and for as long as it runs): such
+/// a wait only reads, and every ask carries the time it began ([`crate::artifact_tool`]), so
+/// asking it again changes nothing. `None` for every other call, which is never asked again: a
+/// ring, for one, lives in the Host's memory, and asked again after a restart it would be refused
+/// as a call already made, or placed once more.
 pub(super) fn wait_ends(name: &str, argv: &[String]) -> Option<Duration> {
-    if !matches!(name, "pod-agent-artifacts" | "clarp-agent-artifacts")
-        || argv.first().is_none_or(|arg| arg != "wait")
-    {
-        return None;
-    }
-    let mut seconds = 600;
+    let words: Vec<&str> = argv.iter().take(2).map(String::as_str).collect();
+    let mut seconds = match (name, words.as_slice()) {
+        ("pod-agent-artifacts" | "clarp-agent-artifacts", ["wait", ..]) => 600,
+        ("pod-admin" | "clarp-admin", ["org", "watch"]) => u64::MAX,
+        _ => return None,
+    };
     let mut args = argv.iter();
     while let Some(arg) = args.next() {
         let given = match arg.strip_prefix("--timeout=") {

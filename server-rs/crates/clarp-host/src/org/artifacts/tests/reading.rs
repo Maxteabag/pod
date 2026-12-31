@@ -6,7 +6,7 @@ use super::*;
 use crate::org::artifacts::{meant::Meant, serve};
 use crate::org::testing::Broken;
 
-const ROOM: &str = "room-shared";
+pub(super) const ROOM: &str = "room-shared";
 
 /// Where an artifact of the organization is on this Host.
 fn at(id: &str) -> String {
@@ -14,7 +14,7 @@ fn at(id: &str) -> String {
 }
 
 impl Scene {
-    async fn sits(&self, session: &str) {
+    pub(super) async fn sits(&self, session: &str) {
         // What was put there a moment ago was there before.
         tokio::time::sleep(std::time::Duration::from_millis(2)).await;
         self.host.sets_its_clock();

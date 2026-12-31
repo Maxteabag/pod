@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::edge::{App, own_ask};
 use crate::fleet::AgentRecord;
-use crate::tools::ToolCall;
+use crate::tools::{On, ToolCall};
 use crate::unkept::at_the_port::{Place, place};
 
 #[path = "../../tests/orgs/server.rs"]
@@ -174,12 +174,25 @@ impl Host {
             false => self.call_of(session, words).await,
         };
         call.tool = tool.to_string();
-        let done = crate::tools::run(&self.app, &call, owner).await;
+        let (began, mut before) = (Instant::now(), On::default());
+        let done = loop {
+            let done = crate::tools::run(&self.app, &call, owner).await;
+            let Some(on) = done.on else {
+                break done;
+            };
+            // It goes on, as the program does that an agent runs.
+            before.stdout.push_str(&on.stdout);
+            before.stderr.push_str(&on.stderr);
+            call.argv = on.argv;
+            let so_far = i64::try_from(began.elapsed().as_millis()).unwrap();
+            call.started_ms = self.app.clock.now_ms() - so_far;
+        };
+        let said = before.stdout + &done.stdout;
         Printed {
             exit: done.exit,
-            out: serde_json::from_str(&done.stdout).unwrap_or(Value::Null),
-            said: done.stdout,
-            err: done.stderr,
+            out: serde_json::from_str(&said).unwrap_or(Value::Null),
+            said,
+            err: before.stderr + &done.stderr,
         }
     }
 

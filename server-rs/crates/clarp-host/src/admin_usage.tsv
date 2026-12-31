@@ -194,11 +194,16 @@ host-activity		usage: pod-admin host-activity [-h]
 artifact-export		usage: pod-admin artifact-export [-h] artifact_id
 playback-report	--set	usage: pod-admin playback-report [-h] --set JSON artifact_id
 oracle meta-key		usage: pod-admin oracle meta-key [-h] api_key
-org		usage: pod-admin org [-h] {list,join,leave,settings,invite,bind,unbind,room,artifact,shield} ...
+org		usage: pod-admin org [-h] {list,join,leave,settings,pull,watch,subscribe,subscriptions,unsubscribe,invite,bind,unbind,room,artifact,shield} ...
 org list		usage: pod-admin org list [-h]
 org join	--url --token --org --host-name	usage: pod-admin org join [-h] [--host-name NAME] (LINK [--url URL] | --url URL --token CODE_OR_TOKEN [--org ORG])   (- for one value reads it from standard input)
 org leave	--org	usage: pod-admin org leave [-h] --org ORG
 org settings	--org --contact-details --personal-agents-read	usage: pod-admin org settings [-h] [--org ORG] [--contact-details {scrub,keep}] [--personal-agents-read {on,off}]   (without an option it shows what holds; only the owner in person changes it)
+org pull	--org --artifact --room	usage: pod-admin org pull [-h] [--org ORG] [--artifact ORG_ARTIFACT_ID | --room ROOM | --all]   (what is new since you last asked; without an option of what is shared from here and what you asked about before)
+org watch	--org --artifact --room --scope --timeout --after	usage: pod-admin org watch [-h] [--org ORG] [--artifact ORG_ARTIFACT_ID | --room ROOM | --scope {org,group:SLUG}] [--once] [--timeout SECONDS] [--after AT]   (a line of JSON for each thing that happens, with ids and numbers alone, until it is stopped; --once ends it with the first)
+org subscribe	--org --artifact --room --scope --session --brief	usage: pod-admin org subscribe [-h] [--org ORG] (--artifact ORG_ARTIFACT_ID | --room ROOM | --scope {org,group:SLUG}) [--session SESSION] [--brief TEXT]   (wakes the agent when somebody else changes it)
+org subscriptions	--org	usage: pod-admin org subscriptions [-h] [--org ORG]
+org unsubscribe	--org	usage: pod-admin org unsubscribe [-h] [--org ORG] subscription
 org invite		usage: pod-admin org invite [-h] {create} ...
 org invite create	--org --email --name --role --groups --rooms --ttl	usage: pod-admin org invite create [-h] [--org ORG] --email EMAIL [--name NAME] [--role ROLE] [--groups SLUG,SLUG] [--rooms ROOM,ROOM] [--ttl SECONDS]
 org bind	--session --org	usage: pod-admin org bind [-h] [--session SESSION] --org ORG

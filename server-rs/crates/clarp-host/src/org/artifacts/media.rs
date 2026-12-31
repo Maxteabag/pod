@@ -123,6 +123,12 @@ impl Files {
         if news { self.write(&index) } else { Ok(()) }
     }
 
+    /// The artifacts that files are known of here.
+    pub(super) fn artifacts(&self) -> BTreeSet<String> {
+        let (_one, index) = self.index();
+        index.into_values().flat_map(|entry| entry.artifacts).collect()
+    }
+
     /// Whether this artifact shows this file, as far as is known here.
     pub(super) fn is_shown_by(&self, artifact_id: &str, media_id: &str) -> bool {
         let (_one, index) = self.index();

@@ -1,5 +1,6 @@
-//! What was tried in an organization's rooms and what this computer did about it, for the owner
-//! to read. Nothing is allowed or refused by it, and no words of a room are kept in it.
+//! What was tried in an organization's rooms, and in what the agents of this computer follow there,
+//! and what this computer did about it, for the owner to read. Nothing is allowed or refused by
+//! it, and no words of a room or of an artifact are kept in it.
 
 use clarp_org::{NotTaken, TrustTier, Verified, audit_signals};
 use serde::{Deserialize, Serialize};
@@ -31,11 +32,15 @@ pub(crate) struct Entry {
     /// `answered`, `said_nothing`, `asked_owner`, `not_taken`, `hop_limit`, `too_many`, `stopped`,
     /// `resumed` or `failed`.
     pub kind: String,
+    /// The room it was in. Empty where it was in none.
     pub room_id: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub agent_id: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub message_id: String,
+    /// The artifact whose change it was about, where it was about one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub artifact_id: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub from: String,
     /// The tier the turn ran in.

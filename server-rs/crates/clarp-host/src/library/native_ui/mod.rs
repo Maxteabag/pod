@@ -245,9 +245,10 @@ pub(crate) async fn update(
     validate_only: bool,
     by: history::Author,
 ) -> Result<Value, ApiError> {
+    let edit = Edit::by(by);
     if validate_only {
         let media = &member.agent.view().books.media;
-        let next = versions::checked(app, member, id, data, None, media)?;
+        let next = versions::checked(app, member, id, data, &edit, media)?;
         return Ok(json!({"valid":true,"revision":next.payload.get("revision")}));
     }
     let mut done = ask_agent(
@@ -255,7 +256,7 @@ pub(crate) async fn update(
         Want::Update {
             artifact_id: id.to_owned(),
             data: Value::Object(data),
-            edit: Edit::by(by),
+            edit,
         },
     )
     .await?;

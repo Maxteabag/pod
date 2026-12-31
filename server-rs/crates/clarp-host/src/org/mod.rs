@@ -9,9 +9,12 @@ pub mod activity;
 pub(crate) mod artifacts;
 pub(crate) mod audit;
 pub(crate) mod binding;
+pub(crate) mod follow;
 pub(crate) mod front_desk;
 mod governed;
 pub(crate) mod join;
+mod lately;
+mod listener;
 pub(crate) mod members;
 mod policy;
 pub(crate) mod rooms;
@@ -42,11 +45,13 @@ pub use clarp_org::{
 };
 
 /// Starts what runs for the organizations for as long as the Host does: what the hosting scaler
-/// asks, the rooms this computer's agents sit in, and the artifacts that are kept up to date.
+/// asks, the rooms this computer's agents sit in, the artifacts that are kept up to date, and
+/// what is heard of each organization, by which also goes what the agents follow there.
 pub fn start(app: &crate::edge::App) {
     activity::start(app);
     rooms::start(app);
     artifacts::start(app);
+    listener::start(app);
 }
 
 /// Thread-safe holder for the Host's active verified [`PolicyBundle`].

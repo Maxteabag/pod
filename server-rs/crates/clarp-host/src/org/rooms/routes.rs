@@ -12,11 +12,12 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::{
-    Seat, change, files, history, mind, no_such_room, seat_key, seats, seats_in, stream, turn,
+    Seat, change, files, history, mind, no_such_room, seat_key, seats, seats_in, turn,
 };
 use crate::edge::{ApiError, App};
 use crate::fleet::{AgentRecord, Member};
 use crate::org::audit::{self, Entry};
+use crate::org::follow;
 use crate::org::members::Membership;
 use crate::org::routes::{beside, fields, text};
 use crate::org::server::{OrgRefusal, Server};
@@ -147,7 +148,7 @@ async fn history(
     let (server, id) = (member.server(), room_id.clone());
     let most = page.limit.unwrap_or(SHOWN).clamp(1, SHOWN_MOST);
     let (room, raw) = beside(move || {
-        let room = stream::room(&server, &id)?.ok_or_else(no_such_room)?;
+        let room = super::known(&server, &id)?;
         let raw = match page.after_seq {
             Some(after) => history::since(&server, &id, after, most)?,
             None => history::last(&server, &id, None, most)?,
@@ -224,7 +225,7 @@ async fn join(
     let terms = Terms::read(&asked)?;
     let (server, id) = (member.server(), room_id.clone());
     let (room, last) = beside(move || {
-        let room = stream::room(&server, &id)?.ok_or_else(no_such_room)?;
+        let room = super::known(&server, &id)?;
         Ok((room, history::last(&server, &id, None, 1)?))
     })
     .await?;
@@ -324,6 +325,7 @@ async fn seat_of(
             room_id: room_id.to_string(),
             room_name: String::new(),
             group_slug: None,
+            dm: false,
             max_hops: super::most_hops(),
             agent_id: record.agent_id.clone(),
             wake: Wake::default(),
@@ -343,6 +345,7 @@ async fn seat_of(
     });
     seat.room_name = room["name"].as_str().unwrap_or(room_id).to_string();
     seat.group_slug = room["group_slug"].as_str().map(str::to_string);
+    seat.dm = room["kind"] == "dm";
     seat.max_hops = room["max_hops"].as_u64().unwrap_or(seat.max_hops);
     seat.wake = terms.wake.unwrap_or(seat.wake);
     if let Some(handles) = terms.handles {
@@ -487,6 +490,7 @@ async fn stop(
         app.org.rooms().turns.halt(&seat.key());
         let stopped = change(&app, &seat.key(), |s| s.memory.stop(StoppedBy::Owner, now)).await;
         stopped.map_err(OrgRefusal::from)?;
+        follow::halted(&app, &seat);
         by_command(&app, "stopped", &seat).await;
         halted.push(seat);
     }
@@ -520,6 +524,7 @@ async fn resume(
     {
         let on = change(&app, &seat.key(), |seat| seat.memory.resume()).await;
         on.map_err(OrgRefusal::from)?;
+        follow::goes_on(&app, &seat).await.map_err(OrgRefusal::from)?;
         if seat.memory.stopped.is_some() {
             by_command(&app, "resumed", &seat).await;
         }

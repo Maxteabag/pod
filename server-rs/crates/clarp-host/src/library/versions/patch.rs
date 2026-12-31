@@ -102,15 +102,15 @@ pub(in crate::library) async fn edited(
     let writer = Writer::of(principal, headers);
     native_ui::check_maker(app, &member.record, writer.turn, writer.tools).await?;
     let (data, read) = asked(&kind, body)?;
-    if validate_only {
-        checked(app, &member, id, data, read, &view.books.media)?;
-        return Ok(Some(json!({ "valid": true })));
-    }
     let edit = Edit {
         by: writer.author(app).await?,
         expected: read,
         published: true,
     };
+    if validate_only {
+        checked(app, &member, id, data, &edit, &view.books.media)?;
+        return Ok(Some(json!({ "valid": true })));
+    }
     let access = render_spec::capable(app, headers);
     publish(app, &member, id, data, edit, access).await.map(Some)
 }

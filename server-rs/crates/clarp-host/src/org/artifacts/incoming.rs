@@ -28,6 +28,8 @@ pub(super) struct Source<'a> {
 pub(super) struct Revision {
     /// What it says, its files by the names they have there.
     pub said: Said,
+    /// What it says beside that, where nobody here knows its kind ([`Incoming`]).
+    pub otherwise: Option<String>,
     /// Which one it is, and who made it.
     pub by: InOrg,
     /// The one it brought back.
@@ -42,6 +44,11 @@ impl Revision {
             "" => Author::Human,
             agent => Author::Agent(agent.to_owned()),
         }
+    }
+
+    /// Everything it says, in words.
+    pub(super) fn in_words(&self) -> String {
+        self.said.in_words(self.otherwise.as_deref())
     }
 }
 
@@ -70,9 +77,14 @@ impl Source<'_> {
 
     /// Who made which of all of its revisions.
     pub(super) fn all_rows(&self) -> Result<BTreeMap<u64, Value>, OrgRefusal> {
+        self.pages(usize::MAX).map(|(all, _)| all)
+    }
+
+    /// The same of so many pages of them, from the last one back, and whether those were all.
+    pub(super) fn pages(&self, most: usize) -> Result<(BTreeMap<u64, Value>, bool), OrgRefusal> {
         let mut all = BTreeMap::new();
         let mut before = None;
-        loop {
+        for _ in 0..most {
             let from = before.map_or_else(String::new, |before| format!("&before={before}"));
             let said = self.server.get(&self.at(&format!("/revisions?limit=100{from}")))?;
             let known = all.len();
@@ -83,9 +95,10 @@ impl Source<'_> {
             }
             before = all.keys().next().copied();
             if said["has_more"] != true || all.len() == known {
-                return Ok(all);
+                return Ok((all, true));
             }
         }
+        Ok((all, false))
     }
 
     /// Reads one revision. `before` is what was sent there last, or read from there: a server that
@@ -99,7 +112,11 @@ impl Source<'_> {
         let unreadable = || OrgRefusal::unreadable(self.server.base());
         let number = there["revision"].as_u64().ok_or_else(unreadable)?;
         let read = Said::read_over(before, there).ok_or_else(unreadable)?;
-        let Incoming { mut said, text_in } = read;
+        let Incoming {
+            mut said,
+            text_in,
+            otherwise,
+        } = read;
         let shows: Vec<String> = named(&said).chain(text_in.clone()).collect();
         self.files.shown_by(self.artifact_id, shows)?;
         if let Some(media_id) = text_in {
@@ -113,6 +130,7 @@ impl Source<'_> {
         let text = |name: &str| field(name).as_str().unwrap_or_default().to_owned();
         Ok(Revision {
             said,
+            otherwise,
             by: InOrg {
                 artifact_id: self.artifact_id.to_owned(),
                 revision: number,

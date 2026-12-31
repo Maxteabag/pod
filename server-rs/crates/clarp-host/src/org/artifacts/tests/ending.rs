@@ -23,9 +23,7 @@ impl Scene {
 
     /// Whether anything of an organization's files lies on this computer.
     fn keeps_a_file(&self) -> bool {
-        let folder = self.host.app.org.folder("org-alpha").unwrap().join("media");
-        let all = std::fs::read_dir(folder).into_iter().flatten().flatten();
-        all.into_iter().any(|entry| entry.file_name() != "index.json")
+        !self.kept("media").is_empty()
     }
 
     async fn is_over(&self, id: &str) {

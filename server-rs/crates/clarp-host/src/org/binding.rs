@@ -10,6 +10,7 @@ use axum::http::StatusCode;
 use clarp_privacy::policy::{OrgMove, org_move};
 use serde_json::{Value, json};
 
+use crate::agent::Unavailable;
 use crate::bound_privacy::{AsAgentPrivacy as _, Reader};
 use crate::edge::App;
 use crate::fleet::{AgentRecord, Amend, Directory, Member};
@@ -97,9 +98,12 @@ pub(crate) async fn moved(
         match app.fleet.amend(record.agent_id.clone(), change).await {
             Ok(Ok(_)) => {
                 moved.push(record.session.clone());
-                // What it answered in the other's rooms ends here.
-                let gone = super::rooms::moved(app, &record.agent_id, to.as_deref()).await;
-                gone.map_err(|why| refused(StatusCode::SERVICE_UNAVAILABLE, "not_changed", why.0))?;
+                // What it answered in the other's rooms ends here, and what it followed there.
+                let not_changed =
+                    |why: Unavailable| refused(StatusCode::SERVICE_UNAVAILABLE, "not_changed", why.0);
+                let now = to.as_deref();
+                super::rooms::moved(app, &record.agent_id, now).await.map_err(not_changed)?;
+                super::follow::moved(app, &record.agent_id, now).await.map_err(not_changed)?;
             }
             // It was removed meanwhile.
             Ok(Err(_)) => {}

@@ -17,13 +17,19 @@ use crate::org::server::TEXT_MOST;
 use crate::tools::{ToolAnswer, ToolCall};
 
 mod artifact;
+mod follow;
 
 /// The commands of this file, as they are typed.
-pub(super) const COMMANDS: [&str; 28] = [
+pub(super) const COMMANDS: [&str; 33] = [
     "org list",
     "org join",
     "org leave",
     "org settings",
+    "org pull",
+    "org watch",
+    "org subscribe",
+    "org subscriptions",
+    "org unsubscribe",
     "org invite create",
     "org bind",
     "org unbind",
@@ -65,6 +71,8 @@ struct Caller<'a> {
     session: &'a str,
     /// The organization it works for: the one it means where it names none.
     org_id: Option<&'a str>,
+    /// For how many seconds the command has been running.
+    waited: u64,
     /// Reads a file where the command was called.
     file: &'a dyn Fn(&str) -> Result<String, String>,
 }
@@ -82,17 +90,27 @@ pub(super) async fn asked(
         .member(&session)
         .and_then(|agent| agent.record.org_id.clone());
     let (call, rest) = (call.clone(), rest.to_vec());
+    let waited = waited(app, &call);
     tokio::task::spawn_blocking(move || {
         let file = |name: &str| text_of(&super::super::written_from(&call, name), name);
         let caller = Caller {
             session: &session,
             org_id: org_id.as_deref(),
+            waited,
             file: &file,
         };
         read(command, &rest, &caller)
     })
     .await
     .unwrap_or_else(|why| Err(why.to_string()))
+}
+
+/// For how many seconds a command has been running.
+fn waited(app: &App, call: &ToolCall) -> u64 {
+    if call.started_ms <= 0 {
+        return 0;
+    }
+    u64::try_from((app.clock.now_ms() - call.started_ms) / 1_000).unwrap_or(0)
 }
 
 /// A file as text. One that is none goes there another way.
@@ -115,7 +133,8 @@ fn text_of(path: &Path, named: &str) -> Result<String, String> {
 
 /// Whether a command that was carried out says that something is not as it was asked to be, which
 /// is no success for a script: the shield let a case through, a room was halted on this computer
-/// alone where all of it was to be, or what was to be shared, or to be shared no more, is not.
+/// alone where all of it was to be, what was to be shared, or to be shared no more, is not, or a
+/// change waits for the organization's server.
 pub(super) fn fell_short(command: &str, answer: &Value) -> bool {
     match command {
         "org shield test" => answer["ok"] != true,
@@ -123,19 +142,28 @@ pub(super) fn fell_short(command: &str, answer: &Value) -> bool {
         "org artifact share" | "org artifact sync" | "org artifact unshare" => {
             artifact::fell_short(answer)
         }
+        "org artifact update" => answer["sent"] == false,
         _ => false,
     }
 }
 
-/// What a command that is about files has the tool do, once the Host answered at this address.
-/// `None`: the answer is all there is to it.
-pub(super) fn to_save(
+/// What the tool does of a command, once the Host answered at this address, where that is more
+/// than to print the answer: it saves files, or goes on. `None`: the answer is all there is to it.
+pub(super) fn more(
+    app: &App,
+    call: &ToolCall,
     command: &str,
     rest: &[String],
     address: &str,
-    answer: &Value,
+    (status, answer): (u16, &Value),
 ) -> Option<ToolAnswer> {
-    (command == "org artifact download").then(|| artifact::to_save(rest, address, answer))
+    let done = (200..300).contains(&status);
+    match command {
+        "org artifact download" if done => Some(artifact::to_save(rest, address, answer)),
+        "org watch" if done => Some(follow::watched(rest, waited(app, call), answer)),
+        "org watch" => follow::tries_again(rest, waited(app, call), status),
+        _ => None,
+    }
 }
 
 fn read(command: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
@@ -146,6 +174,11 @@ fn read(command: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, Stri
         ("shield", Some(verb)) => shield(verb, rest, caller),
         ("invite", _) => invite(rest, caller),
         ("settings", _) => settings(rest, caller),
+        ("pull", _) => follow::pull(rest, caller),
+        ("watch", _) => follow::watch(rest, caller),
+        ("subscribe", _) => follow::subscribe(rest, caller),
+        ("subscriptions", _) => follow::subscriptions(rest, caller),
+        ("unsubscribe", _) => follow::unsubscribe(rest, caller),
         (verb, _) => membership(verb, rest, caller),
     }
 }

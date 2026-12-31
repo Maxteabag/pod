@@ -17,8 +17,10 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::sync::watch;
 
 use super::artifacts::Shelf;
+use super::lately::Lately;
 use super::server::{Card, OrgRefusal, Server};
 use super::settings::{self, Settings};
 use super::{OrgState, PolicyBundle, artifacts, policy};
@@ -89,10 +91,13 @@ pub(crate) struct Membership {
     pub(super) settings: RwLock<Settings>,
     /// What is known here of the artifacts there: where each one is, and never what it says.
     pub(super) shelf: Shelf,
+    /// What was heard of it lately. Whoever waits for more is told when there is.
+    pub(super) lately: watch::Sender<Lately>,
 }
 
 impl Membership {
-    fn new(joined: Joined, state: OrgState, settings: Settings) -> Self {
+    /// `heard` is how far its stream was read before.
+    fn new(joined: Joined, state: OrgState, settings: Settings, heard: u64) -> Self {
         Self {
             joined: RwLock::new(joined),
             renewing: Mutex::default(),
@@ -103,6 +108,7 @@ impl Membership {
             card: Mutex::default(),
             settings: RwLock::new(settings),
             shelf: Shelf::default(),
+            lately: watch::Sender::new(Lately::from(heard)),
         }
     }
 
@@ -319,6 +325,10 @@ struct Inner {
     rooms: super::rooms::Bridge,
     /// The artifacts of this computer that an organization has too.
     desk: super::artifacts::Desk,
+    /// Those whose server is listened to.
+    listeners: super::listener::Listeners,
+    /// What this computer's agents follow, as it is looked at now.
+    follows: super::follow::Follows,
 }
 
 impl Orgs {
@@ -339,6 +349,16 @@ impl Orgs {
     /// The artifacts of this computer that an organization has too.
     pub(crate) fn desk(&self) -> &super::artifacts::Desk {
         &self.0.desk
+    }
+
+    /// Those whose server is listened to.
+    pub(super) fn listeners(&self) -> &super::listener::Listeners {
+        &self.0.listeners
+    }
+
+    /// What this computer's agents follow.
+    pub(super) fn follows(&self) -> &super::follow::Follows {
+        &self.0.follows
     }
 
     /// Grows whenever the policy of any of them changes, or one is joined or left.
@@ -402,9 +422,15 @@ impl Orgs {
     /// The organization the Host was started for is this one: its policy was read with this
     /// sign-in. It is no membership that is kept: it goes with how the Host is started.
     pub(super) fn started_for(&self, joined: Joined) {
-        let settings = self.settings_of(&joined.org_id);
-        let member = Membership::new(joined, self.0.host.clone(), settings);
-        self.0.started_for.get_or_init(|| Arc::new(member));
+        if self.0.started_for.get().is_some() {
+            return;
+        }
+        let (org_id, settings) = (joined.org_id.clone(), self.settings_of(&joined.org_id));
+        let heard = self.heard_of(&org_id);
+        let member = Membership::new(joined, self.0.host.clone(), settings, heard);
+        if self.0.started_for.set(Arc::new(member)).is_ok() {
+            self.0.listeners.reached(&org_id);
+        }
     }
 
     /// The way to an organization this computer belongs to: one it joined, or the one the Host
@@ -500,7 +526,14 @@ impl Orgs {
         let state = self.0.host.beside();
         state.require_bundle();
         let settings = self.settings_of(&joined.org_id);
-        Arc::new(Membership::new(joined, state, settings))
+        let heard = self.heard_of(&joined.org_id);
+        Arc::new(Membership::new(joined, state, settings, heard))
+    }
+
+    /// How far an organization's stream was read before.
+    fn heard_of(&self, org_id: &str) -> u64 {
+        let folder = self.folder(org_id);
+        folder.map_or(0, |folder| super::listener::heard_before(&folder))
     }
 
     fn settings_of(&self, org_id: &str) -> Settings {
@@ -546,12 +579,14 @@ impl Orgs {
         if let Some(before) = before {
             before.joined_as(joined);
             before.look_now();
+            self.0.listeners.reached(&org_id);
             return Ok(before);
         }
         let member = self.membership(joined);
-        self.write().insert(org_id, member.clone());
+        self.write().insert(org_id.clone(), member.clone());
         drop(one);
         self.watch_policy(member.clone());
+        self.0.listeners.reached(&org_id);
         Ok(member)
     }
 
@@ -570,11 +605,14 @@ impl Orgs {
         drop(one);
         member.state.clear();
         member.look_now();
+        // Whoever waits for something of it waits no more.
+        member.lately.send_modify(|lately| lately.is_open(false));
         if let Some(folder) = self.folder(org_id) {
             let _ = fs::remove_file(folder.join(policy::KEPT));
             settings::forget(&folder);
             // What others there wrote was here for as long as this computer belonged to it.
             artifacts::forget(&folder);
+            super::listener::forget(&folder);
         }
         Ok(Some(member))
     }

@@ -31,6 +31,9 @@ pub(crate) fn too_long(text: &str) -> bool {
     text.len() > TEXT_MOST || json!(text).to_string().len() > TEXT_MOST
 }
 
+/// The code of the refusal of this computer's sign-in.
+pub(crate) const SIGN_IN_REFUSED: &str = "org_sign_in_refused";
+
 /// Why something about an organization was not done: a stable code, and words for who asked.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct OrgRefusal {
@@ -97,12 +100,17 @@ impl OrgRefusal {
             "The organization's server at {base} refuses this computer's sign-in. Join the \
              organization again with a new invitation."
         );
-        Self::new(409, "org_sign_in_refused", why)
+        Self::new(409, SIGN_IN_REFUSED, why)
     }
 
     /// Whether asking again later may do.
     pub(crate) fn passing(&self) -> bool {
         self.status == 429 || self.status >= 500
+    }
+
+    /// Whether nothing at all can be done there now, and not only this.
+    pub(crate) fn away(&self) -> bool {
+        matches!(self.status, 429 | 503) || self.code == "org_unreachable"
     }
 
     pub(crate) fn body(&self) -> Value {
@@ -319,7 +327,7 @@ impl Server {
         &self,
         path: &str,
         after: Option<u64>,
-    ) -> Result<impl Read + Send + 'static, OrgRefusal> {
+    ) -> Result<impl Read + Send + 'static + use<>, OrgRefusal> {
         // A stream is quiet for as long as nobody writes: only its opening is timed.
         let patient: ureq::Agent = ureq::Agent::config_builder()
             .timeout_connect(Some(Duration::from_secs(15)))

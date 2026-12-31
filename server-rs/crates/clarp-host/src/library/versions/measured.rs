@@ -58,9 +58,11 @@ pub(super) async fn fill(
     member: &Member,
     id: &str,
     data: &mut Map<String, Value>,
+    by: &Author,
 ) -> bool {
     let view = member.agent.view();
-    let Some(current) = view.books.artifacts.get(id) else {
+    let book = sides::ground(&view.books.artifacts, id, by);
+    let Some(current) = book.get(id) else {
         return false;
     };
     if let Some(Value::Object(whole)) = data.get_mut("payload") {

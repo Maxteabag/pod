@@ -10,12 +10,14 @@ mod access;
 mod begin;
 mod by_hand;
 mod cards;
+mod changed;
 mod incoming;
 mod meant;
 mod media;
 mod names;
 mod news;
 mod outgoing;
+mod pull;
 mod routes;
 mod serve;
 mod settle;
@@ -23,24 +25,34 @@ mod sharing;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;
+mod theirs;
 mod unshare;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use clarp_kernel::artifacts::Artifact;
 use clarp_org::{LinkState, OrgLink};
+use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
-pub(super) use access::Shelf;
+pub(super) use access::{Place, Reads, Shelf};
 pub(crate) use by_hand::{change, restore, share};
 pub(crate) use cards::approved;
+pub(super) use changed::{
+    Changed, in_words, is_among, meant, open_to, outside, since, told_as, under,
+};
 pub(super) use routes::routes;
 pub(crate) use serve::SAID_TO_BE;
 use settle::{Asking, Work};
+use theirs::Theirs;
 
+use super::Orgs;
+use super::listener::News;
+use super::members::Membership;
+use super::routes::beside;
 use super::server::OrgRefusal;
 use super::who::Asker;
 use crate::bound_privacy::{OTHER_ORG, Reader, may_read};
@@ -59,14 +71,24 @@ const ANY: u64 = u64::MAX;
 pub(crate) struct Desk {
     /// One change of one artifact's sharing at a time.
     one: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    /// Those being looked at by themselves now, and whether there is more to do meanwhile.
-    busy: Mutex<HashMap<String, bool>>,
+    /// Those being looked at by themselves now.
+    busy: Mutex<HashMap<String, Busy>>,
     /// What was heard of one there and not looked at yet: the revision it has.
     heard: Mutex<HashMap<String, u64>>,
     /// Where an agent's thread says which of its shared artifacts changed.
     news: OnceLock<UnboundedSender<String>>,
     /// One change of what is known of the organizations' files at a time.
     files: Arc<Mutex<()>>,
+}
+
+/// One that is being looked at.
+#[derive(Default)]
+struct Busy {
+    /// There is more to do since.
+    more: bool,
+    /// Ends the wait for the next try: that there is more to do may be that its server can be
+    /// reached again.
+    at_once: Arc<Notify>,
 }
 
 fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -104,32 +126,27 @@ impl Desk {
         one.entry(artifact_id.to_string()).or_default().clone()
     }
 
-    /// Whether this one has to be looked at from here on by whoever asks. Where somebody does
-    /// already, they go on once more.
-    fn begins(&self, artifact_id: &str) -> bool {
+    /// Whoever asks has to look at this one from here on, and is told what ends a wait. `None`:
+    /// somebody does already, and goes on once more.
+    fn begins(&self, artifact_id: &str) -> Option<Arc<Notify>> {
         let mut busy = held(&self.busy);
-        match busy.get_mut(artifact_id) {
-            Some(again) => {
-                *again = true;
-                false
-            }
-            None => {
-                busy.insert(artifact_id.to_string(), false);
-                true
-            }
+        if let Some(busy) = busy.get_mut(artifact_id) {
+            busy.more = true;
+            busy.at_once.notify_one();
+            return None;
         }
+        let begun = busy.entry(artifact_id.to_string()).or_default();
+        Some(begun.at_once.clone())
     }
 
     /// Whether it has to be looked at once more; it is over where it has not.
     fn goes_on(&self, artifact_id: &str, must: bool) -> bool {
         let mut busy = held(&self.busy);
-        let on = must || busy.get(artifact_id) == Some(&true);
-        if on {
-            busy.insert(artifact_id.to_string(), false);
-        } else {
+        let more = busy.get_mut(artifact_id).is_some_and(|busy| std::mem::take(&mut busy.more));
+        if !must && !more {
             busy.remove(artifact_id);
         }
-        on
+        must || more
     }
 }
 
@@ -149,9 +166,9 @@ pub fn start(app: &App) {
     let app = app.clone();
     tokio::spawn(async move {
         while let Some(artifact_id) = told.recv().await {
-            if app.org.desk().begins(&artifact_id) {
+            if let Some(at_once) = app.org.desk().begins(&artifact_id) {
                 let app = app.clone();
-                tokio::spawn(async move { keep_up(&app, &artifact_id).await });
+                tokio::spawn(async move { keep_up(&app, &artifact_id, &at_once).await });
             }
         }
     });
@@ -170,16 +187,104 @@ pub(super) fn links(app: &App) -> Vec<(String, OrgLink)> {
     found
 }
 
-/// Looks at every artifact shared with an organization `which` names.
+/// Looks at every artifact shared with an organization `which` names, and at what waits to go
+/// into one of somebody else's there.
 pub(super) fn look(app: &App, which: impl Fn(&str) -> bool) {
+    let desk = app.org.desk();
     for (artifact_id, link) in links(app) {
         if which(&link.org_id) {
-            app.org.desk().hears(&artifact_id, ANY);
+            desk.hears(&artifact_id, ANY);
+        }
+    }
+    for org_id in app.org.all().iter().map(|org| org.org_id()).filter(|org_id| which(org_id)) {
+        for artifact_id in theirs::waiting(&app.org, &org_id) {
+            desk.hears(&artifact_id, ANY);
         }
     }
 }
 
-async fn keep_up(app: &App, artifact_id: &str) {
+/// Everything this member finds there was listed. What this computer has of it follows, where it
+/// is another than it was.
+pub(super) async fn caught_up(
+    app: &App,
+    org: &Arc<Membership>,
+    listed: &serde_json::Value,
+) -> Result<(), OrgRefusal> {
+    org.shelf.takes(listed);
+    let mut there = revisions(listed);
+    let (org_id, desk) = (org.org_id(), app.org.desk());
+    let mut own = BTreeSet::new();
+    for (artifact_id, link) in links(app).into_iter().filter(|(_, link)| link.org_id == org_id) {
+        let known = there.get(&link.org_artifact_id) == Some(&link.revision);
+        if link.waits() || !known {
+            desk.hears(&artifact_id, ANY);
+        }
+        own.insert(link.org_artifact_id);
+    }
+    let (theirs, files) = (Theirs::of(&app.org, &org_id)?, media::Files::of(&app.org, &org_id)?);
+    let kept = theirs.ids().into_iter().chain(files.artifacts());
+    let kept: BTreeMap<String, theirs::Known> =
+        kept.filter(|id| !own.contains(id)).map(|id| (id.clone(), theirs.get(&id))).collect();
+    for room in kept.values().filter_map(|known| known.room.as_deref()).collect::<BTreeSet<_>>() {
+        match access::in_room(org, room).await {
+            Err(why) if why.passing() => return Err(why),
+            of_it => there.extend(of_it.as_ref().map(revisions).unwrap_or_default()),
+        }
+    }
+    for (id, known) in &kept {
+        // What is on no list may be closed to this member by now.
+        let missing = !there.contains_key(id) && !known.gone;
+        if missing || known.waits.is_some() {
+            desk.hears(&theirs::local_id(&org_id, id), ANY);
+        }
+    }
+    Ok(())
+}
+
+/// Which revision each artifact of a list has.
+fn revisions(listed: &serde_json::Value) -> HashMap<String, u64> {
+    let rows = listed["artifacts"].as_array().into_iter().flatten();
+    let of = |row: &serde_json::Value| Some((row["id"].as_str()?.to_owned(), row["revision"].as_u64()?));
+    rows.filter_map(of).collect()
+}
+
+/// The organization's server told something of an artifact.
+pub(super) async fn heard(app: &App, org: &Arc<Membership>, news: &News) {
+    let (id, revision) = match news {
+        News::Artifact { id, revision, .. } => (id, *revision),
+        News::Access { id } | News::Gone { id } => (id, ANY),
+        News::Message { .. } | News::Transcript { .. } => return,
+    };
+    let org_id = org.org_id();
+    let desk = app.org.desk();
+    let of_it = |(_, link): &(String, OrgLink)| {
+        link.org_id == org_id && link.org_artifact_id == *id
+    };
+    if let Some((artifact_id, _)) = links(app).into_iter().find(of_it) {
+        return desk.hears(&artifact_id, revision);
+    }
+    if matches!(news, News::Gone { .. }) {
+        let (orgs, org, id) = (app.org.clone(), org.clone(), id.clone());
+        let gone = beside(move || closed(&orgs, &org, &id)).await;
+        if let Err(why) = gone {
+            eprintln!("clarp-host: what was fetched of an artifact is still here: {why}");
+        }
+    }
+    let waits = Theirs::of(&app.org, &org_id).is_ok_and(|theirs| theirs.get(id).waits.is_some());
+    if waits || matches!(news, News::Access { .. }) {
+        desk.hears(&theirs::local_id(&org_id, id), revision);
+    }
+}
+
+/// This member can read one of somebody else's no more: nothing that was fetched of it stays.
+fn closed(orgs: &Orgs, org: &Membership, id: &str) -> Result<(), OrgRefusal> {
+    let org_id = org.org_id();
+    media::Files::of(orgs, &org_id)?.forget(id)?;
+    org.shelf.forget(id);
+    Theirs::of(orgs, &org_id)?.is_gone(id, true)
+}
+
+async fn keep_up(app: &App, artifact_id: &str, at_once: &Notify) {
     let desk = app.org.desk();
     let mut wait = AGAIN_FIRST;
     loop {
@@ -190,8 +295,10 @@ async fn keep_up(app: &App, artifact_id: &str) {
             if let Some(heard) = heard {
                 desk.heard_again(artifact_id, heard);
             }
-            tokio::time::sleep(wait).await;
-            wait = (wait * 2).min(AGAIN_MOST);
+            tokio::select! {
+                () = tokio::time::sleep(wait) => wait = (wait * 2).min(AGAIN_MOST),
+                () = at_once.notified() => {}
+            }
         }
         if !desk.goes_on(artifact_id, again) {
             return;
@@ -204,7 +311,7 @@ async fn keep_up(app: &App, artifact_id: &str) {
 async fn by_itself(app: &App, artifact_id: &str, heard: Option<u64>) -> Result<(), OrgRefusal> {
     let one = app.org.desk().one(artifact_id).lock_owned().await;
     let Some(shared) = Shared::find(app, artifact_id) else {
-        return Ok(());
+        return theirs::by_itself(app, artifact_id, heard, one).await;
     };
     let Some(link) = shared.link() else {
         return Ok(());
@@ -294,5 +401,7 @@ impl Shared {
 
 /// What others in an organization made is gone from this computer with the membership.
 pub(super) fn forget(folder: &Path) {
-    let _ = std::fs::remove_dir_all(folder.join(media::FOLDER));
+    for kept in [media::FOLDER, theirs::FOLDER] {
+        let _ = std::fs::remove_dir_all(folder.join(kept));
+    }
 }

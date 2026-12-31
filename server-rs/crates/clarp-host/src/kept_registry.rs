@@ -29,6 +29,7 @@ pub static REGISTRY: &[&[crate::kept::Kind]] = &[
     crate::oracle::handoffs::KINDS,
     crate::oracle::memory::KEPT,
     crate::org::audit::KEPT,
+    crate::org::follow::KEPT,
     crate::org::rooms::KEPT,
     crate::places::KEPT,
     crate::quota::KEPT,

@@ -9,7 +9,7 @@ use clarp_org::{Begun, LinkState as State, OrgLink};
 use serde_json::{Map, Value, json};
 
 use super::settle::{Asking, Now, Settled, Work, named_as_agent};
-use super::{Shared, no_such_artifact, outgoing, unshare};
+use super::{Shared, no_such_artifact, outgoing, theirs, unshare};
 use crate::bound_privacy::Reader;
 use crate::edge::App;
 use crate::library::sides;
@@ -66,6 +66,9 @@ pub(crate) async fn change(
     if usize::from(over) + usize::from(theirs) + usize::from(stop) > 1 {
         let why = "Say one of over, theirs and stop.";
         return Err(OrgRefusal::new(400, "invalid_request", why));
+    }
+    if let Some(decided) = theirs::decide(app, asker, artifact_id, (over, theirs, stop)).await {
+        return decided;
     }
     let one = app.org.desk().one(artifact_id).lock_owned().await;
     let shared = Shared::find(app, artifact_id).ok_or_else(no_such_artifact)?;
@@ -148,7 +151,7 @@ fn answered(
             let link = Shared::find(app, artifact_id).and_then(|shared| shared.link());
             let link = link.ok_or(why)?;
             app.org.desk().changed(artifact_id);
-            let note = format!("Not sent yet. It is sent when {} can be reached.", link.org_id);
+            let note = theirs::not_sent_yet(&link.org_id);
             let settled = Settled {
                 link: Some(link),
                 sent: false,

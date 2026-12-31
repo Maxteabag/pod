@@ -83,19 +83,25 @@ impl Waiting {
     }
 }
 
-/// When a seat took its last questions, the oldest first.
+/// When an agent was last asked something by others, the oldest first.
 #[derive(Default)]
-struct Pace(VecDeque<Instant>);
+pub(in crate::org) struct Pace(VecDeque<Instant>);
 
 impl Pace {
-    /// Whether one more is taken now.
-    fn takes(&mut self, now: Instant) -> bool {
+    /// How long it is until it can be asked once more. `None`: it can be now.
+    pub(in crate::org) fn waits(&mut self, now: Instant) -> Option<Duration> {
         while let Some(first) = self.0.front()
             && now.duration_since(*first) >= WITHIN
         {
             self.0.pop_front();
         }
-        let takes = self.0.len() < TAKES;
+        let first = self.0.front().filter(|_| self.0.len() >= TAKES)?;
+        Some(WITHIN.saturating_sub(now.duration_since(*first)))
+    }
+
+    /// Whether it is asked once more now.
+    pub(in crate::org) fn takes(&mut self, now: Instant) -> bool {
+        let takes = self.waits(now).is_none();
         if takes {
             self.0.push_back(now);
         }
@@ -191,5 +197,8 @@ mod tests {
         assert_eq!(taken(&mut pace, 60), TAKES);
         assert_eq!(taken(&mut pace, 119), 0);
         assert!(pace.0.len() <= TAKES);
+        // Whoever can wait is told for how long.
+        assert_eq!(pace.waits(minute(100)), Some(Duration::from_secs(60 * 20)));
+        assert_eq!(pace.waits(minute(120)), None);
     }
 }

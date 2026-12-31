@@ -5,23 +5,26 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
 
-use clarp_org::{Heard, NotTaken, Quiet, Seat as Place, StoppedBy, Verified, verify_message};
+use clarp_org::{
+    Heard, NotTaken, Quiet, Seat as Place, StoppedBy, Verified, Wake, verify_message,
+};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
 use super::{Seat, ToAnswer, change, held, history, present, seats_in};
 use crate::edge::App;
 use crate::org::audit::{self, Entry};
+use crate::org::follow;
 use crate::org::members::Membership;
 use crate::org::routes::beside;
 use crate::org::server::{Line, OrgRefusal, Server, read_events};
 
 /// How soon a stream that ended is opened again: at first, and at most, where it keeps failing.
-const AGAIN_SOONEST: Duration = Duration::from_millis(500);
-const AGAIN_LATEST: Duration = Duration::from_secs(30);
+pub(in crate::org) const AGAIN_SOONEST: Duration = Duration::from_millis(500);
+pub(in crate::org) const AGAIN_LATEST: Duration = Duration::from_secs(30);
 /// A server says something at least this often, if only that it is there. One that does not is
 /// taken to be gone.
-const SILENT_MOST: Duration = Duration::from_secs(90);
+pub(in crate::org) const SILENT_MOST: Duration = Duration::from_secs(90);
 /// How many of the room's last messages an agent is shown with the one it answers.
 const SHOWN: usize = 40;
 
@@ -192,6 +195,7 @@ impl Hearing {
                     seat.room_name = name.to_string();
                 }
                 seat.group_slug = room["group_slug"].as_str().map(str::to_string);
+                seat.dm = room["kind"] == "dm";
                 seat.max_hops = room["max_hops"].as_u64().unwrap_or(seat.max_hops);
             });
             if let Err(why) = changed.await {
@@ -212,7 +216,10 @@ impl Hearing {
             seat.memory.stop(StoppedBy::Room, ts_ms);
             went_on
         });
-        match stopped.await {
+        let stopped = stopped.await;
+        // Halted after it was written down: what is woken in between finds the seat halted.
+        follow::halted(app, seat);
+        match stopped {
             Ok(Some(true)) => {
                 let entry = Entry::by_hand("stopped", &self.room_id, "the whole room was halted");
                 audit::note(app, &seat.org_id, entry.agent(&seat.agent_id)).await;
@@ -288,16 +295,24 @@ impl Hearing {
         };
         let key = seat.key();
         let handles = seat.mentioned_by(&agent.record);
-        let heard = change(app, &key, |seat| {
-            let place = Place {
-                user_id,
-                agent: &agent.record.persona,
-                handles: &handles,
-                wake: seat.wake,
-                max_hops: seat.max_hops,
-            };
-            seat.memory.hears(message, &place)
-        });
+        let heard = async {
+            // Who follows the room hears all of it.
+            let follows = follow::of_seat(app, seat).await?.is_some();
+            if follows && message.from_agent.is_none() {
+                follow::a_person_wrote(app, seat).await?;
+            }
+            change(app, &key, |seat| {
+                let place = Place {
+                    user_id,
+                    agent: &agent.record.persona,
+                    handles: &handles,
+                    wake: if follows { Wake::Every } else { seat.wake },
+                    max_hops: seat.max_hops,
+                };
+                seat.memory.hears(message, &place)
+            })
+            .await
+        };
         let heard = match heard.await {
             Ok(Some(heard)) => heard,
             Ok(None) => return true,
@@ -325,9 +340,15 @@ impl Hearing {
             }
             Heard::Stop => {
                 turns.halt(&key);
+                follow::halted(app, seat);
                 "stopped"
             }
-            Heard::Resume => "resumed",
+            Heard::Resume => {
+                if let Err(why) = follow::goes_on(app, seat).await {
+                    app.fleet.unread(follow::KIND, &why.0);
+                }
+                "resumed"
+            }
             Heard::Quiet(Quiet::HopLimit) => "hop_limit",
             Heard::Quiet(_) => return true,
         };

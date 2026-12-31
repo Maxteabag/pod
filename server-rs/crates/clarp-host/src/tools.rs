@@ -74,6 +74,20 @@ pub struct ToolAnswer {
     /// instead of all this. A tool that knows nothing of it ends with what stands beside it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub save: Option<Save>,
+    /// There may be more to come: the tool prints this at once, and asks again. A tool that knows
+    /// nothing of it ends with what stands beside it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<On>,
+}
+
+/// What a tool prints that goes on, and what it is called with from here on.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct On {
+    pub argv: Vec<String>,
+    #[serde(default)]
+    pub stdout: String,
+    #[serde(default)]
+    pub stderr: String,
 }
 
 /// Files of the Host's that whoever called a tool wants to have. They are written on the

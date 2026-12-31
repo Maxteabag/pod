@@ -161,11 +161,11 @@ pub(super) async fn run(app: &App, call: &ToolCall, owner_token: bool) -> Option
         Err(why) => return Some(misread(command, &why)),
     };
     let (status, answer) = own_ask(app, call, owner_token, ask.method, &ask.path, ask.body).await;
+    if let Some(more) = org::more(app, call, command, rest, &ask.path, (status, &answer)) {
+        return Some(more);
+    }
     if !(200..300).contains(&status) {
         return Some(refused_by_host(status, &answer));
-    }
-    if let Some(save) = org::to_save(command, rest, &ask.path, &answer) {
-        return Some(save);
     }
     Some(match command {
         "persona list" => shown(&answer["personas"]),

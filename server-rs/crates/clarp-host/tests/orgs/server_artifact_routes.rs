@@ -23,11 +23,6 @@ fn whole(status: u16, artifact: Value) -> Answer {
     Ok((status, etag, Json(artifact)).into_response())
 }
 
-/// Who asks, and whether by a Host.
-fn by(world: &World, headers: &HeaderMap) -> Result<(String, bool), Refused> {
-    signed_in(world, headers).map(|(who, themselves)| (who.person, !themselves))
-}
-
 fn number(asked: &Asked, key: &str) -> Option<u64> {
     asked.get(key).map(|given| given.parse().unwrap())
 }
@@ -56,9 +51,13 @@ async fn told(
     let who = person(&world, &headers)?;
     let heard = headers.get("last-event-id").and_then(|id| id.to_str().ok()?.parse().ok());
     let (at, cut) = {
-        let state = world.state();
+        let mut state = world.state();
+        if state.before_refs {
+            return Err(refused(404, "not_found"));
+        }
         let last = state.told.len() as u64;
         let after = heard.or(number(&asked, "after_seq"));
+        state.listened.push(after);
         (after.map_or(last, |after| after.min(last)), state.cut)
     };
     let news = world.news.subscribe();
@@ -99,12 +98,12 @@ async fn listed(
     Query(asked): Query<Asked>,
     headers: HeaderMap,
 ) -> Answer {
-    let who = person(&world, &headers)?;
+    let (who, host) = by(&world, &headers)?;
     let state = world.state();
     let words = asked.get("q").map(|words| words.to_lowercase());
     let room = asked.get("scope").and_then(|scope| scope.strip_prefix("room:"));
     if let Some(room) = room {
-        state.enters(&who, room)?;
+        state.enters_as(By { person: &who, host }, room)?;
     }
     let mut found: Vec<Value> = Vec::new();
     for (id, kept) in &state.artifacts {

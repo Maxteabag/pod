@@ -7,15 +7,15 @@
 //! conversation, its tools and its folder are no part of it. What somebody in the room wants
 //! beyond that is put to the owner in private ([`approval`]).
 
-mod acts;
+pub(super) mod acts;
 pub(crate) mod approval;
 mod files;
 mod history;
-mod mind;
+pub(super) mod mind;
 pub(crate) mod rehearsal;
 mod routes;
 mod stream;
-mod turn;
+pub(super) mod turn;
 mod turns;
 
 use std::collections::HashMap;
@@ -23,11 +23,15 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use clarp_org::{DEFAULT_MAX_HOPS, RoomMemory, Wake};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 pub(crate) use routes::{may_sit, routes, seated};
+pub(super) use stream::{AGAIN_LATEST, AGAIN_SOONEST, SILENT_MOST};
+pub(super) use turns::Pace;
 use turns::{ToAnswer, Turns};
 
-use super::server::OrgRefusal;
+use super::follow;
+use super::server::{OrgRefusal, Server};
 use crate::agent::Unavailable;
 use crate::edge::App;
 use crate::fleet::{AgentRecord, Member};
@@ -52,6 +56,9 @@ pub(crate) struct Seat {
     /// The group whose room it is, when it is one's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group_slug: Option<String>,
+    /// It is a chat between two people: what is said and kept there stays with the two.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dm: bool,
     #[serde(default = "most_hops")]
     pub max_hops: u64,
     pub agent_id: String,
@@ -103,8 +110,13 @@ pub(super) fn valid_room_id(id: &str) -> bool {
     clarp_org::artifact_id(id).as_deref() == Some(id)
 }
 
-fn no_such_room() -> OrgRefusal {
+pub(super) fn no_such_room() -> OrgRefusal {
     OrgRefusal::new(404, "room_not_found", "There is no such room.")
+}
+
+/// A room of this member's, as its server lists it. One that is none is refused.
+pub(super) fn known(server: &Server, room_id: &str) -> Result<Value, OrgRefusal> {
+    stream::room(server, room_id)?.ok_or_else(no_such_room)
 }
 
 impl From<Unavailable> for OrgRefusal {
@@ -135,20 +147,35 @@ pub(super) async fn seats_in(
     Ok(seats)
 }
 
+/// The seat of an agent in a room, where it has one.
+pub(super) async fn seat_in(
+    app: &App,
+    org_id: &str,
+    room_id: &str,
+    agent_id: &str,
+) -> Result<Option<Seat>, Unavailable> {
+    held_seat(app, &seat_key(org_id, room_id, agent_id)).await
+}
+
 /// A seat as it stands now, by its key.
 async fn held_seat(app: &App, key: &str) -> Result<Option<Seat>, Unavailable> {
     let kept = app.fleet.kept_book(SEATS, key.to_string()).await?;
     Ok(kept.and_then(|kept| serde_json::from_slice(&kept).ok()))
 }
 
-/// The agent of a seat, where it can hear the room: it was not put away, and works for the
-/// organization still.
+/// The agent of a seat, where it can hear the room.
 fn present(app: &App, seat: &Seat) -> Option<Arc<Member>> {
+    works_there(app, &seat.agent_id, &seat.org_id)
+}
+
+/// An agent, where something in this organization can wake it: it was not put away, and works for
+/// the organization still.
+pub(super) fn works_there(app: &App, agent_id: &str, org_id: &str) -> Option<Arc<Member>> {
     let directory = app.fleet.directory();
-    let agent = directory.member_by_id(&seat.agent_id)?;
+    let agent = directory.member_by_id(agent_id)?;
     let record = &agent.record;
     let here = record.archived_at_ms.is_none() && record.deleted_at_ms.is_none();
-    let works = app.org.works_for(record.org_id.as_deref(), &seat.org_id);
+    let works = app.org.works_for(record.org_id.as_deref(), org_id);
     (here && works).then(|| agent.clone())
 }
 
@@ -202,14 +229,18 @@ async fn unseat(app: &App, gone: impl Fn(&Seat) -> bool) -> Result<Vec<Seat>, Un
     };
     for seat in &gone {
         bridge.turns.halt(&seat.key());
-        approval::take_back(app, seat).await;
+        let there = serde_json::json!({ "org_id": seat.org_id, "room_id": seat.room_id });
+        approval::take_back(app, &seat.agent_id, approval::ROOM, there).await;
     }
+    follow::unseated(app, &gone).await?;
     Ok(gone)
 }
 
-/// This computer left the organization: nobody sits in its rooms any more.
+/// This computer left the organization: nobody sits in its rooms any more, or follows anything
+/// there.
 pub(super) async fn left(app: &App, org_id: &str) -> Result<(), OrgRefusal> {
     unseat(app, |seat| seat.org_id == org_id).await?;
+    follow::left(app, org_id).await?;
     super::audit::forget(app, org_id).await?;
     Ok(())
 }

@@ -8,13 +8,20 @@ use serde_json::Value;
 use super::access::{Reads, no_such_artifact};
 use super::media::Files;
 use super::serve::files_of;
-use super::{Shared, links};
+use super::theirs::{Theirs, local_id};
+use super::{Shared, closed, links};
 use crate::bound_privacy::may_read;
 use crate::edge::App;
 use crate::org::members::Membership;
 use crate::org::routes::beside;
 use crate::org::server::OrgRefusal;
 use crate::org::who::Asker;
+
+/// What was once for this member. It is refused like one that never was, and says so.
+fn no_longer_shared() -> OrgRefusal {
+    let why = "This artifact is no longer shared with you.";
+    OrgRefusal::new(404, "artifact_not_found", why)
+}
 
 pub(super) struct Meant {
     pub org: Arc<Membership>,
@@ -51,8 +58,10 @@ impl Meant {
             let here = Some(shared);
             return Ok(Self { org, id, here });
         }
-        let named = clarp_org::artifact_id(id).filter(|known| known == id);
-        let id = named.ok_or_else(no_such_artifact)?;
+        // One of somebody else's has a name here too.
+        let theirs = Theirs::of(&app.org, org_id).ok().and_then(|theirs| theirs.named(id));
+        let named = || clarp_org::artifact_id(id).filter(|known| known == id);
+        let id = theirs.or_else(named).ok_or_else(no_such_artifact)?;
         let here = Shared::of_org(app, org_id, &id);
         Ok(Self { org, id, here })
     }
@@ -61,34 +70,40 @@ impl Meant {
     /// what follows its address. Where this member cannot read it any more, nothing that was kept
     /// of it stays.
     pub(super) async fn read(&self, app: &App, rest: &str) -> Result<Value, OrgRefusal> {
-        let files = Files::of(&app.org, &self.org.org_id())?;
-        let (org, id) = (self.org.clone(), self.id.clone());
+        let org_id = self.org.org_id();
+        let (files, theirs) = (Files::of(&app.org, &org_id)?, Theirs::of(&app.org, &org_id)?);
+        let (orgs, org, id) = (app.org.clone(), self.org.clone(), self.id.clone());
         let path = format!("/v1/artifacts/{id}{rest}");
         let read = beside(move || match org.server().get(&path) {
             Err(why) if why.no_access() => {
-                files.forget(&id)?;
-                org.shelf.forget(&id);
+                closed(&orgs, &org, &id)?;
                 Err(why)
             }
             read => {
                 let read = read?;
                 org.shelf.is_at(&id, &read);
                 files.shown_by(&id, files_of(&read))?;
+                theirs.is_gone(&id, false)?;
                 Ok(read)
             }
         });
         let read = read.await;
         if read.as_ref().is_err_and(OrgRefusal::no_access) {
             self.changed(app);
-            return Err(no_such_artifact());
+            let known = Theirs::of(&app.org, &org_id)?.get(&self.id).gone;
+            return Err(if known { no_longer_shared() } else { no_such_artifact() });
         }
         read
     }
 
     /// Something about it is another there than before: what this computer has of it follows.
     pub(super) fn changed(&self, app: &App) {
+        let org_id = self.org.org_id();
+        let waits = |theirs: Theirs| theirs.get(&self.id).waits.is_some();
         if let Some(shared) = &self.here {
             app.org.desk().hears(&shared.artifact.artifact_id, super::ANY);
+        } else if Theirs::of(&app.org, &org_id).is_ok_and(waits) {
+            app.org.desk().hears(&local_id(&org_id, &self.id), super::ANY);
         }
     }
 
@@ -99,7 +114,9 @@ impl Meant {
         if reads.opens(app, &self.org, &self.id).await? {
             return Ok(reads);
         }
-        Err(no_such_artifact())
+        let theirs = Theirs::of(&app.org, &self.org.org_id())?;
+        let known = theirs.is_gone_for(&self.id, asker);
+        Err(if known { no_longer_shared() } else { no_such_artifact() })
     }
 
     /// Whether whoever asks reads what stands in it there (`true`), or has to do with it only

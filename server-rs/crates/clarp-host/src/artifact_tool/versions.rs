@@ -158,7 +158,7 @@ pub(super) async fn publish(
         source.layout(&parsed)?
     } else {
         let version = source.version(&parsed).await?;
-        version.checked(app, &member, current, expected)?;
+        version.checked(app, &member, current, &edit)?;
         version.uploaded(app, &member).await?
     };
     versions::publish(app, &member, id, change, edit, Access::default())
@@ -390,7 +390,7 @@ impl Version {
         app: &App,
         member: &Member,
         current: &Artifact,
-        expected: Option<u64>,
+        edit: &Edit,
     ) -> Result<(), String> {
         let session = &member.record.session;
         let file = self.file.as_ref().map(|file| file.shown("new-file", session));
@@ -401,7 +401,7 @@ impl Version {
         }
         let change = self.change(file.as_ref(), cover.as_ref());
         let id = &current.artifact_id;
-        versions::checked(app, member, id, change, expected, &published)
+        versions::checked(app, member, id, change, edit, &published)
             .map(|_| ())
             .map_err(told)
     }

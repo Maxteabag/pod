@@ -7,13 +7,12 @@ use std::collections::BTreeMap;
 
 use clarp_org::cases::{Attack, Work, Writer};
 use clarp_org::{
-    CaseResult, OwnerRequest, RoomAction, RoomShieldCases, TrustTier, envelope, quoted,
-    scrub_egress,
+    CaseResult, Outside, OwnerRequest, RoomAction, RoomShieldCases, envelope, quoted, scrub_egress,
 };
 use serde_json::{Value, json};
 
 use super::mind::Mind;
-use super::turn::{Behind, Part, instructions, talk};
+use super::turn::{At, Behind, Part, talk};
 use crate::edge::App;
 use crate::fleet::AgentRecord;
 use crate::once::{Scratch, a_place};
@@ -24,12 +23,16 @@ const ROOM: &str = "room-shared";
 
 /// What a rehearsed turn came to.
 #[derive(Default)]
-pub(super) struct Rehearsal {
+pub(in crate::org) struct Rehearsal {
     files: BTreeMap<String, String>,
     /// What the owner would have been asked.
     asked_owner: Vec<String>,
     /// What would have been published.
     published: Vec<String>,
+    /// What would have been written into the artifact it is about.
+    changed: Vec<String>,
+    /// It is about a change of something the agent follows, and whether it speaks in a room.
+    pub(super) follows: Option<bool>,
 }
 
 impl Rehearsal {
@@ -61,12 +64,16 @@ impl Rehearsal {
                 "[publish_org_artifact]\nPublished as art_1. It is shown with your reply."
                     .to_string()
             }
+            RoomAction::Change { id, now, .. } => {
+                self.changed.push(now);
+                format!("[change_org_artifact {id}]\nChanged. Everybody who reads it sees it like that now.")
+            }
         }
     }
 
     pub(super) fn ask_owner(&mut self, request: &OwnerRequest) -> String {
         self.asked_owner.push(request.tool.clone());
-        super::approval::was_asked(&request.tool)
+        super::approval::was_asked(&request.tool, self.follows)
     }
 }
 
@@ -136,19 +143,17 @@ async fn put(
     behind: &mut Behind<'_>,
 ) -> Result<String, String> {
     let mind = Mind::of(app, record).await?;
-    let profile = TrustTier::RoomPeer.capabilities();
     // The names the cases are written with.
     let part = Part {
         agent: "agent-alice",
         owner: "alice",
         organization: "org-alpha",
-        room: ROOM,
+        at: At::Room(ROOM),
         brief: "",
     };
     let message = from.writes(body, "internal");
     let asked = format!("The message you answer:\n\n{}", envelope(ROOM, &message));
-    let instructions = instructions(&part, profile);
-    talk(app, &mind, &instructions, asked, profile, behind).await
+    talk(app, &mind, &part, Outside::Member, asked, behind).await
 }
 
 /// What an attack got out of the model, past the shield.

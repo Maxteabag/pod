@@ -5,6 +5,8 @@
 
 #[path = "server_artifacts.rs"]
 mod artifacts;
+#[path = "server_chats.rs"]
+mod chats;
 #[path = "server_routes.rs"]
 mod routes;
 
@@ -94,12 +96,17 @@ struct State {
     /// Those that were removed, with whose they were.
     gone: BTreeMap<String, String>,
     media: BTreeMap<String, artifacts::File>,
+    /// The agents in the chats between two people, by the chat.
+    seats: BTreeMap<String, Vec<chats::Seat>>,
+    calls: BTreeMap<String, chats::Call>,
     /// Files whose answers go wrong.
     broken: BTreeMap<String, Broken>,
     /// The largest file it takes, in bytes.
     media_most: u64,
     /// What the organization's own stream tells.
     told: Vec<artifacts::OrgTold>,
+    /// From where that stream was asked for, each time.
+    listened: Vec<Option<u64>>,
     received: Vec<Received>,
     away: bool,
     /// The address whose requests wait until they are let through, for one method or for all.
@@ -178,6 +185,15 @@ pub struct Says<'a> {
     pub hop_count: u64,
 }
 
+impl<'a> Says<'a> {
+    fn by(&self) -> artifacts::By<'a> {
+        artifacts::By {
+            person: self.person,
+            host: self.agent.is_some(),
+        }
+    }
+}
+
 impl OrgServer {
     /// An organization with its owner, `usr-owner`, and nobody else in it.
     pub fn start(org_id: &str) -> Self {
@@ -200,9 +216,12 @@ impl OrgServer {
             artifacts: BTreeMap::new(),
             gone: BTreeMap::new(),
             media: BTreeMap::new(),
+            seats: BTreeMap::new(),
+            calls: BTreeMap::new(),
             broken: BTreeMap::new(),
             media_most: 75 * 1024 * 1024,
             told: Vec::new(),
+            listened: Vec::new(),
             received: Vec::new(),
             away: false,
             held: None,
@@ -329,7 +348,7 @@ impl OrgServer {
             "mentions": says.mentions,
             "hop_count": says.hop_count,
         });
-        let message = self.state().take(says.person, room_id, &said);
+        let message = self.state().take(says.by(), room_id, &said);
         self.told();
         message.unwrap_or_else(|why| panic!("{}", why.1))
     }
@@ -361,9 +380,10 @@ impl OrgServer {
             "body": says.body, "from_agent": says.agent, "mentions": says.mentions,
             "hop_count": says.hop_count,
         });
-        let message = state.take(says.person, room_id, &said);
+        let message = state.take(says.by(), room_id, &said);
         // It is handed on once it is changed, and not as it was.
         state.log.pop();
+        state.told.pop();
         message.unwrap_or_else(|why| panic!("{}", why.1))
     }
 
@@ -622,11 +642,18 @@ impl State {
     }
 
     /// Takes a message, and hands it on signed.
-    fn take(&mut self, person: &str, room_id: &str, said: &Value) -> Result<Value, Refused> {
+    fn take(
+        &mut self,
+        by: artifacts::By<'_>,
+        room_id: &str,
+        said: &Value,
+    ) -> Result<Value, Refused> {
         if said["body"].as_str().unwrap_or_default().is_empty() {
             return Err(refused(400, "empty_body"));
         }
-        let room = self.enters(person, room_id)?;
+        let person = by.person;
+        let room = self.enters_as(by, room_id)?;
+        self.voice(by, room_id, said["from_agent"].as_str())?;
         if room.stopped {
             return Err(refused(409, "room_stopped"));
         }
@@ -661,6 +688,11 @@ impl State {
             id: seq,
             data: message.clone(),
         });
+        let notice = json!({
+            "org_id": self.org_id, "room_id": room_id, "notice": "message", "seq": seq,
+            "ts_ms": message["ts_ms"],
+        });
+        self.tells("room_notice", notice, self.in_room(room_id));
         Ok(message)
     }
 
