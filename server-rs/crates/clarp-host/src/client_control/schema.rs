@@ -50,6 +50,8 @@ pub(super) const THEMES: &[&str] = &[
     "compass-field",
     "cobalt-pool",
     "sunlit-muscat",
+    "dune-grain",
+    "dune-grain-light",
     "arctic-glass",
     "tokyo-neon",
     "monochrome-zen",

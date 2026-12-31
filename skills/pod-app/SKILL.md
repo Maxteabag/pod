@@ -193,6 +193,7 @@ pod-app do sheet.dismiss --device ID
 
 On Desktop and iOS builds with textured glass, `pod-app theme set` also accepts
 `tidal-reed`, `honey-veil`, `iris-cut`, `jade-reed`, `rose-veil` and `polar-cut`.
+Builds with the grained paper theme accept `dune-grain`.
 iOS follows the system appearance. Desktop uses the base ID for dark and adds
 `-light` for light. Use the device ID and check the command receipt and
 `pod-app theme get --device ID`. The Host's `theme list` is a static list and

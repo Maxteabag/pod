@@ -133,3 +133,15 @@ msgstr "Storm Smoke (lys)"
 #. Appearance, Storm Smoke Light theme description
 msgid "Lavender clouds in a pale pink sky."
 msgstr "Lavendelfargede skyer på en blekrosa himmel."
+
+#. Keep this theme name in English.
+msgid "Dune Grain"
+msgstr "Dune Grain"
+
+#. Appearance, light theme name
+msgid "Dune Grain Light"
+msgstr "Dune Grain (lys)"
+
+#. Appearance, Dune Grain theme description. Moss is the green, midnight the dark blue.
+msgid "Terracotta, moss and midnight across grained paper."
+msgstr "Terrakotta, mosegrønt og midnattsblått på kornet papir."

@@ -173,7 +173,9 @@ fn the_font_list_marks_monospace_families_and_filters_by_words() {
 #[test]
 fn textured_message_ink_survives_the_entire_gradient() {
     use beauty_compiler::readability::over;
-    for id in ["rose-thread", "rose-thread-light", "storm-smoke", "storm-smoke-light"] {
+    for id in [
+        "rose-thread", "rose-thread-light", "storm-smoke", "storm-smoke-light", "dune-grain", "dune-grain-light",
+    ] {
         let t = theme(id);
         assert_eq!(t["id"], id);
         let incoming = if t["light"] == true { "sunken" } else { "raised" };
