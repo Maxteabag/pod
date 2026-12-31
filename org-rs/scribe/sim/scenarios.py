@@ -15,6 +15,10 @@ from sandbox import NETWORKS, SPEECH, Device, Sandbox, Wrong, docker, now
 
 SPOKEN = json.loads((SPEECH / "speech.json").read_text())
 LINES, TURNS, NORWEGIAN = SPOKEN["lines"], SPOKEN["turns"], SPOKEN["turns_norwegian"]
+# What they say in many calls. The sound of it is there once somebody has made it.
+MADE = SPEECH / "talks/speech.json"
+TALKS = json.loads(MADE.read_text()) if MADE.exists() else {"lines": {}}
+LINES |= TALKS["lines"]
 # Each line has a word that is nowhere else. Where one of them is, somebody wrote down what was said.
 MARKS = {
     "alice-01": "marmalade", "bob-01": "walrus", "alice-02": "lighthouse", "bob-02": "saxophone",
@@ -28,6 +32,9 @@ MARKS = {
 }
 # How many words of a hundred a real engine may get wrong.
 WRONG = {"en": 15, "no": 25}
+# The same for the models that docs/calls.md names, in all talks together: two more than they did
+# when that was measured.
+MEASURED: dict[tuple[str, str], float] = {}
 SCRIBE = re.compile("scribe:").match
 # How far a time in the text may be off.
 OFF_MS = 1_000
@@ -71,11 +78,11 @@ class Case:
 SCENARIOS: dict[str, dict] = {}
 
 
-def scenario(seconds: float, last: bool = False, language: str = "en"):
+def scenario(seconds: float, last: bool = False, language: str = "en", real: bool = False):
     """`seconds` is about how long it takes. `last`: nobody can use the organization after it.
-    `language` is what they speak in it, and the stand-in for the engine knows English only."""
+    `language` is what they speak in it. `real`: the stand-in for the engine does not know what."""
     def keep(does):
-        SCENARIOS[does.__name__] = {"does": does, "seconds": seconds, "last": last, "language": language}
+        SCENARIOS[does.__name__] = {"does": does, "seconds": seconds, "last": last, "language": language, "real": real}
         return does
     return keep
 
@@ -260,17 +267,19 @@ def wrong_words(expected: list[str], actual: list[str]) -> int:
     return row[-1]
 
 
-def is_right(case: Case, text: dict, said: list[tuple[str, int]], worse: int = 0) -> None:
+def is_right(case: Case, text: dict, said: list[tuple[str, int]], worse: int = 0) -> tuple[int, int]:
     """Every line has its words, its speaker and its time, and there is nothing else. A real engine
-    may get some of the words wrong, and `worse` of a hundred more."""
+    may get some of the words wrong, and `worse` of a hundred more. Returns how many are wrong, and
+    of how many."""
     lines = written_of(case.box, text, said)
     expected, written = [LINES[line]["text"] for line, _ in said], [line["text"] for line in lines]
+    wrong = sum(wrong_words(words(one), words(other)) for one, other in zip(expected, written))
+    of = sum(len(words(one)) for one in expected)
     if not case.box.is_real:
         case.same("who said what", expected, written)
     else:
         case.numbers["what it wrote"] = written
-        wrong = sum(wrong_words(words(one), words(other)) for one, other in zip(expected, written))
-        percent = round(100 * wrong / sum(len(words(one)) for one in expected), 1)
+        percent = round(100 * wrong / of, 1)
         case.numbers["wrong words, in percent"] = percent
         case.within("wrong words, in percent", WRONG[LINES[said[0][0]]["language"]] + worse, percent)
     begins = [part["start_ms"] for part in text["segments"]]
@@ -278,6 +287,7 @@ def is_right(case: Case, text: dict, said: list[tuple[str, int]], worse: int = 0
     off = max(abs(line["at"] - line["said"]) for line in lines if line["at"] is not None)
     case.within("how far a time is off, in ms", OFF_MS, off)
     case.numbers["how far a time is off, in ms"] = off
+    return wrong, of
 
 
 def missed_calls(box: Sandbox, call_id: str) -> list[dict]:
@@ -429,7 +439,7 @@ def video_call(case: Case) -> None:
     whole_call(case, "video")
 
 
-@scenario(90, language="no")
+@scenario(90, language="no", real=True)
 def norwegian_call(case: Case) -> None:
     """They talk about the same in Norwegian."""
     box = case.box
@@ -440,6 +450,43 @@ def norwegian_call(case: Case) -> None:
     text = text_of(case, call_id)
     is_right(case, text, said)
     case.numbers["in which languages it was"] = sorted({part["language"] or "?" for part in text["segments"]})
+
+
+def talks(case: Case, language: str) -> None:
+    """They call each other again and again, and talk about something else each time. While the engine
+    is at the last call, the next one goes on. One of them alone may be hard to understand."""
+    box, said, written = case.box, {}, {}
+    about = TALKS.get(language, [])
+    case.proves("for so many talks there is sound (README.md of the speech says how to make it)", "20 or more",
+                len(about), len(about) >= 20)
+    for turns in about:
+        call_id = talk(case, box.alice, box.bob)
+        agree(case, call_id, box.alice, box.bob)
+        said[call_id] = recite(box, turns)
+        hang_up(case, box.alice, call_id, box.bob)
+    wrong = of = 0
+    for call_id, lines in said.items():
+        text = text_of(case, call_id)
+        ones = is_right(case, text, lines, worse=100)
+        case.same("nothing is missing", [], text["gaps"])
+        wrong, of = wrong + ones[0], of + ones[1]
+        written[call_id] = [case.numbers.pop("wrong words, in percent"), case.numbers.pop("what it wrote")]
+    case.numbers["wrong words of each talk, in percent, and what it wrote"] = list(written.values())
+    case.numbers["words in all talks"] = of
+    case.within("wrong words of all talks, in percent", MEASURED.get((box.model, language), WRONG[language]),
+                round(100 * wrong / of, 1))
+
+
+@scenario(2000, real=True)
+def english_talks(case: Case) -> None:
+    """Twenty calls in English."""
+    talks(case, "en")
+
+
+@scenario(2000, language="no", real=True)
+def norwegian_talks(case: Case) -> None:
+    """Twenty calls in Norwegian."""
+    talks(case, "no")
 
 
 # How a call can go

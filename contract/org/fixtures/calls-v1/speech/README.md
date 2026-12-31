@@ -28,3 +28,13 @@ docker run --rm -v "$PWD":/speech -w /speech python:3.12-slim sh -c '
   pip install -q piper-tts==1.9.3 numpy==2.6.0 onnxruntime==1.32.0 soundfile==0.14.0 soxr==1.2.0 &&
   python make.py'
 ```
+
+## Twenty talks
+
+How often a speech engine is wrong is measured over many calls, each about something else.
+`talks.json` has what is said in them: twenty for English and twenty for Norwegian, of eight lines
+each. The two take turns, and alice begins. A plus stands before a line that begins while the other
+one still speaks. There are no figures in them, for "10" is not wrong where somebody said "ten".
+
+Their sound is not kept here. The same command with `python make.py talks` at its end makes it in
+`talks/`, about 16 MB, and Git ignores that.

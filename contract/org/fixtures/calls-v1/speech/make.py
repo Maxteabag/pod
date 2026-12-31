@@ -2,6 +2,7 @@
 import hashlib
 import json
 import pathlib
+import sys
 import urllib.request
 
 import numpy as np
@@ -92,10 +93,22 @@ def say(voice: PiperVoice, text: str, raised: float) -> np.ndarray:
     return sound * (0.6 / np.abs(sound).max())
 
 
-def main() -> None:
+def of_talk(talk: list[str]) -> list[tuple]:
+    """They take turns, and alice begins. A plus stands before what is said while the other one speaks."""
+    turns = []
+    for count, text in enumerate(talk):
+        who = ("alice", "bob")[count % 2]
+        turns.append((who, text[1:], "over") if text.startswith("+") else (who, text))
+    return turns
+
+
+def main(talks: bool) -> None:
     models = {name: fetched(name) for name, _ in VOICE.values()}
     voices = {name: PiperVoice.load(path) for name, path in models.items()}
     lines = {}
+    # Names say where the sound is, seen from here.
+    place = "talks/" if talks else ""
+    (HERE / place).mkdir(exist_ok=True)
 
     def keep(name: str, who: str, language: str, text: str) -> int:
         voice, raised = VOICE[who, language]
@@ -115,7 +128,7 @@ def main() -> None:
         turns, last, ends, counts = [], 0, {}, {}
         for who, text, *over in said:
             counts[who] = counts.get(who, 0) + 1
-            name = f"{who}-{named}{counts[who]:02}"
+            name = f"{place}{who}-{named}{counts[who]:02}"
             if over:
                 at = last + OVER_MS
             else:
@@ -126,16 +139,20 @@ def main() -> None:
             turns.append({"line": name, "at_ms": at})
         return turns
 
-    turns = conversation(TURNS, "en", "")
-    for name, text in OTHERS.items():
-        keep(name, name.split("-")[0], "en", text)
     said = {
         "voices": {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in models.items()},
         "lines": lines,
-        "turns": turns,
-        "turns_norwegian": conversation(NORWEGIAN, "no", "no-"),
     }
-    (HERE / "speech.json").write_text(json.dumps(said, indent=2, ensure_ascii=False) + "\n")
+    if talks:
+        for language, several in json.loads((HERE / "talks.json").read_text()).items():
+            said[language] = [conversation(of_talk(talk), language, f"{language}-{number:02}-")
+                              for number, talk in enumerate(several, 1)]
+    else:
+        said["turns"] = conversation(TURNS, "en", "")
+        for name, text in OTHERS.items():
+            keep(name, name.split("-")[0], "en", text)
+        said["turns_norwegian"] = conversation(NORWEGIAN, "no", "no-")
+    (HERE / place / "speech.json").write_text(json.dumps(said, indent=2, ensure_ascii=False) + "\n")
 
 
-main()
+main(sys.argv[1:] == ["talks"])

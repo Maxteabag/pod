@@ -166,7 +166,7 @@ def main() -> int:
     parser.add_argument("--keep", action="store_true", help="leaves everything running, to look at it")
     args = parser.parse_args()
 
-    spoken = {name: one["language"] for name, one in SCENARIOS.items() if args.models or one["language"] == "en"}
+    spoken = {name: one["language"] for name, one in SCENARIOS.items() if args.models or not one["real"]}
     language = "en" if args.language == "auto" else args.language
     names = args.only.split(",") if args.only else [name for name in spoken if spoken[name] == language]
     if unknown := set(names) - set(spoken):
