@@ -118,7 +118,12 @@ impl Watched<'_> {
         loop {
             let (heard, missed, now, listening) = {
                 let lately = lately.borrow_and_update();
-                (lately.after(at), lately.misses(at), lately.at(), lately.listens())
+                (
+                    lately.after(at),
+                    lately.misses(at),
+                    lately.at(),
+                    lately.listens(),
+                )
             };
             let changes = self.told(&heard).await?;
             at = at.max(now);

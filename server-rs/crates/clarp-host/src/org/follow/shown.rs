@@ -43,7 +43,11 @@ impl What {
         self.wakes(memory, max_hops);
         match self {
             Self::Artifact { id, revision, .. } => memory.saw(id, *revision),
-            Self::Call { id, artifact_id, revision } => {
+            Self::Call {
+                id,
+                artifact_id,
+                revision,
+            } => {
                 memory.a_person_acted();
                 memory.is_past_call(id);
                 memory.saw(artifact_id, *revision);
@@ -124,7 +128,10 @@ impl<'a> Shown<'a> {
             return Ok(());
         }
         let (what, max_hops) = (&self.what, self.max_hops);
-        change(self.app, self.of, |of| what.is_past(&mut of.memory, max_hops)).await?;
+        change(self.app, self.of, |of| {
+            what.is_past(&mut of.memory, max_hops)
+        })
+        .await?;
         self.kept = Some(Kept::Past);
         Ok(())
     }

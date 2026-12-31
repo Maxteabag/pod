@@ -61,8 +61,14 @@ pub(super) async fn next(
         return Ok(Look::Nothing);
     };
     let memory = &now.of.memory;
-    let call = memory.next_call(later).map(|call| Waits::Call(call.to_owned()));
-    let artifact = || memory.next(later).map(|(id, span)| Waits::Artifact(id.to_owned(), span));
+    let call = memory
+        .next_call(later)
+        .map(|call| Waits::Call(call.to_owned()));
+    let artifact = || {
+        memory
+            .next(later)
+            .map(|(id, span)| Waits::Artifact(id.to_owned(), span))
+    };
     let Some(waits) = call.or_else(artifact) else {
         return Ok(Look::Nothing);
     };
@@ -91,7 +97,8 @@ pub(super) async fn next(
                 Waits::Call(id) => of.memory.is_past_call(id),
             })
             .await?;
-            now.notes(app, now.entry("failed").detail(&why.to_string())).await;
+            now.notes(app, now.entry("failed").detail(&why.to_string()))
+                .await;
             Ok(Look::Done)
         }
     }
@@ -164,11 +171,16 @@ impl Now {
     }
 
     fn max_hops(&self) -> u64 {
-        self.seat.as_ref().map_or(DEFAULT_MAX_HOPS, |seat| seat.max_hops)
+        self.seat
+            .as_ref()
+            .map_or(DEFAULT_MAX_HOPS, |seat| seat.max_hops)
     }
 
     fn followed(&self) -> String {
-        followed(&self.of.to, self.seat.as_ref().map_or("", |seat| &seat.room_name))
+        followed(
+            &self.of.to,
+            self.seat.as_ref().map_or("", |seat| &seat.room_name),
+        )
     }
 
     fn entry(&self, kind: &str) -> Entry {
@@ -231,7 +243,10 @@ impl Now {
     async fn at_an_artifact(&self, app: &App, id: &str, span: Span) -> Result<(), OrgRefusal> {
         let of = &self.of;
         let there = artifacts::open_to(app, &self.org, &of.agent_id, id).await?;
-        let group = self.seat.as_ref().and_then(|seat| seat.group_slug.as_deref());
+        let group = self
+            .seat
+            .as_ref()
+            .and_then(|seat| seat.group_slug.as_deref());
         let is_followed = |there: &Value| {
             let placed = Placed {
                 id,
@@ -251,7 +266,11 @@ impl Now {
             return Ok(());
         }
         let changed = artifacts::since(app, &self.org, id, there, span.seen).await?;
-        let made = changed.made.iter().map(|made| (made.by.revision, self.by(&made.by))).collect();
+        let made = changed
+            .made
+            .iter()
+            .map(|made| (made.by.revision, self.by(&made.by)))
+            .collect();
         let what = What::Artifact {
             id: id.to_owned(),
             revision: changed.revision,
@@ -259,7 +278,10 @@ impl Now {
         };
         let wakes = what.wakes(&mut of.memory.clone(), self.max_hops());
         if wakes != Wakes::Yes {
-            change(app, &of.id, |of| what.is_past(&mut of.memory, self.max_hops())).await?;
+            change(app, &of.id, |of| {
+                what.is_past(&mut of.memory, self.max_hops())
+            })
+            .await?;
             if wakes == Wakes::HopLimit {
                 let mut entry = self.entry("hop_limit");
                 id.clone_into(&mut entry.artifact_id);
@@ -285,7 +307,8 @@ impl Now {
             made,
             writers,
         } = changed;
-        let mut everybody: BTreeSet<String> = made.iter().map(|made| made.by.user_id.clone()).collect();
+        let mut everybody: BTreeSet<String> =
+            made.iter().map(|made| made.by.user_id.clone()).collect();
         let all_known = writers.is_some();
         everybody.extend(writers.into_iter().flatten());
         let writers = Writers::of(&self.org, everybody).await?;
@@ -305,14 +328,24 @@ impl Now {
             before: before.as_deref(),
             now: &words,
         };
-        let last = made.last().map(|made| made.by.user_id.as_str()).unwrap_or_default();
+        let last = made
+            .last()
+            .map(|made| made.by.user_id.as_str())
+            .unwrap_or_default();
         Ok(News {
             named: self.named(json!({ "artifact_id": id, "revision": revision }), last),
             what: format!("the artifact {id}, at revision {revision}"),
             artifact_id: id.to_owned(),
             asked: asked.in_words(),
-            who: steps.last().map(|step| step.who.clone()).unwrap_or_default(),
-            from: if all_known { writers.least() } else { Outside::Guest },
+            who: steps
+                .last()
+                .map(|step| step.who.clone())
+                .unwrap_or_default(),
+            from: if all_known {
+                writers.least()
+            } else {
+                Outside::Guest
+            },
             signals: audit_signals(&words),
             among: self.among(there["scope"].as_str().unwrap_or_default()),
             about: Some(About {
@@ -331,7 +364,9 @@ impl Now {
             Err(why) if matches!(why.status, 403 | 404 | 410) => Value::Null,
             told => told?,
         };
-        let id = told["artifact_id"].as_str().and_then(clarp_org::artifact_id);
+        let id = told["artifact_id"]
+            .as_str()
+            .and_then(clarp_org::artifact_id);
         // It is read as what it is: an artifact of the room's.
         let there = match &id {
             Some(id) => artifacts::open_to(app, &self.org, &self.of.agent_id, id).await?,
@@ -343,7 +378,10 @@ impl Now {
         };
         let speakers = told["speakers"].as_array().cloned().unwrap_or_default();
         let text = |row: &Value, name: &str| row[name].as_str().unwrap_or_default().to_owned();
-        let ids = speakers.iter().map(|speaker| text(speaker, "user_id")).collect();
+        let ids = speakers
+            .iter()
+            .map(|speaker| text(speaker, "user_id"))
+            .collect();
         let writers = Writers::of(&self.org, ids).await?;
         let named = |speaker: &Value| {
             let from = writers.from(&text(speaker, "user_id"));
@@ -408,7 +446,10 @@ impl Now {
             agent: &self.agent,
             from: (approval::CHANGE, named),
             same: &["subscription_id"],
-            title: format!("{persona} wants something done after a change by {}", news.who),
+            title: format!(
+                "{persona} wants something done after a change by {}",
+                news.who
+            ),
             question: format!("Have {persona} do this?"),
             context,
             reference_id: news.artifact_id.clone(),
@@ -457,7 +498,10 @@ impl Now {
             Ok(mind) => talk(app, &mind, &part, news.from, asked, &mut behind).await,
             Err(why) => Err(why),
         };
-        let Behind::Subscription { hands, mut shown, .. } = behind else {
+        let Behind::Subscription {
+            hands, mut shown, ..
+        } = behind
+        else {
             return Ok(());
         };
         let reply = match said {
@@ -465,11 +509,13 @@ impl Now {
             // The next change shows it this one too.
             Err(why) => {
                 shown.is_past().await?;
-                self.notes(app, self.entry_of("failed", &news).detail(&why)).await;
+                self.notes(app, self.entry_of("failed", &news).detail(&why))
+                    .await;
                 String::new()
             }
         };
-        self.brings(app, &news, reply.trim(), hands.done, shown).await
+        self.brings(app, &news, reply.trim(), hands.done, shown)
+            .await
     }
 
     /// Says in the room what is to be said there, and shows the owner what the turn wrote.
@@ -547,7 +593,10 @@ impl Now {
         let (entry, failed) = match beside(move || server.post(&path, &message)).await {
             Ok(_) if clean.redactions_count > 0 => {
                 let taken = clean.redacted_categories.join(", ");
-                (entry("answered").detail(&format!("taken out: {taken}")), None)
+                (
+                    entry("answered").detail(&format!("taken out: {taken}")),
+                    None,
+                )
             }
             Ok(_) => (entry("answered"), None),
             Err(why) => (entry("failed").detail(&why.to_string()), Some(why.message)),

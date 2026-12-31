@@ -48,30 +48,44 @@ pub(in crate::org) struct Change<'a> {
 
 impl Change<'_> {
     pub(in crate::org) fn in_words(&self) -> String {
-        let Self { id, seen, revision, .. } = self;
+        let Self {
+            id, seen, revision, ..
+        } = self;
         let what = match seen {
             0 => format!("The artifact {id} is new there."),
             _ => format!("The artifact {id} went from revision {seen} to revision {revision}."),
         };
         let mut parts = vec![what, steps(self.steps)];
-        match self.before.map(|before| (before, changed_lines(before, self.now))) {
+        match self
+            .before
+            .map(|before| (before, changed_lines(before, self.now)))
+        {
             Some((_, Some(changed))) if changed.trim().is_empty() => {
                 parts.push("What can be read in it is the same as before.".to_owned());
             }
             Some((_, Some(changed))) => {
-                let marks = "What changed in it, with - before what is gone and + before what came:";
+                let marks =
+                    "What changed in it, with - before what is gone and + before what came:";
                 parts.push(format!("{marks}\n\n{}", given_whole(changed.trim_end())));
             }
             // Nothing of the one stands in the other.
             Some((before, None)) => {
-                parts.push(format!("What stood in it before:\n\n{}", given_whole(before)));
+                parts.push(format!(
+                    "What stood in it before:\n\n{}",
+                    given_whole(before)
+                ));
             }
             None if *seen > 0 => {
-                parts.push(format!("What stood in it at revision {seen} is not known any more."));
+                parts.push(format!(
+                    "What stood in it at revision {seen} is not known any more."
+                ));
             }
             None => {}
         }
-        parts.push(format!("What stands in it now:\n\n{}", given_whole(self.now)));
+        parts.push(format!(
+            "What stands in it now:\n\n{}",
+            given_whole(self.now)
+        ));
         parts.join("\n\n")
     }
 }
@@ -84,16 +98,29 @@ fn steps(steps: &[Step]) -> String {
     }) {
         let [first, .., last] = alike else {
             lines.extend(alike.iter().map(|one| {
-                let back = one.restored_from.map(|back| format!(" | brought back revision {back}"));
-                format!("[Revision {} | {}{}]", one.revision, one.who, back.unwrap_or_default())
+                let back = one
+                    .restored_from
+                    .map(|back| format!(" | brought back revision {back}"));
+                format!(
+                    "[Revision {} | {}{}]",
+                    one.revision,
+                    one.who,
+                    back.unwrap_or_default()
+                )
             }));
             continue;
         };
-        lines.push(format!("[Revisions {} to {} | {}]", first.revision, last.revision, first.who));
+        lines.push(format!(
+            "[Revisions {} to {} | {}]",
+            first.revision, last.revision, first.who
+        ));
     }
     let over = lines.len().saturating_sub(STEPS_MOST);
     if over > 0 {
-        lines.splice(..over, [format!("(before these there were {over} more like them)")]);
+        lines.splice(
+            ..over,
+            [format!("(before these there were {over} more like them)")],
+        );
     }
     lines.join("\n")
 }
@@ -111,7 +138,11 @@ pub(in crate::org) struct Call<'a> {
 
 impl Call<'_> {
     pub(in crate::org) fn in_words(&self) -> String {
-        let missing = if self.partial { " Parts of the call are missing in it." } else { "" };
+        let missing = if self.partial {
+            " Parts of the call are missing in it."
+        } else {
+            ""
+        };
         format!(
             "The transcript of the call {} in this room is finished. It is kept as the artifact \
              {}.{missing}\n\n[Call | {}]\n\nWhat stands in it:\n\n{}",
@@ -181,11 +212,17 @@ mod tests {
             change.in_words()
         };
         let new = change(0, None);
-        assert!(new.starts_with("The artifact art_1 is new there.\n\n[Revision 3 | "), "{new}");
+        assert!(
+            new.starts_with("The artifact art_1 is new there.\n\n[Revision 3 | "),
+            "{new}"
+        );
         assert!(change(2, None).contains("at revision 2 is not known any more."));
         assert!(change(2, Some("Two.")).contains("is the same as before."));
         let another = change(2, Some("Something else."));
-        assert!(another.contains("What stood in it before:\n\n> Something else."), "{another}");
+        assert!(
+            another.contains("What stood in it before:\n\n> Something else."),
+            "{another}"
+        );
     }
 
     #[test]

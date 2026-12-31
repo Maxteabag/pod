@@ -15,7 +15,10 @@ use crate::org::server::OrgRefusal;
 pub(super) struct Writers(BTreeMap<String, Outside>);
 
 impl Writers {
-    pub(super) async fn of(org: &Arc<Membership>, ids: BTreeSet<String>) -> Result<Self, OrgRefusal> {
+    pub(super) async fn of(
+        org: &Arc<Membership>,
+        ids: BTreeSet<String>,
+    ) -> Result<Self, OrgRefusal> {
         let org = org.clone();
         beside(move || {
             let server = org.server();
@@ -41,11 +44,19 @@ impl Writers {
 
     /// Who made a revision, in words.
     pub(super) fn names(&self, made: &InOrg) -> String {
-        made_by(&made.name, Some(made.agent.as_str()), self.from(&made.user_id))
+        made_by(
+            &made.name,
+            Some(made.agent.as_str()),
+            self.from(&made.user_id),
+        )
     }
 
     /// The least trusted of them. Nobody at all is a guest.
     pub(super) fn least(&self) -> Outside {
-        self.0.values().copied().reduce(Outside::and).unwrap_or(Outside::Guest)
+        self.0
+            .values()
+            .copied()
+            .reduce(Outside::and)
+            .unwrap_or(Outside::Guest)
     }
 }

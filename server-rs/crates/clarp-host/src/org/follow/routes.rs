@@ -32,7 +32,9 @@ pub(in crate::org) fn routes() -> Router<App> {
 /// A subscription as it is shown. What anybody there called a room or an artifact is not on it.
 fn row(app: &App, of: &Subscription) -> Value {
     let directory = app.fleet.directory();
-    let record = directory.member_by_id(&of.agent_id).map(|agent| &agent.record);
+    let record = directory
+        .member_by_id(&of.agent_id)
+        .map(|agent| &agent.record);
     let (what, which) = of.to.named();
     let what = match what {
         "scope" => what.to_owned(),
@@ -66,7 +68,10 @@ async fn list(
 }
 
 fn is_for(asker: &Asker, of: &Subscription) -> bool {
-    asker.0.agent_id().is_none_or(|agent_id| agent_id == of.agent_id)
+    asker
+        .0
+        .agent_id()
+        .is_none_or(|agent_id| agent_id == of.agent_id)
 }
 
 /// Who is to follow something: whoever asks, or the agent that the owner names.
@@ -77,7 +82,11 @@ fn whom(app: &App, asker: &Asker, named: &str) -> Result<Arc<Member>, OrgRefusal
         return itself.ok_or_else(|| OrgRefusal::new(400, "session_required", why));
     }
     let named = app.member(named).ok_or_else(|| {
-        OrgRefusal::new(404, "agent_not_found", format!("There is no agent {named}."))
+        OrgRefusal::new(
+            404,
+            "agent_not_found",
+            format!("There is no agent {named}."),
+        )
     })?;
     if itself.is_some_and(|itself| itself.record.agent_id != named.record.agent_id) {
         let why = "An agent has itself follow something, and no other: ask that one, or the owner.";
@@ -142,13 +151,17 @@ async fn subscribe(
     let listed = artifacts::outside(&org).await?;
     let known = artifacts::under(&app, &org, agent_id, &to, &listed).await?;
     let new = Subscription::new(&org_id, agent_id, to, app.clock.now_ms());
-    let of = begin(&app, new, &known, brief).await.map_err(OrgRefusal::from)?;
+    let of = begin(&app, new, &known, brief)
+        .await
+        .map_err(OrgRefusal::from)?;
     // What was made while it began was told to nobody. Where that cannot be asked now, it is when
     // the organization is listened to again.
     if let Ok(listed) = artifacts::outside(&org).await {
         let _ = catches_up(&app, &org, &of, &listed).await;
     }
-    Ok(Json(json!({ "ok": true, "org_id": org_id, "subscription": row(&app, &of) })))
+    Ok(Json(
+        json!({ "ok": true, "org_id": org_id, "subscription": row(&app, &of) }),
+    ))
 }
 
 /// What an agent is to follow, where it may read it, by the id it has there.
@@ -171,7 +184,10 @@ pub(super) async fn there(
         }
         To::Room(room_id) => {
             let org_id = org.org_id();
-            if rooms::seat_in(app, &org_id, &room_id, &record.agent_id).await?.is_none() {
+            if rooms::seat_in(app, &org_id, &room_id, &record.agent_id)
+                .await?
+                .is_none()
+            {
                 let why = format!(
                     "{} does not sit in this room. Have it sit there first: pod-admin org room \
                      join --org {org_id} --room {room_id} --session {}.",
@@ -193,10 +209,14 @@ async fn unsubscribe(
 ) -> Result<Json<Value>, ApiError> {
     asker.may(&app, Wants::Out(&org_id))?;
     let of = one(&app, &id).await.map_err(OrgRefusal::from)?;
-    let of = of.filter(|of| of.org_id == org_id && is_for(&asker, of)).ok_or_else(|| {
-        let why = "There is no such subscription. List them: pod-admin org subscriptions.";
-        OrgRefusal::new(404, "subscription_not_found", why)
-    })?;
-    end(&app, |one| one.id == of.id).await.map_err(OrgRefusal::from)?;
+    let of = of
+        .filter(|of| of.org_id == org_id && is_for(&asker, of))
+        .ok_or_else(|| {
+            let why = "There is no such subscription. List them: pod-admin org subscriptions.";
+            OrgRefusal::new(404, "subscription_not_found", why)
+        })?;
+    end(&app, |one| one.id == of.id)
+        .await
+        .map_err(OrgRefusal::from)?;
     Ok(Json(json!({ "ok": true, "org_id": org_id, "id": of.id })))
 }

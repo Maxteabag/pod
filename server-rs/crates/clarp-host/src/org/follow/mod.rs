@@ -101,11 +101,12 @@ impl Subscription {
         match (news, &self.to) {
             (News::Artifact { id, .. }, To::Artifact(followed)) if id != followed => None,
             (News::Artifact { id, revision, .. }, _) => Some(self.memory.hears(id, *revision)),
-            (News::Transcript { room_id, call_id, .. }, To::Room(followed))
-                if room_id == followed =>
-            {
-                Some(self.memory.hears_call(call_id))
-            }
+            (
+                News::Transcript {
+                    room_id, call_id, ..
+                },
+                To::Room(followed),
+            ) if room_id == followed => Some(self.memory.hears_call(call_id)),
             _ => None,
         }
     }
@@ -215,9 +216,8 @@ pub(super) async fn left(app: &App, org_id: &str) -> Result<(), OrgRefusal> {
 
 /// An agent works for `now` from here on: it follows nothing in any other organization.
 pub(super) async fn moved(app: &App, agent_id: &str, now: Option<&str>) -> Result<(), Unavailable> {
-    let elsewhere = |of: &Subscription| {
-        of.agent_id == agent_id && !app.org.works_for(now, &of.org_id)
-    };
+    let elsewhere =
+        |of: &Subscription| of.agent_id == agent_id && !app.org.works_for(now, &of.org_id);
     end(app, elsewhere).await.map(|_| ())
 }
 
@@ -226,24 +226,35 @@ pub(super) async fn unseated(app: &App, seats: &[Seat]) -> Result<(), Unavailabl
     if seats.is_empty() {
         return Ok(());
     }
-    end(app, |of| seats.iter().any(|seat| of.is_of(seat))).await.map(|_| ())
+    end(app, |of| seats.iter().any(|seat| of.is_of(seat)))
+        .await
+        .map(|_| ())
 }
 
 /// What the agent of this seat follows of its room, where it does.
 pub(super) async fn of_seat(app: &App, seat: &Seat) -> Result<Option<Subscription>, Unavailable> {
     let to = To::Room(seat.room_id.clone());
-    one(app, &Subscription::new(&seat.org_id, &seat.agent_id, to, 0).id).await
+    one(
+        app,
+        &Subscription::new(&seat.org_id, &seat.agent_id, to, 0).id,
+    )
+    .await
 }
 
 /// The agent of this seat was halted: it looks at nothing there until it goes on.
 pub(super) fn halted(app: &App, seat: &Seat) {
     let to = To::Room(seat.room_id.clone());
-    app.org.follows().halt(&Subscription::new(&seat.org_id, &seat.agent_id, to, 0).id);
+    app.org
+        .follows()
+        .halt(&Subscription::new(&seat.org_id, &seat.agent_id, to, 0).id);
 }
 
 /// The agent of this seat goes on. What came meanwhile is looked at now.
 pub(super) async fn goes_on(app: &App, seat: &Seat) -> Result<(), Unavailable> {
-    if let Some(of) = of_seat(app, seat).await?.filter(|of| of.memory.waiting() > 0) {
+    if let Some(of) = of_seat(app, seat)
+        .await?
+        .filter(|of| of.memory.waiting() > 0)
+    {
         wake(app, &of.id);
     }
     Ok(())
@@ -253,17 +264,15 @@ pub(super) async fn goes_on(app: &App, seat: &Seat) -> Result<(), Unavailable> {
 pub(super) async fn a_person_wrote(app: &App, seat: &Seat) -> Result<(), Unavailable> {
     let to = To::Room(seat.room_id.clone());
     let id = Subscription::new(&seat.org_id, &seat.agent_id, to, 0).id;
-    change(app, &id, |of| of.memory.a_person_acted()).await.map(|_| ())
+    change(app, &id, |of| of.memory.a_person_acted())
+        .await
+        .map(|_| ())
 }
 
 // ---- what is heard -------------------------------------------------------------------------------
 
 /// Something happened in an organization. Whoever may follow it has it looked at.
-pub(super) async fn heard(
-    app: &App,
-    org: &Membership,
-    news: &News,
-) -> Result<(), Unavailable> {
+pub(super) async fn heard(app: &App, org: &Membership, news: &News) -> Result<(), Unavailable> {
     let org_id = org.org_id();
     for of in all(app).await?.into_iter().filter(|of| of.org_id == org_id) {
         // Most of what happens is none of what one follows, and is not worth a change.
@@ -385,13 +394,20 @@ impl Follows {
     /// How long it is until this agent has a turn again, of those it has in an hour. `None`: it
     /// has one now.
     fn waits(&self, agent_id: &str) -> Option<Duration> {
-        held(&self.looks).paces.get_mut(agent_id)?.waits(Instant::now())
+        held(&self.looks)
+            .paces
+            .get_mut(agent_id)?
+            .waits(Instant::now())
     }
 
     /// Takes one of the turns this agent has in an hour. `false`: there is none left.
     fn takes_a_turn(&self, agent_id: &str) -> bool {
         let mut looks = held(&self.looks);
-        looks.paces.entry(agent_id.to_owned()).or_default().takes(Instant::now())
+        looks
+            .paces
+            .entry(agent_id.to_owned())
+            .or_default()
+            .takes(Instant::now())
     }
 }
 
@@ -451,4 +467,3 @@ async fn look_on(app: &App, id: &str, at_once: &Notify) {
         }
     }
 }
-

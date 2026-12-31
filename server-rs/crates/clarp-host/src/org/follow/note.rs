@@ -55,7 +55,11 @@ impl Note<'_> {
         )];
         match &self.said {
             Some(Said::ToTheOwner(reply)) => parts.push(reply.trim().to_owned()),
-            Some(Said::InARoom { room, reply, failed }) => {
+            Some(Said::InARoom {
+                room,
+                reply,
+                failed,
+            }) => {
                 let room = plain_name(room);
                 parts.push(match failed {
                     None => format!("It said in the room \"{room}\":"),
@@ -117,7 +121,10 @@ impl Note<'_> {
 /// did, and is said in the Host's log.
 pub(super) async fn show(agent: &Member, note: &Note<'_>) {
     if let Err(why) = made(agent, note).await {
-        eprintln!("clarp-host: a note about a change in {} is not shown: {why}", note.org_id);
+        eprintln!(
+            "clarp-host: a note about a change in {} is not shown: {why}",
+            note.org_id
+        );
     }
 }
 
@@ -142,7 +149,10 @@ async fn made(agent: &Member, note: &Note<'_>) -> Result<(), String> {
     let asked = |why: Unavailable| why.0;
     let made = agent.agent.artifact(card).await.map_err(asked)?;
     let made = made.map_err(|why| why.message)?;
-    let artifact_id = made.artifact["artifact_id"].as_str().unwrap_or_default().to_owned();
+    let artifact_id = made.artifact["artifact_id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
     let theirs = Arrival {
         says: Says {
             payload: note.payload(&note.text(persona)),

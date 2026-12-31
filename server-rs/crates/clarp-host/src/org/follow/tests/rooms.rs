@@ -7,7 +7,9 @@ use super::*;
 async fn in_the_room(name: &str, sits_for: &str, follows_for: &str) -> Scene {
     let scene = Scene::new(name).await;
     scene.sits_in(ROOM, sits_for).await;
-    scene.follows(json!({ "room_id": ROOM, "brief": follows_for })).await;
+    scene
+        .follows(json!({ "room_id": ROOM, "brief": follows_for }))
+        .await;
     scene
 }
 
@@ -22,10 +24,20 @@ async fn a_change_in_a_room_is_spoken_of_there() {
     });
     // What is published for everybody is none of the room's, unless it was made there.
     org.publish("usr-bob", "org", "Another", "One.");
-    let id = org.publish("usr-bob", &format!("room:{ROOM}"), "The plan", &plan("Friday"));
-    until("its word in the room", async || !org.said_by(ROOM, HERS).is_empty()).await;
+    let id = org.publish(
+        "usr-bob",
+        &format!("room:{ROOM}"),
+        "The plan",
+        &plan("Friday"),
+    );
+    until("its word in the room", async || {
+        !org.said_by(ROOM, HERS).is_empty()
+    })
+    .await;
     let read = scene.reads(2).await;
-    assert!(read[0].asked.starts_with(&format!("The artifact {id} is new there.\n\n[Revision 1 | Bob (human)]")));
+    assert!(read[0].asked.starts_with(&format!(
+        "The artifact {id} is new there.\n\n[Revision 1 | Bob (human)]"
+    )));
     let told = &read[0].instructions;
     for part in [
         "You follow what happens in the room \"shared\" in the organization",
@@ -35,20 +47,38 @@ async fn a_change_in_a_room_is_spoken_of_there() {
         assert!(told.contains(part), "{part}: {told}");
     }
     let said = org.said_by(ROOM, HERS);
-    let made = org.artifacts().into_iter().find(|one| one["title"] == "The days").unwrap();
+    let made = org
+        .artifacts()
+        .into_iter()
+        .find(|one| one["title"] == "The days")
+        .unwrap();
     assert_eq!(said.len(), 1, "{said:?}");
-    assert_eq!(said[0]["body"], format!("@agent-bob there is a plan now. {TAKEN_OUT}"));
     assert_eq!(
-        (&said[0]["hop_count"], &said[0]["mentions"], &said[0]["artifacts"]),
+        said[0]["body"],
+        format!("@agent-bob there is a plan now. {TAKEN_OUT}")
+    );
+    assert_eq!(
+        (
+            &said[0]["hop_count"],
+            &said[0]["mentions"],
+            &said[0]["artifacts"]
+        ),
         (&json!(1), &json!(["agent-bob"]), &json!([id, made["id"]]))
     );
     let note = scene.noted(1).await;
-    for part in ["It said in the room \"shared\":", "> @agent-bob there is a plan now.", "> Friday."] {
+    for part in [
+        "It said in the room \"shared\":",
+        "> @agent-bob there is a plan now.",
+        "> Friday.",
+    ] {
         assert!(note.contains(part), "{part}: {note}");
     }
     assert!(!note.contains(KEY) && !org.knows(KEY));
     // What it published was made in the room, and is its own: it is not told of that.
-    assert_eq!((&made["scope"], &made["source_room_id"]), (&json!("org"), &json!(ROOM)));
+    assert_eq!(
+        (&made["scope"], &made["source_room_id"]),
+        (&json!("org"), &json!(ROOM))
+    );
 }
 
 #[tokio::test]
@@ -57,7 +87,14 @@ async fn who_follows_a_room_hears_every_message_in_it() {
     let org = &scene.org;
     scene.answers(|_, _| says("I heard."));
     let talk = |person, body| {
-        org.say(ROOM, Says { person, body, ..Says::default() })
+        org.say(
+            ROOM,
+            Says {
+                person,
+                body,
+                ..Says::default()
+            },
+        )
     };
     talk("usr-bob", "We could ship on Monday.");
     until("its answer", async || org.said_by(ROOM, HERS).len() == 1).await;
@@ -67,14 +104,30 @@ async fn who_follows_a_room_hears_every_message_in_it() {
     assert!(scene.notes(HERS).await.is_empty(), "the room has it");
 
     let followed = scene.followed("").await.remove(0);
-    let path = format!("/orgs/org-alpha/subscriptions/{}", followed["id"].as_str().unwrap());
+    let path = format!(
+        "/orgs/org-alpha/subscriptions/{}",
+        followed["id"].as_str().unwrap()
+    );
     done(scene.host.asks(Method::DELETE, &path, Value::Null).await);
     talk("usr-bob", "Or on Tuesday.");
     scene.stays_at(1).await;
     // It sits there still, and is woken when it is mentioned.
-    org.say(ROOM, Says { mentions: &[HERS], ..Says { person: "usr-bob", body: "Which?", ..Says::default() } });
+    org.say(
+        ROOM,
+        Says {
+            mentions: &[HERS],
+            ..Says {
+                person: "usr-bob",
+                body: "Which?",
+                ..Says::default()
+            }
+        },
+    );
     let read = scene.reads(2).await.remove(1);
-    assert!(read.instructions.contains("What you are here for: You know the plan.\n\nLines"));
+    assert!(
+        read.instructions
+            .contains("What you are here for: You know the plan.\n\nLines")
+    );
 }
 
 #[tokio::test]
@@ -83,7 +136,12 @@ async fn who_was_halted_there_looks_at_nothing_until_it_goes_on() {
     let org = &scene.org;
     let room = async |what: &str| {
         let path = format!("/orgs/org-alpha/rooms/{ROOM}/{what}");
-        done(scene.host.asks(Method::POST, &path, json!({ "here": true })).await);
+        done(
+            scene
+                .host
+                .asks(Method::POST, &path, json!({ "here": true }))
+                .await,
+        );
     };
     let go = scene.answers_once_told(|_, before| says(&format!("Answer {before}.")));
     let id = org.publish("usr-bob", &format!("room:{ROOM}"), "The plan", "One.");
@@ -96,9 +154,16 @@ async fn who_was_halted_there_looks_at_nothing_until_it_goes_on() {
     assert!(org.said_by(ROOM, HERS).is_empty() && scene.notes(HERS).await.is_empty());
     assert_eq!(scene.followed("").await[0]["waiting"], 1);
     room("resume").await;
-    until("its word in the room", async || !org.said_by(ROOM, HERS).is_empty()).await;
+    until("its word in the room", async || {
+        !org.said_by(ROOM, HERS).is_empty()
+    })
+    .await;
     let read = scene.reads(2).await.remove(1);
-    assert!(read.asked.starts_with(&format!("The artifact {id} ")), "{}", read.asked);
+    assert!(
+        read.asked.starts_with(&format!("The artifact {id} ")),
+        "{}",
+        read.asked
+    );
     assert!(read.asked.contains("> Two."));
 }
 
@@ -113,7 +178,11 @@ async fn a_call_is_told_of_once_and_as_soon_as_it_can_be_read() {
         let both = ["usr-alice", "usr-bob"];
         let (call, id) = org.transcribed(ROOM, &both, "Bob: we ship on Monday.", state);
         let read = scene.reads(times).await.pop().unwrap();
-        let missing = if state == "partial" { " Parts of the call are missing in it." } else { "" };
+        let missing = if state == "partial" {
+            " Parts of the call are missing in it."
+        } else {
+            ""
+        };
         assert_eq!(
             read.asked,
             format!(
@@ -123,10 +192,16 @@ async fn a_call_is_told_of_once_and_as_soon_as_it_can_be_read() {
             )
         );
         let said = org.said_by(ROOM, HERS).pop().unwrap();
-        assert_eq!((&said["hop_count"], &said["artifacts"]), (&json!(1), &json!([id])));
+        assert_eq!(
+            (&said["hop_count"], &said["artifacts"]),
+            (&json!(1), &json!([id]))
+        );
         let (shown, _) = scene.notes(HERS).await.pop().unwrap();
         let about = &shown["payload"]["org_change"];
-        assert_eq!((&about["call_id"], &about["artifact_id"]), (&json!(call), &json!(id)));
+        assert_eq!(
+            (&about["call_id"], &about["artifact_id"]),
+            (&json!(call), &json!(id))
+        );
     }
 }
 
@@ -159,8 +234,15 @@ async fn what_an_agent_makes_in_a_chat_of_two_stays_with_them() {
         _ => says(""),
     });
     org.publish("usr-bob", &format!("room:{chat}"), "The plan", "One.");
-    until("its word in the chat", async || !org.said_by(chat, HERS).is_empty()).await;
+    until("its word in the chat", async || {
+        !org.said_by(chat, HERS).is_empty()
+    })
+    .await;
     scene.reads(2).await;
-    let made = org.artifacts().into_iter().find(|one| one["title"] == "The days").unwrap();
+    let made = org
+        .artifacts()
+        .into_iter()
+        .find(|one| one["title"] == "The days")
+        .unwrap();
     assert_eq!(made["scope"], format!("room:{chat}"));
 }
