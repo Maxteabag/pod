@@ -14,7 +14,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn print_usage() {
     eprintln!(
-        "Usage:\n  pod-org-host --version\n  pod-org-host skill-draft --help\n  pod-org-host front-desk --help\n  pod-org-host doctor calls [--data <DIR>]\n  pod-org-host serve --data <DIR> --listen <HOST:PORT> [--org-name <NAME>] [--bootstrap-token <TOKEN>]\n\nserve reads POD_ORG_DATA, POD_ORG_LISTEN, POD_ORG_NAME and POD_ORG_BOOTSTRAP_TOKEN for flags left out."
+        "Usage:\n  pod-org-host --version\n  pod-org-host skill-draft --help\n  pod-org-host front-desk --help\n  pod-org-host doctor calls [--data <DIR>]\n  pod-org-host serve --data <DIR> --listen <HOST:PORT> [--org-name <NAME>] [--bootstrap-token <TOKEN>]\n\nserve reads POD_ORG_DATA, POD_ORG_LISTEN, POD_ORG_NAME and POD_ORG_BOOTSTRAP_TOKEN for flags left out. POD_ORG_PUBLIC_URL is the https address at which members find it."
     );
 }
 

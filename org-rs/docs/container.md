@@ -11,13 +11,18 @@ curl -fsS http://127.0.0.1:8789/healthz
 docker logs pod-org-host   # the first start prints BOOTSTRAP_TOKEN
 ```
 
-Or use the [compose file](../deploy/docker-compose.yml). Terminate HTTPS in front of the port.
+Or use the [compose file](../deploy/docker-compose.yml). Terminate HTTPS in front of the port. The proxy must
+
+- take a request of 75 MiB, which is the largest file that a member may send. nginx takes 1 MiB until `client_max_body_size` says more, and a tunnel or a hosted proxy may have a limit of its own,
+- pass `Range` and `If-Range` on, with which players fetch a recording in parts, and
+- send event streams (`text/event-stream`) on as they come. In nginx that is `proxy_buffering off`.
 
 | Variable | In the image | Meaning |
 | --- | --- | --- |
 | `POD_ORG_DATA` | `/data` | Data directory |
 | `POD_ORG_LISTEN` | `0.0.0.0:8789` | Address and port. The health check follows the port |
 | `POD_ORG_NAME` | unset | Organization name |
+| `POD_ORG_PUBLIC_URL` | unset | The HTTPS address of your proxy, such as `https://org.example.com`. Invitations then say where the organization is, and also come as an HTTPS link. The server does not start with anything else in it |
 | `POD_ORG_BOOTSTRAP_TOKEN` | unset | First owner's token. Set it to keep the token out of the log |
 | `POD_ORG_PUSH` | unset | How phones are told of [messages and calls](#notifications-on-phones) while the app is closed. Unset, they are not |
 | `POD_ORG_CALLS`, `POD_ORG_CALLS_AUDIO`, `POD_ORG_STT_URL`, `POD_ORG_STT_MODEL`, `POD_ORG_STT_LOCALITY` | unset | [Calls between members](calls.md) and their transcripts. A second compose file sets them. Unset, nobody can call |

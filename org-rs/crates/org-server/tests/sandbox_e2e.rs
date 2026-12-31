@@ -7,7 +7,9 @@ use org_core::{canonical_json_bytes, sha256_hex, OrgSigningKey};
 use reqwest::{Client, Method, Response};
 use serde_json::{json, Value};
 use sse::Events;
+use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Lines, Read, Write};
+use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::rc::Rc;
@@ -18,6 +20,8 @@ mod sse;
 
 const BOOTSTRAP: &str = "synthetic-bootstrap-token";
 const LIMIT: usize = 75 * 1024 * 1024;
+/// Where the members find it.
+const PUBLIC: &str = "https://org.example.test";
 
 struct Person {
     id: String,
@@ -41,23 +45,26 @@ struct Host {
     url: String,
     org_id: String,
     client: Client,
-    // Kept open for as long as the process may write to it.
-    _said: Lines<BufReader<ChildStdout>>,
+    /// What it says after it started. Kept open for as long as it may say something.
+    said: Lines<BufReader<ChildStdout>>,
     // Kept for as long as the process works on it.
-    _data: Rc<Data>,
+    data: Rc<Data>,
 }
 
 impl Host {
     fn start(name: &str, data: &Rc<Data>) -> Self {
+        let mut file = File::options();
+        let complaints = file.create(true).append(true).open(data.complaints());
         let mut process = Command::new(env!("CARGO_BIN_EXE_pod-org-host"))
             .env_clear()
             .env("POD_ORG_BOOTSTRAP_TOKEN", BOOTSTRAP)
+            .env("POD_ORG_PUBLIC_URL", PUBLIC)
             .arg("serve")
             .arg("--data")
             .arg(&data.0)
             .args(["--listen", "127.0.0.1:0", "--org-name", name])
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(complaints.unwrap())
             .spawn()
             .unwrap();
         let mut said = BufReader::new(process.stdout.take().unwrap()).lines();
@@ -74,13 +81,13 @@ impl Host {
             url: format!("http://{address}"),
             org_id: org.trim_end_matches(')').to_string(),
             client: Client::builder().no_proxy().build().unwrap(),
-            _said: said,
-            _data: data.clone(),
+            said,
+            data: data.clone(),
         }
     }
 
-    /// Asked to stop as a service manager does it.
-    async fn stop(mut self) {
+    /// Asked to stop as a service manager does it. Returns everything that it said since it started.
+    async fn stop(mut self) -> String {
         let pid = self.process.id().to_string();
         let sent = Command::new("kill").args(["-TERM", &pid]).status();
         assert!(sent.unwrap().success());
@@ -89,6 +96,9 @@ impl Host {
             assert!(asked.elapsed() < Duration::from_secs(20), "still running");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        let mut said: String = self.said.by_ref().map(Result::unwrap).collect();
+        said += &fs::read_to_string(self.data.complaints()).unwrap();
+        said
     }
 
     async fn send(
@@ -196,15 +206,9 @@ impl Host {
 
     /// Joins by nothing but the link.
     async fn join(&self, link: &str) -> Person {
-        let query = link.strip_prefix("pod://org-join?").unwrap();
-        let field = |name: &str| {
-            query
-                .split('&')
-                .find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))
-                .unwrap()
-        };
-        assert_eq!(field("org_id"), self.org_id);
-        let body = json!({"code":field("code"),"device_name":"sandbox"});
+        assert_eq!(field(link, "org_id"), self.org_id);
+        assert_eq!(field(link, "url"), "https%3A%2F%2Forg.example.test");
+        let body = json!({"code":field(link, "code"),"device_name":"sandbox"});
         let joined = self
             .expect((Method::POST, "/v1/auth/join"), "", body, 200)
             .await;
@@ -226,6 +230,15 @@ impl Host {
     }
 }
 
+/// A field of an invitation, as it stands in the link.
+fn field<'a>(link: &'a str, name: &str) -> &'a str {
+    let query = link.strip_prefix("pod://org-join?").unwrap();
+    let mut pairs = query.split('&');
+    pairs
+        .find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))
+        .unwrap()
+}
+
 impl Drop for Host {
     fn drop(&mut self) {
         let _ = self.process.kill();
@@ -239,14 +252,20 @@ impl Data {
     fn new() -> Rc<Self> {
         let name = format!("org-sandbox-{}", uuid::Uuid::new_v4().simple());
         let path = std::env::temp_dir().join(name);
-        std::fs::create_dir(&path).unwrap();
+        fs::create_dir(&path).unwrap();
         Rc::new(Self(path))
+    }
+
+    /// A file beside the data, for what the server complains of.
+    fn complaints(&self) -> PathBuf {
+        self.0.with_extension("log")
     }
 }
 
 impl Drop for Data {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = fs::remove_dir_all(&self.0);
+        let _ = fs::remove_file(self.complaints());
     }
 }
 
@@ -306,8 +325,7 @@ async fn an_organization_is_set_up_with_a_token_and_a_link() {
     // A link is good for one person, once.
     let link = host.invite(&alice, "agent-bob", &[]).await;
     host.join(&link).await;
-    let code = link.rsplit_once("code=").unwrap().1;
-    let body = json!({"code":code,"device_name":"sandbox"});
+    let body = json!({"code":field(&link, "code"),"device_name":"sandbox"});
     host.expect((Method::POST, "/v1/auth/join"), "", body, 409)
         .await;
 
@@ -321,6 +339,36 @@ async fn an_organization_is_set_up_with_a_token_and_a_link() {
         assert!(OrgSigningKey::verify_b64(&key, &bytes, signature), "{path}");
     }
     host.audited(&alice).await;
+}
+
+#[tokio::test]
+async fn an_invitation_by_https_leaves_its_code_nowhere() {
+    let Org {
+        host, alice, data, ..
+    } = org("org-alpha").await;
+    let body = json!({"display_name":"erin","email":"erin@example.test"});
+    let invite = host.post("/v1/invites", &alice, body, 201).await;
+    let code = invite["code"].as_str().unwrap();
+    let link = format!("{PUBLIC}/join#org_id={}&code={code}", host.org_id);
+    assert_eq!(invite["join_page_url"], link);
+    // No browser sends what stands behind the `#`. Something else on the way might.
+    let address = host.url.strip_prefix("http://").unwrap().to_string();
+    for target in [format!("/join?code={code}"), format!("/join#code={code}")] {
+        let mut line = TcpStream::connect(&address).unwrap();
+        let end = "connection: close\r\n\r\n";
+        write!(line, "GET {target} HTTP/1.1\r\nhost: {address}\r\n{end}").unwrap();
+        let mut page = String::new();
+        line.read_to_string(&mut page).unwrap();
+        assert!(page.starts_with("HTTP/1.1 200 "), "{target}: {page}");
+        assert!(!page.contains(code), "{target}");
+    }
+    let said = host.stop().await;
+    assert!(!said.contains(code), "{said}");
+    for file in fs::read_dir(&data.0).unwrap() {
+        let file = file.unwrap().path();
+        let kept = fs::read(&file).unwrap_or_default();
+        assert!(!String::from_utf8_lossy(&kept).contains(code), "{file:?}");
+    }
 }
 
 #[tokio::test]

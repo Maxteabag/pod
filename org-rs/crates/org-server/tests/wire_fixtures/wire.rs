@@ -60,7 +60,9 @@ fn is_made_up(id: &str) -> bool {
 
 fn organization() -> (Org, Arc<Phones>) {
     let phones = Arc::default();
-    let org = with_phones(AppState::new_in_memory("org-alpha").unwrap(), &phones);
+    let mut state = AppState::new_in_memory("org-alpha").unwrap();
+    state.public_url = Some("https://org-alpha.example.test".to_string());
+    let org = with_phones(state, &phones);
     (org, phones)
 }
 
@@ -76,7 +78,7 @@ impl Wire {
     /// The examples of a directory, in an organization of their own.
     pub fn new(dir: &str) -> Self {
         let (org, phones) = organization();
-        let ids = "usr|dev|org|room|msg|art|med|call|seat|hst|code|after|pod_rt";
+        let ids = "usr|dev|org|room|msg|art|med|call|seat|hst|inv|code|after|pod_rt";
         let mut wire = Self {
             dir: fixtures().join(dir),
             exact: EXACT.contains(&dir),

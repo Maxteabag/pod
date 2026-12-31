@@ -17,6 +17,7 @@ async fn invite(wire: &mut Wire, code: &str, name: &str) {
 
 pub async fn member_profiles(wire: &mut Wire) {
     let carol = found(wire).await;
+    wire.exchange("invite-create").await;
     invite(wire, "code_alice", "alice").await;
     let joined = wire.exchange("auth-join").await;
     let alice = signed_in(&joined);

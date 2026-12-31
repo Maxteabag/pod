@@ -10,6 +10,8 @@ mod devices;
 mod directory;
 #[path = "people/idp.rs"]
 mod idp;
+#[path = "people/join_page.rs"]
+mod join_page;
 #[path = "people/org.rs"]
 mod org;
 #[path = "people/pictures.rs"]

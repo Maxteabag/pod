@@ -1,9 +1,10 @@
 mod invites;
+mod join_page;
 mod runners;
 use crate::members::Session;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::{delete, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use org_core::{
     constant_time_eq, devices, get_meta_conn, now_ms, people, random_token_hex, random_user_code,
@@ -18,6 +19,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/v1/auth/bootstrap", post(bootstrap))
         .merge(invites::router())
+        .route("/join", get(join_page::show))
         .route("/v1/auth/refresh", post(refresh_token))
         .route("/v1/devices/{device_id}", delete(revoke_device))
         .route("/v1/auth/device/start", post(device_start))
@@ -38,10 +40,8 @@ struct BootstrapRequest {
 
 /// The answer to somebody who signed in: who they are, and what their device needs.
 pub(crate) fn signed_in(user: &UserProfile, device: SignedIn) -> Value {
-    let device_id = device.device_id.clone();
     let mut answer = device.answer();
     answer["user"] = json!(user);
-    answer["device_id"] = json!(device_id);
     answer
 }
 

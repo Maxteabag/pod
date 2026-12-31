@@ -84,6 +84,8 @@ pub struct AppState {
     pub host_hooks: HostHooks,
     /// How phones are told of something while their app is not running, if they are.
     pub push: Option<Arc<dyn push::Push>>,
+    /// Where the members find this server, if it was told. An invitation says it.
+    pub public_url: Option<String>,
     /// What calls are made with. `None`: this organization has none.
     pub calls: Option<Arc<calls::Calls>>,
     /// Where recordings of calls are until they are text. It is known also where no call is
@@ -215,6 +217,7 @@ impl AppState {
             signing_key,
             host_hooks: HostHooks::from_env(),
             push: push::configured(std::env::var("POD_ORG_PUSH").ok())?,
+            public_url: net::public_url(std::env::var("POD_ORG_PUBLIC_URL").ok())?,
             calls: None,
             call_audio: calls::audio_dir(data_dir),
             http_client,

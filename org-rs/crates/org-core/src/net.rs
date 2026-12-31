@@ -266,6 +266,25 @@ pub fn operator_url(raw: &str) -> Result<reqwest::Url, ApiError> {
     }
 }
 
+/// The address at which the members find this server, as `POD_ORG_PUBLIC_URL` says it. Nothing else
+/// says it: what a request names as its host is written by whoever sends it.
+pub fn public_url(said: Option<String>) -> Result<Option<String>, ApiError> {
+    let said = said.unwrap_or_default();
+    if said.trim().is_empty() {
+        return Ok(None);
+    }
+    let url = reqwest::Url::parse(said.trim()).ok();
+    let address = url.and_then(|url| {
+        let address = url.origin().ascii_serialization();
+        // Nothing else in it, for a path or a name would be lost.
+        let alone = url.scheme() == "https" && url.as_str().strip_suffix('/') == Some(&*address);
+        alone.then_some(address)
+    });
+    address.map(Some).ok_or_else(|| {
+        ApiError::internal("POD_ORG_PUBLIC_URL is no address like https://org.example.com")
+    })
+}
+
 pub struct PinnedOutboundTarget {
     pub url: reqwest::Url,
     pub client: reqwest::Client,
@@ -367,6 +386,36 @@ pub fn validate_upstream_headers(headers: &BTreeMap<String, String>) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_address_that_members_use_is_that_of_a_server_with_https() {
+        let known = |said: &str| public_url(Some(said.to_string()));
+        for (said, address) in [
+            ("https://org.example.test", "https://org.example.test"),
+            (" https://ORG.example.test/ ", "https://org.example.test"),
+            ("https://org.example.test:443", "https://org.example.test"),
+            (
+                "https://org.example.test:8443/",
+                "https://org.example.test:8443",
+            ),
+        ] {
+            assert_eq!(known(said).unwrap().unwrap(), address);
+        }
+        assert_eq!(public_url(None).unwrap(), None);
+        assert_eq!(known(" ").unwrap(), None);
+        for wrong in [
+            "org.example.test",
+            "http://org.example.test",
+            "https://",
+            "https://org.example.test/pod",
+            "https://org.example.test/?a=b",
+            "https://org.example.test/#a",
+            "https://alice@org.example.test",
+            "javascript:alert(1)",
+        ] {
+            assert!(known(wrong).is_err(), "{wrong}");
+        }
+    }
 
     #[test]
     fn blocks_private_loopback_link_local_cgnat_and_ipv6_mapped_addresses() {

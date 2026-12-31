@@ -115,9 +115,10 @@ impl SignedIn {
         })
     }
 
-    /// The answer to a refresh. That to a sign-in also says who it is, and on which device.
+    /// The answer to a refresh. That to a sign-in also says who it is.
     pub fn answer(self) -> Value {
         json!({
+            "device_id": self.device_id,
             "access_token": self.access_token,
             "refresh_token": self.refresh_token,
             "device_kind": self.kind.as_str(),

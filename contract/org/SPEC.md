@@ -15,6 +15,7 @@ Required subcommands / flags:
   - Generates and persists an Ed25519 org signing keypair in `<DIR>/org.key` (0600) on first boot; prints bootstrap owner token on stdout/log if no owner exists yet (or uses `--bootstrap-token` when supplied for deterministic tests/provisioning).
   - Binds and serves `GET /healthz` returning `200 {"ok":true,"org_id":"...","org_name":"...","public_key":"<base64>","version":"1"}`.
   - Reads `POD_ORG_DATA`, `POD_ORG_LISTEN`, `POD_ORG_NAME` and `POD_ORG_BOOTSTRAP_TOKEN` for flags left out. A flag wins.
+  - `POD_ORG_PUBLIC_URL` is the HTTPS address at which the members find the server, such as `https://org.example.com`, without a path. [Invitations](#invitation-links) say it. The server never takes its address from a request, because whoever sends one writes what is in it. With a value that is no such address it does not start.
 - `pod-org-host doctor calls [--data <DIR>]`
   - Checks what [calls](#calls) need while the server runs: the settings, the media server, a way in for two people, and that word comes back from the media server. Prints `{"ok":true,"parts":[{"part":"settings","ok":true}, ...]}`, and for the first part that fails `"ok":false` with `why`. Exits 0 if all is well, 1 if not and 2 for a wrong command line.
 - `pod-org-host --version` -> prints version and exits 0.
@@ -29,10 +30,10 @@ Required subcommands / flags:
    - First-time only (returns `409 already_bootstrapped` once an `org_owner` exists; `401` on bad token).
    - Returns `200 {"user":{...},"device_id":"...","access_token":"...","refresh_token":"..."}`.
 2. **Invites (Admin/Owner only):**
-   - `POST /v1/invites` -> `{"email":"...","display_name":"...","role":"member|group_admin|org_admin|external_guest","groups":["sales"],"room_ids":["..."],"ttl_seconds":3600}` -> `201 {"invite_id":"...","code":"...","join_url":"pod://org-join?..."}`
+   - `POST /v1/invites` -> `{"email":"...","display_name":"...","role":"member|group_admin|org_admin|external_guest","groups":["sales"],"room_ids":["..."],"ttl_seconds":3600}` -> `201 {"invite_id":"...","code":"...","join_url":"pod://org-join?...","join_page_url":"https://.../join#..."}`. See [invitation links](#invitation-links).
    - `POST /v1/auth/join` -> `{"code":"...","device_name":"...","device_public_key":"<b64?>"}` -> single-use exchange (`409` on replay, `410` on expired), returns `200 {"user":{...},"device_id":"...","access_token":"...","refresh_token":"..."}`.
 3. **Token Refresh & Device Revocation:**
-   - `POST /v1/auth/refresh` -> `{"refresh_token":"..."}` -> rotates and returns fresh `{"access_token":"...","refresh_token":"..."}` (`401` on reused/revoked refresh token).
+   - `POST /v1/auth/refresh` -> `{"refresh_token":"..."}` -> rotates and returns fresh `{"device_id":"...","access_token":"...","refresh_token":"..."}` (`401` on reused/revoked refresh token).
    - `DELETE /v1/devices/:device_id` (self or admin) -> `200 {"ok":true}`; revoked device's `access_token` IMMEDIATELY returns `401` on subsequent requests.
 4. **Personal `pod-host` Device Code Flow (`pod-host org join`):**
    - `POST /v1/auth/device/start` -> `{"host_name":"...","host_public_key":"<b64?>","mode":"personal|runner"}` -> `200 {"device_code":"...","user_code":"XXXX-XXXX","expires_in":300,"interval":2}`
@@ -41,6 +42,15 @@ Required subcommands / flags:
 5. **Dedicated Shared Org Runner Enrollment (Org Admin/Owner only):**
    - `POST /v1/runners` -> `{"name":"...","groups":["engineering"]}` -> `201 {"runner_id":"...","enrollment_token":"..."}`
    - `POST /v1/runners/enroll` -> `{"enrollment_token":"...","host_public_key":"<b64?>"}` -> `200 {"runner_id":"...","host_token":"..."}` (single-use).
+
+### Invitation links
+
+- `join_url` is `pod://org-join?org_id=ORG&code=CODE&url=SERVER`, and opens the app. `SERVER` is the percent-encoded address of this server.
+- `join_page_url` is `https://SERVER/join#org_id=ORG&code=CODE`, for mail programs that take `pod://` links away. Both are single-use secrets.
+- A server that does not know its address (`POD_ORG_PUBLIC_URL`) leaves out `url` and `join_page_url`. An app that makes such a link itself uses the address at which it reaches the server.
+- The code stands behind the `#`. A browser does not send that part, so the code is in no log on the way. A code in the query is ignored, and no client may take one from there.
+- `GET /join` is a fixed page that needs no session. It takes the code out of the address bar and offers "Open in Pod" and "Copy invitation", which copies the `pod://` link. It opens nothing by itself, uses no invitation, names neither the organization nor anybody in it, and loads nothing else. Without a script it says how to paste the invitation into the app.
+- The page has `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; script-src 'sha256-...'; style-src 'sha256-...'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`.
 
 ### Member offboarding
 
@@ -224,7 +234,7 @@ A server that has it names `member_profiles` among the capabilities of its peer 
 
 ### Profiles
 
-- `GET /v1/me` -> the fields of a member, below, and `email`, `admin_groups` and `group_admin_group_ids`, which nobody else is told. `ETag` is the quoted `profile_revision`. A shared runner gets `"kind":"runner"`.
+- `GET /v1/me` -> the fields of a member, below, and `email`, `admin_groups`, `group_admin_group_ids` and `device_id`, which nobody else is told. `device_id` is the device of this session, which `DELETE /v1/devices/:id` signs out, and `null` for a Host token and a runner. `ETag` is the quoted `profile_revision`. A shared runner gets `"kind":"runner"`.
 - `PATCH /v1/me` -> `{"display_name":"...","bio":"..."}`, either or both, with `If-Match`. `200` is the profile with its new `ETag`. `428 revision_required` without the header, `412 stale_revision` with the current `profile_revision` where it was changed meanwhile, `400 invalid_revision`, `invalid_display_name`, `invalid_bio` or `empty_patch`.
 - `GET /v1/members?q=&after=&limit=` -> `{"members":[...],"next_after":null}`: the active members, by name and then ID, at most 200 at a time. `next_after` goes back as `after` (`400 invalid_paging` for one that is not from this list). Members and Hosts may ask, guests get `403 guest_forbidden`.
 - `GET /v1/members/:id` -> one member. A guest may ask for those they share a room with. Anybody else, and an ID that does not exist, is `404 member_not_found`. A former member still answers, with `"status":"inactive"`, so that what they wrote keeps its name.

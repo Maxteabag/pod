@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 const ELSEWHERE: &str = "
 GET /.well-known/pod-org.json
 GET /healthz
+GET /join
 POST /scim/v2/Groups
 PATCH /scim/v2/Groups/{id}
 GET /scim/v2/Users

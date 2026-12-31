@@ -1,4 +1,5 @@
 use crate::members::Session;
+use crate::oidc::percent_encode;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
@@ -183,13 +184,17 @@ async fn create_invite(
         Ok(())
     })?;
 
-    let join_url = format!("pod://org-join?org_id={}&code={code}", state.org_id);
-    Ok((
-        StatusCode::CREATED,
-        Json(json!({
-            "invite_id": invite_id, "code": code, "join_url": join_url,
-        })),
-    ))
+    let fields = format!("org_id={}&code={code}", state.org_id);
+    let mut invite = json!({
+        "invite_id": invite_id, "code": code, "join_url": format!("pod://org-join?{fields}"),
+    });
+    if let Some(server) = &state.public_url {
+        let url = percent_encode(server);
+        invite["join_url"] = json!(format!("pod://org-join?{fields}&url={url}"));
+        // Behind the `#`, so that no browser sends the code anywhere.
+        invite["join_page_url"] = json!(format!("{server}/join#{fields}"));
+    }
+    Ok((StatusCode::CREATED, Json(invite)))
 }
 
 async fn list_invites(

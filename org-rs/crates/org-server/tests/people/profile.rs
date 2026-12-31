@@ -118,9 +118,14 @@ async fn only_a_person_has_a_profile_to_change() {
             reply.refused(403, "forbidden");
         }
     }
-    // Both may ask who they are.
-    assert_eq!(org.get(ME, &host).await["kind"], "human");
-    assert_eq!(org.get(ME, &runner).await["kind"], "runner");
+    // Both may ask who they are, and neither is a device of the member.
+    for (machine, kind) in [(&host, "human"), (&runner, "runner")] {
+        let me = org.get(ME, machine).await;
+        assert_eq!(
+            (&me["kind"], &me["device_id"]),
+            (&json!(kind), &Value::Null)
+        );
+    }
     assert_eq!(org.get(ME, &alice).await["bio"], "");
 }
 
