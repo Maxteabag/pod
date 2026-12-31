@@ -383,11 +383,21 @@ impl FleetHandle {
     }
 
     pub(crate) async fn active_computer_jobs(&self) -> Result<usize, Unavailable> {
-        self.ask(|answer| Ask::ActiveComputerJobs { answer }).await
+        let jobs = self.listed_computer_jobs()?;
+        Ok(jobs.iter().filter(|job| job.status.is_active()).count())
+    }
+
+    /// The jobs as last committed, without waiting for what the fleet's thread is writing.
+    fn listed_computer_jobs(&self) -> Result<Arc<Vec<Job>>, Unavailable> {
+        // The fleet's thread holds the sender: none is left once the fleet is closed.
+        if self.computer_jobs.has_changed().is_err() {
+            return Err(Unavailable::new("the fleet is closed".to_string()));
+        }
+        Ok(self.computer_jobs.borrow().clone())
     }
 
     pub async fn computer_jobs(&self) -> Result<Vec<Job>, Unavailable> {
-        self.ask(|answer| Ask::ComputerJobs { answer }).await
+        Ok(self.listed_computer_jobs()?.as_ref().clone())
     }
     pub async fn computer_job(&self, id: String) -> Result<Option<ComputerJob>, Unavailable> {
         self.ask(|answer| Ask::ComputerJob { id, answer }).await

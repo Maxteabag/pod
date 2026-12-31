@@ -31,6 +31,7 @@ pub struct FleetHandle {
     pub(super) log: crate::unkept::Log,
     pub(super) left_out: Arc<crate::kept::LeftOut>,
     pub(super) kept_reader: Option<kept::FleetReader>,
+    pub(super) computer_jobs: watch::Receiver<Arc<Vec<Job>>>,
 }
 
 impl FleetHandle {
