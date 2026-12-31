@@ -179,18 +179,19 @@ def artifacts(root, org_id, alice, bob):
     artifact = json.loads(made)["artifact_id"]
     shared = alice.org("artifact", "share", artifact, "--org", org_id)["org_sync"]
     org_artifact = shared["org_artifact_id"]
-    first = there(1)["content"]
-    assert TAKEN_OUT in first and TOKEN not in first, first
-    media = re.search(r"\(/v1/media/(med_\w+)\)", first)
-    assert media, first
+    first = there(1)
+    assert TAKEN_OUT in first["content"] and TOKEN not in first["content"], first
+    [media] = [file["media_id"] for file in first["files"]]
     writes("# Plan 2")
     assert there(2)["content"] == "# Plan 2"
     print("Verified a scrubbed share with its picture, and a change that followed", flush=True)
 
     changes = ["artifact", "update", org_artifact, "--org", org_id, "--content", "# Bob's plan"]
     bob.org(*changes, "--revision", "1", refused="revision_conflict")
-    bob.org(*changes, "--revision", "2")
+    # What Alice changes stays here for now, so that both change the same line.
+    alice.org("artifact", "sync", artifact, "--org", org_id, "--auto", "off")
     writes("# Plan 3")
+    bob.org(*changes, "--revision", "2")
 
     def conflict():
         shown = request(alice.port, f"/artifacts/{artifact}", alice.token)["artifact"]
@@ -203,7 +204,7 @@ def artifacts(root, org_id, alice, bob):
     kept = bob.org("artifact", "revisions", org_artifact, "--org", org_id)
     assert len(kept["revisions"]) == 4, kept
     print("Verified that a conflict waits for the owner, and every revision is kept", flush=True)
-    return media[1]
+    return media
 
 
 def leaving(port, org_id, media, bob):

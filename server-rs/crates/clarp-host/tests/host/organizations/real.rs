@@ -1,0 +1,663 @@
+//! The same two computers, with the program that an organization runs itself in place of the
+//! stand-in. The recordings of its wire hold the stand-in to one answer at a time. This holds a
+//! Host to all of them in a row.
+//!
+//! The program is named by whoever runs this. It is started here, on this machine's loopback and
+//! with an organization of its own that nobody else is in:
+//!
+//! `CLARP_TEST_ORG_HOST=/path/to/pod-org-host cargo test --test host -- --ignored organizations::real`
+
+use std::process::{Child, Stdio};
+
+use super::super::artifact_versions::png;
+use super::artifacts::{KEY, TAKEN_OUT, org, text};
+use super::podcast::Edition;
+use super::*;
+
+/// What whoever founds the organization shows its server.
+const FOUNDS: &str = "sandbox-bootstrap-token";
+
+/// An organization's own server.
+struct Real {
+    place: Place,
+    program: std::ffi::OsString,
+    /// Where it listens. The first time it chooses that itself.
+    address: String,
+    org_id: String,
+    running: Option<Child>,
+}
+
+impl Real {
+    /// `None` where nobody said which program that is.
+    fn start(name: &str) -> Option<Self> {
+        let Some(program) = std::env::var_os("CLARP_TEST_ORG_HOST") else {
+            eprintln!("not run: CLARP_TEST_ORG_HOST does not say which program to run");
+            return None;
+        };
+        let mut org = Self {
+            place: Place::new(name),
+            program,
+            address: "127.0.0.1:0".to_owned(),
+            org_id: String::new(),
+            running: None,
+        };
+        org.starts();
+        Some(org)
+    }
+
+    fn starts(&mut self) {
+        let log = self.place.root.join("log");
+        let out = std::fs::File::create(&log).unwrap();
+        let mut serves = self.place.command(&self.program);
+        serves
+            .args(["serve", "--listen", &self.address, "--org-name", "Alpha"])
+            .args(["--bootstrap-token", FOUNDS, "--data"])
+            .arg(self.place.root.join("data"))
+            .stdin(Stdio::null())
+            .stderr(out.try_clone().unwrap())
+            .stdout(out);
+        self.running = Some(serves.spawn().unwrap());
+        // `… listening on ADDRESS (org_id=ID)`
+        let said = || std::fs::read_to_string(&log).unwrap();
+        let place = || {
+            let said = said();
+            let (_, place) = said.split_once("listening on ")?;
+            let (address, id) = place.split_once(" (org_id=")?;
+            Some((address.to_owned(), id.split_once(')')?.0.to_owned()))
+        };
+        wait_for("the organization's server", || place().is_some());
+        (self.address, self.org_id) = place().unwrap();
+    }
+
+    /// Nobody reaches it until it is started again.
+    fn stops(&mut self) {
+        let mut running = self.running.take().unwrap();
+        running.kill().unwrap();
+        running.wait().unwrap();
+    }
+}
+
+impl Drop for Real {
+    fn drop(&mut self) {
+        if self.running.is_some() {
+            self.stops();
+        }
+    }
+}
+
+/// Somebody's own app: what a person does in it, nothing on a computer does for them.
+struct App {
+    address: String,
+    token: String,
+    user_id: String,
+}
+
+impl App {
+    fn signs_in(org: &Real, path: &str, asked: Value) -> Self {
+        let mut app = Self {
+            address: org.address.clone(),
+            token: String::new(),
+            user_id: String::new(),
+        };
+        let said = app.posts(path, asked);
+        app.token = text(&said["access_token"]);
+        app.user_id = text(&said["user"]["id"]);
+        app
+    }
+
+    fn asks(&self, method: &str, path: &str, body: &Value) -> (u16, Value) {
+        let kind = [("Content-Type", "application/json")];
+        let body = if body.is_null() {
+            String::new()
+        } else {
+            body.to_string()
+        };
+        let said = fetch_at(
+            &self.address,
+            &self.token,
+            method,
+            path,
+            &kind,
+            body.as_bytes(),
+        );
+        (
+            said.status,
+            serde_json::from_slice(&said.body).unwrap_or(Value::Null),
+        )
+    }
+
+    fn gets(&self, path: &str) -> Value {
+        let (status, said) = self.asks("GET", path, &Value::Null);
+        assert_eq!(status, 200, "GET {path}: {said}");
+        said
+    }
+
+    fn posts(&self, path: &str, body: Value) -> Value {
+        let (status, said) = self.asks("POST", path, &body);
+        assert!(matches!(status, 200..=202), "POST {path}: {status} {said}");
+        said
+    }
+
+    /// Lets this person in, or another device of theirs.
+    fn invites(&self, name: &str) -> Value {
+        let email = format!("{name}@example.test");
+        self.posts(
+            "/v1/invites",
+            json!({ "email": email, "display_name": name }),
+        )
+    }
+
+    /// What this person reads under this id, once it is at this revision.
+    fn there(&self, id: &str, revision: u64) -> Value {
+        let path = format!("/v1/artifacts/{id}");
+        wait_for(&format!("revision {revision} there"), || {
+            self.gets(&path)["revision"] == revision
+        });
+        self.gets(&path)
+    }
+
+    /// What an agent has written in a room.
+    fn said_by(&self, room: &str, agent: &str) -> Vec<Value> {
+        let said = self.gets(&format!("/v1/rooms/{room}/history?tail=1"));
+        let said = said["messages"].as_array().unwrap().iter();
+        said.filter(|message| message["from_agent"] == agent)
+            .cloned()
+            .collect()
+    }
+
+    /// Writes in a room. Whom the text names stands beside it, as an app sends it.
+    fn says(&self, room: &str, body: &str) {
+        let named = body.split(' ').filter(|word| word.starts_with('@'));
+        let named: Vec<&str> = named.collect();
+        let said = json!({ "body": body, "mentions": named, "client_message_id": body });
+        self.posts(&format!("/v1/rooms/{room}/messages"), said);
+    }
+}
+
+/// Two that Carol let into the organization she founded: each with an app, and with a computer that
+/// has an agent working there.
+struct Both {
+    alice: Computer,
+    bob: Computer,
+    alices: App,
+    bobs: App,
+    org: Real,
+}
+
+impl Both {
+    fn new(name: &str) -> Option<Self> {
+        let org = Real::start(name)?;
+        let phone = |more: Value| {
+            let mut phone = json!({ "device_name": "Phone", "device_kind": "app" });
+            phone
+                .as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            phone
+        };
+        let founds = json!({
+            "bootstrap_token": FOUNDS, "display_name": "carol", "email": "carol@example.test",
+        });
+        let carols = App::signs_in(&org, "/v1/auth/bootstrap", phone(founds));
+        let app = |who: &str| {
+            let code = json!({ "code": carols.invites(who)["code"] });
+            App::signs_in(&org, "/v1/auth/join", phone(code))
+        };
+        let (alices, bobs) = (app("alice"), app("bob"));
+        let computer = |who: &str| {
+            let computer = Computer::new(&format!("{name}-{who}"));
+            // A server that was not told where its members find it leaves that out of its links.
+            let link = text(&carols.invites(who)["join_url"]);
+            let joined = ["join", &link, "--url", &format!("http://{}", org.address)];
+            computer.org(&joined).done();
+            computer.agent(&format!("agent-{who}"), Some(&org.org_id));
+            computer
+        };
+        let (alice, bob) = (computer("alice"), computer("bob"));
+        Some(Self {
+            alice,
+            bob,
+            alices,
+            bobs,
+            org,
+        })
+    }
+
+    /// What the owner of a computer types there about the organization.
+    fn types(&self, computer: &Computer, words: &[&str]) -> Came {
+        computer.org(&[words, &["--org", &self.org.org_id]].concat())
+    }
+
+    /// One of the organization's as Bob's own app shows it, as it is or as it was.
+    fn bob_sees(&self, there: &str, which: &str) -> Value {
+        let path = format!("/orgs/{}/artifacts/{there}{which}", self.org.org_id);
+        self.bob.host().get(&path)
+    }
+
+    /// The revision the organization is at is this edition. Both computers show it whole.
+    fn both_play(&self, (id, there): (&str, &str), revision: u64, edition: &Edition) {
+        assert_eq!(
+            self.bobs.there(there, revision)["version_label"],
+            edition.label()
+        );
+        self.alice.stands(id, "live", revision);
+        for (computer, shown) in [
+            (&self.alice, self.alice.shown(id)),
+            (&self.bob, self.bob_sees(there, "")),
+        ] {
+            let payload = &shown["payload"];
+            assert_eq!(
+                payload["chapter_sections"][0]["title"],
+                edition.act(),
+                "{payload}"
+            );
+            assert!(
+                computer.opens(payload) == edition.files(),
+                "revision {revision}: {payload}"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "runs an organization's own server: needs CLARP_TEST_ORG_HOST"]
+fn an_artifact_is_one_for_everybody_who_changes_it() {
+    let Some(mut both) = Both::new("real-artifacts") else {
+        return;
+    };
+    let picture = both
+        .alice
+        .stores("agent-alice", "plan.png", "image/png", &png("plan"));
+    let picture = text(&picture["url"]);
+    let plan =
+        |first: &str, last: &str| format!("{first}\n\n![a]({picture})\n\nThe key: {KEY}\n\n{last}");
+    let id = both.alice.writes("agent-alice", &plan("One.", "The end."));
+    let there = both.alice.shares("agent-alice", &id);
+    let copy = both.bobs.there(&there, 1);
+    let content = text(&copy["content"]);
+    assert!(
+        content.contains(TAKEN_OUT) && content.contains("](/v1/media/med_"),
+        "{content}"
+    );
+    assert!(
+        !content.contains(KEY) && !content.contains(&picture),
+        "{content}"
+    );
+    let made_by = (&copy["source_agent"], &copy["owner_user_id"]);
+    assert_eq!(
+        made_by,
+        (&json!("agent-alice"), &json!(both.alices.user_id)),
+        "{copy}"
+    );
+
+    // Bob's agent finds it, has its picture, and writes in it.
+    let listed = both
+        .bob
+        .run("agent-bob", &org(&["list", "--query", "plan"]))
+        .done();
+    assert!(listed.to_string().contains(&there), "{listed}");
+    let read = both.bob.reads("agent-bob", &there);
+    assert!(
+        both.bob.opens(&json!(format!(
+            "/orgs/{}/artifacts/{there}/media/{}",
+            both.org.org_id,
+            text(&read["files"][0]["media_id"])
+        ))) == [png("plan")]
+    );
+    let his = |first: &str, last: &str| {
+        let content = text(&read["content"]);
+        content.replace("One.", first).replace("The end.", last)
+    };
+    both.bob
+        .writes_into("agent-bob", &there, 1, &his("One.", "By bob."))
+        .done();
+    let copy = both.bobs.there(&there, 2);
+    let changed_by = (&copy["updated_by"], &copy["updated_by_agent"]);
+    assert_eq!(changed_by, (&json!(both.bobs.user_id), &json!("agent-bob")));
+    both.alice.stands(&id, "live", 2);
+    assert_eq!(both.alice.text_of(&id), plan("One.", "By bob."));
+
+    // Nobody reaches the organization. Both go on in two places, and both are kept.
+    both.org.stops();
+    both.alice
+        .rewrites("agent-alice", &id, &plan("By alice.", "By bob."));
+    both.bob
+        .writes_too_early("agent-bob", &there, 2, &his("One.", "By bob again."));
+    both.org.starts();
+    let copy = both.bobs.there(&there, 4);
+    let content = text(&copy["content"]);
+    assert!(
+        content.starts_with("By alice.") && content.ends_with("By bob again."),
+        "{content}"
+    );
+    both.alice.stands(&id, "live", 4);
+    assert_eq!(both.alice.text_of(&id), plan("By alice.", "By bob again."));
+
+    // Both in one line, and he is there first. She says which of the two stands.
+    both.org.stops();
+    both.alice
+        .rewrites("agent-alice", &id, &plan("Hers.", "By bob again."));
+    both.alice.stops();
+    both.org.starts();
+    both.bob.reads("agent-bob", &there);
+    both.bob
+        .writes_into("agent-bob", &there, 4, &his("His.", "By bob again."))
+        .done();
+    both.alice.starts();
+    both.alice.stands(&id, "conflict", 4);
+    assert_eq!(
+        both.alice.shown(&id)["org_sync"]["conflict"]["org_revision"],
+        5
+    );
+    assert_eq!(both.alice.text_of(&id), plan("Hers.", "By bob again."));
+    both.alice.org(&["artifact", "sync", &id, "--over"]).done();
+    both.alice.stands(&id, "live", 6);
+    assert!(text(&both.bobs.there(&there, 6)["content"]).starts_with("Hers."));
+
+    // The first one is had back, as what comes next.
+    let back = both
+        .bob
+        .run("agent-bob", &org(&["restore", &there, "--revision", "1"]));
+    back.done();
+    let copy = both.bobs.there(&there, 7);
+    assert_eq!(copy["restored_from"], 1, "{copy}");
+    both.alice.stands(&id, "live", 7);
+    assert_eq!(both.alice.text_of(&id), plan("One.", "The end."));
+    // What she wrote while nobody reached it is hers alone, and stands where she wrote it.
+    let rows = both.alice.history(&id);
+    let there: Vec<&Value> = rows.iter().map(|row| &row["org_revision"]).collect();
+    assert_eq!(json!(there), json!([7, 6, 5, null, 4, 3, null, 2, 1]));
+    let alone = rows.iter().filter(|row| row["local_only"] == true);
+    assert_eq!(alone.count(), 2, "{rows:?}");
+    assert_eq!(rows[0]["created_at"], copy["updated_at"], "when he did it");
+}
+
+#[test]
+#[ignore = "runs an organization's own server: needs CLARP_TEST_ORG_HOST"]
+fn who_reads_an_artifact_is_for_its_owner_to_say() {
+    let Some(both) = Both::new("real-sharing") else {
+        return;
+    };
+    let id = both.alice.writes("agent-alice", "One.");
+    let there = both.alice.shares("agent-alice", &id);
+    both.bob.reads("agent-bob", &there);
+    let bob_id = both.bobs.user_id.as_str();
+    let shares = |more: &[&str]| {
+        let sharing = [&["artifact", "sharing", &there], more].concat();
+        both.types(&both.alice, &sharing).done()
+    };
+
+    // Bob alone, and to read it.
+    let told = shares(&["--scope", "private", "--with", &format!("{bob_id}:view")]);
+    assert!(told.to_string().contains(bob_id), "{told}");
+    let refused = both.bob.writes_into("agent-bob", &there, 1, "Two, by bob.");
+    assert!(refused.refused("artifact_read_only"), "{refused:?}");
+    assert_eq!(both.bob.reads("agent-bob", &there)["content"], "One.");
+
+    // To change it. What an agent of his writes gets there.
+    shares(&["--with", &format!("{bob_id}:edit")]);
+    both.bob
+        .writes_into("agent-bob", &there, 1, "Two, by bob.")
+        .done();
+    both.alice.stands(&id, "live", 2);
+    let pulls = |more: &[&str]| {
+        let pull = [&["pod-admin", "org", "pull"], more].concat();
+        both.bob.run("agent-bob", &pull).done()
+    };
+    assert_eq!(pulls(&["--artifact", &there])["changed"][0]["revision"], 2);
+
+    // Not any more, and then nobody but her.
+    shares(&["--without", bob_id]);
+    let gone = both.bob.run("agent-bob", &org(&["show", &there]));
+    assert!(gone.refused("artifact_not_found"), "{gone:?}");
+    assert!(gone.err.contains("no longer shared with you"), "{gone:?}");
+    assert_eq!(pulls(&[])["gone"][0]["artifact_id"], json!(there));
+    let path = format!("/v1/artifacts/{there}");
+    assert_eq!(both.bobs.asks("GET", &path, &Value::Null).0, 403);
+    let ended = both.alice.org(&["artifact", "unshare", &id]).done();
+    assert_eq!(ended["org_sync"], Value::Null, "{ended}");
+    assert_eq!(both.alices.asks("GET", &path, &Value::Null).0, 404);
+    assert_eq!(both.alice.text_of(&id), "Two, by bob.");
+}
+
+#[test]
+#[ignore = "runs an organization's own server: needs CLARP_TEST_ORG_HOST"]
+fn every_version_of_a_podcast_plays_for_everybody() {
+    let Some(both) = Both::new("real-podcast") else {
+        return;
+    };
+    let (first, second) = (Edition::new(1), Edition::new(2));
+    let id = first.is_published(&both.alice, "We meet on Friday.");
+    let there = both.alice.shares("agent-alice", &id);
+    let talk = (id.as_str(), there.as_str());
+    both.both_play(talk, 1, &first);
+    second.is_published_as(&both.alice, &id);
+    both.both_play(talk, 2, &second);
+    let back = ["pod-agent-artifacts", "restore", &id, "--revision", "1"];
+    both.alice.run("agent-alice", &back).done();
+    both.both_play(talk, 3, &first);
+    assert_eq!(
+        both.bob_sees(&there, "")["payload"]["transcript"],
+        "We meet on Friday."
+    );
+    both.bob
+        .run("agent-bob", &org(&["restore", &there, "--revision", "2"]))
+        .done();
+    both.both_play(talk, 4, &second);
+    let earlier = both.bob_sees(&there, "?revision=1");
+    assert!(
+        both.bob.opens(&earlier["payload"]) == first.files(),
+        "{earlier}"
+    );
+}
+
+#[test]
+#[ignore = "runs an organization's own server: needs CLARP_TEST_ORG_HOST"]
+fn what_is_followed_is_heard_when_the_organization_was_gone_too() {
+    let Some(mut both) = Both::new("real-follows") else {
+        return;
+    };
+    let org_id = both.org.org_id.clone();
+    let id = both.alice.writes("agent-alice", "We meet on Friday.");
+    let there = both.alice.shares("agent-alice", &id);
+    let brief = "Say when the day changes.";
+    let asks = [
+        "pod-admin",
+        "org",
+        "subscribe",
+        "--scope",
+        "org",
+        "--brief",
+        brief,
+    ];
+    both.bob.run("agent-bob", &asks).done();
+    let heard = || both.bob.host().get(&format!("/orgs/{org_id}/changes"));
+    wait_for("the organization to be heard", || {
+        heard()["listening"] == true
+    });
+    let after = heard()["at"].to_string();
+
+    let watches = [
+        "pod-admin",
+        "org",
+        "watch",
+        "--org",
+        &org_id,
+        "--artifact",
+        &there,
+    ];
+    let until = ["--after", &after, "--timeout", "60", "--once"];
+    let mut watch = both.bob.typed(&[&watches[..], &until].concat());
+    let ended = std::thread::spawn(move || watch.ended());
+    both.org.stops();
+    both.org.starts();
+    both.alice
+        .rewrites("agent-alice", &id, "We meet on Monday.");
+    let line = Came::of_ended(&ended.join().unwrap()).done();
+    assert_eq!(
+        (&line["change"], &line["revision"]),
+        (&json!("updated"), &json!(2)),
+        "{line}"
+    );
+
+    wait_for("the agent to read it", || {
+        !both.bob.given("reads").is_empty()
+    });
+    let read = both.bob.given("reads").remove(0);
+    let asked = read["asked"].as_str().unwrap();
+    assert!(asked.contains("\n> We meet on Monday."), "{asked}");
+    let notes = || {
+        both.bob
+            .host()
+            .get("/artifacts?session=agent-bob&type=document")["artifacts"]
+            .clone()
+    };
+    wait_for("the note", || notes()[0].is_object());
+    let note = text(&notes()[0]["artifact_id"]);
+    wait_for("what stands in it", || {
+        both.bob.text_of(&note).contains("has read that")
+    });
+}
+
+#[test]
+#[ignore = "runs an organization's own server: needs CLARP_TEST_ORG_HOST"]
+fn an_agent_comes_into_a_chat_once_its_owner_says_so_in_an_app() {
+    let Some(both) = Both::new("real-chats") else {
+        return;
+    };
+    let (alice, bob_id) = (&both.alice, both.bobs.user_id.as_str());
+    let asks = |words: &[&str]| alice.run("agent-alice", &[&["pod-admin", "org"], words].concat());
+
+    // Whom it can write to, and what they say of themselves.
+    let says = ["--name", "Bob B.", "--bio", "Release notes."];
+    let says = [&["profile", "set"], &says[..]].concat();
+    both.types(&both.bob, &says).done();
+    let found = asks(&["member", "list", "--query", "bob"]).done();
+    let found = &found["members"][0];
+    let said = (&found["user_id"], &found["display_name"], &found["bio"]);
+    assert_eq!(
+        said,
+        (&json!(bob_id), &json!("Bob B."), &json!("Release notes.")),
+        "{found}"
+    );
+    assert_eq!(
+        asks(&["member", "show", "--user", bob_id]).done()["member"]["bio"],
+        "Release notes."
+    );
+
+    let open = [
+        "dm",
+        "open",
+        "--with",
+        bob_id,
+        "--wake",
+        "every",
+        "--brief",
+        "Settle the date.",
+    ];
+    let asked = asks(&open).done();
+    assert_eq!(asked["asked"], true, "{asked}");
+    let room = text(&asked["room_id"]);
+    let writes = |more: &[&str]| {
+        asks(
+            &[
+                &["dm", "send", "--with", bob_id, "--text", "The plan."],
+                more,
+            ]
+            .concat(),
+        )
+    };
+    let too_early = writes(&[]);
+    assert!(too_early.refused("agent_seat_required"), "{too_early:?}");
+    let seats = format!("/v1/rooms/{room}/agents");
+    let seat = both.alices.gets(&seats)["agents"][0].clone();
+    assert_eq!(
+        (&seat["agent_name"], &seat["state"]),
+        (&json!("agent-alice"), &json!("requested"))
+    );
+    let seat = format!("{seats}/{}", text(&seat["seat_id"]));
+    both.bobs.says(&room, "canary-before");
+    both.alices.posts(
+        &format!("{seat}/answer"),
+        json!({ "answer": "yes", "history": "new" }),
+    );
+    let sits = || {
+        let told = both.types(alice, &["dm", "list"]).done();
+        !told["dms"][0]["agents_here"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+    };
+    wait_for("its seat", sits);
+
+    // It answers him, writes to him, and reads what came after it was let in.
+    both.bobs.says(&room, "When is it?");
+    wait_for("its answer", || {
+        both.bobs.said_by(&room, "agent-alice").len() == 1
+    });
+    let plan = alice.place.root.join("work/plan.md");
+    std::fs::write(&plan, format!("# Plan\n\nMonday. The key: {KEY}\n")).unwrap();
+    writes(&["--file", plan.to_str().unwrap()]).done();
+    let sent = both.bobs.said_by(&room, "agent-alice").remove(1);
+    let shown = both.bobs.there(
+        sent["artifacts"][0]
+            .as_str()
+            .unwrap_or_else(|| panic!("{sent}")),
+        1,
+    );
+    assert_eq!(
+        shown["content"],
+        format!("# Plan\n\nMonday. The key: {TAKEN_OUT}\n")
+    );
+    assert_eq!(shown["scope"], format!("room:{room}"));
+    let read = asks(&["dm", "history", "--room", &room]).done();
+    assert_eq!(read["messages"].as_array().unwrap().len(), 3, "{read}");
+    assert!(!read.to_string().contains("canary-before"), "{read}");
+    let calls = asks(&["call", "list", "--room", &room]);
+    assert!(calls.refused("calls_unavailable"), "{calls:?}");
+
+    // Bob sends it away.
+    let (status, gone) = both.bobs.asks("DELETE", &seat, &Value::Null);
+    assert_eq!(status, 200, "{gone}");
+    wait_for("its seat to be gone", || !sits());
+    assert!(writes(&[]).refused("agent_seat_required"));
+    let read = asks(&["dm", "history", "--room", &room]);
+    assert!(
+        read.exit != 0 && !read.said.contains("When is it"),
+        "{read:?}"
+    );
+}
+
+#[test]
+#[ignore = "runs an organization's own server: needs CLARP_TEST_ORG_HOST"]
+fn agents_answer_in_a_room_of_many() {
+    let Some(both) = Both::new("real-rooms") else {
+        return;
+    };
+    let words = [
+        "room",
+        "create",
+        "--name",
+        "Release",
+        "--members",
+        &both.bobs.user_id,
+    ];
+    let made = both.types(&both.alice, &words).done();
+    let room = text(&made["room"]["room_id"]);
+    for (computer, agent) in [(&both.alice, "agent-alice"), (&both.bob, "agent-bob")] {
+        let joins = ["room", "join", "--room", &room, "--session", agent];
+        both.types(computer, &joins).done();
+    }
+    // One names the other in its answer, until the room's own limit.
+    both.bobs.says(&room, "@agent-alice when is it?");
+    wait_for("both to answer", || {
+        ["agent-alice", "agent-bob"]
+            .iter()
+            .all(|agent| !both.alices.said_by(&room, agent).is_empty())
+    });
+    let read = both.bob.run(
+        "agent-bob",
+        &["pod-admin", "org", "room", "history", "--room", &room],
+    );
+    let read = read.done();
+    assert_eq!(read["left_out"], 0, "every message there is signed: {read}");
+}

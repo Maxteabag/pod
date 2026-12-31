@@ -6,8 +6,8 @@ use super::super::artifact_versions::png;
 use super::*;
 
 /// Something that must not leave a computer, and what stands there instead.
-const KEY: &str = "ghp_1234567890abcdefghij";
-const TAKEN_OUT: &str = "[REDACTED:GITHUB_TOKEN]";
+pub(super) const KEY: &str = "ghp_1234567890abcdefghij";
+pub(super) const TAKEN_OUT: &str = "[REDACTED:GITHUB_TOKEN]";
 
 /// `pod-admin org artifact` with these words.
 pub(super) fn org<'a>(rest: &[&'a str]) -> Vec<&'a str> {
@@ -27,7 +27,9 @@ impl Together {
     /// Every version of its text there, the first one first.
     fn texts_there(&self, id: &str) -> Vec<String> {
         let revisions = self.alpha.revisions(id);
-        let texts = revisions.iter().map(|one| one["content"].as_str().unwrap().to_owned());
+        let texts = revisions
+            .iter()
+            .map(|one| one["content"].as_str().unwrap().to_owned());
         texts.collect()
     }
 
@@ -54,7 +56,10 @@ impl Computer {
         let create = ["create", session, kind, "The plan", "", &payload];
         let made = [&["pod-agent-artifacts"], &create[..]].concat();
         let made = self.run(session, &made).done();
-        made["artifact_id"].as_str().unwrap_or_else(|| panic!("{made}")).to_owned()
+        made["artifact_id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{made}"))
+            .to_owned()
     }
 
     /// A text of this agent's.
@@ -73,7 +78,11 @@ impl Computer {
     pub(super) fn shares(&self, session: &str, id: &str) -> String {
         let shared = self.run(session, &org(&["share", id])).done();
         let sync = &shared["org_sync"];
-        assert_eq!((&sync["state"], &sync["auto_push"]), (&json!("live"), &json!(true)), "{shared}");
+        assert_eq!(
+            (&sync["state"], &sync["auto_push"]),
+            (&json!("live"), &json!(true)),
+            "{shared}"
+        );
         sync["org_artifact_id"].as_str().unwrap().to_owned()
     }
 
@@ -83,7 +92,10 @@ impl Computer {
     }
 
     pub(super) fn text_of(&self, id: &str) -> String {
-        self.shown(id)["payload"]["content"].as_str().unwrap().to_owned()
+        self.shown(id)["payload"]["content"]
+            .as_str()
+            .unwrap()
+            .to_owned()
     }
 
     /// Waits until this is how its being shared stands.
@@ -106,16 +118,26 @@ impl Computer {
     }
 
     /// This agent writes into somebody else's, on top of the revision it has read.
-    fn writes_into(&self, session: &str, id: &str, revision: u64, content: &str) -> Came {
+    pub(super) fn writes_into(
+        &self,
+        session: &str,
+        id: &str,
+        revision: u64,
+        content: &str,
+    ) -> Came {
         let revision = revision.to_string();
         let update = ["update", id, "--revision", &revision, "--content", content];
         self.run(session, &org(&update))
     }
 
     /// The same while the organization does not answer: it waits.
-    fn writes_too_early(&self, session: &str, id: &str, revision: u64, content: &str) {
+    pub(super) fn writes_too_early(&self, session: &str, id: &str, revision: u64, content: &str) {
         let waits = self.writes_into(session, id, revision, content);
-        assert_eq!((waits.exit, &waits.out["sent"]), (1, &json!(false)), "{waits:?}");
+        assert_eq!(
+            (waits.exit, &waits.out["sent"]),
+            (1, &json!(false)),
+            "{waits:?}"
+        );
         assert_eq!(waits.out["org_sync"]["state"], "sending", "{waits:?}");
     }
 
@@ -128,13 +150,15 @@ impl Computer {
     fn keeps(&self, words: &str) -> bool {
         fn any(folder: &std::path::Path, words: &[u8]) -> bool {
             let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
-            entries.map(|entry| entry.path()).any(|path| match path.is_dir() {
-                true => any(&path, words),
-                false => {
-                    let bytes = std::fs::read(path).unwrap_or_default();
-                    bytes.windows(words.len()).any(|part| part == words)
-                }
-            })
+            entries
+                .map(|entry| entry.path())
+                .any(|path| match path.is_dir() {
+                    true => any(&path, words),
+                    false => {
+                        let bytes = std::fs::read(path).unwrap_or_default();
+                        bytes.windows(words.len()).any(|part| part == words)
+                    }
+                })
         }
         let folders = ["data", "run", "home", "tmp", "work"].map(|name| self.place.root.join(name));
         folders.iter().any(|folder| any(folder, words.as_bytes()))
@@ -149,24 +173,42 @@ fn plan(title: &str, key: &str, ends: &str) -> String {
 #[test]
 fn a_shared_artifact_is_the_same_one_on_both_computers_whoever_changes_it() {
     let mut both = Together::new("artifacts");
-    let id = both.alice.writes("agent-alice", &plan("Plan", KEY, "By Friday."));
+    let id = both
+        .alice
+        .writes("agent-alice", &plan("Plan", KEY, "By Friday."));
     let there = both.alice.shares("agent-alice", &id);
-    assert_eq!(both.there(&there, 1)["content"], plan("Plan", TAKEN_OUT, "By Friday."));
+    assert_eq!(
+        both.there(&there, 1)["content"],
+        plan("Plan", TAKEN_OUT, "By Friday.")
+    );
 
     // Each change follows by itself, on this Host and on one that was started again.
-    both.alice.rewrites("agent-alice", &id, &plan("Our plan", KEY, "By Friday."));
-    assert_eq!(both.there(&there, 2)["content"], plan("Our plan", TAKEN_OUT, "By Friday."));
+    both.alice
+        .rewrites("agent-alice", &id, &plan("Our plan", KEY, "By Friday."));
+    assert_eq!(
+        both.there(&there, 2)["content"],
+        plan("Our plan", TAKEN_OUT, "By Friday.")
+    );
     both.alice.stands(&id, "live", 2);
     both.alice.restarts();
-    both.alice.rewrites("agent-alice", &id, &plan("The plan", KEY, "By Friday."));
-    assert_eq!(both.there(&there, 3)["content"], plan("The plan", TAKEN_OUT, "By Friday."));
+    both.alice
+        .rewrites("agent-alice", &id, &plan("The plan", KEY, "By Friday."));
+    assert_eq!(
+        both.there(&there, 3)["content"],
+        plan("The plan", TAKEN_OUT, "By Friday.")
+    );
 
     // Bob's agent finds it, reads it and writes in it.
     let bob = &both.bob;
-    let listed = bob.run("agent-bob", &org(&["list", "--query", "plan"])).done();
+    let listed = bob
+        .run("agent-bob", &org(&["list", "--query", "plan"]))
+        .done();
     assert!(listed.to_string().contains(&there), "{listed}");
     let read = bob.reads("agent-bob", &there);
-    assert_eq!((&read["revision"], &read["updated_by_agent"]), (&json!(3), &json!("agent-alice")));
+    assert_eq!(
+        (&read["revision"], &read["updated_by_agent"]),
+        (&json!(3), &json!("agent-alice"))
+    );
     assert_eq!(read["content"], plan("The plan", TAKEN_OUT, "By Friday."));
     let theirs = plan("The plan", TAKEN_OUT, "By Monday.");
     bob.writes_into("agent-bob", &there, 3, &theirs).done();
@@ -181,7 +223,11 @@ fn a_shared_artifact_is_the_same_one_on_both_computers_whoever_changes_it() {
     assert_eq!(both.alice.text_of(&id), plan("The plan", KEY, "By Monday."));
     let last = both.alice.history(&id).remove(0);
     assert_eq!(
-        (&last["org_revision"], &last["updated_by"], &last["updated_by_agent"]),
+        (
+            &last["org_revision"],
+            &last["updated_by"],
+            &last["updated_by_agent"]
+        ),
         (&json!(4), &json!("usr-bob"), &json!("agent-bob"))
     );
 
@@ -191,15 +237,26 @@ fn a_shared_artifact_is_the_same_one_on_both_computers_whoever_changes_it() {
         bob.run("agent-bob", &pull).done()["changed"][0].clone()
     };
     let before = pulls(&["--artifact", &there]);
-    both.alice.rewrites("agent-alice", &id, &plan("My plan", KEY, "By Friday."));
+    both.alice
+        .rewrites("agent-alice", &id, &plan("My plan", KEY, "By Friday."));
     let copy = both.there(&there, 5);
     assert_eq!(copy["content"], plan("My plan", TAKEN_OUT, "By Monday."));
     let after = pulls(&[]);
-    assert_eq!((&after["before"], &after["revision"]), (&json!(4), &json!(5)), "{after}");
+    assert_eq!(
+        (&after["before"], &after["revision"]),
+        (&json!(4), &json!(5)),
+        "{after}"
+    );
     let names = |of: &Value| (of["artifact_id"].clone(), of["local_id"].clone());
-    assert_eq!((names(&after), &after["artifact_id"]), (names(&before), &json!(there)));
+    assert_eq!(
+        (names(&after), &after["artifact_id"]),
+        (names(&before), &json!(there))
+    );
     let read = bob.reads("agent-bob", after["local_id"].as_str().unwrap());
-    assert_eq!((&read["id"], &read["content"]), (&json!(there), &copy["content"]));
+    assert_eq!(
+        (&read["id"], &read["content"]),
+        (&json!(there), &copy["content"])
+    );
     assert_eq!(
         (&read["updated_by"], &read["updated_by_agent"]),
         (&json!("usr-alice"), &json!("agent-alice"))
@@ -215,7 +272,8 @@ fn what_two_write_while_they_are_apart_is_put_together_or_waits_and_is_never_los
     let id = both.alice.writes("agent-alice", &text("One.", "The end."));
     let there = both.alice.shares("agent-alice", &id);
     for (revision, first) in [(2, "Two."), (3, "Three."), (4, "Four.")] {
-        both.alice.rewrites("agent-alice", &id, &text(first, "The end."));
+        both.alice
+            .rewrites("agent-alice", &id, &text(first, "The end."));
         both.there(&there, revision);
     }
     both.alice.stands(&id, "live", 4);
@@ -223,27 +281,42 @@ fn what_two_write_while_they_are_apart_is_put_together_or_waits_and_is_never_los
 
     // Both go on from revision 4, in two places.
     both.alpha.away(true);
-    both.alice.rewrites("agent-alice", &id, &text("By alice.", "The end."));
-    both.bob.writes_too_early("agent-bob", &there, 4, &text("Four.", "By bob."));
+    both.alice
+        .rewrites("agent-alice", &id, &text("By alice.", "The end."));
+    both.bob
+        .writes_too_early("agent-bob", &there, 4, &text("Four.", "By bob."));
     assert_eq!(both.alice.shown(&id)["org_sync"]["state"], "sending");
     both.alpha.away(false);
-    assert_eq!(both.there(&there, 6)["content"], text("By alice.", "By bob."));
+    assert_eq!(
+        both.there(&there, 6)["content"],
+        text("By alice.", "By bob.")
+    );
     both.alice.stands(&id, "live", 6);
     assert_eq!(both.alice.text_of(&id), text("By alice.", "By bob."));
     wait_for("nothing to wait", || both.bob.waits(&there).is_null());
 
     // Both in the same line, and Alice's Host was gone when he was there first.
     both.alpha.away(true);
-    both.alice.rewrites("agent-alice", &id, &text("Hers.", "The end."));
+    both.alice
+        .rewrites("agent-alice", &id, &text("Hers.", "The end."));
     both.alice.stops();
     both.alpha.away(false);
     let his = text("His.", "By bob.");
     both.bob.writes_into("agent-bob", &there, 6, &his).done();
     both.alice.starts();
     both.alice.stands(&id, "conflict", 6);
-    assert_eq!(both.alice.shown(&id)["org_sync"]["conflict"]["org_revision"], 7);
+    assert_eq!(
+        both.alice.shown(&id)["org_sync"]["conflict"]["org_revision"],
+        7
+    );
     let hers = text("Hers.", "By bob.");
-    assert_eq!((both.alice.text_of(&id), both.there(&there, 7)["content"].clone()), (hers.clone(), json!(his)));
+    assert_eq!(
+        (
+            both.alice.text_of(&id),
+            both.there(&there, 7)["content"].clone()
+        ),
+        (hers.clone(), json!(his))
+    );
     // She says which of the two stands, and the other one is among what it was.
     both.alice.org(&["artifact", "sync", &id, "--over"]).done();
     both.alice.stands(&id, "live", 8);
@@ -251,7 +324,10 @@ fn what_two_write_while_they_are_apart_is_put_together_or_waits_and_is_never_los
     let rows = both.alice.history(&id);
     let kept = rows.iter().find(|row| row["org_revision"] == 7).unwrap();
     let kept = format!("/artifacts/{id}/revisions?revision={}", kept["revision"]);
-    assert_eq!(both.alice.host().get(&kept)["revision"]["payload"]["content"], his);
+    assert_eq!(
+        both.alice.host().get(&kept)["revision"]["payload"]["content"],
+        his
+    );
 
     // The same line again, and this time it is Bob's Host that was gone.
     both.bob.reads("agent-bob", &there);
@@ -260,7 +336,8 @@ fn what_two_write_while_they_are_apart_is_put_together_or_waits_and_is_never_los
     both.bob.writes_too_early("agent-bob", &there, 8, &his);
     both.bob.stops();
     both.alpha.away(false);
-    both.alice.rewrites("agent-alice", &id, &text("Hers again.", "The end."));
+    both.alice
+        .rewrites("agent-alice", &id, &text("Hers again.", "The end."));
     both.there(&there, 9);
     both.bob.starts();
     wait_for("the conflict", || both.bob.waits(&there) == "conflict");
@@ -268,10 +345,15 @@ fn what_two_write_while_they_are_apart_is_put_together_or_waits_and_is_never_los
     let conflict = json!({ "org_revision": 9, "places": ["content"] });
     assert_eq!(read["org_sync"]["conflict"], conflict, "{read}");
     let local = read["local_id"].as_str().unwrap();
-    both.bob.run("agent-bob", &org(&["sync", local, "--over"])).done();
+    both.bob
+        .run("agent-bob", &org(&["sync", local, "--over"]))
+        .done();
     both.alice.stands(&id, "live", 10);
     assert_eq!(both.alice.text_of(&id), his);
-    assert_eq!(both.texts_there(&there)[8..], [text("Hers again.", "By bob."), his]);
+    assert_eq!(
+        both.texts_there(&there)[8..],
+        [text("Hers again.", "By bob."), his]
+    );
     both.nobody_was_woken();
 }
 
@@ -280,14 +362,22 @@ fn a_change_gets_there_once_whenever_a_host_is_killed() {
     let mut both = Together::new("artifacts-killed");
     let id = both.alice.writes("agent-alice", "One.");
     // The first one got there, and the Host is gone before it knows.
-    both.alpha.loses_then_holds("POST /v1/artifacts", "GET /v1/artifacts");
+    both.alpha
+        .loses_then_holds("POST /v1/artifacts", "GET /v1/artifacts");
     let shared = both.alice.run("agent-alice", &org(&["share", &id]));
-    assert_eq!((shared.exit, &shared.out["org_sync"]["state"]), (1, &json!("sending")), "{shared:?}");
+    assert_eq!(
+        (shared.exit, &shared.out["org_sync"]["state"]),
+        (1, &json!("sending")),
+        "{shared:?}"
+    );
     both.alice.stops();
     both.alpha.lets_through();
     both.alice.starts();
     both.alice.stands(&id, "live", 1);
-    let there = both.alice.shown(&id)["org_sync"]["org_artifact_id"].as_str().unwrap().to_owned();
+    let there = both.alice.shown(&id)["org_sync"]["org_artifact_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     assert_eq!(both.alpha.artifacts().len(), 1);
 
     // It was written down here, and not sent.
@@ -301,7 +391,10 @@ fn a_change_gets_there_once_whenever_a_host_is_killed() {
     both.alice.stands(&id, "live", 2);
 
     // It got there, and the Host is gone while it asks what became of it.
-    let (puts, gets) = (format!("PUT /v1/artifacts/{there}"), format!("GET /v1/artifacts/{there}"));
+    let (puts, gets) = (
+        format!("PUT /v1/artifacts/{there}"),
+        format!("GET /v1/artifacts/{there}"),
+    );
     both.alpha.loses_then_holds(&puts, &gets);
     both.alice.rewrites("agent-alice", &id, "Three.");
     both.there(&there, 3);
@@ -313,7 +406,8 @@ fn a_change_gets_there_once_whenever_a_host_is_killed() {
     // The same two of what Bob's agent writes into it.
     both.bob.reads("agent-bob", &there);
     both.alpha.away(true);
-    both.bob.writes_too_early("agent-bob", &there, 3, "Four, by bob.");
+    both.bob
+        .writes_too_early("agent-bob", &there, 3, "Four, by bob.");
     both.bob.stops();
     both.alpha.away(false);
     both.bob.starts();
@@ -321,13 +415,17 @@ fn a_change_gets_there_once_whenever_a_host_is_killed() {
     wait_for("nothing to wait", || both.bob.waits(&there).is_null());
     both.bob.reads("agent-bob", &there);
     both.alpha.loses_then_holds(&puts, &gets);
-    both.bob.writes_too_early("agent-bob", &there, 4, "Five, by bob.");
+    both.bob
+        .writes_too_early("agent-bob", &there, 4, "Five, by bob.");
     both.bob.stops();
     both.alpha.lets_through();
     both.bob.starts();
     wait_for("nothing to wait", || both.bob.waits(&there).is_null());
     both.alice.stands(&id, "live", 5);
-    assert_eq!(both.texts_there(&there), ["One.", "Two.", "Three.", "Four, by bob.", "Five, by bob."]);
+    assert_eq!(
+        both.texts_there(&there),
+        ["One.", "Two.", "Three.", "Four, by bob.", "Five, by bob."]
+    );
     both.nobody_was_woken();
 }
 
@@ -344,7 +442,10 @@ fn what_an_owner_wrote_stays_as_it_was_whatever_is_taken_out_for_the_others() {
         };
         let id = both.alice.writes("agent-alice", &words("By Friday."));
         // It is she who shares it, and no agent.
-        let shared = both.alice.org(&["artifact", "share", &id, "--org", ALPHA]).done();
+        let shared = both
+            .alice
+            .org(&["artifact", "share", &id, "--org", ALPHA])
+            .done();
         let there = shared["org_sync"]["org_artifact_id"].as_str().unwrap();
         let stays = |text: &str| {
             assert!(!text.contains(KEY), "{name}: {text}");
@@ -405,7 +506,10 @@ fn what_is_shared_no_more_is_gone_from_everybody_elses_computer() {
     for path in &ways {
         for (status, said) in is_told(path) {
             assert_eq!(status, 200, "{path}: {said}");
-            assert!(said.contains(SHARED) || path.ends_with("/revisions"), "{path}: {said}");
+            assert!(
+                said.contains(SHARED) || path.ends_with("/revisions"),
+                "{path}: {said}"
+            );
         }
     }
     assert!(bob.keeps(SHARED), "a picture he looked at is here");
@@ -426,7 +530,9 @@ fn what_is_shared_no_more_is_gone_from_everybody_elses_computer() {
     assert_eq!(alice.text_of(&id), content("two"));
     let rows = alice.history(&id);
     assert_eq!(rows.len(), 2, "{rows:?}");
-    let first = alice.host().get(&format!("/artifacts/{id}/revisions?revision=1"));
+    let first = alice
+        .host()
+        .get(&format!("/artifacts/{id}/revisions?revision=1"));
     assert_eq!(first["revision"]["payload"]["content"], content("one"));
     let seen = fetch(alice.host(), OWNER, "GET", &text(&picture["url"]), &[], b"");
     assert_eq!(seen.body, png(SHARED));
@@ -435,7 +541,11 @@ fn what_is_shared_no_more_is_gone_from_everybody_elses_computer() {
     let there = both.alice.shares("agent-alice", &id);
     both.alpha.away(true);
     let ended = both.alice.org(&["artifact", "unshare", &id]);
-    assert_eq!((ended.exit, &ended.out["org_sync"]["state"]), (1, &json!("stopping")), "{ended:?}");
+    assert_eq!(
+        (ended.exit, &ended.out["org_sync"]["state"]),
+        (1, &json!("stopping")),
+        "{ended:?}"
+    );
     let note = format!("Still shared. Will stop when {ALPHA} can be reached.");
     assert_eq!(ended.out["note"], note);
     both.alice.restarts();
@@ -443,7 +553,9 @@ fn what_is_shared_no_more_is_gone_from_everybody_elses_computer() {
     assert!(both.alpha.artifact(&there).is_some());
     both.alpha.away(false);
     wait_for("the end", || both.alpha.artifact(&there).is_none());
-    wait_for("that it is known here", || both.alice.shown(&id)["org_sync"].is_null());
+    wait_for("that it is known here", || {
+        both.alice.shown(&id)["org_sync"].is_null()
+    });
     assert_eq!(both.alice.text_of(&id), content("two"));
 }
 
@@ -454,7 +566,11 @@ fn what_is_not_shared_with_an_organization_is_named_to_it_in_no_request() {
     for org in [&alpha, &beta] {
         joins(&alice, org, &org.person("alice", "admin"));
     }
-    let works_for = [("agent-alice", Some(ALPHA)), ("agent-beta", Some(BETA)), ("agent-own", None)];
+    let works_for = [
+        ("agent-alice", Some(ALPHA)),
+        ("agent-beta", Some(BETA)),
+        ("agent-own", None),
+    ];
     let each = works_for.map(|(session, org_id)| {
         alice.agent(session, org_id);
         let id = alice.writes(session, &format!("canary-of-{session}"));
@@ -466,10 +582,14 @@ fn what_is_not_shared_with_an_organization_is_named_to_it_in_no_request() {
             alice.rewrites(session, id, &format!("canary-of-{session}, {nth}"));
         }
         for (org, id) in [&alpha, &beta].into_iter().zip(&there) {
-            wait_for("the change there", || org.artifact(id).unwrap()["revision"] == nth);
+            wait_for("the change there", || {
+                org.artifact(id).unwrap()["revision"] == nth
+            });
         }
         for (session, org_id) in [("agent-alice", ALPHA), ("agent-beta", BETA)] {
-            alice.run(session, &["pod-admin", "org", "pull", "--all"]).done();
+            alice
+                .run(session, &["pod-admin", "org", "pull", "--all"])
+                .done();
             alice.org(&["pull", "--all", "--org", org_id]).done();
         }
     };
@@ -479,7 +599,12 @@ fn what_is_not_shared_with_an_organization_is_named_to_it_in_no_request() {
     for (org, knows) in [(&alpha, "agent-alice"), (&beta, "agent-beta")] {
         for (session, id) in &each {
             let is_its = *session == knows;
-            assert_eq!(org.knows(&format!("canary-of-{session}")), is_its, "{}", org.org_id);
+            assert_eq!(
+                org.knows(&format!("canary-of-{session}")),
+                is_its,
+                "{}",
+                org.org_id
+            );
             // What it is called on this computer is told to nobody.
             assert!(!org.knows(id), "{}: {id}", org.org_id);
         }
@@ -490,5 +615,8 @@ fn what_is_not_shared_with_an_organization_is_named_to_it_in_no_request() {
 }
 
 pub(super) fn text(value: &Value) -> String {
-    value.as_str().unwrap_or_else(|| panic!("{value}")).to_owned()
+    value
+        .as_str()
+        .unwrap_or_else(|| panic!("{value}"))
+        .to_owned()
 }

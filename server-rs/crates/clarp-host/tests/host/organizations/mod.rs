@@ -14,6 +14,7 @@ mod around;
 mod artifacts;
 mod follows;
 mod podcast;
+mod real;
 mod rooms;
 #[path = "../../orgs/server.rs"]
 mod server;
@@ -317,7 +318,11 @@ impl Computer {
 
     /// A file of an agent's, brought to its Host. Answers with its record.
     fn stores(&self, session: &str, name: &str, mime: &str, bytes: &[u8]) -> Value {
-        let about = [("X-Session", session), ("Content-Type", mime), ("X-File-Name", name)];
+        let about = [
+            ("X-Session", session),
+            ("Content-Type", mime),
+            ("X-File-Name", name),
+        ];
         let stored = fetch(self.host(), OWNER, "POST", "/media", &about, bytes);
         assert_eq!(stored.status, 200, "{}", stored.text());
         serde_json::from_slice(&stored.body).unwrap()
