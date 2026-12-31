@@ -20,6 +20,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+from collections.abc import Iterator
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[2]
@@ -344,13 +345,18 @@ class Sandbox:
     def ask(self, method: str, path: str, token: str = "", body: object = None, **headers: str) -> tuple[int, object]:
         return ask(self.server, method, path, token, body, headers)
 
-    def not_too_often(self, caller: Device, callee: Device) -> None:
-        """Waits until this person may call that one again."""
+    @contextlib.contextmanager
+    def not_too_often(self, caller: Device, callee: Device) -> Iterator[None]:
+        """Waits until this person may call that one again. The call is made inside of this: when the
+        server counted it is known only once it has answered."""
         lately = self.called[caller.person, callee.person]
         while len(lately) >= CALLS_A_MINUTE:
             time.sleep(max(0.0, lately[0] + 61 - time.monotonic()))
             lately.popleft()
-        lately.append(time.monotonic())
+        try:
+            yield
+        finally:
+            lately.append(time.monotonic())
 
     # What an operator sees
 

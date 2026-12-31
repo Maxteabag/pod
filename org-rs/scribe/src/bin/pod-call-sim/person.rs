@@ -2,7 +2,7 @@
 use crate::server::{text, write_private, Answer, Server};
 use livekit::prelude::*;
 use livekit::DisconnectReason;
-use pod_org_scribe::peer::{Peer, Tones};
+use pod_org_scribe::peer::{self, Peer, Tones};
 use pod_org_scribe::recording::read_flac;
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -40,6 +40,14 @@ struct Talk {
     measured: Instant,
     heard: bool,
     seen: bool,
+}
+
+impl Talk {
+    async fn leave(self) {
+        if !self.peer.leave(self.events).await {
+            say("hung", json!({"call_id": self.call_id}));
+        }
+    }
 }
 
 /// Another way into a call that this device was cut off from, as the server answered.
@@ -278,14 +286,17 @@ impl Person {
                 }))
             }
             "path" => {
-                let path = self.talk()?.peer.path().await;
-                let path = path.ok_or("it is not connected")?;
-                Ok(json!({
-                    "kind": path.kind,
-                    "protocol": path.protocol,
-                    "dtls": path.dtls,
-                    "cipher": path.cipher,
-                }))
+                let paths = self.talk()?.peer.paths().await;
+                let paths = paths.ok_or("it is not connected")?;
+                let said = |way: peer::Path| {
+                    json!({
+                        "kind": way.kind,
+                        "protocol": way.protocol,
+                        "dtls": way.dtls,
+                        "cipher": way.cipher,
+                    })
+                };
+                Ok(json!({"sends": said(paths.sends), "gets": said(paths.gets)}))
             }
             "leave" => {
                 self.leave().await;
@@ -319,8 +330,9 @@ impl Person {
 
     async fn leave(&mut self) {
         if let Some(talk) = self.talk.take() {
-            talk.peer.leave().await;
-            say("left", json!({"call_id": talk.call_id}));
+            let call_id = talk.call_id.clone();
+            talk.leave().await;
+            say("left", json!({"call_id": call_id}));
         }
         self.show_sign(false);
     }
@@ -346,7 +358,7 @@ impl Person {
             return said;
         };
         if let Some(before) = self.talk.take() {
-            before.peer.leave().await;
+            before.leave().await;
         }
         self.told_sign = false;
         let url = self.media_url.as_deref().unwrap_or(url);
@@ -563,7 +575,7 @@ impl Person {
             "cut_off",
             json!({"call_id": call_id, "reason": reason.as_str_name()}),
         );
-        talk.peer.leave().await;
+        talk.leave().await;
         match reason {
             // Somebody else came in under its name. It did not connect again itself.
             DisconnectReason::DuplicateIdentity => {

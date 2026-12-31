@@ -93,6 +93,31 @@ async fn whatever_it_says_has_a_higher_number_than_what_it_said_before() {
     assert!(numbers.is_sorted_by(|one, next| one < next), "{numbers:?}");
 }
 
+/// That a track is there says nothing: the way that its sound takes may still be on its way to be open.
+#[test]
+fn it_hears_somebody_once_their_sound_comes_and_not_when_their_track_is_there() {
+    let since = Instant::now();
+    let soon = since + Duration::from_millis(900);
+    let on = Microphone {
+        since: Some(since),
+        is_muted: false,
+        came: false,
+    };
+    assert!(!on.is_heard(soon), "what they say now would be missing");
+    assert!(Microphone { came: true, ..on }.is_heard(soon));
+    // Nobody waits for the sound of somebody who is muted, or for long for one who was cut off.
+    let muted = Microphone {
+        is_muted: true,
+        ..on
+    };
+    assert!(muted.is_heard(soon));
+    assert!(on.is_heard(since + FIRST_SOUND));
+    // Without its track nothing would come, whatever else is so.
+    for one in [on, muted] {
+        assert!(!Microphone { since: None, ..one }.is_heard(soon));
+    }
+}
+
 /// Ten milliseconds of alice.
 fn sound(until: Instant) -> Sound {
     Sound {

@@ -103,7 +103,7 @@ Without the compose file, `pod-org-host` itself reads these. It does not start w
 | `POD_ORG_CALLS_AUDIO` | Where recordings are kept until they are text. `calls` in the data directory, if it is not set |
 | `POD_ORG_STT_URL`, `POD_ORG_STT_MODEL`, `POD_ORG_STT_LOCALITY` | The speech engine |
 
-The media server has to send its webhooks to `/v1/calls/webhook` of `pod-org-host`, signed with the same key, and must not open rooms by itself (`room.auto_create: false`).
+The media server has to send its webhooks to `/v1/calls/webhook` of `pod-org-host`, signed with the same key, and must not open rooms by itself (`room.auto_create: false`). If it knows the address at which phones reach it, set `rtc.use_ice_lite: true` as well, as the compose file does. Without it, somebody behind a router hears the other one up to a second later.
 
 ## LiveKit Cloud
 
@@ -164,7 +164,7 @@ It has a credential of its own (`scribe_key_file`), sends it as a Bearer token, 
 | `.../jobs/:call_id/failed` `{"run","reason"}` | There is no text now: `engine_unreachable`, `engine_refused` or `recording_lost` |
 | `POST /v1/scribe/doctor` `{}` | Two ways into a room that is no call, and the engine |
 
-`409 job_lost` means that another run has the job, or nobody any more. If a run says nothing for the time of its lease, the next one takes over with all that the first one recorded, and the transcript says what is missing between them.
+`409 job_lost` means that another run has the job, or nobody any more. If a run says nothing for the time of its lease, the next one takes over with all that the first one recorded, and the transcript says what is missing between them. The same happens to every call that is recorded at that moment if the library for calls hangs, for the transcriber then ends itself and Docker starts it again.
 
 ## Try every way that a call can go
 

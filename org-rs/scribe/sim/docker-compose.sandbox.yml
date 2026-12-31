@@ -39,7 +39,9 @@ services:
 
   scribe:
     image: ${SANDBOX_IMAGES}-scribe
-    restart: "no"
+    # It ends itself when its library hangs. Unlike `unless-stopped`, this brings nothing of a run that
+    # was broken off back to life when Docker is started again.
+    restart: on-failure
     networks: [core]
 
   stt-model:

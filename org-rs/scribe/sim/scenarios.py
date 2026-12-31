@@ -102,9 +102,9 @@ def until(at: int) -> None:
 def calls(case: Case, caller: Device, callee: Device, media: str = "audio") -> str:
     """Somebody calls, and the other one's phone rings."""
     room = case.box.dm(caller, callee)
-    case.box.not_too_often(caller, callee)
-    asked = now()
-    called = caller.tell("call", room_id=room, media=media)
+    with case.box.not_too_often(caller, callee):
+        asked = now()
+        called = caller.tell("call", room_id=room, media=media)
     call = called["call"] or {}
     case.same(f"{caller.person} calls and is let in", [201, "ringing", True],
               [called["status"], call.get("state"), called.get("joined")])
@@ -120,14 +120,23 @@ def answers(case: Case, callee: Device, call_id: str) -> int:
     return asked
 
 
+def ways_of(device: Device) -> list[dict]:
+    """How somebody is connected to the media server: for what they send, and for what they get."""
+    paths = device.tell("path")
+    return [paths["sends"], paths["gets"]]
+
+
 def talk(case: Case, caller: Device, callee: Device, media: str = "audio", within: float = 10) -> str:
-    """They are in a call and hear each other."""
+    """They are in a call, hear each other, and see each other if it is one with pictures."""
     call_id = calls(case, caller, callee, media)
     asked = answers(case, callee, call_id)
     for one in (caller, callee):
         one.wait("state", within, call_id=call_id, state="active")
         heard = one.wait("audio", within, call_id=call_id)
         case.numbers[f"{one.person} hears the other, after ms"] = heard["at"] - asked
+        if media == "video":
+            seen = one.wait("video", within, call_id=call_id)
+            case.numbers[f"{one.person} sees the other, after ms"] = seen["at"] - asked
     return call_id
 
 
@@ -233,6 +242,7 @@ def text_of(case: Case, call_id: str, state: str = "ready", soon: bool = True, r
     status, text = reader.ask("GET", f"/v1/calls/{call_id}/transcript")
     case.same(f"{reader.person} reads the transcript", 200, status)
     case.soon("no sound is left on disk", 5, [], lambda: recorded(case.box, call_id))
+    case.numbers["what is missing, by the text"] = text["gaps"]
     return text
 
 
@@ -345,9 +355,10 @@ def whole_call(case: Case, media: str) -> None:
     joined = [person["joined_at"] for person in call["people"]]
     case.same("it is active once both are in it", True, all(joined) and call["active_at"] >= max(joined))
     for one in (alice, bob):
-        path = one.tell("path")
-        case.same(f"{one.person} and the media server have agreed on keys", "connected", path["dtls"])
-        case.numbers[f"the way of {one.person}"] = f"{path['kind']} {path['protocol']}, {path['cipher']}"
+        ways = ways_of(one)
+        case.same(f"{one.person} and the media server have agreed on keys", ["connected"] * 2,
+                  [way["dtls"] for way in ways])
+        case.numbers[f"the ways of {one.person}"] = [f"{way['kind']} {way['protocol']}, {way['cipher']}" for way in ways]
     for one in (alice, bob):
         heard = one.wait("audio", 5, call_id=call_id)
         case.within(f"{one.person} hears the other, ms after the answer", 2000, heard["at"] - asked)
@@ -363,8 +374,8 @@ def whole_call(case: Case, media: str) -> None:
     case.same("one yes records nothing", "off", the_call(alice, call_id)["transcript_state"])
     until(until_ms)
     for one in (alice, bob):
-        path = one.tell("path")
-        case.numbers[f"the way of {one.person}, half a minute later"] = f"{path['kind']} {path['protocol']}"
+        case.numbers[f"the ways of {one.person}, half a minute later"] = [
+            f"{way['kind']} {way['protocol']}" for way in ways_of(one)]
     for ear, other in zip(ears, (2, 1)):
         new, name = ear.look(), ear.device.person
         ear.hears(case, f"{name} hears the tone of the other", 98, 103)
@@ -387,10 +398,17 @@ def whole_call(case: Case, media: str) -> None:
         one.wait("state", 15, call_id=call_id, transcript_state="recording")
 
     lines = recite(box, TURNS)
+    # Of whom there is a recording, and since when. The names of the files say it. Those of the first
+    # half a minute are packed by now.
+    parts = [file.split("/")[-1].split(".") for file in recorded(box, call_id) if file.endswith((".pcm", ".flac"))]
     hang_up(case, alice, call_id, bob, desktop)
     text = text_of(case, call_id)
     began = box.sql("SELECT min(start_ms) FROM call_windows WHERE call_id = ?", call_id)[0][0]
     case.same("both saw the sign before anything was recorded", True, max(signs) <= began)
+    since = {who: min(int(part[1]) for part in parts if part[0] == who) for who in {part[0] for part in parts}}
+    case.same("who is recorded", sorted([alice.user_id, bob.user_id]), sorted(since))
+    # The text does not say so when less than this is missing.
+    case.within("the recording of the last one begins, ms after both could see it", 500, max(since.values()) - began, -50)
     is_right(case, text, lines)
     case.same("nothing is missing", [], text["gaps"])
     case.same("what made the text", {"model": box.model, "locality": "local"}, text["engine"])
@@ -618,10 +636,9 @@ def both_call_at_once(case: Case) -> None:
     box = case.box
     room = box.dm(box.alice, box.bob)
     for _ in range(5):
-        box.not_too_often(box.alice, box.bob)
-        box.not_too_often(box.bob, box.alice)
-        one, other = together(lambda: box.alice.tell("call", room_id=room, media="audio"),
-                              lambda: box.bob.tell("call", room_id=room, media="audio"))
+        with box.not_too_often(box.alice, box.bob), box.not_too_often(box.bob, box.alice):
+            one, other = together(lambda: box.alice.tell("call", room_id=room, media="audio"),
+                                  lambda: box.bob.tell("call", room_id=room, media="audio"))
         call_id = one["call_id"]
         case.same("both are in one call", [call_id, call_id], [one["call_id"], other["call_id"]])
         case.same("one of them called and the other one came along", [[200, True, True], [201, False, True]],
@@ -657,8 +674,8 @@ def asleep(case: Case) -> None:
     room = box.dm(box.alice, box.bob)
     together(box.bob.stop, box.desktop.stop)
     try:
-        box.not_too_often(box.alice, box.bob)
-        call_id = box.alice.tell("call", room_id=room, media="audio")["call_id"]
+        with box.not_too_often(box.alice, box.bob):
+            call_id = box.alice.tell("call", room_id=room, media="audio")["call_id"]
 
         def pushed() -> list[dict]:
             return [one["push"]["payload"] for one in box.pushes() if one["push"]["payload"].get("call_id") == call_id]
@@ -696,8 +713,10 @@ def drop_short(case: Case) -> None:
     said = [say(box.alice, "alice-before"), say(box.bob, "bob-before")]
     ear, place = Ear(box.alice), box.alice.here()
     cut, back = box.bob.cut(8)
-    ear.look()
-    case.within("alice hears him meanwhile, in percent", 30, ear.part())
+    heard = ear.look()
+    # It takes a while until he is cut off, and until somebody looks afterwards. She may hear him then.
+    connected = heard["ms"] - (back - cut)
+    case.within("alice hears him while he has no network, in ms", 1500, heard["theirs"] * 200 - connected, -10_000)
     for one in (box.alice, box.bob):
         hears_again(case, one, back)
         ear = Ear(one)
@@ -934,10 +953,13 @@ def other_ways(case: Case, blocked: tuple[Device, ...], rules: tuple[str, ...], 
     box = case.box
     with closed(blocked, *rules):
         call_id = talk(case, box.alice, box.bob, within=18)
-        paths = {one.person: one.tell("path") for one in (box.alice, box.bob)}
-        case.numbers["the ways"] = {who: f"{path['kind']} {path['protocol']}" for who, path in paths.items()}
-        case.same("how each of them is connected", expected,
-                  {who: "relay" if path["kind"] == "relay" else path["protocol"] for who, path in paths.items()})
+        ways = {one.person: ways_of(one) for one in (box.alice, box.bob)}
+        case.numbers["the ways"] = {who: [f"{way['kind']} {way['protocol']}" for way in both]
+                                    for who, both in ways.items()}
+        case.same("how each of them is connected, to send and to get",
+                  {who: [way, way] for who, way in expected.items()},
+                  {who: ["relay" if way["kind"] == "relay" else way["protocol"] for way in both]
+                   for who, both in ways.items()})
         ears = [Ear(box.alice), Ear(box.bob)]
         time.sleep(4)
         for ear in ears:
@@ -1021,9 +1043,10 @@ def quiet_rooms(case: Case) -> None:
             one.tell("hush", on=False)
 
 
-@scenario(30)
+@scenario(40)
 def camera(case: Case) -> None:
-    """alice turns her camera on and off three times in a call that began without pictures."""
+    """alice turns her camera on and off three times in a call that began without pictures. Then bob
+    turns on his while he sees her."""
     box = case.box
     call_id = talk(case, box.alice, box.bob)
     ear = Ear(box.bob)
@@ -1038,6 +1061,18 @@ def camera(case: Case) -> None:
         ear.look()
         time.sleep(1)
         case.same(f"bob sees nothing any more ({turn})", 0, ear.look()["pictures"])
+    box.alice.tell("camera", on=True)
+    case.soon("bob sees her again", 2, True, lambda: ear.look()["pictures"] > 0)
+    hers = Ear(box.alice)
+    box.bob.tell("camera", on=True)
+    case.soon("alice sees him", 2, True, lambda: hers.look()["pictures"] > 0)
+    ear.look()
+    hers.look()
+    time.sleep(3)
+    for one in (ear, hers):
+        new = one.look()
+        case.within(f"pictures a second at {one.device.person}, with both cameras on", 16,
+                    round(new["pictures"] * 1000 / new["ms"], 1), 10)
     ear.hears(case, "bob hears her as before", 95, 105)
     case.same("it was one call all the time", ["ringing", "connecting", "active"], box.bob.states(call_id))
     hang_up(case, box.alice, call_id, box.bob)

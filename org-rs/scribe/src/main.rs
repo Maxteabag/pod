@@ -2,17 +2,18 @@
 //! everything that it needs is there, and says so as JSON.
 use pod_org_scribe::capture::capture;
 use pod_org_scribe::doctor;
+use pod_org_scribe::goodbye::{end_after, library_hangs};
 use pod_org_scribe::server::{Failure, Job, Phase, Server};
 use pod_org_scribe::transcribe::{transcribe, Turns};
 use std::num::NonZeroU8;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::signal::unix::{signal, SignalKind};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
-use tokio::time::{sleep, timeout};
+use tokio::time::sleep;
 
 const USAGE: &str = "\
 usage: pod-org-scribe [doctor]
@@ -115,11 +116,15 @@ async fn serve(settings: Settings) -> Result<(), String> {
     let mut jobs = JoinSet::new();
     let mut trouble: Option<Failure> = None;
     eprintln!("waiting for calls");
-    loop {
+    let done = loop {
         let next = tokio::select! {
             next = settings.server.next() => next,
-            _ = stop.recv() => break,
-            _ = tokio::signal::ctrl_c() => break,
+            _ = stop.recv() => break Ok(()),
+            _ = tokio::signal::ctrl_c() => break Ok(()),
+            // It might never get into a call again. A new one does.
+            () = library_hangs() => {
+                break Err("the library hangs, so this has to be started again".to_string());
+            }
         };
         match next {
             Ok(job) => {
@@ -139,34 +144,40 @@ async fn serve(settings: Settings) -> Result<(), String> {
                 }
                 tokio::select! {
                     () = sleep(LATER) => {}
-                    _ = stop.recv() => break,
+                    _ = stop.recv() => break Ok(()),
                 }
             }
         }
         while jobs.try_join_next().is_some() {}
-    }
+    };
     eprintln!("stopping");
-    close.send_replace(true);
     // What is being made into text the next run goes on with.
-    let _ = timeout(GOODBYE, async { while jobs.join_next().await.is_some() {} }).await;
-    Ok(())
+    end_after(GOODBYE, i32::from(done.is_err()));
+    close.send_replace(true);
+    while jobs.join_next().await.is_some() {}
+    done
 }
 
+/// Whoever returned from here would wait for a thread of the library that hangs.
 #[tokio::main]
-async fn main() -> ExitCode {
+async fn main() {
+    process::exit(run().await)
+}
+
+async fn run() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let settings = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         [] | ["doctor"] => Settings::load(),
         _ => {
             eprintln!("{USAGE}");
-            return ExitCode::from(2);
+            return 2;
         }
     };
     let settings = match settings {
         Ok(settings) => settings,
         Err(why) => {
             eprintln!("{why}\n\n{USAGE}");
-            return ExitCode::from(2);
+            return 2;
         }
     };
     if !args.is_empty() {
@@ -180,17 +191,11 @@ async fn main() -> ExitCode {
         let found = doctor::examine(server, audio, media_url.as_deref(), engine_key.as_deref());
         let found = found.await;
         println!("{found:#}");
-        return if found["ok"] == true {
-            ExitCode::SUCCESS
-        } else {
-            ExitCode::FAILURE
-        };
+        return i32::from(found["ok"] != true);
     }
-    match serve(settings).await {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(why) => {
-            eprintln!("{why}");
-            ExitCode::FAILURE
-        }
+    let served = serve(settings).await;
+    if let Err(why) = &served {
+        eprintln!("{why}");
     }
+    i32::from(served.is_err())
 }

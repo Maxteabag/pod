@@ -2,7 +2,7 @@
 //! speech from a file and pictures that say whose they are, and counts what arrives of the other
 //! one. The doctor and the simulated person of the tests are made of it.
 use crate::tone::{loudness, Noise, Tone};
-use crate::{picture, RATE};
+use crate::{goodbye, picture, two_connections, RATE};
 use futures_util::StreamExt;
 use livekit::options::TrackPublishOptions;
 use livekit::prelude::*;
@@ -80,7 +80,14 @@ impl Script {
     }
 }
 
-/// How somebody is connected to the media server.
+/// How somebody is connected to the media server: what they send goes one way, and what they get
+/// comes another one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Paths {
+    pub sends: Path,
+    pub gets: Path,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Path {
     /// `host`, `srflx`, `prflx` or `relay`, which is every way through a relay.
@@ -125,7 +132,7 @@ impl Peer {
         number: u8,
         tones: Tones,
     ) -> Result<(Self, UnboundedReceiver<RoomEvent>), String> {
-        let (room, events) = Room::connect(url, token, RoomOptions::default())
+        let (room, events) = Room::connect(url, token, two_connections())
             .await
             .map_err(failed("the media server does not let it in"))?;
         let source = NativeAudioSource::new(AudioSourceOptions::default(), RATE, 1, 100);
@@ -334,23 +341,27 @@ impl Peer {
         })
     }
 
-    /// How it is connected right now. `None`: it is not.
-    pub async fn path(&self) -> Option<Path> {
+    /// How it is connected right now. `None`: it is not, or only for one of the two.
+    pub async fn paths(&self) -> Option<Paths> {
         let stats = self.room.get_stats().await.ok()?;
-        path(&stats.publisher_stats).or_else(|| path(&stats.subscriber_stats))
+        Some(Paths {
+            sends: path(&stats.publisher_stats)?,
+            gets: path(&stats.subscriber_stats)?,
+        })
     }
 
     pub fn room(&self) -> &Room {
         &self.room
     }
 
-    pub async fn leave(mut self) {
+    /// `false`: the library did not come back from it.
+    pub async fn leave(self, events: UnboundedReceiver<RoomEvent>) -> bool {
         self.speaking.abort();
         self.ears.values().for_each(JoinHandle::abort);
-        if let Some(camera) = self.camera.take() {
+        if let Some(camera) = &self.camera {
             camera.work.abort();
         }
-        let _ = tokio::time::timeout(Duration::from_secs(3), self.room.close()).await;
+        goodbye::leave(self.room, (events, self.microphone, self.camera)).await
     }
 }
 

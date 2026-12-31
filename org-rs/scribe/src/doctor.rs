@@ -2,7 +2,7 @@
 //! anybody calls. Two who are no persons meet in a room that is no call, and hear each other: once
 //! the way that most do, and then the ways that are left where a network lets little through.
 use crate::engine::Engine;
-use crate::peer::{Path as Way, Peer, Tones};
+use crate::peer::{Path as Way, Paths, Peer, Tones};
 use crate::recording::{begin, forget};
 use crate::server::{Join, Server};
 use crate::speech::Clip;
@@ -101,8 +101,8 @@ impl Guest {
         Ok(Self { peer, events })
     }
 
-    /// Waits until it hears the other one, and says by which way it is connected then.
-    async fn hears(&mut self, is_way: impl Fn(&Way) -> bool) -> Result<Way, String> {
+    /// Waits until it hears the other one, and says by which ways it is connected then.
+    async fn hears(&mut self, is_way: impl Fn(&Way) -> bool) -> Result<Paths, String> {
         let _ = self.peer.arrived();
         let heard = timeout(PATIENCE, async {
             loop {
@@ -114,16 +114,17 @@ impl Guest {
                     },
                     () = sleep(Duration::from_millis(500)) => {
                         let arrived = self.peer.arrived();
-                        let way = self.peer.path().await.filter(&is_way);
-                        if let Some(way) = way.filter(|_| arrived.theirs >= 2 && arrived.own == 0) {
-                            return Some(way);
+                        let ways = self.peer.paths().await;
+                        let ways = ways.filter(|ways| is_way(&ways.sends) && is_way(&ways.gets));
+                        if let Some(ways) = ways.filter(|_| arrived.theirs >= 2 && arrived.own == 0) {
+                            return Some(ways);
                         }
                     }
                 }
             }
         });
         match heard.await {
-            Ok(Some(way)) => Ok(way),
+            Ok(Some(ways)) => Ok(ways),
             _ => Err("no sound comes through this way".to_string()),
         }
     }
@@ -154,7 +155,8 @@ async fn meet(found: &mut Findings, ways: &[Join; 2], media_url: Option<&str>) {
         "sound_over_tls",
         after(SimulateScenario::ForceTls, &mut one, &mut other, is_tls).await,
     );
-    tokio::join!(one.peer.leave(), other.peer.leave());
+    // Whatever becomes of that, the program ends now.
+    tokio::join!(one.peer.leave(one.events), other.peer.leave(other.events));
 }
 
 async fn both_hear(
@@ -163,7 +165,7 @@ async fn both_hear(
     is_way: impl Fn(&Way) -> bool,
 ) -> Result<Value, String> {
     let (one, other) = tokio::join!(one.hears(&is_way), other.hears(&is_way));
-    let way = one.and(other)?;
+    let way = one.and(other)?.gets;
     Ok(json!(format!("{} {}", way.kind, way.protocol)))
 }
 

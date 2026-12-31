@@ -73,6 +73,9 @@ def play(box: Sandbox, name: str, does, about: dict, report: Report) -> bool:
         wrong = f"{type(err).__name__}: {err}"
         if not isinstance(err, Wrong):
             wrong += "\n" + traceback.format_exc(limit=-3)
+    hung = [device for device in box.devices if device.heard("hung")]
+    if hung:
+        case.numbers["whose library did not come back from leaving"] = [device.name for device in hung]
     done = {**about, "name": name, "ok": wrong is None, "took_ms": round((time.monotonic() - began) * 1000),
             "numbers": case.numbers, "proofs": case.proofs}
     if wrong:
@@ -80,6 +83,11 @@ def play(box: Sandbox, name: str, does, about: dict, report: Report) -> bool:
         done["said"] = {device.name: device.lines[device.mark:] for device in box.devices}
         done["logs"] = {service: text[-6000:] for service, text in box.logs().items()}
     report.add(done)
+    # Nobody knows what of it still works. Whoever has such an app starts it again.
+    for device in hung:
+        if device.app and device.app.poll() is None:
+            device.kill()
+        device.start()
     return wrong is None
 
 

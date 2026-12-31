@@ -83,6 +83,9 @@ services:
           use_external_ip: false
           node_ip: ${POD_ORG_CALLS_IP:?the address at which phones reach this machine, or none where the media server is somewhere else}
           advertise_internal_ip: true
+          # The apps know all of its addresses and try them. If it tried to reach them as well,
+          # somebody behind a router would hear the other one up to a second later.
+          use_ice_lite: true
         room:
           # Only the organization server opens rooms. What is over is not opened again.
           auto_create: false

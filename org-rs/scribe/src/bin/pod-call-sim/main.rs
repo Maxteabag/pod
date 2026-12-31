@@ -8,7 +8,7 @@ use person::Person;
 use pod_org_scribe::peer::Tones;
 use server::Server;
 use std::path::PathBuf;
-use std::process::ExitCode;
+use std::process;
 
 const USAGE: &str = "\
 usage: pod-call-sim --server URL --number N --tone HZ --hears HZ [--noise LOUDNESS]
@@ -63,15 +63,16 @@ fn person(mut args: impl Iterator<Item = String>) -> Result<Person, String> {
 }
 
 #[tokio::main]
-async fn main() -> ExitCode {
+async fn main() {
     match person(std::env::args().skip(1)) {
+        // Whoever returned from here would wait for a thread of the library that hangs.
         Ok(person) => {
             person.live().await;
-            ExitCode::SUCCESS
+            process::exit(0)
         }
         Err(why) => {
             eprintln!("{why}\n\n{USAGE}");
-            ExitCode::from(2)
+            process::exit(2)
         }
     }
 }

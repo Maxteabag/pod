@@ -1,9 +1,10 @@
 //! During a call: joins it, hears the microphones of the two people and nothing else, and writes
 //! down what they say for as long as the organization server keeps saying that it may.
+use crate::goodbye::leave;
 use crate::presence::Presence;
 use crate::recording::{self, dir_of, is_plain, Recorder, NOBODY};
 use crate::server::{Failure, Job, Server, Span, Speaker};
-use crate::RATE;
+use crate::{two_connections, RATE};
 use futures_util::StreamExt;
 use livekit::prelude::*;
 use livekit::webrtc::audio_stream::native::{NativeAudioStream, NativeAudioStreamOptions};
@@ -11,16 +12,18 @@ use livekit::webrtc::stats::RtcStats;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc::{self, UnboundedReceiver};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
-use tokio::time::{interval, sleep, timeout, MissedTickBehavior};
+use tokio::time::{interval, sleep, MissedTickBehavior};
 
 /// Sound that waits to be written down, in pieces of ten milliseconds.
 const WAITING: usize = 500;
 /// How often it looks whether anything comes from somebody.
 const LOOK: Duration = Duration::from_millis(500);
-/// How long to say goodbye.
-const GOODBYE: Duration = Duration::from_secs(3);
+/// How long it waits for the first sound of somebody. If they were cut off just then, the other one
+/// is to be recorded all the same.
+const FIRST_SOUND: Duration = Duration::from_secs(3);
 
 /// What the organization server wants of this run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,6 +112,7 @@ struct Count {
 /// What listens to a microphone, until it is dropped.
 struct Ear {
     who: usize,
+    since: Instant,
     listening: JoinHandle<()>,
     counting: JoinHandle<()>,
 }
@@ -311,19 +315,45 @@ fn want(speakers: &[Speaker], who: &RemoteParticipant, track: &RemoteTrackPublic
     }
 }
 
+/// What is known of a microphone.
+#[derive(Clone, Copy)]
+struct Microphone {
+    /// Since when its track is there. That comes first, and the way for the sound opens after it.
+    since: Option<Instant>,
+    is_muted: bool,
+    /// Whether any sound of its owner has come.
+    came: bool,
+}
+
+impl Microphone {
+    /// Whether nothing that is said into it from now on would be missing.
+    fn is_heard(&self, now: Instant) -> bool {
+        self.since
+            .is_some_and(|since| self.is_muted || self.came || now >= since + FIRST_SOUND)
+    }
+}
+
 /// Whether every microphone of a speaker that is there is heard. One who has none on yet is not
-/// waited for.
-fn hears(room: &Room, speakers: &[Speaker]) -> bool {
+/// waited for. `came` says of each speaker whether any sound of theirs has come.
+fn hears(room: &Room, speakers: &[Speaker], ears: &HashMap<TrackSid, Ear>, came: &[bool]) -> bool {
+    let now = Instant::now();
     let people = room.remote_participants();
-    let mut speaking = people
-        .values()
-        .filter(|person| speaker(speakers, &person.identity()).is_some());
-    speaking.all(|person| {
+    people.values().all(|person| {
+        let Some(who) = speaker(speakers, &person.identity()) else {
+            return true;
+        };
         let tracks = person.track_publications();
         let mut microphones = tracks
             .values()
             .filter(|track| track.source() == TrackSource::Microphone);
-        microphones.all(|track| track.track().is_some())
+        microphones.all(|track| {
+            let microphone = Microphone {
+                since: ears.get(&track.sid()).map(|ear| ear.since),
+                is_muted: track.is_muted(),
+                came: came[who],
+            };
+            microphone.is_heard(now)
+        })
     })
 }
 
@@ -342,7 +372,7 @@ pub async fn capture(
         go_on: true,
         ..Orders::over()
     });
-    let work = record(server, job, audio, media_url, ready, orders, closing);
+    let work = attend(server, job, audio, media_url, ready, orders, closing);
     tokio::pin!(work);
     let stay = stay(server, job, is_ready, order);
     tokio::select! {
@@ -353,8 +383,8 @@ pub async fn capture(
     work.await
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn record(
+/// Goes in, records, and leaves whatever became of that.
+async fn attend(
     server: &Server,
     job: &Job,
     audio: &Path,
@@ -364,12 +394,12 @@ async fn record(
     mut closing: watch::Receiver<bool>,
 ) -> Result<bool, String> {
     let dir = dir_of(audio, &job.call_id).map_err(|err| err.to_string())?;
-    let speakers = &job.speakers;
-    if !speakers.iter().all(|speaker| is_plain(&speaker.user_id)) {
+    let mut speakers = job.speakers.iter();
+    if !speakers.all(|speaker| is_plain(&speaker.user_id)) {
         return Err("a speaker has another name".to_string());
     }
     let join = job.join.as_ref().ok_or("the job names no way in")?;
-    let mut options = RoomOptions::default();
+    let mut options = two_connections();
     options.auto_subscribe = false;
     let url = media_url.unwrap_or(&join.url);
     let connected = tokio::select! {
@@ -379,20 +409,41 @@ async fn record(
     };
     // What the library says of it may hold the way in.
     let (room, mut events) = connected.map_err(|_| format!("cannot join the call at {url}"))?;
+    let notes = Notes::new(server, job, dir);
+    let done = record(notes, &room, &mut events, ready, orders, closing).await;
+    if !leave(room, events).await {
+        eprintln!(
+            "{}: the library did not come back from leaving",
+            job.call_id
+        );
+    }
+    done
+}
+
+async fn record(
+    mut notes: Notes<'_>,
+    room: &Room,
+    events: &mut UnboundedReceiver<RoomEvent>,
+    ready: watch::Sender<bool>,
+    mut orders: watch::Receiver<Orders>,
+    mut closing: watch::Receiver<bool>,
+) -> Result<bool, String> {
+    let (server, job) = (notes.server, notes.job);
+    let speakers = &job.speakers;
     let (heard, mut sounds) = mpsc::channel(WAITING);
     let (counted, mut counts) = mpsc::channel(WAITING);
     let mut ears: HashMap<TrackSid, Ear> = HashMap::new();
-    let mut notes = Notes::new(server, job, dir);
     for person in room.remote_participants().values() {
         for track in person.track_publications().values() {
             want(speakers, person, track);
         }
     }
     let mut connected = true;
+    let mut came = vec![false; speakers.len()];
     let mut heard_all = false;
     let mut held = *orders.borrow();
     let whole = loop {
-        heard_all = heard_all || hears(&room, speakers);
+        heard_all = heard_all || hears(room, speakers, &ears, &came);
         let now_is = connected && heard_all;
         ready.send_if_modified(|was| std::mem::replace(was, now_is) != now_is);
         notes.quiet(orders.borrow().record_until.is_some() && notes.began && ears.is_empty())?;
@@ -419,6 +470,7 @@ async fn record(
                     if let (RemoteTrack::Audio(track), Some(who)) = (&track, who) {
                         let ear = Ear {
                             who,
+                            since: Instant::now(),
                             listening: listen(track, who, heard.clone()),
                             counting: count(&publication, track, who, counted.clone()),
                         };
@@ -436,6 +488,7 @@ async fn record(
                 Some(_) => {}
             },
             Some(sound) = sounds.recv() => {
+                came[sound.who] = true;
                 let now = *orders.borrow();
                 notes.hear(&sound, held, now)?;
             }
@@ -457,7 +510,6 @@ async fn record(
         // It can be made into text now. If this does not arrive, that begins a little later.
         let _ = server.captured(job).await;
     }
-    let _ = timeout(GOODBYE, room.close()).await;
     Ok(whole)
 }
 

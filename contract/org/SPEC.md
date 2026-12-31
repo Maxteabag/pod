@@ -510,6 +510,8 @@ A Host with an agent in the room reads calls that are over, from the start of th
 
 - The token is good for 60 seconds, to connect. Whoever is in the call stays in it.
 - It is in the answer to the one who asked and nowhere else: in no event, push, log or audit entry. No answer of this section may be kept (`Cache-Control: no-store`).
+- An app takes one connection for what it sends and another one for what it gets. With one for both, version 0.15.0 of the Rust library now and then stops showing the other person when one's own camera is turned on, and says nothing. There the setting is `RoomOptions::single_peer_connection = false`.
+- Leaving a room may never come back. With the same version that was seen once in some thousand calls. An app leaves apart from its window and waits a few seconds at most. Before the next call it starts the process anew that has the library, because all rooms of a process share its threads.
 - To mute, or to turn a camera on or off, is between the apps and the media server. This server is not told, and `media` stays what it was.
 - The media server has one place for each name. A client that is put out because somebody else came in under its name, though it did not connect again itself, says so with `POST /v1/calls/:id/end` `{"reason":"replaced"}`. The call ends with `security`.
 - Anybody in the room of a call who is neither of the two devices nor the transcriber is put out, and the call ends with `security`.
