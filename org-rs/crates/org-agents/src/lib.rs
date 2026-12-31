@@ -106,12 +106,17 @@ fn dlp_rules() -> &'static [DlpRule] {
             // An invitation, as a link into the app and as the page that opens it there. The code
             // stands behind the `#` of that one.
             (
-                r"\b(?:pod|clarp)://org-join\?[^\s\x22'`<>)]+",
+                r"(?i)\b(?:pod|clarp)://org-join\?[^\s\x22'`<>)]+",
                 "[REDACTED:INVITATION]",
             ),
             (
                 r"(?i)\bhttps?://[^\s\x22'`<>)#]+/join[^\s\x22'`<>)#]*#[^\s\x22'`<>)]*\bcode=[^\s\x22'`<>)]+",
                 "[REDACTED:INVITATION]",
+            ),
+            // It lets a device into its owner's own computer.
+            (
+                r"(?i)\b(?:pod|clarp)://pair\?[^\s\x22'`<>)]+",
+                "[REDACTED:PAIRING_LINK]",
             ),
             (r"\bxox[baprs]-[A-Za-z0-9-]{8,}\b", "[REDACTED:SLACK_TOKEN]"),
             (r"\bAKIA[0-9A-Z]{16}\b", "[REDACTED:AWS_KEY]"),
@@ -531,23 +536,38 @@ mod tests {
         assert_eq!(scrub_text("run pod_at_once").1, 0);
     }
 
-    /// Whoever reads an invitation that nobody has used yet can use it.
+    /// Whoever reads a link that lets somebody in, and that nobody has used yet, can use it: into
+    /// the organization, or into its owner's own computer.
     #[test]
-    fn takes_out_an_invitation_in_every_form_it_has() {
-        for link in [
-            "pod://org-join?org_id=org-alpha&code=abcdef",
-            "clarp://org-join?code=abcdef",
-            "https://org.example.test/join#org_id=org-alpha&code=abcdef",
-            "https://org.example.test:8443/join#org_id=org-alpha&amp;code=abcdef",
+    fn takes_out_every_link_that_lets_somebody_in() {
+        for (what, link) in [
+            ("INVITATION", "pod://org-join?org_id=org-alpha&code=abcdef"),
+            ("INVITATION", "clarp://org-join?code=abcdef"),
+            ("INVITATION", "Pod://Org-Join?code=abcdef"),
+            (
+                "INVITATION",
+                "https://org.example.test/join#org_id=org-alpha&code=abcdef",
+            ),
+            (
+                "INVITATION",
+                "https://org.example.test:8443/join#org_id=org-alpha&amp;code=abcdef",
+            ),
+            (
+                "PAIRING_LINK",
+                "clarp://pair?name=Desk&url=https%3A%2F%2Fhost.example.test&code=ABCD-1234",
+            ),
+            ("PAIRING_LINK", "pod://pair?code=ABCD-1234"),
+            ("PAIRING_LINK", "POD://PAIR?code=ABCD-1234"),
         ] {
             let text = format!("Come in: [here]({link}) or <{link}>.");
-            let left = "Come in: [here]([REDACTED:INVITATION]) or <[REDACTED:INVITATION]>.";
-            assert_eq!(scrub_text(&text), (left.to_string(), 2), "{link}");
+            let left = format!("Come in: [here]([REDACTED:{what}]) or <[REDACTED:{what}]>.");
+            assert_eq!(scrub_text(&text), (left, 2), "{link}");
         }
-        // A page that is merely called like it invites nobody.
+        // What is merely called like it lets nobody in.
         for plain in [
             "https://org.example.test/join",
             "https://org.example.test/join#about",
+            "Open pod://pair and type the code in.",
         ] {
             assert_eq!(scrub_text(plain), (plain.to_string(), 0));
         }

@@ -230,7 +230,7 @@ After `none` every read is `403 forbidden`, and after a deletion `404 artifact_n
 
 - `POST /v1/agents/transfer` -> promotes a local agent to a shared org/group agent:
   - Body: `{"name":"Sales RFP Helper","group_slug":"sales","mode":"clean_handoff|scrubbed_history","summary":"...","skills":[...],"artifacts":[...],"transcript":[{"role":"user","text":"..."}]}`
-  - **Built-in Server-Side DLP Scrubber (defense-in-depth!):** Automatically redacts secret patterns (`sk-...`, `ghp_...`, `gho_...`, `xoxb-...`, `AKIA...`, `Bearer <token>`, `-----BEGIN ... PRIVATE KEY-----`, invitation links, `/home/<user>/...` & `/Users/<user>/...` local paths) before storing, and returns `{"agent_id":"...","redactions_count":N,"redacted_fields":[...]}`!
+  - **Built-in Server-Side DLP Scrubber (defense-in-depth!):** Automatically redacts secret patterns (`sk-...`, `ghp_...`, `gho_...`, `xoxb-...`, `AKIA...`, `Bearer <token>`, `-----BEGIN ... PRIVATE KEY-----`, links that invite somebody or pair a device, `/home/<user>/...` & `/Users/<user>/...` local paths) before storing, and returns `{"agent_id":"...","redactions_count":N,"redacted_fields":[...]}`!
 - `GET /v1/agents?group_slug=...` -> lists shared org agents accessible to caller (respecting group ACLs).
 - `POST /v1/agents/:id/turns` -> posts a human-attributed turn to a shared org agent (stamping `from_user_id` + `from_display_name`), returning `201 {"turn_id":"...","attributed_prompt":"[<display_name>]: <body>"}`.
 
