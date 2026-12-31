@@ -101,6 +101,73 @@ fn pod_org_join_deep_link_and_raw_code_parser() {
     assert!(empty.code.is_empty());
 }
 
+/// The page for joining is offered where the organization has one: it is an
+/// ordinary address, so no mail program takes it out. Whatever does not carry
+/// this very code, or carries it where a browser would send it on, is not.
+#[test]
+fn a_new_invitation_is_handed_out_as_the_page_for_joining() {
+    let made = |page: Value| {
+        let answer = json!({"invite_id": "inv_1", "code": "a+b", "join_url": "pod://org-join?code=a%2Bb", "join_page_url": page});
+        console::created(&answer, "https://org.example.test", "org_alpha").unwrap().join_url
+    };
+    let page = "https://join.example.test/join#org_id=org_alpha&code=a%2Bb";
+    assert_eq!(made(json!(page)), page);
+    let direct = "pod://org-join?org_id=org_alpha&code=a%2Bb&url=https%3A%2F%2Forg.example.test";
+    for other in [
+        json!(null), json!(""), json!(direct), json!("https://join.example.test/join?org_id=org_alpha&code=a%2Bb"),
+        json!("https://join.example.test/join#org_id=org_alpha&code=other"), json!("https://join.example.test/join#org_id=org_beta&code=a%2Bb"),
+        json!("http://join.example.test/join#org_id=org_alpha&code=a%2Bb"),
+    ] {
+        assert_eq!(made(other.clone()), direct, "{other}");
+    }
+}
+
+/// A code and the sign-in it is traded for never go to an address that
+/// anybody on the way can read, unless that is this computer itself.
+#[test]
+fn an_invitation_never_leads_to_an_address_without_encryption() {
+    let leads_to = |address: &str| {
+        let mut link = url::Url::parse("pod://org-join?code=c1").unwrap();
+        link.query_pairs_mut().append_pair("url", address);
+        parse_org_join_link(link.as_str()).server_url
+    };
+    for open in [
+        "http://org.example.test", "HTTP://org.example.test", "http://192.0.2.5:7690", "http://[2001:db8::1]:7690", "http://0.0.0.0:7690",
+        "http://localhost.example.test", "http://127.0.0.1.example.test", "http://example.test/localhost", "ws://127.0.0.1:7690",
+    ] {
+        assert_eq!(leads_to(open), None, "{open}");
+    }
+    for kept in ["https://org.example.test", "HTTPS://org.example.test", "http://127.0.0.1:7690", "http://localhost:7690", "http://LOCALHOST:7690", "http://[::1]:7690"] {
+        assert_eq!(leads_to(kept).as_deref(), Some(kept), "{kept}");
+    }
+}
+
+#[test]
+fn the_address_of_the_join_page_is_an_invitation() {
+    let link = parse_org_join_link(" https://org.example.test/team/join#org_id=org_alpha&code=a%2Bb ");
+    assert_eq!(link.code, "a+b");
+    assert_eq!(link.org_id.as_deref(), Some("org_alpha"));
+    assert_eq!(link.server_url.as_deref(), Some("https://org.example.test/team"));
+    let own = parse_org_join_link("http://127.0.0.1:7690/join#code=c1");
+    assert_eq!((own.code.as_str(), own.server_url.as_deref()), ("c1", Some("http://127.0.0.1:7690")));
+    // A code in the query has already been told to everything on the way, and
+    // is not used. What is no such address stays the text it was.
+    for other in [
+        "https://org.example.test/join?code=c1", "https://org.example.test/join", "https://org.example.test/elsewhere#code=c1",
+        "http://org.example.test/join#code=c1", "https://user:pass@org.example.test/join#code=c1", "https://org.example.test/join#org_id=org_alpha",
+    ] {
+        let link = parse_org_join_link(other);
+        assert_eq!((link.code.as_str(), link.server_url), (other, None), "{other}");
+    }
+    // A second code or another address beside it is counted, so that the form
+    // can refuse to choose.
+    let counted = |link: &str| org_join_field_counts(&url::Url::parse(link).unwrap());
+    assert_eq!(counted("https://org.example.test/join#org_id=o&code=c1"), (1, 1));
+    assert_eq!(counted("https://org.example.test/join#code=c1&invite=c2"), (2, 1));
+    assert_eq!(counted("https://org.example.test/join#code=c1&url=https://other.example.test"), (1, 2));
+    assert_eq!(counted("pod://org-join?code=c1&url=https://org.example.test"), (1, 1));
+}
+
 #[test]
 fn dlp_redaction_summary_formatting() {
     assert_eq!(format_dlp_redaction_summary(2, &[]), "Redactions: 2");

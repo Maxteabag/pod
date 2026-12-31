@@ -151,6 +151,23 @@ fn end_session(window: &AppWindow, known: bool) {
     live::sync(window);
 }
 
+/// The organization at the typed address, if a setup key or a sign-in may be
+/// sent there.
+fn at_typed_address(window: &AppWindow) -> Option<(tokio::runtime::Handle, OrgHttpClient, org_client::OrgConnection)> {
+    use_typed_address(window);
+    let found = current_client()?;
+    if org_client::keeps_secrets(&found.2.effective_base_url()) {
+        return Some(found);
+    }
+    set_error(window, needs_encryption());
+    None
+}
+
+fn needs_encryption() -> String {
+    // i18n: Organization, the invitation code needs a separate address
+    clarp_core::tr!("Enter the organization’s full address, including https://.")
+}
+
 fn device_name(typed: &str) -> &str {
     if typed.trim().is_empty() { "Pod Desktop" } else { typed.trim() }
 }
@@ -232,8 +249,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_submit_bootstrap(|| {
         let Some(window) = crate::window() else { return };
-        use_typed_address(&window);
-        let Some((runtime, client, org)) = current_client() else {
+        let Some((runtime, client, org)) = at_typed_address(&window) else {
             return;
         };
         let b = window.global::<OrgBridge>();
@@ -364,8 +380,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_start_device_flow(|| {
         let Some(window) = crate::window() else { return };
-        use_typed_address(&window);
-        let Some((runtime, client, _)) = current_client() else {
+        let Some((runtime, client, _)) = at_typed_address(&window) else {
             return;
         };
         let host = window.global::<OrgBridge>().get_device_host_name().to_string();
@@ -732,13 +747,10 @@ pub(super) fn invitation(input: &str, address: &str) -> Result<(org_client::OrgJ
         return Err(clarp_core::tr!("Ask your organization for a link with a valid address."));
     }
     let target = parsed.server_url.clone().unwrap_or_else(|| org_client::normalize_org_base_url(address));
-    if !url::Url::parse(&target).is_ok_and(|u| {
-        matches!(u.scheme(), "http" | "https") && u.host_str().is_some()
-            && u.username().is_empty() && u.password().is_none()
-            && u.query().is_none() && u.fragment().is_none()
+    if !org_client::keeps_secrets(&target) || !url::Url::parse(&target).is_ok_and(|u| {
+        u.username().is_empty() && u.password().is_none() && u.query().is_none() && u.fragment().is_none()
     }) {
-        // i18n: Organization, the invitation code needs a separate address
-        return Err(clarp_core::tr!("Enter the organization’s full address, including https://."));
+        return Err(needs_encryption());
     }
     Ok((parsed, target))
 }
@@ -780,5 +792,28 @@ mod invite_tests {
             assert!(invitation(bad, old).is_err());
         }
         assert!(invitation("1234", "").is_err());
+    }
+
+    /// Neither the code nor the sign-in it is traded for crosses a network
+    /// that others can listen to.
+    #[test]
+    fn an_invitation_is_sent_encrypted_or_stays_on_this_computer() {
+        for open in ["http://team.example.test", "http://192.0.2.5:7690", "http://localhost.example.test", "team.example.test"] {
+            let link = format!("pod://org-join?code=1234&url={open}");
+            for refused in [invitation("1234", open), invitation(&link, "https://old.example")] {
+                assert!(refused.is_err_and(|error| error.contains("https") || error.contains("valid address")), "{open}");
+            }
+        }
+        for kept in ["http://127.0.0.1:7690", "http://localhost:7690", "http://[::1]:7690", "https://team.example.test"] {
+            assert_eq!(invitation("1234", kept).unwrap().1, kept);
+        }
+        let page = "https://team.example.test/join#org_id=org_alpha&code=a%2Bb";
+        assert!(!needs_address(page));
+        let (invite, target) = invitation(page, "").unwrap();
+        assert_eq!((invite.code.as_str(), target.as_str()), ("a+b", "https://team.example.test"));
+        for bad in ["https://team.example.test/join?code=1234", "http://team.example.test/join#code=1234", "https://team.example.test/join#code=1&code=2",
+                    "https://team.example.test/join#code=1234&url=https://other.example.test"] {
+            assert!(invitation(bad, "https://old.example").is_err(), "{bad}");
+        }
     }
 }

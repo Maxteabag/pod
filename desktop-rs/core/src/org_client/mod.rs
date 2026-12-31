@@ -39,7 +39,7 @@ pub use policy_form::*;
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use url::Url;
+use url::{Host, Url, form_urlencoded};
 
 use crate::json::string;
 use crate::tr;
@@ -82,9 +82,21 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
-// ---- Deep-link parser (`pod://org-join?...`)
+/// Whether an invitation code or a sign-in may be sent to this address: only
+/// encrypted, or to this computer itself, where nobody else listens.
+pub fn keeps_secrets(address: &str) -> bool {
+    Url::parse(address).is_ok_and(|url| match (url.scheme(), url.host()) {
+        ("https", host) => host.is_some(),
+        ("http", Some(Host::Domain(name))) => name == "localhost",
+        ("http", Some(Host::Ipv4(ip))) => ip.is_loopback(),
+        ("http", Some(Host::Ipv6(ip))) => ip.is_loopback(),
+        _ => false,
+    })
+}
 
-/// Parsed result of either a raw invite code or a `pod://org-join?...` deep link.
+// ---- Invitation links (`pod://org-join?...` and `https://.../join#...`)
+
+/// An invitation: its code alone, or a link that also says where it leads.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OrgJoinLink {
     pub code: String,
@@ -95,11 +107,25 @@ pub struct OrgJoinLink {
 const INVITE_CODES: &[&str] = &["code", "invite", "invite_code"];
 const INVITE_ADDRESSES: &[&str] = &["url", "org_url", "server", "base_url", "baseUrl"];
 
+/// What the organization's own page for joining says: its address without the
+/// page, and what stands after the `#`. A browser sends that part to nobody,
+/// so a code anywhere else has been told on the way and does not count.
+fn join_page(link: &Url) -> Option<(String, &str)> {
+    let base = link.path().strip_suffix("/join").filter(|_| link.scheme().starts_with("http"))?;
+    let mut address = link.clone();
+    address.set_path(base);
+    address.set_query(None);
+    address.set_fragment(None);
+    Some((normalize_org_base_url(address.as_str()), link.fragment()?))
+}
+
 /// Count explicit codes and team addresses, including empty values. Both the
 /// protocol handler and the review form must recognize every name we parse.
 pub fn org_join_field_counts(link: &Url) -> (usize, usize) {
-    let (mut codes, mut addresses) = (0, 0);
-    for (key, _) in link.query_pairs() {
+    let page = join_page(link);
+    let (mut codes, mut addresses) = (0, usize::from(page.is_some()));
+    let fields = page.as_ref().map_or_else(|| link.query().unwrap_or_default(), |(_, fields)| fields);
+    for (key, _) in form_urlencoded::parse(fields.as_bytes()) {
         if INVITE_CODES.contains(&key.as_ref()) {
             codes += 1;
         } else if INVITE_ADDRESSES.contains(&key.as_ref()) {
@@ -109,8 +135,9 @@ pub fn org_join_field_counts(link: &Url) -> (usize, usize) {
     (codes, addresses)
 }
 
-/// Accepts a raw invite code or a `pod://org-join` or legacy `clarp://org-join`
-/// link with an optional organization ID and server address.
+/// Accepts a raw invite code, a `pod://org-join` or legacy `clarp://org-join`
+/// link with an optional organization ID and server address, or the address of
+/// the organization's page for joining.
 pub fn parse_org_join_link(input: &str) -> OrgJoinLink {
     let trimmed = input.trim();
     if trimmed.is_empty() {
@@ -120,36 +147,48 @@ pub fn parse_org_join_link(input: &str) -> OrgJoinLink {
         && matches!(parsed.scheme(), "pod" | "clarp")
         && parsed.host_str().is_some_and(|h| h.eq_ignore_ascii_case("org-join"))
     {
-        let mut out = OrgJoinLink::default();
-        for (k, v) in parsed.query_pairs() {
-            let val = v.trim();
-            if val.is_empty() {
-                continue;
-            }
-            match k.as_ref() {
-                key if INVITE_CODES.contains(&key) => out.code = val.to_owned(),
-                "org_id" | "org" => out.org_id = Some(val.to_owned()),
-                key if INVITE_ADDRESSES.contains(&key) => {
-                    let candidate = normalize_org_base_url(val);
-                    if let Ok(u) = Url::parse(&candidate)
-                        && matches!(u.scheme(), "http" | "https")
-                        && u.host_str().is_some_and(|h| !h.is_empty())
-                        && u.username().is_empty()
-                        && u.password().is_none()
-                    {
-                        out.server_url = Some(candidate);
-                    }
-                }
-                _ => {}
-            }
+        return fields_of(parsed.query().unwrap_or_default());
+    }
+    if let Ok(parsed) = Url::parse(trimmed)
+        && let Some((address, fields)) = join_page(&parsed)
+        && leads_somewhere(&address)
+    {
+        let found = fields_of(fields);
+        if !found.code.is_empty() {
+            return OrgJoinLink { server_url: found.server_url.or(Some(address)), ..found };
         }
-        return out;
     }
     OrgJoinLink {
         code: trimmed.to_owned(),
         org_id: None,
         server_url: None,
     }
+}
+
+fn leads_somewhere(address: &str) -> bool {
+    keeps_secrets(address) && Url::parse(address).is_ok_and(|url| url.username().is_empty() && url.password().is_none())
+}
+
+fn fields_of(fields: &str) -> OrgJoinLink {
+    let mut out = OrgJoinLink::default();
+    for (k, v) in form_urlencoded::parse(fields.as_bytes()) {
+        let val = v.trim();
+        if val.is_empty() {
+            continue;
+        }
+        match k.as_ref() {
+            key if INVITE_CODES.contains(&key) => out.code = val.to_owned(),
+            "org_id" | "org" => out.org_id = Some(val.to_owned()),
+            key if INVITE_ADDRESSES.contains(&key) => {
+                let candidate = normalize_org_base_url(val);
+                if leads_somewhere(&candidate) {
+                    out.server_url = Some(candidate);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// Describe the server's redaction result. The count does not identify the sharing mode.

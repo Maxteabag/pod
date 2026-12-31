@@ -1,5 +1,5 @@
 //! The privileged directory has a stricter contract than the shared room directory.
-use super::{OrgApiBuilder, OrgApiRequest, OrgInviteCreated, normalize_org_base_url};
+use super::{OrgApiBuilder, OrgApiRequest, OrgInviteCreated, normalize_org_base_url, parse_org_join_link};
 use serde_json::{Value, json};
 use url::Url;
 
@@ -71,11 +71,19 @@ pub fn share_link(base: &str, org_id: &str, code: &str) -> Option<String> {
     Some(link.into())
 }
 
+/// The organization's page for joining. Some mail programs take `pod://`
+/// links out, and leave this one. Its code stands where a browser keeps it.
+fn page_link(value: &Value, org_id: &str, code: &str) -> Option<String> {
+    let link = value["join_page_url"].as_str().filter(|link| link.starts_with("http"))?;
+    let read = parse_org_join_link(link);
+    (read.server_url.is_some() && read.code == code && read.org_id.as_deref() == Some(org_id)).then(|| link.to_owned())
+}
+
 pub fn created(value: &Value, base: &str, org_id: &str) -> Option<OrgInviteCreated> {
     let code = required(value, "code")?;
     Some(OrgInviteCreated {
         invite_id: required(value, "invite_id")?,
-        join_url: share_link(base, org_id, &code)?,
+        join_url: page_link(value, org_id, &code).or_else(|| share_link(base, org_id, &code))?,
         code,
     })
 }
