@@ -200,9 +200,19 @@ async fn a_call_that_is_over_rings_nowhere() {
         words(&scene.told_by(0).await),
         [("pg1.bob", "Missed call from alice")]
     );
-    // The server was slow, and less than a second is left.
+    // The server was slow, and half a second is left, whatever the clock says below the second.
+    for below in [0, 250, 750] {
+        let call = scene.call().await;
+        let until = call["expires_at"].as_i64().unwrap() / 1000 * 1000 + below;
+        let sql = format!("UPDATE calls SET expires_at = {until} WHERE ended_at IS NULL");
+        scene.org.sql(&sql);
+        let late = scene.told_by(until - 500 - now_ms()).await;
+        assert_eq!(late, [], "{below}");
+        scene.act(&scene.bob, &call, "decline").await;
+    }
+    // Nobody comes, and it does not ring any more when he is told of it.
     scene.call().await;
-    assert_eq!(scene.told_by(RING - 500).await, []);
+    scene.told_by(0).await;
     scene.nobody_comes().await;
     assert_eq!(
         words(&scene.told_by(0).await),

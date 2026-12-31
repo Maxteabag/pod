@@ -150,11 +150,12 @@ impl Phone {
             let alert = self.alert.clone();
             return Ok(alert.map(|to| (to, Notification::alert(name, payload))));
         };
-        // In whole seconds, and never for longer than it rings.
-        let expiration = until / 1000;
-        if expiration * 1000 <= now {
+        // With less than a second left nobody gets to the phone in time.
+        if until - now < 1_000 {
             return Ok(None);
         }
+        // In whole seconds, and never for longer than it rings.
+        let expiration = until / 1000;
         payload["expires_at"] = json!(until);
         if let Some(to) = self.voip.clone().filter(|_| tries == 0) {
             payload["kind"] = json!("org-call");
