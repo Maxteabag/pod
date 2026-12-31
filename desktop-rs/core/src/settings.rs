@@ -337,6 +337,12 @@ impl Settings {
         self.save(key, None);
     }
 
+    /// What was written to people of an organization and not sent.
+    pub fn forget_drafts_of(&mut self, org: &crate::org_client::OrgKey) {
+        let theirs = format!("composerDrafts/{}", org.local_name());
+        self.edit(|values| values.retain(|key, _| !key.starts_with(&theirs)));
+    }
+
     /// Several keys at once, from what the file holds now: another window may
     /// have saved since this one read it.
     pub(crate) fn edit(&mut self, change: impl Fn(&mut Map<String, Value>)) {

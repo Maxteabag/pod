@@ -13,11 +13,13 @@
 //! ever looked up by a person's ID alone.
 
 mod account;
+mod attached;
 mod chats;
 mod disk;
 mod look_up;
 mod outgoing;
 mod pictures;
+mod shelf;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -30,7 +32,7 @@ use clarp_core::chat_key::{ChatKey, UserId};
 use clarp_core::org_client::{
     DirectMessage, OrgAbilities, OrgConnection, OrgDevice, OrgEvent, OrgFailure, OrgKey, OrgMember, OrgProfile, RoomId,
 };
-use clarp_core::people::{Outbox, Place, Saved};
+use clarp_core::people::{Attachments, Outbox, Place, Saved};
 use clarp_net::org::{OrgEventSignal, OrgHttpClient};
 use tokio::runtime::Handle;
 
@@ -52,8 +54,17 @@ const ALLOWED_YET: Duration = Duration::from_secs(20);
 /// One organization the person belongs to.
 pub struct Membership {
     pub connection: OrgConnection,
-    /// None while the person has to sign in again there.
-    pub client: Option<OrgHttpClient>,
+    pub access: Access,
+}
+
+/// Whether the person is signed in there, as far as it is known.
+pub enum Access {
+    /// This computer is still looking for it. What was saved is shown, and
+    /// what is written waits.
+    Soon,
+    /// The person has to sign in again.
+    Ended,
+    Open(OrgHttpClient),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +89,8 @@ pub enum PeopleChange {
     Conversation(ChatKey),
     /// Who somebody is, or what is chosen for the chat with them.
     Person(ChatKey),
+    /// The files that wait with the draft to somebody.
+    Attached(ChatKey),
     /// An organization, one's account in it, or its connection.
     Account,
     Picture(OrgKey, UserId),
@@ -152,6 +165,7 @@ pub struct Organization {
     other_rooms: HashSet<RoomId>,
     outbox: Outbox,
     out: outgoing::Going,
+    attachments: Attachments,
     pictures: RefCell<HashMap<UserId, Shown>>,
     unsaved: Unsaved,
 }
@@ -160,6 +174,7 @@ pub struct Organization {
 struct Unsaved {
     list: bool,
     outbox: bool,
+    attachments: bool,
     talks: HashSet<UserId>,
     /// The list as it was written last.
     written: String,
@@ -254,7 +269,7 @@ impl People {
     pub fn set_memberships(&mut self, memberships: Vec<Membership>) {
         let mut before = std::mem::take(&mut self.orgs);
         let mut begin = Vec::new();
-        for Membership { connection, client } in memberships {
+        for Membership { connection, access } in memberships {
             let key = connection.key();
             let Some(me) = UserId::new(&connection.user_id) else { continue };
             let mut org = match before.iter().position(|org| org.key == key && org.me == me) {
@@ -266,14 +281,24 @@ impl People {
             };
             org.name = connection.org_name;
             org.color = connection.color;
-            let signed_in = client.is_some();
-            org.client = client;
-            if !signed_in {
-                org.set_link(Link::SignedOut);
-                org.listening = false;
-            } else if org.link == Link::SignedOut || !org.ready {
-                org.set_link(Link::Connecting);
-                begin.push(org.run);
+            match access {
+                Access::Open(client) => {
+                    if org.client.replace(client).is_none() || org.link == Link::SignedOut {
+                        org.set_link(Link::Connecting);
+                        begin.push(org.run);
+                    }
+                }
+                Access::Ended => {
+                    org.client = None;
+                    org.listening = false;
+                    org.set_link(Link::SignedOut);
+                }
+                // One that is open stays so while it is looked for again.
+                Access::Soon => {
+                    if org.client.is_none() {
+                        org.set_link(Link::Connecting);
+                    }
+                }
             }
             self.orgs.push(org);
         }
@@ -300,15 +325,21 @@ impl People {
         if std::mem::replace(&mut org.reading, true) {
             return;
         }
-        let (list, outbox, back) = (org.place.list(), org.place.outbox(), self.back(at));
+        let (place, back) = (org.place.clone(), self.back(at));
         self.disk.run(move || {
             let read = |path| std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
-            let (saved, outbox) = (read(list).as_ref().map(Saved::from_json), read(outbox).as_ref().map(Outbox::restore));
-            back.send(move |people, at| people.take_saved(at, saved.unwrap_or_default(), outbox.unwrap_or_default()));
+            let saved = read(place.list()).as_ref().map(Saved::from_json).unwrap_or_default();
+            let outbox = read(place.outbox()).as_ref().map(Outbox::restore).unwrap_or_default();
+            let attachments = read(place.attached()).as_ref().map(Attachments::restore).unwrap_or_default();
+            // A copy that no message and no draft has any more is of no use.
+            let waiting = outbox.all().flat_map(|message| &message.files).map(|file| &file.path);
+            let kept: Vec<_> = waiting.chain(attachments.all().map(|file| &file.path)).map(PathBuf::from).collect();
+            disk::remove_all(place.folder(), Place::FILES, &kept);
+            back.send(move |people, at| people.take_saved(at, saved, outbox, attachments));
         });
     }
 
-    fn take_saved(&mut self, at: usize, saved: Saved, mut outbox: Outbox) {
+    fn take_saved(&mut self, at: usize, saved: Saved, mut outbox: Outbox, mut attachments: Attachments) {
         let org = &mut self.orgs[at];
         org.reading = false;
         org.ready = true;
@@ -319,6 +350,11 @@ impl People {
         }
         outbox.join(std::mem::take(&mut org.outbox));
         org.outbox = outbox;
+        attachments.join(std::mem::take(&mut org.attachments));
+        org.attachments = attachments;
+        for user in org.talks.keys() {
+            self.changes.push(PeopleChange::Attached(org.chat_with(user)));
+        }
         self.tell(PeopleChange::Chats);
         self.tell(PeopleChange::Account);
         self.greet(at);
@@ -346,7 +382,7 @@ impl People {
             OrgEventSignal::Event(OrgEvent::Room(notice)) => self.said_in(at, &notice),
             OrgEventSignal::Event(OrgEvent::Direct(_)) => self.read_list(at),
             OrgEventSignal::Event(OrgEvent::Member(change)) => self.member_changed(at, &change),
-            OrgEventSignal::Event(OrgEvent::Artifact(_)) => {}
+            OrgEventSignal::Event(OrgEvent::Artifact(change)) => self.artifact_changed(at, &change),
         }
     }
 
@@ -385,6 +421,7 @@ impl People {
         self.send_at_once(at);
         for user in self.orgs[at].talks.keys().cloned().collect::<Vec<_>>() {
             self.read_member(at, &user);
+            self.read_named(at, &user, false);
         }
         self.try_pictures_again(at);
     }
@@ -455,9 +492,12 @@ impl People {
             if org.ready && std::mem::take(&mut org.unsaved.outbox) {
                 self.disk.write(org.place.outbox(), org.outbox.saved().to_string(), true);
             }
+            if org.ready && std::mem::take(&mut org.unsaved.attachments) {
+                self.disk.write(org.place.attached(), org.attachments.saved().to_string(), true);
+            }
             for user in std::mem::take(&mut org.unsaved.talks) {
                 if let Some(open) = org.talks.get(&user) {
-                    self.disk.write(org.place.talk(&user), open.talk.saved().to_string(), false);
+                    self.disk.write(org.place.talk(&user), open.saved().to_string(), false);
                 }
             }
         }
@@ -553,6 +593,7 @@ impl Organization {
             other_rooms: HashSet::new(),
             outbox: Outbox::default(),
             out: Default::default(),
+            attachments: Attachments::default(),
             pictures: RefCell::default(),
             unsaved: Unsaved::default(),
         }

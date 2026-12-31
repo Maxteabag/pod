@@ -204,6 +204,24 @@ fn a_teammates_things_are_filed_under_a_name_that_says_nothing() {
 }
 
 #[test]
+fn what_is_filed_for_an_organization_goes_with_it() {
+    let mut settings = Settings::in_memory();
+    let (bob, namesake) = (teammate("org-alpha", "usr_bob"), teammate("org-beta", "usr_bob"));
+    let draft = |chat: &ChatKey| format!("{}/text", chat.draft_scope(HOST));
+    for chat in [&bob, &teammate("org-alpha", "usr_carol"), &namesake, &agent("rachel")] {
+        settings.set(&draft(chat), "not sent yet");
+    }
+    let ChatKey::Teammate { org, .. } = &bob else { unreachable!() };
+    assert!(bob.local_name().unwrap().starts_with(&org.local_name()));
+    assert!(!namesake.local_name().unwrap().starts_with(&org.local_name()));
+    settings.forget_drafts_of(org);
+    assert_eq!(settings.string(&draft(&bob), ""), "");
+    assert_eq!(settings.string(&draft(&teammate("org-alpha", "usr_carol")), ""), "");
+    assert_eq!(settings.string(&draft(&namesake), ""), "not sent yet");
+    assert_eq!(settings.string(&draft(&agent("rachel")), ""), "not sent yet");
+}
+
+#[test]
 fn the_window_knows_a_teammate_by_a_number_that_names_nobody() {
     let mut handles = Handles::default();
     let (bob, namesake) = (teammate("org-alpha", "usr_bob"), teammate("org-beta", "usr_bob"));

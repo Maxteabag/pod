@@ -1,0 +1,157 @@
+//! What came with the messages of a chat. A message only has the ID of an
+//! artifact; what it is and what it is called is read beside it, and saved
+//! with the chat.
+
+use std::collections::{HashMap, HashSet};
+
+use clarp_core::chat_key::{ChatKey, UserId};
+use clarp_core::json::{Object, array};
+use clarp_core::org_client::{
+    OrgArtifactChange, OrgArtifactSummary, OrgFailure, RoomId, artifact_to_json, parse_artifact_summary,
+};
+use serde_json::Value;
+
+use super::{Once, People, PeopleChange};
+
+#[derive(Default)]
+pub(super) struct Shelf {
+    known: HashMap<String, OrgArtifactSummary>,
+    /// Those this person cannot read any more.
+    gone: HashSet<String>,
+    asking: Once,
+}
+
+impl Shelf {
+    pub fn restore(saved: &Object) -> Self {
+        let rows = array(saved, "artifacts");
+        let known = rows.iter().filter_map(Value::as_object).map(parse_artifact_summary);
+        Self { known: known.map(|artifact| (artifact.artifact_id.clone(), artifact)).collect(), ..Self::default() }
+    }
+
+    pub fn saved(&self) -> Value {
+        let mut rows: Vec<_> = self.known.values().collect();
+        rows.sort_by(|a, b| a.artifact_id.cmp(&b.artifact_id));
+        rows.into_iter().map(artifact_to_json).collect()
+    }
+
+    /// Whether it was not asked for yet.
+    fn is_new(&self, id: &str) -> bool {
+        !self.known.contains_key(id) && !self.gone.contains(id)
+    }
+}
+
+impl People {
+    /// What is known of an artifact of this chat.
+    pub fn artifact(&self, chat: &ChatKey, id: &str) -> Option<&OrgArtifactSummary> {
+        let (at, user) = self.find(chat)?;
+        self.orgs[at].talks.get(&user)?.shelf.known.get(id)
+    }
+
+    /// Whether this person cannot read it any more.
+    pub fn artifact_gone(&self, chat: &ChatKey, id: &str) -> bool {
+        self.find(chat).and_then(|(at, user)| self.orgs[at].talks.get(&user)).is_some_and(|open| open.shelf.gone.contains(id))
+    }
+
+    /// Everything that was shared in this chat, the latest first.
+    pub fn shared(&self, chat: &ChatKey) -> impl Iterator<Item = &OrgArtifactSummary> {
+        let open = self.find(chat).and_then(|(at, user)| self.orgs[at].talks.get(&user));
+        let mut all: Vec<_> = open.map(|open| open.shelf.known.values().collect()).unwrap_or_default();
+        all.sort_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| a.artifact_id.cmp(&b.artifact_id)));
+        all.into_iter()
+    }
+
+    /// Reads what was shared in a chat again, for a page that shows it.
+    pub fn look_at_shared(&mut self, chat: &ChatKey) {
+        if let Some((at, user)) = self.find(chat) {
+            self.read_shelf(at, &user);
+        }
+    }
+
+    /// Reads what the messages of a chat name, if they name anything.
+    pub(super) fn read_named(&mut self, at: usize, user: &UserId, only_new: bool) {
+        let Some(open) = self.orgs[at].talks.get(user) else { return };
+        let named = |new: bool| open.talk.artifacts().any(|(_, id)| !new || open.shelf.is_new(id));
+        if named(only_new) {
+            self.read_shelf(at, user);
+        }
+    }
+
+    pub(super) fn artifact_changed(&mut self, at: usize, change: &OrgArtifactChange) {
+        let org = &self.orgs[at];
+        let room = change.source_room_id.as_deref().and_then(RoomId::new);
+        let made_here = |user: &UserId| room.is_some() && org.chats.get(user).map(|known| &known.chat.room) == room.as_ref();
+        let concerned = org.talks.iter().filter(|(user, open)| open.shelf.known.contains_key(&change.artifact_id) || made_here(user));
+        for user in concerned.map(|(user, _)| user.clone()).collect::<Vec<_>>() {
+            self.read_shelf(at, &user);
+        }
+    }
+
+    fn read_shelf(&mut self, at: usize, user: &UserId) {
+        let org = &mut self.orgs[at];
+        let answers = org.answers();
+        let Some(room) = org.chats.get(user).map(|known| known.chat.room.clone()).filter(|_| answers) else { return };
+        let Some(open) = org.talks.get_mut(user) else { return };
+        if !open.shelf.asking.begin() {
+            return;
+        }
+        let user = user.clone();
+        self.ask(at, |client| async move { client.direct_artifacts(&room, "").await }, move |people, at, answer| {
+            let Some(open) = people.orgs[at].talks.get_mut(&user) else { return };
+            match answer {
+                Ok(list) => {
+                    // The rest came from elsewhere, and is asked for one by one.
+                    open.shelf.gone.clear();
+                    let known = list.into_iter().map(|artifact| (artifact.artifact_id.clone(), artifact)).collect();
+                    let before = std::mem::replace(&mut open.shelf.known, known);
+                    let named: Vec<String> = open.talk.artifacts().map(|(_, id)| id.to_owned()).collect();
+                    let elsewhere: Vec<_> = named.into_iter().filter(|id| !open.shelf.known.contains_key(id)).collect();
+                    for (id, artifact) in before {
+                        if elsewhere.contains(&id) {
+                            open.shelf.known.insert(id, artifact);
+                        }
+                    }
+                    people.shelf_changed(at, &user);
+                    people.read_elsewhere(at, user, elsewhere);
+                }
+                Err(_) => people.shelf_read(at, &user),
+            }
+        });
+    }
+
+    fn read_elsewhere(&mut self, at: usize, user: UserId, mut left: Vec<String>) {
+        let Some(id) = left.pop() else { return self.shelf_read(at, &user) };
+        let (asked, with) = (id.clone(), user.clone());
+        let begun = self.ask(at, |client| async move { client.artifact_of(&asked).await }, move |people, at, answer| {
+            let Some(open) = people.orgs[at].talks.get_mut(&user) else { return };
+            match answer {
+                Ok(detail) => {
+                    open.shelf.known.insert(id, detail.summary);
+                }
+                Err(failure) if failure.closes_artifact() => {
+                    open.shelf.known.remove(&id);
+                    open.shelf.gone.insert(id);
+                }
+                // The next connection asks for it.
+                Err(OrgFailure::Unreachable | OrgFailure::SignedOut) => left.clear(),
+                Err(_) => {}
+            }
+            people.shelf_changed(at, &user);
+            people.read_elsewhere(at, user, left);
+        });
+        if !begun {
+            self.shelf_read(at, &with);
+        }
+    }
+
+    fn shelf_read(&mut self, at: usize, user: &UserId) {
+        let again = self.orgs[at].talks.get_mut(user).is_some_and(|open| open.shelf.asking.end());
+        if again {
+            self.read_shelf(at, user);
+        }
+    }
+
+    fn shelf_changed(&mut self, at: usize, user: &UserId) {
+        self.tell(PeopleChange::Person(self.orgs[at].chat_with(user)));
+        self.talk_changed(at, user, true);
+    }
+}

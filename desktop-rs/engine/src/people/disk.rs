@@ -80,11 +80,11 @@ pub(super) fn remove(path: &Path) {
     }
 }
 
-/// Everything in `folder` whose name begins with `start`, but for `keep`.
-pub(super) fn remove_all(folder: &Path, start: &str, keep: Option<&Path>) {
+/// Everything in `folder` whose name begins with `start`, but for these.
+pub(super) fn remove_all(folder: &Path, start: &str, keep: &[PathBuf]) {
     for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
         let path = entry.path();
-        if entry.file_name().to_string_lossy().starts_with(start) && keep != Some(path.as_path()) {
+        if entry.file_name().to_string_lossy().starts_with(start) && !keep.contains(&path) {
             remove(&path);
         }
     }
@@ -99,8 +99,8 @@ pub(super) fn sweep(root: &Path, keep: &[PathBuf]) {
     }
 }
 
-/// Takes a copy of a file that is to be sent, as it is now. One that is over
-/// `most` bytes is not taken.
+/// Takes a copy of a file that is to be sent, as it is now: all of it or
+/// nothing. One that is over `most` bytes is not taken, and none without any.
 pub(super) fn copy(from: &Path, to: &Path, most: u64) -> Result<(), OrgFailure> {
     let unread = |error: io::Error| {
         eprintln!("Teammates: a file to send could not be copied: {}", error.kind());
@@ -108,16 +108,19 @@ pub(super) fn copy(from: &Path, to: &Path, most: u64) -> Result<(), OrgFailure> 
     };
     let file = File::open(from).map_err(unread)?;
     let known = file.metadata().map_err(unread)?;
-    if !known.is_file() {
+    if !known.is_file() || known.len() == 0 {
         return Err(OrgFailure::no_file());
     }
     if known.len() > most {
         return Err(OrgFailure::too_large());
     }
     folder_of(to).map_err(unread)?;
-    let mut copy = private_options().create(true).truncate(true).open(to).map_err(unread)?;
+    let new = to.with_extension("new");
+    let mut copy = private_options().create(true).truncate(true).open(&new).map_err(unread)?;
     io::copy(&mut file.take(most), &mut copy).map_err(unread)?;
-    copy.sync_all().map_err(unread)
+    copy.sync_all().map_err(unread)?;
+    drop(copy);
+    fs::rename(&new, to).map_err(unread)
 }
 
 #[cfg(test)]
@@ -134,9 +137,15 @@ mod tests {
         assert!(copy(&from, &to, 9).unwrap_err().is("media_too_large"));
         assert!(!to.exists());
         assert!(copy(&folder, &to, 10).unwrap_err().is("file_missing"), "a folder is no file");
+        // Left behind by an app that stopped in the middle of it.
+        fs::create_dir_all(folder.join("kept")).unwrap();
+        fs::write(folder.join("kept/copy.new"), "012").unwrap();
         copy(&from, &to, 10).unwrap();
         fs::write(&from, "changed").unwrap();
         assert_eq!(fs::read_to_string(&to).unwrap(), "0123456789");
+        assert_eq!(fs::read_dir(folder.join("kept")).unwrap().count(), 1, "nothing half made is left");
+        fs::write(&from, "").unwrap();
+        assert!(copy(&from, &folder.join("kept/empty"), 10).unwrap_err().is("file_missing"));
         fs::remove_dir_all(&folder).unwrap();
     }
 
@@ -151,7 +160,7 @@ mod tests {
         disk.write(folder.join("picture-1-b"), "new".into(), false);
         disk.write(folder.join("picture-2-a"), "somebody else".into(), false);
         let (from, keep) = (folder.clone(), folder.join("picture-1-b"));
-        disk.run(move || remove_all(&from, "picture-1-", Some(&keep)));
+        disk.run(move || remove_all(&from, "picture-1-", &[keep]));
         disk.flush();
         assert_eq!(fs::read_to_string(folder.join("a.json")).unwrap(), "49");
         let mut left: Vec<_> = fs::read_dir(&folder).unwrap().map(|entry| entry.unwrap().file_name()).collect();

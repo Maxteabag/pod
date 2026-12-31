@@ -47,6 +47,10 @@ impl Outbox {
         self.waiting.iter().filter(move |(to, _)| to == user).map(|(_, message)| message)
     }
 
+    pub fn all(&self) -> impl Iterator<Item = &Outgoing> {
+        self.waiting.iter().map(|(_, message)| message)
+    }
+
     /// Everybody something waits for.
     pub fn people(&self) -> impl Iterator<Item = &UserId> {
         let first = |at: usize, user: &UserId| !self.waiting[..at].iter().any(|(earlier, _)| earlier == user);

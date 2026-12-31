@@ -396,3 +396,34 @@ fn a_server_from_before_this_is_asked_for_none_of_it() {
     let bob = desk.chat("bob");
     assert!(!desk.people.send(&bob, "Hello", Vec::new()));
 }
+
+#[test]
+fn saved_chats_show_while_the_sign_in_is_looked_for_and_what_is_written_waits() {
+    let org = org("people-soon", &[]);
+    say(&org, "bob", "Are you there?");
+    let mut desk = Desk::at(&org);
+    let bob = desk.open("bob");
+    let folder = desk.folder.clone();
+    desk.close();
+    let before = org.requests("GET", "/v1/peers/self/card").len();
+
+    let mut desk = Desk::new(&folder);
+    desk.looking = true;
+    desk.join(connection(&org, "org-alpha"));
+    desk.people.open(&bob);
+    desk.until("the saved rows", |people| words(people, &bob) == ["Are you there?"]);
+    assert_eq!(desk.people.organizations()[0].link, Link::Connecting, "nobody has to sign in again");
+    assert!(desk.people.send(&bob, "Yes", Vec::new()));
+    desk.settle(Duration::from_millis(200));
+    assert!(rows(&desk.people, &bob)[1].pending && !rows(&desk.people, &bob)[1].delivery_failed);
+    assert_eq!(org.requests("GET", "/v1/peers/self/card").len(), before, "nobody was asked");
+
+    desk.looking = false;
+    desk.tell();
+    desk.until("it is there", |people| !rows(people, &bob)[1].pending);
+    assert_eq!(on_server(&org, "bob"), ["Are you there?", "Yes"]);
+    // It is looked for once more, and the session it has stays.
+    desk.looking = true;
+    desk.tell();
+    assert_eq!(desk.people.organizations()[0].link, Link::Connected);
+}

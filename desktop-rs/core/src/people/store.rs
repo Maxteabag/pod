@@ -52,14 +52,17 @@ impl Place {
         self.0.join(format!("{}{}", self.pictures_of(of), digest(&[version])))
     }
 
-    /// A file that waits with the message it belongs to, by the message's name
-    /// and the file's place in it. It goes with [`Place::files_of`].
-    pub fn file(&self, client_id: &str, number: usize) -> PathBuf {
-        self.0.join(format!("{}{number}", self.files_of(client_id)))
+    /// The files that wait with drafts.
+    pub fn attached(&self) -> PathBuf {
+        self.0.join("attached.json")
     }
 
-    pub fn files_of(&self, client_id: &str) -> String {
-        format!("file-{}-", digest(&[client_id]))
+    /// How the name of each copy of a file begins that is to be sent.
+    pub const FILES: &'static str = "file-";
+
+    /// The copy of a file that is to be sent, by a name it is given.
+    pub fn file(&self, id: &str) -> PathBuf {
+        self.0.join(format!("{}{}", Self::FILES, digest(&[id])))
     }
 
     pub fn pictures_of(&self, of: &UserId) -> String {

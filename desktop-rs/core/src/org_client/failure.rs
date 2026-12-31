@@ -66,6 +66,12 @@ impl OrgFailure {
         ["room_forbidden", "room_not_found"].iter().any(|code| self.is(code))
     }
 
+    /// Whether an artifact is closed to this person, for good or because it is
+    /// not there any more.
+    pub fn closes_artifact(&self) -> bool {
+        ["forbidden", "artifact_not_found"].iter().any(|code| self.is(code))
+    }
+
     /// What it says to the person who asked.
     pub fn sentence(&self) -> String {
         match self {

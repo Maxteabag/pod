@@ -514,6 +514,15 @@ class Org:
             self.devices.pop(ask["id"])
         elif what == "artifact":
             return self.artifact_route("POST", [], {}, ask)[1]
+        elif what == "rename_artifact":
+            row = self.artifacts[ask["id"]]
+            row.update(title=ask["title"], revision=row["revision"] + 1, updated_at=self.now())
+            self.tell("artifact_updated", dict(
+                artifact_id=row["id"], revision=row["revision"], updated_at=row["updated_at"], updated_by=row["updated_by"],
+                title=row["title"], content_type=row["content_type"], sha256=row["sha256"],
+                source_room_id=row["source_room_id"], created=False))
+        elif what == "drop_artifact":
+            del self.artifacts[ask["id"]]
         elif what == "capabilities":
             self.capabilities = ask["capabilities"]
         elif what == "fail":

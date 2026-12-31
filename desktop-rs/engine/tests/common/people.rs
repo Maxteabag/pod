@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use clarp_core::chat_key::{ChatKey, UserId};
 use clarp_core::org_client::{OrgConnection, OrgKey};
 use clarp_core::protocol::Message;
-use clarp_engine::people::{Membership, People, PeopleChange};
+use clarp_engine::people::{Access, Membership, People, PeopleChange};
 use clarp_net::org::{OrgEventSignal, OrgHttpClient};
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
@@ -53,6 +53,8 @@ pub struct Desk {
     pub changes: Vec<PeopleChange>,
     pub folder: PathBuf,
     memberships: Vec<OrgConnection>,
+    /// Its sign-in is still being looked for.
+    pub looking: bool,
     streams: HashMap<OrgKey, JoinHandle<()>>,
     signals: (Sender<(OrgKey, OrgEventSignal)>, Receiver<(OrgKey, OrgEventSignal)>),
     woken: Arc<(Mutex<bool>, Condvar)>,
@@ -70,7 +72,7 @@ impl Desk {
             signal.1.notify_all();
         });
         Self {
-            people, changes: Vec::new(), folder: folder.to_owned(), memberships: Vec::new(), streams: HashMap::new(),
+            people, changes: Vec::new(), folder: folder.to_owned(), memberships: Vec::new(), looking: false, streams: HashMap::new(),
             signals: channel(), woken, runtime,
         }
     }
@@ -96,12 +98,19 @@ impl Desk {
     }
 
     /// As the app does it: a client for each session, and one stream.
-    fn tell(&mut self) {
+    pub fn tell(&mut self) {
         let memberships = self.memberships.iter().map(|org| Membership {
-            client: org.has_session().then(|| OrgHttpClient::from_connection(org)),
+            access: match org.has_session() {
+                _ if self.looking => Access::Soon,
+                true => Access::Open(OrgHttpClient::from_connection(org)),
+                false => Access::Ended,
+            },
             connection: org.clone(),
         });
         self.people.set_memberships(memberships.collect());
+        if self.looking {
+            return;
+        }
         self.streams.retain(|key, stream| {
             let stays = self.memberships.iter().any(|org| org.key() == *key && org.has_session());
             if !stays {

@@ -12,10 +12,13 @@ use clarp_core::org_client::OrgFailure;
 use clarp_core::people::{Outgoing, OutgoingFile};
 use clarp_net::org_people::Sent;
 
-use super::{People, PeopleChange, disk, now_ms};
+use super::{Organization, People, PeopleChange, disk, now_ms};
 
-/// What an organization takes that does not say its limit.
-const MOST: u64 = 50 << 20;
+/// The most bytes a file can have that this organization takes.
+pub(super) fn most(org: &Organization) -> u64 {
+    org.abilities.media_bytes.unwrap_or(50 << 20)
+}
+
 const FIRST_REST: Duration = Duration::from_secs(1);
 const LONGEST_REST: Duration = Duration::from_secs(60);
 
@@ -44,37 +47,62 @@ impl People {
     /// reached. False when it cannot be sent, so that it stays with the person.
     pub fn send(&mut self, chat: &ChatKey, text: &str, files: Vec<NewFile>) -> bool {
         let Some((at, user)) = self.find(chat) else { return false };
-        let org = &mut self.orgs[at];
-        let text = text.trim();
-        if text.is_empty() && files.is_empty() || !org.takes_messages_to(&user) {
+        let org = &self.orgs[at];
+        if text.trim().is_empty() && files.is_empty() || !org.takes_messages_to(&user) {
             return false;
         }
-        let client_id = uuid::Uuid::new_v4().to_string();
+        let copies = files.iter().map(|file| OutgoingFile {
+            path: org.place.file(&uuid::Uuid::new_v4().to_string()).to_string_lossy().into_owned(),
+            name: file.name.clone(),
+            content_type: file.content_type.clone(),
+            ..OutgoingFile::default()
+        });
+        let message = self.put_out(at, &user, text, copies.collect());
+        self.keep_files(at, &user, &message, files);
+        self.send_due(at);
+        true
+    }
+
+    /// Sends what is written to somebody with the files that wait with it.
+    /// False while it cannot go, so that all of it stays with the person.
+    pub fn send_draft(&mut self, chat: &ChatKey, text: &str) -> bool {
+        let Some((at, user)) = self.find(chat).filter(|_| self.can_send(chat, text)) else { return false };
+        let org = &mut self.orgs[at];
+        let files = org.attachments.take(&user).into_iter().map(|file| OutgoingFile {
+            path: file.path, name: file.name, content_type: file.content_type, ..OutgoingFile::default()
+        });
+        let files: Vec<_> = files.collect();
+        if !files.is_empty() {
+            org.unsaved.attachments = true;
+            self.tell(PeopleChange::Attached(chat.clone()));
+        }
+        self.put_out(at, &user, text, files);
+        self.send_due(at);
+        true
+    }
+
+    /// Puts a message where it waits for its turn, and shows it.
+    fn put_out(&mut self, at: usize, user: &UserId, text: &str, files: Vec<OutgoingFile>) -> Outgoing {
+        let (org, text) = (&mut self.orgs[at], text.trim());
         let names = || files.iter().map(|file| file.name.as_str()).collect::<Vec<_>>().join(", ");
         let message = Outgoing {
             // A message has words. A file that comes without any has its name.
             text: if text.is_empty() { names() } else { text.to_owned() },
-            files: files.iter().enumerate().map(|(number, file)| OutgoingFile {
-                path: org.place.file(&client_id, number).to_string_lossy().into_owned(),
-                name: file.name.clone(),
-                content_type: file.content_type.clone(),
-                ..OutgoingFile::default()
-            }).collect(),
-            client_id,
+            files,
+            client_id: uuid::Uuid::new_v4().to_string(),
             at_ms: now_ms(),
             ..Outgoing::default()
         };
-        if let Some(open) = org.talks.get_mut(&user).filter(|open| open.restored) {
+        if let Some(open) = org.talks.get_mut(user).filter(|open| open.restored) {
             open.talk.write(&message);
         }
         org.outbox.push(user.clone(), message.clone());
         org.unsaved.outbox = true;
-        self.keep_files(at, &user, &message, files);
-        self.talk_changed(at, &user, false);
+        let chat = org.chat_with(user);
+        self.talk_changed(at, user, false);
         self.tell(PeopleChange::Chats);
-        self.seen(chat);
-        self.send_due(at);
-        true
+        self.seen(&chat);
+        message
     }
 
     /// A file is sent as it was when it was attached, whatever happens to it.
@@ -84,7 +112,7 @@ impl People {
         }
         let org = &mut self.orgs[at];
         org.out.copying.insert(message.client_id.clone());
-        let most = org.abilities.media_bytes.unwrap_or(MOST);
+        let most = most(org);
         let copies: Vec<_> = files.into_iter().zip(&message.files).map(|(file, kept)| (file.path, PathBuf::from(&kept.path))).collect();
         let (back, user, client_id) = (self.back(at), user.clone(), message.client_id.clone());
         self.disk.run(move || {
@@ -247,9 +275,8 @@ impl People {
     fn take_away(&mut self, at: usize, client_id: &str) {
         let org = &mut self.orgs[at];
         org.unsaved.outbox = true;
-        if org.outbox.remove(client_id).is_some_and(|message| !message.files.is_empty()) {
-            let (folder, files) = (org.place.folder().to_owned(), org.place.files_of(client_id));
-            self.disk.run(move || disk::remove_all(&folder, &files, None));
+        if let Some(message) = org.outbox.remove(client_id) {
+            self.remove_files(message.files.into_iter().map(|file| file.path));
         }
     }
 

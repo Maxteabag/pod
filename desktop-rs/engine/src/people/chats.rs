@@ -9,7 +9,8 @@ use clarp_core::org_client::{
 use clarp_core::people::{Talk, agents_name};
 use serde_json::Value;
 
-use super::{AGAIN, Link, News, Organization, People, PeopleChange, disk, now_ms};
+use super::shelf::Shelf;
+use super::{AGAIN, Link, News, Organization, People, PeopleChange, now_ms};
 
 /// How many messages are asked for at a time.
 const PAGE: usize = 50;
@@ -42,6 +43,7 @@ pub(super) struct Open {
     asking: bool,
     newer: bool,
     older: bool,
+    pub shelf: Shelf,
 }
 
 /// A line in the list of chats.
@@ -362,18 +364,20 @@ impl People {
         let org = &mut self.orgs[at];
         org.chats.remove(user);
         let chat = org.chat_with(user);
-        for message in org.outbox.forget(user) {
-            let (folder, files) = (org.place.folder().to_owned(), org.place.files_of(&message.client_id));
-            self.disk.run(move || disk::remove_all(&folder, &files, None));
-        }
+        let waiting = org.outbox.forget(user).into_iter().flat_map(|message| message.files).map(|file| file.path);
+        let files: Vec<_> = waiting.chain(org.attachments.take(user).into_iter().map(|file| file.path)).collect();
         org.unsaved.outbox = true;
+        org.unsaved.attachments = true;
         org.unsaved.list = true;
         org.unsaved.talks.remove(user);
         self.disk.remove(org.place.talk(user));
+        self.remove_files(files);
+        let org = &mut self.orgs[at];
         if let Some(open) = org.talks.get_mut(user) {
             *open = Open::new(org.me.clone());
             open.restored = true;
             self.tell(PeopleChange::Conversation(chat.clone()));
+            self.tell(PeopleChange::Attached(chat.clone()));
         }
         self.tell(PeopleChange::Person(chat));
         self.tell(PeopleChange::Chats);
@@ -483,6 +487,7 @@ impl People {
         let Some(open) = org.talks.get_mut(user).filter(|open| !open.restored) else { return };
         if let Some(talk) = saved.and_then(|saved| Talk::restore(org.me.clone(), saved)) {
             open.talk = talk;
+            open.shelf = saved.and_then(Value::as_object).map(Shelf::restore).unwrap_or_default();
         }
         open.restored = true;
         for message in org.outbox.to(user) {
@@ -582,6 +587,7 @@ impl People {
         self.talk_changed(at, user, arrived);
         if arrived {
             self.tell(PeopleChange::Chats);
+            self.read_named(at, user, true);
         }
         self.read_next(at, user);
     }
@@ -752,6 +758,13 @@ impl Open {
     fn new(me: UserId) -> Self {
         let mut talk = Talk::new(me);
         talk.conversation_mut().set_loading(true);
-        Self { talk, restored: false, read: false, asking: false, newer: false, older: false }
+        Self { talk, restored: false, read: false, asking: false, newer: false, older: false, shelf: Shelf::default() }
+    }
+
+    /// As it is written down: what was said, and what came with it.
+    pub fn saved(&self) -> Value {
+        let mut saved = self.talk.saved();
+        saved["artifacts"] = self.shelf.saved();
+        saved
     }
 }

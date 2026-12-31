@@ -388,6 +388,18 @@ pub fn parse_artifact_summary(obj: &Object) -> OrgArtifactSummary {
     }
 }
 
+/// An artifact as this computer saves it, which [`parse_artifact_summary`]
+/// reads.
+pub fn artifact_to_json(artifact: &OrgArtifactSummary) -> Value {
+    serde_json::json!({
+        "artifact_id": artifact.artifact_id, "org_id": artifact.org_id, "title": artifact.title,
+        "summary": artifact.summary, "content_type": artifact.content_type, "sha256": artifact.sha256,
+        "scope": artifact.scope, "owner_user_id": artifact.owner_user_id, "source_room_id": artifact.source_room_id,
+        "source_agent": artifact.source_agent, "created_at": artifact.created_at, "media_id": artifact.media_id,
+        "revision": artifact.revision, "updated_at": artifact.updated_at, "updated_by": artifact.updated_by,
+    })
+}
+
 pub fn parse_artifacts_list(obj: &Object) -> Vec<OrgArtifactSummary> {
     array(obj, "artifacts")
         .into_iter()

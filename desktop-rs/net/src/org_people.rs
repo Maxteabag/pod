@@ -8,7 +8,7 @@ use clarp_core::chat_key::UserId;
 use clarp_core::json::Object;
 use clarp_core::org_client::{
     self, AgentSeat, DirectChat, DirectFrom, DirectMessage, DirectPage, DirectSearch, DirectSetting, DirectSettings,
-    OrgAbilities, OrgApiRequest, OrgArtifactSummary, OrgDevice, OrgFailure, OrgMember, OrgMemberPage, OrgProfile,
+    OrgAbilities, OrgApiRequest, OrgArtifactDetail, OrgArtifactSummary, OrgDevice, OrgFailure, OrgMember, OrgMemberPage, OrgProfile,
     ProfileChange, RoomId, SeatHistory,
 };
 use futures_util::stream::try_unfold;
@@ -175,6 +175,11 @@ impl OrgHttpClient {
         read((!made.artifact_id.is_empty()).then_some(made.artifact_id))
     }
 
+    pub async fn artifact_of(&self, id: &str) -> Answer<OrgArtifactDetail> {
+        Ok(org_client::parse_artifact_detail(&self.asked(self.api.get_artifact(id)).await?))
+    }
+
+    /// What was shared in a chat of two people.
     pub async fn direct_artifacts(&self, room: &RoomId, query: &str) -> Answer<Vec<OrgArtifactSummary>> {
         Ok(org_client::parse_artifacts_list(&self.asked(self.api.direct_artifacts(room, query)).await?))
     }

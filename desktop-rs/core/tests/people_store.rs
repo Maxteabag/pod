@@ -4,8 +4,8 @@ use std::path::Path;
 
 use clarp_core::chat_key::UserId;
 use clarp_core::json::Object;
-use clarp_core::org_client::{OrgKey, parse_direct_chats, parse_members, parse_profile};
-use clarp_core::people::{Outbox, Outgoing, OutgoingFile, Place, Saved};
+use clarp_core::org_client::{OrgKey, artifact_to_json, parse_artifact_summary, parse_direct_chats, parse_members, parse_profile};
+use clarp_core::people::{Attachment, Attachments, Outbox, Outgoing, OutgoingFile, Place, Saved};
 use serde_json::{Value, json};
 
 fn answer(name: &str) -> Object {
@@ -55,7 +55,7 @@ fn every_account_has_a_folder_of_its_own_and_no_name_in_it() {
         Place::new(root, &alpha, &user("carol")),
     ];
     assert!(others.iter().all(|other| *other != place));
-    let paths = [place.list(), place.outbox(), place.talk(&user("bob")), place.picture(&user("bob"), "3f9a1c20"), place.file("example-1", 0)];
+    let paths = [place.list(), place.outbox(), place.talk(&user("bob")), place.picture(&user("bob"), "3f9a1c20"), place.attached(), place.file("example-1")];
     for path in &paths {
         assert!(path.starts_with(place.folder()) && path.parent() == Some(place.folder()), "{}", path.display());
         for private in ["alice", "bob", "alpha", "3f9a1c20"] {
@@ -67,6 +67,8 @@ fn every_account_has_a_folder_of_its_own_and_no_name_in_it() {
     let name = |path: &Path| path.file_name().unwrap().to_str().unwrap().to_owned();
     assert!(name(&place.picture(&user("bob"), "2")).starts_with(&place.pictures_of(&user("bob"))));
     assert!(!name(&place.picture(&user("carol"), "2")).starts_with(&place.pictures_of(&user("bob"))));
+    assert!(name(&place.file("example-1")).starts_with(Place::FILES));
+    assert!(paths[..5].iter().all(|path| !name(path).starts_with(Place::FILES)), "only what is to be sent");
 }
 
 #[test]
@@ -109,4 +111,44 @@ fn what_was_not_sent_is_there_after_a_restart_with_its_files() {
     assert_eq!(read.to(&user("bob")).count(), 1);
     assert!(Outbox::restore(&json!({"waiting": [{"to": "", "client_id": "x"}, 7]})).is_empty());
     assert!(Outbox::restore(&Value::Null).is_empty());
+}
+
+#[test]
+fn attached_files_stay_with_their_chat_and_a_half_made_copy_does_not() {
+    let file = |id: &str| Attachment {
+        id: id.into(), path: format!("/keep/{id}"), name: format!("{id}.txt"), content_type: "text/plain".into(), ..Attachment::default()
+    };
+    let mut attachments = Attachments::default();
+    attachments.add(user("bob"), file("a"));
+    attachments.add(user("carol"), file("b"));
+    attachments.add(user("bob"), Attachment { copying: true, ..file("c") });
+    attachments.add(user("bob"), Attachment { problem: Some("No.".into()), ..file("d") });
+    let ids = |attachments: &Attachments, who: &str| attachments.to(&user(who)).map(|file| file.id.clone()).collect::<Vec<_>>();
+    assert_eq!((ids(&attachments, "bob"), ids(&attachments, "carol")), (vec!["a".into(), "c".into(), "d".into()], vec!["b".to_owned()]));
+
+    let mut read = Attachments::restore(&again(&attachments.saved()));
+    assert_eq!(ids(&read, "bob"), ["a", "d"]);
+    assert_eq!(read.to(&user("bob")).last().unwrap().problem.as_deref(), Some("No."));
+    assert_eq!(read.to(&user("carol")).next(), Some(&file("b")));
+    // Attached while the saved ones were still being read.
+    let mut later = Attachments::default();
+    later.add(user("bob"), file("e"));
+    read.join(later);
+    assert_eq!(read.remove("d").map(|file| file.name), Some("d.txt".into()));
+    assert_eq!(read.take(&user("bob")).into_iter().map(|file| file.id).collect::<Vec<_>>(), ["a", "e"]);
+    assert_eq!((ids(&read, "bob").len(), ids(&read, "carol").len()), (0, 1));
+    assert_eq!(Attachments::restore(&Value::Null), Attachments::default());
+}
+
+#[test]
+fn an_artifact_is_kept_as_it_was_read() {
+    let wire = json!({
+        "artifact_id": "art_notes", "org_id": "org_alpha", "title": "Release notes", "summary": "What is new",
+        "content_type": "text/markdown", "sha256": "ab12", "scope": "room:room_alice_bob", "owner_user_id": "usr_bob",
+        "source_room_id": "room_alice_bob", "source_agent": null, "created_at": 1000, "media_id": "med_1",
+        "revision": 3, "updated_at": 2000, "updated_by": "usr_bob",
+    });
+    let read = parse_artifact_summary(wire.as_object().unwrap());
+    assert_eq!((read.title.as_str(), read.revision, read.media_id.as_deref()), ("Release notes", 3, Some("med_1")));
+    assert_eq!(parse_artifact_summary(again(&artifact_to_json(&read)).as_object().unwrap()), read);
 }

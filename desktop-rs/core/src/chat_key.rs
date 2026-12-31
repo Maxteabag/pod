@@ -133,6 +133,23 @@ impl PartialEq<Session> for String {
     }
 }
 
+/// A name for something, from which nobody reads what it is.
+fn name_of(parts: &[&str]) -> String {
+    let mut hasher = Sha256::new();
+    for part in parts {
+        hasher.update(part.as_bytes());
+        hasher.update([0u8]);
+    }
+    hex(hasher.finalize())
+}
+
+impl OrgKey {
+    /// What this computer files under for the organization.
+    pub fn local_name(&self) -> String {
+        name_of(&["organization", &self.org_id, &self.origin])[..24].to_owned()
+    }
+}
+
 /// A person in one organization, by the ID it has for them. Two organizations
 /// can use the same ID, so it says who somebody is only beside an [`OrgKey`].
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -193,16 +210,14 @@ impl ChatKey {
     }
 
     /// What this computer files under for a teammate's chat, which says
-    /// neither the organization nor the person. None for an agent's, whose
-    /// things are filed under its Host.
+    /// neither the organization nor the person. It begins with the
+    /// organization's, so that all of it is found when the person leaves.
+    /// None for an agent's, whose things are filed under its Host.
     pub fn local_name(&self) -> Option<String> {
         let Self::Teammate { org, user } = self else { return None };
-        let mut hasher = Sha256::new();
-        for part in ["organization", &org.org_id, &org.origin, user.wire()] {
-            hasher.update(part.as_bytes());
-            hasher.update([0u8]);
-        }
-        Some(hex(hasher.finalize()))
+        let of_org = org.local_name();
+        let person = name_of(&["teammate", &of_org, user.wire()]);
+        Some(format!("{of_org}{}", &person[of_org.len()..]))
     }
 
     /// As a saved layout holds it. A teammate has fields of their own beside

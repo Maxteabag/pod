@@ -78,7 +78,7 @@ impl People {
                 if let Err(error) = disk::write(&path, &kept, false) {
                     eprintln!("Teammates: a picture was not saved: {error}");
                 }
-                disk::remove_all(&folder, &start, Some(&path));
+                disk::remove_all(&folder, &start, &[path]);
             });
             people.take_picture(at, user, version, bytes);
         });
