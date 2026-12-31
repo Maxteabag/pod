@@ -6,6 +6,7 @@ use super::{PAGE, exchange, get, import_devices, import_jobs, import_settings, p
 use crate::ids;
 
 mod files;
+mod histories;
 #[cfg(test)]
 pub(super) use files::Wanted;
 use files::bring_hearing;
@@ -444,14 +445,15 @@ pub fn import(
         }
         plans.push(moved);
     }
-    // What it made and asked: its library, a page of it at a time, and for a report what
-    // it was, version by version.
+    // What it made and asked: its library, a page of it at a time and each thing whole, and
+    // what each was, revision by revision.
+    let mut histories = histories::Histories::default();
     let mut library: Vec<Value> = Vec::new();
     let mut left = Vec::new();
     let mut offset = 0;
     loop {
         let path = format!(
-            "/artifacts?session={}&order=created&limit=500&offset={offset}",
+            "/artifacts?session={}&order=created&full=1&limit=500&offset={offset}",
             ids::in_a_link(&session)
         );
         let page = get(&from, &path, source_token)?;
@@ -463,26 +465,7 @@ pub fn import(
                 left.push(line);
                 continue;
             }
-            let mut revisions: Vec<Value> = Vec::new();
-            if artifact["type"] == "html_form" && artifact["read_only"] == true {
-                let id = ids::in_a_link(artifact["artifact_id"].as_str().unwrap_or(""));
-                let was = get(
-                    &from,
-                    &format!("/artifacts/{id}/revisions?limit=100"),
-                    source_token,
-                )?;
-                let versions = was["revisions"].as_array().cloned().unwrap_or_default();
-                for version in versions
-                    .iter()
-                    .filter_map(|entry| entry["version"].as_str())
-                {
-                    let path = format!(
-                        "/artifacts/{id}/revisions?version={}",
-                        ids::in_a_link(version)
-                    );
-                    revisions.push(get(&from, &path, source_token)?["revision"].clone());
-                }
-            }
+            let revisions = histories.of(&from, source_token, &artifact)?;
             library.push(json!({ "artifact": artifact, "revisions": revisions }));
         }
         if count < 500 {
@@ -497,7 +480,7 @@ pub fn import(
         source_token,
     )?;
     let gallery = gallery["assets"].as_array().cloned().unwrap_or_default();
-    let skipped = skipped_report(&left);
+    let skipped = skipped_report(&left) + &histories.told(&from);
     let wants = wanted(&gallery, &library, &plans, &turns);
     if only_files {
         let followed = files(&way, &wants);

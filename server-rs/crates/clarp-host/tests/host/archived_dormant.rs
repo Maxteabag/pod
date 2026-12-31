@@ -732,6 +732,9 @@ fn strip_volatile_fields(value: &mut Value) {
     }
 }
 
+/// The version of the view an idle agent leaves beside its log.
+const SLIM_VERSION: u64 = 3;
+
 #[test]
 fn dormant_slim_boot_view_shrinks_goals_and_preserves_full_api_parity() {
     use clarp_ports::log::LogEngine as _;
@@ -983,27 +986,27 @@ fn dormant_slim_boot_view_shrinks_goals_and_preserves_full_api_parity() {
     );
     let pid_retire = host_retire.process.id();
     wait_for(
-        "slim agent to retire and write slim v2 boot-view.json",
+        "slim agent to retire and write slim boot-view.json",
         || {
             slim_agent_thread_count(pid_retire) == 0
                 && std::fs::read(&boot_view_path)
                     .ok()
                     .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
                     .is_some_and(|v| {
-                        v["version"] == 2
+                        v["version"] == SLIM_VERSION
                             && v["goals"]["plans"].get(&p1).is_some()
                             && v["goals"]["plans"].get(&p2).is_some()
                     })
         },
     );
 
-    let v2_bytes = std::fs::read(&boot_view_path).unwrap();
-    let v2_json: Value = serde_json::from_slice(&v2_bytes).unwrap();
-    assert_eq!(v2_json["version"], 2, "expected boot-view v2");
-    assert_eq!(v2_json["goals"]["documents"], json!([]));
-    assert_eq!(v2_json["goals"]["documents_dehydrated"], json!(true));
+    let slim_bytes = std::fs::read(&boot_view_path).unwrap();
+    let slim_json: Value = serde_json::from_slice(&slim_bytes).unwrap();
+    assert_eq!(slim_json["version"], SLIM_VERSION, "expected the slim boot view");
+    assert_eq!(slim_json["goals"]["documents"], json!([]));
+    assert_eq!(slim_json["goals"]["documents_dehydrated"], json!(true));
     for pid in [&p1, &p2] {
-        let p = &v2_json["goals"]["plans"][pid];
+        let p = &slim_json["goals"]["plans"][pid];
         assert_eq!(p["dehydrated"], json!(true));
         assert_eq!(p["goal"]["history"], json!([]));
         assert!(
@@ -1014,7 +1017,7 @@ fn dormant_slim_boot_view_shrinks_goals_and_preserves_full_api_parity() {
         );
     }
 
-    // Cold-restart from slim v2 boot-view.json: agent must stay dormant on hot fleet reads with
+    // Cold-restart from slim boot-view.json: agent must stay dormant on hot fleet reads with
     // 100% exact API parity.
     drop(host_retire);
     let host2 = place.start_in(
@@ -1034,7 +1037,7 @@ fn dormant_slim_boot_view_shrinks_goals_and_preserves_full_api_parity() {
     assert_eq!(
         slim_agent_thread_count(pid2),
         0,
-        "agent should fast-park directly from slim v2 boot-view.json"
+        "agent should fast-park directly from slim boot-view.json"
     );
 
     let snap = host2.get("/agents/snapshot");
@@ -1121,7 +1124,7 @@ fn dormant_slim_boot_view_shrinks_goals_and_preserves_full_api_parity() {
     assert_eq!(cli_read_after, cli_read_before);
 
     // Synthesize a legacy v1 boot-view.json containing the full unslimmed GoalBookSnapshot,
-    // verify >=80% size savings of v2 vs v1, and confirm Host auto-upgrades v1 -> slim v2 on boot
+    // verify >=80% size savings of the slim one against v1, and confirm Host auto-upgrades v1 -> slim on boot
     // without waking the agent.
     drop(host2);
     let codecs = clarp_codec::standard_set("zstd").unwrap();
@@ -1174,32 +1177,32 @@ fn dormant_slim_boot_view_shrinks_goals_and_preserves_full_api_parity() {
         "wal": wal_sig,
     });
 
-    let mut legacy_v1 = v2_json.clone();
+    let mut legacy_v1 = slim_json.clone();
     legacy_v1["version"] = json!(1);
     legacy_v1["stamp"] = current_stamp;
     legacy_v1["goals"] = full_goals_snap;
     let v1_bytes = serde_json::to_vec(&legacy_v1).unwrap();
     let v1_goals_len = serde_json::to_vec(&legacy_v1["goals"]).unwrap().len();
-    let v2_goals_len = serde_json::to_vec(&v2_json["goals"]).unwrap().len();
+    let slim_goals_len = serde_json::to_vec(&slim_json["goals"]).unwrap().len();
     assert!(
-        v2_goals_len * 5 <= v1_goals_len,
-        "expected >=80% reduction in boot-view goals: v1={v1_goals_len} B, v2={v2_goals_len} B"
+        slim_goals_len * 5 <= v1_goals_len,
+        "expected >=80% reduction in boot-view goals: v1={v1_goals_len} B, slim={slim_goals_len} B"
     );
     assert!(
-        v2_bytes.len() * 5 <= v1_bytes.len(),
-        "expected >=80% reduction in total boot-view.json: v1={} B, v2={} B",
+        slim_bytes.len() * 5 <= v1_bytes.len(),
+        "expected >=80% reduction in total boot-view.json: v1={} B, slim={} B",
         v1_bytes.len(),
-        v2_bytes.len()
+        slim_bytes.len()
     );
     std::fs::write(&boot_view_path, &v1_bytes).unwrap();
 
     let host3 = place.start_in("", &[], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "1")]);
     let pid3 = host3.process.id();
-    wait_for("legacy v1 boot-view.json auto-upgraded to v2", || {
+    wait_for("legacy v1 boot-view.json auto-upgraded to the slim one", || {
         std::fs::read(&boot_view_path)
             .ok()
             .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-            .is_some_and(|v| v["version"] == 2)
+            .is_some_and(|v| v["version"] == SLIM_VERSION)
     });
     assert_eq!(
         slim_agent_thread_count(pid3),
@@ -1209,8 +1212,8 @@ fn dormant_slim_boot_view_shrinks_goals_and_preserves_full_api_parity() {
     let upgraded_bytes = std::fs::read(&boot_view_path).unwrap();
     let upgraded_json: Value = serde_json::from_slice(&upgraded_bytes).unwrap();
     assert_eq!(
-        upgraded_json["version"], 2,
-        "legacy v1 boot-view.json must be auto-upgraded to slim v2 on disk"
+        upgraded_json["version"], SLIM_VERSION,
+        "legacy v1 boot-view.json must be auto-upgraded to the slim one on disk"
     );
     assert!(
         upgraded_bytes.len() * 5 <= v1_bytes.len(),
@@ -1226,7 +1229,7 @@ fn dormant_slim_boot_view_shrinks_goals_and_preserves_full_api_parity() {
     assert_eq!(slim_agent_thread_count(pid3), 0);
 
     // Unrecognized future version (rollback compatibility check): Host must ignore it cleanly,
-    // regenerate slim v2 from log.db, and keep serving full plans and documents.
+    // regenerate the slim one from log.db, and keep serving full plans and documents.
     drop(host3);
     let mut future_cache = upgraded_json;
     future_cache["version"] = json!(99);
@@ -1234,16 +1237,16 @@ fn dormant_slim_boot_view_shrinks_goals_and_preserves_full_api_parity() {
 
     let host4 = place.start_in("", &[], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "1")]);
     let pid4 = host4.process.id();
-    wait_for("boot-view regenerated as v2 after unknown version", || {
+    wait_for("boot-view regenerated after unknown version", || {
         slim_agent_thread_count(pid4) == 0
             && std::fs::read(&boot_view_path)
                 .ok()
                 .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-                .is_some_and(|v| v["version"] == 2)
+                .is_some_and(|v| v["version"] == SLIM_VERSION)
     });
     let regen_json: Value =
         serde_json::from_slice(&std::fs::read(&boot_view_path).unwrap()).unwrap();
-    assert_eq!(regen_json["version"], 2);
+    assert_eq!(regen_json["version"], SLIM_VERSION);
     assert_eq!(
         host4.get(&format!("/task-plan/document?plan_id={p1}&name=spec")),
         doc_p1_latest_before

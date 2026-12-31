@@ -26,17 +26,13 @@ impl Worker {
                 actor.artifacts().any(id).is_some()
                     || arrived.iter().any(|artifact| artifact.artifact_id == id)
             };
-            let came =
-                match actor
-                    .artifacts()
-                    .taken_over(maker, shown, revisions, &here, actor.media())
-                {
-                    Ok(came) => came,
-                    Err(refused) => {
-                        let _ = answer.send(Ok(Err(refused.message)));
-                        return Ok(());
-                    }
-                };
+            let came = match actor.artifacts().taken_over(maker, shown, revisions, &here) {
+                Ok(came) => came,
+                Err(refused) => {
+                    let _ = answer.send(Ok(Err(refused.message)));
+                    return Ok(());
+                }
+            };
             for content in &came.pages {
                 let name = reports::Page::of(content).blob();
                 if let Err(error) = self.setup.blobs.put(&name, content.as_bytes()) {

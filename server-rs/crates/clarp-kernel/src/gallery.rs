@@ -23,6 +23,10 @@ pub struct Image {
     pub favorite_at: Option<i64>,
     #[serde(default)]
     pub deletion: Option<Deletion>,
+    /// It left the gallery while an artifact still showed it, now or in an earlier revision: its
+    /// bytes are kept and served until none does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub still_shown: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,7 +63,13 @@ impl Image {
             agent_id,
             favorite_at: None,
             deletion: None,
+            still_shown: false,
         }
+    }
+
+    /// When and by whom its bytes were given up.
+    pub fn gone(&self) -> Option<&Deletion> {
+        self.deletion.as_ref().filter(|_| !self.still_shown)
     }
 
     pub fn row(&self, used_as: Vec<Value>) -> Value {
@@ -83,7 +93,8 @@ impl Image {
         Ok(Some(updated))
     }
 
-    pub fn delete(&self, by: &str, at: i64) -> Result<Option<Self>, Refusal> {
+    /// Takes it out of the gallery. `still_shown`: an artifact shows it, so its bytes stay.
+    pub fn delete(&self, by: &str, at: i64, still_shown: bool) -> Result<Option<Self>, Refusal> {
         self.writable()?;
         if self.deletion.is_some() {
             return Ok(None);
@@ -93,7 +104,16 @@ impl Image {
             at,
             by: by.chars().take(120).collect(),
         });
+        updated.still_shown = still_shown;
         Ok(Some(updated))
+    }
+
+    /// The last artifact that showed it does no more. `None` where none was waited for.
+    pub fn let_go(&self) -> Option<Self> {
+        (self.deletion.is_some() && self.still_shown).then(|| Self {
+            still_shown: false,
+            ..self.clone()
+        })
     }
 
     fn writable(&self) -> Result<(), Refusal> {
@@ -233,16 +253,16 @@ impl Index {
                 .published
                 .insert((image.asset.created_at, id.clone()));
         }
+        if image.gone().is_none() {
+            *self.live_blobs.entry(image.asset.blob()).or_default() += 1;
+        }
         if let Some(deletion) = &image.deletion {
             self.deleted.insert((deletion.at, id.clone()));
             session.deleted.insert((deletion.at, id.clone()));
-        } else {
-            *self.live_blobs.entry(image.asset.blob()).or_default() += 1;
-            if is_gallery {
-                session.images.insert((image.asset.created_at, id.clone()));
-                if let Some(at) = image.favorite_at {
-                    session.favorites.insert((at, id.clone()));
-                }
+        } else if is_gallery {
+            session.images.insert((image.asset.created_at, id.clone()));
+            if let Some(at) = image.favorite_at {
+                session.favorites.insert((at, id.clone()));
             }
         }
         self.images.insert(id, image);
@@ -264,14 +284,26 @@ impl Index {
             if let Some(at) = image.favorite_at {
                 session.favorites.remove(&(at, id.clone()));
             }
-            let name = image.asset.blob();
-            if let Some(count) = self.live_blobs.get_mut(&name) {
-                *count -= 1;
-                if *count == 0 {
-                    self.live_blobs.remove(&name);
-                }
+        }
+        if image.gone().is_some() {
+            return;
+        }
+        let name = image.asset.blob();
+        if let Some(count) = self.live_blobs.get_mut(&name) {
+            *count -= 1;
+            if *count == 0 {
+                self.live_blobs.remove(&name);
             }
         }
+    }
+
+    /// The pictures that left the gallery and whose bytes stay for an artifact.
+    pub fn still_shown(&self) -> Vec<String> {
+        let images = self.deleted.iter().filter_map(|(_, id)| self.images.get(id));
+        images
+            .filter(|image| image.still_shown)
+            .map(|image| image.asset.asset_id.clone())
+            .collect()
     }
 
     pub fn page(

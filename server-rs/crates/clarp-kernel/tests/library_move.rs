@@ -233,7 +233,7 @@ fn what_an_agent_made_and_asked_arrives_as_it_was() {
         let (shown, was) = (there.shown(id, 9_000), there.was(id));
         let arrived = here
             .book
-            .taken_over(VERA, &shown, &was, &|_| false, &MediaBook::new())
+            .taken_over(VERA, &shown, &was, &|_| false)
             .unwrap();
         for content in &arrived.pages {
             here.pages
@@ -276,18 +276,13 @@ fn what_an_agent_made_and_asked_arrives_as_it_was() {
         session: "omar",
         persona: "Omar",
     };
-    let refused = ArtifactBook::new().taken_over(other, &shown, &[], &|_| false, &MediaBook::new());
+    let refused = ArtifactBook::new().taken_over(other, &shown, &[], &|_| false);
     assert_eq!(
         refused.unwrap_err().message,
         "the artifact is not this agent's"
     );
-    let refused = here.book.taken_over(
-        VERA,
-        &shown,
-        &[],
-        &|id| here.book.any(id).is_some(),
-        &MediaBook::new(),
-    );
+    let here_already = |id: &str| here.book.any(id).is_some();
+    let refused = here.book.taken_over(VERA, &shown, &[], &here_already);
     assert_eq!(
         refused.unwrap_err().message,
         "an artifact with this id is here already"
@@ -325,7 +320,7 @@ fn a_library_of_an_older_host_is_counted_as_it_was_listed() {
     let mut here = Shelf::default();
     let arrived = here
         .book
-        .taken_over(VERA, &shown, &was, &|_| false, &MediaBook::new())
+        .taken_over(VERA, &shown, &was, &|_| false)
         .unwrap();
     for content in &arrived.pages {
         here.pages
@@ -372,11 +367,67 @@ fn a_layout_brings_no_program_in_any_revision() {
     assert!(json!(was).to_string().contains("./read"));
     let shown = there.shown("panel", 3_000);
     let arrived = ArtifactBook::new()
-        .taken_over(VERA, &shown, &was, &|_| false, &MediaBook::new())
+        .taken_over(VERA, &shown, &was, &|_| false)
         .unwrap();
     assert_eq!(arrived.revisions.len(), 2);
     for one in &arrived.revisions {
         let body = String::from_utf8(one.body.clone()).unwrap();
         assert!(!body.contains("./read") && !body.contains("./act"), "{body}");
     }
+}
+
+/// The files an artifact names follow the agent: a book is shown with its chapters, their files
+/// and their pictures before one of them is here. A report whose page its Host had lost is shown
+/// here as that, and not as an empty one.
+#[test]
+fn a_book_comes_with_its_chapters_and_a_lost_page_stays_lost() {
+    let chapter = |index: u64, file: &str| {
+        json!({ "index": index, "title": format!("Chapter {index}"), "start_ms": 0,
+                "duration_ms": 1_000, "url": format!("/media/{file}"), "mime_type": "audio/mpeg",
+                "thumbnail_url": "/media/asset_picture" })
+    };
+    let book = |second: &str| {
+        json!({ "url": "/media/asset_one", "mime_type": "audio/mpeg", "file_name": "one.mp3",
+                "duration_ms": 2_000,
+                "chapters": [chapter(0, "asset_one"), chapter(1, second)] })
+    };
+    let shown = |id: &str, kind: &str, payload: Value| {
+        json!({ "artifact_id": id, "agent_id": "a1", "session": "vera", "type": kind,
+                "title": "A title", "summary": "", "status": "ready", "reference_id": "",
+                "created_at": 100, "updated_at": 200, "history_revision": 2, "payload": payload })
+    };
+    let revision = |number: i64, payload: Value| {
+        json!({ "revision": number, "title": "A title", "summary": "", "version": "",
+                "created_at": 100 * number, "author": "agent:Vera", "payload": payload })
+    };
+    let mut here = Shelf::default();
+    let mut take = |shown: &Value, was: &[Value]| {
+        let arrived = here.book.taken_over(VERA, shown, was, &|_| false).unwrap();
+        here.put(&arrived.artifact);
+        here.record(arrived.revisions);
+        arrived.pages
+    };
+
+    let was = [revision(2, book("asset_new")), revision(1, book("asset_old"))];
+    take(&shown("book", "audio", book("asset_new")), &was);
+    let page = json!({ "version": "v2", "read_only": true, "content": "" });
+    let mut lost = shown("lost", "html_form", page);
+    lost["content_missing"] = json!(true);
+    let first = json!({ "version": "v1", "read_only": true, "content": "<p>One.</p>" });
+    assert_eq!(take(&lost, &[revision(1, first)]), ["<p>One.</p>"]);
+
+    assert_eq!(here.shown("book", 300)["payload"], book("asset_new"));
+    let told: Vec<Value> = here.was("book").iter().map(|row| row["payload"].clone()).collect();
+    assert_eq!(told, [book("asset_new"), book("asset_old")]);
+    let naming = ["asset_old", "asset_picture"].map(str::to_owned).into();
+    assert_eq!(here.book.naming(&naming, &|_| None).len(), 2, "what only an earlier one plays");
+
+    let kept = here.book.get("lost").unwrap();
+    assert_eq!((kept.revision, &kept.page), (2, &Some(reports::Page::lost())));
+    let listed = here.book.history("lost", Wanted::Page { limit: 9, offset: 0 }).unwrap();
+    let History::Listed { rows, current, .. } = listed else {
+        panic!("no list");
+    };
+    let told: Vec<_> = rows.iter().map(|row| (&row["revision"], &row["version"])).collect();
+    assert_eq!((current, told), (2, vec![(&json!(2), &json!("v2")), (&json!(1), &json!("v1"))]));
 }

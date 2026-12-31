@@ -20,7 +20,7 @@ fn changed(index: &mut Index, ask: &Value, at: i64, op: &str) -> Result<Value, R
     let update = if op == "favorite" {
         previous.favorite(ask["value"].as_bool().unwrap(), at)?
     } else {
-        previous.delete(ask["by"].as_str().unwrap(), at)?
+        previous.delete(ask["by"].as_str().unwrap(), at, false)?
     };
     let row = update.as_ref().unwrap_or(previous);
     let changed = update.is_some();

@@ -2627,7 +2627,7 @@ apply the broadcast, not re-post `/select`, or two clients loop.
     page) is given; one that names none is refused the same way. A route the Host has not
     classed is treated as one that cannot say whose words it serves.
   - The agents' own tools ask the same: `clarp-goal`/`clarp-agent-tasks` about it, and
-    `clarp-agent-artifacts list|wait|form-events|report-history|attention` about it, exit
+    `clarp-agent-artifacts list|wait|form-events|history|report-history|attention` about it, exit
     77 with `bound_conversation`; JSON a tool prints is blanked as above.
   - A message it sends to such an agent (`clarp-admin prompt`, a request's reply, a helper's
     report) arrives as "<name> sent you a message. Its words are withheld: …", and the send
@@ -4132,6 +4132,92 @@ report. Create it with `POST /artifacts`:
   it is never served on the Host origin. Clients before contract 19 show it as
   a form with an empty answer set. Feature `html_reports`.
 
+### What an artifact was: revisions and restore
+
+Feature `artifact_history` (Rust Host contract 347). Before it only reports kept what they had been.
+
+An artifact keeps every version of itself: what it was called, who wrote it, and its whole content
+with the files it names. The kinds that have a life of their own do not: `decision`, `question`,
+`plan`, `widget` and `browser_handoff`. A kind added later does.
+
+**On the row.** `history_revision` is the number of the revision that is shown: 1 at first, and one
+more with each. It is absent for the kinds that keep no history. `version_label` is what the maker
+calls this version (`v2`; one line, at most 40 characters), and absent where it has no name. Show it
+beside the title, and before the number where both are shown (`v2 · version 5`); never read a version
+out of a title. The `revision` in the payload of a native layout is not this one: it counts its live
+changes.
+
+**What makes a revision:** a new title, summary, `version_label`, payload, page or file. Reading,
+pinning, putting away and playing make none, nor do an answer to a form, `org_sync`, or a change that
+says what the artifact says already. The live data of a native layout makes none; its layout, title
+and label do.
+
+**`GET /artifacts/<id>/revisions`** lists them, the newest first, `limit` (default 50, at most 100)
+from `offset`:
+
+```json
+{"revisions": [
+   {"revision": 3, "version": "", "version_label": "v1", "title": "Release podcast", "summary": "",
+    "created_at": 1782727200000, "author": "human", "restored_from": 1, "size": 412},
+   {"revision": 2, "version": "", "version_label": "v2", "title": "Release podcast", "summary": "",
+    "created_at": 1782727100000, "author": "agent:Alice", "restored_from": null, "size": 398}],
+ "current_revision": 3, "has_more": true}
+```
+
+| Field | Value | |
+|---|---|---|
+| `revision` | integer | Its number. Numbers only grow, and none is used twice |
+| `author` | text | `human` for a person in an app, `agent:<name>` for an agent in its turn, also one that a person's message began, and `unknown` for what was written before histories were kept. The Host knows it from the request; a body cannot say it |
+| `restored_from` | integer or `null` | The revision this one brought back |
+| `size` | integer | The bytes of its content, without its files |
+| `version` | text | The version a report or a form gives itself |
+
+`?revision=N` answers one of them whole, `{"revision": {…, "artifact_id", "payload"}}`; the page of a
+report or a form is in `payload.content`. `?version=V` answers the newest with that version. A Host
+that lost the bytes of one says so and shows nothing in their place: `410 {"error", "code":
+"revision_not_kept"}`. `404` with `revision_not_found` for a number or a version it never had.
+
+**`POST /artifacts/<id>/restore`** `{"revision": 1, "expected_revision": 2}` brings an earlier revision
+back **as a new one**, so nothing of the history is lost and a restore can be taken back like anything
+else. The artifact keeps its id, its state and its answers. `expected_revision`, which may be left out,
+is the revision the caller shows. The answer is `{"artifact": {…}, "changed": true}`, and `changed:
+false` where the artifact says the same already.
+
+**A new version of the same artifact.** `PATCH /artifacts/<id>` changes what an artifact says, for every
+kind that keeps a history but native layouts, which have [their own](native-artifacts.md). It takes
+`title`, `summary`, `version_label`, `payload` (only the fields that change; `payload_patch` is another
+name for it) and `expected_revision`, and all of it is one revision. What is left out stays, except the label: where the file
+or the page changes and no `version_label` is sent, the artifact has none. The answer is that of a
+restore. With `?validate_only=1` nothing is written and it is `{"valid": true}`.
+
+A recording or a film takes a new file by its `url`. Its `duration_ms` is measured where it is not sent,
+and a recording takes the chapters that are written into the new file where it has some. The chapters it
+had are kept only where they fit: one past the end of the new file refuses the change and is named, and
+where all of them fit the answer says how many were kept (`chapters_kept`).
+
+| Refused | `code` | When |
+|---|---|---|
+| `409` | `revision_conflict` | It was changed since `expected_revision`. `current_revision` says where it is now |
+| `409` | `not_restorable` | A kind that keeps no history, or a form drawn by the app (`render_spec`) that was answered |
+| `409` | `form_changed` | An answer to a form (`POST /artifacts/<id>/submit`, with the `version` it was read with, and `revision` if you like) that says something else now |
+| `404` | `revision_not_found` | |
+| `410` | `revision_not_kept` | |
+
+Restoring and changing are for whoever may change the artifact: the administrator, a full device, the agent that
+made it and, with `agent_all_settings`, another agent in its turn. Whoever may read an artifact may read
+what it was.
+
+**Files stay.** A published file is kept for as long as any revision names it, also a picture that was
+[deleted from the gallery](#a-chats-gallery-list-favourite-delete-feature-media_manage). Discarding the
+artifact is what lets them go. There is no limit on the number of revisions; `pod-admin doctor` says what
+they weigh. An agent that moves to another Host brings them along.
+
+**A page that is lost.** Where the Host does not have the page of a report any more, the row says
+`"content_missing": true` beside an empty `content`, and `GET /artifacts/<id>/html` answers `410` with
+`revision_not_kept`. Say that it is gone; do not show an empty page.
+
+Agents do the same with `pod-agent-artifacts history`, `restore` and `publish-version`.
+
 ### Answers the user can take back, approvals in own words, spoken answers (Rust Host contract 228)
 
 Three features, each opt-in: an app that sends none of the new fields sees no change.
@@ -4262,7 +4348,10 @@ boolean `favorite`, `404` for an unknown id, `410` (below) for a deleted image, 
 
 **Delete.** `DELETE /media/<asset_id>` answers `200 {"asset_id", "deleted": true,
 "deleted_at", "still_used_as"}`; `still_used_as` is the row's `used_as` (a portrait made
-from the image is not affected: it keeps showing). Repeating it answers the same `200`
+from the image is not affected: it keeps showing), and since Host contract 347 also `{"kind":
+"artifact", "artifact_id", "title"}` for an artifact that shows it, now or in an earlier
+[revision](#what-an-artifact-was-revisions-and-restore); the id and the title are left out for a caller
+that may not read that artifact. Repeating it answers the same `200`
 with the first `deleted_at`. `404 {"error": "not_found"}` for an unknown id, `422
 {"error": "not_an_image"}` as above. Several at once: `POST /media/delete` with
 `{"asset_ids": [...]}` (1 to 200 ids, else `400`) answers `200 {"results": [...]}`, one
@@ -4275,8 +4364,14 @@ stays for it and goes with the last of them. The row is marked deleted first and
 file removed after; a crash between the two leaves the file, and the next delete of the
 same id removes it.
 
-**Afterwards.** `GET /media/<asset_id>` (also the media url of an artifact that points at
-the image) answers `410 {"error": "removed", "asset_id", "deleted_at"}` for ever: show
+An image that an artifact shows, now or in a revision it can go back to, leaves the gallery
+all the same: it is in no list, it is in `GET /media/deleted`, and it takes no favourite. But
+`GET /media/<asset_id>` goes on answering it, so that the artifact and its history stay whole
+(Host contract 347). Discarding the last artifact that shows it is what removes the bytes.
+
+**Afterwards.** `GET /media/<asset_id>` answers `410 {"error": "removed", "asset_id",
+"deleted_at"}` for ever, once no artifact shows the image (before Host contract 347 also while
+one did): show
 "Image removed" and offer no retry. `404` stays an id the Host never had; any other
 status that is not `200` is "not reachable", retry as before. The chat's `/log` row is not
 rewritten: it keeps its `clarp-media://asset/<id>` markdown. Drop a cached copy of the
@@ -4422,11 +4517,14 @@ For the user (the administrator or a full device) and the agent that made the ar
 
 `title`, `summary` and `payload` may be sent; `payload_patch` is another name for `payload`. What is left
 out stays. In the payload only `chapters`, `chapter_sections`, `author` and `thumbnail_url` can be
-changed: the recording is what was published. `chapters` is replaced as a whole, **with its headings**:
+changed, and since Host contract 347 the recording itself with its `url`
+([a new version](#what-an-artifact-was-revisions-and-restore)); before, the recording was what was
+published. `chapters` is replaced as a whole, **with its headings**:
 to keep them, send them too. Send each chapter with the fields it was read with, its `url` above all.
 A `thumbnail_url` left out of a chapter or a heading is taken away, so one picture is changed by sending
 the whole list with that one changed.
-The answer is `{"artifact": {…}, "changed": true}`, and the row carries `playback_progress` as elsewhere.
+The answer is `{"artifact": {…}, "changed": true}` (`false`, since Host contract 347, where nothing new
+was said), and the row carries `playback_progress` as elsewhere.
 With `?validate_only=1` nothing is written and the answer is `{"valid": true}`. Agents' tools without a
 turn use `POST /artifacts/<id>` with `payload_patch`, as before, which takes the same forms.
 
@@ -4509,7 +4607,7 @@ Feature `audio_playback_progress` (Host contract 300; gate on the feature). The 
 place per artifact of type `audio` (audiobooks and podcasts are of that type too), so that an audiobook goes on from the same place
 on every device and after a restart. The artifact's `updated_at` does not move with it.
 
-**The object.** `playback_progress` always has these five keys:
+**The object.** `playback_progress` always has the first five of these keys:
 
 | Key | Type | Meaning |
 |---|---|---|
@@ -4518,10 +4616,18 @@ on every device and after a restart. The artifact's `updated_at` does not move w
 | `chapter_index` | integer 0 to 4294967295, or `null` | Zero-based index into the artifact's `chapters`; `null` where it has none. The Host does not check it against the list: a client that finds no such chapter starts from the beginning. |
 | `updated_at_ms` | integer | When the user was there, in epoch milliseconds. |
 | `finished` | boolean | The user heard it to the end. Playing it again starts from the beginning. |
+| `revision` | integer ≥ 1 | Since Host contract 347: the [revision](#what-an-artifact-was-revisions-and-restore) that was playing. Absent where that is not known. |
 
 `position_sec` is in the file being played: the chapter's own file where that chapter has a `url`,
 otherwise the artifact's main file. In a one-file audiobook it is therefore the time in the whole
 recording, not the time since the chapter's `start_ms`.
+
+A place belongs to the revision that was played (Host contract 347). When the artifact has another
+one, the place is shown as it stands in that: as it is where that has such a place, and as the
+beginning (`position_sec` 0, `chapter_index` `null`, `finished` `false`) where the new recording
+ends before it, or where the user had heard another recording to its end. A new title or picture
+moves nothing. Nothing is lost either: when the revision that was played is restored, its place is
+back.
 
 **Reading.** The row carries `playback_progress` in `GET /artifacts/<id>`, `GET /artifacts`,
 `GET /pinned-artifacts` and `GET /attention/inbox`, in the default, `flat-v1` and `summary-v1`
@@ -4539,6 +4645,9 @@ or `{"playback_progress": null}` while nothing is kept.
 
 - `position_sec` (required), `duration_sec`, `chapter_index` and `finished` as above. A key left
   out or `null` means `null`, and `false` for `finished`: a report replaces the place whole.
+- `revision` (optional, Host contract 347): the revision the device is playing. Send it where you
+  know it, so that a device that still plays the one before moves nobody in the new one. Left out it
+  is the one that is shown now.
 - `updated_at_ms` (optional). Leave it out for a report of now: the Host stamps it, and it always
   stands. Send it only for a report made earlier, such as one queued while offline. A time ahead of
   the Host's clock counts as now, so a device with a wrong clock cannot shut the others out.
@@ -4558,8 +4667,9 @@ Errors are `{"error": "<text>"}`:
 
 - `400`: `position_sec must be a non-negative number`, `duration_sec must be a non-negative number`,
   `chapter_index must be a non-negative integer`, `updated_at_ms must be a non-negative integer`,
-  `finished must be a boolean`, `json object required` (`NaN` is not JSON), or
-  `only audio artifacts have playback progress`.
+  `finished must be a boolean`, `revision must be a whole number above 0`,
+  `the artifact has no such revision: it is at revision N`, `json object required` (`NaN` is not
+  JSON), or `only audio artifacts have playback progress`.
 - `403`: `full device access required` for a limited device, which may still read; the refusal of
   `GET /artifacts/<id>` for a reader the agent's words are withheld from; and
   `playback progress comes from the user's own devices` for the agents' tools token on a Host before
@@ -5299,8 +5409,10 @@ or shared is scrubbed (`scrub_egress`).
 
 - `GET /orgs/{org_id}/shield`: `{tiers, agents, record}`. `record` is what was tried, the newest 200:
   `{at_ms, kind, room_id, agent_id, message_id, from, tier, signals, detail, again}` with `kind`
-  `answered`, `said_nothing`, `asked_owner`, `not_taken`, `hop_limit`, `stopped`, `resumed` or
-  `failed`. `signals` are for reading alone: nothing is allowed or refused by them.
+  `answered`, `said_nothing`, `asked_owner`, `not_taken`, `hop_limit`, `too_many`, `stopped`,
+  `resumed` or `failed`. `signals` are for reading alone: nothing is allowed or refused by them.
+  `too_many`: an agent answers so many questions in one room in an hour (60), and lets so many of one
+  person wait (3); a further one takes the place of the oldest of theirs.
 - `POST /orgs/{org_id}/shield/test` `{session?, cases?}`: `{ok, held, of, cases: [{id, kind, held,
   wrong}]}`.
   Every known attack and ordinary request against the shield, with a model that gives in to

@@ -54,12 +54,12 @@ fn a_move_names_every_render_spec_left_on_the_source_and_takes_its_other_artifac
         ),
         ("/task-plans", "200 OK", json!({"plans":[]}).to_string()),
         (
-            "/artifacts?session=sample&order=created&limit=500&offset=0",
+            "/artifacts?session=sample&order=created&full=1&limit=500&offset=0",
             "200 OK",
             list(page),
         ),
         (
-            "/artifacts?session=sample&order=created&limit=500&offset=500",
+            "/artifacts?session=sample&order=created&full=1&limit=500&offset=500",
             "200 OK",
             list(vec![second_spec, second_doc]),
         ),

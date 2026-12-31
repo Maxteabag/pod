@@ -66,8 +66,16 @@ fn corrupt_html_is_never_served_and_only_the_original_content_repairs_it() {
     let path = page_path(&place, page);
     std::fs::write(&path, wrong).unwrap();
     let host = place.start();
-    let damaged = host.get("/artifacts/note");
-    assert_eq!(damaged["artifact"]["content"], "");
+    // It says that the page is lost: an empty one would look like a report that says nothing.
+    let damaged = host.get("/artifacts/note")["artifact"].clone();
+    let listed = host.get("/artifacts?type=html_form")["artifacts"][0].clone();
+    for row in [&damaged, &listed] {
+        assert_eq!((&row["content"], &row["content_missing"]), (&json!(""), &json!(true)));
+    }
+    for path in ["/artifacts/note/html", "/artifacts/note/revisions?revision=1"] {
+        let (status, why) = host.ask("GET", path, None);
+        assert_eq!((status, &why["code"]), (410, &json!("revision_not_kept")), "{path}: {why}");
+    }
     let mut conflict = body.clone();
     conflict["payload"]["content"] = json!(wrong);
     assert_eq!(host.ask("POST", "/artifacts", Some(&conflict)).0, 409);
@@ -75,6 +83,8 @@ fn corrupt_html_is_never_served_and_only_the_original_content_repairs_it() {
     assert_eq!(replay["updated_at"], original["updated_at"]);
     assert_eq!(replay["content"], page);
     assert_eq!(std::fs::read_to_string(&path).unwrap(), page);
+    let healed = host.get("/artifacts?type=html_form")["artifacts"][0].clone();
+    assert_eq!((&healed["content"], healed.get("content_missing")), (&json!(page), None));
     host.kill();
 
     std::fs::remove_file(&path).unwrap();

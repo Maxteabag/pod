@@ -2,6 +2,7 @@
 //! `doctor`, `backup create|verify|restore`, `skills repair-links`, `update`, and `rollback`.
 
 mod backup;
+mod history;
 mod readiness;
 mod restore;
 mod unchanged;
@@ -68,7 +69,9 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
     };
     let as_json = parsed.flags.contains("--json");
     let data_dir = app.config.data_dir.clone();
-    let disk = disk_status(&data_dir);
+    let mut disk = disk_status(&data_dir);
+    let history = history::status(app).await;
+    disk["artifact_history"] = json!(history);
     let open_fds = crate::process::open_fd_count();
     let soft_nofile = crate::process::nofile_soft_limit();
     let fd_high = match (open_fds, soft_nofile) {
@@ -230,6 +233,7 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
     } else {
         lines.push(format!("OK    Data: {}", data_dir.display()));
     }
+    lines.push(history.line());
     match (open_fds, soft_nofile) {
         (Some(open), Some(limit)) => {
             let level = if fd_high { "WARN " } else { "OK   " };

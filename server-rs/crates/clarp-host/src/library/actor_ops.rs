@@ -115,7 +115,7 @@ pub fn settle(actor: &mut Actor, now: i64) -> Result<Vec<Outputs>, ActorError> {
 }
 
 /// A page as it is kept, whole. On a thread that may wait for the disk.
-pub(super) fn kept_page(pages: &dyn Blobs, page: &Page) -> Option<String> {
+pub(crate) fn kept_page(pages: &dyn Blobs, page: &Page) -> Option<String> {
     let most = usize::try_from(page.bytes).ok()?;
     let bytes = pages.read(&page.blob(), 0, most.checked_add(1)?).ok()?;
     if bytes.len() != most || format!("{:x}", Sha256::digest(&bytes)) != page.sha256 {
@@ -403,10 +403,13 @@ pub fn carry_out(
                     page: &page,
                     body: &body,
                 };
-                made(
-                    book.still_at(artifact_id, edit.expected)
-                        .and_then(|()| book.update(artifact_id, data, &mut ctx)),
-                )
+                let next = book
+                    .still_at(artifact_id, edit.expected)
+                    .and_then(|()| book.update(artifact_id, data, &mut ctx));
+                made(next.map(|next| match edit.published {
+                    true => book.unless_said(next),
+                    false => next,
+                }))
             }
             Want::Restore {
                 artifact_id,

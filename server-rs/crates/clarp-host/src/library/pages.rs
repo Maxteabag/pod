@@ -1,6 +1,5 @@
 //! Report page cache, history digest cache, plan hydration, and representation shaping.
 
-use super::actor_ops::kept_page;
 use super::wire_rows::LIST_INLINE_CONTENT_LIMIT;
 use super::*;
 
@@ -179,18 +178,23 @@ pub(super) fn mark_specs(app: &App, rows: &mut [Value], capable: render_spec::Ac
     }
 }
 
+/// Says in a row that its report's page is not where it is kept. Its place alone would look like
+/// a report that is empty.
+pub(super) fn lost_page(row: &mut Value) {
+    eprintln!("clarp-host: the page of a report is not where it is kept");
+    reports::with_page(row, "");
+    row["content_missing"] = json!(true);
+}
+
 pub(super) async fn with_page(app: &App, mut row: Value, representation: &str) -> Value {
     let page = reports::named_page(&mut row);
     let mut row = represented(row, representation);
     match page {
         Some(page) if representation == "summary-v1" => reports::without_page(&mut row, &page),
-        Some(page) => {
-            let content = page_of_shared(app, &page).await;
-            if content.is_none() {
-                eprintln!("clarp-host: the page of a report is not where it is kept");
-            }
-            reports::with_page(&mut row, content.as_deref().map_or("", String::as_str));
-        }
+        Some(page) => match page_of_shared(app, &page).await {
+            Some(content) => reports::with_page(&mut row, &content),
+            None => lost_page(&mut row),
+        },
         None => {}
     }
     row
@@ -274,10 +278,7 @@ pub(super) async fn fill_pages(app: &App, rows: Vec<Value>, representation: &str
                 Some(shared) => {
                     reports::with_page(&mut answered[idx], shared);
                 }
-                None => {
-                    eprintln!("clarp-host: the page of a report is not where it is kept");
-                    reports::with_page(&mut answered[idx], "");
-                }
+                None => lost_page(&mut answered[idx]),
             }
         }
     }
@@ -496,7 +497,6 @@ pub(super) async fn load_pages_for_selected(
                 store_page(blobs_ptr, page, Arc::clone(shared));
             }
         }
-        let empty = Arc::new(String::new());
         for (idx, slot) in row_slot {
             match fetched.get(slot).and_then(Option::as_ref) {
                 Some(shared) => {
@@ -504,7 +504,8 @@ pub(super) async fn load_pages_for_selected(
                 }
                 None => {
                     eprintln!("clarp-host: the page of a report is not where it is kept");
-                    items[idx].page_content = Some(Arc::clone(&empty));
+                    items[idx].page_content = Some(Arc::default());
+                    items[idx].page_lost = true;
                 }
             }
         }

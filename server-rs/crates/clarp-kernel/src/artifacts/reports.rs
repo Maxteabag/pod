@@ -304,6 +304,15 @@ impl Page {
         }
     }
 
+    /// A page that the Host a report came from had lost. No page has this number, so the report
+    /// is shown here as it was there: as one whose page is missing, and never as an empty one.
+    pub fn lost() -> Self {
+        Self {
+            sha256: "0".repeat(64),
+            bytes: 0,
+        }
+    }
+
     /// The name the page is kept under.
     pub fn blob(&self) -> String {
         format!("{}.html", self.sha256)

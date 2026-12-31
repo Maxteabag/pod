@@ -198,6 +198,7 @@ pub(super) fn select_inbox_page(
             view: Arc::clone(view),
             artifact_id: artifact.artifact_id.clone(),
             page_content: None,
+            page_lost: false,
             library_name: None,
             attention_bucket: Some(bucket),
             hydrated_plan: None,

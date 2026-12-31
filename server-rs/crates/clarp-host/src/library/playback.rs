@@ -7,7 +7,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use clarp_artifacts::playback::{PlaybackProgress, PlaybackReport, has_playback};
+use clarp_artifacts::playback::{PlaybackProgress, PlaybackReport, has_playback, past_the_end};
 
 use super::*;
 
@@ -53,6 +53,28 @@ impl Places {
     }
 }
 
+/// A place as it stands in what the artifact is now. One in another revision is its beginning
+/// where this one ends before it, or where another recording was heard to its end. What is kept
+/// stays as it is: when that revision is brought back, so is the place in it.
+fn standing(books: &Books, artifact_id: &str, place: PlaybackProgress) -> PlaybackProgress {
+    let book = &books.artifacts;
+    let Some(artifact) = book.any(artifact_id) else {
+        return place;
+    };
+    if place.revision.unwrap_or(1) == book.current_revision(artifact) {
+        return place;
+    }
+    let behind = past_the_end(&artifact.payload, place.chapter_index, place.position_sec);
+    let heard = || {
+        let played = place.revision.filter(|_| place.finished);
+        played.is_some_and(|played| book.plays_another(artifact, played, &books.media))
+    };
+    if behind || heard() {
+        return place.from_the_beginning();
+    }
+    place
+}
+
 async fn places(app: &App) -> Result<&Places, crate::agent::Unavailable> {
     let places = &app.library_cache.playback;
     places
@@ -88,10 +110,19 @@ pub(super) async fn add_to_rows(app: &App, rows: &mut [Value]) {
     let Some(places) = places_for_rows(app).await else {
         return;
     };
+    let mut fleet = None;
     for row in rows.iter_mut().filter(|row| listened(row)) {
-        if let Some(progress) = row["artifact_id"].as_str().and_then(|id| places.get(id)) {
-            row["playback_progress"] = json!(progress);
+        let id = row["artifact_id"].as_str().unwrap_or("");
+        let Some(mut place) = places.get(id) else {
+            continue;
+        };
+        if place.revision.is_none() || place.revision != row["history_revision"].as_u64() {
+            let fleet = fleet.get_or_insert_with(|| Fleet::of(app));
+            if let Some(member) = fleet.holder(id, true) {
+                place = standing(&member.agent.view().books, id, place);
+            }
         }
+        row["playback_progress"] = json!(place);
     }
 }
 
@@ -105,7 +136,8 @@ pub(super) async fn add_to_selected(app: &App, items: &mut [PreparedArtifact]) {
         return;
     };
     for item in items.iter_mut().filter(|item| listened(item)) {
-        item.playback = places.get(&item.artifact_id);
+        let place = places.get(&item.artifact_id);
+        item.playback = place.map(|place| standing(&item.view.books, &item.artifact_id, place));
     }
 }
 
@@ -177,8 +209,23 @@ pub(super) async fn read(
     principal: &Principal,
     headers: &HeaderMap,
 ) -> Result<Value, ApiError> {
-    audio_maker(app, id, principal, headers).await?;
-    Ok(json!({ "playback_progress": places(app).await?.get(id) }))
+    let member = audio_maker(app, id, principal, headers).await?;
+    let place = places(app).await?.get(id);
+    let place = place.map(|place| standing(&member.agent.view().books, id, place));
+    Ok(json!({ "playback_progress": place }))
+}
+
+/// A report with the revision it is of. One the artifact never had is a mistake of the device.
+fn played(
+    report: PlaybackReport,
+    shown: u64,
+    payload: &Map<String, Value>,
+) -> Result<PlaybackReport, ApiError> {
+    if report.revision.is_some_and(|played| played > shown) {
+        let why = format!("the artifact has no such revision: it is at revision {shown}");
+        return Err(refused(StatusCode::BAD_REQUEST, why));
+    }
+    Ok(report.of(shown, payload))
 }
 
 /// `PUT /artifacts/<id>/playback-progress`: answered with the place that stands, which is the
@@ -200,13 +247,21 @@ pub(super) async fn write(
         let _turn = places.writes.lock().await;
         let current = places.get(&id);
         let now = app.clock.now_ms();
+        let view = member.agent.view();
+        let book = &view.books.artifacts;
+        let report = match book.any(&id) {
+            Some(artifact) => played(report, book.current_revision(artifact), &artifact.payload)?,
+            None => report,
+        };
+        let stands = |place| standing(&view.books, &id, place);
         let Some(next) = report.over(current.as_ref(), now) else {
-            return Ok(json!({ "playback_progress": current, "changed": false }));
+            return Ok(json!({ "playback_progress": current.map(stands), "changed": false }));
         };
         let stored = serde_json::to_vec(&next)
             .map_err(|why| refused(StatusCode::INTERNAL_SERVER_ERROR, why.to_string()))?;
         app.fleet.keep(PROGRESS, id.clone(), Some(stored)).await?;
         places.hold([(id.clone(), next.clone())]);
+        let next = stands(next);
         app.hub.ephemeral(
             json!({
                 "type": "artifact-playback-progress",

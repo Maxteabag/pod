@@ -204,7 +204,8 @@ fn text_of(call: &ToolCall, file: &str, what: &str) -> Result<String, String> {
 /// `create-form SESSION TITLE HTML_FILE SCHEMA_FILE --version V --artifact-id ID
 /// [--summary S] [--connect HTTPS_ORIGIN]... [--dry-run]`: a page that asks its user for
 /// answers, with the schema that says what an answer is. The Host reads both files where
-/// the tool was called. A form is made once: its id is the agent's to choose and to keep.
+/// the tool was called. Its id is the agent's to choose and to keep: under the id of a form that
+/// is there, the form gets its next version.
 async fn create_form(
     app: &App,
     call: &ToolCall,

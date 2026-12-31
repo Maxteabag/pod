@@ -39,7 +39,7 @@ fn restart_and_both_republish_orders_leave_the_old_id_gone() {
         let name = old.asset.blob();
         store.publish(old.clone(), b"image").unwrap();
         store.favorite(&old.asset.asset_id, true, 15).unwrap();
-        assert!(store.delete(&old.asset.asset_id, "owner", 18).unwrap().1);
+        assert!(store.delete(&old.asset.asset_id, "owner", 18, false).unwrap().1);
         assert_eq!(blobs.len(&name).unwrap(), Some(5));
         // The store is reopened before the durable removal can be delivered.
         drop(store);
@@ -62,7 +62,7 @@ fn restart_and_both_republish_orders_leave_the_old_id_gone() {
         }
         assert_eq!(store.read(&new.asset.asset_id, 0, 5).unwrap(), b"image");
         check_removed(&store);
-        let (kept, changed) = store.delete(&old.asset.asset_id, "later", 99).unwrap();
+        let (kept, changed) = store.delete(&old.asset.asset_id, "later", 99, false).unwrap();
         assert!(!changed);
         assert_eq!(
             kept.deletion.unwrap(),
@@ -73,10 +73,51 @@ fn restart_and_both_republish_orders_leave_the_old_id_gone() {
         );
         store.release_due();
         assert_eq!(blobs.len(&name).unwrap(), Some(5));
-        store.delete(&new.asset.asset_id, "owner", 100).unwrap();
+        store.delete(&new.asset.asset_id, "owner", 100, false).unwrap();
         store.release_due();
         assert_eq!(blobs.len(&name).unwrap(), None);
     }
+}
+
+#[test]
+fn a_picture_an_artifact_shows_leaves_the_gallery_and_keeps_its_bytes() {
+    let path = std::path::Path::new("gallery-shown");
+    let database = MemKeyValue::new();
+    let blobs = MemBlobs::new().open(path).unwrap();
+    let open = || Store::open(database.open(path).unwrap(), blobs.clone()).unwrap();
+    let mut store = open();
+    let (shown, twin) = (image(1, 11, "digest"), image(2, 22, "digest"));
+    let (id, name) = (shown.asset.asset_id.as_str(), shown.asset.blob());
+    store.publish(shown.clone(), b"image").unwrap();
+    store.publish(twin.clone(), b"image").unwrap();
+    store.recover(true);
+    assert!(store.delete(id, "owner", 30, true).unwrap().1);
+    // Another picture with the same bytes goes; this one's stay, after a restart too.
+    store.delete(&twin.asset.asset_id, "owner", 31, false).unwrap();
+    store.release_due();
+    drop(store);
+    let mut store = open();
+    store.recover(true);
+    store.release_due();
+    assert_eq!(store.read(id, 0, 5).unwrap(), b"image");
+    let target = store.stream_target(id).unwrap();
+    assert_eq!(store.index.page("oak", false, "", 10).unwrap().total, 0);
+    assert_eq!(store.index.deleted("oak", 0, 10, 99).deleted.len(), 2);
+    assert_eq!(store.index.still_shown(), [id]);
+    // Deleting it once more changes nothing.
+    assert!(!store.delete(id, "owner", 40, false).unwrap().1);
+    assert_eq!(store.content(id).unwrap().1, 5);
+    // Then nothing shows it any more.
+    assert!(store.let_go(id).unwrap());
+    assert!(!store.let_go(id).unwrap());
+    assert!(target.tombstones.is_removed(id, target.generation));
+    store.release_due();
+    assert_eq!(blobs.len(&name).unwrap(), None);
+    assert!(matches!(
+        store.content(id),
+        Err(Failure::Refused(Refusal::Removed(30)))
+    ));
+    assert!(open().index.still_shown().is_empty());
 }
 
 #[test]
@@ -134,7 +175,7 @@ fn media_gallery_storage_cost_at_300_and_30000_assets() {
             let key = row.asset.asset_id.clone();
             store.publish(row, b"image").unwrap();
             let t = Instant::now();
-            assert!(store.delete(&key, "owner", count as i64).unwrap().1);
+            assert!(store.delete(&key, "owner", count as i64, false).unwrap().1);
             store.release_due();
             samples[2].push(t.elapsed().as_micros());
         }
@@ -218,7 +259,7 @@ fn stream_target_tracks_mid_stream_tombstones_without_revisiting_the_writer() {
             .is_removed(&second.asset.asset_id, target_second.generation)
     );
 
-    store.delete(&first.asset.asset_id, "owner", 30).unwrap();
+    store.delete(&first.asset.asset_id, "owner", 30, false).unwrap();
     assert!(
         target_first
             .tombstones

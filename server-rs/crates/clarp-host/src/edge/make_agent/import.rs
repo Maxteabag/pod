@@ -13,8 +13,8 @@ pub(in crate::edge) struct ImportRequest {
     /// its goal as `GET /task-plan/document` gave them.
     #[serde(default)]
     pub(super) plans: Vec<MovedPlan>,
-    /// Its library, each artifact as the other Host's `GET /artifacts` gave it, a report
-    /// with its versions as `GET /artifacts/<id>/revisions` gave them.
+    /// Its library, each artifact whole as the other Host's `GET /artifacts` gave it, with what
+    /// it was as `GET /artifacts/<id>/revisions` gave each revision.
     #[serde(default)]
     pub(super) library: Vec<MovedArtifact>,
     /// The picture it has of its own there, in base64, as `GET /avatars/<agent>` gave it.

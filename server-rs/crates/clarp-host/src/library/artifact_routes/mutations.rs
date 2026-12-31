@@ -474,6 +474,10 @@ pub(in crate::library) async fn changed_as(
     let done = change_form(app, member, &artifact_id, want)
         .await?
         .map_err(conflict)?;
+    if action == "discard" && done.changed {
+        // The pictures that were kept for its sake.
+        crate::media_manage::let_go_unshown(app).await;
+    }
     let artifact = shown(app, done.artifact, "", capable).await;
     Ok(json!({ "artifact": artifact, "changed": done.changed }))
 }

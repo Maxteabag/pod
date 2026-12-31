@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 
 use crate::media::MediaBook;
 
-use super::validate::require_published;
+use super::validate::{media_id, require_published};
 use super::{Refused, SAFE_INTEGER, Why, chapter_thumbnails};
 
 pub(super) fn bad(message: impl Into<String>) -> Refused {
@@ -27,6 +27,16 @@ pub(super) fn bad(message: impl Into<String>) -> Refused {
 
 fn invalid(path: &str, field: &str) -> Refused {
     bad(format!("invalid payload {path}.{field}"))
+}
+
+/// What the files that chapters name are held against.
+#[derive(Clone, Copy)]
+pub(super) enum Files<'a> {
+    /// Those their agent published: chapters are made of nothing else.
+    Published(&'a MediaBook),
+    /// Nothing: they were held against them when they were published, and only how they are
+    /// named is read again.
+    Named,
 }
 
 /// A chapter or a heading as it was sent, in the order of the whole book.
@@ -266,7 +276,7 @@ fn find_sections(rows: &mut [Row], main: &str) -> Result<(), Refused> {
 }
 
 /// A chapter as it is kept, and its length where that is known.
-fn chapter(row: &Row, published: &MediaBook) -> Result<(Map<String, Value>, Option<i64>), Refused> {
+fn chapter(row: &Row, files: Files<'_>) -> Result<(Map<String, Value>, Option<i64>), Refused> {
     let path = &row.path;
     let string = |field: &str| {
         row.fields
@@ -298,8 +308,12 @@ fn chapter(row: &Row, published: &MediaBook) -> Result<(Map<String, Value>, Opti
         return Err(invalid(path, "file_name"));
     }
     if let Some(url) = string("url")?.filter(|url| !url.is_empty()) {
-        require_published("audio", url, mime, name, published)
-            .map_err(|why| bad(format!("payload {path}: {}", why.message)))?;
+        match files {
+            Files::Published(published) => require_published("audio", url, mime, name, published)
+                .map_err(|why| bad(format!("payload {path}: {}", why.message)))?,
+            Files::Named if media_id(url).is_none() => return Err(invalid(path, "url")),
+            Files::Named => {}
+        }
     }
     // A part is often given the length of all it holds. What is below it is counted there.
     if let Some(by) = row.ends_by {
@@ -311,7 +325,7 @@ fn chapter(row: &Row, published: &MediaBook) -> Result<(Map<String, Value>, Opti
         kept.remove(field);
     }
     kept.insert("title".into(), json!(title));
-    if let Some(url) = chapter_thumbnails::of(&row.fields, path, published)? {
+    if let Some(url) = chapter_thumbnails::of(&row.fields, path, files)? {
         kept.insert(chapter_thumbnails::FIELD.into(), json!(url));
     }
     for (field, value) in [("end_ms", end), ("duration_ms", duration)] {
@@ -328,9 +342,13 @@ pub(super) fn normalize(
     payload: &mut Map<String, Value>,
     published: &MediaBook,
 ) -> Result<(), Refused> {
-    if kind != "audio" {
-        return Ok(());
+    match kind {
+        "audio" => read(payload, Files::Published(published)),
+        _ => Ok(()),
     }
+}
+
+fn read(payload: &mut Map<String, Value>, files: Files<'_>) -> Result<(), Refused> {
     let sections = match payload.remove(AUDIO_SECTIONS) {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::Array(sections)) => sections,
@@ -371,13 +389,13 @@ pub(super) fn normalize(
                 ("title".to_owned(), json!(row.title()?)),
                 ("first_chapter_index".to_owned(), json!(chapters.len())),
             ]);
-            if let Some(url) = chapter_thumbnails::of(&row.fields, &row.path, published)? {
+            if let Some(url) = chapter_thumbnails::of(&row.fields, &row.path, files)? {
                 heading.insert(chapter_thumbnails::FIELD.into(), json!(url));
             }
             places.push((headings.len(), None));
             headings.push(heading);
         } else {
-            let (kept, duration) = chapter(row, published)?;
+            let (kept, duration) = chapter(row, files)?;
             places.push((chapters.len(), duration));
             chapters.push(kept);
         }
@@ -436,13 +454,23 @@ pub(super) fn normalize(
     Ok(())
 }
 
-/// Whether the chapters a payload names are ones this Host has checked: against the files its
-/// agent published, they read back as themselves.
-pub(super) fn hold(kind: &str, payload: &Map<String, Value>, published: &MediaBook) -> bool {
+/// Whether chapters that were published once can be shown: they read back as themselves, and
+/// `here` knows every file they play. A picture that is gone by now is no reason to hide them.
+pub(super) fn hold(
+    kind: &str,
+    payload: &Map<String, Value>,
+    here: &dyn Fn(&str) -> bool,
+) -> bool {
+    let Some(chapters) = payload.get("chapters").filter(|_| kind == "audio") else {
+        return false;
+    };
     let mut checked = payload.clone();
-    kind == "audio"
-        && payload.contains_key("chapters")
-        && normalize(kind, &mut checked, published).is_ok()
+    let mut played = chapters.as_array().into_iter().flatten().filter_map(|chapter| {
+        let url = chapter["url"].as_str()?;
+        (!url.is_empty()).then_some(url)
+    });
+    played.all(|url| media_id(url).is_some_and(here))
+        && read(&mut checked, Files::Named).is_ok()
         && &checked == payload
 }
 

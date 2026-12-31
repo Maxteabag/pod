@@ -205,12 +205,24 @@ fn a_move_wants_the_agents_own_files_as_its_own_and_what_it_names_besides() {
         json!({ "asset_id": "asset_old", "source_name": "old.png", "caption": "",
                 "created_by": "Alice", "mime_type": "image/png", "created_at": 10 }),
     ];
-    // A film made of its own file, with a still that is one of its pictures; a report
-    // whose page shows another agent's picture; notes that name nothing.
+    // A film made of its own file, with a still that is one of its pictures, and what it was
+    // made of before; a book whose chapters have files of their own; a report whose page shows
+    // another agent's picture; notes that name nothing.
+    let film = |file: &str| {
+        json!({ "url": format!("/media/{file}"), "file_name": "film.mp4", "mime_type": "video/mp4",
+                "thumbnail_url": "/media/asset_old" })
+    };
     let library = [
-        json!({ "artifact": { "type": "video", "created_at": 20, "payload": {
-            "url": "/media/asset_film", "file_name": "film.mp4", "mime_type": "video/mp4",
-            "thumbnail_url": "/media/asset_old" } }, "revisions": [] }),
+        json!({ "artifact": { "type": "video", "created_at": 20, "payload": film("asset_film") },
+                "revisions": [
+                    { "created_at": 25, "payload": film("asset_film") },
+                    { "created_at": 20, "payload": film("asset_first") } ] }),
+        json!({ "artifact": { "type": "audio", "created_at": 40, "payload": {
+            "url": "/media/asset_one", "file_name": "one.mp3", "mime_type": "audio/mpeg",
+            "chapters": [
+                { "title": "One", "url": "/media/asset_one", "mime_type": "audio/mpeg" },
+                { "title": "Two", "url": "/media/asset_two", "file_name": "two.mp3" },
+                { "title": "Three" } ] } } }),
         json!({ "artifact": { "type": "html_form", "payload": {
             "content": "<img src=\"/media/asset_theirs\">" } },
             "revisions": [{ "payload": { "content": "<img src='/media/asset_before'>" } }] }),
@@ -237,6 +249,9 @@ fn a_move_wants_the_agents_own_files_as_its_own_and_what_it_names_besides() {
             ("asset_old", "old.png", "image/png", Some(10)),
             ("asset_new", "new.png", "image/png", Some(30)),
             ("asset_film", "film.mp4", "video/mp4", Some(20)),
+            ("asset_first", "film.mp4", "video/mp4", Some(20)),
+            ("asset_one", "one.mp3", "audio/mpeg", Some(40)),
+            ("asset_two", "two.mp3", "", Some(40)),
         ]
     );
     assert_eq!(
@@ -511,7 +526,7 @@ fn a_files_only_retry_finishes_a_held_move() {
             ),
             ("GET /task-plans?session=chat", 200, json!({})),
             (
-                "GET /artifacts?session=chat&order=created&limit=500&offset=0",
+                "GET /artifacts?session=chat&order=created&full=1&limit=500&offset=0",
                 200,
                 json!({}),
             ),

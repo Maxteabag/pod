@@ -37,10 +37,10 @@ pub(in crate::admin) struct Wanted {
 /// The files a move wants, each once.
 ///
 /// First the agent's own. Its pictures, as the Host it is on lists them, the oldest first.
-/// Then the files its recordings, films and documents in the library are made of: that Host
-/// let it make them of its own files only, under the name and the kind the artifact says,
-/// so that much is known of them, and the time is the artifact's, which was made right
-/// after its file.
+/// Then the files its recordings with their chapters, its films and its documents in the library
+/// are made of, and were made of in each earlier revision: that Host let it make them of its own
+/// files only, under the name and the kind the artifact says, so that much is known of them, and
+/// the time is that of the revision, which was made right after its file.
 ///
 /// Then whatever else its library, its plans and its conversation name. Such a file may be
 /// another agent's, which this agent shows: it comes along, and is not made this agent's.
@@ -70,23 +70,30 @@ pub(in crate::admin) fn wanted(
             });
         }
     }
-    for artifact in library.iter().map(|entry| &entry["artifact"]) {
-        let of_a_file = ["audio", "video", "file"]
-            .iter()
-            .any(|kind| artifact["type"] == *kind);
-        let payload = &artifact["payload"];
-        let id = payload["url"]
-            .as_str()
-            .and_then(|url| url.strip_prefix("/media/"))
-            .unwrap_or("");
-        if of_a_file && plain(id) && !wanted.iter().any(|want| want.id == id) {
-            wanted.push(Wanted {
-                id: id.to_string(),
-                name: text(&payload["file_name"]),
-                mime: text(&payload["mime_type"]),
-                created_at: artifact["created_at"].as_i64(),
-                ..Wanted::default()
-            });
+    // What an artifact is made of now, and what it was made of in each revision before.
+    let made_of = library.iter().flat_map(|entry| {
+        let earlier = entry["revisions"].as_array().into_iter().flatten();
+        let all = std::iter::once(&entry["artifact"]).chain(earlier);
+        all.map(|shown| (&entry["artifact"]["type"], shown))
+    });
+    for (kind, shown) in made_of {
+        if !["audio", "video", "file"].iter().any(|one| kind == one) {
+            continue;
+        }
+        let payload = &shown["payload"];
+        let chapters = payload["chapters"].as_array().filter(|_| kind == "audio");
+        for part in std::iter::once(payload).chain(chapters.into_iter().flatten()) {
+            let url = part["url"].as_str().unwrap_or("");
+            let id = url.strip_prefix("/media/").unwrap_or("");
+            if plain(id) && !wanted.iter().any(|want| want.id == id) {
+                wanted.push(Wanted {
+                    id: id.to_string(),
+                    name: text(&part["file_name"]),
+                    mime: text(&part["mime_type"]),
+                    created_at: shown["created_at"].as_i64(),
+                    ..Wanted::default()
+                });
+            }
         }
     }
     let mut named: Vec<String> = Vec::new();

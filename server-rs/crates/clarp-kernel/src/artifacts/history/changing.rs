@@ -1,11 +1,11 @@
 //! What a change makes of an artifact's history, and how an earlier revision is brought back.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use clarp_artifacts::native_ui;
 use serde_json::{Map, Value, json};
 
-use super::super::{Artifact, ArtifactBook, Ctx, Refused, chapters, refuse, render_spec};
+use super::super::{Artifact, ArtifactBook, Ctx, Made, Refused, chapters, refuse, render_spec};
 use super::{
     Author, Change, Fresh, NOT_RESTORABLE, Page, REVISION_NOT_FOUND, REVISION_NOT_KEPT, Revision,
     RevisionRecord, changed_since, files_in, files_named, keeps_history, refusal, written,
@@ -97,6 +97,21 @@ impl ArtifactBook {
         fresh
     }
 
+    /// What publishing a version comes to: one that says what the artifact says already changes
+    /// nothing, and the artifact stays as it is, the time it was changed with it.
+    pub fn unless_said(&self, made: Made) -> Made {
+        let next = &made.artifact;
+        let same = |now: &&Artifact| now.status == next.status && now.says(next, true);
+        match self.get(&next.artifact_id).filter(same) {
+            Some(now) => Made {
+                artifact: now.clone(),
+                changed: false,
+                ..made
+            },
+            None => made,
+        }
+    }
+
     /// An earlier revision brought back: the artifact says what it said then, as a new revision.
     /// Its state and the answers it was given stay as they are. Answers the artifact, and whether
     /// that changes anything: one that says the same already is left as it is.
@@ -157,7 +172,9 @@ impl ArtifactBook {
             summary: revision.summary.clone(),
             version_label: revision.version_label.clone(),
             page: revision.page.clone(),
-            audio_chapters_validated: chapters::hold(&current.kind, &payload, ctx.published),
+            audio_chapters_validated: chapters::hold(&current.kind, &payload, &|id| {
+                ctx.published.get(id).is_some()
+            }),
             payload,
             ..current.clone()
         };
@@ -175,24 +192,34 @@ impl ArtifactBook {
         Ok((next, true))
     }
 
-    /// The artifact that names a published file, now or in any revision of it. One that was
-    /// discarded names nothing: discarding it is what lets its files go.
-    pub fn using(&self, file: &str) -> Option<&Artifact> {
-        let names = |payload: &Map<String, Value>| {
-            let mut found = BTreeSet::new();
-            for value in payload.values() {
-                files_named(value, &|id| id == file, &mut found);
+    /// An artifact for each of these published files that one names, now or in any revision of it.
+    /// One that was discarded names nothing: discarding it is what lets its files go. `page` reads
+    /// the page of a report that no row tells the files of.
+    pub fn naming(
+        &self,
+        files: &BTreeSet<String>,
+        page: &dyn Fn(&Page) -> Option<String>,
+    ) -> BTreeMap<String, &Artifact> {
+        let mut named = BTreeMap::new();
+        for artifact in self.artifacts().filter(|artifact| artifact.deleted_at.is_none()) {
+            let rows = self.rows(&artifact.artifact_id);
+            let mut found: BTreeSet<String> = rows.iter().flat_map(|row| row.files.clone()).collect();
+            let older = artifact.revisions.iter().map(|old| &old.payload);
+            for value in older.chain([&artifact.payload]).flat_map(Map::values) {
+                files_named(value, &|id| files.contains(id), &mut found);
             }
-            found.contains(file)
-        };
-        self.artifacts()
-            .filter(|artifact| artifact.deleted_at.is_none())
-            .find(|artifact| {
-                let rows = self.rows(&artifact.artifact_id);
-                rows.iter().any(|row| row.files.iter().any(|id| id == file))
-                    || names(&artifact.payload)
-                    || artifact.revisions.iter().any(|old| names(&old.payload))
-            })
+            let told = |page: &&Page| rows.iter().any(|row| row.page.as_ref() == Some(page));
+            let pages = artifact.revisions.iter().map(|old| &old.page);
+            for unread in pages.chain(&artifact.page).filter(|page| !told(page)) {
+                if let Some(content) = page(unread) {
+                    files_in(&content, &|_| false, &mut found);
+                }
+            }
+            for file in found.into_iter().filter(|file| files.contains(file)) {
+                named.entry(file).or_insert(artifact);
+            }
+        }
+        named
     }
 
     /// Fails when the artifact is not at the revision its caller read.

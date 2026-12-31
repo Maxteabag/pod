@@ -228,6 +228,14 @@ fn required_fields(kind: &str) -> &'static [&'static str] {
     }
 }
 
+/// The id of a published file in the address this Host serves it at. None for an address of
+/// anything else.
+pub(super) fn media_id(url: &str) -> Option<&str> {
+    let plain = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-';
+    url.strip_prefix("/media/")
+        .filter(|id| (1..=180).contains(&id.len()) && id.bytes().all(plain))
+}
+
 /// Refuses a recording, a film or a file that does not name a file its agent published, as
 /// what that file is. A chapter may leave the media's MIME and filename implicit.
 pub(super) fn require_published(
@@ -247,14 +255,7 @@ pub(super) fn require_published(
             "{kind} artifact mime_type must start with {begins}"
         ));
     }
-    // Where this Host serves a published file, and nowhere else.
-    let plain = |id: &&str| {
-        (1..=180).contains(&id.len())
-            && id
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
-    };
-    let Some(asset_id) = url.strip_prefix("/media/").filter(plain) else {
+    let Some(asset_id) = media_id(url) else {
         return refuse(format!(
             "{kind} artifact url must be a same-origin media path"
         ));

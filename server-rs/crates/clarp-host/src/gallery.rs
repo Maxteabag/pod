@@ -139,7 +139,7 @@ impl Store {
         for (_, raw) in db.list(IMAGES)? {
             let image: Image = serde_json::from_slice(&raw)
                 .map_err(|why| Failure::Store(format!("bad kept media row: {why}")))?;
-            if image.deletion.is_some() {
+            if image.gone().is_some() {
                 tombstones.mark(&image.asset.asset_id);
             }
             index.apply(image);
@@ -187,7 +187,7 @@ impl Store {
             self.db.put_together(&writes)?;
         }
         for image in pending {
-            if image.deletion.is_some() {
+            if image.gone().is_some() {
                 self.tombstones.mark(&image.asset.asset_id);
             }
             self.index.apply(image);
@@ -336,23 +336,54 @@ impl Store {
         Ok((updated, true))
     }
 
-    pub fn delete(&mut self, id: &str, by: &str, now: i64) -> Result<(Image, bool), Failure> {
+    /// Takes a picture out of the gallery, and its bytes away unless an artifact still shows it.
+    pub fn delete(
+        &mut self,
+        id: &str,
+        by: &str,
+        now: i64,
+        still_shown: bool,
+    ) -> Result<(Image, bool), Failure> {
         let current = self.index.get(id).ok_or(Refusal::Unknown)?;
-        let Some(updated) = current.delete(by, now)? else {
-            self.tombstones.mark(id);
-            self.due.insert(current.asset.blob());
-            return Ok((current.clone(), false));
+        let Some(updated) = current.delete(by, now, still_shown)? else {
+            let current = current.clone();
+            if current.gone().is_some() {
+                self.tombstones.mark(id);
+                self.due.insert(current.asset.blob());
+            }
+            return Ok((current, false));
         };
-        let blob = updated.asset.blob();
+        if still_shown {
+            self.db.put_together(&[Self::record(&updated)?])?;
+            self.index.apply(updated.clone());
+        } else {
+            self.give_up(&updated)?;
+        }
+        Ok((updated, true))
+    }
+
+    /// Writes down that the bytes of a picture go, unless another one has the same.
+    fn give_up(&mut self, image: &Image) -> Result<(), Failure> {
+        let blob = image.asset.blob();
         self.db.put_together(&[
-            Self::record(&updated)?,
+            Self::record(image)?,
             (REMOVALS.to_owned(), blob.clone(), Some(Vec::new())),
         ])?;
-        self.tombstones.mark(id);
-        self.index.apply(updated.clone());
+        self.tombstones.mark(&image.asset.asset_id);
+        self.index.apply(image.clone());
         self.due.insert(blob.clone());
         self.pending.insert(blob);
-        Ok((updated, true))
+        Ok(())
+    }
+
+    /// No artifact shows this picture any more, and the gallery let go of it before. Answers
+    /// whether its bytes were waiting for that.
+    pub fn let_go(&mut self, id: &str) -> Result<bool, Failure> {
+        let Some(image) = self.index.get(id).and_then(Image::let_go) else {
+            return Ok(false);
+        };
+        self.give_up(&image)?;
+        Ok(true)
     }
 
     /// A concurrent publish is ordered against this check and unlink by the writer. Disk
@@ -402,7 +433,7 @@ impl Store {
 
     pub fn content(&self, id: &str) -> Result<(Image, u64), Failure> {
         let image = self.index.get(id).ok_or(Refusal::Unknown)?;
-        if let Some(deletion) = &image.deletion {
+        if let Some(deletion) = image.gone() {
             return Err(Refusal::Removed(deletion.at).into());
         }
         let total = self
@@ -432,7 +463,7 @@ impl Store {
     /// sends another chunk even if another image has the same bytes.
     pub fn read(&self, id: &str, offset: u64, most: usize) -> Result<Vec<u8>, Failure> {
         let image = self.index.get(id).ok_or(Refusal::Unknown)?;
-        if let Some(deletion) = &image.deletion {
+        if let Some(deletion) = image.gone() {
             return Err(Refusal::Removed(deletion.at).into());
         }
         Ok(self.blobs.read(&image.asset.blob(), offset, most)?)

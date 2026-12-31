@@ -6,13 +6,11 @@
 //! anew. An artifact keeps its id, its times, its state and its history, with who wrote each
 //! revision; a request to the user is as open or as answered as it was, and an answer that still
 //! waited to be told to its agent is told here; pages and earlier payloads are kept beside the
-//! log like any others.
+//! log like any others. The files it names come after it.
 
 use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
-
-use crate::media::MediaBook;
 
 use super::decisions::{Decision, Delivery};
 use super::history::{self, Author, Blob, Fresh, RevisionRecord};
@@ -129,7 +127,6 @@ fn was(
     artifact_id: &str,
     kind: &str,
     given: &[Value],
-    published: &MediaBook,
     pages: &mut Vec<String>,
 ) -> Result<Vec<Fresh>, Refused> {
     let number = |shown: &Value| shown.get("revision").and_then(Value::as_u64).unwrap_or(0);
@@ -150,7 +147,8 @@ fn was(
         }
         let last = was.last().map_or(0, |last| last.record.revision.number);
         let mut files = BTreeSet::new();
-        let known = |id: &str| published.get(id).is_some();
+        // None of its files is here yet: one that is named by its id alone is known by its form.
+        let known = |id: &str| id.starts_with("asset_");
         for value in payload.values().chain(shown.get("payload")) {
             history::files_named(value, &known, &mut files);
         }
@@ -191,7 +189,6 @@ impl ArtifactBook {
         shown: &Value,
         revisions: &[Value],
         taken: &dyn Fn(&str) -> bool,
-        published: &MediaBook,
     ) -> Result<Arrived, Refused> {
         let artifact_id = text(shown, "artifact_id");
         if !valid_id(&artifact_id) {
@@ -213,11 +210,16 @@ impl ArtifactBook {
         // A page is kept beside the log, and the artifact names it: its own, and every one
         // it had.
         let given = shown.get("payload").and_then(Value::as_object);
-        let (mut payload, content) = brought(&kind, given)?;
-        let page = content.as_deref().map(Page::of);
+        let (payload, content) = brought(&kind, given)?;
+        let lost = kind == "html_form" && truth(shown, "content_missing");
+        let content = content.filter(|_| !lost);
+        let page = match lost {
+            true => Some(Page::lost()),
+            false => content.as_deref().map(Page::of),
+        };
         let mut pages: Vec<String> = content.into_iter().collect();
         let revisions = if history::keeps_history(&kind) {
-            was(&artifact_id, &kind, revisions, published, &mut pages)?
+            was(&artifact_id, &kind, revisions, &mut pages)?
         } else {
             Vec::new()
         };
@@ -228,17 +230,9 @@ impl ArtifactBook {
             }
             _ => None,
         };
-        let mut audio_chapters_validated = false;
-        if kind == "audio" && payload.contains_key("chapters") {
-            let mut checked = payload.clone();
-            super::chapter_thumbnails::drop_lost(&mut checked, published);
-            if super::chapters::normalize(&kind, &mut checked, published).is_ok() {
-                payload = checked;
-                audio_chapters_validated = true;
-            }
-        }
         let artifact = Artifact {
-            audio_chapters_validated,
+            // A Host shows no others than those it checked. What they play follows them here.
+            audio_chapters_validated: super::chapters::hold(&kind, &payload, &|_| true),
             artifact_id,
             agent_id: maker.agent_id.to_string(),
             library_id: format!("agent:{}", maker.agent_id),

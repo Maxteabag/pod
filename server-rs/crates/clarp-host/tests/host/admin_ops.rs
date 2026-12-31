@@ -191,6 +191,8 @@ fn admin_doctor_backup_skills_and_release_guidance_work_end_to_end() {
     assert!(stdout.contains("OK    Host:"), "{stdout}");
     assert!(stdout.contains("OK    Data:"), "{stdout}");
     assert!(stdout.contains("OK    Agents:"), "{stdout}");
+    let history = "OK    Artifact history: 0.0 MiB, and 0.0 MiB in files only earlier versions use";
+    assert!(stdout.contains(history), "{stdout}");
     for cli in ["Claude Code:", "Codex:", "OpenCode:"] {
         assert!(stdout.contains(cli), "{cli} {stdout}");
     }
@@ -216,6 +218,10 @@ fn admin_doctor_backup_skills_and_release_guidance_work_end_to_end() {
     assert!(report["agents"]["total"].as_u64().unwrap_or(0) >= 1);
     assert_eq!(report["agents"]["broken"], json!([]));
     assert!(report["open_files"]["open"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(
+        report["disk"]["artifact_history"],
+        json!({ "bytes": 0, "earlier_files_bytes": 0 })
+    );
 
     // 2. `clarp-admin backup create` takes the owner's token or an agent's turn
     let backup_dir = place.root.join("backup-out");

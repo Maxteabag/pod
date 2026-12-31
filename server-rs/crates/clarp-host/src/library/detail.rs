@@ -311,8 +311,11 @@ impl Source {
         };
         // A missing file can reappear. Never retain the empty fallback in its place.
         let remember = fill.is_some() && (self.artifact.page.is_none() || page.is_some());
-        if self.artifact.page.is_some() && page.is_none() && format != Format::Html {
-            eprintln!("clarp-host: the page of a report is not where it is kept");
+        if self.artifact.page.is_some() && page.is_none() && format == Format::Html {
+            let why = "the page of this report is not kept on this computer".to_owned();
+            let current = self.artifact.revision.max(1);
+            let code = history::REVISION_NOT_KEPT;
+            return Err(versions::refused(code, Some(current), why));
         }
         let now = app.clock.now_ms();
         let encode = move || {
@@ -370,12 +373,14 @@ impl Source {
                 if format == Format::Flat {
                     row = pages::represented(row, "flat-v1");
                 }
-                let content = page.unwrap_or_default();
-                let body = if named.is_some() && content.len() >= MIN_TEXT {
+                let large = page.filter(|page| named.is_some() && page.len() >= MIN_TEXT);
+                let body = if let Some(content) = large {
                     encode_page(row, content)?
                 } else {
-                    if named.is_some() {
-                        reports::with_page(&mut row, content);
+                    match (named, page) {
+                        (Some(_), Some(content)) => reports::with_page(&mut row, content),
+                        (Some(_), None) => pages::lost_page(&mut row),
+                        (None, _) => {}
                     }
                     #[derive(Serialize)]
                     struct Envelope {

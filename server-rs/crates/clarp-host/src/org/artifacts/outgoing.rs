@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use clarp_kernel::artifacts::Artifact;
+use clarp_kernel::artifacts::{self, Artifact};
 use clarp_kernel::media::{Asset, MediaBook};
 use clarp_org::{scrub_egress, sha256_hex};
 use clarp_ports::blobs::Blobs;
@@ -19,17 +19,6 @@ use crate::org::server::{MEDIA_MOST, OrgRefusal, Server, too_long};
 const MARKDOWN: &str = "text/markdown";
 /// How a text here names a picture, and the address a file is fetched by.
 const NAMED_BY: [&str; 2] = ["clarp-media://asset/", "/media/"];
-/// Kinds that ask the owner something, or work on this computer: nothing in them is for others
-/// to read.
-const NOT_FOR_OTHERS: [&str; 7] = [
-    "decision",
-    "question",
-    "plan",
-    "widget",
-    clarp_kernel::artifacts::browser_handoffs::KIND,
-    clarp_kernel::artifacts::render_spec::KIND,
-    clarp_artifacts::native_ui::KIND,
-];
 
 /// What was taken out before anything left.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -73,7 +62,7 @@ impl Outgoing {
         page: Option<String>,
         media: &MediaBook,
     ) -> Result<Self, OrgRefusal> {
-        if NOT_FOR_OTHERS.contains(&artifact.kind.as_str()) {
+        if !artifacts::for_others(&artifact.kind) {
             let why = format!(
                 "An artifact of the kind {} cannot be shared with an organization: it asks the \
                  owner something, or works on this computer alone. Share a document, a report or \
@@ -373,10 +362,16 @@ mod tests {
 
     #[test]
     fn what_asks_the_owner_or_works_on_this_computer_is_not_shared() {
-        for kind in NOT_FOR_OTHERS {
-            let refused = Outgoing::of(&artifact(kind, json!({})), None, &MediaBook::new());
-            assert_eq!(refused.unwrap_err().code, "not_shareable", "{kind}");
+        let refused = |kind: &&str| {
+            let made = Outgoing::of(&artifact(kind, json!({})), None, &MediaBook::new());
+            made.is_err_and(|why| why.code == "not_shareable")
+        };
+        let not: Vec<&str> = artifacts::kinds().filter(refused).collect();
+        let native = clarp_artifacts::native_ui::KIND;
+        for kind in ["decision", "question", "plan", "widget", "browser_handoff", "render_spec", native] {
+            assert!(not.contains(&kind), "{kind}");
         }
+        assert_eq!(not.len(), 7, "{not:?}");
     }
 
     #[test]

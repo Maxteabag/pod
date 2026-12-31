@@ -85,11 +85,15 @@ fn the_administrator_exports_a_render_spec_with_its_accepted_answer_as_the_pytho
     let (ours, theirs_now) = (&ours["render_spec"], &answer["export"]["render_spec"]);
     assert_eq!(keys(ours), keys(theirs_now));
     // The row: every field the Python Host gives plus the additive artifact_libraries fields
-    // introduced in contract 268 (`library_id`, `library_name`).
+    // introduced in contract 268 (`library_id`, `library_name`), and the revision it is at and
+    // whether it can be shared, introduced in contract 347.
     assert!(ours["artifact"]["library_id"].is_string(), "{ours}");
     assert!(ours["artifact"]["library_name"].is_string(), "{ours}");
+    assert_eq!(ours["artifact"]["history_revision"], 1, "{ours}");
+    assert_eq!(ours["artifact"]["can_share"], false, "{ours}");
     let mut our_artifact_keys = keys(&ours["artifact"]);
-    our_artifact_keys.retain(|k| k != "library_id" && k != "library_name");
+    let added = ["library_id", "library_name", "history_revision", "can_share"];
+    our_artifact_keys.retain(|key| !added.contains(&key.as_str()));
     assert_eq!(our_artifact_keys, keys(&theirs_now["artifact"]), "{ours}");
     for field in [
         "artifact_id",

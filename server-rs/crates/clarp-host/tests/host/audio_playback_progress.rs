@@ -90,7 +90,7 @@ fn a_place_is_shown_in_every_representation_and_outlives_the_host() {
     );
     assert_eq!(status, 200, "{answer}");
     let first = json!({"position_sec": 312.5, "duration_sec": 600.0, "chapter_index": 1,
-        "updated_at_ms": 1000, "finished": false});
+        "updated_at_ms": 1000, "finished": false, "revision": 1});
     assert_eq!(
         answer,
         json!({ "playback_progress": first, "changed": true })
@@ -184,6 +184,8 @@ fn a_malformed_report_and_a_missing_or_silent_artifact_are_refused() {
         json!({"position_sec": 1, "chapter_index": -1}),
         json!({"position_sec": 1, "updated_at_ms": "now"}),
         json!({"position_sec": 1, "finished": "yes"}),
+        json!({"position_sec": 1, "revision": 0}),
+        json!({"position_sec": 1, "revision": 2}),
     ] {
         let (status, answer) = put(&host, PLACE, &bad);
         assert_eq!(status, 400, "{bad}: {answer}");
@@ -275,4 +277,61 @@ fn a_bound_agents_audio_keeps_its_place_from_whoever_may_not_read_it() {
     });
     assert!(heard.contains("200 OK"), "{heard}");
     assert!(!heard.contains("position_sec"), "{heard}");
+}
+
+#[test]
+fn a_place_belongs_to_the_revision_that_was_played() {
+    let place = Place::new("audio-progress-revision");
+    let host = place.start_with_token(TOKEN);
+    let author = host.new_agent("Audiobook publisher");
+    published(&host, &author);
+    let shows = |position: f64, finished: bool| {
+        let alone = host.get(PLACE)["playback_progress"].clone();
+        shown_everywhere(&host, &alone);
+        assert_eq!((&alone["position_sec"], &alone["finished"]), (&json!(position), &json!(finished)));
+        alone
+    };
+    let change = |body: Value| {
+        let (status, answer) = host.ask("PATCH", "/artifacts/book", Some(&body));
+        assert_eq!(status, 200, "{answer}");
+    };
+    let next = |name: &str, seconds: i64| {
+        let file = upload(&host, &author, name, "audio/mpeg", format!("ID3{name}").as_bytes());
+        change(json!({ "payload": { "url": file["url"], "duration_ms": seconds * 1000,
+                                    "chapters": [{ "title": "All", "start_ms": 0 }] } }));
+    };
+    put(&host, PLACE, &json!({ "position_sec": 312.5, "chapter_index": 1 }));
+    change(json!({ "title": "A better title" }));
+    assert_eq!(shows(312.5, false)["chapter_index"], 1, "it plays what it played");
+
+    // The new recording ends before the place: it begins there from the start.
+    next("short.mp3", 200);
+    let begins = shows(0.0, false);
+    assert!(begins["chapter_index"].is_null(), "{begins}");
+    assert_eq!(begins["revision"], 1);
+    // A device that has not noticed goes on in the old one, and moves nobody in the new one.
+    let (_, still) = put(&host, PLACE, &json!({ "position_sec": 320, "chapter_index": 1 }));
+    assert_eq!((&still["changed"], &still["playback_progress"]["position_sec"]), (&json!(true), &json!(0.0)));
+    shows(0.0, false);
+    // One that says what it plays is taken at its word.
+    let (_, heard) = put(&host, PLACE, &json!({ "position_sec": 150, "revision": 1 }));
+    assert_eq!(heard["playback_progress"]["revision"], 1);
+    shows(150.0, false);
+    let (_, heard) = put(&host, PLACE, &json!({ "position_sec": 200, "finished": true }));
+    assert_eq!(heard["playback_progress"]["revision"], 3);
+    shows(200.0, true);
+
+    // Another title leaves it heard. Another recording is one nobody has heard.
+    change(json!({ "title": "The best title" }));
+    shows(200.0, true);
+    next("long.mp3", 900);
+    shows(0.0, false);
+    // The one that was heard is brought back, and is heard as it was, after a restart too.
+    let back = json!({ "revision": 3 });
+    assert_eq!(host.ask("POST", "/artifacts/book/restore", Some(&back)).0, 200);
+    shows(200.0, true);
+    host.kill();
+    let host = place.start_with_token(TOKEN);
+    let kept = host.get(PLACE)["playback_progress"].clone();
+    assert_eq!((&kept["position_sec"], &kept["revision"]), (&json!(200.0), &json!(3)));
 }

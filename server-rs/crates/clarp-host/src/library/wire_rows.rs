@@ -46,6 +46,8 @@ pub(super) struct WireArtifactRow<'a> {
     pub(super) full: bool,
     pub(super) capable: render_spec::Access,
     pub(super) page_content: Option<&'a str>,
+    /// The page is not where it is kept, and the row says so.
+    pub(super) page_lost: bool,
     pub(super) attention_bucket: Option<&'static str>,
     pub(super) hydrated_plan: Option<&'a Value>,
     pub(super) playback: Option<&'a PlaybackProgress>,
@@ -256,6 +258,9 @@ impl Serialize for WireArtifactRow<'_> {
                 )?;
             } else {
                 map.serialize_entry("content", self.page_content.unwrap_or(""))?;
+                if self.page_lost {
+                    map.serialize_entry("content_missing", &true)?;
+                }
             }
         } else if omit_inline_html && let Some(html) = inline_html_content {
             map.serialize_entry(
@@ -278,6 +283,7 @@ pub(super) struct PreparedArtifact {
     pub(super) view: Arc<View>,
     pub(super) artifact_id: String,
     pub(super) page_content: Option<Arc<String>>,
+    pub(super) page_lost: bool,
     pub(super) library_name: Option<String>,
     pub(super) attention_bucket: Option<&'static str>,
     pub(super) hydrated_plan: Option<Value>,
@@ -320,6 +326,7 @@ impl Serialize for WireArtifactSlice<'_> {
                     full: self.full,
                     capable: self.capable,
                     page_content: item.page_content.as_deref().map(String::as_str),
+                    page_lost: item.page_lost,
                     attention_bucket: item.attention_bucket,
                     hydrated_plan: item.hydrated_plan.as_ref(),
                     playback: item.playback.as_ref(),
@@ -378,6 +385,13 @@ pub(super) struct LibraryTtl {
 }
 
 pub(super) fn library_ttl_for_selected(items: &[PreparedArtifact], now_ms: i64) -> LibraryTtl {
+    // A page that is missing can be there again a moment later: published once more, or moved.
+    if items.iter().any(|item| item.page_lost) {
+        return LibraryTtl {
+            body_ms: 0,
+            etag_ms: 0,
+        };
+    }
     let mut etag_ms = LIBRARY_TTL_QUIET_MS;
     let mut has_active_plan = false;
     for item in items {

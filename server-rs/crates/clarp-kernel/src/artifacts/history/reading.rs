@@ -1,6 +1,7 @@
 //! What an agent's artifacts were, as it is read: listed, opened one by one, and compared.
 
 use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
 
 use clarp_artifacts::model::AUDIO_SECTIONS;
 use clarp_artifacts::native_ui;
@@ -9,18 +10,18 @@ use serde_json::{Map, Value, json};
 use super::super::{Artifact, ArtifactBook, Refused, chapters, refuse, reports};
 use super::{
     Author, Blob, Change, History, One, Page, Past, REVISION_NOT_FOUND, Revision, RevisionRecord,
-    Wanted, keeps_history, of_older, refusal, written,
+    Wanted, files_named, keeps_history, of_older, refusal, written,
 };
 use crate::media::MediaBook;
 
 /// The payload of an earlier revision as it may be shown, by the rules the artifact itself is
-/// shown by: no chapters whose files were never checked, and no local program of a layout.
+/// shown by: no chapters that play what is not the agent's, and no local program of a layout.
 pub fn shown_payload(
     kind: &str,
     mut payload: Map<String, Value>,
     published: &MediaBook,
 ) -> Map<String, Value> {
-    if kind == "audio" && !chapters::hold(kind, &payload, published) {
+    if kind == "audio" && !chapters::hold(kind, &payload, &|id| published.get(id).is_some()) {
         payload.remove("chapters");
         payload.remove(AUDIO_SECTIONS);
     }
@@ -144,6 +145,50 @@ impl ArtifactBook {
         let known = self.rows(&artifact.artifact_id).last();
         let last = known.map_or(0, |row| row.number) + artifact.revisions.len() as u64;
         last.max(artifact.revision).max(1)
+    }
+
+    /// Whether an artifact plays other files now than it did at one of its revisions. A picture or
+    /// a title that is new is no other recording. `false` where that revision is not known.
+    pub fn plays_another(
+        &self,
+        artifact: &Artifact,
+        number: u64,
+        published: &MediaBook,
+    ) -> bool {
+        let rows = self.rows(&artifact.artifact_id);
+        let Ok(at) = rows.binary_search_by_key(&number, |row| row.number) else {
+            return false;
+        };
+        let played = |id: &str| {
+            let asset = published.get(id);
+            asset.is_some_and(|asset| !asset.mime_type.starts_with("image/"))
+        };
+        let mut now = BTreeSet::new();
+        for value in artifact.payload.values() {
+            files_named(value, &played, &mut now);
+        }
+        let then = rows[at].files.iter().filter(|id| played(id));
+        now.retain(|id| played(id));
+        then.ne(now.iter())
+    }
+
+    /// The published files that only earlier revisions name, by the name they are kept under, with
+    /// their sizes: what these histories keep beside their own bytes.
+    pub fn earlier_files(&self, published: &MediaBook) -> BTreeMap<String, u64> {
+        let known = |id: &str| published.get(id).is_some();
+        let (mut now, mut then) = (BTreeSet::new(), BTreeSet::new());
+        for artifact in self.artifacts().filter(|artifact| artifact.deleted_at.is_none()) {
+            for value in artifact.payload.values() {
+                files_named(value, &known, &mut now);
+            }
+            let rows = self.rows(&artifact.artifact_id);
+            if let Some((shown, earlier)) = rows.split_last() {
+                now.extend(shown.files.iter().cloned());
+                then.extend(earlier.iter().flat_map(|row| row.files.iter().cloned()));
+            }
+        }
+        let assets = then.difference(&now).filter_map(|id| published.get(id));
+        assets.map(|asset| (asset.blob(), asset.bytes)).collect()
     }
 
     /// What of the history of an artifact is asked for.

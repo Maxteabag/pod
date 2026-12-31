@@ -12,6 +12,8 @@ const FIELDS: [&str; 6] = [
     "payload_patch",
     "expected_revision",
 ];
+/// What a recording says of its file: it changes with the file, and not by itself.
+const OF_ITS_FILE: [&str; 4] = ["mime_type", "file_name", "size_bytes", "asset_id"];
 const RECORDING: [&str; 10] = [
     "url",
     "mime_type",
@@ -56,6 +58,14 @@ fn asked(kind: &str, body: &[u8]) -> Result<(Map<String, Value>, Option<u64>), A
         return Err(bad(
             "the payload of a form is published as a whole: send it with POST",
         ));
+    }
+    let alone = |key: &&String| {
+        kind == "audio" && !patch.contains_key("url") && OF_ITS_FILE.contains(&key.as_str())
+    };
+    if let Some(alone) = patch.keys().find(alone) {
+        return Err(bad(format!(
+            "payload {alone} of a published recording changes with its file: send the url of that"
+        )));
     }
     let other = |key: &&String| kind == "audio" && !RECORDING.contains(&key.as_str());
     if let Some(other) = patch.keys().find(other) {

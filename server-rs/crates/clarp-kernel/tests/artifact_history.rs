@@ -208,6 +208,13 @@ impl Shelf {
         (one.row, payload, page)
     }
 
+    /// The artifact that names a file, now or in any revision.
+    fn names(&self, file: &str) -> Option<String> {
+        let page = |page: &Page| self.pages.get(&page.blob()).cloned();
+        let named = self.book.naming(&BTreeSet::from([file.to_owned()]), &page);
+        named.get(file).map(|artifact| artifact.artifact_id.clone())
+    }
+
     fn numbers(&self, id: &str) -> Vec<u64> {
         let rows = self.rows(id);
         rows.iter()
@@ -508,7 +515,14 @@ fn only_what_an_artifact_says_makes_a_revision() {
         let kept = shelf.update("doc", &same, &ada).unwrap();
         assert!(kept.fresh.is_empty(), "{same}");
         assert_eq!(kept.artifact.revision, 1);
+        // Published as a version it is not even written.
+        let stands = shelf.book.get("doc").unwrap().clone();
+        let again = shelf.with(|book, ctx| book.update("doc", &same, ctx).unwrap());
+        let again = shelf.book.unless_said(again);
+        assert_eq!((again.changed, again.artifact), (false, stands), "{same}");
     }
+    let done = shelf.with(|book, ctx| book.update("doc", &json!({ "status": "completed" }), ctx));
+    assert!(shelf.book.unless_said(done.unwrap()).changed, "a state is no version, but it moves on");
     assert_eq!(shelf.numbers("doc"), [1]);
     // And each thing it says makes one.
     for (at, change) in [
@@ -592,7 +606,7 @@ fn of_an_older_host() -> (Artifact, HashMap<String, String>) {
         json!({ "version": version, "title": format!("Report {version}"), "summary": "",
                 "created_at": at, "payload": payload(version), "page": page })
     };
-    let (first, second) = (page("<p>1</p>"), page("<p>2</p>"));
+    let (first, second) = (page("<img src='/media/asset_f3'>"), page("<p>2</p>"));
     let row = json!({
         "artifact_id": "old", "agent_id": "a1", "session": "ada", "type": "html_form",
         "title": "Report v2, renamed", "summary": "", "status": "ready", "reference_id": "",
@@ -627,7 +641,8 @@ fn a_report_of_an_older_host_is_read_as_it_is_and_written_down_when_it_changes()
     assert_eq!(rows[0]["author"], "unknown");
     let (row, payload, page) = shelf.one("old", Wanted::Version("v1"));
     assert_eq!((&row["revision"], &payload["version"]), (&json!(1), &json!("v1")));
-    assert_eq!(page.as_deref(), Some("<p>1</p>"));
+    assert_eq!(page.as_deref(), Some("<img src='/media/asset_f3'>"));
+    assert_eq!(shelf.names("asset_f3").as_deref(), Some("old"), "its page is asked");
     // A pin leaves the row as it is.
     let (pinned, _) = shelf.book.pin("old", true, 400).unwrap();
     let made = Made {
@@ -663,10 +678,11 @@ fn a_report_of_an_older_host_is_read_as_it_is_and_written_down_when_it_changes()
     );
     assert_eq!(shelf.numbers("old"), [4, 3, 2, 1]);
     let (_, _, page) = shelf.one("old", Wanted::Number(1));
-    assert_eq!(page.as_deref(), Some("<p>1</p>"));
+    assert_eq!(page.as_deref(), Some("<img src='/media/asset_f3'>"));
+    assert_eq!(shelf.names("asset_f3").as_deref(), Some("old"), "the row says so now");
     let back = shelf.restore("old", 1, Some(4)).unwrap();
     assert_eq!(back.artifact.title, "Report v1");
-    assert_eq!(back.artifact.page, Some(Page::of("<p>1</p>")));
+    assert_eq!(back.artifact.page, Some(Page::of("<img src='/media/asset_f3'>")));
     // The rows are all there is: another reader of the log comes to the same book.
     let again = ArtifactBook::from_parts(
         shelf.book.artifacts().cloned().collect(),
@@ -858,13 +874,66 @@ fn a_new_file_brings_its_own_type_name_and_size() {
 }
 
 #[test]
+fn a_book_of_files_never_loses_the_file_of_a_chapter() {
+    let mut shelf = Shelf::new();
+    let ada = Author::Agent("Ada".to_owned());
+    let chapter = |at: usize, file: &str| {
+        json!({ "title": format!("Chapter {at}"), "start_ms": 0, "duration_ms": 1_000,
+                "url": format!("/media/{file}") })
+    };
+    let mut second = chapter(2, "asset_a2");
+    let book = json!({
+        "url": "/media/asset_a1", "mime_type": "audio/mpeg", "file_name": "one.mp3",
+        "chapters": [chapter(1, "asset_a1"), second.clone()]
+    });
+    shelf.create(&new("audio", "book", "Book", book), &ada);
+    // The recording of a book of files is its first chapter's, so it moves with that one. This is
+    // still a book of files, and a chapter without one would play the first.
+    second.as_object_mut().unwrap().remove("url");
+    let bare = json!({ "payload_patch": { "chapters": [chapter(1, "asset_a3"), second] } });
+    let refused = shelf.update("book", &bare, &ada).err().unwrap();
+    assert!(refused.message.contains("chapters[1] has no url"), "{refused}");
+    assert_eq!(shelf.numbers("book"), [1]);
+    // One recording for all of it is another matter.
+    let one = json!({ "payload_patch": { "url": "/media/asset_a3", "duration_ms": 9_000,
+                                         "chapters": [{ "title": "All", "start_ms": 0 }] } });
+    let made = shelf.update("book", &one, &ada).unwrap();
+    assert_eq!(made.artifact.payload["url"], "/media/asset_a3");
+    assert!(made.artifact.payload["chapters"][0].get("url").is_none());
+}
+
+#[test]
+fn a_new_title_or_picture_is_no_other_recording() {
+    let mut shelf = Shelf::new();
+    let ada = Author::Agent("Ada".to_owned());
+    let talk = json!({ "url": "/media/asset_a1", "mime_type": "audio/mpeg",
+                       "file_name": "one.mp3", "duration_ms": 5_000 });
+    shelf.create(&new("audio", "talk", "Talk", talk), &ada);
+    let picture = json!({ "title": "The talk",
+                          "payload_patch": { "thumbnail_url": "/media/asset_f3" } });
+    shelf.update("talk", &picture, &ada).unwrap();
+    let file = json!({ "payload_patch": { "url": "/media/asset_a2", "duration_ms": 9_000 } });
+    shelf.update("talk", &file, &ada).unwrap();
+    let another = |shelf: &Shelf, number: u64| {
+        let talk = shelf.book.get("talk").unwrap();
+        shelf.book.plays_another(talk, number, &shelf.media)
+    };
+    assert_eq!(shelf.numbers("talk"), [3, 2, 1]);
+    let earlier = shelf.book.earlier_files(&shelf.media);
+    assert_eq!(earlier.values().copied().collect::<Vec<_>>(), [1_000], "the first recording");
+    assert_eq!([1, 2, 3, 9].map(|number| another(&shelf, number)), [true, true, false, false]);
+    // Brought back it plays what the first two did, and not what the third does.
+    shelf.restore("talk", 1, None).unwrap();
+    assert_eq!([1, 2, 3, 4].map(|number| another(&shelf, number)), [false, false, true, false]);
+}
+
+#[test]
 fn every_revision_names_the_files_it_needs() {
     let mut shelf = Shelf::new();
     let ada = Author::Agent("Ada".to_owned());
     three_revisions(&mut shelf, "audio", "pod");
     for file in ["asset_a1", "asset_a2", "asset_a3"] {
-        let user = shelf.book.using(file).map(|a| a.artifact_id.as_str());
-        assert_eq!(user, Some("pod"), "{file}");
+        assert_eq!(shelf.names(file).as_deref(), Some("pod"), "{file}");
     }
     // A text names a picture, a page names one, and an id alone names one that is there.
     let content = "![x](clarp-media://asset/asset_f3) and /media/asset_v1?download=1";
@@ -887,11 +956,11 @@ fn every_revision_names_the_files_it_needs() {
     // The text loses its picture; what it was still needs it.
     let data = json!({ "payload": { "content": "No pictures" } });
     shelf.update("doc", &data, &ada).unwrap();
-    assert!(shelf.book.using("asset_f3").is_some());
+    assert_eq!(shelf.names("asset_f3").as_deref(), Some("doc"));
     let at = shelf.book.get("doc").unwrap().updated_at;
     let (gone, _) = shelf.book.discard("doc", at, 90_000).unwrap();
     shelf.put(&gone);
-    assert!(shelf.book.using("asset_f3").is_none(), "nobody needs it now");
+    assert_eq!(shelf.names("asset_f3"), None, "nobody needs it now");
 }
 
 #[test]

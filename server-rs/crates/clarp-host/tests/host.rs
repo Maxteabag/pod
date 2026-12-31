@@ -53,6 +53,12 @@ mod agy_own_provider;
 mod archived_dormant;
 #[path = "host/artifact_libraries.rs"]
 mod artifact_libraries;
+#[path = "host/artifact_version_tool.rs"]
+mod artifact_version_tool;
+#[path = "host/artifact_versions.rs"]
+mod artifact_versions;
+#[path = "host/artifact_versions_moved.rs"]
+mod artifact_versions_moved;
 #[path = "host/attention_arbiter.rs"]
 mod attention_arbiter;
 #[path = "host/audio_artifacts.rs"]
@@ -11134,8 +11140,8 @@ fn an_agent_moves_from_one_host_to_another_with_its_conversation() {
     assert_eq!(gallery["assets"].as_array().unwrap().len(), 1);
     // The image, the document, the other agent's image, the report's two pages, and the
     // picture the agent wears: the image once more, under the name an agent's picture is
-    // kept by.
-    assert_eq!(files_under(&new_place.root.join("data").join("media")), 6);
+    // kept by. And what the notes, the report and the paper said in each of their versions.
+    assert_eq!(files_under(&new_place.root.join("data").join("media")), 6 + 4);
     // The file its conversation names that the first Host does not have is on a third: a
     // conversation that came from another Host names files that stayed there. Asked for
     // there, it comes too, and is fetched here under the id that names it.
@@ -11194,7 +11200,7 @@ fn an_agent_moves_from_one_host_to_another_with_its_conversation() {
     assert!(came.body == long_ago);
     let gallery = new_host.get(&format!("/media?session={session}"));
     assert_eq!(gallery["assets"].as_array().unwrap().len(), 1);
-    assert_eq!(files_under(&new_place.root.join("data").join("media")), 7);
+    assert_eq!(files_under(&new_place.root.join("data").join("media")), 7 + 4);
     // Only the administrator says which id a file has, and an id is one file's.
     let taken = [
         ("X-Session", session.as_str()),
@@ -11266,7 +11272,10 @@ fn an_agent_moves_from_one_host_to_another_with_its_conversation() {
     let gallery = new_host.get(&format!("/media?session={session}"));
     assert_eq!(gallery["assets"].as_array().unwrap().len(), 1);
     assert_eq!(gallery["assets"][0]["asset_id"], image_id.as_str());
-    assert_eq!(files_under(&new_place.root.join("data").join("media")), 7);
+    assert_eq!(
+        files_under(&new_place.root.join("data").join("media")),
+        7 + 4
+    );
     // After a restart of the second Host it is all still there.
     new_host.kill();
     let new_host = new_place.start();
@@ -18669,11 +18678,12 @@ fn an_agent_hands_its_user_a_report_and_revises_it() {
     let (status, none) = host.ask("GET", "/artifacts/no-such/revisions", None);
     assert_eq!(
         (status, &none["error"]),
-        (404, &json!("read-only report not found"))
+        (404, &json!("artifact not found"))
     );
 
-    // The two pages lie beside the log, each once. The page that was refused was not kept.
-    assert_eq!(files_under(&place.root.join("data").join("media")), 2);
+    // The two pages lie beside the log, each once, and each with what else its revision said.
+    // Nothing was kept of the page that was refused.
+    assert_eq!(files_under(&place.root.join("data").join("media")), 4);
 
     // The Host is killed. The report is there when it is back: what is known of it from
     // the agent's log, its pages from the disk.
@@ -19715,7 +19725,7 @@ fn an_agent_asks_its_user_with_a_form_and_is_told_the_answers() {
             })
             .count()
     };
-    // The form: made once, shown with its page and its schema, and never changed.
+    // The form: made once, shown with its page and its schema.
     let (code, out, err) = artifacts(&form);
     assert_eq!(code, 0, "{out}{err}");
     let made: Value = serde_json::from_str(&out).unwrap();
@@ -19724,22 +19734,20 @@ fn an_agent_asks_its_user_with_a_form_and_is_told_the_answers() {
         (&json!("html_form"), &json!("1"), &json!(page))
     );
     assert_eq!(made["payload"]["answer_schema"], schema);
-    let (code, _, err) = artifacts(&form);
+    // Published again as it is, it is the same form: no new revision, and nothing to tell.
+    let (code, out, err) = artifacts(&form);
+    assert_eq!(code, 0, "{out}{err}");
+    let again: Value = serde_json::from_str(&out).unwrap();
+    for field in ["artifact_id", "history_revision", "updated_at", "version"] {
+        assert_eq!(again[field], made[field], "{field}: {again}");
+    }
+    // Under an id that is another agent's, nothing is made.
+    let other = host.new_agent("Other");
+    let mut taken = form;
+    taken[1] = &other;
+    let (code, _, err) = artifacts(&taken);
     assert_eq!(code, 1);
-    assert!(
-        err.contains("UNIQUE constraint failed: artifacts.artifact_id"),
-        "{err}"
-    );
-    let (status, changed) = host.ask(
-        "POST",
-        "/artifacts/form-plan",
-        Some(&json!({ "payload_patch": { "version": "2" } })),
-    );
-    assert_eq!(status, 409, "{changed}");
-    assert!(
-        changed.to_string().contains("HTML forms are immutable"),
-        "{changed}"
-    );
+    assert!(err.contains("belongs to another agent"), "{err}");
     let shown = fetch(&host, token, "GET", "/artifacts/form-plan/html", &[], b"");
     assert!(
         shown.status == 200 && shown.text().contains(page),

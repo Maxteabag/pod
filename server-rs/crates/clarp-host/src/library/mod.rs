@@ -53,6 +53,7 @@ use crate::render_spec;
 use clarp_kernel::notify_events::Loc;
 
 mod actor_ops;
+pub(crate) use actor_ops::kept_page;
 mod artifact_routes;
 #[cfg(test)]
 pub(crate) use artifact_routes::artifact_rest_param;
