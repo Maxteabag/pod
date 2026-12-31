@@ -265,6 +265,24 @@ pub struct OrgArtifactSummary {
     pub revision: u64,
     pub updated_at: i64,
     pub updated_by: String,
+    /// The agent that made this version for them. That is its owner's word.
+    pub updated_by_agent: Option<String>,
+    /// The version this one brought back.
+    pub restored_from: Option<u64>,
+    /// What it is where it was made, as `audio` or `html_form`. Empty where
+    /// nobody said.
+    pub kind: String,
+    /// What its maker called this version, as "v2".
+    pub version_label: String,
+    /// How large its file is.
+    pub size_bytes: Option<u64>,
+    /// Everything else it holds where it was made: chapters, a cover, how
+    /// long it is. Files stand in it as `/v1/media/<id>`.
+    pub payload: std::sync::Arc<crate::json::Object>,
+    /// Those who are named, without the owner.
+    pub readers: Vec<super::ArtifactReader>,
+    /// What everybody it is open to may do.
+    pub audience_role: super::ArtifactRole,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -277,6 +295,8 @@ pub struct OrgArtifactDetail {
 pub struct OrgPublishArtifact {
     pub title: String,
     pub summary: String,
+    /// What it is, as `document`. An older server is not told.
+    pub kind: String,
     pub content_type: String,
     pub content: String,
     pub scope: String,

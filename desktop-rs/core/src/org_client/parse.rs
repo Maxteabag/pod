@@ -14,8 +14,12 @@ pub(super) fn string_vec(obj: &Object, key: &str) -> Vec<String> {
         .collect()
 }
 
+pub(super) fn number(obj: &Object, key: &str) -> u64 {
+    integer(obj, key).try_into().unwrap_or(0)
+}
+
 pub(super) fn revision(obj: &Object) -> u64 {
-    integer(obj, "revision").try_into().unwrap_or(0)
+    number(obj, "revision")
 }
 
 pub(super) fn opt_string(obj: &Object, key: &str) -> Option<String> {
@@ -368,7 +372,7 @@ pub fn parse_artifact_summary(obj: &Object) -> OrgArtifactSummary {
             a
         }
     };
-    let owner = string(obj, "owner_user_id");
+    let owner = opt_string(obj, "owner_user_id").unwrap_or_else(|| string(obj, "created_by"));
     OrgArtifactSummary {
         artifact_id,
         org_id: string(obj, "org_id"),
@@ -377,7 +381,9 @@ pub fn parse_artifact_summary(obj: &Object) -> OrgArtifactSummary {
         content_type: string(obj, "content_type"),
         sha256: string(obj, "sha256"),
         scope: string(obj, "scope"),
-        owner_user_id: if owner.is_empty() { string(obj, "created_by") } else { owner },
+        readers: super::sharing::readers(obj, crate::chat_key::UserId::new(&owner).as_ref()),
+        owner_user_id: owner,
+        audience_role: super::sharing::audience_role(obj),
         source_room_id: opt_string(obj, "source_room_id"),
         source_agent: opt_string(obj, "source_agent"),
         created_at: integer(obj, "created_at"),
@@ -385,6 +391,12 @@ pub fn parse_artifact_summary(obj: &Object) -> OrgArtifactSummary {
         revision: revision(obj),
         updated_at: integer(obj, "updated_at"),
         updated_by: string(obj, "updated_by"),
+        updated_by_agent: opt_string(obj, "updated_by_agent"),
+        restored_from: crate::versions::restored_from(obj),
+        kind: string(obj, "artifact_kind"),
+        version_label: string(obj, "version_label"),
+        size_bytes: Some(number(obj, "size_bytes")).filter(|size| *size > 0),
+        payload: std::sync::Arc::new(crate::json::object(obj, "payload")),
     }
 }
 
@@ -397,6 +409,9 @@ pub fn artifact_to_json(artifact: &OrgArtifactSummary) -> Value {
         "scope": artifact.scope, "owner_user_id": artifact.owner_user_id, "source_room_id": artifact.source_room_id,
         "source_agent": artifact.source_agent, "created_at": artifact.created_at, "media_id": artifact.media_id,
         "revision": artifact.revision, "updated_at": artifact.updated_at, "updated_by": artifact.updated_by,
+        "updated_by_agent": artifact.updated_by_agent, "restored_from": artifact.restored_from, "artifact_kind": artifact.kind,
+        "version_label": artifact.version_label, "size_bytes": artifact.size_bytes, "payload": *artifact.payload,
+        "scope_role": super::sharing::role_word(artifact.audience_role), "members": super::sharing::readers_to_json(&artifact.readers),
     })
 }
 

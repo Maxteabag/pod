@@ -101,6 +101,15 @@ impl People {
         }
     }
 
+    /// This person may read it once more, or do more with it.
+    pub(super) fn on_the_shelves_again(&mut self, at: usize, id: &str) {
+        let talks = self.orgs[at].talks.iter();
+        let concerned = talks.filter(|(_, open)| open.shelf.known.contains_key(id) || open.shelf.gone.contains(id));
+        for user in concerned.map(|(user, _)| user.clone()).collect::<Vec<_>>() {
+            self.read_shelf(at, &user);
+        }
+    }
+
     fn read_shelf(&mut self, at: usize, user: &UserId) {
         let org = &mut self.orgs[at];
         let answers = org.answers();

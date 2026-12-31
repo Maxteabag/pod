@@ -5,8 +5,8 @@ use crate::json::{integer, string};
 use crate::sse::SseMessage;
 
 use super::http::encode_segment;
-use super::parse::{opt_string, revision};
-use super::{OrgApiBuilder, OrgApiRequest, OrgArtifactSummary, OrgDirectChange, OrgMemberChange};
+use super::parse::{number, opt_string, revision};
+use super::{ArtifactRole, OrgApiBuilder, OrgApiRequest, OrgArtifactSummary, OrgDirectChange, OrgMemberChange};
 
 #[cfg(test)]
 mod tests;
@@ -14,6 +14,10 @@ mod tests;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OrgEvent {
     Artifact(OrgArtifactChange),
+    /// This person may do something else with an artifact than before.
+    ArtifactAccess(OrgArtifactAccess),
+    /// Its owner removed the artifact of this ID for everybody.
+    ArtifactGone(String),
     Room(OrgRoomNotice),
     Member(OrgMemberChange),
     /// Something about a chat of two people, other than a new message: that
@@ -34,6 +38,17 @@ pub struct OrgArtifactChange {
     pub sha256: String,
     pub source_room_id: Option<String>,
     pub created: bool,
+    pub updated_by_agent: Option<String>,
+    pub restored_from: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OrgArtifactAccess {
+    pub artifact_id: String,
+    /// What they may do now. Nothing: it is closed to them, or nobody knows
+    /// the word for it.
+    pub role: Option<ArtifactRole>,
+    pub sharing_revision: u64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -68,10 +83,22 @@ pub fn parse_org_event(message: &SseMessage, org_id: &str) -> Option<OrgEvent> {
                 sha256: string(data, "sha256"),
                 source_room_id: opt_string(data, "source_room_id"),
                 created: event == "artifact_created",
+                updated_by_agent: opt_string(data, "updated_by_agent"),
+                restored_from: crate::versions::restored_from(data),
             })
         });
     }
     match event.as_str() {
+        "artifact_access_changed" => {
+            let role = match string(data, "access").as_str() {
+                "edit" => Some(ArtifactRole::Edit),
+                "view" => Some(ArtifactRole::View),
+                _ => None,
+            };
+            let access = OrgArtifactAccess { artifact_id: string(data, "artifact_id"), role, sharing_revision: number(data, "sharing_revision") };
+            return (!access.artifact_id.is_empty()).then_some(OrgEvent::ArtifactAccess(access));
+        }
+        "artifact_deleted" => return opt_string(data, "artifact_id").map(OrgEvent::ArtifactGone),
         "member_updated" => return super::members::member_change(data).map(OrgEvent::Member),
         "dm_updated" => return super::dms::direct_change(data).map(OrgEvent::Direct),
         _ => {}
@@ -96,6 +123,8 @@ impl OrgArtifactSummary {
         self.sha256.clone_from(&change.sha256);
         self.updated_at = change.updated_at;
         self.updated_by.clone_from(&change.updated_by);
+        self.updated_by_agent.clone_from(&change.updated_by_agent);
+        self.restored_from = change.restored_from;
         true
     }
 }

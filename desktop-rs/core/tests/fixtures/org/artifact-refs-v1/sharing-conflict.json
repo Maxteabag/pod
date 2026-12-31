@@ -1,0 +1,43 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/artifacts/art_podcast/sharing",
+    "body": {
+      "scope": "group:release",
+      "scope_role": "view",
+      "members": [
+        {
+          "user_id": "usr_bob",
+          "role": "edit"
+        },
+        {
+          "user_id": "usr_carol",
+          "role": "view"
+        }
+      ],
+      "expected_sharing_revision": 4
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": "sharing_conflict",
+      "message": "Example of sharing_conflict.",
+      "artifact_id": "art_podcast",
+      "owner_user_id": "usr_alice",
+      "scope": "org",
+      "scope_role": "view",
+      "members": [
+        {
+          "user_id": "usr_bob",
+          "display_name": "bob",
+          "role": "edit"
+        }
+      ],
+      "sharing_revision": 5,
+      "can_manage": true,
+      "my_role": "owner"
+    }
+  }
+}

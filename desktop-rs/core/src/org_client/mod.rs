@@ -5,6 +5,7 @@
 //! `clarp_net::org::OrgHttpClient` executes these requests and streams room events.
 
 
+mod changes;
 pub mod compliance;
 mod connections;
 pub mod console;
@@ -19,9 +20,11 @@ mod models;
 mod parse;
 mod pictures;
 mod policy_form;
+mod sharing;
 #[cfg(test)]
 mod tests;
 
+pub use changes::*;
 pub use connections::*;
 pub use dms::*;
 pub(crate) use dms::{chat_to_json, message_to_json};
@@ -36,6 +39,7 @@ pub use models::*;
 pub use parse::*;
 pub use pictures::{OrgTextPart, split_pictures};
 pub use policy_form::*;
+pub use sharing::*;
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};

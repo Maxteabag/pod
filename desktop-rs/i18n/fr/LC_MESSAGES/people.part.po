@@ -94,6 +94,10 @@ msgstr "Refuser"
 msgid "For 8 hours"
 msgstr "Pendant 8 heures"
 
+#. sharing an artifact, external guests of the organization were to be allowed to change it
+msgid "Guests can read this, but they can’t change it."
+msgstr "Les invités peuvent lire ceci, mais pas le modifier."
+
 #. a teammate's chat, the person asking is an external guest of the organization
 msgid "Guests can’t write to people in this organization."
 msgstr "Les invités ne peuvent pas écrire aux personnes de cette organisation."
@@ -169,6 +173,14 @@ msgstr ""
 #. colleague's profile, under "Shared in this chat" while there is nothing (sentence)
 msgid "Nothing yet."
 msgstr "Rien pour l’instant."
+
+#. sharing an artifact that belongs to somebody else
+msgid "Only its owner can change who can read this."
+msgstr "Seul son propriétaire peut changer qui peut le lire."
+
+#. sharing the written record of a call
+msgid "Only the people who were in the call can read this."
+msgstr "Seules les personnes présentes à l’appel peuvent lire ceci."
 
 #. colleague's profile, under "Who can read this chat?"
 msgid ""
@@ -260,6 +272,10 @@ msgstr "Reconnectez-vous à {} pour modifier votre profil."
 msgid "Sign in to {} again to send messages."
 msgstr "Reconnectez-vous à {} pour envoyer des messages."
 
+#. sharing an artifact, a chosen person has left the organization
+msgid "Somebody you chose isn’t in the organization any more."
+msgstr "L’une des personnes choisies ne fait plus partie de l’organisation."
+
 #. chat menu and colleague's profile, button: the agents in this chat stop working and stay quiet (verb phrase)
 msgid "Stop agents here"
 msgstr "Arrêter les agents ici"
@@ -281,6 +297,11 @@ msgstr "L’ordinateur de l’agent n’est pas connecté à cette organisation.
 msgid "The picture isn’t here yet. Try again."
 msgstr "La photo n’est pas encore là. Réessayez."
 
+#. sharing an artifact that was sent in a chat of two people
+msgid "This belongs to a chat. Only the people in it can read it."
+msgstr ""
+"Ceci appartient à une discussion. Seules les personnes qui y participent peuvent le lire."
+
 #. Account page, this computer may not read your direct messages yet, and you have no other device to allow it on
 msgid ""
 "This computer is new, and you have no other device to allow it on. You can go on without the older messages."
@@ -298,6 +319,14 @@ msgstr "Ce fichier n’est plus sur cet ordinateur."
 #. a teammate's chat, the question whether an agent may join was answered already
 msgid "This has been answered already."
 msgstr "Une réponse a déjà été donnée."
+
+#. sharing an artifact that has too much in it
+msgid "This is too large for your organization."
+msgstr "Ceci est trop volumineux pour votre organisation."
+
+#. a shared artifact, access to it ended or it was deleted
+msgid "This isn’t shared with you any more."
+msgstr "Ceci n’est plus partagé avec vous."
 
 #. a teammate's chat, a message could not be sent because the person has left
 msgid "This person has left the organization."
@@ -320,6 +349,10 @@ msgstr ""
 #. Account page, before an organization that has taken you out is removed from the list; {} is its name
 msgid "This takes {} off this computer."
 msgstr "Cela retire {} de cet ordinateur."
+
+#. a shared artifact's versions, the one that was to be brought back is not kept
+msgid "This version isn’t kept any more."
+msgstr "Cette version n’est plus conservée."
 
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for good
 msgid "Until I turn it on"
@@ -356,6 +389,10 @@ msgstr "Que peut-il lire ?"
 #. colleague's profile, section title above the explanation of who has access to the messages (question)
 msgid "Who can read this chat?"
 msgstr "Qui peut lire cette discussion ?"
+
+#. sharing an artifact, somebody else changed who can read it at the same time
+msgid "Who can read this was changed at the same time."
+msgstr "Les personnes autorisées à lire ceci ont été modifiées au même moment."
 
 #. a chat with a colleague where nothing was written yet; {} is the colleague's name
 msgid "Write the first message to {}."

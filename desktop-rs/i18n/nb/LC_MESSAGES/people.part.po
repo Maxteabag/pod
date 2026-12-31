@@ -94,6 +94,10 @@ msgstr "Avslå"
 msgid "For 8 hours"
 msgstr "I 8 timer"
 
+#. sharing an artifact, external guests of the organization were to be allowed to change it
+msgid "Guests can read this, but they can’t change it."
+msgstr "Gjester kan lese dette, men ikke endre det."
+
 #. a teammate's chat, the person asking is an external guest of the organization
 msgid "Guests can’t write to people in this organization."
 msgstr "Gjester kan ikke skrive til personer i denne organisasjonen."
@@ -168,6 +172,14 @@ msgstr ""
 #. colleague's profile, under "Shared in this chat" while there is nothing (sentence)
 msgid "Nothing yet."
 msgstr "Ingenting ennå."
+
+#. sharing an artifact that belongs to somebody else
+msgid "Only its owner can change who can read this."
+msgstr "Bare eieren kan endre hvem som kan lese dette."
+
+#. sharing the written record of a call
+msgid "Only the people who were in the call can read this."
+msgstr "Bare de som var med i samtalen, kan lese dette."
 
 #. colleague's profile, under "Who can read this chat?"
 msgid ""
@@ -258,6 +270,10 @@ msgstr "Logg inn i {} på nytt for å endre profilen din."
 msgid "Sign in to {} again to send messages."
 msgstr "Logg inn i {} på nytt for å sende meldinger."
 
+#. sharing an artifact, a chosen person has left the organization
+msgid "Somebody you chose isn’t in the organization any more."
+msgstr "En av dem du valgte, er ikke lenger med i organisasjonen."
+
 #. chat menu and colleague's profile, button: the agents in this chat stop working and stay quiet (verb phrase)
 msgid "Stop agents here"
 msgstr "Stopp agenter her"
@@ -279,6 +295,10 @@ msgstr "Agentens datamaskin er ikke koblet til denne organisasjonen."
 msgid "The picture isn’t here yet. Try again."
 msgstr "Bildet er ikke her ennå. Prøv igjen."
 
+#. sharing an artifact that was sent in a chat of two people
+msgid "This belongs to a chat. Only the people in it can read it."
+msgstr "Dette hører til en chat. Bare de som er med i den, kan lese det."
+
 #. Account page, this computer may not read your direct messages yet, and you have no other device to allow it on
 msgid ""
 "This computer is new, and you have no other device to allow it on. You can go on without the older messages."
@@ -296,6 +316,14 @@ msgstr "Filen er ikke lenger på denne datamaskinen."
 #. a teammate's chat, the question whether an agent may join was answered already
 msgid "This has been answered already."
 msgstr "Dette er allerede besvart."
+
+#. sharing an artifact that has too much in it
+msgid "This is too large for your organization."
+msgstr "Dette er for stort for organisasjonen din."
+
+#. a shared artifact, access to it ended or it was deleted
+msgid "This isn’t shared with you any more."
+msgstr "Dette er ikke lenger delt med deg."
 
 #. a teammate's chat, a message could not be sent because the person has left
 msgid "This person has left the organization."
@@ -318,6 +346,10 @@ msgstr ""
 #. Account page, before an organization that has taken you out is removed from the list; {} is its name
 msgid "This takes {} off this computer."
 msgstr "Dette fjerner {} fra denne datamaskinen."
+
+#. a shared artifact's versions, the one that was to be brought back is not kept
+msgid "This version isn’t kept any more."
+msgstr "Denne versjonen er ikke lenger lagret."
 
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for good
 msgid "Until I turn it on"
@@ -354,6 +386,10 @@ msgstr "Hva kan den lese?"
 #. colleague's profile, section title above the explanation of who has access to the messages (question)
 msgid "Who can read this chat?"
 msgstr "Hvem kan lese denne chatten?"
+
+#. sharing an artifact, somebody else changed who can read it at the same time
+msgid "Who can read this was changed at the same time."
+msgstr "Hvem som kan lese dette, ble endret samtidig."
 
 #. a chat with a colleague where nothing was written yet; {} is the colleague's name
 msgid "Write the first message to {}."

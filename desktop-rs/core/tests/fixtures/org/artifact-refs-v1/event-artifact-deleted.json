@@ -1,0 +1,14 @@
+{
+  "to": [
+    "alice",
+    "bob"
+  ],
+  "stream": "/v1/events",
+  "event": "artifact_deleted",
+  "data": {
+    "org_id": "org_alpha",
+    "artifact_id": "art_podcast",
+    "room_id": null,
+    "ts_ms": 1767225600000
+  }
+}

@@ -1,7 +1,7 @@
 //! An artifact of an organization that somebody looks at. It is read again
 //! whenever it changes, for as long as they do.
 
-use clarp_core::org_client::{OrgArtifactDetail, OrgFailure, OrgKey};
+use clarp_core::org_client::{OrgArtifactAccess, OrgArtifactDetail, OrgFailure, OrgKey};
 
 use super::{Link, Once, People, PeopleChange};
 
@@ -77,6 +77,22 @@ impl People {
             }
             self.artifact_told(at, id);
         }
+    }
+
+    /// What this person may do with it is another matter now.
+    pub(super) fn access_changed(&mut self, at: usize, change: &OrgArtifactAccess) {
+        if change.role.is_none() {
+            self.artifact_over(at, &change.artifact_id);
+        } else {
+            self.on_the_shelves_again(at, &change.artifact_id);
+            self.read_opened(at, &change.artifact_id);
+        }
+    }
+
+    /// It was deleted, or is not for this person any more.
+    pub(super) fn artifact_over(&mut self, at: usize, id: &str) {
+        self.artifact_ended(at, id);
+        self.artifact_told(at, id);
     }
 
     /// This person may not read it any more, so nothing of it is held.

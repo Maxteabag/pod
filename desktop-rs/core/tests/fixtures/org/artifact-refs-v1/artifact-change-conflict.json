@@ -1,0 +1,23 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/artifacts/art_note",
+    "body": {
+      "content": "# Plan\n\nShip on Friday at noon.\n",
+      "expected_revision": 7,
+      "on_conflict": "merge"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": "revision_conflict",
+      "message": "Example of revision_conflict.",
+      "current_revision": 8,
+      "conflicts": [
+        "content"
+      ]
+    }
+  }
+}

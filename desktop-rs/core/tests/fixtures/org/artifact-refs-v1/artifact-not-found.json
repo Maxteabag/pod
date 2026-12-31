@@ -1,0 +1,14 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/artifacts/art_podcast"
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "error": "artifact_not_found",
+      "message": "Example of artifact_not_found."
+    }
+  }
+}

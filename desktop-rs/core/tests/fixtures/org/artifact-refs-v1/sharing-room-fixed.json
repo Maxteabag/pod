@@ -1,0 +1,29 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/artifacts/art_file/sharing",
+    "body": {
+      "scope": "group:release",
+      "scope_role": "view",
+      "members": [
+        {
+          "user_id": "usr_bob",
+          "role": "edit"
+        },
+        {
+          "user_id": "usr_carol",
+          "role": "view"
+        }
+      ],
+      "expected_sharing_revision": 4
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "dm_scope_fixed",
+      "message": "Example of dm_scope_fixed."
+    }
+  }
+}

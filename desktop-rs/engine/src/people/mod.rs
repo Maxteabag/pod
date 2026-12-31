@@ -415,6 +415,8 @@ impl People {
             OrgEventSignal::Event(OrgEvent::Direct(_)) => self.read_list(at),
             OrgEventSignal::Event(OrgEvent::Member(change)) => self.member_changed(at, &change),
             OrgEventSignal::Event(OrgEvent::Artifact(change)) => self.artifact_changed(at, &change),
+            OrgEventSignal::Event(OrgEvent::ArtifactAccess(change)) => self.access_changed(at, &change),
+            OrgEventSignal::Event(OrgEvent::ArtifactGone(id)) => self.artifact_over(at, &id),
         }
     }
 

@@ -92,6 +92,10 @@ msgstr "拒绝"
 msgid "For 8 hours"
 msgstr "8 小时"
 
+#. sharing an artifact, external guests of the organization were to be allowed to change it
+msgid "Guests can read this, but they can’t change it."
+msgstr "访客可以阅读此内容，但不能更改。"
+
 #. a teammate's chat, the person asking is an external guest of the organization
 msgid "Guests can’t write to people in this organization."
 msgstr "访客不能给此组织中的人发消息。"
@@ -165,6 +169,14 @@ msgstr "你的其他设备都无法打开较早的私信。如果你重新登录
 #. colleague's profile, under "Shared in this chat" while there is nothing (sentence)
 msgid "Nothing yet."
 msgstr "暂无内容。"
+
+#. sharing an artifact that belongs to somebody else
+msgid "Only its owner can change who can read this."
+msgstr "只有所有者可以更改谁能阅读此内容。"
+
+#. sharing the written record of a call
+msgid "Only the people who were in the call can read this."
+msgstr "只有参加通话的人可以阅读此内容。"
 
 #. colleague's profile, under "Who can read this chat?"
 msgid ""
@@ -254,6 +266,10 @@ msgstr "请重新登录 {}，然后更改个人资料。"
 msgid "Sign in to {} again to send messages."
 msgstr "请重新登录 {}，然后发送消息。"
 
+#. sharing an artifact, a chosen person has left the organization
+msgid "Somebody you chose isn’t in the organization any more."
+msgstr "你选择的人中有人已不在组织中。"
+
 #. chat menu and colleague's profile, button: the agents in this chat stop working and stay quiet (verb phrase)
 msgid "Stop agents here"
 msgstr "在此停止智能体"
@@ -275,6 +291,10 @@ msgstr "智能体所在的电脑未连接到此组织。"
 msgid "The picture isn’t here yet. Try again."
 msgstr "头像尚未就绪。请重试。"
 
+#. sharing an artifact that was sent in a chat of two people
+msgid "This belongs to a chat. Only the people in it can read it."
+msgstr "此内容属于某个聊天。只有聊天中的人可以阅读。"
+
 #. Account page, this computer may not read your direct messages yet, and you have no other device to allow it on
 msgid ""
 "This computer is new, and you have no other device to allow it on. You can go on without the older messages."
@@ -291,6 +311,14 @@ msgstr "此文件已不在这台电脑上。"
 #. a teammate's chat, the question whether an agent may join was answered already
 msgid "This has been answered already."
 msgstr "此请求已得到答复。"
+
+#. sharing an artifact that has too much in it
+msgid "This is too large for your organization."
+msgstr "此内容超过了组织允许的大小。"
+
+#. a shared artifact, access to it ended or it was deleted
+msgid "This isn’t shared with you any more."
+msgstr "此内容已不再与你共享。"
 
 #. a teammate's chat, a message could not be sent because the person has left
 msgid "This person has left the organization."
@@ -312,6 +340,10 @@ msgstr "这会让你在此电脑上退出 {}，并移除其中的聊天和草稿
 #. Account page, before an organization that has taken you out is removed from the list; {} is its name
 msgid "This takes {} off this computer."
 msgstr "这会将 {} 从此电脑上移除。"
+
+#. a shared artifact's versions, the one that was to be brought back is not kept
+msgid "This version isn’t kept any more."
+msgstr "此版本已不再保留。"
 
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for good
 msgid "Until I turn it on"
@@ -348,6 +380,10 @@ msgstr "它可以读取什么？"
 #. colleague's profile, section title above the explanation of who has access to the messages (question)
 msgid "Who can read this chat?"
 msgstr "谁可以阅读此聊天？"
+
+#. sharing an artifact, somebody else changed who can read it at the same time
+msgid "Who can read this was changed at the same time."
+msgstr "可阅读此内容的人员刚刚被同时更改。"
 
 #. a chat with a colleague where nothing was written yet; {} is the colleague's name
 msgid "Write the first message to {}."

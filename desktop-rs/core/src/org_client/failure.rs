@@ -121,7 +121,25 @@ impl fmt::Debug for OrgFailure {
 
 fn said(code: &str) -> Option<String> {
     Some(match code {
-        "stale_revision" => changed_elsewhere(),
+        "stale_revision" | "revision_conflict" => changed_elsewhere(),
+        // i18n: a shared artifact's versions, the one that was to be brought back is not kept
+        "revision_not_found" | "revision_not_kept" => tr!("This version isn’t kept any more."),
+        // i18n: a shared artifact, access to it ended or it was deleted
+        "artifact_not_found" => tr!("This isn’t shared with you any more."),
+        // i18n: sharing an artifact, somebody else changed who can read it at the same time
+        "sharing_conflict" => tr!("Who can read this was changed at the same time."),
+        // i18n: sharing an artifact that belongs to somebody else
+        "not_artifact_owner" => tr!("Only its owner can change who can read this."),
+        // i18n: sharing an artifact, a chosen person has left the organization
+        "unknown_member" => tr!("Somebody you chose isn’t in the organization any more."),
+        // i18n: sharing an artifact, external guests of the organization were to be allowed to change it
+        "guest_view_only" => tr!("Guests can read this, but they can’t change it."),
+        // i18n: sharing an artifact that was sent in a chat of two people
+        "dm_scope_fixed" => tr!("This belongs to a chat. Only the people in it can read it."),
+        // i18n: sharing the written record of a call
+        "transcript_fixed" => tr!("Only the people who were in the call can read this."),
+        // i18n: sharing an artifact that has too much in it
+        "payload_too_large" => tr!("This is too large for your organization."),
         "invalid_display_name" => name_rule(),
         "invalid_bio" => bio_rule(),
         // i18n: Account, the chosen file is no picture the organization takes; JPEG, PNG and WebP are file formats

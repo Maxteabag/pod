@@ -91,5 +91,6 @@ pub mod turn_error;
 pub mod turn_error_text;
 pub mod ui_text;
 pub mod update_feeds;
+pub mod versions;
 pub mod video_checkpoint;
 pub mod workspace;

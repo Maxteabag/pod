@@ -63,7 +63,8 @@ fn a_room_notice_names_its_room_and_the_rest_is_ignored() {
     }
     assert_eq!(notice("ping", json!({"now": 4})), None);
     assert_eq!(notice("artifact_updated", json!({"revision": 4})), None, "no artifact is named");
-    assert_eq!(notice("artifact_deleted", json!({"artifact_id": "plan"})), None);
+    assert_eq!(notice("artifact_deleted", json!({"artifact_id": "plan"})), Some(OrgEvent::ArtifactGone("plan".into())));
+    assert_eq!(notice("artifact_deleted", json!({})), None, "no artifact is named");
 }
 
 #[test]

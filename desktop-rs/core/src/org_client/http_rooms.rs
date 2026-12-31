@@ -81,6 +81,9 @@ impl OrgApiBuilder {
         );
         body.insert("content".into(), json!(artifact.content));
         body.insert("scope".into(), json!(artifact.scope.trim()));
+        if !artifact.kind.is_empty() {
+            body.insert("artifact_kind".into(), json!(artifact.kind));
+        }
         if let Some(room) = artifact
             .source_room_id
             .as_deref()

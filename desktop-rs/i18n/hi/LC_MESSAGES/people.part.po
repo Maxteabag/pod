@@ -94,6 +94,10 @@ msgstr "अस्वीकार करें"
 msgid "For 8 hours"
 msgstr "8 घंटे के लिए"
 
+#. sharing an artifact, external guests of the organization were to be allowed to change it
+msgid "Guests can read this, but they can’t change it."
+msgstr "मेहमान इसे पढ़ सकते हैं, लेकिन बदल नहीं सकते।"
+
 #. a teammate's chat, the person asking is an external guest of the organization
 msgid "Guests can’t write to people in this organization."
 msgstr "मेहमान इस संगठन के लोगों को मैसेज नहीं लिख सकते।"
@@ -169,6 +173,14 @@ msgstr ""
 #. colleague's profile, under "Shared in this chat" while there is nothing (sentence)
 msgid "Nothing yet."
 msgstr "अभी कुछ नहीं है।"
+
+#. sharing an artifact that belongs to somebody else
+msgid "Only its owner can change who can read this."
+msgstr "इसे कौन पढ़ सकता है, यह सिर्फ़ इसका मालिक बदल सकता है।"
+
+#. sharing the written record of a call
+msgid "Only the people who were in the call can read this."
+msgstr "इसे सिर्फ़ कॉल में शामिल लोग पढ़ सकते हैं।"
 
 #. colleague's profile, under "Who can read this chat?"
 msgid ""
@@ -260,6 +272,10 @@ msgstr "अपनी प्रोफ़ाइल बदलने के लि�
 msgid "Sign in to {} again to send messages."
 msgstr "मैसेज भेजने के लिए {} में फिर से साइन इन करें।"
 
+#. sharing an artifact, a chosen person has left the organization
+msgid "Somebody you chose isn’t in the organization any more."
+msgstr "आपके चुने हुए लोगों में से कोई अब संगठन में नहीं है।"
+
 #. chat menu and colleague's profile, button: the agents in this chat stop working and stay quiet (verb phrase)
 msgid "Stop agents here"
 msgstr "यहाँ एजेंट रोकें"
@@ -281,6 +297,10 @@ msgstr "एजेंट का कंप्यूटर इस संगठन �
 msgid "The picture isn’t here yet. Try again."
 msgstr "तस्वीर अभी नहीं आई है। फिर से कोशिश करें।"
 
+#. sharing an artifact that was sent in a chat of two people
+msgid "This belongs to a chat. Only the people in it can read it."
+msgstr "यह एक चैट का हिस्सा है। इसे सिर्फ़ उस चैट के लोग पढ़ सकते हैं।"
+
 #. Account page, this computer may not read your direct messages yet, and you have no other device to allow it on
 msgid ""
 "This computer is new, and you have no other device to allow it on. You can go on without the older messages."
@@ -298,6 +318,14 @@ msgstr "यह फ़ाइल अब इस कंप्यूटर पर न
 #. a teammate's chat, the question whether an agent may join was answered already
 msgid "This has been answered already."
 msgstr "इसका जवाब पहले ही दिया जा चुका है।"
+
+#. sharing an artifact that has too much in it
+msgid "This is too large for your organization."
+msgstr "यह आपके संगठन के लिए बहुत बड़ा है।"
+
+#. a shared artifact, access to it ended or it was deleted
+msgid "This isn’t shared with you any more."
+msgstr "यह अब आपके साथ शेयर नहीं है।"
 
 #. a teammate's chat, a message could not be sent because the person has left
 msgid "This person has left the organization."
@@ -320,6 +348,10 @@ msgstr ""
 #. Account page, before an organization that has taken you out is removed from the list; {} is its name
 msgid "This takes {} off this computer."
 msgstr "इससे {} इस कंप्यूटर से हट जाएगा।"
+
+#. a shared artifact's versions, the one that was to be brought back is not kept
+msgid "This version isn’t kept any more."
+msgstr "यह वर्शन अब नहीं रखा गया है।"
 
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for good
 msgid "Until I turn it on"
@@ -356,6 +388,10 @@ msgstr "यह क्या पढ़ सकता है?"
 #. colleague's profile, section title above the explanation of who has access to the messages (question)
 msgid "Who can read this chat?"
 msgstr "यह चैट कौन पढ़ सकता है?"
+
+#. sharing an artifact, somebody else changed who can read it at the same time
+msgid "Who can read this was changed at the same time."
+msgstr "इसे कौन पढ़ सकता है, यह उसी समय बदला गया।"
 
 #. a chat with a colleague where nothing was written yet; {} is the colleague's name
 msgid "Write the first message to {}."

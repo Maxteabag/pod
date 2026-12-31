@@ -1,0 +1,70 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/artifacts/art_podcast/restore",
+    "body": {
+      "revision": 7,
+      "expected_revision": 7
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "art_podcast",
+      "artifact_id": "art_podcast",
+      "org_id": "org_alpha",
+      "scope": "private",
+      "scope_role": "view",
+      "members": [
+        {
+          "user_id": "usr_bob",
+          "display_name": "bob",
+          "role": "edit"
+        }
+      ],
+      "title": "Release podcast",
+      "summary": "What ships on Friday",
+      "content_type": "audio/mpeg",
+      "content": "",
+      "media_id": "med_episode",
+      "size_bytes": 1520640,
+      "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "revision": 7,
+      "created_at": 1767225600000,
+      "created_by": "usr_alice",
+      "updated_at": 1767225660000,
+      "updated_by": "usr_alice",
+      "updated_by_agent": null,
+      "restored_from": null,
+      "owner_user_id": "usr_alice",
+      "source_room_id": null,
+      "source_agent": null,
+      "artifact_kind": "audio",
+      "version_label": "v2",
+      "payload": {
+        "url": "/v1/media/med_episode",
+        "thumbnail_url": "/v1/media/med_cover",
+        "duration_ms": 95000,
+        "mime_type": "audio/mpeg",
+        "file_name": "release.mp3",
+        "chapters": [
+          {
+            "title": "Opening",
+            "start_ms": 0,
+            "duration_ms": 40000,
+            "url": "/v1/media/med_ch1",
+            "thumbnail_url": "/v1/media/med_pic1"
+          },
+          {
+            "title": "The plan",
+            "start_ms": 40000,
+            "duration_ms": 55000,
+            "url": "/v1/media/med_ch2",
+            "thumbnail_url": "/v1/media/med_pic2"
+          }
+        ]
+      }
+    }
+  }
+}

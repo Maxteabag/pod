@@ -1,0 +1,22 @@
+{
+  "to": [
+    "alice",
+    "bob"
+  ],
+  "stream": "/v1/events",
+  "event": "artifact_updated",
+  "data": {
+    "artifact_id": "art_podcast",
+    "org_id": "org_alpha",
+    "revision": 8,
+    "updated_at": 1767225608000,
+    "updated_by": "usr_alice",
+    "updated_by_agent": "agent-alice",
+    "restored_from": 3,
+    "title": "Podcast",
+    "content_type": "audio/mpeg",
+    "media_id": "med_episode",
+    "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "source_room_id": null
+  }
+}
