@@ -199,7 +199,7 @@ async fn way_in(state: &AppState, who: &Principal, call_id: &str) -> Result<Valu
     }))
 }
 
-async fn open(calls: &Calls, call_id: &str) -> Result<(), ApiError> {
+pub(crate) async fn open(calls: &Calls, call_id: &str) -> Result<(), ApiError> {
     calls.server.open(call_id).await.map_err(|why| {
         eprintln!("the media server has no room for a call: {}", why.0);
         unavailable("calls do not work at the moment; try again")
@@ -301,7 +301,7 @@ fn attempt(
     let is_held = own.iter().any(|call| call.holds(&who.user_id));
     if let Some(call) = own.iter().find(|call| call.room_id == room_id) {
         // They call each other at the same time. The second one answers the first.
-        if is_held || call.state != CallState::Ringing {
+        if is_held {
             return Err(already_in_call());
         }
         let kept = store::find(conn, &call.id)?;

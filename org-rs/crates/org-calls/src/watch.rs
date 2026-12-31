@@ -95,8 +95,8 @@ fn may_go_on(conn: &Connection, call: &Call) -> Result<bool, ApiError> {
             "SELECT 1 FROM call_people p JOIN calls c ON c.id = p.call_id
              LEFT JOIN room_members m ON m.room_id = c.room_id AND m.user_id = p.user_id
              LEFT JOIN devices d ON d.id = p.device_id AND d.user_id = p.user_id
-             WHERE p.call_id = ?1 AND (m.user_id IS NULL OR (p.device_id IS NOT NULL AND (
-                 d.id IS NULL OR d.revoked != 0 OR d.private_from_ms IS NULL)))",
+             WHERE p.call_id = ?1 AND (m.user_id IS NULL
+                 OR (p.device_id IS NOT NULL AND (d.id IS NULL OR d.revoked != 0)))",
         )?
         .exists([&call.id])?;
     Ok(!missing)

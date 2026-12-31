@@ -84,13 +84,14 @@ async fn only_the_transcriber_does_its_work_and_it_does_nothing_else() {
     let host = s.org.host(&s.alice).await;
     let runner = s.org.runner(&s.carol, "runner", &[]).await;
     for path in [
-        "",
-        "/ID/heartbeat",
-        "/ID/captured",
-        "/ID/transcript",
-        "/ID/failed",
+        "doctor",
+        "jobs",
+        "jobs/ID/heartbeat",
+        "jobs/ID/captured",
+        "jobs/ID/transcript",
+        "jobs/ID/failed",
     ] {
-        let path = format!("/v1/scribe/jobs{}", path.replace("ID", &id));
+        let path = format!("/v1/scribe/{}", path.replace("ID", &id));
         let body = json!({"run":"r","ready":true,"wait_ms":0,"segments":[],"reason":"x"});
         for who in [&s.alice, &s.carol, &host, &runner] {
             let reply = s.org.post(&path, who, body.clone()).await;
@@ -160,6 +161,48 @@ async fn there_is_nothing_to_do_before_both_agreed() {
     assert_eq!(told["recording"], true);
     assert_eq!(told["windows"][0]["end_ms"], Value::Null);
     assert_eq!(s.transcript(&id).await.0, "recording");
+}
+
+#[tokio::test]
+async fn a_job_alone_opens_no_call() {
+    let s = Scene::new().await;
+    let id = s.talks().await;
+    // Nothing here writes such a job. The two yeses are asked for all the same.
+    s.org.sql(&format!(
+        "INSERT INTO call_jobs (call_id, phase, run) VALUES ('{id}', 'capture', 'run_x')"
+    ));
+    assert_eq!(s.job().await, Value::Null);
+    s.sfu.enter(&id, &format!("scribe:{id}:run_x"));
+    s.look(&id).await;
+    let there = s.sfu.room(&id).unwrap();
+    assert_eq!(there, [seat(&s.alice), seat(&s.bob)]);
+}
+
+#[tokio::test]
+async fn it_can_try_beforehand_whether_sound_gets_through() {
+    let s = Scene::new().await;
+    let scribe = Person {
+        token: sfu::SCRIBE.to_string(),
+        ..Person::nobody()
+    };
+    let probe = s.org.post("/v1/scribe/doctor", &scribe, json!({})).await;
+    let probe = probe.is(200);
+    assert_eq!(probe["engine"]["model"], "example");
+    let [room] = &s.sfu.rooms()[..] else {
+        panic!("{:?}", s.sfu.rooms());
+    };
+    // It is no call, and nobody ever is in it by these names.
+    assert!(room.starts_with("doctor_"), "{room}");
+    let ways = probe["join"].as_array().unwrap();
+    let names = ways.iter().map(|way| {
+        let said = opened(&text(&way["token"]));
+        assert_eq!(said["video"]["room"], room.as_str());
+        text(&said["sub"])
+    });
+    assert_eq!(
+        names.collect::<Vec<_>>(),
+        ["usr_one:dev_one", "usr_two:dev_two"]
+    );
 }
 
 #[tokio::test]
@@ -236,6 +279,12 @@ async fn another_run_takes_over_from_one_that_is_gone() {
     .await;
 
     s.pass(60_000);
+    s.act(&s.alice, &id, "end", json!({})).await.is(200);
+    // Only the one that recorded the end of it knows when all of it is there.
+    let captured = format!("/{id}/captured");
+    let early = s.scribe(&captured, json!({"run":first["run"]})).await;
+    early.refused(409, "job_lost");
+    assert_eq!(s.job().await, Value::Null);
     let job = s.ends(&id, &second).await;
     let windows = job["windows"].as_array().unwrap();
     assert_eq!(windows.len(), 2, "{job}");
@@ -355,6 +404,27 @@ async fn an_engine_that_does_not_answer_is_asked_again_for_a_day() {
     assert_eq!(s.transcript(&id).await, failed);
     assert!(!dir.exists());
     assert_eq!(s.job().await, Value::Null);
+}
+
+#[tokio::test]
+async fn a_transcript_that_a_run_dies_of_waits_longer_each_time() {
+    let s = Scene::new().await;
+    let id = s.agreed().await;
+    let run = s.records(&id).await;
+    s.pass(60_000);
+    let mut job = s.ends(&id, &run).await;
+    for _ in 0..2 {
+        assert_eq!(s.job().await, Value::Null);
+        s.later(10_000).await;
+        let next = s.job().await;
+        assert_ne!(next["run"], job["run"]);
+        job = next;
+    }
+    // Nobody has it any more by now, and it is still too early for the next.
+    s.later(10_000).await;
+    assert_eq!(s.job().await, Value::Null);
+    s.later(10_000).await;
+    assert_eq!(s.job().await["call_id"], id.as_str());
 }
 
 #[tokio::test]

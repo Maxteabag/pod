@@ -23,6 +23,8 @@ pub struct Sfu {
     pub down: AtomicBool,
     /// What it was told to do, in order.
     pub log: Mutex<Vec<String>>,
+    /// What happens while somebody waits for its next answer.
+    meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Sfu {
@@ -56,6 +58,17 @@ impl Sfu {
         self.rooms.lock().unwrap().keys().cloned().collect()
     }
 
+    pub fn meanwhile(&self, happens: impl FnOnce() + Send + 'static) {
+        *self.meanwhile.lock().unwrap() = Some(Box::new(happens));
+    }
+
+    fn takes_a_while(&self) {
+        let happens = self.meanwhile.lock().unwrap().take();
+        if let Some(happens) = happens {
+            happens();
+        }
+    }
+
     fn asked<T>(&self, what: String, done: T) -> Result<T, Unreachable> {
         if self.down.load(Ordering::SeqCst) {
             return Err(Unreachable("down".to_string()));
@@ -70,6 +83,7 @@ impl MediaServer for Sfu {
         Box::pin(async move {
             // The one who asked goes on only later, as they do with a real one.
             tokio::task::yield_now().await;
+            self.takes_a_while();
             self.asked(format!("open {room}"), ())?;
             let mut rooms = self.rooms.lock().unwrap();
             rooms.entry(room.to_string()).or_default();
@@ -86,7 +100,11 @@ impl MediaServer for Sfu {
     }
 
     fn present<'a>(&'a self, room: &'a str) -> Asked<'a, Option<Vec<String>>> {
-        Box::pin(async move { self.asked(format!("present {room}"), self.room(room)) })
+        Box::pin(async move {
+            let there = self.room(room);
+            self.takes_a_while();
+            self.asked(format!("present {room}"), there)
+        })
     }
 
     fn remove<'a>(&'a self, room: &'a str, identity: &'a str) -> Asked<'a, ()> {

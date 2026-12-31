@@ -19,6 +19,13 @@ const HEARD: &str = "calls_doctor";
 const PATIENCE: Duration = Duration::from_secs(10);
 const LOOK_AGAIN: Duration = Duration::from_millis(100);
 
+/// Two who are no persons, and meet in such a room.
+pub(crate) const GUESTS: [&str; 2] = ["usr_one:dev_one", "usr_two:dev_two"];
+
+pub(crate) fn probe() -> String {
+    format!("{PROBE}{}", uuid::Uuid::new_v4().simple())
+}
+
 /// Whether this room is one of the doctor's.
 pub(crate) fn is_probe(room: &str) -> bool {
     room.starts_with(PROBE)
@@ -68,7 +75,7 @@ pub async fn examine(setting: impl Fn(&str) -> Option<String>, data: Option<&Pat
     };
     found.part("settings", async { set_up }).await;
     let calls = calls.ok().flatten();
-    let room = format!("{PROBE}{}", uuid::Uuid::new_v4().simple());
+    let room = probe();
     let calls = calls.as_ref();
     found.part("media_server", opens(calls, &room)).await;
     found.part("ways_in", lets_in(calls, &room)).await;
@@ -98,7 +105,7 @@ async fn opens(calls: Option<&Calls>, room: &str) -> Result<(), String> {
 async fn lets_in(calls: Option<&Calls>, room: &str) -> Result<(), String> {
     let calls = calls.ok_or_else(none)?;
     let now = now_ms();
-    for name in ["usr_one:dev_one", "usr_two:dev_two"] {
+    for name in GUESTS {
         let way = token::join(&calls.key, room, name, now).map_err(|err| err.message)?;
         if !livekit::lets_in(&calls.url, &way)
             .await
@@ -109,7 +116,7 @@ async fn lets_in(calls: Option<&Calls>, room: &str) -> Result<(), String> {
     }
     let mut other = calls.key.clone();
     other.secret = uuid::Uuid::new_v4().to_string();
-    let forged = token::join(&other, room, "usr_one:dev_one", now).map_err(|err| err.message)?;
+    let forged = token::join(&other, room, GUESTS[0], now).map_err(|err| err.message)?;
     if livekit::lets_in(&calls.url, &forged)
         .await
         .map_err(|err| err.0)?

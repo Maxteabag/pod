@@ -2,6 +2,8 @@
 //! and that opens nothing but these routes. It gets one way into one call, and only into a call
 //! that both agreed to have transcribed.
 use crate::consent::Locality;
+use crate::doctor;
+use crate::routes::open;
 use crate::rules::{Detail, TranscriptState};
 use crate::store::{self, Errand, Kept, Phase, LEASE_MS};
 use crate::token::{self, identity, scribe_identity};
@@ -31,6 +33,7 @@ const TRANSCRIPT_BYTES: usize = 16 * 1024 * 1024;
 pub(crate) fn router() -> Router<AppState> {
     let whole = post(hand_in).layer(DefaultBodyLimit::max(TRANSCRIPT_BYTES));
     Router::new()
+        .route("/v1/scribe/doctor", post(probe))
         .route("/v1/scribe/jobs", post(next))
         .route("/v1/scribe/jobs/{id}/heartbeat", post(heartbeat))
         .route("/v1/scribe/jobs/{id}/captured", post(captured))
@@ -54,6 +57,33 @@ impl FromRequestParts<AppState> for Transcriber {
             )),
         }
     }
+}
+
+/// Two ways into a room that is no call, and the engine that calls are given to: what it takes to
+/// see beforehand whether sound gets through and text comes of it.
+async fn probe(State(state): State<AppState>, _: Transcriber) -> Result<Json<Value>, ApiError> {
+    let calls = state.calls.as_ref();
+    let calls = calls.ok_or_else(|| ApiError::internal("no calls, and somebody transcribes"))?;
+    let room = doctor::probe();
+    // It ends by itself soon after the two have left it.
+    open(calls, &room).await?;
+    let now = now_ms();
+    let join = doctor::GUESTS.map(|guest| {
+        let token = token::join(&calls.key, &room, guest, now)?;
+        Ok::<_, ApiError>(json!({"url": calls.url, "token": token}))
+    });
+    let join = join.into_iter().collect::<Result<Vec<_>, _>>()?;
+    Ok(Json(json!({"join": join, "engine": engine(&state)})))
+}
+
+/// Where the engine is. `None`: the operator has named none.
+fn engine(state: &AppState) -> Option<Value> {
+    let speech = &store::transcription(state)?.speech;
+    Some(json!({
+        "url": speech.url.as_str(),
+        "model": speech.model,
+        "locality": speech.locality.as_str(),
+    }))
 }
 
 fn job_lost() -> ApiError {
@@ -207,24 +237,15 @@ fn described(
         let device = person.device_id.as_deref().unwrap_or_default();
         json!({"user_id": person.user_id, "identity": identity(&person.user_id, device)})
     });
-    let (mut join, mut engine) = (Value::Null, Value::Null);
-    match (phase, calls) {
+    let join = match (phase, calls) {
         (Phase::Capture, Some(calls)) => {
             let name = scribe_identity(&call.id, run);
             let token = token::join_as_scribe(&calls.key, &call.id, &name, now)?;
-            join = json!({"url": calls.url, "token": token});
+            Some(json!({"url": calls.url, "token": token}))
         }
-        (Phase::Transcribe, _) => {
-            if let Some(scribe) = store::transcription(state) {
-                engine = json!({
-                    "url": scribe.speech.url.as_str(),
-                    "model": scribe.speech.model,
-                    "locality": scribe.speech.locality.as_str(),
-                });
-            }
-        }
-        _ => {}
-    }
+        _ => None,
+    };
+    let engine = engine(state).filter(|_| phase == Phase::Transcribe);
     Ok(json!({
         "call_id": call.id,
         "run": run,

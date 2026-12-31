@@ -226,6 +226,22 @@ async fn whoever_only_calls_itself_the_transcriber_is_put_out() {
 }
 
 #[tokio::test]
+async fn an_answer_that_is_older_than_another_says_nothing_any_more() {
+    let s = Scene::new().await;
+    let id = s.talks().await;
+    s.sfu.leave(&id, &seat(&s.alice));
+    // Before the answer without her comes, somebody else has asked and seen her.
+    let asked = org_core::now_ms() + 1_000;
+    let asked = format!("UPDATE calls SET checked_at = {asked} WHERE id = '{id}'");
+    let org = s.org.clone();
+    s.sfu.meanwhile(move || org.sql(&asked));
+    s.look(&id).await;
+    assert_eq!(s.now(&id).await["people"][0]["connected"], true);
+    s.look(&id).await;
+    assert_eq!(s.now(&id).await["people"][0]["connected"], false);
+}
+
+#[tokio::test]
 async fn a_media_server_that_forgot_the_call_gets_it_back() {
     let s = Scene::new().await;
     let id = s.talks().await;

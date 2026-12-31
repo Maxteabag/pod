@@ -119,6 +119,7 @@ GET /v1/runners
 POST /v1/runners
 POST /v1/runners/enroll
 DELETE /v1/runners/{id}
+POST /v1/scribe/doctor
 POST /v1/scribe/jobs
 POST /v1/scribe/jobs/{id}/captured
 POST /v1/scribe/jobs/{id}/failed

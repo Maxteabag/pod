@@ -163,6 +163,21 @@ async fn the_choice_for_a_conversation_takes_the_place_of_the_general_one() {
 }
 
 #[tokio::test]
+async fn a_choice_that_this_server_does_not_know_is_no_yes() {
+    let s = Scene::new().await;
+    for who in [&s.alice, &s.bob] {
+        s.answers(who, "always").await;
+        s.sets(who, "always").await;
+    }
+    // A newer server may have written it.
+    s.org.sql("UPDATE room_prefs SET transcribe = 'on_fridays'");
+    let id = s.talks().await;
+    assert_eq!(s.now(&id).await["people"][0]["consent"], "unasked");
+    let yes = s.act(&s.alice, &id, "consent", json!({"answer":"yes"}));
+    yes.await.refused(409, "transcription_off");
+}
+
+#[tokio::test]
 async fn an_always_for_a_conversation_holds_for_what_was_known_then() {
     let mut s = Scene::with(None).await;
     // There was nothing to agree to when she chose it, and so she is asked.

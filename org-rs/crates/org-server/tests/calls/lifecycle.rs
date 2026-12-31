@@ -228,6 +228,27 @@ async fn asking_twice_calls_once() {
     // What bob calls his has nothing to do with it.
     let own = s.call(&s.bob, "audio", "same").await.is(201);
     assert_ne!(own["call"]["call_id"], first["call"]["call_id"]);
+    // Another device of his is told of the call, and has no way into it.
+    let elsewhere = s.call(&s.desktop, "audio", "same").await.is(200);
+    assert_eq!(elsewhere["call"]["call_id"], own["call"]["call_id"]);
+    assert_eq!(elsewhere["join"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_call_that_ends_while_somebody_asks_for_a_way_in_has_none() {
+    let s = Scene::new().await;
+    let id = s.talks().await;
+    let end = format!(
+        "UPDATE calls SET state = 'ended', end_reason = 'hangup', ended_at = {}, sfu_open = 0
+         WHERE id = '{id}'",
+        org_core::now_ms()
+    );
+    let org = s.org.clone();
+    s.sfu.meanwhile(move || org.sql(&end));
+    let reply = s.act(&s.alice, &id, "join", json!({})).await;
+    reply.refused(409, "call_over");
+    s.until("nobody finds an open door", |s| s.sfu.rooms().is_empty())
+        .await;
 }
 
 #[tokio::test]
