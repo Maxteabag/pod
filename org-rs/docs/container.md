@@ -19,12 +19,12 @@ Or use the [compose file](../deploy/docker-compose.yml). Terminate HTTPS in fron
 | `POD_ORG_LISTEN` | `0.0.0.0:8789` | Address and port. The health check follows the port |
 | `POD_ORG_NAME` | unset | Organization name |
 | `POD_ORG_BOOTSTRAP_TOKEN` | unset | First owner's token. Set it to keep the token out of the log |
-| `POD_ORG_PUSH` | unset | How phones are told of [direct messages](#notifications-on-phones) while the app is closed. Unset, they are not |
+| `POD_ORG_PUSH` | unset | How phones are told of [messages and calls](#notifications-on-phones) while the app is closed. Unset, they are not |
 | `POD_ORG_CALLS`, `POD_ORG_CALLS_AUDIO`, `POD_ORG_STT_URL`, `POD_ORG_STT_MODEL`, `POD_ORG_STT_LOCALITY` | unset | [Calls between members](calls.md) and their transcripts. A second compose file sets them. Unset, nobody can call |
 
 ## Notifications on phones
 
-An app that is open hears of a message by itself. To tell a phone whose app is closed, set `POD_ORG_PUSH` to one of these.
+An app that is open hears by itself of a message or a call. To tell a phone whose app is closed, and to let it ring, set `POD_ORG_PUSH` to one of these. The compose file takes it from the environment or from a file `.env` beside it.
 
 | Value | Meaning |
 | --- | --- |

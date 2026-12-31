@@ -36,6 +36,12 @@ Open these ports to whoever calls. Sound and pictures do not go through the prox
 | 7881 TCP | The same, where a network lets no UDP through |
 | 3478 UDP | A relay, and the place where phones learn their own address |
 
+An app that is open rings by itself. For a phone whose app is closed to ring as well, set [`POD_ORG_PUSH`](container.md#notifications-on-phones) in the same file:
+
+```bash
+POD_ORG_PUSH={"url":"https://push.example.test"}
+```
+
 The two servers know each other by keys that are made at the first start and stay in volumes of their own. The transcriber has another one, which opens no call.
 
 Leave the media server in the one network that the compose file gives it. With two it may expect phones at the wrong one, and it is chance at each start.
