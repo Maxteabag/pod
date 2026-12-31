@@ -20,6 +20,7 @@ Or use the [compose file](../deploy/docker-compose.yml). Terminate HTTPS in fron
 | `POD_ORG_NAME` | unset | Organization name |
 | `POD_ORG_BOOTSTRAP_TOKEN` | unset | First owner's token. Set it to keep the token out of the log |
 | `POD_ORG_PUSH` | unset | How phones are told of [direct messages](#notifications-on-phones) while the app is closed. Unset, they are not |
+| `POD_ORG_CALLS`, `POD_ORG_CALLS_AUDIO`, `POD_ORG_STT_URL`, `POD_ORG_STT_MODEL`, `POD_ORG_STT_LOCALITY` | unset | [Calls between members](calls.md) and their transcripts. A second compose file sets them. Unset, nobody can call |
 
 ## Notifications on phones
 

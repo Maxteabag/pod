@@ -15,6 +15,8 @@ Required subcommands / flags:
   - Generates and persists an Ed25519 org signing keypair in `<DIR>/org.key` (0600) on first boot; prints bootstrap owner token on stdout/log if no owner exists yet (or uses `--bootstrap-token` when supplied for deterministic tests/provisioning).
   - Binds and serves `GET /healthz` returning `200 {"ok":true,"org_id":"...","org_name":"...","public_key":"<base64>","version":"1"}`.
   - Reads `POD_ORG_DATA`, `POD_ORG_LISTEN`, `POD_ORG_NAME` and `POD_ORG_BOOTSTRAP_TOKEN` for flags left out. A flag wins.
+- `pod-org-host doctor calls [--data <DIR>]`
+  - Checks what [calls](#calls) need while the server runs: the settings, the media server, a way in for two people, and that word comes back from the media server. Prints `{"ok":true,"parts":[{"part":"settings","ok":true}, ...]}`, and for the first part that fails `"ok":false` with `why`. Exits 0 if all is well, 1 if not and 2 for a wrong command line.
 - `pod-org-host --version` -> prints version and exits 0.
 
 ---
@@ -78,11 +80,11 @@ Roles: `org_owner`, `org_admin`, `group_admin`, `member`, `external_guest`.
 - **RBAC invariant:** `group_admin` of `sales` CAN publish rules/skills/MCP bindings for `sales`, CANNOT mutate `engineering` (`403`) or org-level mandatory rules (`403`). `member` CANNOT publish mandatory rules (`403`). `external_guest` CANNOT list org directory, skills, or MCP catalog (`403`) — only access explicitly assigned Room(s) and Artifact(s).
 
 ### 3-Layer Mandatory Rules & Signed Policy Bundle
-- `PUT /v1/policies/org` (org_owner/org_admin): `{"rules":[{"id":"no-external-email","text":"...","enforcement":"approval_required|deny|instruction"}],"denied_tools":["..."],"denied_domains":["..."],"data_classification":"internal","require_local_stt":false}` -> increments monotonic `policy_revision` and returns `200`.
+- `PUT /v1/policies/org` (org_owner/org_admin): `{"rules":[{"id":"no-external-email","text":"...","enforcement":"approval_required|deny|instruction"}],"denied_tools":["..."],"denied_domains":["..."],"data_classification":"internal","require_local_stt":false,"call_transcription":"allowed|off"}` -> increments monotonic `policy_revision` and returns `200`. [`call_transcription`](#consent-to-transcription) is `allowed` where nobody has set it.
 - `PUT /v1/groups/:slug/policy` (org_owner/org_admin/group_admin of `:slug`): group-level rules & skills list (cannot remove org denials or weaken `data_classification`!).
 - `GET /v1/policies/org` (org_owner/org_admin) -> `{"policy":{...},"policy_revision":N}`: the stored organization policy in the shape `PUT` takes, without any group's limits.
 - `GET /v1/groups/:slug/policy` (org_owner/org_admin/group_admin of `:slug`) -> `{"group_slug":"...","data_classification":"...","policy":{...},"policy_revision":N}`: that group's own policy, required skills included. `data_classification` beside it is the group's setting. Unknown group: 404.
-  - Both reads are `no-store` and carry an `ETag`. A `PUT` replaces the whole policy (only an omitted `modules` is kept), so an editor starts from this read and sends its tag as `If-Match`; a change made meanwhile gives 412 `stale_revision`. Older servers answer these reads with 405.
+  - Both reads are `no-store` and carry an `ETag`. A `PUT` replaces the whole policy (only an omitted `modules` or `call_transcription` is kept), so an editor starts from this read and sends its tag as `If-Match`; a change made meanwhile gives 412 `stale_revision`. Older servers answer these reads with 405.
 - `POST /v1/skills` (org_owner/org_admin for `scope:"org"`, or group_admin for `scope:"group:<slug>"`): `{"name":"sales-rfp","version":"1.0.0","scope":"group:sales","content":"...","sha256":"<hex>"}` -> verifies SHA-256 matches `content` (`400` on mismatch!), stores versioned skill -> `201`.
 - `GET /v1/bundle` (authenticated user or joined `pod-host`): returns the caller's effective merged **Ed25519-signed Policy & Skill Bundle**:
   - `{"org_id":"...","revision":N,"issued_at":MS,"user_id":"...","groups":[...],"effective_classification":"...","require_local_stt":bool,"org_rules":[...],"group_rules":[...],"denied_tools":[...],"denied_domains":[...],"skills":[...],"mcp_servers":[...],"signature":"<base64-ed25519-over-canonical-payload>"}`
@@ -128,6 +130,7 @@ redaction rules. These endpoints require a signed-in internal user's device.
 - `GET /v1/artifacts?scope=...&q=...` -> lists/searches artifacts visible to caller (strict ACL enforcement: `engineering` member cannot see `group:sales` artifacts; `external_guest` cannot see `org` artifacts).
 - `GET /v1/artifacts/:id` -> returns full artifact (`403` if unauthorized).
 - An artifact of the scope `room:<room_id>` is read by those who read that room, and listed only for `scope=room:<room_id>`. See [Direct messages](#files-and-artifacts).
+- `kind=<artifact_kind>` lists only those that the server made itself as something. The one kind today is `call_transcript`, of [calls](#the-transcript).
 
 ---
 
@@ -335,3 +338,128 @@ The conversation is stored on the organization's server and is not encrypted bet
 
 - Rooms of this kind that older servers made are taken over once. The newest of two active members becomes theirs. Any other stays readable for those in it, takes nothing new (`409 room_read_only`) and lets nobody in.
 - **Do not go back to an older server with the same data.** It knows none of these rules and lets every administrator into direct messages. Restore the copy of the data directory from before the upgrade instead.
+
+## Calls
+
+The two people of a [direct message](#direct-messages) can call each other, with sound alone or with video.
+Every request, answer, event and push of this section has an example in [`fixtures/calls-v1`](fixtures/README.md).
+
+Sound and pictures go through a media server that the operator runs, never through `pod-org-host`. This server decides
+who may be in a call, gives each of the two a way in, and says how the call stands. How to set it up is in
+[Calls between members](../../org-rs/docs/calls.md).
+
+A server with calls names `calls` on its peer card, and `call_transcripts` too where they can become text. Without
+`calls` a client shows no call button, and to call anyway is `503 calls_unavailable`.
+
+### The call
+
+- `call_id`, `org_id`, `room_id`, `media` (`audio` or `video`: what it rang as), `state`, `end_reason`, `ring`, `caller_user_id`, `callee_user_id`, `created_at`, `expires_at`, `answered_at`, `active_at`, `ended_at`, `people`, `transcription`, `transcript_state`, `transcript_detail`, `transcript_artifact_id`, `revision`.
+- `ring` says whether the one who reads it is being rung. It is `false` for the caller, and for a callee whose `calls` is `silent` in this conversation.
+- `people` holds the caller and then the callee: `user_id`, `display_name`, `connected`, `joined_at`, `left_at`, `consent`, `consent_source`, `sign_shown`.
+- `transcription` says beforehand whether this call can become text: `available`, the `reason` why not (`not_configured`, `turned_off`, `engine_not_allowed`), and the `locality` of the engine (`local`, `hosted`).
+- `revision` goes up with every change. What has a lower one than the client has seen is old.
+
+| `state` | What it means | What comes next |
+| --- | --- | --- |
+| `ringing` | Nobody has answered | `connecting`, `declined`, `cancelled`, or `missed` at `expires_at`, which is 45 seconds after the start |
+| `connecting` | Answered, and not both are there yet | `active` once both are, or `failed` after 20 seconds |
+| `active` | Both have been in it | `ended`, or `failed` |
+| `declined`, `cancelled`, `missed`, `ended`, `failed` | It is over | Nothing |
+
+`end_reason` is `null`, or for `ended`: `hangup`, `connection_lost` (one of them was away for 30 seconds), `security` (somebody was in it who does not belong there), `person_removed` (one of them left the organization, or their device was signed out). For `failed` it is `no_media` or `server_lost`.
+
+These limits hold without a client. A server that was stopped meanwhile finds the same end, at the same time, as one that was not.
+
+### Call, answer, hang up
+
+Only a person does these, in an app that may read the direct message. A Host or an agent gets `403 person_required`.
+
+- `POST /v1/rooms/:id/calls` `{"media":"audio|video","client_nonce":"..."}` -> `201 {"call","join","crossed":false}`. `client_nonce` has 1 to 128 visible ASCII characters and is new for each call. The same one again answers `200` with that call, so a request can be repeated.
+  - If the other person was calling at that moment, this answers their call: `200` with `"crossed":true`.
+  - `400 dm_required` in any other room, `409 already_in_call`, `409 busy` when the other person is in a call (with whom is not said), `409 peer_inactive`, `429 too_many_calls` after five calls to one person within a minute.
+- `POST /v1/calls/:id/answer` -> `{"call","join"}`. The first device wins, and every other gets `409 answered_elsewhere`. The same device may ask again.
+- `POST /v1/calls/:id/decline`, `/cancel` and `/end` -> `{"call"}`. All three mean "I do not want this call, or not any more". What becomes of it depends on who says so and when: `cancelled` by the caller and `declined` by the callee while it rings, `ended` afterwards. A call that is over answers `200` as it is.
+- `POST /v1/calls/:id/join` -> `{"call","join"}`: another way in for the device that is in the call, to come back after it was cut off.
+- `GET /v1/calls/:id` -> `{"call"}`. `GET /v1/rooms/:id/calls?before=&limit=` -> `{"calls":[...],"next_before":null}`, the latest first. `next_before` goes back as `before`.
+- What a call allows only while it goes on is `409 call_over` afterwards. `404 call_not_found` is an ID that does not exist, and a call from before the caller's view of the room begins. Whoever may not enter the room gets `403 room_forbidden`.
+
+A Host with an agent in the room reads calls that are over, from the start of that agent's seat. While a call goes on it is not told that there is one.
+
+### The way in
+
+`join` is `{"provider":"livekit","url":"wss://...","token":"...","expires_at":MS}`: the address of the media server and a token for one room, one person and one device. It lets them send a microphone, a camera and a screen, and hear and see the other one.
+
+- The token is good for 60 seconds, to connect. Whoever is in the call stays in it.
+- It is in the answer to the one who asked and nowhere else: in no event, push, log or audit entry. No answer of this section may be kept (`Cache-Control: no-store`).
+- To mute, or to turn a camera on or off, is between the apps and the media server. This server is not told, and `media` stays what it was.
+- The media server has one place for each name. A client that is put out because somebody else came in under its name, though it did not connect again itself, says so with `POST /v1/calls/:id/end` `{"reason":"replaced"}`. The call ends with `security`.
+- Anybody in the room of a call who is neither of the two devices nor the transcriber is put out, and the call ends with `security`.
+
+### `call_updated`
+
+`GET /v1/events` tells the two people `{"org_id","room_id","call_id","state","media","caller_user_id","expires_at","transcript_state","revision"}` for every change. All devices of the callee ring at `ringing`, and all stop at any other state. A client that wants to know more reads the call.
+
+- A callee who has `calls` at `silent` is not told while it rings. They find it as `missed`.
+- A Host with an agent in the room hears one thing, that there is a transcript to read: `transcript_state` is `ready` or `partial`.
+- While a call goes on, a [direct message](#open-and-list) has the same as `active_call`, for an app that was not running when it began.
+
+### Ringing a phone
+
+With [`org_push`](#notifications), a phone rings while the app is closed. A device that registered a `voip_grant` or `voip_token` and has `org_call/1` among its `features` gets a VoIP push, which the app reports to the system before it asks anybody:
+
+`{"kind":"org-call","org_id","origin","call_id","room_id","caller_name","media","expires_at"}`
+
+- It expires with the ring. The app then reads the call, and stops ringing if it is over.
+- Any other device gets an ordinary alert of the kind `org-call-alert` with the same fields, and so does one whose VoIP push cannot be delivered while it still rings.
+- A call that is `missed` or `cancelled` becomes one alert of the kind `org-call-missed`, without `expires_at`.
+- `calls` at `silent` keeps a phone from ringing. A conversation that is muted, or has `notify` at `none`, still rings, but its missed calls are not told.
+
+### Consent to transcription
+
+A call becomes text only if both people have said yes, and only while both apps show it.
+
+**Once for all calls:** `GET /v1/me/transcription-consent` -> `{"answer","text_version","current_text_version","locality","answered_at","available","reason"}`. `answer` is `always`, `ask`, `off`, or `null` for somebody who was never asked, which counts as no. `PUT` takes `{"answer":"always|ask|off","text_version":1}`: `400 invalid_answer`, `409 consent_text_outdated` where another text is current. Only a person answers (`403 person_required`).
+
+- `text_version` is the version of the text that the person was shown. A new text voids a yes, and so does an engine that is `hosted` where it was `local`. Then `answer` is `null` again.
+- A conversation may differ from it, with `transcribe` in its [settings](#messages-reading-and-settings).
+
+**In a call:** `consent` of each person is `unasked`, `yes`, `no` or `withdrawn`. `consent_source` of a yes is `standing` (their answer above), `chat_setting` or `call`.
+
+- `POST /v1/calls/:id/consent` `{"answer":"yes|no|withdrawn"}` -> `{"call"}`. A yes comes from the device that is in the call. A no may come from any app of that person, and holds at once.
+- `409 consent_unanswered` for a yes from somebody who never answered the question above, `409 transcription_off` where their setting is never, `409 transcription_unavailable` where there is nothing to agree to.
+- A yes stands until it is withdrawn, or until what was agreed to changes. Withdrawing it leaves the answer above as it is. Changing that answer to `off` withdraws from a call that goes on.
+
+**The sign:** once both have agreed, `transcript_state` is `waiting` with `waiting_for_sign`. Each app then shows that the call is transcribed, also says it aloud once, and tells the server with `POST /v1/calls/:id/sign` `{"shown":true}`. An app that cannot show it any more sends `false`. Without the sign of both within ten seconds nothing is recorded, and `transcript_detail` is `sign_not_shown`. It begins as soon as both have sent it after all. An app that asked for another way in with `/join` sends it again.
+
+| `transcript_state` | What it means | `transcript_detail` |
+| --- | --- | --- |
+| `off` | Nothing is recorded | `declined`, `withdrawn`, `sign_not_shown`, `unavailable`, or `null` |
+| `waiting` | Both agreed, and nothing is recorded yet | `waiting_for_sign`, `waiting_for_scribe` |
+| `recording` | What they say is recorded, and both apps show it | |
+| `processing` | The call is over, and what was recorded becomes text | `null`, or `waiting_for_transcriber` while the engine does not answer |
+| `ready`, `partial` | There is a transcript. `partial` says that something is missing from it | |
+| `failed` | There is none | `transcriber_unavailable`, `recording_lost` |
+| `deleted` | One of the two deleted it | |
+
+- The transcriber is in the room of the call as `scribe:<call_id>:<n>`, by the name "Pod transcription". It hears microphones and sends nothing. It is let in only while both have agreed, and put out as soon as one has not. The media server tells the apps of both up to three seconds late, so what they show follows `transcript_state`.
+- If it goes away during a call it comes back, and the time between is a gap in the transcript. The call itself never waits for it.
+- An engine that does not answer is asked again, for a day at most. No other one is asked in its place. After that what was recorded is deleted, and the state is `failed`.
+- The policy of the organization has `call_transcription`, `allowed` or `off` (`400 invalid_call_transcription`), in `PUT /v1/policies/org`. `off` stops it for everybody, also in calls that go on. Under `require_local_stt` or the class `confidential_local`, only an engine that is `local` is used. No policy can turn it on for a person.
+
+### The transcript
+
+- `GET /v1/calls/:id/transcript` -> `{"schema":"pod.call-transcript/1","call_id","room_id","artifact_id","state","started_at","duration_ms","speakers":[{"user_id","display_name"}],"segments":[{"speaker","start_ms","end_ms","language","text"}],"gaps":[{"start_ms","end_ms","reason","speaker"}],"engine":{"model","locality"}}`. `404 transcript_not_found` where there is none, `410 transcript_deleted`.
+- Times count from when both were in the call. Each person was recorded alone, so `speaker` is who it was, also where the two spoke at once. `language` is a code like `en`, or `null` where the engine did not say.
+- `gaps` are the times of which it knows nothing: `paused` (one of them had stopped it), `transcriber_restarted`, `recording_lost`, `connection_lost` (with the `speaker` of whom nothing came for two seconds or longer, though they were not muted).
+- The same is an artifact of the room in Markdown, with `artifact_kind` `call_transcript`. Those who read the room find it with `GET /v1/artifacts?scope=room:<room_id>&kind=call_transcript&q=`. It cannot be changed (`403 transcript_fixed`).
+- `DELETE /v1/calls/:id/transcript` -> `{"call"}`, by either of the two, once the call is over (`409 call_not_over`). It takes away the text, its artifact and whatever was still to become text. Those who could read it get `artifact_deleted` `{"org_id","room_id","artifact_id","deleted_by","ts_ms"}`. Copies that were made before stay where they are.
+- What was recorded is deleted when the transcript is written.
+
+### What administrators see of a call
+
+The audit log says who called whom, when, with sound or video, how it ended, and that there was or is not any more a transcript: `call.start`, `call.end`, `call.transcript`, `call.transcript_delete`, `call.security`. It does not say who agreed to what, and holds no word of what was said.
+
+### Between the servers
+
+- `POST /v1/calls/webhook` is for the media server alone, which signs what it sends with the key that both have (`401 invalid_signature`). What it says is taken as a reason to ask it who is in the room, and never as the answer.
+- `/v1/scribe/jobs`, what is below it, and `/v1/scribe/doctor` are for the transcriber alone, with a credential of its own that opens nothing else. See [the operator's guide](../../org-rs/docs/calls.md#the-transcriber).
