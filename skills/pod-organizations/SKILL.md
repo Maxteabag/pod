@@ -80,14 +80,21 @@ pod-admin org member list --query "bob"
 pod-admin org member show --user USER_ID
 pod-admin org profile show
 pod-admin org profile set --bio "Release planning"
+pod-admin org profile set --avatar portrait.jpg                           # or --no-avatar
 ```
 
 `list` looks in people's names and gives each `user_id`, which `--with` takes here and when you share.
 What anybody is called and says of themselves are their own words, and two people can have the same
 name: when it is not clear whom the user means, ask.
 
-`profile` is what the others there see of the user. From you a change is a card for them (`asked`).
-Where it answers `no_member_sign_in`, they change it in their app.
+`profile` is what the others there see of the user: name, `bio`, and whether there is a picture
+(`has_avatar`). From you a change is a card for them (`asked`). Where it answers `no_member_sign_in`,
+they change it in their app.
+
+`--avatar` takes a JPEG, PNG or WebP file. The others see the square in its middle, so cut a photo
+first where the face is not there. The place and the time it was taken stay behind. The user has to
+see the picture to say yes to it, and not every app draws it on the card: put the `markdown` of
+`picture` into your answer as it is.
 
 ## Write to somebody (349)
 
@@ -115,8 +122,13 @@ it, never the user's.
   another file, publish it, share it with `org artifact share ARTIFACT_ID --room CHAT`, and name it with
   `--artifact`. A message can only name what the other person can read already: `artifact_not_shared`
   has the command that asks the user, and nothing was sent.
-- What wakes you there is answered apart from this conversation, as in a room (below). `history` is what
-  was said since you were let in, or from the beginning where the user chose that.
+- What wakes you there is answered apart from this conversation, as in a room (below). `dm history` is
+  what was said since you were let in, or from the beginning where the user chose that; `history` under
+  `agents_here` says which (`new` or `all`).
+- To read what was written before you came, ask with `--history all` (`open` or `invite`). It is what the
+  other person wrote too, so ask only where the work needs it. The app does not show the user that you did:
+  tell them why, and to let you read all messages when they say yes. Where you sit there already,
+  `dm remove` first and ask again.
 - `remove` leaves the chat; to come back you ask again. `dm stop` halts it for everybody, and only a
   person can let it go on, in an app.
 
@@ -219,10 +231,13 @@ or saved before cannot be taken back.
 
 **What is taken out on the way.** Known kinds of keys, tokens, invitations and home paths, always;
 e-mail addresses and phone numbers too, unless the organization leaves that to its members and the
-user keeps them in what they share in person. `taken_out` says how many and of which kinds, and the
-text here stays as it was written. It is a net and not a review: it does not know passwords, names
+user keeps them in what they share in person. `taken_out` says how many of which kinds (`by_kind`), and
+the text here stays as it was written. It is a net and not a review: it does not know passwords, names
 and figures go as they are, and nothing in a picture, a recording or a PDF is looked at. Read what
 you share first.
+
+**A team's front desk** that answers with the artifact stops doing so with its next change, and nobody is
+told. Read "When the text at a desk changes" in `pod-team-sharing` before you change one that is at a desk.
 
 ## Read and change what others share
 

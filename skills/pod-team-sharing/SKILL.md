@@ -19,7 +19,9 @@ When the user wants an answer from the team, write one short question.
 Tell them what would be shared if it contains sensitive context. Never supply
 chat history, a transcript, a private document, credentials or personal details.
 
-On a Host with `org_front_desk`, use the turn's own installed tool.
+On a Host with `org_front_desk`, use the turn's own installed tool. It reaches
+the desks of the organization the Host was started for, not those of one it
+joined with `pod-admin org join`. An agent that works for a joined one gets 403.
 
 ```sh
 pod-admin front-desk list --json
@@ -46,6 +48,39 @@ in the desktop Org console's Pending Approvals. Do not send a chat message
 or make another decision card. A pending request grants nothing. A recorded
 decision applies only to the exact question and executes no work. Honor any
 separate approval required for the underlying action. A 403 means stop.
+
+## When the text at a desk changes
+
+A desk answers only with text that was approved for it. Any new revision of a
+published artifact takes it off the desk, a new title or a restored version
+included. Nobody is told. Questions about it then get `no_match`, and the desk's
+`sources` in `pod-admin front-desk list --json` is one lower. That is a count.
+It does not say which artifacts the desk has.
+
+An artifact shared with `pod-admin org artifact share` (see
+`pod-organizations`) sends each change made here by itself, so editing it here
+is enough to take it off. If the user or a colleague put it at a desk, ask
+before you change it. To change it here and leave the desk's text as it is,
+hold the changes back first.
+
+```sh
+pod-admin org artifact sync ARTIFACT_ID --auto off
+```
+
+That holds back what is changed here, and not what others change there. The new
+text goes to the desk only through a person. A maintainer of the group reads
+it, removes the desk and registers it again with all its sources, signed in as
+themselves. Removing a desk also deletes its open requests, so leave both
+commands to them.
+
+```sh
+pod-org-host front-desk remove help --json
+pod-org-host front-desk register help --group ops --source ORG_ARTIFACT_ID --json
+```
+
+`ORG_ARTIFACT_ID` is `org_sync.org_artifact_id` on the shared artifact. An
+agent that works for the organization can still read what the text said
+before, with `pod-admin org artifact show ORG_ARTIFACT_ID --revision N`.
 
 ## Turn a solved chat into a proposed skill
 

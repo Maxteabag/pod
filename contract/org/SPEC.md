@@ -166,12 +166,22 @@ redaction rules. These endpoints require a signed-in internal user's device.
 
 1. **`pod-bridge-mcp`:** Lightweight MCP stdio server exposing `room_list`, `room_read`, `room_send`, `artifact_search`, `artifact_publish` against `pod-org-host` so colleagues on plain Claude Code / Cursor / Codex join Rooms & Artifacts without installing Pod. Refuses cleartext `http://` to non-loopback hosts unless `--allow-insecure-http` is passed.
 2. **Tier 2 `pod-host --org` Integration (`server-rs/`):**
-   - Implement a clean, tested org-client module in `server-rs/crates/clarp-host/src/org.rs` (wired into `clarp-host` without breaking any existing tests, zero `unsafe`, zero `user_version` bumps):
+   - A tested org client in `server-rs/crates/clarp-host/src/org/`, with the rules that need no running Host in `server-rs/crates/clarp-org/` (zero `unsafe`, zero `user_version` bumps). Its endpoints are under "Organizations" in the [Host protocol](../../docs/protocol.md). It:
      - Fetches & verifies the Ed25519-signed `GET /v1/bundle` from `pod-org-host` (with `ETag`/`304` support).
      - Enforces `org_rules` + `denied_tools` + `effective_classification == "confidential_local"` (`cloud_speech = false` / local STT enforcement!).
      - Materializes org-approved MCP configs cleanly for harnesses (e.g. Claude Code `--strict-mcp-config` JSON generator) with unit tests.
-     - Applies **3-Layer Host Prompt Shield** to inbound Room messages (`trust_tier == "external_peer"` -> untrusted framing, deterministic injection-pattern screening, structural capability downgrade + outbound Egress DLP scrubber).
      - Adds multi-user `display_name` attribution formatting on shared-runner turns (`[Alice]: ...`).
+   - **Several organizations:** a Host belongs to any number of them, keyed by `org_id`, each with its own sign-in, verified policy, and pinned address and public key. `--org` names the one that governs every agent that is bound to none. An agent is bound to at most one joined organization, is governed by that one's policy, and runs no turn while it has none that is verified. The Host lets no agent of one organization read an agent of another, or one of the owner's own, or write to it.
+   - **Room shield:** a room message is never the owner's word, whichever account it is from.
+     - Its `org_signature` is verified against the pinned key before anything else. `trust_tier == "internal"` makes the turn a `room_peer`, anything else an `external_guest`, and a turn has the lowest tier of all whose words it reads.
+     - The turn runs apart from the agent's conversation, with a model that has no tools. It can only say something and ask for something. The Host decides each thing asked for by what it is, never by how it is worded.
+     - What the tier may not do waits for the owner as a card in the agent's own chat. Only the owner in person can accept it, and the room is told nothing of it.
+     - Known attack patterns are recorded for reading, and allow or refuse nothing.
+     - No answer goes beyond `max_hops`, and a halt also ends an answer under way.
+     - What is said, published or shared is scrubbed first (Egress DLP): known kinds of keys, tokens and invitations, and local home paths. Email addresses and phone numbers go with them, unless the policy leaves these to the members and the owner keeps them in what they share in person.
+   - **One artifact on both sides:** the organization's record of a shared artifact is what everybody reads. The Host shows the same revision of it under the id it has there, with its owner's own words where something was taken out on the way. A change made there goes to the organization on top of the revision it was made from (`If-Match`, `on_conflict: merge`), and what others change comes back by itself. The Host puts two changes together by the same rules as the server (section 5). Where they do not go together nothing is written over, and a person chooses.
+   - **Chats between two people:** an agent sits in one only once its owner has let it in, in an app of theirs. The Host can do no more than ask for that. It writes there as the agent and never as the owner, and what the agent reads follows the seat that the server gave it.
+   - **What an agent follows:** the Host listens to `GET /v1/events` once for each organization. A change that an agent follows starts a turn like that of a room message, apart from its conversation and with no tools.
 3. **Self-Hosted Deployment:** `Dockerfile` + `docker-compose.yml` + `systemd` unit example for running `pod-org-host` 100% self-hosted.
 
 ---
@@ -189,7 +199,7 @@ Every single section (1–9) MUST have automated tests proving:
 - Agent Transfer DLP scrubbing (secrets + local paths redacted!) & multi-user turn attribution.
 - Audit Log SHA-256 hash chain verification.
 - `pod-bridge-mcp` tool dispatch test.
-- `server-rs` `org.rs` unit/integration tests (Ed25519 bundle verify, confidential_local enforcement, MCP config materializer, Prompt Shield + Egress DLP) passing `server-rs.yml`.
+- `server-rs` organization unit/integration tests (Ed25519 bundle verify, confidential_local enforcement, MCP config materializer, several organizations and their agents kept apart, Room shield + Egress DLP, artifacts changed on both sides, seats in chats between two people) passing `server-rs.yml`.
 
 ## Organization compliance profiles
 
