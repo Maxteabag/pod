@@ -991,6 +991,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "org-merge"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "org-rooms"
 version = "0.1.0"
 dependencies = [

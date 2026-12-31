@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/org-core",
     "crates/org-calls",
+    "crates/org-merge",
     "crates/org-desk",
     "crates/org-mcp",
     "crates/pod-oauth",
@@ -20,6 +21,7 @@ publish = false
 [workspace.dependencies]
 org-core = { path = "crates/org-core" }
 org-calls = { path = "crates/org-calls" }
+org-merge = { path = "crates/org-merge" }
 org-desk = { path = "crates/org-desk" }
 org-mcp = { path = "crates/org-mcp" }
 org-rooms = { path = "crates/org-rooms" }
