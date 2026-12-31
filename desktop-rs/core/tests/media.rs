@@ -18,16 +18,16 @@ fn portraits_come_from_the_agent_or_the_bundled_set() {
 #[test]
 fn every_robot_the_host_ships_is_a_portrait() {
     let robots = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../static/avatars/robots");
-    let mut read = 0;
-    for folder in std::fs::read_dir(robots).unwrap().map(|entry| entry.unwrap().path()).filter(|path| path.is_dir()) {
-        for file in std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()) {
+    for tool in ["claude", "codex", "grok", "gemini", "opencode", "deepseek", "muse"] {
+        let mut read = 0;
+        for file in std::fs::read_dir(robots.join(tool)).unwrap().map(|entry| entry.unwrap().path()) {
             let bytes = std::fs::read(&file).unwrap();
             let square = square_portrait(&bytes).unwrap_or_else(|| panic!("{}", file.display()));
             assert_eq!(image::load_from_memory(&square).unwrap().width(), 512, "{}", file.display());
             read += 1;
         }
+        assert!(read > 0, "no robot for {tool}");
     }
-    assert!(read > 0);
 }
 
 #[test]

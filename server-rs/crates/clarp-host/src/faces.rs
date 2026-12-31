@@ -389,6 +389,7 @@ mod tests {
             "robots/claude/claude-01-2.jpg",
             "robots/claude/README.md",
             "robots/gemini/gemini-01-1.jpg",
+            "robots/muse/muse-01-1.jpg",
         ] {
             put(file);
         }
@@ -407,9 +408,13 @@ mod tests {
                 Some("gemini/gemini-01-1.jpg")
             );
         }
+        assert_eq!(
+            drawn("Nobody", "muse").as_deref(),
+            Some("muse/muse-01-1.jpg")
+        );
         assert_eq!(drawn("Claire", "claude"), None, "she has a face");
         assert_eq!(drawn("Nobody", "grok"), None, "an empty folder");
-        assert_eq!(drawn("Nobody", "muse"), None, "no folder");
+        assert_eq!(drawn("Nobody", "scripted"), None, "no folder");
         assert_eq!(robot_for(None, "Nobody", "claude"), None);
 
         let faces = Faces::new(Some(root.clone()));

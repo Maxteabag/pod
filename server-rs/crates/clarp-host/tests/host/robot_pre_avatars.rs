@@ -7,7 +7,7 @@
 use super::*;
 
 /// The backends a robot is drawn for here, each with the folder its robots are in.
-const FOLDERS: [(&str, &str); 7] = [
+const FOLDERS: [(&str, &str); 8] = [
     ("claude", "claude"),
     ("codex", "codex"),
     ("grok", "grok"),
@@ -15,6 +15,7 @@ const FOLDERS: [(&str, &str); 7] = [
     ("agy-acp", "gemini"),
     ("opencode", "opencode"),
     ("deepseek", "deepseek"),
+    ("muse", "muse"),
 ];
 
 fn picture(root: &std::path::Path, file: &str, holds: &str) {
@@ -23,8 +24,8 @@ fn picture(root: &std::path::Path, file: &str, holds: &str) {
     std::fs::write(path, holds).unwrap();
 }
 
-/// The pictures of a Host that ships two robots for each kind of tool but Muse, the face of one
-/// name, and the picture every agent on Claude Code had before there were robots.
+/// The pictures of a Host that ships two robots for each of those tools, the face of one name,
+/// and the picture every agent on Claude Code had before there were robots.
 fn shipped(place: &Place) -> PathBuf {
     let root = place.root.join("static");
     for (_, folder) in FOLDERS {
@@ -88,20 +89,26 @@ fn a_new_agent_wears_a_robot_of_its_tool_and_keeps_it_through_a_restart_and_anot
         worn.push((session, face));
     }
     // No robot is shipped for this tool: the agent is shown as it was before there were any.
-    let (muse, bare) = made(&host, json!({ "name": "Newcomer muse", "backend": "muse" }));
+    let (early, bare) = made(
+        &host,
+        json!({ "name": "Newcomer scripted", "backend": "scripted" }),
+    );
     assert_eq!(bare, "");
     // Robots that arrive later are found with no restart, and change nobody who is here.
     picture(
         &root,
-        "avatars/robots/muse/muse-01-1.jpg",
-        "robot 1 of muse",
+        "avatars/robots/scripted/scripted-01-1.jpg",
+        "robot 1 of scripted",
     );
-    let (_, later) = made(&host, json!({ "name": "Later muse", "backend": "muse" }));
+    let (_, later) = made(
+        &host,
+        json!({ "name": "Later scripted", "backend": "scripted" }),
+    );
     assert!(
-        later.starts_with("/static/avatars/robots/muse/muse-01-1.jpg?v="),
+        later.starts_with("/static/avatars/robots/scripted/scripted-01-1.jpg?v="),
         "{later}"
     );
-    assert_eq!(face(&host, &muse), "");
+    assert_eq!(face(&host, &early), "");
 
     // The robot is the agent's, whatever tool it is moved to.
     let (session, robot) = worn[0].clone();
