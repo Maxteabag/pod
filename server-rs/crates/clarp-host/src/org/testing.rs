@@ -22,6 +22,25 @@ use crate::unkept::at_the_port::{Place, place};
 mod server;
 pub(crate) use server::{Broken, OrgServer, Received, Says};
 
+/// What the organizations' contract has written down in this folder, by the names of its files:
+/// what a server is asked, and what it answers and tells. None, in a tree that does not have the
+/// records yet.
+pub(crate) fn records(folder: &str) -> Vec<(String, Value)> {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../contract/org/fixtures");
+    let Ok(files) = std::fs::read_dir(fixtures.join(folder)) else {
+        return Vec::new();
+    };
+    let paths = files.map(|file| file.unwrap().path());
+    let paths = paths.filter(|path| path.extension().is_some_and(|kind| kind == "json"));
+    let read = |path: PathBuf| {
+        let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
+        (name, serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap())
+    };
+    let records: Vec<_> = paths.map(read).collect();
+    assert!(!records.is_empty(), "{folder}");
+    records
+}
+
 /// A folder of its own for one test, gone with it.
 pub(crate) struct Scratch(PathBuf);
 
@@ -177,6 +196,10 @@ impl Host {
         let (began, mut before) = (Instant::now(), On::default());
         let done = loop {
             let done = crate::tools::run(&self.app, &call, owner).await;
+            if done.again_ms.is_some() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                continue;
+            }
             let Some(on) = done.on else {
                 break done;
             };

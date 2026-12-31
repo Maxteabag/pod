@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 
 use super::Orgs;
 use super::members::{Membership, write_private};
-use super::routes::{beside, fields};
+use super::routes::{beside, fields, org_of};
 use super::server::OrgRefusal;
 use super::who::{Asker, Wants};
 use crate::bound_privacy::Reader;
@@ -181,10 +181,6 @@ pub(super) fn routes() -> Router<App> {
     Router::new().route("/orgs/{org_id}/settings", get(show).patch(change))
 }
 
-fn member(app: &App, org_id: &str) -> Result<std::sync::Arc<Membership>, OrgRefusal> {
-    app.org.reach(org_id).ok_or_else(|| OrgRefusal::not_joined(org_id))
-}
-
 /// `GET /orgs/{org_id}/settings`: what holds there now, and who decides it.
 async fn show(
     State(app): State<App>,
@@ -192,7 +188,7 @@ async fn show(
     asker: Asker,
 ) -> Result<Json<Value>, ApiError> {
     asker.may(&app, Wants::Into(&org_id))?;
-    Ok(Json(member(&app, &org_id)?.told()))
+    Ok(Json(org_of(&app, &org_id)?.told()))
 }
 
 /// `PATCH /orgs/{org_id}/settings` `{scrub_contact_info, personal_agent_read}`: the owner in
@@ -209,7 +205,7 @@ async fn change(
         return Err(OrgRefusal::new(403, "owner_only", why).into());
     }
     let asked = fields(&body)?;
-    let member = member(&app, &org_id)?;
+    let member = org_of(&app, &org_id)?;
     let (orgs, of) = (app.org.clone(), member.clone());
     let scrubs = asked.get("scrub_contact_info") == Some(&json!(true));
     beside(move || orgs.choose(&of, &asked)).await?;

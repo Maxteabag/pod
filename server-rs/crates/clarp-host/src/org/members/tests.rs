@@ -344,7 +344,7 @@ async fn somebody_invited_from_one_computer_joins_with_the_link_alone_on_another
     alpha.room("room-shared", &["usr-owner"], &[]);
     host.joins(&alpha, "usr-owner").await;
     let asked = json!({
-        "email": "bob@example.com", "display_name": "bob", "room_ids": ["room-shared"],
+        "email": "bob@example.test", "display_name": "bob", "room_ids": ["room-shared"],
     });
     let (status, made) = host
         .asks(Method::POST, "/orgs/org-alpha/invites", asked.clone())

@@ -23,7 +23,7 @@ use super::members::{Membership, held, write_private};
 use super::rooms::{self, AGAIN_LATEST, AGAIN_SOONEST, SILENT_MOST};
 use super::routes::beside;
 use super::server::{Event, Line, OrgRefusal, SIGN_IN_REFUSED, read_events};
-use super::{artifacts, follow};
+use super::{artifacts, follow, people};
 use crate::edge::App;
 
 /// How long one that answers, and does not let itself be listened to, is left alone.
@@ -188,6 +188,7 @@ impl Stream {
         };
         artifacts::caught_up(app, &stream.org, &listed).await?;
         follow::caught_up(app, &stream.org, &listed).await?;
+        people::look_up_owner(app, &stream.org);
         Ok(stream)
     }
 
@@ -228,6 +229,9 @@ impl Stream {
                 Line::Event(event) => {
                     if let Some(room_id) = agents_changed_in(&event) {
                         rooms::look_again(app, &self.org.org_id(), &room_id);
+                    }
+                    if is_about(&event, &self.org.joined().user_id) {
+                        people::look_up_owner(app, &self.org);
                     }
                     let Some(news) = News::of(&event) else {
                         continue;
@@ -298,6 +302,16 @@ fn agents_changed_in(event: &Event) -> Option<String> {
     let is_about_them = data["change"] == "agents" || data["change"] == "closed";
     let room_id = data["room_id"].as_str().filter(|_| is_about_them)?;
     Some(room_id.to_owned())
+}
+
+/// Whether a stream tells that this person is called something else now, or is something else
+/// there.
+fn is_about(event: &Event, user_id: &str) -> bool {
+    if event.name != "member_updated" {
+        return false;
+    }
+    let data: Value = serde_json::from_str(&event.data).unwrap_or_default();
+    data["user_id"] == user_id && (data["change"] == "profile" || data["change"] == "role")
 }
 
 /// What a stream tells, as far as anybody here has to do with it. Whatever words come with it are
@@ -421,6 +435,30 @@ mod tests {
         for name in ["../art_1", "", "art 1"] {
             let data = json!({ "artifact_id": name, "revision": 3 });
             assert_eq!(news("artifact_updated", data), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn what_the_contract_says_a_stream_tells_is_understood() {
+        for (name, record) in crate::org::testing::records("artifact-refs-v1") {
+            let Some(event) = record["event"].as_str() else {
+                continue;
+            };
+            let data = &record["data"];
+            let id = data["artifact_id"].as_str().unwrap().to_owned();
+            let told = match event {
+                "artifact_deleted" => News::Gone { id },
+                "artifact_access_changed" if data["access"] == "none" => News::Gone { id },
+                "artifact_access_changed" => News::Access { id },
+                _ => News::Artifact {
+                    id,
+                    revision: data["revision"].as_u64().unwrap(),
+                    new: event == "artifact_created",
+                    by: data["updated_by"].as_str().map(str::to_owned),
+                    room_id: data["source_room_id"].as_str().map(str::to_owned),
+                },
+            };
+            assert_eq!(news(event, data.clone()), Some(told), "{name}");
         }
     }
 

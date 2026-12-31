@@ -90,7 +90,8 @@ impl Way {
     }
 }
 
-/// `pod://org-join?org_id=…&code=…&url=…`.
+/// An invitation as somebody is sent it: `pod://org-join?org_id=…&code=…&url=…`, or the page of
+/// the organization's server that opens that, `https://…/join#org_id=…&code=…`.
 #[derive(Default)]
 struct Link {
     org_id: Option<String>,
@@ -100,24 +101,46 @@ struct Link {
 
 impl Link {
     fn read(raw: &str) -> Result<Self, OrgRefusal> {
-        let link = url::Url::parse(raw.trim())
-            .ok()
-            .filter(|link| link.scheme() == "pod" && link.host_str() == Some("org-join"));
-        let Some(link) = link else {
-            let why = "That is no invitation to an organization: one begins with pod://org-join?";
-            return Err(OrgRefusal::new(400, "invalid_invitation", why));
-        };
+        let link = url::Url::parse(raw.trim()).ok();
+        let read = link.and_then(|link| match link.scheme() {
+            "pod" if link.host_str() == Some("org-join") => Some(Self::of(link.query())),
+            "https" | "http" => Self::of_page(link),
+            _ => None,
+        });
+        read.ok_or_else(|| {
+            let why = "That is no invitation to an organization: one begins with pod://org-join?, \
+                       or is the page https://…/join# of its server.";
+            OrgRefusal::new(400, "invalid_invitation", why)
+        })
+    }
+
+    fn of(fields: Option<&str>) -> Self {
+        let pairs = url::form_urlencoded::parse(fields.unwrap_or_default().as_bytes());
         let part = |key: &str| {
-            let mut pairs = link.query_pairs();
-            let found = pairs.find(|(name, _)| name == key);
+            let found = pairs.into_iter().find(|(name, _)| name == key);
             found
                 .map(|(_, value)| value.trim().to_string())
                 .filter(|value| !value.is_empty())
         };
-        Ok(Self {
+        Self {
             org_id: part("org_id"),
             code: part("code"),
             url: part("url"),
+        }
+    }
+
+    /// The page is the server's own, so that is where the organization is. What the page is given
+    /// stands behind the `#`, which no browser sends: a code before that is not taken, since
+    /// everybody on the way there has read it.
+    fn of_page(mut page: url::Url) -> Option<Self> {
+        let fields = Self::of(page.fragment());
+        let base = page.path().trim_end_matches('/').strip_suffix("/join")?.to_owned();
+        page.set_path(&base);
+        page.set_query(None);
+        page.set_fragment(None);
+        Some(Self {
+            url: Some(page.to_string()),
+            ..fields
         })
     }
 }
@@ -371,6 +394,20 @@ mod tests {
         let way = asked(json!({ "link": short, "url": "https://org.example" })).unwrap();
         assert_eq!(way.url, "https://org.example");
 
+        // The page of the organization's server, as a mail holds it.
+        for page in [
+            "https://org.example/join#org_id=org-alpha&code=ABC-123",
+            "https://org.example/join/?from=mail&code=READ-BY-ALL#code=ABC-123&org_id=org-alpha",
+            " https://org.example/join#org_id=org-alpha&code=ABC-123&url=https%3A%2F%2Fa.example\n",
+        ] {
+            let way = asked(json!({ "link": page })).unwrap();
+            assert_eq!(way.url, "https://org.example", "{page}");
+            assert_eq!(way.org_id.as_deref(), Some("org-alpha"), "{page}");
+            assert!(matches!(&way.sign_in, SignIn::Invitation(code) if code == "ABC-123"), "{page}");
+        }
+        let under = "https://example.test/pod/join#code=ABC";
+        assert_eq!(asked(json!({ "link": under })).unwrap().url, "https://example.test/pod");
+
         for (token, kind) in [
             ("pod_ht_0123456789", "host"),
             ("pod_at_0123456789", "member"),
@@ -395,6 +432,11 @@ mod tests {
             json!({ "url": "https://org.example" }),
             json!({ "token": "ABC-123" }),
             json!({ "link": "https://org.example/join?code=ABC" }),
+            json!({ "link": "https://org.example/join?code=ABC#org_id=org-alpha" }),
+            json!({ "link": "https://org.example/joined#code=ABC" }),
+            json!({ "link": "https://org.example/#code=ABC" }),
+            json!({ "link": "http://org.example/join#code=ABC" }),
+            json!({ "link": "https://user:secret@org.example/join#code=ABC" }),
             json!({ "link": "pod://elsewhere?code=ABC&url=https://org.example" }),
             json!({ "url": "http://org.example", "token": "ABC-123" }),
             json!({ "url": "https://user:secret@org.example", "token": "ABC-123" }),

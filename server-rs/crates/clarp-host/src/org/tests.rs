@@ -263,3 +263,41 @@ fn a_server_the_org_denies_is_taken_from_the_ones_an_agent_chose() {
     );
     assert_eq!(crate::mcp::allowed(None, Some(&bundle)), None);
 }
+
+/// The code of this folder, file by file, without its tests.
+fn sources(folder: &std::path::Path, found: &mut Vec<(std::path::PathBuf, String)>) {
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if path.is_dir() {
+            if name != "tests" {
+                sources(&path, found);
+            }
+        } else if !matches!(name.as_str(), "tests.rs" | "testing.rs") {
+            let text = std::fs::read_to_string(&path).unwrap();
+            found.push((path, text));
+        }
+    }
+}
+
+/// Nothing that comes from an organization speaks to an agent in its own conversation, or starts
+/// anything as the owner. Where it starts a turn that is a matter of types
+/// ([`clarp_org::Outside`]); this sees that nothing here goes around them.
+#[test]
+fn nothing_an_organization_says_reaches_an_agents_own_conversation() {
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/org");
+    let mut found = Vec::new();
+    sources(&here, &mut found);
+    assert!(found.len() > 40, "{}", found.len());
+    let mut speaks = Vec::new();
+    for (path, text) in &found {
+        for as_the_owner in ["Origin::User", "TrustTier::Owner", "CapabilityProfile::full"] {
+            assert!(!text.contains(as_the_owner), "{}: {as_the_owner}", path.display());
+        }
+        if ["Origin::", "Admission::", "conversation::Message"].iter().any(|it| text.contains(it)) {
+            speaks.push(path.strip_prefix(&here).unwrap().to_str().unwrap());
+        }
+    }
+    // That what the owner said yes to could not be done, in words of this computer's own.
+    assert_eq!(speaks, ["ask.rs"]);
+}

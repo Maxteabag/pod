@@ -332,6 +332,8 @@ struct Inner {
     listeners: super::listener::Listeners,
     /// What this computer's agents follow, as it is looked at now.
     follows: super::follow::Follows,
+    /// The tries of the shield that are told in parts.
+    tries: super::shield::Tries,
 }
 
 impl Orgs {
@@ -362,6 +364,11 @@ impl Orgs {
     /// What this computer's agents follow.
     pub(super) fn follows(&self) -> &super::follow::Follows {
         &self.0.follows
+    }
+
+    /// The tries of the shield that are told in parts.
+    pub(super) fn tries(&self) -> &super::shield::Tries {
+        &self.0.tries
     }
 
     /// Grows whenever the policy of any of them changes, or one is joined or left.
@@ -672,6 +679,32 @@ impl Orgs {
         Ok(renewed)
     }
 
+    /// Takes down what the owner is called in an organization, and is there, as its server tells
+    /// of them. For the one the Host was started for it is known until the Host ends.
+    pub(super) fn is_called(&self, member: &Membership, me: &Value) -> Result<(), OrgRefusal> {
+        let one = held(&self.0.writing);
+        let mut joined = member.joined();
+        if member.has_left() || me["user_id"].as_str() != Some(&joined.user_id) {
+            return Ok(());
+        }
+        let known = (joined.display_name.clone(), joined.role.clone());
+        for (now, key) in [(&mut joined.display_name, "display_name"), (&mut joined.role, "role")] {
+            if let Some(said) = me[key].as_str() {
+                said.clone_into(now);
+            }
+        }
+        if known == (joined.display_name.clone(), joined.role.clone()) {
+            return Ok(());
+        }
+        if self.member(&joined.org_id).is_some() {
+            self.keep(&one, |file| {
+                file.orgs.insert(joined.org_id.clone(), joined.clone());
+            })?;
+        }
+        member.joined_as(joined);
+        Ok(())
+    }
+
     /// Writes the file of the memberships with this change in it. Whoever asks for it holds
     /// [`Inner::writing`], and until what is known here is changed too.
     fn keep(
@@ -709,7 +742,7 @@ impl Orgs {
 
 const MEMBERSHIPS: &str = "memberships.json";
 
-fn no_member_sign_in() -> OrgRefusal {
+pub(super) fn no_member_sign_in() -> OrgRefusal {
     OrgRefusal::new(
         409,
         "no_member_sign_in",

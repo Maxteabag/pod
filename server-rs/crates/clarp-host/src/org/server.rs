@@ -33,6 +33,8 @@ pub(crate) fn too_long(text: &str) -> bool {
 
 /// The code of the refusal of this computer's sign-in.
 pub(crate) const SIGN_IN_REFUSED: &str = "org_sign_in_refused";
+/// The code of the refusal of a change by somebody who may read what they would change.
+pub(crate) const READ_ONLY: &str = "artifact_read_only";
 
 /// Why something about an organization was not done: a stable code, and words for who asked.
 #[derive(Debug, Clone, PartialEq)]
@@ -84,12 +86,12 @@ impl OrgRefusal {
         Self::new(409, "org_server_outdated", why)
     }
 
-    /// Whether this member cannot read it there: it is gone, or was never for them. The two are
-    /// one to whoever asks.
+    /// Whether this member cannot read an artifact there: it is gone, was never for them, or
+    /// belongs to a chat they may not enter. All of these are one to whoever asks.
     pub(crate) fn no_access(&self) -> bool {
         matches!(
             (self.status, self.code.as_str()),
-            (403, "forbidden") | (404, "artifact_not_found")
+            (403, "forbidden" | "room_forbidden") | (404, "artifact_not_found")
         )
     }
 
@@ -149,8 +151,27 @@ pub(crate) struct Card {
     pub refs: bool,
     /// Two people have a chat of their own there, and let agents into it.
     pub dms: bool,
+    /// Who is there can be looked up, and everybody says of themselves what they like.
+    pub people: bool,
+    /// Two people call each other there, and what was said can be read where both wanted it.
+    pub calls: bool,
     /// The largest file it takes.
     pub media_bytes: u64,
+}
+
+impl Card {
+    fn of(card: &Value) -> Self {
+        let can = card["capabilities"].as_array();
+        let can = |name: &str| can.is_some_and(|all| all.iter().any(|known| known == name));
+        let most = card["limits"]["media_bytes"].as_u64();
+        Self {
+            refs: can("artifact_refs"),
+            dms: can("direct_messages"),
+            people: can("member_profiles"),
+            calls: can("calls"),
+            media_bytes: most.unwrap_or(MEDIA_UNTOLD).min(MEDIA_MOST),
+        }
+    }
 }
 
 /// What a server says of a file before it is fetched.
@@ -200,7 +221,13 @@ impl Server {
         self.read(request.send_json(body))
     }
 
-    /// Writes on top of the revision this computer knows, and of no other.
+    /// Somebody there, as far as this member is told of them.
+    pub(crate) fn member(&self, user_id: &str) -> Result<Value, OrgRefusal> {
+        let named: String = url::form_urlencoded::byte_serialize(user_id.as_bytes()).collect();
+        self.get(&format!("/v1/members/{named}"))
+    }
+
+    /// Changes the artifact at `path` on top of the revision this computer knows, and of no other.
     pub(crate) fn put_over(
         &self,
         path: &str,
@@ -210,7 +237,42 @@ impl Server {
         let request = self
             .signed(self.http.put(self.at(path)))
             .header("If-Match", format!("\"{expected_revision}\""));
+        let changed = self.read(request.send_json(body));
+        changed.map_err(|why| self.not_changed(path, why))
+    }
+
+    /// Changes some of what is at `path`, on top of the revision this computer knows of it.
+    pub(crate) fn patch_over(
+        &self,
+        path: &str,
+        body: &Value,
+        expected_revision: u64,
+    ) -> Result<Value, OrgRefusal> {
+        let request = self
+            .signed(self.http.patch(self.at(path)))
+            .header("If-Match", format!("\"{expected_revision}\""));
         self.read(request.send_json(body))
+    }
+
+    /// Has an earlier revision of the artifact at `path` be the next one.
+    pub(crate) fn restore(&self, path: &str, asked: &Value) -> Result<Value, OrgRefusal> {
+        let restored = self.post(&format!("{path}/restore"), asked);
+        restored.map_err(|why| self.not_changed(path, why))
+    }
+
+    /// Why the artifact at `path` was not changed. Whoever may read it and no more is refused in
+    /// the words for those who may not even do that: which of the two it is, a read tells.
+    fn not_changed(&self, path: &str, why: OrgRefusal) -> OrgRefusal {
+        if !why.no_access() {
+            return why;
+        }
+        match self.get(path) {
+            Ok(_) => {
+                let why = "You may read this artifact there, and not change it.";
+                OrgRefusal::new(403, READ_ONLY, why)
+            }
+            Err(why) => why,
+        }
     }
 
     pub(crate) fn put(&self, path: &str, body: &Value) -> Result<Value, OrgRefusal> {
@@ -229,18 +291,7 @@ impl Server {
             Err(why) if why.status == 404 => Value::Null,
             card => card?,
         };
-        let can: Vec<&str> = card["capabilities"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect();
-        let most = card["limits"]["media_bytes"].as_u64();
-        Ok(Card {
-            refs: can.contains(&"artifact_refs"),
-            dms: can.contains(&"direct_messages"),
-            media_bytes: most.unwrap_or(MEDIA_UNTOLD).min(MEDIA_MOST),
-        })
+        Ok(Card::of(&card))
     }
 
     /// How large a file is and what it is said to be. Its first byte is asked for: an answer about
@@ -322,11 +373,19 @@ impl Server {
         OrgRefusal::new(502, "media_broken", why)
     }
 
-    pub(crate) fn upload(&self, content_type: &str, bytes: &[u8]) -> Result<Value, OrgRefusal> {
+    /// Brings a file there. `chat`: the room it is for, and then nobody else can open it.
+    pub(crate) fn upload(
+        &self,
+        content_type: &str,
+        bytes: &[u8],
+        chat: Option<&str>,
+    ) -> Result<Value, OrgRefusal> {
         let slow = http(Some(Duration::from_secs(300)));
-        let request = self
-            .signed(slow.post(self.at("/v1/media")))
-            .header("Content-Type", content_type);
+        let mut request = slow.post(self.at("/v1/media"));
+        if let Some(room_id) = chat {
+            request = request.query("room_id", room_id);
+        }
+        let request = self.signed(request).header("Content-Type", content_type);
         self.read(request.send(bytes))
     }
 
@@ -548,3 +607,7 @@ pub(crate) fn read_events(
         }
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests;

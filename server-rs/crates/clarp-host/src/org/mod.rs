@@ -7,6 +7,7 @@
 
 pub mod activity;
 pub(crate) mod artifacts;
+pub(crate) mod ask;
 pub(crate) mod audit;
 pub(crate) mod binding;
 pub(crate) mod follow;
@@ -16,6 +17,7 @@ pub(crate) mod join;
 mod lately;
 mod listener;
 pub(crate) mod members;
+mod people;
 mod policy;
 pub(crate) mod rooms;
 pub(crate) mod routes;
