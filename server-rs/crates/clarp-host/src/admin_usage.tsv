@@ -194,7 +194,7 @@ host-activity		usage: pod-admin host-activity [-h]
 artifact-export		usage: pod-admin artifact-export [-h] artifact_id
 playback-report	--set	usage: pod-admin playback-report [-h] --set JSON artifact_id
 oracle meta-key		usage: pod-admin oracle meta-key [-h] api_key
-org		usage: pod-admin org [-h] {list,join,leave,settings,pull,watch,subscribe,subscriptions,unsubscribe,invite,bind,unbind,room,artifact,shield} ...
+org		usage: pod-admin org [-h] {list,join,leave,settings,pull,watch,subscribe,subscriptions,unsubscribe,invite,bind,unbind,member,profile,room,dm,call,artifact,shield} ...
 org list		usage: pod-admin org list [-h]
 org join	--url --token --org --host-name	usage: pod-admin org join [-h] [--host-name NAME] (LINK [--url URL] | --url URL --token CODE_OR_TOKEN [--org ORG])   (- for one value reads it from standard input)
 org leave	--org	usage: pod-admin org leave [-h] --org ORG
@@ -214,9 +214,28 @@ org room create	--org --name --kind --group --members --guests --max-hops	usage:
 org room join	--org --room --session --wake --handles --brief	usage: pod-admin org room join [-h] [--org ORG] --room ROOM [--session SESSION] [--wake {mention,every}] [--handles NAME,NAME] [--brief TEXT]
 org room leave	--org --room --session	usage: pod-admin org room leave [-h] [--org ORG] --room ROOM [--session SESSION]
 org room send	--org --room --text --session --reply-to --mention --artifact	usage: pod-admin org room send [-h] [--org ORG] --room ROOM --text TEXT [--session SESSION] [--reply-to MESSAGE] [--mention NAME,NAME] [--artifact ID,ID]   (--text - reads it from standard input)
-org room history	--org --room --after --limit	usage: pod-admin org room history [-h] [--org ORG] --room ROOM [--after SEQ] [--limit N]
+org room history	--org --room --before --after --limit	usage: pod-admin org room history [-h] [--org ORG] --room ROOM [--before SEQ | --after SEQ] [--limit N]   (without --before or --after it is the last of it)
 org room stop	--org --room	usage: pod-admin org room stop [-h] [--org ORG] --room ROOM [--here]
 org room resume	--org --room	usage: pod-admin org room resume [-h] [--org ORG] --room ROOM [--here]
+org member		usage: pod-admin org member [-h] {list,show} ...
+org member list	--org --query --after --limit	usage: pod-admin org member list [-h] [--org ORG] [--query TEXT] [--after PLACE] [--limit N]   (--query looks in their names; --after is the next_after of the last answer)
+org member show	--org --user	usage: pod-admin org member show [-h] [--org ORG] --user USER
+org profile		usage: pod-admin org profile [-h] {show,set} ...
+org profile show	--org	usage: pod-admin org profile show [-h] [--org ORG]
+org profile set	--org --name --bio	usage: pod-admin org profile set [-h] [--org ORG] [--name NAME] [--bio TEXT]   (what the owner is called there and says of themselves; an agent asks them for it)
+org dm		usage: pod-admin org dm [-h] {list,open,send,history,invite,remove,stop,resume} ...
+org dm list	--org	usage: pod-admin org dm list [-h] [--org ORG]
+org dm open	--org --with --session --wake --handles --brief	usage: pod-admin org dm open [-h] [--org ORG] --with USER [--session SESSION] [--wake {mention,every}] [--handles NAME,NAME] [--brief TEXT]   (asks the owner of the agent, in an app of theirs, whether it may come into their chat with somebody)
+org dm send	--org --with --room --text --file --session --reply-to --mention --artifact	usage: pod-admin org dm send [-h] [--org ORG] (--with USER | --room ROOM) --text TEXT [--file FILE] [--session SESSION] [--reply-to MESSAGE] [--mention NAME,NAME] [--artifact ID,ID]   (as an agent that sits in the chat, and never as the owner; --file is a text that goes with it; --text - reads it from standard input)
+org dm history	--org --room --before --after --limit	usage: pod-admin org dm history [-h] [--org ORG] --room ROOM [--before SEQ | --after SEQ] [--limit N]   (without --before or --after it is the last of it)
+org dm invite	--org --room --session --wake --handles --brief	usage: pod-admin org dm invite [-h] [--org ORG] --room ROOM [--session SESSION] [--wake {mention,every}] [--handles NAME,NAME] [--brief TEXT]   (as open, for a chat that is known by its room)
+org dm remove	--org --room --session	usage: pod-admin org dm remove [-h] [--org ORG] --room ROOM [--session SESSION]   (an agent of this computer leaves the chat, or asks to come into it no more)
+org dm stop	--org --room	usage: pod-admin org dm stop [-h] [--org ORG] --room ROOM [--here]
+org dm resume	--org --room	usage: pod-admin org dm resume [-h] [--org ORG] --room ROOM [--here]   (without --here only a person can, in an app)
+org call		usage: pod-admin org call [-h] {list,show,transcript} ...
+org call list	--org --room --before --limit	usage: pod-admin org call list [-h] [--org ORG] --room ROOM [--before CALL] [--limit N]   (the calls of a chat that are over, the latest first; --before is the next_before of the last answer)
+org call show	--org --room --call	usage: pod-admin org call show [-h] [--org ORG] --call CALL [--room ROOM]
+org call transcript	--org --call --format	usage: pod-admin org call transcript [-h] [--org ORG] --call CALL [--format {md,json}]   (json is piece by piece, with who said it and when)
 org artifact		usage: pod-admin org artifact [-h] {list,show,create,update,revisions,restore,download,sharing,share,unshare,sync} ...
 org artifact list	--org --query --scope --kind	usage: pod-admin org artifact list [-h] [--org ORG] [--query WORDS] [--scope {private,org,group:SLUG,room:ROOM}] [--kind KIND]
 org artifact show	--org --revision	usage: pod-admin org artifact show [-h] [--org ORG] [--revision N] org_artifact_id

@@ -4,7 +4,7 @@ use super::*;
 fn files(name: &str) -> Result<String, String> {
     match name {
         "plan.md" => Ok("# The plan".to_owned()),
-        "page.html" => Ok("<p>The page</p>".to_owned()),
+        "page.html" | "drafts/page.html" => Ok("<p>The page</p>".to_owned()),
         other => Err(format!(
             "argument --file: {other}: No such file or directory"
         )),
@@ -91,13 +91,23 @@ fn what_the_owner_decides_is_shown_and_changed() {
         let ask = asks(&[&show[..], more].concat()).unwrap();
         assert_eq!(ask, Ask::with(Method::PATCH, path, body), "{more:?}");
     };
-    change(&["--contact-details", "keep"], json!({ "scrub_contact_info": false }));
+    change(
+        &["--contact-details", "keep"],
+        json!({ "scrub_contact_info": false }),
+    );
     change(
         &["--contact-details", "scrub", "--personal-agents-read", "on"],
         json!({ "scrub_contact_info": true, "personal_agent_read": true }),
     );
-    for wrong in [["--contact-details", "off"], ["--personal-agents-read", "yes"]] {
-        assert!(asks(&[&show[..], &wrong].concat()).unwrap_err().contains("invalid choice"));
+    for wrong in [
+        ["--contact-details", "off"],
+        ["--personal-agents-read", "yes"],
+    ] {
+        assert!(
+            asks(&[&show[..], &wrong].concat())
+                .unwrap_err()
+                .contains("invalid choice")
+        );
     }
 }
 
@@ -290,7 +300,11 @@ fn the_shield_is_shown_and_tried() {
         }),
     );
     let other = [&test[..], &["--session", "agent-bob"]].concat();
-    post(&other, path, json!({ "session": "agent-bob", "try": "this-one" }));
+    post(
+        &other,
+        path,
+        json!({ "session": "agent-bob", "try": "this-one" }),
+    );
 }
 
 /// An agent that works for an organization means that one; the owner's own agent names one.
@@ -340,11 +354,18 @@ fn what_is_not_as_it_should_be_is_no_success() {
     let asked_here = json!({ "ok": true, "room": { "changed": false } });
     assert!(fell_short("org room stop", &here_alone));
     assert!(!fell_short("org room stop", &whole));
+    // That a chat goes on is for its two people to say, in an app.
+    assert!(fell_short("org dm resume", &here_alone));
+    assert!(!fell_short("org dm stop", &whole));
     assert!(!fell_short("org room resume", &asked_here));
     assert!(!fell_short("org list", &json!({ "orgs": [] })));
     // What waits, cannot be sent, or is shared still, is not as it was asked to be.
     let sync = |org_sync: Value| json!({ "ok": true, "org_sync": org_sync });
-    for command in ["org artifact share", "org artifact sync", "org artifact unshare"] {
+    for command in [
+        "org artifact share",
+        "org artifact sync",
+        "org artifact unshare",
+    ] {
         for (org_sync, short) in [
             (Value::Null, false),
             (json!({ "state": "live", "failed": null }), false),
@@ -352,10 +373,17 @@ fn what_is_not_as_it_should_be_is_no_success() {
             (json!({ "state": "sending", "failed": null }), false),
             (json!({ "state": "sending", "failed": "unavailable" }), true),
             (json!({ "state": "conflict", "failed": null }), true),
-            (json!({ "state": "stopping", "failed": "unavailable" }), true),
+            (
+                json!({ "state": "stopping", "failed": "unavailable" }),
+                true,
+            ),
             (json!({ "state": "revoked", "failed": null }), true),
         ] {
-            assert_eq!(fell_short(command, &sync(org_sync.clone())), short, "{command} {org_sync}");
+            assert_eq!(
+                fell_short(command, &sync(org_sync.clone())),
+                short,
+                "{command} {org_sync}"
+            );
         }
         let mut asked = sync(json!({ "state": "conflict" }));
         asked["asked"] = json!({ "decision_id": "decision-1" });
@@ -371,19 +399,41 @@ fn what_is_new_is_asked_for_and_waited_for() {
     };
     let pull = "/orgs/org-alpha/pull";
     post(&line("pull", &[]), pull, json!({}));
-    post(&line("pull", &["--artifact", "art_1"]), pull, json!({ "artifact_id": "art_1" }));
-    post(&line("pull", &["--room", "room-1"]), pull, json!({ "room_id": "room-1" }));
+    post(
+        &line("pull", &["--artifact", "art_1"]),
+        pull,
+        json!({ "artifact_id": "art_1" }),
+    );
+    post(
+        &line("pull", &["--room", "room-1"]),
+        pull,
+        json!({ "room_id": "room-1" }),
+    );
     post(&line("pull", &["--all"]), pull, json!({ "all": true }));
     assert!(asks(&line("pull", &["--all", "--room", "room-1"])).is_err());
 
     let changes = "/orgs/org-alpha/changes";
     assert_eq!(get(&line("watch", &[])), format!("{changes}?wait=25"));
     assert_eq!(
-        get(&line("watch", &["--artifact", "art_1", "--once", "--timeout", "7", "--after", "3"])),
+        get(&line(
+            "watch",
+            &[
+                "--artifact",
+                "art_1",
+                "--once",
+                "--timeout",
+                "7",
+                "--after",
+                "3"
+            ]
+        )),
         format!("{changes}?artifact_id=art_1&after=3&wait=7")
     );
     assert_eq!(
-        get(&line("watch", &["--scope", "group:design", "--timeout", "600"])),
+        get(&line(
+            "watch",
+            &["--scope", "group:design", "--timeout", "600"]
+        )),
         format!("{changes}?scope=group%3Adesign&wait=25")
     );
     for wrong in [
@@ -405,14 +455,31 @@ fn a_watch_goes_on_with_the_words_it_was_called_with() {
     };
     let rest = args(&["--room", "room-1", "--timeout", "60", "--once"]);
     let on = follow::watched(&rest, 10, &answer(json!([])));
-    let words = ["org", "watch", "--org", "org-alpha", "--room", "room-1", "--timeout", "60",
-                 "--once", "--after", "9"];
+    let words = [
+        "org",
+        "watch",
+        "--org",
+        "org-alpha",
+        "--room",
+        "room-1",
+        "--timeout",
+        "60",
+        "--once",
+        "--after",
+        "9",
+    ];
     assert_eq!(on.on.as_ref().unwrap().argv, words);
     // An older program ends here, and says how to go on.
-    assert!(on.exit == 1 && on.stderr.contains(&words.join(" ")), "{on:?}");
+    assert!(
+        on.exit == 1 && on.stderr.contains(&words.join(" ")),
+        "{on:?}"
+    );
     let change = json!({ "at": 9, "change": "message", "room_id": "room-1", "seq": 4 });
     let one = follow::watched(&rest, 10, &answer(json!([change])));
-    assert_eq!((one.exit, one.stdout, one.on), (0, format!("{change}\n"), None));
+    assert_eq!(
+        (one.exit, one.stdout, one.on),
+        (0, format!("{change}\n"), None)
+    );
     // Without `--once` it is told at once, and goes on.
     let more = follow::watched(&args(&[]), 10, &answer(json!([change, change])));
     assert_eq!(more.on.unwrap().stdout, format!("{change}\n{change}\n"));
@@ -427,8 +494,15 @@ fn a_watch_goes_on_with_the_words_it_was_called_with() {
     };
     assert_eq!(again(&begun, 10, 502), Some(5_000));
     assert_eq!(again(&begun, 10, 429), Some(5_000));
-    assert_eq!((again(&begun, 60, 502), again(&begun, 10, 404)), (None, None));
-    assert_eq!(again(&args(&["--timeout", "60"]), 0, 502), None, "it never began");
+    assert_eq!(
+        (again(&begun, 60, 502), again(&begun, 10, 404)),
+        (None, None)
+    );
+    assert_eq!(
+        again(&args(&["--timeout", "60"]), 0, 502),
+        None,
+        "it never began"
+    );
 }
 
 #[test]
@@ -439,7 +513,10 @@ fn an_agent_follows_something_itself_or_is_named_by_the_owner() {
         [&["org", verb], &there[..], more].concat()
     };
     post(
-        &line("subscribe", &["--artifact", "art_1", "--brief", "Watch the day."]),
+        &line(
+            "subscribe",
+            &["--artifact", "art_1", "--brief", "Watch the day."],
+        ),
         path,
         json!({ "artifact_id": "art_1", "brief": "Watch the day.", "session": "agent-alice" }),
     );
@@ -448,10 +525,17 @@ fn an_agent_follows_something_itself_or_is_named_by_the_owner() {
         path,
         json!({ "scope": "org", "session": "agent-bob" }),
     );
-    assert!(asks(&line("subscribe", &[])).unwrap_err().contains("--artifact"));
+    assert!(
+        asks(&line("subscribe", &[]))
+            .unwrap_err()
+            .contains("--artifact")
+    );
     let nobody = told(&line("subscribe", &["--scope", "org"]), "", None);
     assert!(nobody.unwrap_err().contains("which agent"));
     assert_eq!(get(&line("subscriptions", &[])), path);
-    assert_eq!(asks(&line("unsubscribe", &["sub_1"])).unwrap(), Ask::delete(format!("{path}/sub_1")));
+    assert_eq!(
+        asks(&line("unsubscribe", &["sub_1"])).unwrap(),
+        Ask::delete(format!("{path}/sub_1"))
+    );
     assert!(asks(&line("unsubscribe", &[])).is_err());
 }

@@ -12,6 +12,14 @@ pub(super) const SERVED: &[Feature] = &[
     // `/settings`: an artifact that is shared is one for everybody there, with its files, its
     // history and who may read it, and an agent hears of what changes.
     ("org_artifact_refs", 347),
+    // `/orgs/{org_id}/members*` and `/profile`: who is there, and what the owner is called there.
+    ("org_people", 347),
+    // `/orgs/{org_id}/dms*`: an agent asks to come into a chat of its owner's with somebody, and
+    // writes there as itself.
+    ("org_dm", 347),
+    // `/orgs/{org_id}/rooms/{room_id}/calls` and `/calls/{call_id}*`: the calls of such a chat, and
+    // what was said in them.
+    ("org_call_transcripts", 347),
     // `/orgs` and `POST /agent-org`: organizations this computer belongs to, any number of them
     // at once, and which of them each agent works for.
     ("multi_org", 346),

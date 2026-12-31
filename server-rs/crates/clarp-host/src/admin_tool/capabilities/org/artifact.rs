@@ -74,7 +74,11 @@ fn show(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, String>
         "show" => &[("revision", "--revision")],
         _ => &[("before", "--before"), ("limit", "--limit")],
     };
-    let valued: Vec<&str> = asked.iter().map(|(_, option)| *option).chain(["--org"]).collect();
+    let valued: Vec<&str> = asked
+        .iter()
+        .map(|(_, option)| *option)
+        .chain(["--org"])
+        .collect();
     let parsed = parse(rest, &valued, &[], &["org_artifact_id"])?;
     let mut query = Vec::new();
     for (key, option) in asked {
@@ -82,7 +86,11 @@ fn show(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, String>
         query.push((*key, parsed.option(option)));
     }
     let one = one(&parsed, caller)?;
-    let path = if verb == "show" { one } else { format!("{one}/revisions") };
+    let path = if verb == "show" {
+        one
+    } else {
+        format!("{one}/revisions")
+    };
     Ok(Ask::get(queried(&path, &query)))
 }
 
@@ -100,7 +108,8 @@ fn download(rest: &[String]) -> Result<Parsed, String> {
 /// Host, and are written by whoever called the command. An older tool than this Host does not
 /// know how, and ends with what is said here.
 pub(super) fn to_save(rest: &[String], address: &str, artifact: &Value) -> ToolAnswer {
-    let refused = |why: &str| ToolAnswer::said(1, format!("pod-admin org artifact download: {why}"));
+    let refused =
+        |why: &str| ToolAnswer::said(1, format!("pod-admin org artifact download: {why}"));
     let parsed = match download(rest) {
         Ok(parsed) => parsed,
         Err(why) => return refused(&why),
@@ -116,8 +125,12 @@ pub(super) fn to_save(rest: &[String], address: &str, artifact: &Value) -> ToolA
         }
         _ if all => shown,
         (Some(named), _) if shown.contains(&named) => vec![named],
-        (Some(_), _) => return refused("it shows no file with this id. It shows those of files \
-                                        in pod-admin org artifact show."),
+        (Some(_), _) => {
+            return refused(
+                "it shows no file with this id. It shows those of files \
+                                        in pod-admin org artifact show.",
+            );
+        }
         (None, Some(own)) => vec![own],
         (None, None) => {
             return refused(
@@ -158,7 +171,7 @@ fn words(parsed: &Parsed, caller: &Caller<'_>) -> Result<Map<String, Value>, Str
 
 /// What kind of text a file holds, by its name, where that is not Markdown: what the
 /// organization takes text for that nobody says the kind of.
-fn kind_of(name: &str) -> Option<&'static str> {
+pub(super) fn kind_of(name: &str) -> Option<&'static str> {
     let kind = Path::new(name).extension()?.to_str()?.to_lowercase();
     Some(match kind.as_str() {
         "html" | "htm" => "text/html",
@@ -173,7 +186,10 @@ fn kind_of(name: &str) -> Option<&'static str> {
 /// The options that give a text, with these beside them.
 fn valued<'a>(more: &[&'a str]) -> Vec<&'a str> {
     let words = WORDS.iter().map(|(option, _)| *option);
-    words.chain(["--org", "--file"]).chain(more.iter().copied()).collect()
+    words
+        .chain(["--org", "--file"])
+        .chain(more.iter().copied())
+        .collect()
 }
 
 fn create(rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
@@ -186,7 +202,10 @@ fn create(rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
         return Err("one of --content, --file is required".to_owned());
     }
     body.extend(readers(&parsed, &with)?);
-    Ok(Ask::post(format!("/orgs/{org_id}/artifacts"), Value::Object(body)))
+    Ok(Ask::post(
+        format!("/orgs/{org_id}/artifacts"),
+        Value::Object(body),
+    ))
 }
 
 fn update(rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
@@ -210,13 +229,20 @@ fn people(named: &[String]) -> Result<Vec<Value>, String> {
         let known = !user_id.trim().is_empty() && matches!(role, "view" | "edit");
         known.then(|| json!({ "user_id": user_id.trim(), "role": role }))
     };
-    let wrong = |named: &String| format!("argument --with: say USER:view or USER:edit, not {named}");
-    named.iter().map(|named| one(named).ok_or_else(|| wrong(named))).collect()
+    let wrong =
+        |named: &String| format!("argument --with: say USER:view or USER:edit, not {named}");
+    named
+        .iter()
+        .map(|named| one(named).ok_or_else(|| wrong(named)))
+        .collect()
 }
 
 /// For whom something new is.
 fn readers(parsed: &Parsed, with: &[String]) -> Result<Map<String, Value>, String> {
-    let mut body = given(parsed, &[("--scope", "scope"), ("--room", "source_room_id")]);
+    let mut body = given(
+        parsed,
+        &[("--scope", "scope"), ("--room", "source_room_id")],
+    );
     if parsed.option("--role").is_some() {
         let role = parsed.choice("--role", &["view", "edit"], "view")?;
         body.insert("scope_role".to_owned(), json!(role));
@@ -262,7 +288,10 @@ fn share(rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
     let auto_push = !parsed.flags.contains("--no-auto");
     body.insert("auto_push".to_owned(), json!(auto_push));
     let id = path_segment(&parsed.positional[0]);
-    Ok(Ask::post(format!("/artifacts/{id}/share-to-org"), Value::Object(body)))
+    Ok(Ask::post(
+        format!("/artifacts/{id}/share-to-org"),
+        Value::Object(body),
+    ))
 }
 
 /// `org artifact sync`: sends a shared artifact as it is now. With `--auto` it says whether that
@@ -293,7 +322,9 @@ fn synced(parsed: &Parsed, body: Map<String, Value>) -> Ask {
 /// choose, or is shared still.
 pub(super) fn fell_short(answer: &Value) -> bool {
     let sync = &answer["org_sync"];
-    let waits = ["conflict", "stopping", "revoked"].iter().any(|state| sync["state"] == *state);
+    let waits = ["conflict", "stopping", "revoked"]
+        .iter()
+        .any(|state| sync["state"] == *state);
     // What an agent asked its owner for is with them.
     answer["asked"].is_null() && (waits || !sync["failed"].is_null())
 }

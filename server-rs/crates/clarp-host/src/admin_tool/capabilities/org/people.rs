@@ -1,0 +1,243 @@
+//! `pod-admin org member`, `org profile`, `org dm` and `org call`: who is in an organization, what
+//! the owner is called there, their chats with somebody that an agent of theirs is in, and the calls
+//! in those.
+//!
+//! Nothing here writes to anybody as the owner, and nothing calls anybody.
+
+use std::path::Path;
+
+use axum::http::Method;
+use serde_json::{Map, Value, json};
+
+use super::super::{Ask, one_of, queried};
+use super::artifact::kind_of;
+use super::{Caller, given, lists, needed, numbers, org_of, terms};
+use crate::artifact_tool::{Parsed, parse};
+use crate::edge::path_segment;
+
+/// What an option gives, as it stands in an address.
+fn named(parsed: &Parsed, option: &str) -> Result<String, String> {
+    Ok(path_segment(needed(parsed, option)?.trim()))
+}
+
+/// Asks for a page of something. The options that count are whole numbers.
+fn paged(
+    parsed: &Parsed,
+    path: &str,
+    asked: &[(&str, &str)],
+    count: &[&str],
+) -> Result<Ask, String> {
+    for option in count {
+        numbers(parsed, &[(option, "")])?;
+    }
+    let asked = asked
+        .iter()
+        .map(|(key, option)| (*key, parsed.option(option)));
+    Ok(Ask::get(queried(path, &asked.collect::<Vec<_>>())))
+}
+
+// ---- who is there ------------------------------------------------------------------------------
+
+pub(super) fn member(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
+    if verb == "show" {
+        let parsed = parse(rest, &["--org", "--user"], &[], &[])?;
+        let members = format!("/orgs/{}/members", org_of(&parsed, caller)?);
+        return Ok(Ask::get(format!("{members}/{}", named(&parsed, "--user")?)));
+    }
+    let valued = ["--org", "--query", "--after", "--limit"];
+    let parsed = parse(rest, &valued, &[], &[])?;
+    let members = format!("/orgs/{}/members", org_of(&parsed, caller)?);
+    let asked = [("q", "--query"), ("after", "--after"), ("limit", "--limit")];
+    paged(&parsed, &members, &asked, &["--limit"])
+}
+
+/// `org profile show`: what the owner is called there. `org profile set`: what they are called from
+/// now on, and say of themselves.
+pub(super) fn profile(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
+    if verb == "show" {
+        let parsed = parse(rest, &["--org"], &[], &[])?;
+        return Ok(Ask::get(format!(
+            "/orgs/{}/profile",
+            org_of(&parsed, caller)?
+        )));
+    }
+    let parsed = parse(rest, &["--org", "--name", "--bio"], &[], &[])?;
+    let path = format!("/orgs/{}/profile", org_of(&parsed, caller)?);
+    let body = given(&parsed, &[("--name", "display_name"), ("--bio", "bio")]);
+    if body.is_empty() {
+        return Err("say what to change: --name or --bio".to_owned());
+    }
+    Ok(Ask::with(Method::PATCH, path, Value::Object(body)))
+}
+
+// ---- chats with somebody -----------------------------------------------------------------------
+
+pub(super) fn dm(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
+    match verb {
+        "list" => {
+            let parsed = parse(rest, &["--org"], &[], &[])?;
+            Ok(Ask::get(format!("/orgs/{}/dms", org_of(&parsed, caller)?)))
+        }
+        "open" => comes_in(rest, ("--with", "user_id"), caller),
+        "invite" => comes_in(rest, ("--room", "room_id"), caller),
+        "send" => send(rest, caller),
+        "history" => {
+            let valued = ["--org", "--room", "--before", "--after", "--limit"];
+            let parsed = parse(rest, &valued, &[], &[])?;
+            history(&parsed, &room_of(&parsed, caller)?)
+        }
+        "remove" => {
+            let parsed = parse(rest, &["--org", "--room", "--session"], &[], &[])?;
+            let body = given(&parsed, &[("--session", "session")]);
+            Ok(Ask::post(
+                format!("{}/leave", room_of(&parsed, caller)?),
+                Value::Object(body),
+            ))
+        }
+        _ => {
+            let parsed = parse(rest, &["--org", "--room"], &["--here"], &[])?;
+            let body = match parsed.flags.contains("--here") {
+                true => json!({ "here": true }),
+                false => json!({}),
+            };
+            Ok(Ask::post(
+                format!("{}/{verb}", room_of(&parsed, caller)?),
+                body,
+            ))
+        }
+    }
+}
+
+/// A room of an organization, as it stands in an address.
+fn room_of(parsed: &Parsed, caller: &Caller<'_>) -> Result<String, String> {
+    let org_id = org_of(parsed, caller)?;
+    Ok(format!("/orgs/{org_id}/rooms/{}", named(parsed, "--room")?))
+}
+
+/// What was said in this room: the last of it, or what comes before or after a message.
+pub(super) fn history(parsed: &Parsed, room: &str) -> Result<Ask, String> {
+    one_of(parsed, &["--before", "--after"])?;
+    let asked = [
+        ("before_seq", "--before"),
+        ("after_seq", "--after"),
+        ("limit", "--limit"),
+    ];
+    paged(
+        parsed,
+        &format!("{room}/history"),
+        &asked,
+        &["--before", "--after", "--limit"],
+    )
+}
+
+/// Has the owner of an agent be asked whether it may come into this chat.
+fn comes_in(
+    rest: &[String],
+    (which, key): (&str, &str),
+    caller: &Caller<'_>,
+) -> Result<Ask, String> {
+    let valued = [
+        "--org",
+        which,
+        "--session",
+        "--wake",
+        "--handles",
+        "--brief",
+    ];
+    let parsed = parse(rest, &valued, &[], &[])?;
+    let path = format!("/orgs/{}/dms", org_of(&parsed, caller)?);
+    needed(&parsed, which)?;
+    let mut body = given(&parsed, &[(which, key), ("--session", "session")]);
+    body.extend(terms(&parsed)?);
+    Ok(Ask::post(path, Value::Object(body)))
+}
+
+fn send(rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
+    let valued = [
+        "--org",
+        "--with",
+        "--room",
+        "--text",
+        "--file",
+        "--session",
+        "--reply-to",
+        "--mention",
+        "--artifact",
+    ];
+    let parsed = parse(rest, &valued, &[], &[])?;
+    let path = format!("/orgs/{}/dms/send", org_of(&parsed, caller)?);
+    needed(&parsed, "--text")?;
+    let Some(whom) = one_of(&parsed, &["--with", "--room"])? else {
+        return Err("one of --with, --room is required".to_owned());
+    };
+    needed(&parsed, whom)?;
+    let mut body = given(
+        &parsed,
+        &[
+            ("--with", "user_id"),
+            ("--room", "room_id"),
+            ("--text", "text"),
+            ("--session", "session"),
+            ("--reply-to", "reply_to"),
+        ],
+    );
+    body.extend(lists(
+        &parsed,
+        &[("--mention", "mentions"), ("--artifact", "artifacts")],
+    ));
+    if let Some(path) = parsed.option("--file") {
+        body.insert("file".to_owned(), file(path, caller)?);
+    }
+    Ok(Ask::post(path, Value::Object(body)))
+}
+
+/// A text that goes with a message, by its own name: where it lies here is nobody's to know.
+fn file(path: &str, caller: &Caller<'_>) -> Result<Value, String> {
+    let name = Path::new(path)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned());
+    let mut file = Map::new();
+    file.insert(
+        "name".to_owned(),
+        json!(name.unwrap_or_else(|| path.to_owned())),
+    );
+    file.insert("content".to_owned(), json!((caller.file)(path)?));
+    file.extend(kind_of(path).map(|kind| ("content_type".to_owned(), json!(kind))));
+    Ok(Value::Object(file))
+}
+
+// ---- calls -------------------------------------------------------------------------------------
+
+pub(super) fn call(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
+    let valued: &[&str] = match verb {
+        "list" => &["--org", "--room", "--before", "--limit"],
+        "show" => &["--org", "--room", "--call"],
+        _ => &["--org", "--call", "--format"],
+    };
+    let parsed = parse(rest, valued, &[], &[])?;
+    if verb == "list" {
+        let path = format!("{}/calls", room_of(&parsed, caller)?);
+        return paged(
+            &parsed,
+            &path,
+            &[("before", "--before"), ("limit", "--limit")],
+            &["--limit"],
+        );
+    }
+    let calls = format!("/orgs/{}/calls", org_of(&parsed, caller)?);
+    let one = format!("{calls}/{}", named(&parsed, "--call")?);
+    if verb == "show" {
+        return paged(&parsed, &one, &[("room_id", "--room")], &[]);
+    }
+    parsed.choice("--format", &["md", "json"], "md")?;
+    paged(
+        &parsed,
+        &format!("{one}/transcript"),
+        &[("format", "--format")],
+        &[],
+    )
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests;

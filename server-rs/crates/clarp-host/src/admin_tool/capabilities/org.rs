@@ -1,5 +1,6 @@
-//! `pod-admin org`: the organizations this computer belongs to, the agents that work for them,
-//! their rooms, what is published there, and the shield between a room and this computer.
+//! `pod-admin org`: the organizations this computer belongs to, the agents that work for them, who
+//! is there, their rooms and chats, what is published there, and the shield between a room and this
+//! computer.
 //!
 //! Every step of it can be taken by an agent, without the user at a screen. Each command is one
 //! request to a route of [`crate::org`], and who may do what is decided there.
@@ -10,7 +11,7 @@ use axum::http::Method;
 use clarp_backend::SESSION_ENV;
 use serde_json::{Map, Value, json};
 
-use super::{Ask, names, on_or_off, queried, whose};
+use super::{Ask, names, on_or_off, whose};
 use crate::artifact_tool::{Parsed, parse};
 use crate::edge::{App, path_segment};
 use crate::org::server::TEXT_MOST;
@@ -18,9 +19,10 @@ use crate::tools::{ToolAnswer, ToolCall};
 
 mod artifact;
 mod follow;
+mod people;
 
 /// The commands of this file, as they are typed.
-pub(super) const COMMANDS: [&str; 33] = [
+pub(super) const COMMANDS: [&str; 48] = [
     "org list",
     "org join",
     "org leave",
@@ -41,6 +43,21 @@ pub(super) const COMMANDS: [&str; 33] = [
     "org room history",
     "org room stop",
     "org room resume",
+    "org member list",
+    "org member show",
+    "org profile show",
+    "org profile set",
+    "org dm list",
+    "org dm open",
+    "org dm send",
+    "org dm history",
+    "org dm invite",
+    "org dm remove",
+    "org dm stop",
+    "org dm resume",
+    "org call list",
+    "org call show",
+    "org call transcript",
     "org artifact list",
     "org artifact show",
     "org artifact create",
@@ -57,10 +74,14 @@ pub(super) const COMMANDS: [&str; 33] = [
 ];
 
 /// The commands here that have commands of their own.
-pub(super) const GROUPS: [&str; 5] = [
+pub(super) const GROUPS: [&str; 9] = [
     "org",
     "org artifact",
+    "org call",
+    "org dm",
     "org invite",
+    "org member",
+    "org profile",
     "org room",
     "org shield",
 ];
@@ -145,7 +166,9 @@ fn text_of(path: &Path, named: &str) -> Result<String, String> {
 pub(super) fn fell_short(command: &str, answer: &Value) -> bool {
     match command {
         "org shield test" => answer["ok"] != true,
-        "org room stop" | "org room resume" => answer["room"].get("error").is_some(),
+        "org room stop" | "org room resume" | "org dm stop" | "org dm resume" => {
+            answer["room"].get("error").is_some()
+        }
         "org artifact share" | "org artifact sync" | "org artifact unshare" => {
             artifact::fell_short(answer)
         }
@@ -179,6 +202,10 @@ fn read(command: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, Stri
     let mut words = command.split(' ').skip(1);
     match (words.next().unwrap_or_default(), words.next()) {
         ("room", Some(verb)) => room(verb, rest, caller),
+        ("member", Some(verb)) => people::member(verb, rest, caller),
+        ("profile", Some(verb)) => people::profile(verb, rest, caller),
+        ("dm", Some(verb)) => people::dm(verb, rest, caller),
+        ("call", Some(verb)) => people::call(verb, rest, caller),
         ("artifact", Some(verb)) => artifact::read(verb, rest, caller),
         ("shield", Some(verb)) => shield(verb, rest, caller),
         ("invite", _) => invite(rest, caller),
@@ -344,6 +371,17 @@ fn invite(rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
 
 // ---- its rooms ---------------------------------------------------------------------------------
 
+/// What an agent is to sit in a room on.
+fn terms(parsed: &Parsed) -> Result<Map<String, Value>, String> {
+    let mut terms = given(parsed, &[("--brief", "brief")]);
+    if parsed.option("--wake").is_some() {
+        let wake = parsed.choice("--wake", &["mention", "every"], "mention")?;
+        terms.insert("wake".to_owned(), json!(wake));
+    }
+    terms.extend(lists(parsed, &[("--handles", "handles")]));
+    Ok(terms)
+}
+
 fn room(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
     let (valued, flags): (&[&str], &[&str]) = match verb {
         "list" => (&["--org"], &[]),
@@ -383,7 +421,7 @@ fn room(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, String>
             ],
             &[],
         ),
-        "history" => (&["--org", "--room", "--after", "--limit"], &[]),
+        "history" => (&["--org", "--room", "--before", "--after", "--limit"], &[]),
         _ => (&["--org", "--room"], &["--here"]),
     };
     let parsed = parse(rest, valued, flags, &[])?;
@@ -413,25 +451,11 @@ fn room(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, String>
         path_segment(needed(&parsed, "--room")?.trim())
     );
     if verb == "history" {
-        numbers(&parsed, &[("--after", ""), ("--limit", "")])?;
-        return Ok(Ask::get(queried(
-            &format!("{room}/history"),
-            &[
-                ("after_seq", parsed.option("--after")),
-                ("limit", parsed.option("--limit")),
-            ],
-        )));
+        return people::history(&parsed, &room);
     }
     let mut body = given(&parsed, &[("--session", "session")]);
     match verb {
-        "join" => {
-            if parsed.option("--wake").is_some() {
-                let wake = parsed.choice("--wake", &["mention", "every"], "mention")?;
-                body.insert("wake".to_owned(), json!(wake));
-            }
-            body.extend(given(&parsed, &[("--brief", "brief")]));
-            body.extend(lists(&parsed, &[("--handles", "handles")]));
-        }
+        "join" => body.extend(terms(&parsed)?),
         "send" => {
             needed(&parsed, "--text")?;
             body.extend(given(
