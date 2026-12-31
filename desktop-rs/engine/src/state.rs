@@ -315,7 +315,7 @@ impl Engine {
     }
     /// A conversation as the transcript shows it: tool activity grouped
     /// and collapsed per the activity mode (`clarp_core::presentation`).
-    pub fn presented(&mut self, session: &str) -> Vec<clarp_core::presentation::PresentedRow> {
+    pub fn presented(&mut self, session: &str) -> Vec<std::sync::Arc<clarp_core::presentation::PresentedRow>> {
         on_peer!(self.peer_mut(session), |engine, local| engine.presented(local));
         self.present_with_explanations(session, &Default::default(), &Default::default())
     }
@@ -326,7 +326,7 @@ impl Engine {
         session: &str,
         hide: &std::collections::HashSet<String>,
         strip: &std::collections::HashSet<String>,
-    ) -> Vec<clarp_core::presentation::PresentedRow> {
+    ) -> Vec<std::sync::Arc<clarp_core::presentation::PresentedRow>> {
         // The chat's own Tool activity (this device's), else the global one.
         let mode = self.chat_activity_mode(session);
         self.presented_as(session, hide, strip, mode)
@@ -337,7 +337,7 @@ impl Engine {
         hide: &std::collections::HashSet<String>,
         strip: &std::collections::HashSet<String>,
         mode: i32,
-    ) -> Vec<clarp_core::presentation::PresentedRow> {
+    ) -> Vec<std::sync::Arc<clarp_core::presentation::PresentedRow>> {
         on_peer!(self.peer_mut(session), |engine, local| engine.presented_as(local, hide, strip, mode));
         let global = self.presentation.activity_mode;
         self.presentation.activity_mode = mode;

@@ -402,15 +402,20 @@ impl App {
             }
             pane.shown[at].2 = signature;
             let prev_shimmer = !prev_row.live.shimmer.is_empty();
+            let reached = crate::artifacts_view::reachable(&prev_row);
             let mut row = pane.rows.live_row(entry);
             let next_shimmer = !row.live.shimmer.is_empty();
             row.work_box = prev_row.work_box.clone();
             let nested_changed = crate::view::reuse_message_row_models(&prev_row, &mut row);
-            if prev_row != row {
-                pane.messages.set_row_data(at, row);
+            if reached != crate::artifacts_view::reachable(&row) {
                 pane.has_cards.set(None);
+            }
+            if prev_row != row {
+                pane.book.mark_row_changed(&row);
+                pane.messages.set_row_data(at, row);
             } else if nested_changed {
                 pane.book.invalidate(row.id.as_str());
+                pane.book.mark_row_changed(&row);
             }
             crate::view::record_in_place_update();
             updated += 1;
@@ -424,7 +429,6 @@ impl App {
         if updated > 0 {
             pane.record_tail();
             crate::scroll_journal::event(&pane.id, &format!("rows -0 +0 ~{updated}"));
-            pane.book.mark_rows_changed();
             crate::scroll_book::measure_soon();
         }
         true
@@ -573,6 +577,9 @@ impl App {
         let now = std::time::Instant::now();
         let mut unsent = std::collections::HashMap::new();
         let mut kept = std::collections::HashMap::new();
+        // A chat opened again: cards that changed while it was away have
+        // another height than the one kept with them.
+        let returned = pane.shown.is_empty();
         let rows: Vec<MessageRow> = presented
             .iter()
             .zip(&artifacts)
@@ -628,6 +635,9 @@ impl App {
                     if let Some(model) = pane.cards.remove(&row.message.id) {
                         if model.row_count() > 0 {
                             model.set_vec(Vec::new());
+                            if returned {
+                                pane.book.invalidate(&row.message.id);
+                            }
                         }
                         shown.artifacts = ModelRc::from(model.clone());
                         kept.insert(row.message.id.clone(), model);
@@ -636,7 +646,9 @@ impl App {
                     let engine = self.engine.borrow();
                     let cards: Vec<crate::ArtifactItem> = artifacts.iter().map(|a| crate::artifacts_view::card_with_overrides(a, &engine, &state, &overrides)).collect();
                     let model = pane.cards.remove(&row.message.id).unwrap_or_default();
-                    crate::artifacts_view::update_cards(&model, cards);
+                    if crate::artifacts_view::update_cards(&model, cards) && returned {
+                        pane.book.invalidate(&row.message.id);
+                    }
                     shown.artifacts = ModelRc::from(model.clone());
                     kept.insert(row.message.id.clone(), model);
                 }

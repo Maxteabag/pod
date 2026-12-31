@@ -61,6 +61,7 @@ host_args=()
 # frame-budget: a real fleet on a laptop's panel (2400x1500 px).
 # explorer: a fleet longer than the explorer shows.
 [ "$name" = chat-energy ] && { host_args=(--roster 40); export CLARP_HEADLESS_SIZE=1280x800; }
+[ "$name" = chat-switch ] && { host_args=(--roster 350); export CLARP_HEADLESS_SIZE=1280x800 TZ=UTC CLARP_LANGUAGE=en; }
 [ "$name" = long-chat-cost ] && { host_args=(--roster 60); export CLARP_HEADLESS_SIZE=1600x1000; }
 [ "$name" = explorer ] && host_args=(--roster 180)
 [ "$name" = gallery-audit ] && host_args=(--proactive)

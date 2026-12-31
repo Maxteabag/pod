@@ -501,8 +501,18 @@ pub fn selected_hints(app: &App) -> Option<Vec<(String, String)>> {
     Some(card.hints.iter().filter(|h| !h.key.is_empty()).map(|h| (h.key.to_string(), h.label.to_string())).collect())
 }
 
+/// Whether J and K stop anywhere in `row`.
+pub fn reachable(row: &crate::MessageRow) -> bool {
+    !row.receipt.key.is_empty()
+        || row.artifacts.row_count() > 0
+        || (row.live.expandable && !row.live.key.is_empty())
+        || !row.prompt.key.is_empty()
+        || row.blocks.iter().any(|block| !block.key.is_empty())
+}
+
 /// Whether `selectables` has any. The shortcut bar asks on every scroll
-/// report and streamed word, so the answer is kept until a row changes, and
+/// report and streamed word, so the answer is kept until the rows change
+/// (for a live row's tick, until it has somewhere to stop or no longer does), and
 /// looked for from the end, where a chat's cards mostly are.
 pub fn has_cards(app: &App) -> bool {
     let Some(index) = app.active_index() else { return false };
@@ -510,13 +520,9 @@ pub fn has_cards(app: &App) -> bool {
     let pane = &panes[index];
     pane.has_cards.get().unwrap_or_else(|| {
         let rows = &pane.messages;
-        let any = (0..rows.row_count()).rev().any(|at| rows.row_data(at).is_some_and(|row| {
-            !row.receipt.key.is_empty()
-                || row.artifacts.row_count() > 0
-                || (row.live.expandable && !row.live.key.is_empty())
-                || !row.prompt.key.is_empty()
-                || row.blocks.iter().any(|block| !block.key.is_empty())
-        }));
+        let any = (0..rows.row_count())
+            .rev()
+            .any(|at| rows.row_data(at).is_some_and(|row| reachable(&row)));
         pane.has_cards.set(Some(any));
         any
     })

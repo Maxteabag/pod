@@ -131,3 +131,40 @@ fn svg_detection_never_slices_a_utf8_scalar() {
         assert!(!super::browser::starts_with_svg(text));
     }
 }
+
+/// A chat opened again keeps its cards' models; one that changed while the
+/// chat was away says so, because its row then has another height.
+#[test]
+fn cards_brought_up_to_date_say_whether_any_changed() {
+    let options = |names: &[&str]| {
+        let options: Vec<crate::ArtifactOption> = names
+            .iter()
+            .map(|n| crate::ArtifactOption {
+                label: (*n).into(),
+                ..Default::default()
+            })
+            .collect();
+        slint::ModelRc::new(slint::VecModel::from(options))
+    };
+    let item = |id: &str, title: &str| crate::ArtifactItem {
+        id: id.into(),
+        title: title.into(),
+        options: options(&["Yes", "No"]),
+        ..Default::default()
+    };
+    let model = slint::VecModel::default();
+    assert!(update_cards(&model, vec![item("a", "One")]), "a new card");
+    assert!(
+        !update_cards(&model, vec![item("a", "One")]),
+        "the same card in new lists"
+    );
+    assert!(
+        update_cards(&model, vec![item("a", "Two")]),
+        "another title"
+    );
+    let mut fewer = item("a", "Two");
+    fewer.options = options(&["Yes"]);
+    assert!(update_cards(&model, vec![fewer]), "one option fewer");
+    assert!(update_cards(&model, Vec::new()), "no card any more");
+    assert!(!update_cards(&model, Vec::new()));
+}

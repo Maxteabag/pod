@@ -15,6 +15,11 @@ fn offline() -> Engine {
     }, || {}).unwrap()
 }
 
+fn shared(messages: &[clarp_core::protocol::Message]) -> Vec<Arc<clarp_core::presentation::PresentedRow>> {
+    let rows = clarp_core::presentation::present(messages, &mut Default::default(), None).rows;
+    rows.into_iter().map(Arc::new).collect()
+}
+
 fn key(engine: &Engine) -> PictureKey {
     PictureKey {
         host: engine.base_url().into(),
@@ -38,7 +43,7 @@ fn upload_image_capability_reprojects_cached_labels_and_thumbnails() {
         serde_json::json!({"id":"plain","role":"user","text":"Plain text"}),
         serde_json::json!({"id":"published","role":"assistant","text":"![photo](/media/img-a)"}),
     ].map(|v| clarp_core::protocol::Message::from_json(v.as_object().unwrap()));
-    let rows = clarp_core::presentation::present(&messages, &mut Default::default(), None).rows;
+    let rows = shared(&messages);
     let mut cache = crate::view::RowCache::default();
     let mut ticket = None;
     for (uploads, count) in [(false, 3), (false, 3), (true, 4), (true, 4), (false, 5)] {
@@ -92,7 +97,7 @@ fn same_url_replacement_invalidates_both_the_picture_and_the_parsed_row() {
     let message = clarp_core::protocol::Message::from_json(serde_json::json!({
         "id":"same", "role":"assistant", "text":"![photo](/media/screenshot-1?revision=7)"
     }).as_object().unwrap());
-    let rows = clarp_core::presentation::present(&[message], &mut Default::default(), None).rows;
+    let rows = shared(&[message]);
     let mut cache = crate::view::RowCache::default();
     let build = |cache: &mut crate::view::RowCache, engine: &Engine, session: &str| {
         let source = Some(crate::view::ChatImages::new(engine, session, engine.base_url()));

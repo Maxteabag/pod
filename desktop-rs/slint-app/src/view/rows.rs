@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use clarp_core::presentation::PresentedRow;
 use slint::{ModelRc, SharedString, VecModel};
 
@@ -5,7 +7,7 @@ use crate::{MessageBlock, MessageRow, ToolRow};
 use super::markdown::{Highlight, with_highlight};
 use super::{coalesce_plain_prose, prompt_open};
 
-pub(crate) type Shown = (PresentedRow, bool, String, String);
+pub(crate) type Shown = (Arc<PresentedRow>, bool, String, String);
 
 thread_local! {
     /// Rows the transcripts updated in place and inserted, since start.
@@ -414,7 +416,7 @@ pub(crate) fn receipt_key(message_id: &str) -> String {
 struct RowSource {
     /// Claimed once during this pass. Unclaimed entries are dropped at the end.
     used: bool,
-    row: PresentedRow,
+    row: Arc<PresentedRow>,
     always: bool,
     open: bool,
     /// Another agent's prompt is open (by its key).
@@ -506,7 +508,7 @@ impl RowCache {
     /// `highlight`: the find bar's words, marked in the rows in its set.
     pub(crate) fn rows(
         &mut self,
-        presented: &[PresentedRow],
+        presented: &[Arc<PresentedRow>],
         always: bool,
         expanded: &std::collections::HashSet<String>,
         session: &str,
@@ -550,8 +552,8 @@ impl RowCache {
                 {
                     // Loading an older page moves the source index. Rendering
                     // depends on the message and its presentation, not its index.
-                    cached.row.source_row = row.source_row;
-                    if cached.row == *row {
+                    if Arc::ptr_eq(&cached.row, row) || cached.row.same_content(row) {
+                        cached.row = Arc::clone(row);
                         cached.used = true;
                         if reformat {
                             shown.stamp = message_stamp(&row.message.timestamp).into();
@@ -577,7 +579,14 @@ impl RowCache {
                     }
                 }
                 let cached = RowSource {
-                    used: true, row: row.clone(), always, open, prompt_open, images, upload, highlight: marked.cloned(),
+                    used: true,
+                    row: Arc::clone(row),
+                    always,
+                    open,
+                    prompt_open,
+                    images,
+                    upload,
+                    highlight: marked.cloned(),
                 };
                 self.has_uploads |= upload;
                 self.rows.insert(id_str.to_owned(), (cached, shown.clone()));

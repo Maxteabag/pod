@@ -541,7 +541,7 @@ pub fn parse_iso_date(text: &str) -> Option<DateTime<Utc>> {
         .map(|local| local.with_timezone(&Utc))
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Message {
     pub id: String,
     pub role: String,

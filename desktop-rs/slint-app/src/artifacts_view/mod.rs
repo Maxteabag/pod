@@ -44,7 +44,7 @@ pub use downloads::settle_downloads;
 pub(crate) use downloads::{open_artifact_externally, save_artifact_file, save_new_file, settle_files};
 pub use navigation::{
     COORDINATION_PREFIX, activate, card_rect, has_cards, image_key,
-    image_view_moved, leave, nudge, on_screen, receipt_linked, seeking,
+    image_view_moved, leave, nudge, on_screen, reachable, receipt_linked, seeking,
     selected, selected_hints, show_decision, show_work, step, stop, take_return, tile, toggle_live,
 };
 #[cfg(feature = "e2e")]
@@ -394,7 +394,8 @@ fn card_hints(item: &ArtifactItem, overrides: &crate::keymap::Overrides) -> Vec<
     hints
 }
 
-pub fn update_cards(model: &slint::VecModel<ArtifactItem>, cards: Vec<ArtifactItem>) {
+/// Brings a row's cards up to date in place; whether any of them changed.
+pub fn update_cards(model: &slint::VecModel<ArtifactItem>, cards: Vec<ArtifactItem>) -> bool {
     let same = model.row_count() == cards.len()
         && cards
             .iter()
@@ -402,20 +403,27 @@ pub fn update_cards(model: &slint::VecModel<ArtifactItem>, cards: Vec<ArtifactIt
             .all(|(i, c)| model.row_data(i).is_some_and(|m| m.id == c.id));
     if !same {
         model.set_vec(cards);
-        return;
+        return true;
     }
+    let mut changed = false;
     for (index, mut card) in cards.into_iter().enumerate() {
         if let Some(old) = model.row_data(index) {
-            crate::model_sync::reuse_nested_model_rc(&old.hints, &mut card.hints);
-            crate::model_sync::reuse_nested_model_rc(&old.options, &mut card.options);
-            crate::model_sync::reuse_nested_model_rc(&old.native_metrics, &mut card.native_metrics);
-            crate::model_sync::reuse_nested_model_rc(&old.head, &mut card.head);
-            crate::model_sync::reuse_nested_model_rc(&old.first_row, &mut card.first_row);
+            changed |= crate::model_sync::reuse_nested_model_rc(&old.hints, &mut card.hints);
+            changed |= crate::model_sync::reuse_nested_model_rc(&old.options, &mut card.options);
+            changed |= crate::model_sync::reuse_nested_model_rc(
+                &old.native_metrics,
+                &mut card.native_metrics,
+            );
+            changed |= crate::model_sync::reuse_nested_model_rc(&old.head, &mut card.head);
+            changed |=
+                crate::model_sync::reuse_nested_model_rc(&old.first_row, &mut card.first_row);
             if old != card {
                 model.set_row_data(index, card);
+                changed = true;
             }
         }
     }
+    changed
 }
 
 pub fn choose(app: &App, id: &str, index: i32) {

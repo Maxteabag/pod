@@ -69,7 +69,7 @@ impl Settings {
 /// A cache-only explanation lookup: grouping must never create demand.
 pub type Lookup<'a> = &'a dyn Fn(&Object) -> String;
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PresentedRow {
     pub source_row: usize,
     /// The source row; roles not overridden below read from it.
@@ -85,6 +85,40 @@ pub struct PresentedRow {
     pub activity_inline: bool,
     pub activity_label: String,
     pub explanation_repeat: i32,
+}
+
+impl PresentedRow {
+    /// The same message presented the same way, wherever it stands in the
+    /// chat (an older page moves every row's `source_row`).
+    pub fn same_content(&self, other: &Self) -> bool {
+        let Self {
+            source_row: _,
+            message,
+            body,
+            activity,
+            tools,
+            display_cells,
+            activity_count,
+            group_ids,
+            group_label,
+            group_expanded,
+            activity_inline,
+            activity_label,
+            explanation_repeat,
+        } = self;
+        *message == other.message
+            && *body == other.body
+            && *activity == other.activity
+            && *tools == other.tools
+            && *display_cells == other.display_cells
+            && *activity_count == other.activity_count
+            && *group_ids == other.group_ids
+            && *group_label == other.group_label
+            && *group_expanded == other.group_expanded
+            && *activity_inline == other.activity_inline
+            && *activity_label == other.activity_label
+            && *explanation_repeat == other.explanation_repeat
+    }
 }
 
 /// The Host stamps ordinary rows "user" and uses a dispatcher name for rows

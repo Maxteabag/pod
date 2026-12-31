@@ -334,7 +334,7 @@ pub(crate) struct CachedPresentation {
     lang: &'static str,
     hide: HashSet<String>,
     strip: HashSet<String>,
-    pub(crate) rows: Vec<clarp_core::presentation::PresentedRow>,
+    pub(crate) rows: Vec<Arc<clarp_core::presentation::PresentedRow>>,
 }
 
 impl CachedPresentation {
@@ -347,7 +347,7 @@ impl CachedPresentation {
         lang: &'static str,
         hide: &HashSet<String>,
         strip: &HashSet<String>,
-        rows: Vec<clarp_core::presentation::PresentedRow>,
+        rows: Vec<Arc<clarp_core::presentation::PresentedRow>>,
     ) -> Self {
         Self {
             conv_version,

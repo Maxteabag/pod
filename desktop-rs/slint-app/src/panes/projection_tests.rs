@@ -30,8 +30,12 @@ fn switching_the_same_chat_remeasures_only_rows_whose_clock_changes() {
                 .unwrap(),
         )
     });
-    let source =
-        presentation::present(&messages, &mut presentation::Settings::default(), None).rows;
+    let source: Vec<std::sync::Arc<_>> =
+        presentation::present(&messages, &mut presentation::Settings::default(), None)
+            .rows
+            .into_iter()
+            .map(Into::into)
+            .collect();
     let mut settings = Settings::in_memory();
     let mut cache = RowCache::default();
     let mut project = |theme: &str| {
@@ -246,7 +250,7 @@ fn days(rows: &[(&str, &str)]) -> (Vec<String>, Vec<String>) {
                 work_box: (*work_box).into(),
                 ..Default::default()
             };
-            ((source, false, signature(&row), String::new()), row)
+            ((source.into(), false, signature(&row), String::new()), row)
         })
         .unzip();
     open_days(&mut fresh, &mut shown, &now);

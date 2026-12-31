@@ -212,7 +212,15 @@ fn an_update_rebuilds_only_the_rows_that_changed() {
         .collect();
     messages.push(message("live", "assistant", "Partial", 31));
     let present = |messages: &[Message]| {
-        clarp_core::presentation::present(messages, &mut clarp_core::presentation::Settings::default(), None).rows
+        let rows = clarp_core::presentation::present(
+            messages,
+            &mut clarp_core::presentation::Settings::default(),
+            None,
+        )
+        .rows;
+        rows.into_iter()
+            .map(std::sync::Arc::new)
+            .collect::<Vec<_>>()
     };
     let expanded = std::collections::HashSet::new();
     let mut cache = super::RowCache::default();
@@ -229,9 +237,9 @@ fn an_update_rebuilds_only_the_rows_that_changed() {
     assert_eq!(cache.built, 63, "a presentation setting builds every row again");
 }
 
-fn prompt_rows(messages: &[serde_json::Value]) -> Vec<clarp_core::presentation::PresentedRow> {
+fn prompt_rows(messages: &[serde_json::Value]) -> Vec<std::sync::Arc<clarp_core::presentation::PresentedRow>> {
     let messages: Vec<Message> = messages.iter().map(|m| Message::from_json(m.as_object().expect("an object"))).collect();
-    clarp_core::presentation::present(&messages, &mut clarp_core::presentation::Settings::default(), None).rows
+    clarp_core::presentation::present(&messages, &mut clarp_core::presentation::Settings::default(), None).rows.into_iter().map(Into::into).collect()
 }
 
 #[test]
@@ -243,12 +251,13 @@ fn prepending_history_reuses_shifted_rows_but_edits_and_reinsertions_rebuild() {
     ]);
     let expanded = Default::default();
     let tail = cache.rows(&rows[1..], false, &expanded, "chat", None, None);
-    rows[1].source_row += 1;
+    std::sync::Arc::make_mut(&mut rows[1]).source_row += 1;
     let both = cache.rows(&rows, false, &expanded, "chat", None, None);
     assert_eq!(cache.built, 2);
     assert_eq!(tail[0].blocks, both[1].blocks);
-    rows[1].source_row += 1;
-    rows[1].body = "An **edit**".into();
+    let edit = std::sync::Arc::make_mut(&mut rows[1]);
+    edit.source_row += 1;
+    edit.body = "An **edit**".into();
     let edited = cache.rows(&rows, false, &expanded, "chat", None, None);
     assert_eq!(cache.built, 3);
     assert_ne!(both[1].blocks, edited[1].blocks);
@@ -490,7 +499,7 @@ fn sync_rows_updates_streaming_tail_block_in_place_without_replacing_outer_row()
     let row1 = super::message_row(&p1[0], false, &Default::default(), "", None);
     let original_blocks = row1.blocks.clone();
     let model = VecModel::from(vec![row1]);
-    let mut shown = vec![(p1[0].clone(), false, "sig-1".to_owned(), "m-stream".to_owned())];
+    let mut shown = vec![(p1[0].clone().into(), false, "sig-1".to_owned(), "m-stream".to_owned())];
 
     let m2 = [Message::from_json(
         serde_json::json!({"id": "m-stream", "role": "assistant", "text": "Hello world streaming"})
@@ -504,7 +513,7 @@ fn sync_rows_updates_streaming_tail_block_in_place_without_replacing_outer_row()
     )
     .rows;
     let row2 = super::message_row(&p2[0], false, &Default::default(), "", None);
-    let fresh = vec![(p2[0].clone(), false, "sig-2".to_owned(), "m-stream".to_owned())];
+    let fresh = vec![(p2[0].clone().into(), false, "sig-2".to_owned(), "m-stream".to_owned())];
 
     let mut nested_notified = Vec::new();
     let (removed, inserted, updated) = super::sync_rows(

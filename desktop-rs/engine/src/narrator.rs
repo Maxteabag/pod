@@ -5,6 +5,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::Duration;
 
 use clarp_core::json::Object;
@@ -82,8 +83,9 @@ impl Engine {
     /// Presents `session` with the narrator's cached explanations (never
     /// asking the Host: presenting must not create demand). Memoizes the
     /// result per session so streaming live tokens do not re-present unchanged
-    /// durable transcript rows on every frame.
-    pub(crate) fn present_with_explanations(&mut self, session: &str, hide: &HashSet<String>, strip: &HashSet<String>) -> Vec<clarp_core::presentation::PresentedRow> {
+    /// durable transcript rows on every frame, and shares its rows, so that
+    /// a chat opened again neither copies nor compares what they hold.
+    pub(crate) fn present_with_explanations(&mut self, session: &str, hide: &HashSet<String>, strip: &HashSet<String>) -> Vec<Arc<clarp_core::presentation::PresentedRow>> {
         let Some(conversation) = self.conversations.get(session) else { return Vec::new() };
         let conv_version = conversation.version();
         let (explaining, narrator_revision) = {
@@ -100,6 +102,7 @@ impl Engine {
         let lookup = |activity: &Object| -> String { narrator.borrow_mut().explanation_for_session(session, activity) };
         let lookup = explaining.then_some(&lookup as &dyn Fn(&Object) -> String);
         let rows = clarp_core::presentation::present_filtered(conversation.rows(), hide, strip, &mut self.presentation, lookup).rows;
+        let rows: Vec<_> = rows.into_iter().map(Arc::new).collect();
         if self.presentation_cache.len() >= 16 && !self.presentation_cache.contains_key(session) {
             self.presentation_cache.clear();
         }

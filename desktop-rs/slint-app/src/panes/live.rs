@@ -82,6 +82,7 @@ impl App {
                     let Some(prev_row) = pane.messages.row_data(at) else { continue };
                     // A row keeps its band of a work box (#727) as it ticks.
                     let edge = prev_row.work_box.clone();
+                    let reached = crate::artifacts_view::reachable(&prev_row);
                     let signature = boxed_signature(&crate::live_view::signature(entry), &edge);
                     if pane.shown[at].2 == signature {
                         continue;
@@ -98,8 +99,14 @@ impl App {
                     let nested_changed = crate::view::reuse_message_row_models(&prev_row, &mut row);
                     let same_height = !nested_changed && same_height_live_tick(&prev_row, &row);
                     let book_kept = same_height && pane.book.refresh_row_same_height(&row);
+                    if !book_kept {
+                        pane.book.mark_row_changed(&row);
+                        crate::scroll_book::measure_soon();
+                    }
+                    if reached != crate::artifacts_view::reachable(&row) {
+                        pane.has_cards.set(None);
+                    }
                     pane.messages.set_row_data(at, row);
-                    pane.has_cards.set(None);
                     let had_shimmer = pane.has_shimmer;
                     if next_shimmer {
                         pane.has_shimmer = true;
@@ -110,10 +117,6 @@ impl App {
                         motion_changed = true;
                     }
                     crate::scroll_journal::event(&pane.id, "live");
-                    if !book_kept {
-                        pane.book.mark_rows_changed();
-                        crate::scroll_book::measure_soon();
-                    }
                 }
             }
             drop(engine);
@@ -200,6 +203,7 @@ impl App {
                         let stashed = StashedChat {
                             rows: std::mem::take(&mut pane.rows),
                             heights: pane.book.take_saved(),
+                            cards: std::mem::take(&mut pane.cards),
                             identity: pane.presented_chat.take(),
                         };
                         self.chat_stash.borrow_mut().insert(previous, stashed);
@@ -208,16 +212,17 @@ impl App {
                         pane.book.clear();
                     }
                     pane.presented_chat = None;
+                    pane.cards.clear();
                     if let Some(restored) = self.chat_stash.borrow_mut().remove(&session) {
                         pane.rows = restored.rows;
                         pane.book.restore_saved(restored.heights);
+                        pane.cards = restored.cards;
                         pane.presented_chat = restored.identity;
                     }
                     pane.shown.clear();
                     pane.tail = None;
                     pane.view.news = false;
                     pane.presented_with = None;
-                    pane.cards.clear();
                     pane.slots.clear();
                     pane.messages.set_vec(Vec::new());
                     pane.has_cards.set(None);

@@ -16,7 +16,7 @@ use slint::Model;
 use super::{Stage, check, control, quiet, run_with_timeout};
 use crate::{headless, perf, platform::desktop};
 
-const ROWS: usize = 1000;
+pub(super) const ROWS: usize = 1000;
 const CHATS: usize = 20;
 
 thread_local! {
@@ -62,12 +62,12 @@ impl Spent {
 
 /// User and system time of every thread.
 #[cfg(windows)]
-fn process_cpu() -> Duration {
+pub(super) fn process_cpu() -> Duration {
     Duration::from_nanos(crate::platform::diagnostics::cpu_time(false).unwrap_or_default() as u64 * 100)
 }
 
 #[cfg(unix)]
-fn process_cpu() -> Duration {
+pub(super) fn process_cpu() -> Duration {
     // SAFETY: getrusage fills the zeroed struct it is given.
     let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
     unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) };
@@ -76,7 +76,7 @@ fn process_cpu() -> Duration {
 }
 
 /// One `/proc` status field, a number.
-fn status(path: &std::path::Path, field: &str) -> u64 {
+pub(super) fn status(path: &std::path::Path, field: &str) -> u64 {
     std::fs::read_to_string(path)
         .ok()
         .and_then(|text| text.lines().find_map(|l| l.strip_prefix(field)?.split_whitespace().next()?.parse().ok()))
@@ -135,8 +135,21 @@ fn idle(name: &'static str, focused: bool, shown: bool, seconds: u64) -> Stage {
     )
 }
 
-fn session(i: usize) -> String {
+pub(super) fn session(i: usize) -> String {
     format!("agent-{}", 20 + i)
+}
+
+/// A report and an answered decision, both made at the chat's middle row.
+pub(super) fn card(chat: &str, i: usize) -> [serde_json::Value; 2] {
+    let at = 1_789_459_200_000_i64 + 501_000;
+    [
+        json!({"session":chat,"artifact_id":format!("doc-{i}"),"type":"document",
+            "title":"Report","content":"## Results\nAll steps passed.","created_at":at,"updated_at":at}),
+        json!({"session":chat,"artifact_id":format!("choice-{i}"),"type":"decision",
+            "title":"Ship it?","status":"completed","created_at":at+1000,"updated_at":at+1000,
+            "decision":{"decision_id":format!("d-{i}"),"question":"Ship it?","revision":1,
+                        "status":"accepted","resolved_choice":"accepted"}}),
+    ]
 }
 
 fn seed() -> Result<(), String> {
@@ -145,22 +158,12 @@ fn seed() -> Result<(), String> {
     for i in 0..CHATS {
         let chat = session(i);
         control("/__control/rich", &json!({"session":chat,"count":ROWS,"stamp_step":1}))?;
-        let at = 1_789_459_200_000_i64 + 501_000;
-        cards.push(
-            json!({"session":chat,"artifact_id":format!("doc-{i}"),"type":"document",
-            "title":"Report","content":"## Results\nAll steps passed.","created_at":at,"updated_at":at}),
-        );
-        cards.push(
-            json!({"session":chat,"artifact_id":format!("choice-{i}"),"type":"decision",
-            "title":"Ship it?","status":"completed","created_at":at+1000,"updated_at":at+1000,
-            "decision":{"decision_id":format!("d-{i}"),"question":"Ship it?","revision":1,
-                        "status":"accepted","resolved_choice":"accepted"}}),
-        );
+        cards.extend(card(&chat, i));
     }
     control("/__control/artifacts", &json!({"artifacts":cards}))
 }
 
-fn report(label: &str, values: &mut [f64]) {
+pub(super) fn report(label: &str, values: &mut [f64]) {
     values.sort_by(f64::total_cmp);
     let percentile = |p: usize| values[(values.len() * p).div_ceil(100) - 1];
     println!(

@@ -151,6 +151,9 @@ const NARRATED_ROWS: usize = 40;
 pub(crate) struct StashedChat {
     rows: RowCache,
     heights: crate::scroll_book::SavedHeights,
+    /// The rows' card models: the heights were measured with these, so a
+    /// row given new ones would be measured again.
+    cards: std::collections::HashMap<String, Rc<VecModel<crate::ArtifactItem>>>,
     identity: Option<(String, String, String)>,
 }
 
@@ -347,7 +350,12 @@ fn live_source(entry: &clarp_core::live_present::Entry) -> Shown {
         activity_label: String::new(),
         explanation_repeat: 0,
     };
-    (source, entry.expanded, crate::live_view::signature(entry), entry.key.clone())
+    (
+        source.into(),
+        entry.expanded,
+        crate::live_view::signature(entry),
+        entry.key.clone(),
+    )
 }
 
 /// Conversation view (#727): an opened turn's work is one bordered box,
@@ -484,7 +492,7 @@ fn splice_live_error(
     row.error = crate::turn_error_view::finish(error, key, session, plan, engine);
     let signature = format!("turn-error|{}", crate::turn_error_view::signature(&row.error));
     rows.insert(at, row);
-    fresh.insert(at, (source, false, signature, key.to_owned()));
+    fresh.insert(at, (source.into(), false, signature, key.to_owned()));
 }
 
 /// One quiet line under each turn that did not complete, in the Host's
@@ -516,7 +524,15 @@ fn splice_turn_reasons(lines: &[clarp_core::turn_reason::Line], fresh: &mut Vec<
         };
         let row = crate::view::message_row(&source, false, &std::collections::HashSet::new(), "", None);
         rows.insert(at, row);
-        fresh.insert(at, (source, false, format!("turn-reason|{}", line.text), line.key));
+        fresh.insert(
+            at,
+            (
+                source.into(),
+                false,
+                format!("turn-reason|{}", line.text),
+                line.key,
+            ),
+        );
     }
 }
 

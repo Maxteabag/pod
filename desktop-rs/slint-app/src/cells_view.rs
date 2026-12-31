@@ -86,12 +86,17 @@ pub fn shows_tool(row: &PresentedRow, tool: &Value) -> bool {
 /// A row's cards are in the order they were made, not the list's (newest
 /// updated first, so a card that changed would otherwise jump ahead of its
 /// neighbours).
-pub fn artifacts_by_row(rows: &[PresentedRow], artifacts: &[Value], has_more: bool) -> Vec<Vec<Value>> {
+pub fn artifacts_by_row(
+    rows: &[impl std::borrow::Borrow<PresentedRow>],
+    artifacts: &[Value],
+    has_more: bool,
+) -> Vec<Vec<Value>> {
     let mut placed = vec![Vec::new(); rows.len()];
     let mut earliest_loaded: Option<i64> = None;
     let stamps: Vec<Option<i64>> = rows
         .iter()
         .map(|row| {
+            let row: &PresentedRow = row.borrow();
             let ts = clarp_core::protocol::parse_iso_date(&row.message.timestamp).map(|t| t.timestamp_millis());
             if let Some(t) = ts {
                 earliest_loaded = Some(earliest_loaded.map_or(t, |cur| cur.min(t)));
@@ -110,7 +115,16 @@ pub fn artifacts_by_row(rows: &[PresentedRow], artifacts: &[Value], has_more: bo
         // 106): under that turn's last reply, as iOS places it.
         let trace = text(artifact, "source_trace_id");
         let traced = (!trace.trim().is_empty())
-            .then(|| rows.iter().enumerate().rev().find(|(i, row)| stamps[*i].is_some() && row.message.trace_id == trace.trim()).map(|(i, _)| i))
+            .then(|| {
+                rows.iter()
+                    .enumerate()
+                    .rev()
+                    .find(|(i, row)| {
+                        let row: &PresentedRow = (*row).borrow();
+                        stamps[*i].is_some() && row.message.trace_id == trace.trim()
+                    })
+                    .map(|(i, _)| i)
+            })
             .flatten();
         if let Some(index) = traced {
             placed[index].push(artifact.clone());

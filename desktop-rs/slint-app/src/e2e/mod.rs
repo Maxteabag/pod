@@ -146,6 +146,7 @@ mod narrow_checks;
 mod lanes_checks;
 mod chat_open_cost;
 pub(crate) mod chat_energy;
+mod chat_switch;
 mod long_chat_cost;
 // ---- native forms (render_spec) in the chat
 mod render_spec_checks;
@@ -918,6 +919,7 @@ pub fn start_check(name: &str, out: String) {
         #[cfg(target_os = "linux")]
         "frame-budget" => budget_checks::frame_budget_check(out),
         "chat-energy" => chat_energy::run(),
+        "chat-switch" => chat_switch::run(out),
         "long-chat-cost" => long_chat_cost::long_chat_cost_check(out),
         "a2a" => {
             row_overlap_checks::watch();
