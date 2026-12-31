@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::sync::MutexGuard;
 
-use super::two::{self, LetIn, NOT_LET_IN};
+use super::two::{self, History, LetIn, NOT_LET_IN};
 use super::{
     AGAIN_LATEST, AGAIN_SOONEST, SEATS, Seat, files, held_seat, history, mind, no_such_room,
     seat_key, stream, works_there,
@@ -223,7 +223,7 @@ async fn sits_down(
     drop(one);
     stream::follow(app, &seat.org_id, &seat.room_id);
     if let Some(wish) = asked {
-        ask::was_let_in(app, &wish).await;
+        ask::was_let_in(app, &wish, seat.history()).await;
     }
     Ok(seat)
 }
@@ -241,6 +241,10 @@ pub(crate) struct Wish {
     pub with: Option<String>,
     #[serde(default)]
     pub terms: Terms,
+    /// What of the chat it asked to read. Its owner chooses that with the yes, and nothing here
+    /// goes by what was asked for.
+    #[serde(default)]
+    pub history: History,
     pub asked_at_ms: i64,
 }
 

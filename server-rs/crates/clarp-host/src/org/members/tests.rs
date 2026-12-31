@@ -49,6 +49,12 @@ async fn two_organizations_are_joined_side_by_side_and_their_sign_ins_stay_here(
         (&json!(beta.url), &json!("admin"))
     );
     assert_eq!(listed["orgs"].as_array().unwrap().len(), 2);
+    // What an app names this computer by there, where it lets an agent of it into a chat.
+    let known = |org: &OrgServer| json!(org.host_of("usr-alice"));
+    assert_eq!(
+        (&one["host_id"], &other["host_id"]),
+        (&known(&alpha), &known(&beta))
+    );
     assert!(
         !listed.to_string().contains("pod_"),
         "a sign-in is shown: {listed}"

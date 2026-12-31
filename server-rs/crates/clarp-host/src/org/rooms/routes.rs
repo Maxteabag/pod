@@ -96,6 +96,7 @@ pub(super) fn shown(app: &App, seat: &Seat) -> Value {
         "wake": seat.wake,
         "mentioned_by": record.map(|record| seat.mentioned_by(record)),
         "brief": seat.brief,
+        "history": seat.history(),
         "stopped_by": seat.memory.stopped.map(|stopped| stopped.by),
         "answering": app.org.rooms().turns.busy(&seat.key()),
         "files": folder,

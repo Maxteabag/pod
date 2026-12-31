@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use super::artifacts;
 use super::people::{self, Words};
-use super::rooms::Wish;
+use super::rooms::{History, Wish};
 use super::server::OrgRefusal;
 use super::who::Asker;
 use crate::bound_privacy::{Asked, Change, ask_for_org};
@@ -108,9 +108,9 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
     .await;
 }
 
-/// Tells an agent that its owner let it into the chat it had asked to come into. It hears that once,
-/// and nothing of what was written there: that it reads in the chat.
-pub(super) async fn was_let_in(app: &App, wish: &Wish) {
+/// Tells an agent that its owner let it into the chat it had asked to come into, and what of it it
+/// may read. It hears that once, and nothing of what was written there: that it reads in the chat.
+pub(super) async fn was_let_in(app: &App, wish: &Wish, history: Option<History>) {
     let Wish {
         org_id, room_id, ..
     } = wish;
@@ -119,10 +119,14 @@ pub(super) async fn was_let_in(app: &App, wish: &Wish) {
         .as_ref()
         .map(|id| format!(" with {id}"))
         .unwrap_or_default();
+    let reads = match history {
+        Some(History::All) => "You may read what was written there before, too.",
+        _ => "You read what is written from now on, and not what was written before.",
+    };
     let text = format!(
         "Your owner let you into the chat{with} that you asked for: the room {room_id} of \
-         {org_id}. You sit there from now on. Write there with: pod-admin org dm send --org \
-         {org_id} --room {room_id} --text TEXT"
+         {org_id}. You sit there from now on. {reads} Write there with: pod-admin org dm send \
+         --org {org_id} --room {room_id} --text TEXT"
     );
     let id = format!("u-org-let-in-{room_id}-{}", wish.asked_at_ms);
     tell(app, &wish.agent_id, id, text).await;

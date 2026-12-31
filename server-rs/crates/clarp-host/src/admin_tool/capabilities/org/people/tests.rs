@@ -97,8 +97,20 @@ fn an_agent_is_to_come_into_a_chat_with_somebody_or_into_this_one() {
         let refused = asks(&line(&["org", "dm", words])).unwrap_err();
         assert!(refused.contains(missing), "{words}: {refused}");
     }
-    let wrong = [&open[..], &["--wake", "always"]].concat();
-    assert!(asks(&wrong).unwrap_err().contains("invalid choice"));
+    // From when on it wants to read the chat. Its owner chooses that when they answer.
+    for (line, whom, id) in [
+        (&open, "user_id", "usr-bob"),
+        (&invite, "room_id", "room-two"),
+    ] {
+        for history in ["new", "all"] {
+            let from = [&line[..], &["--history", history]].concat();
+            post(&from, chats, json!({ whom: id, "history": history }));
+        }
+    }
+    for wrong in [["--wake", "always"], ["--history", "some"]] {
+        let refused = asks(&[&open[..], &wrong].concat()).unwrap_err();
+        assert!(refused.contains("invalid choice"), "{wrong:?}: {refused}");
+    }
 
     let remove = line(&[
         "org",

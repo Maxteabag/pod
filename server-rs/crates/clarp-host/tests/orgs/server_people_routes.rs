@@ -205,18 +205,18 @@ impl State {
         });
         let row = self.seat_row(room_id, &seat, "requested");
         if self.yes_at_once {
-            self.answered(room_id, agent, true);
+            self.answered(room_id, agent, Some("new"));
         }
         Ok((row, true))
     }
 
-    /// The owner of an agent said this to its request.
-    fn answered(&mut self, room_id: &str, agent: &str, yes: bool) {
+    /// The owner of an agent said this to its request: from when on it reads the chat, or no.
+    fn answered(&mut self, room_id: &str, agent: &str, yes: Option<&'static str>) {
         let asked = self.asked.get_mut(room_id).unwrap();
         let at = asked.iter().position(|seat| seat.agent == agent).unwrap();
         let seat = asked.remove(at);
-        if yes {
-            let seat = self.begun(room_id, seat);
+        if let Some(history) = yes {
+            let seat = self.begun(room_id, seat.reading(history));
             self.seats.entry(room_id.to_owned()).or_default().push(seat);
         }
         self.chat_changed(room_id, "agents");
@@ -357,6 +357,15 @@ impl OrgServer {
     /// The owner of an agent that asked to come into a chat answers in an app of theirs: it comes
     /// in and reads the chat from now on, or it does not.
     pub fn answers(&self, room_id: &str, agent: &str, yes: bool) {
+        self.says_to(room_id, agent, yes.then_some("new"));
+    }
+
+    /// The same, and the agent reads the chat from its beginning (`all`) or from now on (`new`).
+    pub fn answers_with(&self, room_id: &str, agent: &str, history: &'static str) {
+        self.says_to(room_id, agent, Some(history));
+    }
+
+    fn says_to(&self, room_id: &str, agent: &str, yes: Option<&'static str>) {
         // What was said just now was said before, by whatever clock.
         std::thread::sleep(std::time::Duration::from_millis(2));
         self.state().answered(room_id, agent, yes);

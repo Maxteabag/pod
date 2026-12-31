@@ -19,6 +19,13 @@ pub(super) struct Seat {
     created_at: i64,
 }
 
+impl Seat {
+    /// The same, for an agent that reads the chat from when on its owner says.
+    pub(super) fn reading(self, history: &'static str) -> Self {
+        Self { history, ..self }
+    }
+}
+
 /// From where on somebody reads a room.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Since {

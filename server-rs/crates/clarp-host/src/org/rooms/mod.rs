@@ -37,7 +37,7 @@ pub(super) use stream::{AGAIN_LATEST, AGAIN_SOONEST, SILENT_MOST};
 pub(super) use turns::Pace;
 use turns::{ToAnswer, Turns};
 pub(crate) use two::LetIn;
-pub(super) use two::{is_between_two, may_put_into, other_of};
+pub(super) use two::{History, is_between_two, may_put_into, other_of};
 
 use super::audit::{self, Entry};
 use super::follow;
@@ -118,6 +118,11 @@ impl Seat {
     /// The last message there that is not for its agent to read.
     fn reads_after(&self) -> u64 {
         self.let_in.as_ref().map_or(0, |let_in| let_in.after_seq)
+    }
+
+    /// What of a chat its agent was let read. `None`: nobody had to let it in.
+    fn history(&self) -> Option<History> {
+        self.let_in.as_ref().map(|let_in| let_in.history)
     }
 
     /// From when on its agent reads what is put into the room.

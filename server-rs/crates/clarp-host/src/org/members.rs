@@ -16,7 +16,6 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use tokio::sync::watch;
 
 use super::artifacts::Shelf;
@@ -26,6 +25,7 @@ use super::settings::{self, Settings};
 use super::{OrgState, PolicyBundle, artifacts, policy};
 use crate::config::{EffectiveGateway, GatewayConfig, HostMode};
 
+mod known;
 mod sign_in;
 
 pub(crate) use sign_in::DeviceSession;
@@ -621,35 +621,6 @@ impl Orgs {
             super::listener::forget(&folder);
         }
         Ok(Some(member))
-    }
-
-    /// Takes down what the owner is called in an organization, and is there, as its server tells
-    /// of them. For the one the Host was started for it is known until the Host ends.
-    pub(super) fn is_called(&self, member: &Membership, me: &Value) -> Result<(), OrgRefusal> {
-        let one = held(&self.0.writing);
-        let mut joined = member.joined();
-        if member.has_left() || me["user_id"].as_str() != Some(&joined.user_id) {
-            return Ok(());
-        }
-        let known = (joined.display_name.clone(), joined.role.clone());
-        for (now, key) in [
-            (&mut joined.display_name, "display_name"),
-            (&mut joined.role, "role"),
-        ] {
-            if let Some(said) = me[key].as_str() {
-                said.clone_into(now);
-            }
-        }
-        if known == (joined.display_name.clone(), joined.role.clone()) {
-            return Ok(());
-        }
-        if self.member(&joined.org_id).is_some() {
-            self.keep(&one, |file| {
-                file.orgs.insert(joined.org_id.clone(), joined.clone());
-            })?;
-        }
-        member.joined_as(joined);
-        Ok(())
     }
 
     /// Writes the file of the memberships with this change in it. Whoever asks for it holds

@@ -4,10 +4,16 @@
 use super::two::{CHAT, LATE, OUTSIDE, between_two, named, to};
 use super::*;
 
-const CHATS: &str = "/orgs/org-alpha/dms";
+pub(super) const CHATS: &str = "/orgs/org-alpha/dms";
 
 impl Scene {
-    async fn by(&self, by: &str, method: Method, path: &str, body: Value) -> (u16, Value) {
+    pub(super) async fn by(
+        &self,
+        by: &str,
+        method: Method,
+        path: &str,
+        body: Value,
+    ) -> (u16, Value) {
         match by {
             "" => self.host.asks(method, path, body).await,
             by => self.host.agent_asks(by, method, path, body).await,
@@ -15,11 +21,11 @@ impl Scene {
     }
 
     /// The chats and the requests that `by` is told of.
-    async fn chats(&self, by: &str) -> Value {
+    pub(super) async fn chats(&self, by: &str) -> Value {
         done(self.by(by, Method::GET, CHATS, Value::Null).await)
     }
 
-    async fn opens(&self, by: &str, asked: Value) -> (u16, Value) {
+    pub(super) async fn opens(&self, by: &str, asked: Value) -> (u16, Value) {
         self.by(by, Method::POST, CHATS, asked).await
     }
 
@@ -29,7 +35,7 @@ impl Scene {
     }
 
     /// What was said to this agent in its own conversation.
-    async fn told(&self, agent: &str) -> String {
+    pub(super) async fn told(&self, agent: &str) -> String {
         let log = format!("/log?session={agent}");
         done(self.host.asks(Method::GET, &log, Value::Null).await)["turns"].to_string()
     }
@@ -79,7 +85,9 @@ async fn an_agent_asks_to_write_to_somebody_and_sits_down_once_its_owner_says_ye
         .writes(HERS, json!({ "user_id": "usr-carol", "text": "Hello." }))
         .await;
     assert_eq!(refused(&written), (403, "agent_seat_required"));
-    let waits = json!([{ "room_id": room, "with": "usr-carol", "session": HERS }]);
+    let waits = json!([{
+        "room_id": room, "with": "usr-carol", "session": HERS, "history": "new",
+    }]);
     for (by, expected) in [("", &waits), (HERS, &waits), (LATE, &json!([]))] {
         let mut told = scene.chats(by).await;
         for one in told["waiting"].as_array_mut().unwrap() {

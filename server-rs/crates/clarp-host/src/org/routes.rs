@@ -138,6 +138,7 @@ fn row(app: &App, member: &Membership) -> Value {
         "name": joined.org_name,
         "url": joined.url,
         "user_id": joined.user_id,
+        "host_id": joined.host_id,
         "display_name": joined.display_name,
         "role": joined.role,
         "joined_at_ms": (joined.joined_at_ms > 0).then_some(joined.joined_at_ms),

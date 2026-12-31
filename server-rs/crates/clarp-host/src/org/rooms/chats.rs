@@ -15,11 +15,11 @@ use serde_json::{Map, Value, json};
 use super::routes::{about, shown};
 use super::say::Saying;
 use super::sit::{self, Terms, Wish, entered, may_sit, sit};
-use super::two::{self, listed};
+use super::two::{self, History, listed};
 use super::{Seat, no_such_room, seat_in, told_to, valid_room_id};
 use crate::edge::{ApiError, App};
 use crate::fleet::AgentRecord;
-use crate::org::members::Membership;
+use crate::org::members::{Membership, Orgs};
 use crate::org::routes::{beside, by_others, fields, org_of, text};
 use crate::org::server::OrgRefusal;
 use crate::org::who::{Asker, Wants};
@@ -28,6 +28,19 @@ use crate::org::who::{Asker, Wants};
 const WAITS: &str = "The owner of this agent is asked in their Pod app whether it may come into \
                      that chat. Once they say yes it sits there by itself, on these terms, and is \
                      told so: there is nothing to do until then.";
+
+/// What is said beside it where the agent asked for what was written before, too. The question is
+/// the server's, and does not say that.
+const ASKS_FOR_ALL: &str = "It asked to read what was written there before, too, which is also what \
+                            the other person wrote. Its owner chooses that with the yes: without \
+                            it the agent reads what comes from then on. The app does not say what \
+                            was asked for, so the owner has to be told.";
+
+/// What is said to one that sits there already and asks for that.
+const READS_WHAT_CAME: &str = "It sits there already, and goes on reading what was written since it \
+                               was let in. Its owner can choose otherwise once it has left and \
+                               asks again: pod-admin org dm remove, then pod-admin org dm invite \
+                               --history all.";
 
 pub(super) fn routes() -> Router<App> {
     Router::new()
@@ -135,6 +148,7 @@ async fn waiting(
             "room_id": wish.room_id,
             "with": wish.with,
             "session": agent.record.session,
+            "history": wish.history,
             "asked_at_ms": wish.asked_at_ms,
         }))
     };
@@ -143,9 +157,10 @@ async fn waiting(
 
 // ---- coming in -----------------------------------------------------------------------------------
 
-/// `POST /orgs/{org_id}/dms` `{user_id | room_id, session, wake, handles, brief}`: has the owner of
-/// an agent be asked whether it may come into their chat with somebody. It sits there once they
-/// say yes, and at once where it was let in before.
+/// `POST /orgs/{org_id}/dms` `{user_id | room_id, session, wake, handles, brief, history}`: has the
+/// owner of an agent be asked whether it may come into their chat with somebody. It sits there once
+/// they say yes, and at once where it was let in before. What of the chat it reads is theirs to
+/// choose, whatever `history` asks for.
 async fn open(
     State(app): State<App>,
     Path(org_id): Path<String>,
@@ -155,12 +170,13 @@ async fn open(
     asker.may(&app, Wants::Into(&org_id))?;
     let asked = fields(&body)?;
     let (whom, terms) = (Whom::read(&asked)?, Terms::read(&asked)?);
+    let history = History::read(&asked)?;
     let agent = about(&app, &asker, &asked)?;
     let record = &agent.record;
     let org = org_of(&app, &org_id)?;
     may_sit(&app, record, &org_id)?;
-    let (of, name) = (org.clone(), record.persona.clone());
-    let place = beside(move || asks_in(&of, &whom, &name)).await?;
+    let (orgs, of, name) = (app.org.clone(), org.clone(), record.persona.clone());
+    let place = beside(move || asks_in((&orgs, &of), &whom, &name, history)).await?;
     let mut said = json!({
         "ok": true,
         "org_id": org_id,
@@ -173,6 +189,9 @@ async fn open(
         let (of, id, joining) = (org.clone(), place.room_id, record.clone());
         let found = beside(move || entered(&of, &id, &joining)).await?;
         let seat = sit(&app, &org, &found, record, terms).await?;
+        if (history, seat.history()) == (History::All, Some(History::New)) {
+            said["note"] = json!(READS_WHAT_CAME);
+        }
         said["seat"] = shown(&app, &seat);
         return Ok(Json(said).into_response());
     }
@@ -182,12 +201,16 @@ async fn open(
         agent_id: record.agent_id.clone(),
         with: place.with,
         terms,
+        history,
         asked_at_ms: app.clock.now_ms(),
     };
     sit::wait(&app, &org, &wish)
         .await
         .map_err(OrgRefusal::from)?;
-    said["note"] = json!(WAITS);
+    said["note"] = match history {
+        History::New => json!(WAITS),
+        History::All => json!(format!("{WAITS} {ASKS_FOR_ALL}")),
+    };
     Ok((StatusCode::ACCEPTED, Json(said)).into_response())
 }
 
@@ -201,24 +224,43 @@ struct Place {
 
 /// Has the organization's server ask the owner of an agent for it. To ask again asks nobody twice.
 /// Blocks.
-fn asks_in(org: &Membership, whom: &Whom, agent: &str) -> Result<Place, OrgRefusal> {
+fn asks_in(
+    (orgs, org): (&Orgs, &Membership),
+    whom: &Whom,
+    agent: &str,
+    history: History,
+) -> Result<Place, OrgRefusal> {
     if !org.card()?.dms {
         return Err(OrgRefusal::outdated());
     }
     let server = org.server();
+    let mut asked = json!({ "agent_name": agent });
+    if history == History::All {
+        asked["history"] = json!(history);
+    }
     let (seat, with) = match whom {
         Whom::Person(user_id) => {
-            let asked = json!({ "user_id": user_id, "agent_name": agent });
+            asked["user_id"] = json!(user_id);
             let mut said = server.post("/v1/dms", &asked)?;
             (said["seat"].take(), Some(user_id.clone()))
         }
         Whom::Room(room_id) => {
             let path = format!("/v1/rooms/{room_id}/agents/request");
-            (server.post(&path, &json!({ "agent_name": agent }))?, None)
+            (server.post(&path, &asked)?, None)
         }
     };
     let room_id = seat["room_id"].as_str().filter(|id| valid_room_id(id));
     let room_id = room_id.ok_or_else(|| OrgRefusal::unreadable(server.base()))?;
+    // It is told of its own place, and so of what this computer is known by.
+    if let Some(host_id) = seat["host_id"].as_str().filter(|id| valid_room_id(id))
+        && let Err(why) = orgs.is_known_as(org, host_id)
+    {
+        eprintln!(
+            "clarp-host: what this computer is known by in {} was not kept: {}",
+            org.org_id(),
+            why.message
+        );
+    }
     Ok(Place {
         room_id: room_id.to_owned(),
         with,

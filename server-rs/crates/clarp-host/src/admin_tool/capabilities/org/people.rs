@@ -143,12 +143,17 @@ fn comes_in(
         "--wake",
         "--handles",
         "--brief",
+        "--history",
     ];
     let parsed = parse(rest, &valued, &[], &[])?;
     let path = format!("/orgs/{}/dms", org_of(&parsed, caller)?);
     needed(&parsed, which)?;
     let mut body = given(&parsed, &[(which, key), ("--session", "session")]);
     body.extend(terms(&parsed)?);
+    if parsed.option("--history").is_some() {
+        let history = parsed.choice("--history", &["new", "all"], "new")?;
+        body.insert("history".to_owned(), json!(history));
+    }
     Ok(Ask::post(path, Value::Object(body)))
 }
 

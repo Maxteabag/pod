@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::{Seat, seat_in, stream, valid_room_id};
 use crate::edge::App;
@@ -16,6 +16,31 @@ use crate::fleet::AgentRecord;
 use crate::org::members::{Joined, Membership};
 use crate::org::routes::beside;
 use crate::org::server::{OrgRefusal, Server};
+
+/// What of a chat between two people an agent reads that comes into it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum History {
+    /// What is written from then on.
+    #[default]
+    New,
+    /// What was written before, too.
+    All,
+}
+
+impl History {
+    /// What somebody asks for. Who says nothing of it asks for what is to come.
+    pub(super) fn read(asked: &Map<String, Value>) -> Result<Self, OrgRefusal> {
+        let Some(given) = asked.get("history").filter(|given| !given.is_null()) else {
+            return Ok(Self::New);
+        };
+        serde_json::from_value(given.clone()).map_err(|_| {
+            let why = "history is \"new\" (what is written from then on) or \"all\" (what was \
+                       written before, too).";
+            OrgRefusal::new(400, "invalid_history", why)
+        })
+    }
+}
 
 /// What let an agent into a chat, and from where on it reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,19 +51,23 @@ pub(crate) struct LetIn {
     pub after_seq: u64,
     /// It reads what was put into the chat from then on, by the server's clock.
     pub since_ms: i64,
+    /// What whoever let it in chose. The two above are what comes of it.
+    #[serde(default)]
+    pub history: History,
 }
 
 impl LetIn {
     fn read(seat: &Value) -> Option<Self> {
         let id = seat["seat_id"].as_str().filter(|id| valid_room_id(id))?;
-        let from = match seat["history"].as_str() {
-            Some("all") => Some(0),
-            _ => seat["created_at"].as_i64(),
+        let (history, from) = match seat["history"].as_str() {
+            Some("all") => (History::All, Some(0)),
+            _ => (History::New, seat["created_at"].as_i64()),
         };
         Some(Self {
             seat_id: id.to_owned(),
             after_seq: seat["from_seq"].as_u64()?,
             since_ms: seat["from_ms"].as_i64().or(from)?,
+            history,
         })
     }
 }
