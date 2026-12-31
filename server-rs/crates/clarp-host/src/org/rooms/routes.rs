@@ -11,8 +11,9 @@ use clarp_org::{StoppedBy, Verified, Wake, envelope, scrub_egress, verify_messag
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use super::two::{self, LetIn};
 use super::{
-    Seat, change, files, history, mind, no_such_room, seat_key, seats, seats_in, turn,
+    Seat, change, files, history, mind, no_such_room, seat_in, seat_key, seats_in, told_to, turn,
 };
 use crate::edge::{ApiError, App};
 use crate::fleet::{AgentRecord, Member};
@@ -53,7 +54,8 @@ fn valid(room_id: &str) -> Result<(), OrgRefusal> {
 }
 
 /// `GET /orgs/{org_id}/rooms`: the rooms this computer's owner is in, each with the agents of
-/// this computer that sit there.
+/// this computer that sit there. An agent is not told of a chat between two people that it does
+/// not sit in.
 async fn list(
     State(app): State<App>,
     Path(org_id): Path<String>,
@@ -62,16 +64,19 @@ async fn list(
     asker.may(&app, Wants::Out(&org_id))?;
     let server = reach(&app, &org_id)?.server();
     let mut said = beside(move || server.get("/v1/rooms")).await?;
-    let seats = seats(&app).await.map_err(OrgRefusal::from)?;
+    let agent_id = asker.0.agent_id();
+    let seats = told_to(&app, &org_id, agent_id).await.map_err(OrgRefusal::from)?;
     let mut rooms = match said["rooms"].take() {
         Value::Array(rooms) => rooms,
         _ => Vec::new(),
     };
-    for room in &mut rooms {
-        let sits = |seat: &&Seat| seat.org_id == org_id && room["room_id"] == seat.room_id;
-        let here: Vec<Value> = seats.iter().filter(sits).map(|s| shown(&app, s)).collect();
+    rooms.retain_mut(|room| {
+        let here: Vec<&Seat> = seats.iter().filter(|s| room["room_id"] == s.room_id).collect();
+        let is_told = agent_id.is_none() || !two::is_chat(room) || !here.is_empty();
+        let here: Vec<Value> = here.into_iter().map(|seat| shown(&app, seat)).collect();
         room["agents_here"] = json!(here);
-    }
+        is_told
+    });
     Ok(Json(json!({ "org_id": org_id, "rooms": rooms })))
 }
 
@@ -135,7 +140,8 @@ struct Page {
 /// `GET /orgs/{org_id}/rooms/{room_id}/history`: what was said, the oldest first: the last
 /// messages, or those after `after_seq`. Each message is shown with who wrote it, as the Host
 /// knows it, and what it says as a quotation. One the organization did not sign is left out, and
-/// counted.
+/// counted. An agent reads a chat between two people where it sits in it, from where it was let
+/// in.
 async fn history(
     State(app): State<App>,
     Path((org_id, room_id)): Path<(String, String)>,
@@ -145,20 +151,33 @@ async fn history(
     asker.may(&app, Wants::Out(&org_id))?;
     valid(&room_id)?;
     let member = reach(&app, &org_id)?;
+    let seat = match asker.0.agent_id() {
+        Some(agent) => seat_in(&app, &org_id, &room_id, agent).await.map_err(OrgRefusal::from)?,
+        None => None,
+    };
+    let (is_agent, sits) = (asker.0.agent_id().is_some(), seat.is_some());
+    let from = seat.as_ref().map_or(0, Seat::reads_after);
     let (server, id) = (member.server(), room_id.clone());
     let most = page.limit.unwrap_or(SHOWN).clamp(1, SHOWN_MOST);
     let (room, raw) = beside(move || {
         let room = super::known(&server, &id)?;
-        let raw = match page.after_seq {
-            Some(after) => history::since(&server, &id, after, most)?,
+        if is_agent && !sits && two::is_chat(&room) {
+            return Err(two::not_let_in());
+        }
+        let mut raw = match page.after_seq {
+            Some(after) => history::since(&server, &id, after.max(from), most)?,
             None => history::last(&server, &id, None, most)?,
         };
+        raw.retain(|message| message["seq"].as_u64().is_none_or(|seq| seq > from));
         Ok((room, raw))
     })
     .await?;
     let key = member.joined().org_public_key;
     let messages = verified(&raw, &room_id, &key);
-    let name = room["name"].as_str().unwrap_or_default();
+    let name = match &seat {
+        Some(seat) => &seat.room_name,
+        None => room["name"].as_str().unwrap_or_default(),
+    };
     let shown: Vec<Value> = messages.iter().map(|one| row(name, one)).collect();
     Ok(Json(json!({
         "org_id": org_id,
@@ -208,7 +227,8 @@ fn about(app: &App, asker: &Asker, asked: &Map<String, Value>) -> Result<Arc<Mem
 }
 
 /// `POST …/join` `{session, wake, handles, brief}`: has an agent sit in a room. It is woken when
-/// it is mentioned, or by every message.
+/// it is mentioned, or by every message. In a chat between two people it sits once one of the two
+/// let it in there.
 async fn join(
     State(app): State<App>,
     Path((org_id, room_id)): Path<(String, String)>,
@@ -223,13 +243,9 @@ async fn join(
     let member = reach(&app, &org_id)?;
     may_sit(&app, record, &org_id)?;
     let terms = Terms::read(&asked)?;
-    let (server, id) = (member.server(), room_id.clone());
-    let (room, last) = beside(move || {
-        let room = super::known(&server, &id)?;
-        Ok((room, history::last(&server, &id, None, 1)?))
-    })
-    .await?;
-    let made = seat_of(&app, &org_id, &room, &last, record, terms).await?;
+    let (of, id, joining) = (member.clone(), room_id.clone(), record.clone());
+    let found = beside(move || entered(&of, &id, &joining)).await?;
+    let made = seat_of(&app, &member, &found, record, terms).await?;
     let folder = files::folder(&app.org, &org_id, &room_id);
     if let Some(folder) = folder {
         let made = beside(move || {
@@ -248,6 +264,33 @@ async fn join(
     })))
 }
 
+/// A room that an agent is about to sit down in.
+struct Entered {
+    room: Value,
+    /// Its last message, where there is one.
+    last: Option<Value>,
+    let_in: Option<LetIn>,
+}
+
+/// Nothing of a chat between two people is asked for before it is known that one of the two let
+/// this agent in.
+fn entered(org: &Membership, room_id: &str, agent: &AgentRecord) -> Result<Entered, OrgRefusal> {
+    let server = org.server();
+    let room = super::stream::room(&server, room_id)?;
+    // A chat that no agent of this computer is in is not listed to it.
+    let places = match room.as_ref().is_none_or(two::is_chat) {
+        true => two::let_in(org, room_id)?,
+        false => None,
+    };
+    let let_in = match &places {
+        Some(places) => Some(places.of(agent).ok_or_else(two::not_let_in)?.clone()),
+        None => None,
+    };
+    let room = room.ok_or_else(no_such_room)?;
+    let last = history::last(&server, room_id, None, 1)?.pop();
+    Ok(Entered { room, last, let_in })
+}
+
 /// Whether an agent can sit in a room of this organization: it works for it, and with a tool that
 /// can be asked with nothing to act with.
 pub(crate) fn may_sit(app: &App, record: &AgentRecord, org_id: &str) -> Result<(), OrgRefusal> {
@@ -262,17 +305,12 @@ pub(crate) fn may_sit(app: &App, record: &AgentRecord, org_id: &str) -> Result<(
     mind::can_sit(record)
 }
 
-/// The agents of this computer that sit in an organization's rooms, as they are shown.
-pub(crate) async fn seated(app: &App, org_id: &str) -> Result<Vec<Value>, OrgRefusal> {
-    let seats = seats(app).await?;
-    let here = seats.iter().filter(|seat| seat.org_id == org_id);
-    let row = |seat: &Seat| {
-        let mut row = shown(app, seat);
-        row["room_id"] = json!(seat.room_id);
-        row["room_name"] = json!(seat.room_name);
-        row
-    };
-    Ok(here.map(row).collect())
+/// The same with the room it is in, for a list that is about no room.
+pub(crate) fn seated(app: &App, seat: &Seat) -> Value {
+    let mut row = shown(app, seat);
+    row["room_id"] = json!(seat.room_id);
+    row["room_name"] = json!(seat.room_name);
+    row
 }
 
 /// What an agent sits in a room on.
@@ -310,20 +348,19 @@ impl Terms {
 /// that is not named anew.
 async fn seat_of(
     app: &App,
-    org_id: &str,
-    room: &Value,
-    last: &[Value],
+    org: &Membership,
+    Entered { room, last, let_in }: &Entered,
     record: &AgentRecord,
     terms: Terms,
 ) -> Result<Seat, OrgRefusal> {
+    let joined = org.joined();
     let room_id = room["room_id"].as_str().unwrap_or_default();
-    let key = seat_key(org_id, room_id, &record.agent_id);
-    let known = super::held_seat(app, &key).await?;
+    let known = seat_in(app, &joined.org_id, room_id, &record.agent_id).await?;
     let mut seat = known.unwrap_or_else(|| {
         let mut seat = Seat {
-            org_id: org_id.to_string(),
+            org_id: joined.org_id.clone(),
             room_id: room_id.to_string(),
-            room_name: String::new(),
+            room_name: room_id.to_string(),
             group_slug: None,
             dm: false,
             max_hops: super::most_hops(),
@@ -332,10 +369,11 @@ async fn seat_of(
             handles: Vec::new(),
             brief: String::new(),
             seated_at_ms: app.clock.now_ms(),
+            let_in: None,
             memory: clarp_org::RoomMemory::default(),
         };
         // It hears what is said from here on.
-        let last = last.last();
+        let last = last.as_ref();
         seat.memory.after_seq = last.and_then(|last| last["seq"].as_u64()).unwrap_or(0);
         if room["stopped"] == true {
             let at = last.and_then(|last| last["ts_ms"].as_i64()).unwrap_or(0);
@@ -343,10 +381,7 @@ async fn seat_of(
         }
         seat
     });
-    seat.room_name = room["name"].as_str().unwrap_or(room_id).to_string();
-    seat.group_slug = room["group_slug"].as_str().map(str::to_string);
-    seat.dm = room["kind"] == "dm";
-    seat.max_hops = room["max_hops"].as_u64().unwrap_or(seat.max_hops);
+    seat.takes(room, &joined, let_in.clone());
     seat.wake = terms.wake.unwrap_or(seat.wake);
     if let Some(handles) = terms.handles {
         seat.handles = handles;
@@ -357,7 +392,8 @@ async fn seat_of(
     Ok(seat)
 }
 
-/// `POST …/leave` `{session}`: the agent sits there no more.
+/// `POST …/leave` `{session}`: the agent sits there no more. Where somebody had let it in there,
+/// `seat_given_back` says whether the organization's server knows that it has left.
 async fn leave(
     State(app): State<App>,
     Path((org_id, room_id)): Path<(String, String)>,
@@ -368,13 +404,18 @@ async fn leave(
     let agent = about(&app, &asker, &fields(&body)?)?;
     let key = seat_key(&org_id, &room_id, &agent.record.agent_id);
     let gone = super::unseat(&app, |seat| seat.key() == key).await;
-    let left = !gone.map_err(OrgRefusal::from)?.is_empty();
+    let gone = gone.map_err(OrgRefusal::from)?;
+    let given_back = match gone.first() {
+        Some(seat) => two::give_back(&app, seat).await,
+        None => None,
+    };
     Ok(Json(json!({
         "ok": true,
         "org_id": org_id,
         "room_id": room_id,
         "session": agent.record.session,
-        "left": left,
+        "left": !gone.is_empty(),
+        "seat_given_back": given_back,
     })))
 }
 
@@ -411,6 +452,8 @@ async fn send(
             );
             return Err(OrgRefusal::new(409, "room_stopped", why).into());
         }
+        let org = reach(&app, &org_id)?;
+        two::may_put_into(&app, &org, &room_id, &agent.record).await?;
     }
     let clean = scrub_egress(&said);
     let mut mentions = turn::mentioned(&clean.scrubbed);

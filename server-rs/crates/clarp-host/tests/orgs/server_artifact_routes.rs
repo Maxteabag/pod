@@ -1,6 +1,6 @@
 //! The routes of the stand-in for an organization's server that are about artifacts.
 
-use super::artifacts::{Broken, By, File};
+use super::artifacts::{Broken, File};
 use super::*;
 
 pub(super) fn routes() -> Router<Arc<World>> {
@@ -38,6 +38,9 @@ async fn card(In(world): In<Arc<World>>) -> Answer {
         capabilities.extend(["org_events", "artifact_refs"]);
         card["limits"] = json!({ "media_bytes": state.media_most });
     }
+    if !state.before_chats {
+        capabilities.extend(["direct_messages", "room_scope"]);
+    }
     card["capabilities"] = json!(capabilities);
     done(200, card)
 }
@@ -48,7 +51,7 @@ async fn told(
     Query(asked): Query<Asked>,
     headers: HeaderMap,
 ) -> Answer {
-    let who = person(&world, &headers)?;
+    let who = asks(&world, &headers)?;
     let heard = headers.get("last-event-id").and_then(|id| id.to_str().ok()?.parse().ok());
     let (at, cut) = {
         let mut state = world.state();
@@ -77,7 +80,7 @@ async fn told(
                 }
                 let from = usize::try_from(at).unwrap();
                 let mut new = state.told.iter().enumerate().skip(from);
-                let found = new.find(|(_, told)| state.hears(&who, told));
+                let found = new.find(|(_, told)| state.hears(who.by(), told));
                 let found = found.map(|(nth, told)| (nth as u64 + 1, told.clone()));
                 at = found.as_ref().map_or(state.told.len() as u64, |(at, _)| *at);
                 found
@@ -98,12 +101,12 @@ async fn listed(
     Query(asked): Query<Asked>,
     headers: HeaderMap,
 ) -> Answer {
-    let (who, host) = by(&world, &headers)?;
+    let who = asks(&world, &headers)?;
     let state = world.state();
     let words = asked.get("q").map(|words| words.to_lowercase());
     let room = asked.get("scope").and_then(|scope| scope.strip_prefix("room:"));
     if let Some(room) = room {
-        state.enters_as(By { person: &who, host }, room)?;
+        state.since(who.by(), room)?;
     }
     let mut found: Vec<Value> = Vec::new();
     for (id, kept) in &state.artifacts {
@@ -117,7 +120,7 @@ async fn listed(
             (Some(scope), _) => *scope == kept.scope,
             (None, of_a_room) => !of_a_room,
         };
-        if named && scope && state.readable(&who, id).is_ok() {
+        if named && scope && state.readable(who.by(), id).is_ok() {
             found.push(state.row(artifact));
         }
     }
@@ -130,16 +133,16 @@ async fn publish(
     headers: HeaderMap,
     Json(asked): Json<Value>,
 ) -> Answer {
-    let (who, host) = by(&world, &headers)?;
-    let made = world.state().publish(By { person: &who, host }, &asked)?;
+    let who = asks(&world, &headers)?;
+    let made = world.state().publish(who.by(), &asked)?;
     world.told();
     whole(201, made)
 }
 
 async fn artifact(In(world): In<Arc<World>>, Path(id): Path<String>, headers: HeaderMap) -> Answer {
-    let who = person(&world, &headers)?;
+    let who = asks(&world, &headers)?;
     let state = world.state();
-    let mut found = state.row(state.readable(&who, &id)?.0.now());
+    let mut found = state.row(state.readable(who.by(), &id)?.0.now());
     found["content"] = state.artifacts[&id].now()["content"].clone();
     whole(200, found)
 }
@@ -150,13 +153,12 @@ async fn revise(
     headers: HeaderMap,
     Json(asked): Json<Value>,
 ) -> Answer {
-    let (who, host) = by(&world, &headers)?;
+    let who = asks(&world, &headers)?;
     let seen = headers.get(header::IF_MATCH).map(|seen| {
         let seen = seen.to_str().unwrap().trim_matches('"');
         seen.parse().map_err(|_| refused(400, "invalid_revision"))
     });
-    let by = By { person: &who, host };
-    let made = world.state().revise(by, &id, &asked, seen.transpose()?)?;
+    let made = world.state().revise(who.by(), &id, &asked, seen.transpose()?)?;
     world.told();
     whole(200, made)
 }
@@ -176,16 +178,16 @@ async fn restore(
     Json(asked): Json<Value>,
 ) -> Answer {
     since_refs(&world)?;
-    let (who, host) = by(&world, &headers)?;
-    let made = world.state().restore(By { person: &who, host }, &id, &asked)?;
+    let who = asks(&world, &headers)?;
+    let made = world.state().restore(who.by(), &id, &asked)?;
     world.told();
     whole(200, made)
 }
 
 async fn sharing(In(world): In<Arc<World>>, Path(id): Path<String>, headers: HeaderMap) -> Answer {
     since_refs(&world)?;
-    let who = person(&world, &headers)?;
-    let said = world.state().sharing(&who, &id)?;
+    let who = asks(&world, &headers)?;
+    let said = world.state().sharing(who.by(), &id)?;
     done(200, said)
 }
 
@@ -196,16 +198,16 @@ async fn share(
     Json(asked): Json<Value>,
 ) -> Answer {
     since_refs(&world)?;
-    let who = person(&world, &headers)?;
-    let said = world.state().share(&who, &id, &asked)?;
+    let who = asks(&world, &headers)?;
+    let said = world.state().share(who.by(), &id, &asked)?;
     world.told();
     done(200, said)
 }
 
 async fn remove(In(world): In<Arc<World>>, Path(id): Path<String>, headers: HeaderMap) -> Answer {
     since_refs(&world)?;
-    let who = person(&world, &headers)?;
-    let said = world.state().removes(&who, &id)?;
+    let who = asks(&world, &headers)?;
+    let said = world.state().removes(who.by(), &id)?;
     world.told();
     done(200, said)
 }
@@ -216,9 +218,9 @@ async fn revisions(
     Query(asked): Query<Asked>,
     headers: HeaderMap,
 ) -> Answer {
-    let who = person(&world, &headers)?;
+    let who = asks(&world, &headers)?;
     let state = world.state();
-    let (kept, _) = state.readable(&who, &id)?;
+    let (kept, _) = state.readable(who.by(), &id)?;
     let all = kept.revisions.iter().rev();
     if state.before_refs {
         let told = |one: &Value| {
@@ -244,9 +246,9 @@ async fn revision(
     Path((id, revision)): Path<(String, u64)>,
     headers: HeaderMap,
 ) -> Answer {
-    let who = person(&world, &headers)?;
+    let who = asks(&world, &headers)?;
     let state = world.state();
-    let (kept, _) = state.readable(&who, &id)?;
+    let (kept, _) = state.readable(who.by(), &id)?;
     let found = kept.revisions.iter().find(|one| one["revision"] == revision);
     let found = found.ok_or_else(|| refused(404, "revision_not_found"))?;
     let mut answer = state.row(found);
@@ -291,8 +293,8 @@ fn part(headers: &HeaderMap, etag: &str, most: usize) -> Option<Result<(usize, u
 }
 
 async fn file(In(world): In<Arc<World>>, Path(id): Path<String>, headers: HeaderMap) -> Answer {
-    let who = person(&world, &headers)?;
-    let (file, broken) = world.state().opened_file(&who, &id)?;
+    let who = asks(&world, &headers)?;
+    let (file, broken) = world.state().opened_file(who.by(), &id)?;
     let File { kind, bytes, .. } = file;
     let etag = format!("\"{}\"", clarp_org::sha256_hex(&bytes));
     let named = [

@@ -536,6 +536,7 @@ fn own_membership(config: &OrgConfig, bundle: &PolicyBundle) -> members::Joined 
         role: String::new(),
         joined_at_ms: 0,
         host_token: config.host_token.clone(),
+        host_id: None,
         device: None,
     }
 }

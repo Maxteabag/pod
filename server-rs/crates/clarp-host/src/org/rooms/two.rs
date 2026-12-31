@@ -1,0 +1,165 @@
+//! Chats between two people, where an organization's server has them. The two let agents in one by
+//! one, and each reads the chat from where they said.
+//!
+//! The server knows this computer, and not which of its agents asks: it shows it what the agent
+//! sees that was let in first. Which agent reads and hears what is kept to here. A server from
+//! before such chats has nobody let in, and an agent sits there as in any other room.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::{Seat, seat_in, stream, valid_room_id};
+use crate::edge::App;
+use crate::fleet::AgentRecord;
+use crate::org::members::{Joined, Membership};
+use crate::org::routes::beside;
+use crate::org::server::OrgRefusal;
+
+/// What let an agent into a chat, and from where on it reads it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct LetIn {
+    /// What its place there is known by at the server.
+    pub seat_id: String,
+    /// The last message it does not see.
+    pub after_seq: u64,
+    /// It reads what was put into the chat from then on, by the server's clock.
+    pub since_ms: i64,
+}
+
+impl LetIn {
+    fn read(seat: &Value) -> Option<Self> {
+        let id = seat["seat_id"].as_str().filter(|id| valid_room_id(id))?;
+        let from = match seat["history"].as_str() {
+            Some("all") => Some(0),
+            _ => seat["created_at"].as_i64(),
+        };
+        Some(Self {
+            seat_id: id.to_owned(),
+            after_seq: seat["from_seq"].as_u64()?,
+            since_ms: seat["from_ms"].as_i64().or(from)?,
+        })
+    }
+}
+
+/// The places the agents of this computer have in a chat, by the agents' names.
+pub(super) struct Places(BTreeMap<String, LetIn>);
+
+impl Places {
+    pub(super) fn of(&self, agent: &AgentRecord) -> Option<&LetIn> {
+        self.0.get(&agent.persona)
+    }
+}
+
+pub(super) fn is_chat(room: &Value) -> bool {
+    room["kind"] == "dm"
+}
+
+/// Who of this computer was let into this chat. `None`: its server does not have anybody let in.
+/// Blocks.
+pub(super) fn let_in(org: &Membership, room_id: &str) -> Result<Option<Places>, OrgRefusal> {
+    if !org.card()?.dms {
+        return Ok(None);
+    }
+    let server = org.server();
+    let said = match server.get(&format!("/v1/rooms/{room_id}/agents")) {
+        // A computer without an agent in there may not even ask.
+        Err(why) if why.code == "room_forbidden" => json!({ "agents": [] }),
+        said => said?,
+    };
+    let seats = said["agents"].as_array();
+    let seats = seats.ok_or_else(|| OrgRefusal::unreadable(server.base()))?;
+    let joined = org.joined();
+    let ours = seats.iter().filter(|seat| is_ours(seat, &joined));
+    let named = |seat: &Value| Some((seat["agent_name"].as_str()?.to_owned(), LetIn::read(seat)?));
+    Ok(Some(Places(ours.filter_map(named).collect())))
+}
+
+/// Whether an agent of this computer has this place. Another computer of the same member's may
+/// have an agent of the same name.
+fn is_ours(seat: &Value, joined: &Joined) -> bool {
+    let here = |host: &str| seat["host_id"] == host;
+    seat["state"] == "active"
+        && seat["owner_user_id"] == joined.user_id.as_str()
+        && joined.host_id.as_deref().is_none_or(here)
+}
+
+/// What a chat is called to an agent in it. Its server calls it what the other one of the two is
+/// called.
+pub(super) fn called(room: &Value, joined: &Joined) -> Option<String> {
+    let other = room["name"].as_str()?;
+    Some(match joined.display_name.trim() {
+        "" => other.to_owned(),
+        owner => format!("{owner} and {other}"),
+    })
+}
+
+pub(super) fn not_let_in() -> OrgRefusal {
+    let why = "This agent is not in that chat, or this computer may not enter it. Into a chat \
+               between two people an agent comes once one of the two lets it in, in a Pod app.";
+    OrgRefusal::new(403, "agent_seat_required", why)
+}
+
+/// Whether an agent may put something into a room of its owner's: into a chat between two people
+/// it does once it sits there.
+pub(in crate::org) async fn may_put_into(
+    app: &App,
+    org: &Membership,
+    room_id: &str,
+    agent: &AgentRecord,
+) -> Result<(), OrgRefusal> {
+    if seat_in(app, &org.org_id(), room_id, &agent.agent_id).await?.is_some() {
+        return Ok(());
+    }
+    let (server, id) = (org.server(), room_id.to_owned());
+    let room = beside(move || stream::room(&server, &id)).await?;
+    match room.is_some_and(|room| is_chat(&room)) {
+        true => Err(not_let_in()),
+        // One that is not listed is refused by its server.
+        false => Ok(()),
+    }
+}
+
+/// Gives a place back that an agent has left by itself. Answers whether its server knows it now.
+/// `None`: nobody had let it in.
+pub(super) async fn give_back(app: &App, seat: &Seat) -> Option<bool> {
+    let let_in = seat.let_in.as_ref()?;
+    let server = app.org.reach(&seat.org_id)?.server();
+    let path = format!("/v1/rooms/{}/agents/{}", seat.room_id, let_in.seat_id);
+    let given = beside(move || server.delete(&path)).await;
+    if let Err(why) = &given {
+        eprintln!("clarp-host: an agent left a chat, and its organization was not told: {why}");
+    }
+    Some(given.is_ok())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_says_from_where_on_the_chat_is_read() {
+        let place = |more: Value| {
+            let mut place = json!({
+                "seat_id": "seat_1", "history": "new", "from_seq": 7, "created_at": 100,
+            });
+            place.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            LetIn::read(&place).map(|read| (read.after_seq, read.since_ms))
+        };
+        assert_eq!(place(json!({})), Some((7, 100)));
+        assert_eq!(place(json!({ "history": "all", "from_seq": 0 })), Some((0, 0)));
+        // One that was asked for before it was given says so where its server does.
+        assert_eq!(place(json!({ "from_ms": 160 })), Some((7, 160)));
+        // What does not say it lets nobody in.
+        for wrong in [
+            json!({ "from_seq": null }),
+            json!({ "created_at": null }),
+            json!({ "seat_id": "../messages" }),
+            json!({ "seat_id": null }),
+        ] {
+            assert_eq!(place(wrong.clone()), None, "{wrong}");
+        }
+    }
+}

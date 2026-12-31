@@ -8,6 +8,7 @@ use clarp_kernel::artifacts::history::{Author, REVISION_CONFLICT, REVISION_NOT_F
 use clarp_org::{Begun, LinkState as State, OrgLink};
 use serde_json::{Map, Value, json};
 
+use super::routes::may_put_there;
 use super::settle::{Asking, Now, Settled, Work, named_as_agent};
 use super::{Shared, no_such_artifact, outgoing, theirs, unshare};
 use crate::bound_privacy::Reader;
@@ -42,9 +43,9 @@ pub(crate) async fn share(
     let shared = Shared::find(app, artifact_id).ok_or_else(no_such_artifact)?;
     shared.may(asker, &wish.org_id)?;
     outgoing::shareable(&shared.artifact.as_shown().kind)?;
-    if app.org.reach(&wish.org_id).is_none() {
-        return Err(OrgRefusal::not_joined(&wish.org_id));
-    }
+    let org = app.org.reach(&wish.org_id);
+    let org = org.ok_or_else(|| OrgRefusal::not_joined(&wish.org_id))?;
+    may_put_there(app, &org, asker.agent(app).as_deref(), &wish.readers.fields).await?;
     let work = shared.work(app);
     let done = work.on_its_own(one, move |work| work.share(&wish)).await;
     answered(app, artifact_id, done)

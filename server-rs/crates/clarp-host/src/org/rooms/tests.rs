@@ -3,6 +3,7 @@
 
 mod limits;
 mod shield;
+mod two;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -76,6 +77,7 @@ impl Scene {
         });
         org.room(ROOM, &["usr-alice", "usr-bob"], &[]);
         let host = Host::new(name).await;
+        host.sets_its_clock();
         host.joins(&org, "usr-alice").await;
         let asked = CreateAgentRequest {
             name: HERS.to_string(),

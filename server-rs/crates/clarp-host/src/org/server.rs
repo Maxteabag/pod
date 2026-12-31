@@ -147,6 +147,8 @@ pub(crate) struct Card {
     /// It keeps what an artifact is and all of its fields, puts two changes together, and lets an
     /// artifact's owner say who reads it.
     pub refs: bool,
+    /// Two people have a chat of their own there, and let agents into it.
+    pub dms: bool,
     /// The largest file it takes.
     pub media_bytes: u64,
 }
@@ -227,10 +229,16 @@ impl Server {
             Err(why) if why.status == 404 => Value::Null,
             card => card?,
         };
-        let can = card["capabilities"].as_array().into_iter().flatten();
+        let can: Vec<&str> = card["capabilities"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
         let most = card["limits"]["media_bytes"].as_u64();
         Ok(Card {
-            refs: can.filter_map(Value::as_str).any(|can| can == "artifact_refs"),
+            refs: can.contains(&"artifact_refs"),
+            dms: can.contains(&"direct_messages"),
             media_bytes: most.unwrap_or(MEDIA_UNTOLD).min(MEDIA_MOST),
         })
     }

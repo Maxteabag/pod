@@ -9,9 +9,10 @@ use clarp_org::{
     Heard, NotTaken, Quiet, Seat as Place, StoppedBy, Verified, Wake, verify_message,
 };
 use serde_json::Value;
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 
-use super::{Seat, ToAnswer, change, held, history, present, seats_in};
+use super::two::{self, Places};
+use super::{Seat, ToAnswer, change, held, history, present, seats_in, sent_away};
 use crate::edge::App;
 use crate::org::audit::{self, Entry};
 use crate::org::follow;
@@ -30,27 +31,33 @@ const SHOWN: usize = 40;
 
 /// A room that is followed.
 pub(super) struct Follower {
-    /// Has a stream that waits to be opened again opened at once.
-    again: Arc<tokio::sync::Notify>,
+    /// Has it looked at anew at once, whether its stream is open or waits to be opened again.
+    anew: Arc<Notify>,
 }
 
-/// Follows a room from here on, unless it is followed already.
+/// Who sits in this room may have changed at its server: it is looked at anew, where it is
+/// followed.
+pub(in crate::org) fn look_again(app: &App, org_id: &str, room_id: &str) {
+    let at = (org_id.to_string(), room_id.to_string());
+    if let Some(follower) = held(&app.org.rooms().followed).get(&at) {
+        follower.anew.notify_one();
+    }
+}
+
+/// Follows a room from here on. One that is followed already is looked at anew.
 pub(super) fn follow(app: &App, org_id: &str, room_id: &str) {
     let at = (org_id.to_string(), room_id.to_string());
     let mut followed = held(&app.org.rooms().followed);
     if let Some(follower) = followed.get(&at) {
-        follower.again.notify_one();
+        follower.anew.notify_one();
         return;
     }
-    let again = Arc::new(tokio::sync::Notify::new());
-    let follower = Follower {
-        again: again.clone(),
-    };
-    followed.insert(at.clone(), follower);
+    let anew = Arc::new(Notify::new());
+    followed.insert(at.clone(), Follower { anew: anew.clone() });
     drop(followed);
     let app = app.clone();
     tokio::spawn(async move {
-        follow_on(&app, &at.0, &at.1, &again).await;
+        follow_on(&app, &at.0, &at.1, &anew).await;
         held(&app.org.rooms().followed).remove(&at);
         // Somebody may have sat down while this ended.
         let seated = seats_in(&app, &at.0, &at.1).await;
@@ -61,25 +68,16 @@ pub(super) fn follow(app: &App, org_id: &str, room_id: &str) {
     });
 }
 
-async fn follow_on(app: &App, org_id: &str, room_id: &str, again: &tokio::sync::Notify) {
+async fn follow_on(app: &App, org_id: &str, room_id: &str, anew: &Notify) {
     let mut waits = AGAIN_SOONEST;
     loop {
         let Some(member) = app.org.reach(org_id).filter(|member| !member.has_left()) else {
             return;
         };
-        let seats = match seats_in(app, org_id, room_id).await {
-            Ok(seats) if seats.is_empty() => return,
-            Ok(seats) => seats,
-            Err(why) => {
-                app.fleet.unread(super::SEATS, &why.0);
-                Vec::new()
-            }
-        };
-        match Hearing::open(app, &member, room_id, &seats).await {
-            Ok(mut hearing) => {
-                waits = AGAIN_SOONEST;
-                hearing.hear_on(app).await;
-            }
+        match heard_once(app, &member, room_id, anew).await {
+            Ok(Ended::Empty) => return,
+            Ok(Ended::Anew) => continue,
+            Ok(Ended::Over) => waits = AGAIN_SOONEST,
             Err(why) => {
                 eprintln!(
                     "clarp-host: a room of {org_id} is not followed: {}",
@@ -90,8 +88,34 @@ async fn follow_on(app: &App, org_id: &str, room_id: &str, again: &tokio::sync::
         }
         tokio::select! {
             () = tokio::time::sleep(waits) => {}
-            () = again.notified() => {}
+            () = anew.notified() => {}
         }
+    }
+}
+
+/// Why a room's stream is heard no more.
+enum Ended {
+    /// Nobody of this computer sits in the room.
+    Empty,
+    /// It broke off.
+    Over,
+    /// The room is to be looked at anew.
+    Anew,
+}
+
+/// Hears a room for as long as its stream is open.
+async fn heard_once(
+    app: &App,
+    member: &Arc<Membership>,
+    room_id: &str,
+    anew: &Notify,
+) -> Result<Ended, OrgRefusal> {
+    let seats = seats_in(app, &member.org_id(), room_id).await.inspect_err(|why| {
+        app.fleet.unread(super::SEATS, &why.0);
+    })?;
+    match Hearing::open(app, member, room_id, seats).await? {
+        Some(mut hearing) => Ok(hearing.hear_on(app, anew).await),
+        None => Ok(Ended::Empty),
     }
 }
 
@@ -113,19 +137,28 @@ struct Hearing {
     recent: Vec<Verified>,
 }
 
-/// What is asked of the server before the stream is opened.
-struct Opened {
-    room: Option<Value>,
-    recent: Vec<Value>,
-    stream: Box<dyn Read + Send>,
-}
+/// What was said in a room last, and what is said there from then on.
+type Opened = (Vec<Value>, Box<dyn Read + Send>);
 
 fn opened(server: &Server, room_id: &str, after: u64) -> Result<Opened, OrgRefusal> {
-    Ok(Opened {
-        room: room(server, room_id)?,
-        recent: history::last(server, room_id, Some(after), SHOWN)?,
-        stream: Box::new(server.events(&format!("/v1/rooms/{room_id}/events"), Some(after))?),
-    })
+    let recent = history::last(server, room_id, Some(after), SHOWN)?;
+    let stream = server.events(&format!("/v1/rooms/{room_id}/events"), Some(after))?;
+    Ok((recent, Box::new(stream)))
+}
+
+/// How a room stands, and who of this computer was let into it, where it is a chat that agents are
+/// let into. `was_chat` is what it was, for one that is not listed any more.
+fn looked_at(
+    org: &Membership,
+    room_id: &str,
+    was_chat: bool,
+) -> Result<(Option<Value>, Option<Places>), OrgRefusal> {
+    let room = room(&org.server(), room_id)?;
+    let places = match room.as_ref().map_or(was_chat, two::is_chat) {
+        true => two::let_in(org, room_id)?,
+        false => None,
+    };
+    Ok((room, places))
 }
 
 /// A room of this member's, as its server lists it.
@@ -136,21 +169,34 @@ pub(super) fn room(server: &Server, room_id: &str) -> Result<Option<Value>, OrgR
 }
 
 impl Hearing {
+    /// `None`: nobody sits there any more. Who was sent away hears nothing of the room again, and
+    /// nothing of it is asked for where nobody else is there.
     async fn open(
         app: &App,
         member: &Arc<Membership>,
         room_id: &str,
-        seats: &[Seat],
-    ) -> Result<Self, OrgRefusal> {
-        let after = seats.iter().map(|seat| seat.memory.after_seq).min();
-        let after = after.unwrap_or_default();
+        mut seats: Vec<Seat>,
+    ) -> Result<Option<Self>, OrgRefusal> {
+        if seats.is_empty() {
+            return Ok(None);
+        }
+        let was_chat = seats.iter().any(|seat| seat.dm);
+        let (of, id) = (member.clone(), room_id.to_string());
+        let (room, places) = beside(move || looked_at(&of, &id, was_chat)).await?;
+        if let Some(places) = &places {
+            let gone = seats.extract_if(.., |seat| is_out(app, places, seat));
+            sent_away(app, gone.collect()).await?;
+        }
+        let Some(after) = seats.iter().map(|seat| seat.memory.after_seq).min() else {
+            return Ok(None);
+        };
         let (server, id) = (member.server(), room_id.to_string());
-        let opened = beside(move || opened(&server, &id, after)).await?;
+        let (last, stream) = beside(move || opened(&server, &id, after)).await?;
         let (tell, told) = mpsc::unbounded_channel();
         std::thread::Builder::new()
             .name("org-room".into())
             .spawn(move || {
-                let _ = read_events(opened.stream, |line| {
+                let _ = read_events(stream, |line| {
                     let told = match line {
                         // Where a room was read to stands with who sits in it.
                         Line::Alive | Line::At(_) => Told::Alive,
@@ -169,7 +215,7 @@ impl Hearing {
             .map_err(|why| OrgRefusal::new(503, "not_followed", why.to_string()))?;
         let key = member.joined().org_public_key;
         let mut recent = Vec::new();
-        for message in &opened.recent {
+        for message in &last {
             recent.extend(verify_message(message, room_id, 0, &key));
         }
         let hearing = Self {
@@ -178,26 +224,25 @@ impl Hearing {
             told,
             recent,
         };
-        if let Some(room) = opened.room {
-            hearing.settle(app, seats, &room).await;
+        if let Some(room) = room {
+            hearing.settle(app, &seats, &room, places.as_ref()).await;
         }
-        Ok(hearing)
+        Ok(Some(hearing))
     }
 
     /// Takes in how the room stands now: what it is called, how often agents may answer each
-    /// other in it, and whether it was halted while nobody here heard.
-    async fn settle(&self, app: &App, seats: &[Seat], room: &Value) {
+    /// other in it, from where on each may read it, and whether it was halted while nobody here
+    /// heard.
+    async fn settle(&self, app: &App, seats: &[Seat], room: &Value, places: Option<&Places>) {
         let last = self.recent.last().map_or(0, |message| message.ts_ms);
+        let joined = self.member.joined();
         for seat in seats {
             let key = seat.key();
-            let changed = change(app, &key, |seat| {
-                if let Some(name) = room["name"].as_str() {
-                    seat.room_name = name.to_string();
-                }
-                seat.group_slug = room["group_slug"].as_str().map(str::to_string);
-                seat.dm = room["kind"] == "dm";
-                seat.max_hops = room["max_hops"].as_u64().unwrap_or(seat.max_hops);
+            let let_in = places.and_then(|places| {
+                let directory = app.fleet.directory();
+                places.of(&directory.member_by_id(&seat.agent_id)?.record).cloned()
             });
+            let changed = change(app, &key, |seat| seat.takes(room, &joined, let_in));
             if let Err(why) = changed.await {
                 app.fleet.unkept(super::SEATS, &why.0);
             }
@@ -229,19 +274,27 @@ impl Hearing {
         }
     }
 
-    /// Hears the room until its stream ends, or nobody sits in it.
-    async fn hear_on(&mut self, app: &App) {
-        while let Ok(Some(told)) = tokio::time::timeout(SILENT_MOST, self.told.recv()).await {
+    /// Hears the room until its stream ends, or nobody sits in it, or it is to be looked at anew.
+    /// That waits for whatever was heard already: a message is taken in whole, or read again.
+    async fn hear_on(&mut self, app: &App, anew: &Notify) -> Ended {
+        loop {
+            let told = tokio::select! {
+                told = tokio::time::timeout(SILENT_MOST, self.told.recv()) => told,
+                () = anew.notified() => return Ended::Anew,
+            };
+            let Ok(Some(told)) = told else {
+                return Ended::Over;
+            };
             let org_id = self.member.org_id();
             if self.member.has_left() {
-                return;
+                return Ended::Over;
             }
             let seats = match seats_in(app, &org_id, &self.room_id).await {
-                Ok(seats) if seats.is_empty() => return,
+                Ok(seats) if seats.is_empty() => return Ended::Empty,
                 Ok(seats) => seats,
                 Err(why) => {
                     app.fleet.unread(super::SEATS, &why.0);
-                    return;
+                    return Ended::Over;
                 }
             };
             match told {
@@ -254,7 +307,7 @@ impl Hearing {
                 // What could not be kept is asked for again from the last that was.
                 Told::Message(raw) => {
                     if !self.hear(app, seats, &raw).await {
-                        return;
+                        return Ended::Over;
                     }
                 }
             }
@@ -324,9 +377,11 @@ impl Hearing {
         let turns = &app.org.rooms().turns;
         let kind = match heard {
             Heard::Answer { hop } => {
+                let mut before = self.recent.clone();
+                before.retain(|said| said.seq > seat.reads_after());
                 let turn = ToAnswer {
                     asked: message.clone(),
-                    before: self.recent.clone(),
+                    before,
                     hop,
                 };
                 let Some(left_out) = turns.add(app, &key, turn).left_out() else {
@@ -356,6 +411,14 @@ impl Hearing {
         audit::note(app, &seat.org_id, entry).await;
         true
     }
+}
+
+/// Whether the agent of this seat is in the chat no more. One that is not known here now is left
+/// where it is: it hears nothing.
+fn is_out(app: &App, places: &Places, seat: &Seat) -> bool {
+    let directory = app.fleet.directory();
+    let agent = directory.member_by_id(&seat.agent_id);
+    agent.is_some_and(|agent| places.of(&agent.record).is_none())
 }
 
 /// What an event of a room's stream says; `None` for one that concerns nobody here.

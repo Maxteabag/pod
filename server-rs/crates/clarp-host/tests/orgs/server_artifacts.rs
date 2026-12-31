@@ -54,6 +54,10 @@ impl Kept {
     fn room(&self) -> Option<&str> {
         self.scope.strip_prefix("room:")
     }
+
+    fn created_at(&self) -> i64 {
+        self.revisions[0]["created_at"].as_i64().unwrap()
+    }
 }
 
 /// A file, and who brought it.
@@ -152,13 +156,18 @@ impl State {
         by_scope.max(kept.members.get(person).copied())
     }
 
-    /// An artifact this person may read, and what they may do with it.
-    pub(super) fn readable(&self, person: &str, id: &str) -> Result<(&Kept, Role), Refused> {
+    /// An artifact that may be read by whoever asks, and what they may do with it. What belongs
+    /// to a chat between two people a Host reads as the agent of its that sits there.
+    pub(super) fn readable(&self, by: By<'_>, id: &str) -> Result<(&Kept, Role), Refused> {
         let found = self.artifacts.get(id);
         let found = found.ok_or_else(|| refused(404, "artifact_not_found"))?;
-        let role = self.role(person, found);
-        role.map(|role| (found, role))
-            .ok_or_else(|| refused(403, "forbidden"))
+        let role = self.role(by.person, found).ok_or_else(|| refused(403, "forbidden"))?;
+        let since = found.room().map(|room| self.since(by, room));
+        let since = since.transpose().map_err(|_| refused(403, "forbidden"))?;
+        if since.is_some_and(|since| found.created_at() < since.ms) {
+            return Err(refused(403, "forbidden"));
+        }
+        Ok((found, role))
     }
 
     fn readers(&self, id: &str) -> BTreeMap<String, Role> {
@@ -171,16 +180,16 @@ impl State {
             .collect()
     }
 
-    /// A file this person brought, or that an artifact shows which they may read.
-    fn file(&self, person: &str, media_id: &str) -> Result<&File, Refused> {
+    /// A file that whoever asks has brought, or that an artifact shows which they may read.
+    fn file(&self, by: By<'_>, media_id: &str) -> Result<&File, Refused> {
         let file = self.media.get(media_id);
         let file = file.ok_or_else(|| refused(404, "media_not_found"))?;
-        let shown = |kept: &&Kept| {
+        let shown = |(id, kept): (&String, &Kept)| {
             let mut all = kept.revisions.iter();
-            self.role(person, kept).is_some()
+            self.readable(by, id).is_ok()
                 && all.any(|revision| named_files(revision).contains(media_id))
         };
-        if file.by == person || self.artifacts.values().any(|kept| shown(&kept)) {
+        if file.by == by.person || self.artifacts.iter().any(shown) {
             Ok(file)
         } else {
             Err(refused(403, "forbidden"))
@@ -220,7 +229,7 @@ impl State {
             return Err(refused(400, "agent_name_not_allowed"));
         }
         for media_id in named_files(&Value::Object(fields.clone())) {
-            if self.file(by.person, &media_id).is_err() {
+            if self.file(by, &media_id).is_err() {
                 let Refused(status, mut why) = refused(400, "media_not_readable");
                 why["media_id"] = json!(media_id);
                 return Err(Refused(status, why));
@@ -258,11 +267,17 @@ impl State {
         self.told.push(OrgTold { name, data, to });
     }
 
-    /// Whether the stream of this person is told this now.
-    pub(super) fn hears(&self, person: &str, told: &OrgTold) -> bool {
+    /// Whether whoever listens is told this now.
+    pub(super) fn hears(&self, by: By<'_>, told: &OrgTold) -> bool {
+        let there = told.data["room_id"].as_str().filter(|room| self.rooms.contains_key(*room));
+        let message = told.data["seq"].as_u64().unwrap_or(u64::MAX);
         match &told.to {
-            To::These(people) => people.contains(person),
-            To::Readers(id) => self.readable(person, id).is_ok(),
+            To::These(people) => {
+                let since = there.map(|room| self.since(by, room));
+                people.contains(by.person)
+                    && since.is_none_or(|since| since.is_ok_and(|since| message > since.seq))
+            }
+            To::Readers(id) => self.readable(by, id).is_ok(),
         }
     }
 
@@ -302,7 +317,7 @@ impl State {
         if media.is_none() && !asked["content"].is_string() {
             return Err(refused(400, "missing_content"));
         }
-        let file = media.map(|id| self.file(by.person, id)).transpose()?;
+        let file = media.map(|id| self.file(by, id)).transpose()?;
         let scope = asked["scope"].as_str().unwrap_or("private").to_owned();
         if let Some(room) = scope.strip_prefix("room:") {
             self.enters_as(by, room)?;
@@ -355,7 +370,7 @@ impl State {
         change: &Value,
         seen: Option<u64>,
     ) -> Result<Value, Refused> {
-        let (kept, role) = self.readable(by.person, id)?;
+        let (kept, role) = self.readable(by, id)?;
         if kept.now()["artifact_kind"] == "call_transcript" {
             return Err(refused(403, "transcript_fixed"));
         }
@@ -420,7 +435,7 @@ impl State {
         id: &str,
         asked: &Value,
     ) -> Result<Value, Refused> {
-        let (kept, role) = self.readable(by.person, id)?;
+        let (kept, role) = self.readable(by, id)?;
         if role < Role::Edit {
             return Err(refused(403, "artifact_read_only"));
         }
@@ -467,8 +482,8 @@ impl State {
         Ok(members)
     }
 
-    pub(super) fn sharing(&self, person: &str, id: &str) -> Result<Value, Refused> {
-        let (kept, role) = self.readable(person, id)?;
+    pub(super) fn sharing(&self, by: By<'_>, id: &str) -> Result<Value, Refused> {
+        let (person, (kept, role)) = (by.person, self.readable(by, id)?);
         let member = |(user_id, role): (&String, &Role)| {
             json!({
                 "user_id": user_id, "display_name": self.people[user_id].name, "role": role.name(),
@@ -487,13 +502,8 @@ impl State {
         }))
     }
 
-    pub(super) fn share(
-        &mut self,
-        person: &str,
-        id: &str,
-        asked: &Value,
-    ) -> Result<Value, Refused> {
-        let (kept, role) = self.readable(person, id)?;
+    pub(super) fn share(&mut self, by: By<'_>, id: &str, asked: &Value) -> Result<Value, Refused> {
+        let (person, (kept, role)) = (by.person, self.readable(by, id)?);
         if role != Role::Owner {
             return Err(refused(403, "not_artifact_owner"));
         }
@@ -505,7 +515,7 @@ impl State {
         }
         if asked["expected_sharing_revision"] != kept.sharing_revision {
             let Refused(status, mut why) = refused(409, "sharing_conflict");
-            why["sharing"] = self.sharing(person, id)?;
+            why["sharing"] = self.sharing(by, id)?;
             return Err(Refused(status, why));
         }
         let members = self.asked_members(&asked["members"], person)?;
@@ -515,7 +525,7 @@ impl State {
         let before = self.readers(id);
         let kept = self.artifacts.get_mut(id).unwrap();
         if (&kept.scope, kept.scope_role, &kept.members) == (&scope, scope_role, &members) {
-            return self.sharing(person, id);
+            return self.sharing(by, id);
         }
         kept.sharing_revision += 1;
         (kept.scope, kept.scope_role, kept.members) = (scope.clone(), scope_role, members);
@@ -536,14 +546,15 @@ impl State {
             });
             self.tells("artifact_access_changed", data, To::These([person].into()));
         }
-        self.sharing(person, id)
+        self.sharing(by, id)
     }
 
-    pub(super) fn removes(&mut self, person: &str, id: &str) -> Result<Value, Refused> {
+    pub(super) fn removes(&mut self, by: By<'_>, id: &str) -> Result<Value, Refused> {
+        let person = by.person;
         if self.gone.get(id).is_some_and(|owner| owner == person) {
             return Ok(json!({ "ok": true, "artifact_id": id }));
         }
-        let (kept, role) = self.readable(person, id)?;
+        let (kept, role) = self.readable(by, id)?;
         if role != Role::Owner {
             return Err(refused(403, "not_artifact_owner"));
         }
@@ -586,16 +597,15 @@ impl State {
 
     pub(super) fn opened_file(
         &self,
-        person: &str,
+        by: By<'_>,
         media_id: &str,
     ) -> Result<(File, Option<Broken>), Refused> {
-        let file = self.file(person, media_id)?.clone();
+        let file = self.file(by, media_id)?.clone();
         Ok((file, self.broken.get(media_id).copied()))
     }
 
     // ---- calls -------------------------------------------------------------------------------------
 
-    /// Writes down what was said in a call of a room, and tells those who are in it.
     /// What was said in a call, as an artifact of its room's.
     pub(super) fn transcript_of(&mut self, room_id: &str, by: &str, text: &str) -> String {
         let id = random("art_");
@@ -733,7 +743,7 @@ impl OrgServer {
                 "scope": scope, "scope_role": "edit", "members": members,
                 "expected_sharing_revision": now,
             });
-            state.share(person, id, &asked)
+            state.share(By { person, host: false }, id, &asked)
         };
         self.told();
         done.unwrap_or_else(|why| panic!("{}", why.1))
@@ -743,12 +753,13 @@ impl OrgServer {
     pub fn shared(&self, id: &str) -> Value {
         let state = self.state();
         let owner = state.artifacts[id].owner().to_owned();
-        state.sharing(&owner, id).unwrap_or_else(|why| panic!("{}", why.1))
+        let by = By { person: &owner, host: false };
+        state.sharing(by, id).unwrap_or_else(|why| panic!("{}", why.1))
     }
 
     /// Has an artifact be gone.
     pub fn removes(&self, person: &str, id: &str) {
-        let done = self.state().removes(person, id);
+        let done = self.state().removes(By { person, host: false }, id);
         self.told();
         done.unwrap_or_else(|why| panic!("{}", why.1));
     }

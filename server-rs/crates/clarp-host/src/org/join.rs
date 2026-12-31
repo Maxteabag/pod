@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 
-use super::members::{DeviceSession, Joined, Membership, Orgs, now_ms, valid_org_id};
+use super::members::{
+    DEVICE_KIND, DeviceSession, Joined, Membership, Orgs, now_ms, valid_org_id,
+};
 use super::server::{OrgRefusal, Server};
 
 /// What this computer calls itself there unless it is told otherwise: its own name often holds
@@ -157,8 +159,8 @@ pub(crate) fn join(orgs: &Orgs, way: &Way) -> Result<Arc<Membership>, OrgRefusal
     }
     // Before a code that is good once is used.
     orgs.may_join(&there.org_id, &way.url, &there.org_public_key)?;
-    let (host_token, device) = sign_in(way, &there)?;
-    let me = Server::new(&way.url, &host_token).get("/v1/me")?;
+    let (host, device) = sign_in(way, &there)?;
+    let me = Server::new(&way.url, &host.token).get("/v1/me")?;
     let text = |key: &str| me[key].as_str().unwrap_or_default().to_string();
     let user_id = Some(text("user_id"))
         .filter(|id| !id.is_empty())
@@ -173,7 +175,8 @@ pub(crate) fn join(orgs: &Orgs, way: &Way) -> Result<Arc<Membership>, OrgRefusal
         display_name: text("display_name"),
         role: text("role"),
         joined_at_ms: now_ms(),
-        host_token,
+        host_token: host.token,
+        host_id: host.id,
         device,
     })?;
     let began = Instant::now();
@@ -186,22 +189,33 @@ pub(crate) fn join(orgs: &Orgs, way: &Way) -> Result<Arc<Membership>, OrgRefusal
     Ok(member)
 }
 
+/// This computer as a Host there.
+struct AsHost {
+    token: String,
+    /// What it is known by. A sign-in that was made elsewhere does not say.
+    id: Option<String>,
+}
+
 /// This computer's own sign-in as a Host, and the member's where one was given.
-fn sign_in(way: &Way, there: &Discovered) -> Result<(String, Option<DeviceSession>), OrgRefusal> {
+fn sign_in(way: &Way, there: &Discovered) -> Result<(AsHost, Option<DeviceSession>), OrgRefusal> {
     let unreadable = || OrgRefusal::unreadable(&way.url);
     let anybody = Server::new(&way.url, "");
     let session = match &way.sign_in {
-        SignIn::Host(token) => return Ok((token.clone(), None)),
+        SignIn::Host(token) => {
+            let token = token.clone();
+            return Ok((AsHost { token, id: None }, None));
+        }
         SignIn::Member(token) => {
             return Ok((made_host(way, there, token)?, None));
         }
         SignIn::Renewable(token) => {
-            let asked = json!({ "refresh_token": token });
-            let answer = anybody.post("/v1/auth/refresh", &asked)?;
+            let answer = anybody.post("/v1/auth/refresh", &DeviceSession::renews(token))?;
             DeviceSession::read(&answer).ok_or_else(unreadable)?
         }
         SignIn::Invitation(code) => {
-            let asked = json!({ "code": code, "device_name": way.called });
+            let asked = json!({
+                "code": code, "device_name": way.called, "device_kind": DEVICE_KIND,
+            });
             let answer = anybody.post("/v1/auth/join", &asked)?;
             DeviceSession::read(&answer).ok_or_else(unreadable)?
         }
@@ -211,7 +225,7 @@ fn sign_in(way: &Way, there: &Discovered) -> Result<(String, Option<DeviceSessio
 }
 
 /// Has the member approve this computer as a Host of theirs, and answers its sign-in.
-fn made_host(way: &Way, there: &Discovered, member: &str) -> Result<String, OrgRefusal> {
+fn made_host(way: &Way, there: &Discovered, member: &str) -> Result<AsHost, OrgRefusal> {
     let unreadable = || OrgRefusal::unreadable(&way.url);
     let anybody = Server::new(&way.url, "");
     let asked = json!({ "host_name": way.called, "mode": "personal" });
@@ -237,7 +251,10 @@ fn made_host(way: &Way, there: &Discovered, member: &str) -> Result<String, OrgR
     if !same || !crate::peers::valid_token(token) {
         return Err(unreadable());
     }
-    Ok(token.to_string())
+    Ok(AsHost {
+        token: token.to_string(),
+        id: approved["host_id"].as_str().map(str::to_string),
+    })
 }
 
 /// Leaves an organization, and takes this computer's sign-in back at its server where it can.

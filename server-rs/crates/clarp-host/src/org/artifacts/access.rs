@@ -271,14 +271,14 @@ impl Reads {
     }
 }
 
-/// Whether what is kept here is no chat's, or came to one after an agent with these seats sat down
-/// there.
+/// Whether what is kept here is no chat's, or came to one that an agent with these seats sits in,
+/// and after it did.
 fn sits_there(place: &Place, seats: &[Seat]) -> bool {
     let Some(room) = place.room() else {
         return true;
     };
     let mut seats = seats.iter();
-    seats.any(|seat| seat.room_id == room && place.created_at >= seat.seated_at_ms)
+    seats.any(|seat| seat.room_id == room && place.created_at >= seat.reads_since())
 }
 
 #[cfg(test)]

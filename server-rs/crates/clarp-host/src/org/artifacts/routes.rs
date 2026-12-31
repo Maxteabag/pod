@@ -22,6 +22,7 @@ use crate::bound_privacy::{Reader, may_read};
 use crate::edge::{ApiError, App};
 use crate::fleet::Member;
 use crate::org::members::Membership;
+use crate::org::rooms;
 use crate::org::routes::{beside, fields, text};
 use crate::org::server::{OrgRefusal, too_long};
 use crate::org::who::{Asker, Wants};
@@ -280,6 +281,28 @@ fn by(agent: Option<&Member>) -> Option<(String, Value)> {
     named_as_agent(&Author::Agent(agent?.record.persona.clone()))
 }
 
+/// Whether an agent may publish under these fields: into a chat between two people it does once it
+/// sits there. The owner publishes wherever their organization lets them.
+pub(super) async fn may_put_there(
+    app: &App,
+    org: &Membership,
+    agent: Option<&Member>,
+    fields: &Map<String, Value>,
+) -> Result<(), OrgRefusal> {
+    let Some(agent) = agent else {
+        return Ok(());
+    };
+    let scope = fields.get("scope").and_then(Value::as_str);
+    let into = scope.and_then(|scope| scope.trim().strip_prefix("room:"));
+    let from = fields.get("source_room_id").and_then(Value::as_str);
+    let mut rooms: Vec<&str> = into.into_iter().chain(from).map(str::trim).collect();
+    rooms.dedup();
+    for room_id in rooms {
+        rooms::may_put_into(app, org, room_id, &agent.record).await?;
+    }
+    Ok(())
+}
+
 /// `POST /orgs/{org_id}/artifacts` `{title, content, summary, version_label, content_type, scope,
 /// scope_role, members, source_room_id}`: publishes something there, for the whole organization
 /// unless a scope is named.
@@ -315,6 +338,7 @@ async fn create(
         fields.insert("source_agent".into(), json!(agent.record.persona));
     }
     let org = org_of(&app, &org_id)?;
+    may_put_there(&app, &org, agent.as_deref(), &fields).await?;
     let made = beside(move || {
         let refs = org.card()?.refs;
         let only_later = ["version_label", "scope_role", "members"];

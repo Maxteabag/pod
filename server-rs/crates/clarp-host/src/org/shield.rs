@@ -31,7 +31,7 @@ fn known(app: &App, org_id: &str) -> Result<(), OrgRefusal> {
 
 /// `GET /orgs/{org_id}/shield`: what each tier may have done, the agents in its rooms, and what
 /// was tried there. The record names who wrote, so it is for the owner and the organization's
-/// own agents.
+/// own agents. An agent is told nothing of a chat between two people that it does not sit in.
 async fn status(
     State(app): State<App>,
     Path(org_id): Path<String>,
@@ -39,6 +39,9 @@ async fn status(
 ) -> Result<Json<Value>, ApiError> {
     asker.may(&app, Wants::Into(&org_id))?;
     known(&app, &org_id)?;
+    let agent_id = asker.0.agent_id();
+    let seats = rooms::told_to(&app, &org_id, agent_id).await.map_err(OrgRefusal::from)?;
+    let agents: Vec<Value> = seats.iter().map(|seat| rooms::seated(&app, seat)).collect();
     let tiers: Vec<Value> = [TrustTier::RoomPeer, TrustTier::ExternalGuest]
         .into_iter()
         .map(|tier| {
@@ -53,10 +56,17 @@ async fn status(
     let mut said = json!({
         "org_id": org_id,
         "tiers": tiers,
-        "agents": rooms::seated(&app, &org_id).await?,
+        "agents": agents,
     });
     if asker.may(&app, Wants::Out(&org_id)).is_ok() {
-        let record = audit::read(&app, &org_id).await.map_err(OrgRefusal::from)?;
+        let mut record = audit::read(&app, &org_id).await.map_err(OrgRefusal::from)?;
+        // Of a room nobody sits in any more it is not known here whether it was one of two people.
+        record.retain(|entry| {
+            let is_told = |seat: &rooms::Seat| seat.room_id == entry.room_id;
+            agent_id.is_none_or(|agent| agent == entry.agent_id)
+                || entry.room_id.is_empty()
+                || seats.iter().any(is_told)
+        });
         said["record"] = json!(record);
     }
     Ok(Json(said))

@@ -28,6 +28,34 @@ fn kept(host: &Host, org_id: &str) -> Option<Joined> {
 }
 
 #[tokio::test]
+async fn a_computer_that_signs_in_as_its_owner_says_that_it_is_none_of_their_apps() {
+    let host = Host::new("orgs-kind").await;
+    let alpha = OrgServer::start("org-alpha");
+    let link = json!({ "link": alpha.invitation("alice", &[]) });
+    done(host.asks(Method::POST, "/orgs", link).await);
+    let orgs = &host.app.org;
+    let member = orgs.member("org-alpha").unwrap();
+    over(&member);
+    let renewal = renewing(orgs, &member);
+    until("the renewal", async || renewal.is_finished()).await;
+    renewal.join().unwrap().unwrap();
+    host.joins(&alpha, "usr-alice").await;
+    let mut signed_in = alpha.received();
+    signed_in.retain(|asked| [RENEWS, "/v1/auth/join"].contains(&asked.path.as_str()));
+    let said = signed_in.iter().map(|asked| {
+        let body: Value = serde_json::from_str(&asked.body).unwrap();
+        (asked.path.as_str(), body["device_kind"].clone())
+    });
+    let is_host = |path| (path, json!("host"));
+    let all = [is_host("/v1/auth/join"), is_host(RENEWS), is_host(RENEWS)];
+    assert_eq!(said.collect::<Vec<_>>(), all);
+    // What it is known by there is kept with its sign-in as a Host.
+    let known = Some(alpha.host_of("usr-alice"));
+    assert_eq!(member.joined().host_id, known);
+    assert_eq!(kept(&host, "org-alpha").unwrap().host_id, known);
+}
+
+#[tokio::test]
 async fn a_server_that_takes_its_time_keeps_nobody_else_waiting() {
     let host = Host::new("orgs-slow-renewal").await;
     let (alpha, beta) = (OrgServer::start("org-alpha"), OrgServer::start("org-beta"));

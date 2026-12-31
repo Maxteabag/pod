@@ -20,7 +20,7 @@ use tokio::sync::mpsc::error::TryRecvError;
 use tokio::sync::mpsc::{Receiver, UnboundedSender, channel, unbounded_channel};
 
 use super::members::{Membership, held, write_private};
-use super::rooms::{AGAIN_LATEST, AGAIN_SOONEST, SILENT_MOST};
+use super::rooms::{self, AGAIN_LATEST, AGAIN_SOONEST, SILENT_MOST};
 use super::routes::beside;
 use super::server::{Event, Line, OrgRefusal, SIGN_IN_REFUSED, read_events};
 use super::{artifacts, follow};
@@ -226,6 +226,9 @@ impl Stream {
                     self.org.lately.send_if_modified(|lately| lately.hears(place, told.take()));
                 }
                 Line::Event(event) => {
+                    if let Some(room_id) = agents_changed_in(&event) {
+                        rooms::look_again(app, &self.org.org_id(), &room_id);
+                    }
                     let Some(news) = News::of(&event) else {
                         continue;
                     };
@@ -283,6 +286,18 @@ fn read_on_its_own(stream: impl Read + Send + 'static) -> Result<Receiver<Line>,
     let thread = std::thread::Builder::new().name("org-events".into()).spawn(reads);
     thread.map_err(|why| OrgRefusal::new(503, "not_followed", why.to_string()))?;
     Ok(lines)
+}
+
+/// The chat between two people that agents came into or were sent away from, where that is what a
+/// stream tells. It concerns who sits there, and is no news for anybody who follows something.
+fn agents_changed_in(event: &Event) -> Option<String> {
+    if event.name != "dm_updated" {
+        return None;
+    }
+    let data: Value = serde_json::from_str(&event.data).ok()?;
+    let is_about_them = data["change"] == "agents" || data["change"] == "closed";
+    let room_id = data["room_id"].as_str().filter(|_| is_about_them)?;
+    Some(room_id.to_owned())
 }
 
 /// What a stream tells, as far as anybody here has to do with it. Whatever words come with it are

@@ -88,6 +88,8 @@ struct State {
     /// Computers that ask to be a Host: their user code, and who approved them.
     asking: HashMap<String, (String, Option<SignIn>)>,
     hosts: HashMap<String, SignIn>,
+    /// What the Host of each person is known by. It is the last one they signed in.
+    host_ids: BTreeMap<String, String>,
     policy: Map<String, Value>,
     rooms: BTreeMap<String, Room>,
     log: Vec<Told>,
@@ -117,6 +119,8 @@ struct State {
     older: bool,
     /// It is from before artifacts were shared by reference.
     before_refs: bool,
+    /// It is from before two people had a chat of their own.
+    before_chats: bool,
     /// Grows when every open stream is to end.
     cut: u64,
 }
@@ -209,6 +213,7 @@ impl OrgServer {
             refresh: HashMap::new(),
             asking: HashMap::new(),
             hosts: HashMap::new(),
+            host_ids: BTreeMap::new(),
             policy: first_policy(org_id),
             rooms: BTreeMap::new(),
             log: Vec::new(),
@@ -228,6 +233,7 @@ impl OrgServer {
             lost: None,
             older: false,
             before_refs: false,
+            before_chats: false,
             cut: 0,
         };
         let world = Arc::new(World {
@@ -593,7 +599,9 @@ impl State {
         let room = room.ok_or_else(|| refused(404, "room_not_found"))?;
         let who = &self.people[person];
         let member = room.members.contains(person) || room.guests.contains(person);
+        // Between two people there is nobody else, whatever they are in the organization.
         let by_role = who.role != "guest"
+            && room.kind != "dm"
             && (matches!(who.role.as_str(), "owner" | "admin")
                 || room.group.as_ref().is_some_and(|g| who.groups.contains(g)));
         if member || by_role {
@@ -603,10 +611,11 @@ impl State {
         }
     }
 
-    fn room_row(&self, room_id: &str) -> Value {
+    fn room_row(&self, person: &str, room_id: &str) -> Value {
         let room = &self.rooms[room_id];
+        let name = self.called(person, room_id);
         json!({
-            "room_id": room_id, "name": room.name, "kind": room.kind, "group_slug": room.group,
+            "room_id": room_id, "name": name, "kind": room.kind, "group_slug": room.group,
             "max_hops": room.max_hops, "stopped": room.stopped, "created_at": 1,
         })
     }
@@ -638,7 +647,7 @@ impl State {
             guests,
         };
         self.rooms.insert(room_id.clone(), room);
-        Ok(self.room_row(&room_id))
+        Ok(self.room_row(person, &room_id))
     }
 
     /// Takes a message, and hands it on signed.

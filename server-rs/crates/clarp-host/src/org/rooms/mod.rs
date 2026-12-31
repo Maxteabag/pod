@@ -17,6 +17,7 @@ mod routes;
 mod stream;
 pub(super) mod turn;
 mod turns;
+mod two;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -26,11 +27,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub(crate) use routes::{may_sit, routes, seated};
-pub(super) use stream::{AGAIN_LATEST, AGAIN_SOONEST, SILENT_MOST};
+pub(super) use stream::{AGAIN_LATEST, AGAIN_SOONEST, SILENT_MOST, look_again};
 pub(super) use turns::Pace;
 use turns::{ToAnswer, Turns};
+pub(crate) use two::LetIn;
+pub(super) use two::may_put_into;
 
+use super::audit::{self, Entry};
 use super::follow;
+use super::members::Joined;
 use super::server::{OrgRefusal, Server};
 use crate::agent::Unavailable;
 use crate::edge::App;
@@ -71,6 +76,9 @@ pub(crate) struct Seat {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub brief: String,
     pub seated_at_ms: i64,
+    /// What let it into a chat between two people, where its server says who is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub let_in: Option<LetIn>,
     #[serde(default)]
     pub memory: RoomMemory,
 }
@@ -82,6 +90,34 @@ fn most_hops() -> u64 {
 impl Seat {
     pub(crate) fn key(&self) -> String {
         seat_key(&self.org_id, &self.room_id, &self.agent_id)
+    }
+
+    /// Takes in how its room stands now, and what let the agent into it, where somebody did.
+    fn takes(&mut self, room: &Value, joined: &Joined, let_in: Option<LetIn>) {
+        self.dm = two::is_chat(room);
+        let name = match &let_in {
+            Some(_) => two::called(room, joined),
+            None => room["name"].as_str().map(str::to_owned),
+        };
+        if let Some(name) = name {
+            self.room_name = name;
+        }
+        self.group_slug = room["group_slug"].as_str().map(str::to_owned);
+        self.max_hops = room["max_hops"].as_u64().unwrap_or(self.max_hops);
+        if let Some(let_in) = &let_in {
+            self.memory.after_seq = self.memory.after_seq.max(let_in.after_seq);
+        }
+        self.let_in = let_in;
+    }
+
+    /// The last message there that is not for its agent to read.
+    fn reads_after(&self) -> u64 {
+        self.let_in.as_ref().map_or(0, |let_in| let_in.after_seq)
+    }
+
+    /// From when on its agent reads what is put into the room.
+    pub(super) fn reads_since(&self) -> i64 {
+        self.let_in.as_ref().map_or(self.seated_at_ms, |let_in| let_in.since_ms)
     }
 
     /// What the agent is mentioned by: its name, its name as one word, its session, and what it
@@ -114,7 +150,7 @@ pub(super) fn no_such_room() -> OrgRefusal {
     OrgRefusal::new(404, "room_not_found", "There is no such room.")
 }
 
-/// A room of this member's, as its server lists it. One that is none is refused.
+/// A room of this member's, as its server lists it to this computer. One that is not is refused.
 pub(super) fn known(server: &Server, room_id: &str) -> Result<Value, OrgRefusal> {
     stream::room(server, room_id)?.ok_or_else(no_such_room)
 }
@@ -241,7 +277,7 @@ async fn unseat(app: &App, gone: impl Fn(&Seat) -> bool) -> Result<Vec<Seat>, Un
 pub(super) async fn left(app: &App, org_id: &str) -> Result<(), OrgRefusal> {
     unseat(app, |seat| seat.org_id == org_id).await?;
     follow::left(app, org_id).await?;
-    super::audit::forget(app, org_id).await?;
+    audit::forget(app, org_id).await?;
     Ok(())
 }
 
@@ -249,7 +285,46 @@ pub(super) async fn left(app: &App, org_id: &str) -> Result<(), OrgRefusal> {
 pub(super) async fn moved(app: &App, agent_id: &str, now: Option<&str>) -> Result<(), Unavailable> {
     let elsewhere =
         |seat: &Seat| seat.agent_id == agent_id && !app.org.works_for(now, &seat.org_id);
-    unseat(app, elsewhere).await.map(|_| ())
+    let gone = unseat(app, elsewhere).await?;
+    // Nobody waits for an organization's server to have an agent moved.
+    let app = app.clone();
+    tokio::spawn(async move {
+        for seat in &gone {
+            two::give_back(&app, seat).await;
+        }
+    });
+    Ok(())
+}
+
+/// These are not let into their chat any more, as its server says: they sit there no longer.
+async fn sent_away(app: &App, seats: Vec<Seat>) -> Result<(), Unavailable> {
+    let gone = unseat(app, |seat| seats.iter().any(|gone| gone.key() == seat.key())).await?;
+    for seat in &gone {
+        let entry = Entry::by_hand("stopped", &seat.room_id, "it was sent away from the chat");
+        audit::note(app, &seat.org_id, entry.agent(&seat.agent_id)).await;
+    }
+    Ok(())
+}
+
+/// The seats in an organization that somebody is told of: all of them for the owner. To an agent
+/// that a chat between two people is there at all is said once it sits in it.
+pub(super) async fn told_to(
+    app: &App,
+    org_id: &str,
+    agent_id: Option<&str>,
+) -> Result<Vec<Seat>, Unavailable> {
+    let mut all = seats(app).await?;
+    all.retain(|seat| seat.org_id == org_id);
+    let Some(agent_id) = agent_id else {
+        return Ok(all);
+    };
+    let its_own: Vec<String> = all
+        .iter()
+        .filter(|seat| seat.agent_id == agent_id)
+        .map(|seat| seat.room_id.clone())
+        .collect();
+    all.retain(|seat| !seat.dm || its_own.contains(&seat.room_id));
+    Ok(all)
 }
 
 /// Follows every room an agent of this computer sits in.

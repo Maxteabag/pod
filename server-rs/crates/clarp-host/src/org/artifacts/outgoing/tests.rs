@@ -11,6 +11,7 @@ use super::*;
 
 const NOW: Card = Card {
     refs: true,
+    dms: true,
     media_bytes: 1024,
 };
 const BEFORE: Card = Card { refs: false, ..NOW };

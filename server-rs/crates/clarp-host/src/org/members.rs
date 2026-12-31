@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use super::artifacts::Shelf;
@@ -52,6 +52,9 @@ pub(crate) struct Joined {
     pub joined_at_ms: i64,
     /// What this Host signs in with.
     pub host_token: String,
+    /// What this Host is known by there, where that was said when it signed in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_id: Option<String>,
     /// The member's own sign-in, for what a Host may not do: inviting somebody.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<DeviceSession>,
@@ -571,6 +574,9 @@ impl Orgs {
             if joined.device.is_none() && known.user_id == joined.user_id {
                 joined.device = known.device;
             }
+            if joined.host_id.is_none() && known.host_token == joined.host_token {
+                joined.host_id = known.host_id;
+            }
         }
         let org_id = joined.org_id.clone();
         self.keep(&one, |file| {
@@ -627,7 +633,7 @@ impl Orgs {
         if device.expires_at_ms - now_ms() > RENEW_BEFORE_MS {
             return Ok(Server::new(&joined.url, &device.access_token));
         }
-        let asked = serde_json::json!({ "refresh_token": device.refresh_token });
+        let asked = DeviceSession::renews(&device.refresh_token);
         let answer = Server::new(&joined.url, "").post("/v1/auth/refresh", &asked);
         let renewed = answer.and_then(|answer| {
             let renewed = DeviceSession::read(&answer);
@@ -712,7 +718,16 @@ fn no_member_sign_in() -> OrgRefusal {
     )
 }
 
+/// What a member's sign-in says it is on. Their chats with one other person are shown in an app,
+/// and not to a computer that signs in as they do.
+pub(super) const DEVICE_KIND: &str = "host";
+
 impl DeviceSession {
+    /// What is asked to have a sign-in renewed.
+    pub(super) fn renews(refresh_token: &str) -> Value {
+        json!({ "refresh_token": refresh_token, "device_kind": DEVICE_KIND })
+    }
+
     /// A member's sign-in out of what the server answered to a join or a renewal.
     pub(crate) fn read(answer: &Value) -> Option<Self> {
         let text = |key: &str| {
