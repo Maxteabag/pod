@@ -6,7 +6,7 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::events::record_dm_updated;
-use org_core::people::chosen_name;
+use org_core::people::agent_name;
 use org_core::rooms::{self, dm_required, last_seq, person_in, room_access, Kind, RoomAccess};
 use org_core::{now_ms, record_audit, ApiError, AppState, Principal};
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -133,15 +133,6 @@ fn not_found() -> ApiError {
 
 fn host_not_found() -> ApiError {
     ApiError::not_found("host_not_found", "you have no such Host")
-}
-
-fn agent_name(raw: &str) -> Result<String, ApiError> {
-    chosen_name(raw).map_err(|_| {
-        ApiError::bad_request(
-            "invalid_agent_name",
-            "the name of an agent has 1 to 80 visible characters",
-        )
-    })
 }
 
 /// Whether this Host is the member's own and signed in. That of a group is not: others run it too.

@@ -567,6 +567,7 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
     tx.execute_batch(include_str!("people.sql"))?;
     tx.execute_batch(include_str!("push.sql"))?;
     crate::rooms::migrate(&tx)?;
+    tx.execute_batch(include_str!("subscriptions.sql"))?;
     tx.execute_batch(include_str!("calls.sql"))?;
     tx.commit()?;
     Ok(())

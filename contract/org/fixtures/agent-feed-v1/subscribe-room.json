@@ -1,0 +1,31 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/subscriptions",
+    "body": {
+      "agent_name": "agent-alice",
+      "topics": [
+        "dm.message"
+      ],
+      "room_id": "room_alice_bob"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "subscription": {
+        "id": "sub_room",
+        "agent_name": "agent-alice",
+        "topics": [
+          "dm.message"
+        ],
+        "artifact_id": null,
+        "room_id": "room_alice_bob",
+        "scope": null,
+        "created_at": 1767225600000
+      },
+      "cursor": "cursor_first"
+    }
+  }
+}

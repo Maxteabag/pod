@@ -113,7 +113,8 @@ impl RoomMessage {
         Ok(stmt.query_row(key, Self::from_row).optional()?)
     }
 
-    fn load(conn: &Connection, seq: i64) -> Result<Self, ApiError> {
+    /// The message with this number.
+    pub fn load(conn: &Connection, seq: i64) -> Result<Self, ApiError> {
         let sql = format!("SELECT {COLUMNS} FROM room_messages WHERE seq = ?1");
         let mut stmt = conn.prepare_cached(&sql)?;
         Ok(stmt.query_row([seq], Self::from_row)?)
@@ -182,13 +183,23 @@ pub(crate) fn page(
     Ok(messages)
 }
 
+/// The latest messages that the reader sees, at most so many. The oldest of them comes first.
+pub fn last_said(
+    conn: &Connection,
+    room_id: &str,
+    since: Since,
+    limit: i64,
+) -> Result<Vec<RoomMessage>, ApiError> {
+    page(conn, room_id, since, Between::ALL, limit, true)
+}
+
 /// The latest message that the reader sees.
 pub(crate) fn latest(
     conn: &Connection,
     room_id: &str,
     since: Since,
 ) -> Result<Option<RoomMessage>, ApiError> {
-    Ok(page(conn, room_id, since, Between::ALL, 1, true)?.pop())
+    Ok(last_said(conn, room_id, since, 1)?.pop())
 }
 
 /// The number of the last message of all.

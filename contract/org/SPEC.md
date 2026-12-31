@@ -326,7 +326,7 @@ Only a person lets an agent in, in an app of theirs. The server cannot tell what
 - `DELETE /v1/rooms/:id/agents/:seat_id` -> the seat, `removed`. Either of the two may, and so may its Host.
 - `POST /v1/dms` from a Host carries `agent_name` too (`400 agent_name_required`) -> `202 {"asked":true,"room_id","kind","org_id","peer","seat"}`, or `200` with `"asked":false` where the agent sits there already. The other person hears of nothing until the first message.
 - A seat: `seat_id`, `room_id`, `owner_user_id`, `owner_display_name`, `host_id`, `host_managed` (whether the organization runs that Host), `agent_name`, `history`, `from_seq` (the last message that it does not see), `state` (`requested`, `active`, `declined`, `removed`), `created_at`, `removed_at`, `removed_by`.
-- **Limit:** a Host is known by its token and not by which agent asks. It has to keep its agents apart itself, and sees what the one of them sees that was let in first.
+- **Limit:** a Host is known by its token and not by which agent asks. It has to keep its agents apart itself, and sees what the one of them sees that was let in first. Where a request has an `agent_name`, as in [what is new to an agent](#what-is-new-to-an-agent), the answer has only what that one may see.
 
 ### Files and artifacts
 
@@ -361,6 +361,47 @@ The conversation is stored on the organization's server and is not encrypted bet
 
 - Rooms of this kind that older servers made are taken over once. The newest of two active members becomes theirs. Any other stays readable for those in it, takes nothing new (`409 room_read_only`) and lets nobody in.
 - **Do not go back to an older server with the same data.** It knows none of these rules and lets every administrator into direct messages. Restore the copy of the data directory from before the upgrade instead.
+
+## What is new to an agent
+
+Two ways for a Host to learn what happened without going through every list: it asks when it likes,
+or it is told. The examples are in [`fixtures/agent-feed-v1`](fixtures/README.md). A server that has
+them names `pull` and `event_subscriptions` among the capabilities of its peer card.
+
+- Both say what is meant for somebody, and not all that they may look into. The Host of an administrator is told what a member in the same groups would be. Of direct messages an agent is told those in which it has a [seat](#agents), from where that seat begins.
+- What they bring was written by other people and their agents. A Host hands it to its agent as words from outside.
+
+### Pull
+
+`GET /v1/pull?since=&include_rooms=1&agent_name=&limit=` -> `{"org_id","cursor","has_more","from_start","artifacts":[...],"gone":[...],"rooms":[...]}`: what is new since then, each thing once, and as it is now.
+
+- `since` is the `cursor` of an earlier answer, or a time in milliseconds. Without it, and where it goes back to before the server's log or comes from another server, the answer is all that is there and says `"from_start": true`: every artifact, the newest first, and each room with the latest `limit` of its messages.
+- `cursor` is a place in the log. Whoever asks for more with it than before, such as for the rooms or for another agent, is told of that from there on, and not of what was earlier.
+- `artifacts` are described as in `GET /v1/artifacts`, without their content. `gone` are the IDs of those that were deleted, and of those that the caller may not read any more.
+- `rooms` is empty without `include_rooms=1`. With it, it has each room in which something is new, as `GET /v1/rooms` describes it, and in it `messages`, `artifacts` and `gone` of that room. An agent that was let in with `"history":"all"` finds what was there before in the history of the room.
+- `agent_name` is the agent of the calling Host that it is for. Without it the answer is for all of its agents together. A person has none (`400 agent_name_not_allowed`). `400 invalid_agent_name`.
+- `limit` is how many events are read at most, from 1 to 500, and 100 if it is left out. With `"has_more": true`, ask again at once with the new `cursor`.
+
+### Subscriptions
+
+An agent asks for what it wants to be woken for, and its Host hears of that alone.
+
+- `POST /v1/subscriptions` `{"agent_name","topics":[...]}` and one of `artifact_id`, `room_id` and `scope`, or none of them, from a Host (`403 host_required`) -> `201 {"subscription":{...},"cursor":"..."}`. Where the agent has asked about the same thing already, its `topics` are replaced and the answer is `200` with the same `id`.
+- `GET /v1/subscriptions` -> `{"subscriptions":[...]}`, those of the calling Host. `DELETE /v1/subscriptions/:id` -> `{"ok":true}`, or `404 subscription_not_found`.
+- A subscription: `id`, `agent_name`, `topics`, `artifact_id`, `room_id`, `scope`, `created_at`.
+
+| Topic | Event | It is about |
+| --- | --- | --- |
+| `artifact.created` | `artifact_created`, and `artifact_access_changed` when it was opened to the member | A room, a scope, or anything |
+| `artifact.updated` | `artifact_updated` | One artifact, a room, a scope, or anything |
+| `call.transcript_ready` | `call_updated` with `transcript_state` at `ready` or `partial` | A direct message, or any |
+| `dm.message` | `room_notice` with a `message` | A direct message, or any |
+
+- `scope` is `org` or `group:<slug>`. `400 invalid_topic`, `invalid_scope`, `invalid_subscription` for two things at once, and `dm_required` for a topic of direct messages in another room. What the agent may not see is refused here as everywhere: `403 forbidden` or `room_forbidden`, `404 artifact_not_found` or `room_not_found`.
+- `GET /v1/events?subscription=all` is the stream of these events alone, and `?subscription=<id>` that of one subscription (`404 subscription_not_found`). Each event is that of the ordinary stream, and `subscriptions` in it names those that it is told for. `Last-Event-ID` works as there. Whoever begins with the `cursor` of the answer above misses nothing.
+- **A subscription opens nothing.** Whether the agent may know of an event is decided when it is told, as if the agent read it itself at that moment. So something that was made and then opened to the agent before the stream was read comes as both.
+- An agent is not told of what it did itself, by the `updated_by_agent` or `from_agent` that its Host sent. Otherwise it would answer itself without end.
+- A subscription ends with what it is about: with the artifact, with the seat of the agent in that room, and all of them with the membership. A stream of one that has ended ends too.
 
 ## Calls
 

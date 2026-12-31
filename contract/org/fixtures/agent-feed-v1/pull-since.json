@@ -1,0 +1,122 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "GET",
+    "path": "/v1/pull?since=cursor_first&include_rooms=1&agent_name=agent-alice"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "org_id": "org_alpha",
+      "cursor": "cursor_second",
+      "has_more": false,
+      "from_start": false,
+      "artifacts": [
+        {
+          "artifact_id": "art_report",
+          "id": "art_report",
+          "org_id": "org_alpha",
+          "title": "Release report",
+          "summary": "",
+          "artifact_kind": "report",
+          "content_type": "text/markdown",
+          "media_id": null,
+          "size_bytes": null,
+          "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+          "payload": null,
+          "version_label": "v2",
+          "scope": "org",
+          "members": [],
+          "sharing": {
+            "mode": "org",
+            "shared_count": null,
+            "scope_role": "edit",
+            "sharing_revision": 1,
+            "can_manage": false,
+            "my_role": "edit"
+          },
+          "revision": 2,
+          "restored_from": null,
+          "source_room_id": null,
+          "source_agent": null,
+          "owner_user_id": "usr_bob",
+          "created_at": 1767225600000,
+          "created_by": "usr_bob",
+          "updated_at": 1767225600000,
+          "updated_by": "usr_bob",
+          "updated_by_name": "bob",
+          "updated_by_agent": null
+        },
+        {
+          "artifact_id": "art_notes",
+          "id": "art_notes",
+          "org_id": "org_alpha",
+          "title": "Notes",
+          "summary": "",
+          "artifact_kind": null,
+          "content_type": "text/markdown",
+          "media_id": null,
+          "size_bytes": null,
+          "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+          "payload": null,
+          "version_label": null,
+          "scope": "org",
+          "members": [],
+          "sharing": {
+            "mode": "org",
+            "shared_count": null,
+            "scope_role": "view",
+            "sharing_revision": 2,
+            "can_manage": false,
+            "my_role": "view"
+          },
+          "revision": 1,
+          "restored_from": null,
+          "source_room_id": null,
+          "source_agent": null,
+          "owner_user_id": "usr_bob",
+          "created_at": 1767225600000,
+          "created_by": "usr_bob",
+          "updated_at": 1767225600000,
+          "updated_by": "usr_bob",
+          "updated_by_name": "bob",
+          "updated_by_agent": null
+        }
+      ],
+      "gone": [
+        "art_draft"
+      ],
+      "rooms": [
+        {
+          "room_id": "room_alice_bob",
+          "name": "bob",
+          "kind": "dm",
+          "group_slug": null,
+          "max_hops": 2,
+          "stopped": false,
+          "created_at": 1767225600000,
+          "messages": [
+            {
+              "id": "msg_2",
+              "seq": 2,
+              "room_id": "room_alice_bob",
+              "from_user_id": "usr_bob",
+              "from_display_name": "bob",
+              "from_agent": null,
+              "trust_tier": "internal",
+              "body": "Did you see the second version?",
+              "mentions": [],
+              "reply_to": null,
+              "hop_count": 0,
+              "artifacts": [],
+              "ts_ms": 1767225600000,
+              "org_signature": "c2lnbmVkIGJ5IHRoZSBvcmdhbml6YXRpb24="
+            }
+          ],
+          "artifacts": [],
+          "gone": []
+        }
+      ]
+    }
+  }
+}

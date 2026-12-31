@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 /// What is made anew each time. Only that there is something is compared.
-const MADE: [&str; 7] = [
+const MADE: [&str; 8] = [
     "access_token",
     "refresh_token",
     "token",
@@ -20,7 +20,10 @@ const MADE: [&str; 7] = [
     "signature",
     "public_key",
     "next_after",
+    "cursor",
 ];
+/// Of these, the ones that a client sends back.
+const PLACES: [&str; 2] = ["next_after", "cursor"];
 /// What is only an example of its kind, but for the directories that are exact.
 const EXAMPLES: [&str; 3] = ["message", "ETag", "sha256"];
 /// Where hashes are those of the bytes in the examples, and messages word for word.
@@ -79,7 +82,7 @@ impl Wire {
     /// The examples of a directory, in an organization of their own.
     pub fn new(dir: &str) -> Self {
         let (org, phones) = organization();
-        let ids = "usr|dev|org|room|msg|art|med|call|seat|hst|inv|code|after|pod_rt";
+        let ids = "usr|dev|org|room|msg|art|med|call|seat|hst|inv|code|sub|after|cursor|pod_rt";
         let mut wire = Self {
             dir: fixtures().join(dir),
             exact: EXACT.contains(&dir),
@@ -267,7 +270,7 @@ impl Wire {
             }
             (Value::String(text), Value::String(other)) => {
                 if MADE.contains(&key) || (!self.exact && EXAMPLES.contains(&key)) {
-                    if self.id.is_match(text) && key == "next_after" {
+                    if self.id.is_match(text) && PLACES.contains(&key) {
                         names.insert(text.clone(), other.clone());
                     }
                     return if other.is_empty() { differs() } else { Ok(()) };

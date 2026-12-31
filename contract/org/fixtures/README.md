@@ -2,9 +2,9 @@
 
 One file for each request, answer, refusal, push and event of member profiles and direct messages
 (`people-v1/`), of calls (`calls-v1/`), of artifacts that people share, change together and
-restore (`artifact-refs-v1/`), and of what the owner of an organization leaves to its members
-(`policy-v1/`). [SPEC.md](../SPEC.md) says what they mean. A client builds and tests
-against these files alone; no server is needed.
+restore (`artifact-refs-v1/`), of what an agent is told (`agent-feed-v1/`), and of what the owner of
+an organization leaves to its members (`policy-v1/`). [SPEC.md](../SPEC.md) says what they mean. A
+client builds and tests against these files alone; no server is needed.
 
 `org-rs/crates/org-server/tests/wire_fixtures.rs` sends every request in here to the real server and
 compares the answer, so a file that is wrong fails the build of the server. A change to the wire
@@ -23,8 +23,8 @@ An exchange:
 - `as` is whose session sends it. `alice` and `bob` are members, each on a phone that may read their
   direct messages. `bob-desktop` is his second device. `alice-new` is a device of hers that nobody
   has approved, and `alice-old` one whose app has not said what it is. `alice-host` is her Host with
-  its Host token, with an agent of hers in the conversation, and `alice-host-session` that Host with
-  a sign-in of its member. `bob-host` is the Host of bob. `carol` owns the
+  its Host token, with an agent of hers in the conversation (in `agent-feed-v1`, `agent-alice-2` is
+  one that is not), and `alice-host-session` that Host with a sign-in of its member. `bob-host` is the Host of bob. `carol` owns the
   organization and is in none of these conversations. `dave` is a member in `calls-v1`, and an
   external guest elsewhere. `erin` administers the organization and does not own it, and
   `carol-host-session` is a Host with a sign-in of its owner. `nobody` sends no token.
@@ -37,7 +37,8 @@ An exchange:
 
 IDs are written for people to read: a real one is the same prefix and 32 hexadecimal digits. Every
 time is the first moment of 2026, or as long after it as the field needs. Tokens, signatures, hashes,
-page marks (`after_…`) and the text of `message` are examples, and only their type is fixed.
+page marks (`after_…`), places in the log (`cursor_…`) and the text of `message` are examples, and
+only their type is fixed.
 
 Fields may be added to an answer. A client passes over what it does not know, and over a `change`,
 `state` or `reason` that it has no word for.

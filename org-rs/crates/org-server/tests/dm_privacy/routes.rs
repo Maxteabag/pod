@@ -137,6 +137,7 @@ GET /v1/skills/subscriptions
 PUT /v1/skills/subscriptions
 DELETE /v1/skills/{id}
 PUT /v1/skills/{id}
+DELETE /v1/subscriptions/{id}
 GET /v1/usage/budgets
 PUT /v1/usage/budgets
 POST /v1/usage/events
@@ -182,8 +183,14 @@ async fn every_route_is_a_door_or_known_to_be_none() {
         .iter()
         .map(|(path, _)| path.split('?').next().unwrap());
     known.extend(lists.map(|path| format!("GET {path}")));
-    // These two are tried in tests of their own.
-    known.extend(["GET /v1/events", "POST /v1/dms", "POST /v1/rooms"].map(String::from));
+    // These are tried in tests of their own.
+    let own = [
+        "GET /v1/events",
+        "GET /v1/pull",
+        "POST /v1/dms",
+        "POST /v1/rooms",
+    ];
+    known.extend(own.map(String::from));
     let elsewhere: BTreeSet<_> = ELSEWHERE.lines().filter(|line| !line.is_empty()).collect();
     for route in &elsewhere {
         assert!(!known.contains(*route), "{route} is in both");

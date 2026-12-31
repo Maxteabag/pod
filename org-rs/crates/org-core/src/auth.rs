@@ -33,9 +33,23 @@ pub struct Principal {
     pub is_runner: bool,
     pub groups: Vec<String>,
     pub admin_groups: Vec<String>,
+    /// The one agent of a Host that something is read for. `None`: whichever it has.
+    pub agent: Option<String>,
 }
 
 impl Principal {
+    /// Who they are when something is looked for on their behalf. That an administrator may look
+    /// into it does not make it meant for them, so what a member would not see is left out. An
+    /// `agent` sees of the direct messages only those that it sits in itself.
+    pub fn for_themselves(mut self, agent: Option<&str>) -> Self {
+        if self.is_org_admin() {
+            self.role = Role::Member;
+            self.admin_groups.clear();
+        }
+        self.agent = agent.map(str::to_string);
+        self
+    }
+
     pub fn is_human(&self) -> bool {
         !self.is_runner && self.host_id.is_none() && self.device_id.is_some()
     }
@@ -285,6 +299,7 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
                 is_runner: false,
                 groups,
                 admin_groups,
+                agent: None,
             })
         }
         "runner" => {
@@ -318,6 +333,7 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
                 is_runner: true,
                 groups,
                 admin_groups: Vec::new(),
+                agent: None,
             })
         }
         _ => Err(ApiError::unauthorized(

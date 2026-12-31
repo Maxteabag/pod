@@ -23,7 +23,7 @@ mod scene;
 mod sfu;
 
 /// What is asked for without naming the room.
-const LISTS: [(&str, &str); 9] = [
+const LISTS: [(&str, &str); 10] = [
     ("/v1/rooms", "rooms"),
     ("/v1/dms", "dms"),
     ("/v1/dms/search?q=marigold", "messages"),
@@ -33,6 +33,19 @@ const LISTS: [(&str, &str); 9] = [
     ("/v1/artifacts?scope=group:team&q=marigold", "artifacts"),
     ("/v1/artifacts?kind=call_transcript", "artifacts"),
     ("/v1/artifacts?kind=call_transcript&q=marigold", "artifacts"),
+    ("/v1/subscriptions", "subscriptions"),
+];
+
+/// Everything there is, and everything that happened since the first of all events.
+const PULLS: [&str; 2] = [
+    "/v1/pull?include_rooms=1",
+    "/v1/pull?include_rooms=1&since=1",
+];
+const TOPICS: [&str; 4] = [
+    "artifact.created",
+    "artifact.updated",
+    "call.transcript_ready",
+    "dm.message",
 ];
 
 /// What an administrator reads about the organization.
@@ -84,9 +97,26 @@ impl Scene {
                 "device_not_approved",
             ];
             let code = body["error"].as_str().unwrap_or_default();
+            if field == "subscriptions" {
+                assert_eq!((reply.status, code), (403, "host_required"), "{at}");
+                continue;
+            }
             assert!(reply.status == 403 && codes.contains(&code), "{at}: {body}");
             assert!(!caller.is_person || code == caller.code, "{at}: {body}");
         }
+        for path in PULLS {
+            let at = format!("{}: GET {path}", caller.name);
+            let pulled = self.org.get(path, &caller.who).await;
+            self.holds_nothing(&at, &pulled.to_string());
+            let told = json!([pulled["artifacts"], pulled["gone"], pulled["rooms"]]);
+            assert_eq!(told, json!([[], [], []]), "{at}");
+        }
+    }
+
+    /// An agent of this Host asks to be told of everything that it may hear.
+    async fn subscribe(&self, host: &Person, agent: &str) -> Reply {
+        let asked = json!({"agent_name":agent,"topics":TOPICS});
+        self.org.post("/v1/subscriptions", host, asked).await
     }
 
     /// Neither a word of what was said nor the ID of anything in it.
@@ -149,11 +179,26 @@ async fn the_two_people_and_their_agent_get_in() {
                 // A person looks for what was said, and an agent reads the room it is in.
                 ("messages", "agent-alice") => None,
                 ("messages", _) => Some(3),
+                // Only the agent has asked to be told of something, and only a Host can.
+                ("subscriptions", "agent-alice") => Some(1),
+                ("subscriptions", _) => None,
                 // What belongs to a room is not among the artifacts of everybody.
                 ("artifacts", _) => Some(0),
                 _ => Some(1),
             };
             assert_eq!(count, expected, "{name}: GET {path}: {}", found.json());
+        }
+        for path in PULLS {
+            let pulled = scene.org.get(path, &who).await;
+            let room = &pulled["rooms"][0];
+            assert!(
+                room["messages"].to_string().contains(WORD),
+                "{name}: {room}"
+            );
+            let shown = room["artifacts"].as_array().map(Vec::len);
+            assert_eq!(shown, Some(3), "{name}: GET {path}: {room}");
+            // It is told there, and not among what is for everybody.
+            assert_eq!(pulled["artifacts"], json!([]), "{name}: GET {path}");
         }
         for door in doors(&scene, &host.device) {
             let at = format!("{name}: {} {}", door.method, door.path);
@@ -314,6 +359,63 @@ async fn nothing_of_it_is_told_to_others() {
             }
         }
     }
+}
+
+/// To ask for something opens nothing: also an agent of the same Host, which only asked to be let
+/// in, hears nothing of what the other one is told.
+#[tokio::test]
+async fn nobody_subscribes_their_way_in() {
+    let scene = Scene::new().await;
+    let mut hosts = vec![("agent-alice-2", scene.host.clone())];
+    for caller in scene.others().await {
+        let asked = scene.subscribe(&caller.who, "agent-other").await;
+        if asked.status == 201 {
+            hosts.push((caller.name, caller.who));
+        } else {
+            asked.refused(403, "host_required");
+        }
+    }
+    assert_eq!(hosts.len(), 6);
+    let two = scene.subscribe(&scene.host, "agent-alice-2").await.is(201);
+    let one = scene.subscribe(&scene.host, "agent-alice").await.is(201);
+    let one = text(&one["subscription"]["id"]);
+    let last = json!({"title":"For all","content":"-","scope":"org"});
+    let last = scene.org.post("/v1/artifacts", &scene.owner, last).await;
+    let last = last.is(201)["id"].clone();
+
+    for (name, host) in hosts {
+        let path = match name {
+            "agent-alice-2" => &text(&two["subscription"]["id"]),
+            _ => "all",
+        };
+        let path = format!("{EVENTS}?subscription={path}");
+        let mut events = scene.org.listen(&path, &host, "0").await;
+        let event = events.event().await.expect("the last one");
+        assert_eq!(event.data["artifact_id"], last, "{name}: {event:?}");
+    }
+    let path = format!("{EVENTS}?subscription={one}");
+    let mut events = scene.org.listen(&path, &scene.host, "0").await;
+    let mut kinds = BTreeSet::new();
+    loop {
+        let event = events.event().await.expect("the stream ended");
+        if event.data["artifact_id"] == last {
+            break;
+        }
+        scene.says_nothing(&event.event, &event.data.to_string());
+        let room = [&event.data["room_id"], &event.data["source_room_id"]];
+        assert!(room.contains(&&json!(scene.room)), "{event:?}");
+        if event.event == "call_updated" {
+            assert_eq!(event.data["call_id"], scene.call, "{event:?}");
+        }
+        kinds.insert(event.event);
+    }
+    let all = [
+        "artifact_created",
+        "artifact_updated",
+        "call_updated",
+        "room_notice",
+    ];
+    assert_eq!(kinds, all.map(String::from).into());
 }
 
 #[tokio::test]

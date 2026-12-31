@@ -1,0 +1,49 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "GET",
+    "path": "/v1/subscriptions"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "subscriptions": [
+        {
+          "id": "sub_report",
+          "agent_name": "agent-alice",
+          "topics": [
+            "artifact.updated"
+          ],
+          "artifact_id": "art_report",
+          "room_id": null,
+          "scope": null,
+          "created_at": 1767225600000
+        },
+        {
+          "id": "sub_room",
+          "agent_name": "agent-alice",
+          "topics": [
+            "call.transcript_ready",
+            "dm.message"
+          ],
+          "artifact_id": null,
+          "room_id": "room_alice_bob",
+          "scope": null,
+          "created_at": 1767225600000
+        },
+        {
+          "id": "sub_org",
+          "agent_name": "agent-alice-2",
+          "topics": [
+            "artifact.created",
+            "artifact.updated"
+          ],
+          "artifact_id": null,
+          "room_id": null,
+          "scope": "org",
+          "created_at": 1767225600000
+        }
+      ]
+    }
+  }
+}

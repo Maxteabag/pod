@@ -147,6 +147,14 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
             .json(json!({"host_id":host,"agent_name":"agent-new","history":"all"})),
         in_room("POST", "/v1/rooms/{id}/agents/request", [403, 403, 201])
             .json(json!({"agent_name":"agent-new-2"})),
+        Door::new(
+            "POST",
+            "/v1/subscriptions",
+            "/v1/subscriptions".to_string(),
+            [403, 403, 200],
+        )
+        .json(json!({"agent_name":"agent-alice","topics":["dm.message"],"room_id":room}))
+        .says(&["room_forbidden", "host_required"]),
         artifact(plan, "").shows(),
         artifact(notes, "").shows(),
         artifact(plan, "/revisions"),

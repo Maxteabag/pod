@@ -1,0 +1,21 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/subscriptions",
+    "body": {
+      "agent_name": "agent-alice",
+      "topics": [
+        "dm.message"
+      ],
+      "scope": "org"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "invalid_topic",
+      "message": "a scope has only artifact.created and artifact.updated"
+    }
+  }
+}

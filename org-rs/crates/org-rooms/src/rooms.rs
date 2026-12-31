@@ -7,7 +7,7 @@ use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::events::record_room_notice;
 use org_core::people::Profile;
-use org_core::rooms::{self, last_seq, room_access, Kind};
+use org_core::rooms::{self, last_seq, room_access, Kind, Since};
 use org_core::{now_ms, record_audit, ApiError, AppState, Principal, RoomSseEvent};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -236,28 +236,40 @@ async fn create_room(
     Ok((status, Json(room)))
 }
 
+/// The IDs of all rooms there are, from the oldest on.
+pub fn all(conn: &Connection) -> Result<Vec<String>, ApiError> {
+    let mut stmt = conn.prepare_cached("SELECT id FROM rooms ORDER BY created_at, rowid")?;
+    let ids = stmt.query_map([], |row| row.get(0))?;
+    Ok(ids.collect::<Result<_, _>>()?)
+}
+
+/// A room as it is in the list of somebody who has it there, and from when on they see it.
+pub fn listed(
+    conn: &Connection,
+    who: &Principal,
+    room_id: &str,
+) -> Result<Option<(Value, Since)>, ApiError> {
+    let Some(access) = rooms::entered(conn, who, room_id)? else {
+        return Ok(None);
+    };
+    if access.kind == Kind::Dm && !dms::is_shown(conn, who, room_id, access.since)? {
+        return Ok(None);
+    }
+    let summary = serde_json::to_value(load_summary(conn, who, room_id)?)?;
+    Ok(Some((summary, access.since)))
+}
+
 async fn list_rooms(
     State(state): State<AppState>,
     session: Session,
 ) -> Result<Json<Value>, ApiError> {
     let rooms = session.read(&state.db, |conn, who| {
-        let ids = conn
-            .prepare_cached("SELECT id FROM rooms ORDER BY created_at ASC, id ASC")?
-            .query_map([], |row| row.get(0))?
-            .collect::<Result<Vec<String>, _>>()?;
-        let mut out = Vec::new();
-        for id in ids {
-            let Some(access) = rooms::entered(conn, &who, &id)? else {
-                continue;
-            };
-            if access.kind == Kind::Dm && !dms::is_shown(conn, &who, &id, access.since)? {
-                continue;
-            }
-            out.push(load_summary(conn, &who, &id)?);
+        let mut rooms = Vec::new();
+        for id in all(conn)? {
+            rooms.extend(listed(conn, &who, &id)?.map(|(room, _)| room));
         }
-        Ok(out)
+        Ok(rooms)
     })?;
-
     Ok(Json(json!({ "rooms": rooms })))
 }
 

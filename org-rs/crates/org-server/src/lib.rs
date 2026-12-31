@@ -14,10 +14,12 @@ mod members;
 pub mod oidc;
 mod operator_target;
 pub mod policy;
+mod pull;
 pub mod push;
 pub mod routing;
 pub mod scim;
 pub mod sharing;
+mod subscriptions;
 mod usage;
 
 use axum::extract::State;
@@ -48,6 +50,8 @@ pub fn try_build_app(state: AppState) -> Result<Router, org_core::ApiError> {
         .merge(artifacts::router())
         .merge(media::router())
         .merge(events::router())
+        .merge(subscriptions::router())
+        .merge(pull::router())
         .merge(artifact_types::router())
         .merge(audit::router())
         .merge(live::router())

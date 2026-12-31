@@ -3,7 +3,7 @@ use axum::extract::{FromRequest, Request};
 use axum::http::StatusCode;
 use axum::Json;
 use org_core::artifacts::TRANSCRIPT;
-use org_core::people::{chosen_name, is_hidden};
+use org_core::people::{agent_name, is_hidden};
 use org_core::{ApiError, Principal};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
@@ -15,7 +15,7 @@ const LABEL_CHARS: usize = 40;
 const MAX_PAYLOAD_BYTES: usize = 1024 * 1024;
 
 /// The body of a request. What is not JSON of the right form is refused as everything else is.
-pub(super) struct Body<T>(pub T);
+pub(crate) struct Body<T>(pub T);
 
 impl<S: Send + Sync, T: DeserializeOwned> FromRequest<S> for Body<T> {
     type Rejection = ApiError;
@@ -86,14 +86,9 @@ pub(super) fn agent(
             "agent_name_not_allowed",
             "a person writes as themselves; only a Host says which of its agents wrote something",
         )),
-        Some(name) => chosen_name(&name).map(Some).map_err(|_| {
-            ApiError::bad_request(
-                "invalid_agent_name",
-                "the name of an agent has 1 to 80 visible characters",
-            )
-        }),
+        Some(name) => agent_name(&name).map(Some),
         None if who.is_person() => Ok(None),
-        None => Ok(by_source.and_then(|name| chosen_name(name).ok())),
+        None => Ok(by_source.and_then(|name| agent_name(name).ok())),
     }
 }
 

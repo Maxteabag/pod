@@ -142,13 +142,14 @@ fn direct(
     }
     if let Some(host) = &who.host_id {
         // The agents of a Host cannot be told apart by its token. It sees what the one of them
-        // sees that was let in first.
+        // sees that was let in first, unless it says for which of them it asks.
         let (seq, ms): (Option<i64>, Option<i64>) = conn
             .prepare_cached(
                 "SELECT min(from_seq), min(from_ms) FROM room_agents
-                 WHERE room_id = ?1 AND host_id = ?2 AND owner_user_id = ?3 AND state = 'active'",
+                 WHERE room_id = ?1 AND host_id = ?2 AND owner_user_id = ?3 AND state = 'active'
+                   AND agent_name = coalesce(?4, agent_name)",
             )?
-            .query_row([room_id, host, &who.user_id], |row| {
+            .query_row(params![room_id, host, who.user_id, who.agent], |row| {
                 Ok((row.get(0)?, row.get(1)?))
             })?;
         return match (seq, ms) {

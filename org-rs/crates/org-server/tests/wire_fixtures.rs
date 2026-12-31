@@ -11,6 +11,8 @@ use wire::Wire;
 mod calls;
 #[path = "wire_fixtures/dms.rs"]
 mod dms;
+#[path = "wire_fixtures/feed.rs"]
+mod feed;
 #[path = "people/idp.rs"]
 mod idp;
 #[path = "calls/line.rs"]
@@ -39,6 +41,13 @@ async fn the_examples_of_people_and_direct_messages() {
     wire.anew();
     dms::two_people_talk(&mut wire).await;
     dms::one_of_them_leaves(&mut wire).await;
+    wire.is_complete();
+}
+
+#[tokio::test]
+async fn the_examples_of_what_an_agent_is_told() {
+    let mut wire = Wire::new("agent-feed-v1");
+    feed::an_agent_keeps_up(&mut wire).await;
     wire.is_complete();
 }
 

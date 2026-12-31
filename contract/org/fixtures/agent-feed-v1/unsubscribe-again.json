@@ -1,0 +1,14 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/subscriptions/sub_report"
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "error": "subscription_not_found",
+      "message": "this Host has no such subscription"
+    }
+  }
+}

@@ -9,7 +9,8 @@ mod seats;
 
 pub use dms::{news, tell_of_new_device, wants_news};
 pub use events::artifact_changed;
-pub use messages::RoomMessage;
+pub use messages::{last_said, RoomMessage};
+pub use rooms::{all, listed};
 
 use axum::extract::{Path, State};
 use axum::routing::get;
@@ -47,6 +48,8 @@ async fn get_peer_card(
         "artifact_refs",
         "media",
         "org_events",
+        "event_subscriptions",
+        "pull",
         "signed_bundles",
         "member_profiles",
         "direct_messages",

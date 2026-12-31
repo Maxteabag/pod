@@ -30,6 +30,16 @@ pub fn chosen_name(raw: &str) -> Result<String, ApiError> {
     Ok(name.to_string())
 }
 
+/// What a Host calls one of its agents.
+pub fn agent_name(raw: &str) -> Result<String, ApiError> {
+    chosen_name(raw).map_err(|_| {
+        ApiError::bad_request(
+            "invalid_agent_name",
+            "the name of an agent has 1 to 80 visible characters",
+        )
+    })
+}
+
 /// The words that a member chose, in lines if they like.
 pub fn chosen_bio(raw: &str) -> Result<String, ApiError> {
     let bio = raw.replace("\r\n", "\n").trim().to_string();

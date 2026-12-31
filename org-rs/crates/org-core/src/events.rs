@@ -3,7 +3,7 @@
 //! log can go on from any place in it.
 use crate::artifacts::Access;
 use crate::{now_ms, ApiError};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 pub const ARTIFACT_CREATED: &str = "artifact_created";
@@ -178,6 +178,21 @@ fn record_for(
     )?
     .execute(params![event_type, reader, now, data.to_string()])?;
     Ok(())
+}
+
+/// The place of the last event from before this time. `None`: the log does not go back that far.
+/// Only of these is it sure that they say when they happened, and not how old something is.
+pub fn place_before(conn: &Connection, ms: i64) -> Result<Option<i64>, ApiError> {
+    let place = conn
+        .prepare_cached(
+            "SELECT seq FROM org_events
+             WHERE event_type IN ('artifact_created', 'artifact_updated', 'room_notice')
+               AND coalesce(at_ms, 0) < ?1
+             ORDER BY seq DESC LIMIT 1",
+        )?
+        .query_row([ms], |row| row.get(0))
+        .optional()?;
+    Ok(place)
 }
 
 /// The place of the latest event.

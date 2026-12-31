@@ -170,6 +170,10 @@ impl Cast {
         let agents = format!("/v1/rooms/{room}/agents");
         let seat = json!({"host_id":host.device,"agent_name":"agent-alice","history":"all"});
         let seat = org.post(&agents, &alice, seat).await.is(201);
+        let follow = json!({"agent_name":"agent-alice","topics":["artifact.created"],
+            "room_id":room});
+        let follow = org.post("/v1/subscriptions", &host, follow).await;
+        follow.is(201);
         let asked = json!({"agent_name":"agent-alice-2"});
         let asked = org.post(&format!("{agents}/request"), &host, asked).await;
 

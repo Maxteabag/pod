@@ -1,0 +1,21 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/subscriptions",
+    "body": {
+      "agent_name": "agent-alice",
+      "topics": [
+        "artifact.updated"
+      ],
+      "artifact_id": "art_report"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "host_required",
+      "message": "only a Host subscribes, for its agents"
+    }
+  }
+}

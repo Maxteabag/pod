@@ -1,0 +1,21 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/subscriptions",
+    "body": {
+      "agent_name": "agent-alice",
+      "topics": [
+        "artifact.created"
+      ],
+      "scope": "private"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "invalid_scope",
+      "message": "a scope is org or group:<slug>"
+    }
+  }
+}

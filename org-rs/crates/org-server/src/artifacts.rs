@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use fields::Body;
+pub(crate) use fields::Body;
 use org_core::artifacts::{self, Access, Placed, TRANSCRIPT};
 use org_core::auth::Session;
 use org_core::events::{record_artifact, ARTIFACT_CREATED};
@@ -44,6 +44,7 @@ pub fn router() -> Router<AppState> {
 }
 
 const TEXT: &str = "text/markdown";
+const NEWEST_FIRST: &str = "ORDER BY a.created_at DESC, a.rowid DESC";
 
 /// An artifact as it is, or as it was at one of its revisions.
 struct Artifact {
@@ -430,6 +431,33 @@ impl Artifact {
     }
 }
 
+/// The IDs of all artifacts there are, from the newest on.
+pub(crate) fn all(conn: &Connection) -> Result<Vec<String>, ApiError> {
+    let sql = format!("SELECT a.id FROM artifacts a {NEWEST_FIRST}");
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let ids = stmt.query_map([], |row| row.get(0))?;
+    Ok(ids.collect::<Result<_, _>>()?)
+}
+
+/// An artifact as it is in a list, for somebody who may read it, and the room that it belongs to.
+pub(crate) fn listed(
+    conn: &Connection,
+    who: &Principal,
+    org_id: &str,
+    id: &str,
+) -> Result<Option<(Option<String>, Value)>, ApiError> {
+    let Some(artifact) = Artifact::load(conn, id)? else {
+        return Ok(None);
+    };
+    let access = artifacts::seen(conn, who, &artifact.placed())?;
+    if access == Access::None {
+        return Ok(None);
+    }
+    let room = artifact.room(conn)?.map(str::to_string);
+    let shared = Sharing::of(conn, who, &artifact, access)?;
+    Ok(Some((room, artifact.described(org_id, &shared))))
+}
+
 #[derive(Debug, Deserialize)]
 struct ListQuery {
     scope: Option<String>,
@@ -458,10 +486,7 @@ async fn list_artifacts(
         if let Some(room) = room {
             room_access(conn, &who, room)?;
         }
-        let sql = format!(
-            "SELECT {} FROM artifacts a ORDER BY a.created_at DESC",
-            columns("a")
-        );
+        let sql = format!("SELECT {} FROM artifacts a {NEWEST_FIRST}", columns("a"));
         let mut stmt = conn.prepare(&sql)?;
         let mut rows = stmt.query([])?;
         let mut out = Vec::new();

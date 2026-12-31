@@ -22,6 +22,8 @@
         "artifact_refs",
         "media",
         "org_events",
+        "event_subscriptions",
+        "pull",
         "signed_bundles",
         "member_profiles",
         "direct_messages",
