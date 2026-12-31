@@ -67,6 +67,40 @@ fn together(base: &str, one: &str, other: &str, one_stands: bool) -> Option<Stri
     }
 }
 
+/// What is another in a text than it was: the lines that went, each after `- `, and those that came,
+/// each after `+ `, place by place. `None` where the two have nothing in common, or too little to
+/// be compared: then all of it is new.
+pub fn changed_lines(before: &str, after: &str) -> Option<String> {
+    let ended = |text: &str| format!("{}\n", text.trim_end_matches('\n'));
+    let (before, after) = (ended(before), ended(after));
+    let mut names = Names::default();
+    let (old, new) = (names.known(&before), names.known(&after));
+    let places = kept(&old.names, &new.names)?;
+    let stays = |(was, now): (usize, Option<usize>)| Some((was, now?));
+    let stays: Vec<(usize, usize)> = places.into_iter().enumerate().filter_map(stays).collect();
+    let written = |(was, _): &(usize, usize)| !old.span(*was, *was + 1).trim().is_empty();
+    if !stays.iter().any(written) {
+        return None;
+    }
+    let mut changed = String::new();
+    let (mut from, mut from_new) = (0, 0);
+    for (was, now) in stays.into_iter().chain([(old.names.len(), new.names.len())]) {
+        let (gone, came) = (old.span(from, was), new.span(from_new, now));
+        if !changed.is_empty() && !(gone.is_empty() && came.is_empty()) {
+            changed.push('\n');
+        }
+        for (mark, lines) in [("- ", gone), ("+ ", came)] {
+            for line in lines.lines() {
+                changed.push_str(mark);
+                changed.push_str(line);
+                changed.push('\n');
+            }
+        }
+        (from, from_new) = (was + 1, now + 1);
+    }
+    Some(changed)
+}
+
 /// Where something stands in one text, and where the same stands in the other.
 pub(crate) type Pair = (Range<usize>, Range<usize>);
 

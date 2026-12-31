@@ -15,6 +15,7 @@ mod followed;
 mod html;
 mod lists;
 mod together;
+mod told;
 mod words;
 
 use std::collections::{BTreeSet, HashMap};
@@ -73,6 +74,9 @@ pub struct Incoming {
     pub said: Said,
     /// The file its text lies in, where it was too long to be sent as one.
     pub text_in: Option<String>,
+    /// What it says to whoever does not know its kind, where that is no text here and its fields
+    /// do not say the same.
+    pub otherwise: Option<String>,
 }
 
 /// What was taken out before something left.
@@ -213,7 +217,15 @@ impl Said {
                 _ => said.text = Some(content.or(within).unwrap_or_default().to_owned()),
             }
         }
-        Some(Incoming { said, text_in })
+        let otherwise = content.filter(|text| {
+            let within = said.payload.get("content").and_then(Value::as_str);
+            said.text.is_none() && within != Some(*text) && words::of(&said.payload) != **text
+        });
+        Some(Incoming {
+            otherwise: otherwise.map(str::to_owned),
+            said,
+            text_in,
+        })
     }
 
     /// The kind of what was published without one, with the fields that kind has here.

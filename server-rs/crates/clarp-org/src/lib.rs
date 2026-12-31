@@ -7,6 +7,7 @@
 pub mod cases;
 pub mod crypto;
 pub mod egress;
+pub mod follow;
 pub mod gate;
 pub mod link;
 pub mod merge;
@@ -15,7 +16,6 @@ pub mod policy;
 pub mod room;
 pub mod said;
 pub mod shield;
-pub mod sync;
 
 pub use cases::{CaseResult, RoomShieldCases, check_room_shield};
 pub use crypto::{
@@ -29,7 +29,7 @@ pub use model::{
     OwnerDecides,
     PolicyBundle, RoutingPolicy,
 };
-pub use link::{Begun, Conflict as Apart, First, OrgLink, Pending, Role, State as LinkState, Upload};
+pub use link::{Begun, Conflict, First, OrgLink, Pending, Role, State as LinkState, Upload};
 pub use policy::{EffectivePolicy, ToolDecision};
 pub use room::{
     DEFAULT_MAX_HOPS, Heard, NotTaken, Quiet, RoomMemory, RoomMessage, Seat, Stopped, StoppedBy,
@@ -37,14 +37,16 @@ pub use room::{
 };
 pub use said::{Followed, Incoming, Said, TakenOut};
 pub use shield::{
-    Capability, CapabilityProfile, TrustTier, audit_signals, envelope, envelope_header,
-    format_attributed_turn, frame_tool_output, plain_name, quoted, who,
+    Capability, CapabilityProfile, Outside, TrustTier, audit_signals, envelope, envelope_header,
+    format_attributed_turn, frame_tool_output, made_by, plain_name, quoted, who,
 };
-pub use sync::{Asking, Conflict, Held, OrgSync, Push};
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod egress_tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod follow_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod link_tests;
@@ -58,7 +60,5 @@ mod room_tests;
 mod said_tests;
 #[cfg(test)]
 mod shield_tests;
-#[cfg(test)]
-mod sync_tests;
 #[cfg(test)]
 mod tests;

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
-use crate::link::{Begun, Conflict, First, INTERNAL, OrgLink, Pending, Role, State, Upload};
+use crate::link::{Begun, Conflict, First, OrgLink, Pending, Role, State, Upload};
 use crate::said::TakenOut;
 
 fn shared() -> OrgLink {

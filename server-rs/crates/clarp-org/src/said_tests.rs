@@ -83,7 +83,7 @@ fn every_kind_comes_back_as_it_was_sent() {
         let there = answered(&sent.to_wire());
         let back = Said::from_wire(&there).expect("something that is read");
         assert_eq!(back.said, sent);
-        assert_eq!(back.text_in, None);
+        assert_eq!((back.text_in, back.otherwise), (None, None));
         // Whoever does not know the kind has something to read, or the file.
         let words = there["content"].as_str().unwrap();
         assert!(
@@ -114,6 +114,18 @@ fn a_text_that_went_as_a_file_says_which_file_it_is_in() {
     let back = Said::from_wire(&answered(&sent)).unwrap();
     assert_eq!(back.text_in.as_deref(), Some("med_text"));
     assert_eq!((back.said.kind.as_str(), back.said.text), ("document", None));
+}
+
+#[test]
+fn a_text_that_came_as_a_kind_nobody_knows_here_is_not_lost() {
+    let transcript = json!({
+        "id": "art_1", "revision": 1, "title": "Call", "content_type": "text/markdown",
+        "content": "Bob: on Monday.", "media_id": null, "artifact_kind": "call_transcript",
+        "payload": { "call_id": "call_1" },
+    });
+    let read = Said::from_wire(&transcript).unwrap();
+    assert_eq!((read.said.kind.as_str(), &read.said.text), ("call_transcript", &None));
+    assert_eq!(read.otherwise.as_deref(), Some("Bob: on Monday."));
 }
 
 #[test]

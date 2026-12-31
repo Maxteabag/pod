@@ -87,6 +87,16 @@ pub enum RoomAction {
     SearchArtifacts { words: String },
     ReadArtifact { id: String },
     Publish { title: String, content: String },
+    /// Has other words stand in an artifact where these stand now. The rest of it stays as it is,
+    /// so that nothing is lost of what the model was not shown.
+    Change { id: String, was: String, now: String },
+}
+
+impl RoomAction {
+    /// Whether others see that it was done.
+    pub fn goes_out(&self) -> bool {
+        matches!(self, Self::Publish { .. } | Self::Change { .. })
+    }
 }
 
 /// What only the owner can let happen, in words made safe to show them.
@@ -142,6 +152,12 @@ impl CapabilityProfile {
                         content: asked.content.clone(),
                     },
                 ))
+            }
+            "change_org_artifact" if !asked.title.trim().is_empty() => {
+                artifact_id(target).map(|id| {
+                    let (was, now) = (asked.title.clone(), asked.content.clone());
+                    (Capability::ChangeOrgArtifact, RoomAction::Change { id, was, now })
+                })
             }
             _ => None,
         };

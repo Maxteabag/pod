@@ -1,6 +1,6 @@
 //! Three versions of a text made into one.
 
-use crate::merge::{lines, still_there};
+use crate::merge::{changed_lines, lines, still_there};
 
 fn merged(base: &str, one: &str, other: &str) -> Option<String> {
     let there = lines(base, one, other);
@@ -171,4 +171,19 @@ fn nothing_either_one_wrote_is_ever_left_out_of_what_is_merged() {
         }
     }
     assert!(merged_ones > 500 && undecided > 500, "{merged_ones} {undecided}");
+}
+
+#[test]
+fn what_changed_is_told_line_by_line() {
+    let before = "The plan\n\nWe meet on Friday.\nAt ten.\n\nBring a pen.\n";
+    let after = "The plan\n\nWe meet on Thursday.\nAt ten.\n\nBring a pen.\nAnd paper.";
+    let changed = changed_lines(before, after).unwrap();
+    assert_eq!(changed, "- We meet on Friday.\n+ We meet on Thursday.\n\n+ And paper.\n");
+    assert_eq!(changed_lines(after, after).as_deref(), Some(""));
+    // How the last line ends is no change.
+    assert_eq!(changed_lines("One.", "One.\n").as_deref(), Some(""));
+    assert_eq!(changed_lines("One.\nTwo.", "Two.").as_deref(), Some("- One.\n"));
+    // Nothing of it stands there any more, and what does is no more than an empty line.
+    assert_eq!(changed_lines("One.\n\nTwo.", "Three.\n\nFour."), None);
+    assert_eq!(changed_lines("", "New."), None);
 }

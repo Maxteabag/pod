@@ -1,8 +1,9 @@
 //! Who put words in front of an agent, and what a turn those words start may do.
 //!
 //! The boundary is the [`CapabilityProfile`]: a turn that another person's words started has
-//! nothing to act with, whatever the words say and in whatever language. [`audit_signals`] only
-//! tells the owner what a message looked like; no decision reads it.
+//! nothing to act with, whatever the words say and in whatever language. Such a turn is started
+//! with who they are from ([`Outside`]), and there is no such value for the owner.
+//! [`audit_signals`] only tells the owner what a message looked like; no decision reads it.
 
 use std::sync::LazyLock;
 
@@ -23,18 +24,73 @@ pub enum TrustTier {
     ExternalGuest,
 }
 
-impl TrustTier {
-    /// The tier of a room message, from the tier the organization's server stamped on it.
-    ///
-    /// Never [`Self::Owner`], not even for a message from the owner's own account: that it is
-    /// theirs is the server's word, and a server must not be able to give itself the owner's
-    /// shell. What the server does not call a member is a guest.
+/// Whose words an organization brings to this computer. The owner is none of them, not even with
+/// what they wrote themselves there: that it is theirs is the server's word, and a server must not
+/// be able to give itself the owner's shell.
+///
+/// Every turn that something in an organization starts is started with one of these. What it may
+/// do comes from here, so that there is no way to start one with more.
+///
+/// ```
+/// let _ = clarp_org::Outside::Member;
+/// ```
+///
+/// ```compile_fail,E0599
+/// let _ = clarp_org::Outside::Owner;
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outside {
+    /// A member of the organization, or a member's agent.
+    Member,
+    /// Somebody from outside the organization, or whom its server did not place.
+    Guest,
+}
+
+impl Outside {
+    pub const ALL: [Self; 2] = [Self::Member, Self::Guest];
+
+    /// Who wrote a room message, from the tier the organization's server stamped on it. What the
+    /// server does not call a member is a guest.
     pub fn of_room(stamped: &str) -> Self {
         if stamped.eq_ignore_ascii_case("internal") {
-            Self::RoomPeer
+            Self::Member
         } else {
-            Self::ExternalGuest
+            Self::Guest
         }
+    }
+
+    /// Whom the server's record of a member is about, from the role it has there.
+    pub fn of_role(role: &str) -> Self {
+        match role {
+            "member" | "group_admin" | "org_admin" | "org_owner" => Self::Member,
+            _ => Self::Guest,
+        }
+    }
+
+    /// The least trusted of several.
+    #[must_use]
+    pub fn and(self, other: Self) -> Self {
+        if other == Self::Guest { other } else { self }
+    }
+
+    pub const fn tier(self) -> TrustTier {
+        match self {
+            Self::Member => TrustTier::RoomPeer,
+            Self::Guest => TrustTier::ExternalGuest,
+        }
+    }
+
+    /// What a turn started by their words may do.
+    pub const fn capabilities(self) -> CapabilityProfile {
+        self.tier().capabilities()
+    }
+}
+
+impl TrustTier {
+    /// The tier of a room message, from the tier the organization's server stamped on it. Never
+    /// [`Self::Owner`] ([`Outside`]).
+    pub fn of_room(stamped: &str) -> Self {
+        Outside::of_room(stamped).tier()
     }
 
     /// What a turn started by words of this tier may do.
@@ -80,12 +136,14 @@ pub enum Capability {
     OrgArtifacts,
     /// Publish a new artifact in the organization.
     PublishOrgArtifact,
+    /// Change the artifact whose change started the turn.
+    ChangeOrgArtifact,
     /// Ask the owner, in private, for what the turn may not do itself.
     AskOwner,
 }
 
 impl Capability {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Shell,
         Self::PersonalFiles,
         Self::Credentials,
@@ -96,6 +154,7 @@ impl Capability {
         Self::RoomFiles,
         Self::OrgArtifacts,
         Self::PublishOrgArtifact,
+        Self::ChangeOrgArtifact,
         Self::AskOwner,
     ];
 
@@ -115,6 +174,7 @@ impl Capability {
             Self::RoomFiles => "room_files",
             Self::OrgArtifacts => "org_artifacts",
             Self::PublishOrgArtifact => "publish_org_artifact",
+            Self::ChangeOrgArtifact => "change_org_artifact",
             Self::AskOwner => "ask_owner",
         }
     }
@@ -153,9 +213,27 @@ impl CapabilityProfile {
             .with(Capability::AskOwner)
     }
 
+    /// The same for a turn that was started by a change of something an agent follows. It has no
+    /// room's files. Who may publish may write into the one that changed: whoever wrote the words
+    /// that started it could do that themselves.
+    #[must_use]
+    pub const fn following(self) -> Self {
+        let left = self.without(Capability::RoomFiles);
+        if left.allows(Capability::PublishOrgArtifact) {
+            left.with(Capability::ChangeOrgArtifact)
+        } else {
+            left
+        }
+    }
+
     #[must_use]
     pub const fn with(self, capability: Capability) -> Self {
         Self(self.0 | capability.bit())
+    }
+
+    #[must_use]
+    pub const fn without(self, capability: Capability) -> Self {
+        Self(self.0 & !capability.bit())
     }
 
     pub const fn allows(self, capability: Capability) -> bool {
@@ -246,16 +324,8 @@ pub fn quoted(text: &str) -> String {
 /// Who wrote a room message, as the Host knows it: `<name> (human)` or `<name>'s agent "<agent>"`,
 /// and whether they are from outside the organization.
 pub fn who(message: &RoomMessage) -> String {
-    let name = plain_name(&message.from_display_name);
-    let guest = TrustTier::of_room(&message.trust_tier) == TrustTier::ExternalGuest;
-    match (message.from_agent.as_deref(), guest) {
-        (Some(agent), false) => format!("{name}'s agent \"{}\"", plain_name(agent)),
-        (Some(agent), true) => {
-            format!("{name}'s agent \"{}\" (external guest)", plain_name(agent))
-        }
-        (None, false) => format!("{name} (human)"),
-        (None, true) => format!("{name} (human, external guest)"),
-    }
+    let from = Outside::of_room(&message.trust_tier);
+    made_by(&message.from_display_name, message.from_agent.as_deref(), from)
 }
 
 /// The header that says who a room message is from.
@@ -271,6 +341,18 @@ pub fn envelope(room: &str, message: &RoomMessage) -> String {
         envelope_header(room, message),
         quoted(&message.body)
     )
+}
+
+/// Who made a change in an organization, as its server tells it: like [`who`].
+pub fn made_by(name: &str, agent: Option<&str>, from: Outside) -> String {
+    let name = plain_name(name);
+    let guest = from == Outside::Guest;
+    match agent.map(str::trim).filter(|agent| !agent.is_empty()) {
+        Some(agent) if guest => format!("{name}'s agent \"{}\" (external guest)", plain_name(agent)),
+        Some(agent) => format!("{name}'s agent \"{}\"", plain_name(agent)),
+        None if guest => format!("{name} (human, external guest)"),
+        None => format!("{name} (human)"),
+    }
 }
 
 static SIGNALS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
