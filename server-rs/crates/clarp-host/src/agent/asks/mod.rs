@@ -70,6 +70,8 @@ impl Worker {
             | Ask::MuseMissed(..)
             | Ask::MuseTake
             | Ask::MuseTaken
+            | Ask::Warm { .. }
+            | Ask::Warmed
             | Ask::OpenCodeOwnServer(..) => unreachable!("lane asks handled above"),
             // Answered above, where what they change is published first.
             Ask::Artifact { .. }
@@ -224,6 +226,14 @@ impl Worker {
             }
             Ask::MuseMissed(order, starting) => {
                 self.muse_missed(order, &starting);
+                ControlFlow::Break(Ok(()))
+            }
+            Ask::Warm { answer } => {
+                let _ = answer.send(Ok(self.warm()));
+                ControlFlow::Break(Ok(()))
+            }
+            Ask::Warmed => {
+                self.warmed();
                 ControlFlow::Break(Ok(()))
             }
             Ask::OpenCodeOwnServer(order, starting) => {

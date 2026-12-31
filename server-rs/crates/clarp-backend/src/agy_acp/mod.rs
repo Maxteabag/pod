@@ -210,6 +210,7 @@ pub fn order(spec: &TurnSpec) -> Order {
         attachments: attached(&told::without_restored(&spec.prompt)),
         silence_ms: 0,
         stays: false,
+        prepare: false,
         uuid: takeover::attempt_prompt_uuid(
             &spec.agent_id,
             spec.turn,

@@ -42,6 +42,7 @@ impl Worker {
             steer_pending: Vec::new(),
             muse: muse_lane::State::default(),
             opencode: opencode_lane::OpenCode::default(),
+            ahead: warm::State::default(),
             setup,
             actor: None,
             tx,

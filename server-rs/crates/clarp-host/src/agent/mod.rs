@@ -223,6 +223,7 @@ mod claude_lane;
 mod muse_lane;
 mod native_goal;
 mod opencode_lane;
+mod warm;
 mod while_busy;
 
 // The sections of the agent's thread, each in its own file; what they offer the rest of the
@@ -258,6 +259,7 @@ use replies::*;
 pub use unopened::*;
 
 use clarp_kernel::while_busy::{Done as BusyDone, WhileBusy};
+pub use warm::Warm;
 pub use while_busy::{Busy, Plan};
 
 /// What an agent is doing, as anyone may read it at any time without asking the agent.
@@ -568,6 +570,8 @@ struct Worker {
     muse: muse_lane::State,
     /// The agent's OpenCode lane, for an agent of OpenCode or DeepSeek (issue 763).
     opencode: opencode_lane::OpenCode,
+    /// The agent's lane, started ahead of a turn.
+    ahead: warm::State,
     setup: Setup,
     actor: Option<Actor>,
     /// The way to this thread, for the turns' threads.

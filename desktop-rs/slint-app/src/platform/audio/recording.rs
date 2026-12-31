@@ -20,6 +20,9 @@ impl Audio {
             self.notices.push(Notice::Error(clarp_core::tr!("Could not send. Check the connection and try again.")));
             return;
         }
+        if let Some(app) = crate::app() {
+            app.engine.borrow().warm_on_intent(&session);
+        }
         self.quiet();
         let live_pipe = match (self.base.clone(), self.live_path.clone()) {
             (Some(base), Some(path)) if !self.token.is_empty() => Some(self.live.start(

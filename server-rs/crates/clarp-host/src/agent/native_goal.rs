@@ -87,7 +87,7 @@ impl Worker {
         Lane::of(&self.setup.profile.run_dir, &self.setup.record.agent_id)
     }
 
-    fn native_login(&self) -> Login {
+    pub(super) fn native_login(&self) -> Login {
         Login {
             lock: self
                 .setup
@@ -589,4 +589,4 @@ impl Worker {
 
 #[path = "native_goal_watch.rs"]
 mod watch;
-use watch::reap;
+pub(super) use watch::reap;

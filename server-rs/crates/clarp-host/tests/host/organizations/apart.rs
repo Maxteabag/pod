@@ -225,3 +225,73 @@ fn agents_of_two_organizations_and_ones_own_are_kept_apart_on_one_computer() {
         assert!(!org.knows(DIARY), "{} was told", org.org_id);
     }
 }
+
+/// A lane is started ahead of a message for the person who writes it. An agent starts none: not
+/// across the line, not of its fellows, not its own. Nor does the person where the organization
+/// the agent works for would refuse the message.
+#[test]
+fn no_lane_is_started_ahead_across_organizations_nor_where_a_turn_would_be_refused() {
+    let (alpha, beta) = (OrgServer::start(ALPHA), OrgServer::start(BETA));
+    let mut alice = Computer::new("apart-warm");
+    for org in [&alpha, &beta] {
+        joins(&alice, org, &org.person("alice", "admin"));
+    }
+    let works_for = [
+        ("agent-alice", Some(ALPHA)),
+        ("agent-ally", Some(ALPHA)),
+        ("agent-beta", Some(BETA)),
+        ("agent-own", None),
+    ];
+    for (name, org_id) in works_for {
+        alice.agent(name, org_id);
+        alice.host().send(name, "Hello.", &format!("d-{name}"));
+        wait_for("its first turn", || alice.host().state(name) == "done");
+    }
+    // The person has their Codex kept from now on.
+    let config = alice.place.root.join("config");
+    std::fs::create_dir_all(config.join("clarp-host")).unwrap();
+    let settings = config.join("clarp-host/config.toml");
+    std::fs::write(settings, "codex_chat_lane = true\n").unwrap();
+    let codex = alice.place.root.join("codex");
+    let world = [
+        ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
+        ("XDG_CONFIG_HOME", config.to_str().unwrap()),
+    ];
+    alice.host.take().unwrap().kill();
+    alice.host = Some(alice.place.start_in(OWNER, &[], &world));
+
+    let tools = clarp_host::tool_token(OWNER);
+    for (asks, of, why) in [
+        ("agent-alice", "agent-beta", "other_organization"),
+        ("agent-alice", "agent-own", "other_organization"),
+        ("agent-own", "agent-alice", "other_organization"),
+        ("agent-beta", "agent-alice", "other_organization"),
+        ("agent-alice", "agent-ally", "owner_only"),
+        ("agent-alice", "agent-alice", "owner_only"),
+    ] {
+        let turn = alice.token_of(asks);
+        let path = format!("/agents/{of}/warm");
+        let turn = [("X-Clarp-Turn", turn.as_str())];
+        let answer = fetch(alice.host(), &tools, "POST", &path, &turn, b"");
+        let said: Value = serde_json::from_slice(&answer.body).unwrap();
+        assert_eq!(
+            (answer.status, &said["error"]),
+            (403, &json!(why)),
+            "{asks} warms {of}: {said}"
+        );
+    }
+
+    // The person warms it, until their computer leaves the organization it works for.
+    let warm = || {
+        let asked = alice.host().ask("POST", "/agents/agent-beta/warm", None);
+        assert_eq!(asked.0, 200, "{asked:?}");
+        asked.1
+    };
+    assert_eq!(warm(), json!({ "ok": true, "warming": true }));
+    alice.org(&["leave", "--org", BETA]).done();
+    wait_for("that start to be over", || warm()["reason"] != "starting");
+    assert_eq!(
+        warm(),
+        json!({ "ok": true, "warming": false, "reason": "lane_off" })
+    );
+}

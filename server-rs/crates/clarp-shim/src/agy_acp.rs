@@ -519,6 +519,13 @@ fn run_turn(turn: &mut Turn, order: &Order, cwd: &str) -> Result<Outcome> {
         }
         session
     };
+    if order.prepare {
+        // Opened ahead of its turn: nothing is asked, and the lane keeps it for that turn.
+        if turn.stopping.is_none() {
+            turn.reusable = Some((session, initialized));
+        }
+        return Ok(Outcome::Answered);
+    }
     let text = if meta.is_some() || order.headed.is_empty() {
         &order.prompt
     } else {

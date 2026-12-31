@@ -5,6 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // `POST /agents/{session}/warm`: an agent's lane started while its user still writes.
+    ("agent_warm_on_intent", 347),
     // `/orgs` and `POST /agent-org`: organizations this computer belongs to, any number of them
     // at once, and which of them each agent works for.
     ("multi_org", 346),

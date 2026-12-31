@@ -1,10 +1,12 @@
 //! Keep the ACP transport only. Each attempt still owns its usual shim,
 //! driver, stop signal, steering, spool and terminal receipt.
 use std::fs::{self, OpenOptions};
-use std::io::{self, BufRead, BufReader};
+use std::io::{self, BufRead, BufReader, Write as _};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, Instant};
 
 use clarp_actor::ShimOrder;
 use clarp_shim::lane::{Claim, key};
@@ -14,6 +16,23 @@ use sha2::{Digest, Sha256};
 use super::{Endpoint, Place, Settings, TURN_FILE_ENV, Tool};
 use crate::launcher::Launcher;
 use crate::turn_identity::TURN_ENV;
+
+/// How often the driver that opens a conversation ahead of its turn is looked at.
+const DRIVER_LOOK: Duration = Duration::from_millis(20);
+
+/// What tells the driver of `order` which lane to run on, and as which attempt.
+fn lease(endpoint: &Endpoint, digest: &str, order: &ShimOrder) -> (String, String) {
+    let claim = Claim {
+        turn: order.turn.0,
+        attempt: order.attempt,
+        spool: order.spool.clone(),
+        socket: order.socket.clone(),
+    };
+    (
+        "CLARP_AGY_LANE".into(),
+        json!({ "socket": endpoint.socket(), "digest": digest, "claim": claim }).to_string(),
+    )
+}
 
 pub(crate) struct Start {
     pub run: PathBuf,
@@ -136,6 +155,80 @@ impl Start {
         }
     }
 
+    /// Starts the lane before there is a turn, and has the driver open the conversation on it, as
+    /// that turn's would: `order` and its `words` are a turn's with no message. The driver sends
+    /// nothing. One that has not opened it within `most` is ended, and the lane leaves with it.
+    pub(crate) fn warm(
+        &self,
+        launcher: &Launcher,
+        mut order: ShimOrder,
+        words: &[u8],
+        most: Duration,
+    ) -> io::Result<()> {
+        let mut input: Value = serde_json::from_slice(words)?;
+        input["prepare"] = json!(true);
+        order.stdin_file = self
+            .run
+            .join(format!("agy-ahead-{}.json", crate::ids::hex(8)));
+        // No turn runs: what a tool of the lane's would read of one names none.
+        order.env.push((TURN_ENV.into(), "none".into()));
+        let mut file = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(&order.stdin_file)?;
+        let opened = writeln!(file, "{input}").and_then(|()| self.open(launcher, &mut order, most));
+        let _ = fs::remove_file(&order.stdin_file);
+        opened
+    }
+
+    fn open(&self, launcher: &Launcher, order: &mut ShimOrder, most: Duration) -> io::Result<()> {
+        let until = Instant::now() + most;
+        let endpoint = Endpoint::of(Tool::Agy, &self.run, &self.agent);
+        let settings = Settings::read();
+        let idle = settings.idle_ms_for(Tool::Agy);
+        let Some((session, digest)) = self.fit(order, idle)? else {
+            return Ok(());
+        };
+        if session.is_empty() {
+            return Ok(());
+        }
+        let place = endpoint.place(
+            &self.run,
+            Some(&session),
+            &digest,
+            |s| !s.available,
+            settings.room(),
+            false,
+        )?;
+        let Place::Free(admission) = place else {
+            return Ok(());
+        };
+        self.spawn(launcher, order, &endpoint, &digest, idle)?;
+        admission.visible();
+        order.env.push(lease(&endpoint, &digest, order));
+        let mut driver = clarp_child::command(launcher.shim())
+            .args(&order.args)
+            .envs(order.env.iter().map(|(name, value)| (name, value)))
+            .current_dir(&order.cwd)
+            .stdin(fs::File::open(&order.stdin_file)?)
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .spawn()?;
+        while Instant::now() < until {
+            match driver.try_wait()? {
+                Some(status) if status.success() => return Ok(()),
+                Some(status) => {
+                    return Err(io::Error::other(format!("its driver ended: {status}")));
+                }
+                None => std::thread::sleep(DRIVER_LOOK),
+            }
+        }
+        let _ = driver.kill();
+        let _ = driver.wait();
+        Err(io::Error::other("the conversation was not open in time"))
+    }
+
     fn offer(
         &self,
         launcher: &Launcher,
@@ -184,19 +277,7 @@ impl Start {
                 admission.visible();
             }
         }
-        let claim = Claim {
-            turn: order.turn.0,
-            attempt: order.attempt,
-            spool: order.spool.clone(),
-            socket: order.socket.clone(),
-        };
-        order.env.push((
-            "CLARP_AGY_LANE".into(),
-            json!({
-                "socket": endpoint.socket(), "digest": digest, "claim": claim,
-            })
-            .to_string(),
-        ));
+        order.env.push(lease(endpoint, &digest, order));
         Ok(reused)
     }
 

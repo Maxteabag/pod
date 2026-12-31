@@ -241,6 +241,8 @@ pub(super) fn refuse_for(
                 // Its answer is dropped: the launch that asked takes that as a no.
                 | Ask::ClaudeLane(_)
                 | Ask::CodexLaneFull(..)
+                | Ask::Warm { .. }
+                | Ask::Warmed
                 // An agent that is gone runs no attempt.
                 | Ask::MuseMissed(..)
                 | Ask::MuseTake

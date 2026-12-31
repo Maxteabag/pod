@@ -391,6 +391,7 @@ impl Lane {
                 return Ok(false);
             }
             Request::Probe => self.probe(),
+            Request::Load => self.load_ahead(),
             Request::Reserve { claim, token } => self.reserve(claim, token.as_deref()),
             Request::Prompt {
                 claim,
@@ -610,6 +611,14 @@ impl Lane {
         self.apply_goal(goal);
         self.uncertain_goal = false;
         Ok(())
+    }
+
+    fn load_ahead(&mut self) -> io::Result<()> {
+        if self.slot.claim().is_some() || self.thread.is_empty() {
+            return Ok(());
+        }
+        self.use_login()?;
+        self.load()
     }
 
     fn load(&mut self) -> io::Result<()> {

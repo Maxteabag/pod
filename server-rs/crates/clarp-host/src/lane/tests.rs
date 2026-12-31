@@ -468,6 +468,22 @@ fn a_changed_login_is_told_by_its_type_and_a_reply_without_state_by_its_words() 
 }
 
 #[test]
+fn a_look_for_a_place_counts_every_lane_and_asks_none_to_leave() {
+    let run = run_dir("a-place");
+    let idle = FakeLane::start(&run, "a", status("ta", "d", 30, false));
+    let busy = FakeLane::start(&run, "b", status("tb", "d", 0, true));
+    let own = Endpoint::of(Tool::Codex, &run, "new");
+    assert!(own.has_a_place(&run, counted(3)));
+    assert!(!own.has_a_place(&run, counted(2)));
+    assert!(own.has_a_place(&run, in_bytes(3 * CODEX_LANE)));
+    assert!(!own.has_a_place(&run, in_bytes(3 * CODEX_LANE - 1)));
+    for lane in [&idle, &busy] {
+        assert!(lane.asked().iter().all(|asked| asked == "inspect"));
+    }
+    std::fs::remove_dir_all(&run).unwrap();
+}
+
+#[test]
 fn the_budget_counts_what_each_lane_weighed_and_the_new_one_at_its_typical_size() {
     let run = run_dir("bytes");
     let weighed = |idle_ms: u64, busy: bool| {
