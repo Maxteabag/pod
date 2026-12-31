@@ -98,8 +98,7 @@ impl Scene {
         self.host
             .agent_asks(name, Method::GET, "/server-info", Value::Null)
             .await;
-        let private = json!({ "session": name, "text": format!("Remember {PRIVATE}.") });
-        done(self.host.asks(Method::POST, "/send", private).await);
+        self.host.tells(name, &format!("Remember {PRIVATE}.")).await;
     }
 
     async fn asks_to_follow(&self, by: &str, what: Value) -> (u16, Value) {

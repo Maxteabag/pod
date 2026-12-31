@@ -190,6 +190,20 @@ impl Host {
         own_ask(&self.app, &call, false, method, path, body).await
     }
 
+    /// The owner says this to an agent, and the turn it gets for that is over: at once, since
+    /// there is no tool here that would run it. Its chat stays as it is then.
+    pub(crate) async fn tells(&self, session: &str, text: &str) {
+        let said = json!({ "session": session, "text": text });
+        done(self.asks(Method::POST, "/send", said).await);
+        let log = format!("/log?session={session}");
+        until("the turn to be over", async || {
+            let log = done(self.asks(Method::GET, &log, Value::Null).await);
+            let mut said = log["turns"].as_array().unwrap().iter();
+            said.any(|one| one["text"] == text && one["turn"]["ended_at_ms"].is_number())
+        })
+        .await;
+    }
+
     /// `pod-admin` with these words: from a turn of this agent's, or by the owner (`""`).
     pub(crate) async fn admin(&self, session: &str, words: &[&str]) -> Printed {
         self.tool(session, "pod-admin", words).await

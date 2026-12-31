@@ -97,8 +97,7 @@ impl Scene {
         // It had its turn, so that what follows is not the first thing it hears.
         host.agent_asks(HERS, Method::GET, "/server-info", Value::Null)
             .await;
-        let private = json!({ "session": HERS, "text": format!("Remember {PRIVATE}.") });
-        done(host.asks(Method::POST, "/send", private).await);
+        host.tells(HERS, &format!("Remember {PRIVATE}.")).await;
         let scene = Self {
             host,
             org,
