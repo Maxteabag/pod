@@ -1,0 +1,406 @@
+//! What an artifact says, on its way to an organization and back.
+
+use serde_json::{Map, Value, json};
+
+use crate::egress::Scrub;
+use crate::said::{Named, Said, files_in, renamed};
+
+const MAIL: &str = "alice@example.test";
+
+fn key() -> String {
+    format!("ghp_{}", "abcdefghij1234567890")
+}
+
+fn said(kind: &str, payload: Value) -> Said {
+    let Value::Object(payload) = payload else {
+        panic!("a payload is an object");
+    };
+    Said::new(kind, "Work", "What it is", "v1", payload, None)
+}
+
+fn document(text: &str) -> Said {
+    said("document", json!({ "content": text, "format": "markdown" }))
+}
+
+/// A podcast with chapters of their own files, pictures and a transcript.
+fn podcast() -> Said {
+    let chapter = |at: usize| {
+        json!({ "title": format!("Part {at}, {MAIL}"), "start_ms": 0, "duration_ms": 1_000,
+                "url": format!("/v1/media/med_part{at}"),
+                "thumbnail_url": format!("/v1/media/med_picture{at}") })
+    };
+    said(
+        "audio",
+        json!({
+            "url": "/v1/media/med_whole", "mime_type": "audio/mpeg", "file_name": "talk.mp3",
+            "thumbnail_url": "/v1/media/med_cover", "duration_ms": 3_000, "size_bytes": 48_211,
+            "chapters": [chapter(1), chapter(2), chapter(3)],
+            "chapter_sections": [{ "title": "Act I", "first_chapter_index": 0 }],
+            "transcript": format!("Write to {MAIL}.\nWith {}.", key()),
+        }),
+    )
+}
+
+/// As the organization's server answers what it was given, with its own fields beside it.
+fn answered(sent: &Map<String, Value>) -> Value {
+    let mut answered = sent.clone();
+    answered.insert("id".to_owned(), json!("art_1"));
+    answered.insert("revision".to_owned(), json!(1));
+    Value::Object(answered)
+}
+
+fn every_kind() -> Vec<Said> {
+    let page = |payload: Value| {
+        let Value::Object(payload) = payload else {
+            panic!("a payload is an object");
+        };
+        let page = "<h1>One</h1>\n<img src=\"/v1/media/med_a\">".to_owned();
+        Said::new("html_form", "Work", "", "", payload, Some(page))
+    };
+    vec![
+        document("# One\n\n![a](/v1/media/med_a)\n"),
+        document(""),
+        said("research", json!({ "content": "One", "sources": [{ "title": "A", "url": "https://example.test" }] })),
+        page(json!({ "version": "1", "read_only": true })),
+        page(json!({ "version": "2", "answer_schema": { "type": "object" }, "read_only": false })),
+        podcast(),
+        said("video", json!({ "url": "/v1/media/med_v", "mime_type": "video/mp4", "file_name": "a.mp4", "duration_ms": 9_000 })),
+        said("file", json!({ "url": "/v1/media/med_f", "mime_type": "application/pdf", "file_name": "a.pdf" })),
+        said("story", json!({ "url": "/v1/media/med_s", "mime_type": "image/png", "metadata": { "media_kind": "image" } })),
+        said("story", json!({ "url": "https://example.test/a", "metadata": { "media_kind": "text" } })),
+        said("data", json!({ "columns": ["a", "b"], "rows": [["x | y", 2], [null, 1.5]], "row_count": 2 })),
+        said("release", json!({ "version": "1.2", "notes": "One\nTwo", "content": "Beside its fields" })),
+        said("code_change", json!({ "repository": "example/app", "diff": "+one\n-two" })),
+        said("countdown", json!({ "target_at": "2027-01-01T00:00:00Z", "time_zone": "UTC" })),
+        said("directory", json!({ "root": "workspace", "relative_path": "notes" })),
+        said("workflow_run", json!({ "provider": "github", "run_id": "1" })),
+    ]
+}
+
+#[test]
+fn every_kind_comes_back_as_it_was_sent() {
+    for sent in every_kind() {
+        let there = answered(&sent.to_wire());
+        let back = Said::from_wire(&there).expect("something that is read");
+        assert_eq!(back.said, sent);
+        assert_eq!(back.text_in, None);
+        // Whoever does not know the kind has something to read, or the file.
+        let words = there["content"].as_str().unwrap();
+        assert!(
+            !words.is_empty() || !there["media_id"].is_null() || sent.text.as_deref() == Some(""),
+            "{there}"
+        );
+    }
+}
+
+#[test]
+fn a_text_stands_once_in_what_is_sent_so_that_it_is_merged_as_a_text() {
+    let sent = document("# One\n").to_wire();
+    assert_eq!((&sent["content"], &sent["content_type"]), (&json!("# One\n"), &json!("text/markdown")));
+    assert_eq!(sent["payload"], json!({ "format": "markdown" }));
+    assert_eq!((&sent["artifact_kind"], &sent["version_label"]), (&json!("document"), &json!("v1")));
+    assert_eq!(sent["media_id"], Value::Null);
+    let sent = podcast().to_wire();
+    assert_eq!((&sent["content"], &sent["content_type"]), (&json!(""), &json!("audio/mpeg")));
+    assert_eq!(sent["media_id"], "med_whole");
+    assert_eq!(sent["payload"]["chapters"][2]["url"], "/v1/media/med_part3");
+}
+
+#[test]
+fn a_text_that_went_as_a_file_says_which_file_it_is_in() {
+    let mut sent = document("long").to_wire();
+    sent.insert("content".to_owned(), json!(""));
+    sent.insert("media_id".to_owned(), json!("med_text"));
+    let back = Said::from_wire(&answered(&sent)).unwrap();
+    assert_eq!(back.text_in.as_deref(), Some("med_text"));
+    assert_eq!((back.said.kind.as_str(), back.said.text), ("document", None));
+}
+
+#[test]
+fn what_members_wrote_without_a_kind_is_read_by_its_type() {
+    let wrote = |content_type: &str, content: &str, media: Value| {
+        let there = json!({
+            "id": "art_1", "revision": 1, "title": "Plan", "summary": "", "content_type": content_type,
+            "content": content, "media_id": media, "artifact_kind": null,
+        });
+        Said::from_wire(&there).unwrap()
+    };
+    assert_eq!(wrote("text/markdown", "# Plan", Value::Null).said.kind, "document");
+    assert_eq!(wrote("text/plain", "Plan", Value::Null).said.text.as_deref(), Some("Plan"));
+    let page = wrote("text/html", "<p>Plan</p>", Value::Null).said;
+    assert_eq!((page.kind.as_str(), &page.payload["read_only"]), ("html_form", &json!(true)));
+    for (content_type, kind) in [
+        ("audio/mpeg", "audio"),
+        ("video/mp4", "video"),
+        ("image/png", "file"),
+        ("application/pdf", "file"),
+    ] {
+        let file = wrote(content_type, "", json!("med_1")).said;
+        assert_eq!((file.kind.as_str(), &file.payload["url"]), (kind, &json!("/v1/media/med_1")));
+        assert_eq!(file.payload["mime_type"], content_type);
+    }
+    assert_eq!(wrote("text/plain", "", json!("med_1")).text_in.as_deref(), Some("med_1"));
+    // What the server says of itself is no artifact.
+    assert_eq!(Said::from_wire(&json!({ "error": "forbidden" })), None);
+}
+
+#[test]
+fn the_files_a_text_names_are_found_wherever_they_stand() {
+    let text = "![a](clarp-media://asset/asset_a-1) /media/asset_b, https://studio.example:7799/media/asset_c?x=1 \
+                /v1/media/med_1 https://other.example/v1/media/med_2 /home/media/folder /media/other";
+    let found: Vec<_> = files_in(text).into_iter().map(|(at, named)| (&text[at], named)).collect();
+    assert_eq!(
+        found,
+        [
+            ("clarp-media://asset/asset_a-1", Named::Here("asset_a-1")),
+            ("/media/asset_b", Named::Here("asset_b")),
+            ("https://studio.example:7799/media/asset_c", Named::Here("asset_c")),
+            ("/v1/media/med_1", Named::There("med_1")),
+        ]
+    );
+    let text = renamed(text, &mut |named| match named {
+        Named::Here(id) => Some(format!("<{id}>")),
+        Named::There(_) => None,
+    });
+    assert!(text.starts_with("![a](<asset_a-1>) <asset_b>, <asset_c>?x=1 /v1/media/med_1"), "{text}");
+}
+
+#[test]
+fn every_text_is_scrubbed_at_any_depth_and_no_address_of_a_file_is() {
+    let (shared, taken_out) = podcast().scrubbed(Scrub::Everything, &|_| false);
+    let whole = shared.to_wire();
+    let whole = Value::Object(whole).to_string();
+    assert!(!whole.contains(MAIL) && !whole.contains(&key()), "{whole}");
+    assert!(whole.contains("med_part2") && whole.contains("med_cover"));
+    // Three chapters and the transcript's address, and its key.
+    assert_eq!(taken_out.count, 5);
+    assert_eq!(taken_out.row(), json!({ "count": 5, "kinds": ["email_address", "github_token"] }));
+    let (shared, taken_out) = podcast().scrubbed(Scrub::AllButContactDetails, &|_| false);
+    assert_eq!((taken_out.count, shared.payload["chapters"][0]["title"].as_str()), (1, Some("Part 1, alice@example.test")));
+}
+
+#[test]
+fn where_it_was_made_is_not_told() {
+    let made = said(
+        "story",
+        json!({
+            "url": "/media/asset_a", "asset_id": "asset_a", "session": "agent-alice",
+            "conversation_id": "c1", "cwd": "/work", "artifact_ids": ["artifact-1"],
+            "metadata": { "media_kind": "image", "source_session": "agent-alice" },
+            "note": "asset_a",
+        }),
+    );
+    let told = made.for_others();
+    assert_eq!(told.payload, *json!({ "url": "/media/asset_a", "metadata": { "media_kind": "image" } }).as_object().unwrap());
+}
+
+// ---- two that wrote at the same time -----------------------------------------------------------
+
+#[test]
+fn texts_are_put_together_and_files_are_one_whole() {
+    let base = document("One\n\nTwo\n\nThree\n");
+    let one = Said { title: "Better".into(), ..document("One!\n\nTwo\n\nThree\n") };
+    let other = Said { summary: "Said anew".into(), ..document("One\n\nTwo\n\nThree!\n") };
+    let there = Said::merged(&base, &one, &other).unwrap();
+    assert_eq!(there.text.as_deref(), Some("One!\n\nTwo\n\nThree!\n"));
+    assert_eq!((there.title.as_str(), there.summary.as_str()), ("Better", "Said anew"));
+    let other = Said { title: "Best".into(), ..document("One?\n\nTwo\n\nThree\n") };
+    assert_eq!(Said::merged(&base, &one, &other), Err(vec!["title", "content"]));
+
+    // Without files it is field by field.
+    let table = |rows: Value, notes: &str| said("data", json!({ "columns": ["a"], "rows": rows, "notes": notes }));
+    let base = table(json!([[1]]), "none");
+    let there = Said::merged(&base, &table(json!([[2]]), "none"), &table(json!([[1]]), "some")).unwrap();
+    assert_eq!(there, table(json!([[2]]), "some"));
+    let two = Said::merged(&base, &table(json!([[2]]), "none"), &table(json!([[3]]), "none"));
+    assert_eq!(two, Err(vec!["payload"]));
+
+    // Of two recordings the one that is sent now stands, with its own chapters.
+    let recording = |file: &str, chapter: &str| {
+        said("audio", json!({ "url": format!("/v1/media/{file}"), "chapters": [{ "title": chapter }] }))
+    };
+    let (base, mine, theirs) = (recording("med_1", "a"), recording("med_2", "b"), recording("med_3", "c"));
+    assert_eq!(Said::merged(&base, &mine, &theirs).unwrap(), mine);
+    let titled = Said { title: "Better".into(), ..base.clone() };
+    let there = Said::merged(&base, &titled, &theirs).unwrap();
+    assert_eq!(there, Said { title: "Better".into(), ..theirs });
+}
+
+#[test]
+fn a_page_that_would_come_apart_is_not_put_together() {
+    let page = |text: &str| Said::new("html_form", "Work", "", "", Map::new(), Some(text.to_owned()));
+    let base = page("<div>\n<p>One</p>\n</div>\n<p>Two</p>\n<p>Three</p>\n");
+    let one = page("<p>One</p>\n<p>Two</p>\n<p>Three</p>\n");
+    let other = page("<div>\n<p>One</p>\n</div>\n<p>Two</p>\n<p>Three!</p>\n");
+    assert!(Said::merged(&base, &one, &other).is_ok());
+    // One closes the box further down, and the other ends the page before that.
+    let one = page("<div>\n<p>One</p>\n<p>Two</p>\n<p>Three</p>\n</div>\n");
+    let other = page("<div>\n<p>One</p>\n</div>\n<p>Two</p>\n<p>Three</p>\n<p>Four</p>\n");
+    if let Ok(there) = Said::merged(&base, &one, &other) {
+        let text = there.text.unwrap();
+        assert_eq!(text.matches("<div>").count(), text.matches("</div>").count(), "{text}");
+    }
+}
+
+// ---- the owner's own text ----------------------------------------------------------------------
+
+/// What the others see of a text of the owner's.
+fn shared(own: &Said) -> Said {
+    own.scrubbed(Scrub::Everything, &|_| false).0
+}
+
+#[test]
+fn the_owners_text_takes_in_what_others_changed_and_keeps_what_was_taken_out() {
+    let own = document(&format!("Plan\n\nWrite to {MAIL} before Friday.\n\nThe key: {}\n\nEnd\n", key()));
+    let there = shared(&own);
+    let text = there.text.clone().unwrap();
+    assert!(!text.contains(MAIL));
+
+    // Another line.
+    let now = Said { text: Some(text.replace("End", "The end, says bob")), ..there.clone() };
+    let came = Said::followed(&own, &there, &now).unwrap();
+    assert_eq!(came.said.text.unwrap(), own.text.clone().unwrap().replace("End", "The end, says bob"));
+    assert!(!came.gave_way);
+
+    // The same line, beside what was taken out.
+    let now = Said { text: Some(text.replace("Friday", "Monday")), ..there.clone() };
+    let came = Said::followed(&own, &there, &now).unwrap();
+    assert_eq!(came.said.text.unwrap(), own.text.clone().unwrap().replace("Friday", "Monday"));
+    assert!(!came.gave_way);
+
+    // Right beside it, and in another place altogether.
+    let now = text.replace("[REDACTED:EMAIL]", "[REDACTED:EMAIL], and to bob,\nand to carol,");
+    let now = Said { text: Some(now), ..there.clone() };
+    let came = Said::followed(&own, &there, &now).unwrap();
+    let with_others = format!("{MAIL}, and to bob,\nand to carol,");
+    assert_eq!(came.said.text.unwrap(), own.text.clone().unwrap().replace(MAIL, &with_others));
+    assert!(!came.gave_way);
+    let line = "Write to [REDACTED:EMAIL] before Friday.\n\n";
+    let now = format!("{line}{}", text.replace(line, ""));
+    let now = Said { text: Some(now), ..there.clone() };
+    let came = Said::followed(&own, &there, &now).unwrap();
+    let begins = format!("Write to {MAIL} before Friday.\n\nPlan\n\nThe key: {}", key());
+    assert!(came.said.text.unwrap().starts_with(&begins));
+    assert!(!came.gave_way);
+
+    // What stood there itself: theirs stands, and the owner is told.
+    let now = Said { text: Some(text.replace("[REDACTED:EMAIL]", "bob")), ..there.clone() };
+    let came = Said::followed(&own, &there, &now).unwrap();
+    let text = came.said.text.unwrap();
+    assert!(text.contains("Write to bob before Friday.") && text.contains(&key()), "{text}");
+    assert!(came.gave_way);
+
+    // An address somebody there wrote is theirs, and is no reason to stop.
+    let now = Said { title: "Ask bob@example.test".into(), ..there.clone() };
+    let came = Said::followed(&own, &there, &now).unwrap();
+    assert_eq!((came.said.title.as_str(), came.said.text), ("Ask bob@example.test", own.text.clone()));
+}
+
+#[test]
+fn the_owners_chapters_keep_what_was_taken_out_wherever_they_go() {
+    let own = podcast();
+    let there = shared(&own);
+    let mut now = there.clone();
+    let chapters = now.payload["chapters"].as_array_mut().unwrap();
+    let last = chapters.remove(2);
+    chapters.insert(0, last);
+    chapters.insert(1, json!({ "title": "New, by bob", "url": "/v1/media/med_new" }));
+    chapters[2]["duration_ms"] = json!(2_000);
+    let came = Said::followed(&own, &there, &now).unwrap();
+    let titles: Vec<_> = came.said.payload["chapters"].as_array().unwrap().iter()
+        .map(|chapter| chapter["title"].as_str().unwrap()).collect();
+    assert_eq!(
+        titles,
+        ["Part 3, alice@example.test", "New, by bob", "Part 1, alice@example.test", "Part 2, alice@example.test"]
+    );
+    assert_eq!(came.said.payload["chapters"][2]["duration_ms"], 2_000);
+    assert_eq!(came.said.payload["transcript"], own.payload["transcript"]);
+}
+
+/// Numbers that look like chance and are the same in every run.
+struct Chance(u64);
+
+impl Chance {
+    fn below(&mut self, most: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        usize::try_from(self.0 % most as u64).unwrap_or(0)
+    }
+
+    fn line(&mut self) -> String {
+        let words = ["Plan", "for", MAIL, "and", "+12025550143", "then", "/home/alice/notes", "rest."];
+        let mut line: Vec<String> = (0..1 + self.below(5))
+            .map(|_| words[self.below(words.len())].to_owned())
+            .collect();
+        if self.below(6) == 0 {
+            line.push(key());
+        }
+        line.join(" ")
+    }
+
+    fn lines(&mut self) -> Vec<String> {
+        (0..self.below(9)).map(|_| self.line()).collect()
+    }
+
+    /// What somebody makes of these lines who never saw what was taken out of them.
+    fn edited(&mut self, lines: &[String]) -> Vec<String> {
+        let mut now = lines.to_vec();
+        for nth in 0..1 + self.below(3) {
+            let at = self.below(now.len() + 1);
+            match self.below(5) {
+                0 if at < now.len() => {
+                    now.remove(at);
+                }
+                1 if at < now.len() => now[at] = format!("Bob wrote {nth}"),
+                2 if at < now.len() => now[at] = now[at].replacen(' ', " really ", 1),
+                3 if at < now.len() => now[at].push_str(", says bob"),
+                _ => now.insert(at, format!("Bob put in {nth}")),
+            }
+        }
+        now
+    }
+}
+
+#[test]
+fn what_the_owner_has_scrubbed_is_always_what_the_others_have() {
+    let mut chance = Chance(0x2545_f491_4f6c_dd1d);
+    let mut kept_all = 0;
+    for _ in 0..3_000 {
+        let lines = chance.lines();
+        let titles = chance.lines();
+        let own = Said::new(
+            "document",
+            &chance.line(),
+            &chance.line(),
+            "",
+            json!({ "content": lines.join("\n"), "parts": titles }).as_object().unwrap().clone(),
+            None,
+        );
+        let there = shared(&own);
+        let there_lines: Vec<String> = there.text.clone().unwrap().split('\n').map(str::to_owned).collect();
+        let now_lines = chance.edited(&there_lines);
+        let mut now = Said { text: Some(now_lines.join("\n")), ..there.clone() };
+        if chance.below(2) == 0 {
+            let parts: Vec<String> = now.payload["parts"].as_array().unwrap().iter()
+                .map(|part| part.as_str().unwrap().to_owned()).collect();
+            now.payload.insert("parts".to_owned(), json!(chance.edited(&parts)));
+        }
+        let came = Said::followed(&own, &there, &now).expect("a text that fits");
+        assert_eq!(shared(&came.said), now, "{own:?}");
+        // A line nobody there touched stands as the owner wrote it.
+        let text = came.said.text.unwrap();
+        let now_has = |line: &String| now_lines.iter().filter(|now| *now == line).count();
+        for (own_line, there_line) in lines.iter().zip(&there_lines) {
+            let twice = there_lines.iter().filter(|line| *line == there_line).count() > 1;
+            if !twice && now_has(there_line) == 1 {
+                assert!(
+                    text.split('\n').any(|line| line == own_line),
+                    "{own_line:?} in {text:?}, of {lines:?}, who had {now_lines:?}"
+                );
+            }
+        }
+        kept_all += usize::from(!came.gave_way);
+    }
+    assert!(kept_all > 1_000, "{kept_all}");
+}

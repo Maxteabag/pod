@@ -1,5 +1,10 @@
 //! What is taken out of text before it leaves this computer for a room or an organization.
+//!
+//! These are known kinds of keys, tokens, invitations and home paths, and contact details. A
+//! password looks like any other word and is not known here, and nothing in a picture, a recording
+//! or a PDF is looked at: whoever tells somebody what was taken out must not promise more.
 
+use std::ops::Range;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -12,90 +17,244 @@ pub struct EgressDlpResult {
     pub redacted_categories: Vec<String>,
 }
 
-static EGRESS_DLP_RULES: LazyLock<Vec<(&'static str, Regex, &'static str)>> = LazyLock::new(|| {
-    let specs: &[(&str, &str, &str)] = &[
-        (
-            "private_key",
-            r"-{5}BEGIN [A-Z0-9 ]*PRIVATE KEY-{5}[\s\S]*?-{5}END [A-Z0-9 ]*PRIVATE KEY-{5}",
-            "[REDACTED:PRIVATE_KEY]",
-        ),
-        (
-            "bearer_token",
-            r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}",
-            "Bearer [REDACTED:TOKEN]",
-        ),
-        // The organization's own sign-ins, and an invitation that still opens one.
-        (
-            "org_token",
-            r"\bpod_(?:at|rt|ht)_[A-Za-z0-9_-]{8,}",
-            "[REDACTED:ORG_TOKEN]",
-        ),
-        (
-            "org_invitation",
-            r"\bpod://org-join\?[^\s\x22'`<>)]+",
-            "[REDACTED:ORG_INVITATION]",
-        ),
-        (
-            "api_secret_key",
-            r"\bsk-[A-Za-z0-9_-]{12,}\b",
-            "[REDACTED:API_KEY]",
-        ),
-        (
-            "github_token",
-            r"\bgh[oprsu]_[A-Za-z0-9]{16,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b",
-            "[REDACTED:GITHUB_TOKEN]",
-        ),
-        (
-            "slack_token",
-            r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b",
-            "[REDACTED:SLACK_TOKEN]",
-        ),
-        (
-            "aws_access_key",
-            r"\bAKIA[0-9A-Z]{16}\b",
-            "[REDACTED:AWS_KEY]",
-        ),
-        (
-            "email_address",
-            r"(?i)\b[\w.+%-]+@[\w-]+(?:\.[\w-]+)+\b",
-            "[REDACTED:EMAIL]",
-        ),
-        (
-            "international_phone",
-            r"\+[1-9](?:[ -]?[0-9]){7,14}\b",
-            "[REDACTED:PHONE]",
-        ),
-        (
-            "local_home_path",
-            r"(?:/home/[A-Za-z0-9._-]+|/Users/[A-Za-z0-9._-]+)(?:/[^\s\x22'`<>|;)]*)?",
-            "[REDACTED:LOCAL_PATH]",
-        ),
-    ];
-    let mut compiled = Vec::with_capacity(specs.len());
-    for (category, pattern, replacement) in specs {
-        if let Ok(re) = Regex::new(pattern) {
-            compiled.push((*category, re, *replacement));
-        }
-    }
-    compiled
+/// How much is taken out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Scrub {
+    /// Everything that is known here. Whatever an agent sends by itself, and everything said in a
+    /// room, goes through this one.
+    #[default]
+    Everything,
+    /// Everything but e-mail addresses and phone numbers: for what the owner shares in person,
+    /// where the organization leaves that to them and they chose it.
+    AllButContactDetails,
+}
+
+/// One kind of thing that is taken out.
+struct Rule {
+    category: &'static str,
+    pattern: Regex,
+    instead: &'static str,
+    /// It says how to reach somebody, and is no key to anything.
+    contact: bool,
+    /// How much of what the pattern found is really of this kind.
+    really: fn(&str, Range<usize>) -> Option<Range<usize>>,
+}
+
+/// Everything the pattern found.
+fn all(_: &str, found: Range<usize>) -> Option<Range<usize>> {
+    Some(found)
+}
+
+type Spec = (
+    &'static str,
+    &'static str,
+    &'static str,
+    bool,
+    fn(&str, Range<usize>) -> Option<Range<usize>>,
+);
+
+const SPECS: [Spec; 12] = [
+    (
+        "private_key",
+        r"-{5}BEGIN [A-Z0-9 ]*PRIVATE KEY-{5}[\s\S]*?-{5}END [A-Z0-9 ]*PRIVATE KEY-{5}",
+        "[REDACTED:PRIVATE_KEY]",
+        false,
+        all,
+    ),
+    (
+        "bearer_token",
+        r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}",
+        "Bearer [REDACTED:TOKEN]",
+        false,
+        all,
+    ),
+    // The organization's own sign-ins, and an invitation that still opens one.
+    (
+        "org_token",
+        r"\bpod_(?:at|rt|ht)_[A-Za-z0-9_-]{8,}",
+        "[REDACTED:ORG_TOKEN]",
+        false,
+        all,
+    ),
+    (
+        "org_invitation",
+        r"\bpod://org-join\?[^\s\x22'`<>)]+",
+        "[REDACTED:ORG_INVITATION]",
+        false,
+        all,
+    ),
+    // The same as a page somebody opens in a browser: the code stands behind the `#`.
+    (
+        "org_invitation",
+        r"(?i)\bhttps?://[^\s\x22'`<>)#]+/join[^\s\x22'`<>)#]*#[^\s\x22'`<>)]*\bcode=[^\s\x22'`<>)]+",
+        "[REDACTED:ORG_INVITATION]",
+        false,
+        all,
+    ),
+    (
+        "api_secret_key",
+        r"\bsk-[A-Za-z0-9_-]{12,}\b",
+        "[REDACTED:API_KEY]",
+        false,
+        all,
+    ),
+    (
+        "github_token",
+        r"\bgh[oprsu]_[A-Za-z0-9]{16,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b",
+        "[REDACTED:GITHUB_TOKEN]",
+        false,
+        all,
+    ),
+    (
+        "slack_token",
+        r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b",
+        "[REDACTED:SLACK_TOKEN]",
+        false,
+        all,
+    ),
+    (
+        "aws_access_key",
+        r"\bAKIA[0-9A-Z]{16}\b",
+        "[REDACTED:AWS_KEY]",
+        false,
+        all,
+    ),
+    (
+        "email_address",
+        r"(?i)\b[\w.+%-]+@[\w-]+(?:\.[\w-]+)+\b",
+        "[REDACTED:EMAIL]",
+        true,
+        address,
+    ),
+    (
+        "international_phone",
+        r"\+[1-9](?:[ -]?[0-9]){7,14}\b",
+        "[REDACTED:PHONE]",
+        true,
+        phone,
+    ),
+    (
+        "local_home_path",
+        r"(?:/home/[A-Za-z0-9._-]+|/Users/[A-Za-z0-9._-]+)(?:/[^\s\x22'`<>|;)]*)?",
+        "[REDACTED:LOCAL_PATH]",
+        false,
+        all,
+    ),
+];
+
+static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
+    let rule = |(category, pattern, instead, contact, really): Spec| {
+        let pattern = Regex::new(pattern).ok()?;
+        Some(Rule {
+            category,
+            pattern,
+            instead,
+            contact,
+            really,
+        })
+    };
+    SPECS.into_iter().filter_map(rule).collect()
 });
 
-/// Redacts secrets, tokens, private keys, and local user paths from outbound text.
-pub fn scrub_egress(text: &str) -> EgressDlpResult {
-    let mut current = text.to_string();
-    let mut redactions_count = 0usize;
-    let mut redacted_categories = Vec::new();
-    for (category, re, replacement) in EGRESS_DLP_RULES.iter() {
-        let count = re.find_iter(&current).count();
-        if count > 0 {
+/// The part of what looks like an e-mail address that is one. A picture's name with a scale in
+/// it, a package with its version and a size with a scale only have the sign in common with it.
+fn address(text: &str, found: Range<usize>) -> Option<Range<usize>> {
+    let at = found.start + text[found.clone()].find('@')? + 1;
+    let mut domain = &text[at..found.end];
+    if is_scaled_picture(domain) {
+        return None;
+    }
+    // What was written right behind an address does not make it none.
+    loop {
+        let (before, last) = domain.rsplit_once('.')?;
+        if ends_a_domain(last) {
+            return Some(found.start..at + domain.len());
+        }
+        domain = before;
+    }
+}
+
+fn ends_a_domain(label: &str) -> bool {
+    let letters = label.chars().count();
+    label.starts_with("xn--")
+        || ((2..=24).contains(&letters) && label.chars().all(char::is_alphabetic))
+}
+
+/// `2x.png`: how large a picture is shown, and what kind of file it is.
+fn is_scaled_picture(domain: &str) -> bool {
+    const PICTURES: [&str; 13] = [
+        "avif", "bmp", "gif", "heic", "ico", "icns", "jpeg", "jpg", "pdf", "png", "svg", "tiff",
+        "webp",
+    ];
+    let scale = domain.trim_start_matches(|ch: char| ch.is_ascii_digit() || ch == '.');
+    let ending = scale.strip_prefix(['x', 'X']).and_then(|rest| rest.strip_prefix('.'));
+    scale.len() < domain.len()
+        && ending.is_some_and(|ending| PICTURES.contains(&ending.to_ascii_lowercase().as_str()))
+}
+
+/// A number somebody can call. A plus right behind a letter or a digit joins a version to its
+/// build, or two numbers of a sum.
+fn phone(text: &str, found: Range<usize>) -> Option<Range<usize>> {
+    let before = text[..found.start].chars().next_back();
+    let joins = before.is_some_and(|ch| ch.is_alphanumeric() || ch == '+');
+    (!joins).then_some(found)
+}
+
+impl Scrub {
+    /// Takes out what is to be taken out.
+    pub fn done(self, text: &str) -> EgressDlpResult {
+        self.done_but_for(text, &|_| false)
+    }
+
+    /// The same, but for the contact details `there` knows: those that stand in what the others
+    /// read already. A key is taken out wherever it stands.
+    pub fn done_but_for(self, text: &str, there: &dyn Fn(&str) -> bool) -> EgressDlpResult {
+        let mut current = text.to_string();
+        let mut redactions_count = 0usize;
+        let mut redacted_categories: Vec<String> = Vec::new();
+        for rule in RULES.iter() {
+            if rule.contact && self == Self::AllButContactDetails {
+                continue;
+            }
+            let mut left = String::new();
+            let (mut count, mut done) = (0usize, 0usize);
+            for found in rule.pattern.find_iter(&current) {
+                let Some(found) = (rule.really)(&current, found.range()) else {
+                    continue;
+                };
+                if rule.contact && there(&current[found.clone()]) {
+                    continue;
+                }
+                left.push_str(&current[done..found.start]);
+                left.push_str(rule.instead);
+                (count, done) = (count + 1, found.end);
+            }
+            if count == 0 {
+                continue;
+            }
+            left.push_str(&current[done..]);
+            current = left;
             redactions_count += count;
-            redacted_categories.push((*category).to_string());
-            current = re.replace_all(&current, *replacement).into_owned();
+            if !redacted_categories.iter().any(|known| known == rule.category) {
+                redacted_categories.push(rule.category.to_string());
+            }
+        }
+        EgressDlpResult {
+            scrubbed: current,
+            redactions_count,
+            redacted_categories,
         }
     }
-    EgressDlpResult {
-        scrubbed: current,
-        redactions_count,
-        redacted_categories,
-    }
+}
+
+/// Takes out everything that is known here: keys, tokens, invitations, home paths, e-mail
+/// addresses and phone numbers. Passwords are not known, and neither is anything that is no text.
+pub fn scrub_egress(text: &str) -> EgressDlpResult {
+    Scrub::Everything.done(text)
+}
+
+/// Takes out keys, tokens, invitations and home paths, and leaves e-mail addresses and phone
+/// numbers where they are.
+pub fn scrub_all_but_contact_details(text: &str) -> EgressDlpResult {
+    Scrub::AllButContactDetails.done(text)
 }
