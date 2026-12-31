@@ -23,6 +23,7 @@ mod look_up;
 mod opened;
 mod outgoing;
 mod pictures;
+mod reading;
 mod shelf;
 
 use std::cell::RefCell;
@@ -51,6 +52,7 @@ pub use pictures::Picture;
 use chats::{Known, Open};
 use disk::Disk;
 use pictures::Shown;
+use reading::{Once, Reading};
 
 /// Before something that failed for a passing reason is asked for again.
 const AGAIN: Duration = Duration::from_secs(2);
@@ -101,6 +103,8 @@ pub enum PeopleChange {
     Person(ChatKey),
     /// The files that wait with the draft to somebody.
     Attached(ChatKey),
+    /// Why a file that was to wait there cannot be sent.
+    NotAttached(String),
     /// An organization, one's account in it, or its connection.
     Account,
     Picture(OrgKey, UserId),
@@ -196,25 +200,6 @@ struct Unsaved {
     talks: HashSet<UserId>,
     /// The list as it was written last.
     written: String,
-}
-
-/// One request at a time, and one more when it was asked for meanwhile.
-#[derive(Default)]
-struct Once {
-    running: bool,
-    again: bool,
-}
-
-impl Once {
-    fn begin(&mut self) -> bool {
-        self.again = self.running;
-        !std::mem::replace(&mut self.running, true)
-    }
-
-    fn end(&mut self) -> bool {
-        self.running = false;
-        std::mem::take(&mut self.again)
-    }
 }
 
 type Then = Box<dyn FnOnce(&mut People, usize) + Send>;

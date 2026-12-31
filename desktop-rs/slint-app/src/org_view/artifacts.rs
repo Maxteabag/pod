@@ -151,6 +151,19 @@ pub(super) fn show_detail(window: &AppWindow, detail: OrgArtifactDetail) {
     sync_list(window);
 }
 
+/// The page shows no artifact.
+pub(super) fn close_detail(window: &AppWindow) {
+    let b = window.global::<OrgBridge>();
+    b.set_selected_artifact_id("".into());
+    b.set_selected_artifact_title("".into());
+    b.set_selected_artifact_meta("".into());
+    b.set_selected_artifact_kind("".into());
+    b.set_selected_artifact_content("".into());
+    b.set_selected_artifact_blocks(Default::default());
+    b.set_selected_artifact_file("".into());
+    b.set_selected_artifact_image(Default::default());
+}
+
 fn is_html(summary: &OrgArtifactSummary) -> bool {
     summary.content_type.to_ascii_lowercase().contains("html")
 }
@@ -244,6 +257,28 @@ pub(super) fn follow(window: &AppWindow, change: &OrgArtifactChange) {
     if listed || open || on_panel(window).as_ref() == Some(id) {
         read_again(id);
     }
+}
+
+/// The member may read an artifact from now on, or no longer. What they
+/// cannot read any more leaves the page and the side panel.
+pub(super) fn access_changed(window: &AppWindow, id: &str, readable: bool) {
+    if readable {
+        read_again(id);
+        return;
+    }
+    if on_panel(window).as_deref() == Some(id)
+        && let Some(app) = crate::app()
+    {
+        artifact_panel::close(&app, window);
+    }
+    let open = STATE.with_borrow_mut(|st| {
+        st.artifacts.retain(|a| a.artifact_id != id);
+        st.selected_artifact.take_if(|open| open.summary.artifact_id == id).is_some()
+    });
+    if open {
+        close_detail(window);
+    }
+    sync_list(window);
 }
 
 /// Reads one artifact again, and shows it where the old one is. While it is
@@ -447,6 +482,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             },
             source_room_id: None,
             source_agent: None,
+            kind: String::new(),
         };
         if request.title.trim().is_empty() || request.content.trim().is_empty() || request.scope == "group:" {
             // i18n: Shared artifacts, missing publication fields

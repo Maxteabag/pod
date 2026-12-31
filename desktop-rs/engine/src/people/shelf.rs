@@ -11,14 +11,14 @@ use clarp_core::org_client::{
 };
 use serde_json::Value;
 
-use super::{Once, People, PeopleChange};
+use super::{People, PeopleChange, Reading};
 
 #[derive(Default)]
 pub(super) struct Shelf {
     known: HashMap<String, OrgArtifactSummary>,
     /// Those this person cannot read any more.
     gone: HashSet<String>,
-    asking: Once,
+    asking: Reading,
 }
 
 impl Shelf {
@@ -88,16 +88,24 @@ impl People {
     }
 
     /// This person may not read it any more: every chat it came with says so.
+    /// A list that is on its way may still have it, so another one is asked
+    /// for instead.
     pub(super) fn off_the_shelves(&mut self, at: usize, id: &str) {
-        let mut concerned = Vec::new();
+        let (mut concerned, mut late) = (Vec::new(), Vec::new());
         for (user, open) in &mut self.orgs[at].talks {
             if open.shelf.known.remove(id).is_some() {
                 open.shelf.gone.insert(id.to_owned());
                 concerned.push(user.clone());
             }
+            if open.shelf.asking.drop_answer() {
+                late.push(user.clone());
+            }
         }
         for user in concerned {
             self.shelf_changed(at, &user);
+        }
+        for user in late {
+            self.read_shelf(at, &user);
         }
     }
 
@@ -115,12 +123,11 @@ impl People {
         let answers = org.answers();
         let Some(room) = org.chats.get(user).map(|known| known.chat.room.clone()).filter(|_| answers) else { return };
         let Some(open) = org.talks.get_mut(user) else { return };
-        if !open.shelf.asking.begin() {
-            return;
-        }
+        let Some(turn) = open.shelf.asking.begin() else { return };
         let user = user.clone();
         self.ask(at, |client| async move { client.direct_artifacts(&room, "").await }, move |people, at, answer| {
-            let Some(open) = people.orgs[at].talks.get_mut(&user) else { return };
+            let open = people.orgs[at].talks.get_mut(&user);
+            let Some(open) = open.filter(|open| open.shelf.asking.waits_for(turn)) else { return };
             match answer {
                 Ok(list) => {
                     // The rest came from elsewhere, and is asked for one by one.
@@ -135,18 +142,19 @@ impl People {
                         }
                     }
                     people.shelf_changed(at, &user);
-                    people.read_elsewhere(at, user, elsewhere);
+                    people.read_elsewhere(at, user, turn, elsewhere);
                 }
                 Err(_) => people.shelf_read(at, &user),
             }
         });
     }
 
-    fn read_elsewhere(&mut self, at: usize, user: UserId, mut left: Vec<String>) {
+    fn read_elsewhere(&mut self, at: usize, user: UserId, turn: u64, mut left: Vec<String>) {
         let Some(id) = left.pop() else { return self.shelf_read(at, &user) };
         let (asked, with) = (id.clone(), user.clone());
         let begun = self.ask(at, |client| async move { client.artifact_of(&asked).await }, move |people, at, answer| {
-            let Some(open) = people.orgs[at].talks.get_mut(&user) else { return };
+            let open = people.orgs[at].talks.get_mut(&user);
+            let Some(open) = open.filter(|open| open.shelf.asking.waits_for(turn)) else { return };
             match answer {
                 Ok(detail) => {
                     open.shelf.known.insert(id, detail.summary);
@@ -160,7 +168,7 @@ impl People {
                 Err(_) => {}
             }
             people.shelf_changed(at, &user);
-            people.read_elsewhere(at, user, left);
+            people.read_elsewhere(at, user, turn, left);
         });
         if !begun {
             self.shelf_read(at, &with);

@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
-use clarp_core::org_client::{OrgEvent, OrgKey};
+use clarp_core::org_client::{OrgArtifactAccess, OrgEvent, OrgKey};
 use clarp_net::org::OrgEventSignal;
 use tokio::task::JoinHandle;
 
@@ -92,6 +92,10 @@ impl Line {
             OrgEventSignal::Event(event) => {
                 let what = match event {
                     OrgEvent::Artifact(change) => format!("artifact:{}", change.artifact_id),
+                    OrgEvent::ArtifactAccess(change) if change.role.is_some() => format!("artifact:{}", change.artifact_id),
+                    OrgEvent::ArtifactAccess(OrgArtifactAccess { artifact_id: id, .. }) | OrgEvent::ArtifactGone(id) => {
+                        return self.unseen.remove(&format!("artifact:{id}")).then_some(Told::Elsewhere);
+                    }
                     OrgEvent::Room(notice) if matches!(notice.notice.as_str(), "created" | "message") => {
                         format!("room:{}", notice.room_id)
                     }
@@ -173,6 +177,10 @@ fn heard(key: &OrgKey, run: u64, signal: OrgEventSignal) {
     match told {
         Some(Told::Page(OrgEventSignal::Connected(true))) => artifacts::catch_up(&window),
         Some(Told::Page(OrgEventSignal::Event(OrgEvent::Artifact(change)))) => artifacts::follow(&window, &change),
+        Some(Told::Page(OrgEventSignal::Event(OrgEvent::ArtifactAccess(change)))) => {
+            artifacts::access_changed(&window, &change.artifact_id, change.role.is_some());
+        }
+        Some(Told::Page(OrgEventSignal::Event(OrgEvent::ArtifactGone(id)))) => artifacts::access_changed(&window, &id, false),
         Some(Told::Page(OrgEventSignal::Event(OrgEvent::Room(notice)))) => rooms::follow(&window, &notice),
         Some(Told::Elsewhere) => switcher::sync(&window),
         _ => {}

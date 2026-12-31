@@ -117,14 +117,7 @@ impl OrgState {
         b.set_pub_art_group("".into());
         b.set_pub_art_type("text/markdown".into());
         b.set_pub_art_content("".into());
-        b.set_selected_artifact_id("".into());
-        b.set_selected_artifact_title("".into());
-        b.set_selected_artifact_meta("".into());
-        b.set_selected_artifact_kind("".into());
-        b.set_selected_artifact_content("".into());
-        b.set_selected_artifact_blocks(Default::default());
-        b.set_selected_artifact_file("".into());
-        b.set_selected_artifact_image(Default::default());
+        super::artifacts::close_detail(w);
         b.set_approval_note("".into());
         b.set_audit_query("".into());
         b.set_audit_filter("".into());

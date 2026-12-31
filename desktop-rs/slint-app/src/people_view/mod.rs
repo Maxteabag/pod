@@ -100,8 +100,10 @@ fn show(app: &Rc<App>, window: &AppWindow, changes: &[PeopleChange]) {
         crate::commands::refresh_switcher(app, window);
     }
     for change in changes {
-        if let PeopleChange::Arrived(news) = change {
-            notify::arrived(app, window, news);
+        match change {
+            PeopleChange::Arrived(news) => notify::arrived(app, window, news),
+            PeopleChange::NotAttached(why) => app.engine.borrow_mut().report_error(why),
+            _ => {}
         }
     }
     if app.active_chat().is_some_and(|chat| chat.is_teammate()) {
@@ -175,19 +177,11 @@ pub(crate) fn remove_unsent(app: &Rc<App>, window: &AppWindow, pane: &str, row: 
     }
 }
 
-/// Says why something did not happen, where the window says such things.
-fn refuse(app: &App, why: Option<String>) {
-    if let Some(why) = why {
-        app.engine.borrow_mut().report_error(&why);
-    }
-}
-
 pub(crate) fn attach(app: &Rc<App>, window: &AppWindow, chat: &ChatKey, paths: Vec<PathBuf>) {
     for path in paths {
         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let content_type = content_type(&path, &name);
-        let refused = app.people.borrow_mut().attach(chat, NewFile { path, name, content_type });
-        refuse(app, refused);
+        app.people.borrow_mut().attach(chat, NewFile { path, name, content_type });
     }
     settle(app, window);
     crate::pump_now(app);
@@ -206,8 +200,7 @@ fn content_type(path: &std::path::Path, name: &str) -> String {
 pub(crate) fn attach_picture(app: &Rc<App>, window: &AppWindow, chat: &ChatKey, png: Vec<u8>) {
     // i18n: a teammate's chat: the name a pasted picture is sent with, without ".png"
     let name = format!("{}.png", clarp_core::tr!("Picture"));
-    let refused = app.people.borrow_mut().attach_bytes(chat, &name, "image/png", png);
-    refuse(app, refused);
+    app.people.borrow_mut().attach_bytes(chat, &name, "image/png", png);
     settle(app, window);
     crate::pump_now(app);
 }

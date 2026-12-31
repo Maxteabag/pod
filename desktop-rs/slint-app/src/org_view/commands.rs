@@ -145,6 +145,7 @@ fn share(app: &Rc<App>, window: &AppWindow, params: &Value) -> Result<(), String
         scope,
         source_room_id: None,
         source_agent: None,
+        kind: String::new(),
     };
     artifacts::publish(window, request, false);
     Ok(())

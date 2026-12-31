@@ -3,7 +3,7 @@
 
 use clarp_core::org_client::{OrgArtifactAccess, OrgArtifactDetail, OrgFailure, OrgKey};
 
-use super::{Link, Once, People, PeopleChange};
+use super::{Link, People, PeopleChange, Reading};
 
 #[derive(Default)]
 pub struct Opened {
@@ -13,7 +13,7 @@ pub struct Opened {
     pub gone: bool,
     /// Why there is nothing to show, or nothing newer.
     pub problem: Option<String>,
-    asking: Once,
+    asking: Reading,
 }
 
 impl People {
@@ -45,12 +45,11 @@ impl People {
 
     pub(super) fn read_opened(&mut self, at: usize, id: &str) {
         let Some(open) = self.orgs[at].opened.get_mut(id) else { return };
-        if !open.asking.begin() {
-            return;
-        }
+        let Some(turn) = open.asking.begin() else { return };
         let (asked, name) = (id.to_owned(), id.to_owned());
         let begun = self.ask(at, |client| async move { client.artifact_of(&asked).await }, move |people, at, answer| {
-            let Some(open) = people.orgs[at].opened.get_mut(&name) else { return };
+            let open = people.orgs[at].opened.get_mut(&name);
+            let Some(open) = open.filter(|open| open.asking.waits_for(turn)) else { return };
             let again = open.asking.end();
             match answer {
                 Ok(detail) => {
@@ -101,6 +100,7 @@ impl People {
             open.detail = None;
             open.problem = None;
             open.gone = true;
+            open.asking.drop_answer();
         }
         self.off_the_shelves(at, id);
     }

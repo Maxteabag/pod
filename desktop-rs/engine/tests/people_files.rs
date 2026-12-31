@@ -127,6 +127,8 @@ fn a_file_that_cannot_be_sent_says_so_and_holds_its_message_back() {
     let problems: Vec<_> = desk.people.attached(&bob).map(|file| file.problem.clone().unwrap()).collect();
     assert_eq!(problems[0], "Choose a readable, nonempty file");
     assert!(problems[1].contains("too large"), "{}", problems[1]);
+    let told: Vec<_> = desk.changes.iter().filter_map(|change| if let PeopleChange::NotAttached(why) = change { Some(why.clone()) } else { None }).collect();
+    assert_eq!(told, problems, "each is told once");
     assert!(!desk.people.can_send(&bob, "Here") && !desk.people.send_draft(&bob, "Here"));
     desk.people.detach(&bob, &gone);
     desk.people.detach(&bob, &large);

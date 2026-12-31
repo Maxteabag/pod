@@ -63,9 +63,13 @@ impl People {
                         failure.sentence()
                     }
                 });
+                let problem = file.problem.clone();
                 org.unsaved.attachments = true;
                 let changed = PeopleChange::Attached(org.chat_with(&user));
                 people.tell(changed);
+                if let Some(problem) = problem {
+                    people.tell(PeopleChange::NotAttached(problem));
+                }
             });
         });
         Some(id)

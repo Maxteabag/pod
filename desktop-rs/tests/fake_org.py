@@ -19,10 +19,14 @@ import time
 from urllib.parse import parse_qs, unquote, urlsplit
 import zlib
 
+from fake_org_artifacts import Artifacts
+
 DAY = 86_400_000
 START = 1_767_225_600_000
 CAPABILITIES = ["rooms", "sse", "open_room_protocol_v1", "mcp_gateway", "artifacts", "artifact_revisions", "media",
-                "org_events", "signed_bundles", "member_profiles", "direct_messages", "room_scope", "org_push"]
+                "org_events", "signed_bundles", "member_profiles", "direct_messages", "room_scope", "org_push", "artifact_refs"]
+# What came with them, and what an older server lacks.
+RECENT = ("member_profiles", "direct_messages", "room_scope", "org_push", "artifact_refs")
 
 
 def png(size, color):
@@ -41,15 +45,17 @@ class Refused(Exception):
         self.status, self.body = status, {"error": code, "message": message or code, **more}
 
 
-class Org:
-    def __init__(self, name="org-alpha", log=None, members=0, capabilities=None, me="alice"):
+class Org(Artifacts):
+    Refused = Refused
+
+    def __init__(self, name="org-alpha", log=None, members=0, capabilities=None, me="alice", today=False):
         self.name, self.org_id, self.me = name, name.replace("-", "_"), me
         self.word = name.removeprefix("org-")
         self.capabilities = list(CAPABILITIES if capabilities is None else capabilities)
         self.limits = {}
         self.changed, self.writing = Condition(), Lock()
         self.log_path = log
-        self.clock = START
+        self.clock, self.today = START, today
         self.members, self.pictures = {}, {}
         for user, role in (("alice", "member"), ("bob", "member"), ("carol", "org_owner"), ("dave", "guest")):
             self.join(user, role)
@@ -74,7 +80,7 @@ class Org:
             picture=None, revision=1)
 
     def now(self):
-        self.clock += 1000
+        self.clock = max(self.clock + 1, int(time.time() * 1000)) if self.today else self.clock + 1000
         return self.clock
 
     def uid(self, user):
@@ -234,7 +240,7 @@ class Org:
         if parts[:2] == ["v1", "media"]:
             return self.media_route(method, parts[2:], query, headers, body)
         if parts[:2] == ["v1", "artifacts"]:
-            return self.artifact_route(method, parts[2:], query, body)
+            return self.artifact_route(method, parts[2:], query, headers, body)
         if path == "/v1/users":
             return 200, dict(users=[self.profile(user) for user in self.members]), {}
         if path in ("/v1/agents", "/v1/approvals", "/v1/skills", "/v1/mcp/servers", "/v1/runners"):
@@ -439,48 +445,12 @@ class Org:
         self.tell("dm_updated", dict(room_id=room_id, change="agents"), self.rooms[room_id]["pair"])
         return row
 
-    def media_route(self, method, rest, query, headers, body):
-        if method == "POST":
-            room_id = query.get("room_id")
-            if room_id:
-                self.room_for(room_id, self.me)
-            media_id = f"med_{len(self.media) + 1}"
-            self.media[media_id] = dict(room=room_id, kind=headers.get("Content-Type", ""), data=body)
-            return 201, dict(media_id=media_id, sha256=sha256(body).hexdigest(), size_bytes=len(body),
-                             content_type=headers.get("Content-Type", ""), room_id=room_id), {}
-        found = self.media.get(rest[0])
-        if found is None:
-            raise Refused(404, "media_not_found", "no such file")
-        return 200, found["data"], {"Content-Type": found["kind"], "ETag": f'"{sha256(found["data"]).hexdigest()}"'}
-
-    def artifact_route(self, method, rest, query, body):
-        if method == "POST" and not rest:
-            media = self.media.get(body.get("media_id", ""), {})
-            artifact_id, now = f"art_{len(self.artifacts) + 1}", self.now()
-            content = body.get("content", "")
-            digest = sha256(media.get("data") or content.encode()).hexdigest()
-            self.artifacts[artifact_id] = row = dict(
-                artifact_id=artifact_id, id=artifact_id, org_id=self.org_id, title=body["title"],
-                summary=body.get("summary", ""), content=content, media_id=body.get("media_id"), sha256=digest,
-                content_type=body.get("content_type") or media.get("kind", "text/plain"), scope=body.get("scope", "org"),
-                artifact_kind=None, revision=1, source_room_id=body.get("source_room_id"), source_agent=None,
-                owner_user_id=self.uid(self.me), created_at=now, created_by=self.uid(self.me), updated_at=now,
-                updated_by=self.uid(self.me))
-            return 201, row, {"ETag": '"1"'}
-        if not rest:
-            scope, words = query.get("scope"), query.get("q", "").casefold()
-            rows = [row for row in self.artifacts.values()
-                    if (row["scope"] == scope if scope else not row["scope"].startswith("room:"))
-                    and words in row["title"].casefold()]
-            return 200, dict(artifacts=rows), {}
-        if rest[0] not in self.artifacts:
-            raise Refused(404, "artifact_not_found", "artifact not found")
-        row = self.artifacts[rest[0]]
-        return 200, row, {"ETag": f'"{row["revision"]}"'}
-
     # ---- what the others do, and what goes wrong
 
     def control(self, what, ask):
+        done = self.artifact_control(what, ask)
+        if done is not None:
+            return done
         if what == "say":
             user, to = ask.get("from", "bob"), ask.get("to", self.me)
             if "owner" in ask:
@@ -521,19 +491,10 @@ class Org:
                                                     private_from_ms=None)).update(ask.get("set", {}))
         elif what == "forget_device":
             self.devices.pop(ask["id"])
-        elif what == "artifact":
-            return self.artifact_route("POST", [], {}, ask)[1]
-        elif what == "rename_artifact":
-            row = self.artifacts[ask["id"]]
-            row.update(title=ask["title"], revision=row["revision"] + 1, updated_at=self.now())
-            self.tell("artifact_updated", dict(
-                artifact_id=row["id"], revision=row["revision"], updated_at=row["updated_at"], updated_by=row["updated_by"],
-                title=row["title"], content_type=row["content_type"], sha256=row["sha256"],
-                source_room_id=row["source_room_id"], created=False))
-        elif what == "drop_artifact":
-            del self.artifacts[ask["id"]]
         elif what == "capabilities":
-            self.capabilities = ask["capabilities"]
+            self.capabilities = [name for name in ask.get("capabilities", self.capabilities) if name not in ask.get("without", ())]
+        elif what == "limits":
+            self.limits = ask
         elif what == "fail":
             # {"method", "path" ending, "status", "error", "times", "after": the server does it, and says so}
             self.faults.append(dict(ask, times=ask.get("times", 1)))
@@ -567,7 +528,7 @@ class Org:
                                              settings=room["settings"][self.me])
                                for room_id, room in self.rooms.items()},
                         members=self.members, streams=self.streams, media=sorted(self.media),
-                        artifacts=list(self.artifacts.values()), seats=list(self.seats.values()),
+                        artifacts=[self.shown(row) for row in self.artifacts.values()], seats=list(self.seats.values()),
                         devices=self.devices)
         else:
             raise Refused(404, "unknown_control", what)
@@ -625,7 +586,8 @@ class Handler(BaseHTTPRequestHandler):
                 except Refused as refused:
                     return self.reply(refused.status, refused.body)
         org.record(dict(method=self.command, path=path, query=query, bytes=len(raw), body=body if plain else None,
-                        if_match=self.headers.get("If-Match"), type=self.headers.get("Content-Type"),
+                        if_match=self.headers.get("If-Match"), range=self.headers.get("Range"),
+                        if_range=self.headers.get("If-Range"), type=self.headers.get("Content-Type"),
                         token=self.headers.get("Authorization", "").removeprefix("Bearer "), away=org.away))
         if org.away:
             return self.hang_up()
@@ -706,9 +668,10 @@ def main():
     ask.add_argument("--org", default="org-alpha")
     ask.add_argument("--members", type=int, default=0)
     ask.add_argument("--old", action="store_true", help="from before profiles and direct messages")
+    ask.add_argument("--today", action="store_true", help="what happens now has this computer's time")
     args = ask.parse_args()
-    known = [name for name in CAPABILITIES if name not in ("member_profiles", "direct_messages", "room_scope", "org_push")]
-    server = Server(Org(args.org, args.log, args.members, known if args.old else None), args.port)
+    known = [name for name in CAPABILITIES if name not in RECENT]
+    server = Server(Org(args.org, args.log, args.members, known if args.old else None, today=args.today), args.port)
     with open(args.port_file, "w", encoding="utf-8") as file:
         file.write(str(server.server_port))
     server.serve_forever()
