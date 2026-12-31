@@ -3,6 +3,13 @@
 use super::*;
 use org_core::now_ms;
 use sfu::opened;
+use std::sync::atomic::{AtomicI64, Ordering};
+
+/// A higher number than any before it.
+fn next_beat() -> i64 {
+    static LAST: AtomicI64 = AtomicI64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
+}
 
 pub fn segment(who: &Person, start_ms: i64, end_ms: i64, text: &str) -> Value {
     json!({"speaker":who.id,"start_ms":start_ms,"end_ms":end_ms,"language":"en","text":text})
@@ -20,8 +27,12 @@ impl Scene {
     }
 
     pub async fn beat(&self, job: &Value, ready: bool) -> Reply {
+        self.numbered(job, next_beat(), ready).await
+    }
+
+    async fn numbered(&self, job: &Value, beat: i64, ready: bool) -> Reply {
         let path = format!("/{}/heartbeat", text(&job["call_id"]));
-        let body = json!({"run":job["run"],"ready":ready,"revision":null,"wait_ms":0});
+        let body = json!({"run":job["run"],"beat":beat,"ready":ready,"revision":null,"wait_ms":0});
         self.scribe(&path, body).await
     }
 
@@ -92,7 +103,7 @@ async fn only_the_transcriber_does_its_work_and_it_does_nothing_else() {
         "jobs/ID/failed",
     ] {
         let path = format!("/v1/scribe/{}", path.replace("ID", &id));
-        let body = json!({"run":"r","ready":true,"wait_ms":0,"segments":[],"reason":"x"});
+        let body = json!({"run":"r","beat":1,"ready":true,"wait_ms":0,"segments":[],"reason":"x"});
         for who in [&s.alice, &s.carol, &host, &runner] {
             let reply = s.org.post(&path, who, body.clone()).await;
             reply.refused(401, "invalid_token");
@@ -213,7 +224,8 @@ async fn it_stops_the_moment_somebody_does_not_want_it_any_more() {
     let told = s.beat(&job, true).await.is(200);
     // It waits for something to change, and does not wait for long once it has.
     let path = format!("/{id}/heartbeat");
-    let body = json!({"run":job["run"],"ready":true,"revision":told["revision"],"wait_ms":10_000});
+    let body = json!({"run":job["run"],"beat":next_beat(),"ready":true,"revision":told["revision"],
+        "wait_ms":10_000});
     let at = std::time::Instant::now();
     let (told, _) = tokio::join!(s.scribe(&path, body), async {
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -238,6 +250,32 @@ async fn it_stops_the_moment_somebody_does_not_want_it_any_more() {
     // What was said before that is still made into text.
     let job = s.ends(&id, &job).await;
     assert_eq!(job["windows"], told["windows"]);
+}
+
+/// It gives up a question to say something new, and each of the two takes its own way here.
+#[tokio::test]
+async fn what_it_said_before_does_not_undo_what_it_says_now() {
+    let s = Scene::new().await;
+    let id = s.agreed().await;
+    let job = s.job().await;
+    s.sfu
+        .enter(&id, &format!("scribe:{id}:{}", text(&job["run"])));
+    let told = s.numbered(&job, 2, true).await.is(200);
+    assert_eq!(told["recording"], true, "{told}");
+    // Only now it arrives that it was not ready before.
+    let late = s.numbered(&job, 1, false).await.is(200);
+    for what in ["recording", "revision", "windows"] {
+        assert_eq!(late[what], told[what], "{what}");
+    }
+    let told = s.numbered(&job, 3, false).await.is(200);
+    assert_eq!(told["recording"], false, "{told}");
+    // Another run counts from the beginning.
+    s.later(10_000).await;
+    let next = s.job().await;
+    s.sfu
+        .enter(&id, &format!("scribe:{id}:{}", text(&next["run"])));
+    let told = s.numbered(&next, 1, true).await.is(200);
+    assert_eq!(told["recording"], true, "{told}");
 }
 
 #[tokio::test]
@@ -316,7 +354,8 @@ async fn it_is_answered_long_before_it_would_have_to_stop() {
     let told = s.beat(&job, true).await.is(200);
     let at = std::time::Instant::now();
     let path = format!("/{id}/heartbeat");
-    let body = json!({"run":job["run"],"ready":true,"revision":told["revision"],"wait_ms":60_000});
+    let body = json!({"run":job["run"],"beat":next_beat(),"ready":true,"revision":told["revision"],
+        "wait_ms":60_000});
     let told = s.scribe(&path, body).await.is(200);
     assert_eq!(told["recording"], true);
     // It counts from when it asked. So two answers in a row have to come within this time.

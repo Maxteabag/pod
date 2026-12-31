@@ -216,7 +216,8 @@ fn claim(
     };
     let run = format!("run_{}", uuid::Uuid::new_v4().simple());
     conn.prepare_cached(
-        "UPDATE call_jobs SET run = ?2, ready = 0, lease_until = ?3, attempts = ?4, due_ms = ?5
+        "UPDATE call_jobs SET run = ?2, ready = 0, beat = 0, lease_until = ?3, attempts = ?4,
+             due_ms = ?5
          WHERE call_id = ?1",
     )?
     .execute(params![call_id, run, now + LEASE_MS, attempts, due_ms])?;
@@ -295,6 +296,9 @@ fn backoff(attempts: i64) -> i64 {
 #[derive(Deserialize)]
 struct Beat {
     run: String,
+    /// It grows with everything that this run says. When it has something new to say, it does not
+    /// wait for the answer to what it said before, and then either of the two may arrive first.
+    beat: i64,
     /// Whether it is in the call and hears both.
     #[serde(default)]
     ready: bool,
@@ -337,9 +341,10 @@ async fn heartbeat(
         let job = Job::load(conn, &id)?;
         if job.is_some_and(|job| job.taken_by() == Some(&beat.run)) {
             conn.prepare_cached(
-                "UPDATE call_jobs SET lease_until = ?2, ready = ?3 WHERE call_id = ?1",
+                "UPDATE call_jobs SET lease_until = ?2, ready = ?3, beat = ?4
+                 WHERE call_id = ?1 AND beat < ?4",
             )?
-            .execute(params![id, now + LEASE_MS, beat.ready])?;
+            .execute(params![id, now + LEASE_MS, beat.ready, beat.beat])?;
             errands.extend(store::look_again(conn, &state, &mut kept, now)?);
         }
         let answer = told(conn, &kept, &beat.run, now)?;

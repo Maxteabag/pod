@@ -158,7 +158,7 @@ It has a credential of its own (`scribe_key_file`), sends it as a Bearer token, 
 | Request | Meaning |
 | --- | --- |
 | `POST /v1/scribe/jobs` `{"wait_ms"}` | The next thing to do, or `{"job":null}` when there was nothing for so long. A job has `call_id`, `run`, `phase` (`capture`, `transcribe`), `now`, `lease_ms`, `speakers`, `windows`, and `join` or `engine` |
-| `.../jobs/:call_id/heartbeat` `{"run","ready","revision","wait_ms"}` | It is still there, and hears both (`ready`). The answer has `recording`, `windows`, `revision` and `go_on`, and comes after a quarter of `lease_ms` at the latest. It records only while the answer says so, and for no longer than `lease_ms` after it last asked |
+| `.../jobs/:call_id/heartbeat` `{"run","beat","ready","revision","wait_ms"}` | It is still there, and hears both (`ready`). `beat` grows with each, so that one that is overtaken on the way does not count any more. The answer has `recording`, `windows`, `revision` and `go_on`, and comes after a quarter of `lease_ms` at the latest. It records only while the answer says so, and for no longer than `lease_ms` after it last asked |
 | `.../jobs/:call_id/captured` `{"run"}` | All that it recorded is on disk |
 | `.../jobs/:call_id/transcript` `{"run","segments","lost","away"}` | What was said, the times that should have been recorded and of which it has nothing it can read, and the times in which nothing came from a `speaker` who was not muted. Nothing from outside the `windows` is taken |
 | `.../jobs/:call_id/failed` `{"run","reason"}` | There is no text now: `engine_unreachable`, `engine_refused` or `recording_lost` |

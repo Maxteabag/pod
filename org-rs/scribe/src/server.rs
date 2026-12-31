@@ -3,6 +3,7 @@ use crate::clock::Clock;
 use reqwest::{Client, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -140,6 +141,9 @@ pub struct Server {
     base: Url,
     credential: String,
     clock: Mutex<Clock>,
+    /// How often it has said that a run is still there. The server goes by the last one, and they
+    /// may arrive in another order.
+    beats: AtomicI64,
 }
 
 impl Server {
@@ -159,6 +163,7 @@ impl Server {
             base,
             credential: credential.to_string(),
             clock: Mutex::default(),
+            beats: AtomicI64::default(),
         })
     }
 
@@ -205,6 +210,7 @@ impl Server {
         });
         let body = json!({
             "run": job.run,
+            "beat": self.beats.fetch_add(1, Ordering::Relaxed) + 1,
             "ready": ready,
             "revision": revision,
             "wait_ms": wait.as_millis() as u64,

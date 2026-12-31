@@ -42,7 +42,7 @@ impl Line {
     pub async fn records(&self, call: &str) -> String {
         let run = text(&self.job().await["run"]);
         self.sfu.enter(call, &format!("scribe:{call}:{run}"));
-        let beat = json!({"run":run,"ready":true});
+        let beat = json!({"run":run,"beat":1,"ready":true});
         let told = self.ask(&format!("/{call}/heartbeat"), beat).await;
         assert_eq!(told["recording"], true, "{told}");
         run

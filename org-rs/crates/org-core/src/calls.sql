@@ -87,6 +87,8 @@ CREATE TABLE IF NOT EXISTS call_jobs (
     run TEXT,
     -- 1 once that run is in the call and ready.
     ready INTEGER NOT NULL DEFAULT 0,
+    -- The number of the last thing that this run said. Something older may still arrive.
+    beat INTEGER NOT NULL DEFAULT 0,
     lease_until INTEGER NOT NULL DEFAULT 0,
     due_ms INTEGER NOT NULL DEFAULT 0,
     attempts INTEGER NOT NULL DEFAULT 0,
