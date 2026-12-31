@@ -40,33 +40,21 @@ pub(super) fn show(window: &AppWindow, media_id: Option<&str>) {
     }
     let Some((runtime, client, _)) = current_client() else { return };
     runtime.spawn(async move {
-        let looked = look(&client, shown).await;
-        let _ = slint::invoke_from_event_loop(move || landed(looked));
+        let found = read(&client, &shown.1, SIDE).await;
+        let _ = slint::invoke_from_event_loop(move || landed(&shown, found));
     });
 }
 
-struct Looked {
-    file: Shown,
-    /// What the file is, or why it is not there.
-    named: Result<String, String>,
-    picture: Option<Pixels>,
-}
-
-async fn look(client: &OrgHttpClient, file: Shown) -> Looked {
-    let found = match client.media(&file.1).await {
-        Ok(found) => found,
-        Err(error) => return Looked { file, named: Err(error), picture: None },
-    };
-    let named = Ok(describe(&found.content_type, found.size));
+/// What a file is, and its picture with at most `side` on the longest side.
+pub(super) async fn read(client: &OrgHttpClient, media_id: &str, side: u32) -> Result<(String, Option<Pixels>), String> {
+    let found = client.media(media_id).await?;
+    let named = describe(&found.content_type, found.size);
     // A drawing made of shapes can name files of its own, so it is only saved.
     if !found.content_type.starts_with("image/") || found.content_type == "image/svg+xml" {
-        return Looked { file, named, picture: None };
+        return Ok((named, None));
     }
-    let bytes = match found.bytes().await {
-        Ok(bytes) => bytes,
-        Err(error) => return Looked { file, named: Err(error), picture: None },
-    };
-    let decoded = tokio::task::spawn_blocking(move || pictures::decode_bytes(&bytes, SIDE)).await;
+    let bytes = found.bytes().await?;
+    let decoded = tokio::task::spawn_blocking(move || pictures::decode_bytes(&bytes, side)).await;
     let picture = match decoded {
         Ok(Ok(pixels)) => Some(pixels),
         Ok(Err(error)) => {
@@ -75,21 +63,22 @@ async fn look(client: &OrgHttpClient, file: Shown) -> Looked {
         }
         Err(_) => None,
     };
-    Looked { file, named, picture }
+    Ok((named, picture))
 }
 
-fn landed(looked: Looked) {
+fn landed(file: &Shown, found: Result<(String, Option<Pixels>), String>) {
     let Some(window) = crate::window() else { return };
-    if looked.file.0 != workspace::mark() || SHOWN.with_borrow(|shown| *shown != looked.file) {
+    if file.0 != workspace::mark() || SHOWN.with_borrow(|shown| shown != file) {
         return;
     }
-    if looked.named.is_err() {
+    if found.is_err() {
         // Choosing the artifact again asks for its file again.
         SHOWN.take();
     }
+    let (named, picture) = found.unwrap_or_else(|error| (error, None));
     let bridge = window.global::<OrgBridge>();
-    bridge.set_selected_artifact_file(looked.named.unwrap_or_else(|error| error).into());
-    bridge.set_selected_artifact_image(looked.picture.map(slint::Image::from_rgba8).unwrap_or_default());
+    bridge.set_selected_artifact_file(named.into());
+    bridge.set_selected_artifact_image(picture.map(slint::Image::from_rgba8).unwrap_or_default());
 }
 
 fn kind_name(content_type: &str) -> String {

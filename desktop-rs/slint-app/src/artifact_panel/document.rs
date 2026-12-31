@@ -20,7 +20,7 @@ pub(crate) struct PanelDocument<'a> {
 }
 
 pub(crate) fn show_document(app: &App, window: &AppWindow, document: &PanelDocument<'_>) {
-    let blocks = canvas::text_blocks(document.text, document.html);
+    let blocks = canvas::text_blocks(document.text, document.html, true);
     show_sourced_report(
         app,
         window,
@@ -73,7 +73,7 @@ pub(crate) fn refresh_document(window: &AppWindow, document: &PanelDocument<'_>)
     bridge.set_read_only(document.html);
     bridge.set_source_text(text.clone());
     bridge.set_copy_text(text);
-    let blocks = canvas::text_blocks(document.text, document.html);
+    let blocks = canvas::text_blocks(document.text, document.html, true);
     model_sync::sync_model_rc(&bridge.get_blocks(), blocks, |blocks| bridge.set_blocks(blocks));
     canvas::init_canvas_content(&bridge, key, String::new(), document.html);
 }

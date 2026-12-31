@@ -118,6 +118,11 @@ the page and in the side panel; what happens in another organization is counted
 in the list until the member goes there. Access that a server refuses is renewed
 once with the refresh token, and the request is sent again.
 
+An artifact's file comes from `/v1/media/{id}`. So do the pictures its Markdown
+names, as `![Plan](/v1/media/{id})`: they are drawn where they stand in the text.
+A picture at any other address stays text, because asking for it would tell its
+server who reads the artifact.
+
 ## Build and run
 
 ```sh

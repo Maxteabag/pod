@@ -56,10 +56,12 @@ class Org:
         self.invites = {f"invite-{word}"}
         self.published = []
         self.resolved = []
-        self.media = {"file-1": ("image/png", png(6, 4, (20, 120, 200) if word == "alpha" else (200, 90, 20)))}
+        self.media = {"file-1": ("image/png", png(6, 4, (20, 120, 200) if word == "alpha" else (200, 90, 20))),
+                      "file-2": ("image/png", png(9, 4, (30, 160, 90)) if word == "alpha" else png(10, 5, (170, 40, 140)))}
         self.artifacts = {}
         self.put("plan", f"{self.name} plan", f"The {word} plan, first draft", "text/markdown")
         self.put("photo", f"{self.name} photo", "", "image/png", media="file-1")
+        self.put("guide", f"{self.name} guide", self.guide("How to find us"), "text/markdown")
         self.events.clear()
 
     # ---- the server's own state; callers of these hold `changed` or run first
@@ -83,6 +85,9 @@ class Org:
             artifact_id=key, **{name: row[name] for name in (
                 "org_id", "revision", "updated_at", "updated_by", "title", "content_type", "sha256",
                 "source_room_id", "media_id")}))
+
+    def guide(self, words):
+        return f"{words}, by {self.word}:\n![Floor plan](/v1/media/file-2)\n\nThe door is on the left."
 
     def event(self, kind, data):
         self.events.append((str(len(self.events) + 1), kind, data))
@@ -309,6 +314,10 @@ def direct(scratch, alpha, beta, failures):
         live(beta)
         beta.revise("plan", "Org Beta plan, revised", "The beta plan, third draft")
 
+    def picture():
+        live(beta)
+        beta.revise("guide", "Org Beta guide, revised", beta.guide("How to get here"))
+
     def expire():
         live(alpha, beta)
         for org in (alpha, beta):
@@ -319,7 +328,7 @@ def direct(scratch, alpha, beta, failures):
         beta.revise("plan", "Org Beta plan, final", "The beta plan, fourth draft")
         alpha.revise("photo", "Org Alpha photo, renamed", "")
 
-    steps = dict(update=update, panel=panel, expire=expire)
+    steps = dict(update=update, panel=panel, picture=picture, expire=expire)
     while not (scratch / "over").exists():
         for name in [name for name in steps if (scratch / name).exists()]:
             try:
@@ -359,6 +368,7 @@ def check_requests(alpha, beta):
         assert not org.errors, (org.org_id, org.errors)
         count = lambda *call: sum(1 for method, path, _ in org.calls if (method, path) == call)  # noqa: B023
         assert count("POST", "/v1/auth/refresh") == 1, f"{org.org_id}: one renewal for one expiry"
+        assert count("GET", "/v1/media/file-2") == 1, f"{org.org_id}: a picture is read once for all it is drawn in"
         assert org.stream_places[0] == "", "the first stream starts from now"
         assert all(place.isdigit() for place in org.stream_places[1:]), "and later ones where it stopped"
     assert sum(1 for _, path, _ in alpha.calls if path == "/v1/auth/join") == 0

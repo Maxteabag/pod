@@ -14,6 +14,7 @@ mod http;
 mod http_rooms;
 mod models;
 mod parse;
+mod pictures;
 mod policy_form;
 #[cfg(test)]
 mod tests;
@@ -24,6 +25,7 @@ pub use events::*;
 pub use http::OrgApiBuilder;
 pub use models::*;
 pub use parse::*;
+pub use pictures::{OrgTextPart, split_pictures};
 pub use policy_form::*;
 
 use serde_json::Value;

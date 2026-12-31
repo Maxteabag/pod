@@ -327,16 +327,17 @@ pub(super) fn on_canvas_edit_changed(window: &AppWindow, text: &str) {
     super::reader::sync(&bridge);
 }
 
-/// The text of a document as the panel draws it.
-pub(super) fn text_blocks(text: &str, html: bool) -> Vec<MessageBlock> {
+/// The text of a document as the panel draws it. A `shared` one is of an
+/// organization, and can name pictures that are kept there.
+pub(super) fn text_blocks(text: &str, html: bool, shared: bool) -> Vec<MessageBlock> {
     let markdown: std::borrow::Cow<'_, str> =
         if html { crate::updates_view::html_markdown(text).into() } else { text.into() };
-    crate::view::coalesce_plain_prose(
-        clarp_engine::blocks::blocks(&markdown)
-            .iter()
-            .map(|b| crate::view::message_block(b, false))
-            .collect(),
-    )
+    let blocks = clarp_engine::blocks::blocks(&markdown);
+    crate::view::coalesce_plain_prose(if shared {
+        crate::org_view::document_blocks(&blocks)
+    } else {
+        blocks.iter().map(|b| crate::view::message_block(b, false)).collect()
+    })
 }
 
 /// Whether the panel shows what was last put there: no earlier version, and
@@ -380,7 +381,8 @@ fn apply_canvas_text_to_view(window: &AppWindow, text: SharedString, html: bool,
             bridge.set_blocks(window.global::<crate::ReportBridge>().get_blocks());
             return;
         }
-        bridge.set_blocks(slint::ModelRc::new(slint::VecModel::from(text_blocks(&text, html))));
+        let blocks = text_blocks(&text, html, bridge.get_from_organization());
+        bridge.set_blocks(slint::ModelRc::new(slint::VecModel::from(blocks)));
     } else if mode == "code" {
         let mut block = bridge.get_code_block();
         block.text = text;

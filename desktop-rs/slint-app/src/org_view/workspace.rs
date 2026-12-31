@@ -7,7 +7,7 @@
 use clarp_core::org_client::{OrgRoomMessage, OrgRoomSummary};
 use slint::ComponentHandle;
 
-use super::{OrgState, STATE};
+use super::{OrgState, STATE, pictures};
 use crate::{AppWindow, OrgBridge};
 
 /// Which workspace a request was made in. An answer with an older number is
@@ -65,6 +65,7 @@ impl OrgState {
         self.artifacts_reading.clear();
         self.wanted_artifact.clear();
         self.selected_artifact = None;
+        pictures::forget();
         self.audit.clear();
         let b = w.global::<OrgBridge>();
         b.set_server_healthy(false);

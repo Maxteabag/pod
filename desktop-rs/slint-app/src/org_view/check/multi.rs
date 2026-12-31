@@ -10,13 +10,13 @@ use i_slint_core::item_tree::ItemRc;
 use i_slint_core::window::{PopupWindowLocation, WindowInner};
 use serde_json::{Value, json};
 use slint::platform::Key;
-use slint::{ComponentHandle, Model};
+use slint::{ComponentHandle, Model, ModelRc};
 
 use super::{center, click, find, item, open_page};
 use crate::control::registry::DesktopCommandRegistry;
-use crate::{AppWindow, ArtifactPanelBridge, OrgBridge, OrgListItem, headless};
+use crate::{AppWindow, ArtifactPanelBridge, MessageBlock, OrgBridge, OrgListItem, headless};
 
-const STAGES: [&str; 23] = [
+const STAGES: [&str; 26] = [
     "the organization of an older version opens signed in, and only it is known",
     "its room opens, without a mark while there is nothing to tell apart",
     "its artifact opens",
@@ -27,9 +27,12 @@ const STAGES: [&str; 23] = [
     "an open artifact follows its organization in place, and the other one is marked",
     "so does the same artifact in the side panel",
     "a file is shown and saved",
+    "a picture in a text is drawn there, and stays while the text changes",
+    "so it is in the side panel",
     "both sessions run out at once and go on, each with one renewal",
     "the list of organizations names both and what is new",
     "a click opens org-alpha as it was left, with its own artifacts",
+    "the picture with the same ID is org-alpha's own",
     "its room says whose it is",
     "an approval says whose it is, and is answered while the page moves on",
     "that answer changes nothing in org-beta",
@@ -72,6 +75,15 @@ fn label(w: &AppWindow, id: &str) -> String {
         .and_then(|item| item.accessible_string_property(Property::Label))
         .unwrap_or_default()
         .to_string()
+}
+
+/// The size of the one picture among a text's blocks, once it was read.
+fn picture(blocks: &ModelRc<MessageBlock>) -> Option<(u32, u32)> {
+    let mut pictures = blocks.iter().filter(|block| block.kind == "images").map(|block| block.images);
+    let picture = pictures.next()?.row_data(0)?;
+    assert!(pictures.next().is_none() && !picture.failed && picture.alt == "Floor plan");
+    let size = picture.image.size();
+    picture.loaded.then_some((size.width, size.height))
 }
 
 /// Everything in the window that says `word`, a word of one organization.
@@ -316,6 +328,41 @@ impl Walk {
                     return false;
                 }
                 if b.get_selected_artifact_id() == "photo" {
+                    click(w, "pub-row:guide");
+                    return false;
+                }
+                let revised = b.get_selected_artifact_content().starts_with("How to get here");
+                let Some(size) = picture(&b.get_selected_artifact_blocks()) else {
+                    assert!(!revised, "it is not read again for other words around it");
+                    return false;
+                };
+                assert_eq!(size, (10, 5));
+                assert_eq!(saying(w, "/v1/media/"), Vec::<String>::new());
+                let color = slint::Color::from_rgb_u8(170, 40, 140);
+                if !revised && !self.control.join("picture").exists() && painted(w, "photo:::0", color) {
+                    self.shot("picture");
+                    self.ask("picture");
+                }
+                if !revised {
+                    return false;
+                }
+                click(w, "pub-inspect");
+            }
+            11 => {
+                let panel = w.global::<ArtifactPanelBridge>();
+                if first {
+                    return false;
+                }
+                assert_eq!((panel.get_title().as_str(), picture(&panel.get_blocks())), ("Org Beta guide, revised", Some((10, 5))));
+                self.shot("side-panel-picture");
+                panel.invoke_close();
+            }
+            12 => {
+                // The page is as wide as before once it was drawn again.
+                if first {
+                    return false;
+                }
+                if b.get_selected_artifact_id() == "guide" {
                     click(w, "pub-row:plan");
                     self.ask("expire");
                     return false;
@@ -330,7 +377,7 @@ impl Walk {
                 nothing_of(w, "alpha");
                 click(w, "org-switcher");
             }
-            11 => {
+            13 => {
                 let alpha = organization(&b, "Org Alpha");
                 let Some((x, y)) = in_menu(w, &format!("org-choice:{}", alpha.id)) else { return false };
                 if !first && headless::frames_drawn() > 0 {
@@ -341,13 +388,13 @@ impl Walk {
                 }
                 return false;
             }
-            12 => {
+            14 => {
                 if b.get_org_id() != "org-alpha" || b.get_artifacts().row_count() == 0 || b.get_user_display_name().is_empty() {
                     return false;
                 }
                 assert_eq!(b.get_active_tab(), "artifacts", "the page stays the one it was");
                 let titles: Vec<_> = b.get_artifacts().iter().map(|row| row.title.to_string()).collect();
-                assert_eq!(titles, ["Org Alpha plan, revised", "Org Alpha photo, renamed"]);
+                assert_eq!(titles, ["Org Alpha plan, revised", "Org Alpha photo, renamed", "Org Alpha guide"]);
                 assert!(b.get_selected_artifact_id().is_empty());
                 assert_eq!(organization(&b, "Org Alpha").unseen, 0, "what was new is on the page");
                 if !painted(w, "org-switcher", self.color) {
@@ -355,9 +402,15 @@ impl Walk {
                 }
                 nothing_of(w, "beta");
                 self.shot("switched");
+                click(w, "pub-row:guide");
+            }
+            15 => {
+                let Some(size) = picture(&b.get_selected_artifact_blocks()) else { return false };
+                assert_eq!(size, (9, 4));
+                nothing_of(w, "beta");
                 open_page(w, "rooms");
             }
-            13 => {
+            16 => {
                 if b.get_room_messages().row_count() == 0 || !painted(w, "room-organization", self.color) {
                     return false;
                 }
@@ -366,7 +419,7 @@ impl Walk {
                 self.shot("room");
                 open_page(w, "mcp");
             }
-            14 => {
+            17 => {
                 if b.get_approvals().row_count() == 0 || !painted(w, "approvals-organization", self.color) {
                     return false;
                 }
@@ -378,7 +431,7 @@ impl Walk {
                 command("org.switch", json!({"org_id": "org-beta"})).unwrap();
                 assert_eq!(b.get_org_id(), "org-beta");
             }
-            15 => {
+            18 => {
                 if !self.control.join("resolved").exists() || self.since.elapsed() < Duration::from_secs(2) {
                     return false;
                 }
@@ -386,7 +439,7 @@ impl Walk {
                 assert!(b.get_error_message().is_empty(), "{}", b.get_error_message());
                 nothing_of(w, "alpha");
             }
-            16 => {
+            19 => {
                 let note = |org: &str, title: &str| {
                     command("org.share_artifact", json!({"org_id": org, "title": title, "content": "A note"}))
                 };
@@ -401,7 +454,7 @@ impl Walk {
                     return false;
                 }
             }
-            17 => {
+            20 => {
                 let state = crate::control::state(&crate::app().unwrap(), w);
                 let listed = state["organizations"].as_array().unwrap();
                 let told: Vec<_> = listed
@@ -416,7 +469,7 @@ impl Walk {
                 }
                 click(w, "org-sign-out");
             }
-            18 => {
+            21 => {
                 if first {
                     return false;
                 }
@@ -424,7 +477,7 @@ impl Walk {
                 command("org.switch", json!({"org_id": "org-alpha"})).unwrap();
                 command("org.switch", json!({"org_id": "org-beta"})).unwrap();
             }
-            19 => {
+            22 => {
                 if first {
                     return false;
                 }
@@ -432,7 +485,7 @@ impl Walk {
                 assert!(b.get_signed_in());
                 click(w, "org-sign-out");
             }
-            20 => {
+            23 => {
                 if item(w, "org-sign-out-confirm").is_some() {
                     click(w, "org-sign-out-confirm");
                     return false;
@@ -445,7 +498,7 @@ impl Walk {
                 self.shot("signed-out");
                 click(w, "org-switcher");
             }
-            21 => {
+            24 => {
                 let alpha = organization(&b, "Org Alpha");
                 if in_menu(w, &format!("org-choice:{}", alpha.id)).is_none() {
                     return false;

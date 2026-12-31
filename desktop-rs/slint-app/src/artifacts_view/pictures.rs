@@ -49,7 +49,7 @@ const PICTURE_SIDE: u32 = 2048;
 /// 2× HiDPI = 960 px) and gallery tiles (150×120 logical, 2.5× = 400 px).
 /// Downsampling off the UI thread to actual display pixels cuts 4K gallery RAM
 /// by >18× and eliminates software-renderer downscale stalls on the UI thread.
-pub(super) const INLINE_PICTURE_SIDE: u32 = 960;
+pub(crate) const INLINE_PICTURE_SIDE: u32 = 960;
 const GALLERY_TILE_SIDE: u32 = 400;
 
 // Reserve worst-case RGBA space before loading a slot. This is separate

@@ -22,6 +22,7 @@ mod managed_host;
 mod media;
 mod oidc_callback;
 mod picks;
+mod pictures;
 mod policy_editor;
 mod renewal;
 mod rooms;
@@ -29,6 +30,7 @@ mod switcher;
 mod workspace;
 
 pub(crate) use credentials::finish as finish_saving;
+pub(crate) use pictures::document_blocks;
 pub use managed_host::add_managed_host_from_connection;
 
 use crate::control::bindings::*;

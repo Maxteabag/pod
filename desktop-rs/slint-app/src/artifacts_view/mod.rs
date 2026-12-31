@@ -56,7 +56,7 @@ pub use pictures::with_images;
 pub(crate) use pictures::evict_reusable_pictures;
 #[cfg(all(feature = "e2e", target_os = "linux"))]
 pub(crate) use pictures::pictures_landed;
-pub(crate) use pictures::{PICTURES_MAX_BYTES, give_back_freed_memory, trim_caches, viewport_changed as picture_viewport_changed};
+pub(crate) use pictures::{INLINE_PICTURE_SIDE, PICTURES_MAX_BYTES, give_back_freed_memory, trim_caches, viewport_changed as picture_viewport_changed};
 
 use browser::opens_in_browser;
 use navigation::{SEEK, card_shown, hint_clicked};

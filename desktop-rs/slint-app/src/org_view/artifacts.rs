@@ -14,8 +14,8 @@ use crate::artifact_panel::{self, PanelDocument};
 use crate::{AppWindow, MessageBlock, OrgArtifactItem, OrgBridge, model_sync};
 
 use super::{
-    OrgState, STATE, ask_sign_in, current_client, day_and_time, media, set_busy, set_error, set_status, switcher,
-    workspace,
+    OrgState, STATE, ask_sign_in, current_client, day_and_time, media, pictures, set_busy, set_error, set_status,
+    switcher, workspace,
 };
 
 /// The audience and the words a list was asked for.
@@ -134,7 +134,7 @@ pub(super) fn show_detail(window: &AppWindow, detail: OrgArtifactDetail) {
         "text"
     };
     let blocks: Vec<MessageBlock> = if kind == "markdown" {
-        clarp_engine::blocks::blocks(&detail.content).iter().map(|b| crate::view::message_block(b, false)).collect()
+        pictures::document_blocks(&clarp_engine::blocks::blocks(&detail.content))
     } else {
         Vec::new()
     };
@@ -398,12 +398,14 @@ fn refresh_panel(window: &AppWindow, detail: &OrgArtifactDetail) {
         return;
     }
     let org = STATE.with_borrow(|st| switcher::name(&st.orgs.active));
-    PANEL.with_borrow_mut(|opened| {
-        if let Some(opened) = opened.as_mut().filter(|opened| opened.revision < detail.summary.revision) {
-            opened.revision = detail.summary.revision;
-            artifact_panel::refresh_document(window, &document(&opened.scope(), &org, detail));
-        }
+    let behind = PANEL.with_borrow_mut(|opened| {
+        let opened = opened.as_mut().filter(|opened| opened.revision < detail.summary.revision)?;
+        opened.revision = detail.summary.revision;
+        Some(opened.clone())
     });
+    if let Some(opened) = behind {
+        artifact_panel::refresh_document(window, &document(&opened.scope(), &org, detail));
+    }
 }
 
 /// Another organization or account is on screen. The side panel does not keep
