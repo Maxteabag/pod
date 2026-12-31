@@ -1,0 +1,439 @@
+//! During a call: joins it, hears the microphones of the two people and nothing else, and writes
+//! down what they say for as long as the organization server keeps saying that it may.
+use crate::presence::Presence;
+use crate::recording::{self, dir_of, is_plain, Recorder, NOBODY};
+use crate::server::{Failure, Job, Server, Span, Speaker};
+use crate::RATE;
+use futures_util::StreamExt;
+use livekit::prelude::*;
+use livekit::webrtc::audio_stream::native::{NativeAudioStream, NativeAudioStreamOptions};
+use livekit::webrtc::stats::RtcStats;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use tokio::sync::{mpsc, watch};
+use tokio::task::JoinHandle;
+use tokio::time::{interval, sleep, timeout, MissedTickBehavior};
+
+/// Sound that waits to be written down, in pieces of ten milliseconds.
+const WAITING: usize = 500;
+/// How often it looks whether anything comes from somebody.
+const LOOK: Duration = Duration::from_millis(500);
+/// How long to say goodbye.
+const GOODBYE: Duration = Duration::from_secs(3);
+
+/// What the organization server wants of this run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Orders {
+    /// Until when it may write down what it hears, if the server says no more.
+    record_until: Option<Instant>,
+    go_on: bool,
+}
+
+const OVER: Orders = Orders {
+    record_until: None,
+    go_on: false,
+};
+
+/// Tells the server that this run is there and whether it hears, and passes on what the server
+/// says. Without an answer for as long as the lease is, the run is over.
+async fn stay(
+    server: &Server,
+    job: &Job,
+    mut ready: watch::Receiver<bool>,
+    orders: watch::Sender<Orders>,
+) {
+    let lease = Duration::from_millis(job.lease_ms);
+    let mut held_until = Instant::now() + lease;
+    let mut revision = None;
+    loop {
+        let is_ready = *ready.borrow_and_update();
+        let asked = Instant::now();
+        let answer = tokio::select! {
+            answer = server.heartbeat(job, is_ready, revision) => answer,
+            // The server is to know of it now and not in a few seconds.
+            changed = ready.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                revision = None;
+                continue;
+            }
+        };
+        match answer {
+            Ok(told) => {
+                held_until = asked + lease;
+                revision = Some(told.revision);
+                orders.send_replace(Orders {
+                    record_until: told.recording.then_some(held_until),
+                    go_on: told.go_on,
+                });
+                if !told.go_on {
+                    return;
+                }
+            }
+            Err(Failure::Other(why)) if Instant::now() < held_until => {
+                eprintln!("{}: {why}", job.call_id);
+                sleep(Duration::from_millis(500)).await;
+            }
+            Err(why) => {
+                eprintln!("{}: {why}", job.call_id);
+                orders.send_replace(OVER);
+                return;
+            }
+        }
+    }
+}
+
+/// Ten milliseconds of one of the speakers, and when they were heard.
+struct Sound {
+    who: usize,
+    samples: Vec<i16>,
+    until: Instant,
+}
+
+/// How much came from one of the speakers so far, in packets. `None`: they are muted.
+struct Count {
+    who: usize,
+    packets: Option<u64>,
+    at: Instant,
+}
+
+/// What listens to a microphone, until it is dropped.
+struct Ear {
+    who: usize,
+    listening: JoinHandle<()>,
+    counting: JoinHandle<()>,
+}
+
+impl Drop for Ear {
+    fn drop(&mut self) {
+        self.listening.abort();
+        self.counting.abort();
+    }
+}
+
+/// Passes on how much came from a microphone. The library makes silence of what does not arrive,
+/// so the sound does not say it. Whether somebody is muted it keeps with the publication: the track
+/// says for ever what was so when it came.
+fn count(
+    publication: &RemoteTrackPublication,
+    track: &RemoteAudioTrack,
+    who: usize,
+    to: mpsc::Sender<Count>,
+) -> JoinHandle<()> {
+    let (publication, track) = (publication.clone(), track.clone());
+    let mut next = interval(LOOK);
+    next.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    tokio::spawn(async move {
+        loop {
+            next.tick().await;
+            let Ok(stats) = track.get_stats().await else {
+                continue;
+            };
+            let packets = stats.iter().find_map(|one| match one {
+                RtcStats::InboundRtp(one) => Some(one.received.packets_received),
+                _ => None,
+            });
+            let count = Count {
+                who,
+                packets: packets.filter(|_| !publication.is_muted()),
+                at: Instant::now(),
+            };
+            if to.send(count).await.is_err() {
+                return;
+            }
+        }
+    })
+}
+
+/// Passes on what a microphone sends, until nobody wants it.
+fn listen(track: &RemoteAudioTrack, who: usize, to: mpsc::Sender<Sound>) -> JoinHandle<()> {
+    let options = NativeAudioStreamOptions {
+        queue_size_frames: Some(WAITING),
+    };
+    let rate = i32::try_from(RATE).unwrap_or_default();
+    let mut stream = NativeAudioStream::with_options(track.rtc_track(), rate, 1, options);
+    tokio::spawn(async move {
+        while let Some(frame) = stream.next().await {
+            let sound = Sound {
+                who,
+                samples: frame.data.into_owned(),
+                until: Instant::now(),
+            };
+            if to.send(sound).await.is_err() {
+                return;
+            }
+        }
+    })
+}
+
+/// What is written down of a call.
+struct Notes<'a> {
+    server: &'a Server,
+    job: &'a Job,
+    dir: PathBuf,
+    /// Of each speaker, what they say and whether anything comes from them.
+    people: Vec<(Recorder, Presence)>,
+    began: bool,
+    /// Since when there is no microphone to record.
+    quiet_since: Option<Instant>,
+}
+
+impl<'a> Notes<'a> {
+    fn new(server: &'a Server, job: &'a Job, dir: PathBuf) -> Self {
+        let recorder = |speaker: &Speaker| Recorder::new(&dir, &speaker.user_id, &job.run);
+        let people = job.speakers.iter();
+        let people = people
+            .map(|speaker| (recorder(speaker), Presence::default()))
+            .collect();
+        Self {
+            server,
+            job,
+            dir,
+            people,
+            began: false,
+            quiet_since: None,
+        }
+    }
+
+    fn begin(&mut self) -> Result<(), String> {
+        if !self.began {
+            recording::begin(&self.dir).map_err(|err| format!("the recordings: {err}"))?;
+            self.began = true;
+            eprintln!("{}: recording", self.job.call_id);
+        }
+        Ok(())
+    }
+
+    fn note_away(&self, who: &str, time: Span) -> Result<(), String> {
+        let noted = recording::note_away(&self.dir, who, &self.job.run, time);
+        noted.map_err(|err| format!("the recordings: {err}"))
+    }
+
+    /// `is_quiet`: it may record, and nobody has a microphone on. Whoever makes the text could not
+    /// tell that from a run that had died.
+    fn quiet(&mut self, is_quiet: bool) -> Result<(), String> {
+        let now = Instant::now();
+        if is_quiet {
+            self.quiet_since.get_or_insert(now);
+            return Ok(());
+        }
+        let since = self.quiet_since.take();
+        let since = since.and_then(|since| self.server.time_at(since));
+        match (since, self.server.time_at(now)) {
+            (Some(start_ms), Some(end_ms)) => self.note_away(NOBODY, Span { start_ms, end_ms }),
+            _ => Ok(()),
+        }
+    }
+
+    /// Nothing is recorded now. What comes later is no part of what came until now.
+    fn pause(&mut self) {
+        for (recorder, _) in &mut self.people {
+            recorder.close();
+        }
+    }
+
+    fn hear(&mut self, sound: &Sound, until: Option<Instant>) -> Result<(), String> {
+        let (recorder, _) = &mut self.people[sound.who];
+        match self.server.time_at(sound.until) {
+            Some(end_ms) if until.is_some_and(|until| sound.until < until) => {
+                let written = recorder.hear(&sound.samples, end_ms);
+                written.map_err(|err| format!("the recordings: {err}"))
+            }
+            _ => {
+                recorder.close();
+                Ok(())
+            }
+        }
+    }
+
+    /// `None`: nothing is to come from this person now.
+    fn count(&mut self, who: usize, packets: Option<u64>, at: Instant) -> Result<(), String> {
+        let Some(at_ms) = self.server.time_at(at) else {
+            return Ok(());
+        };
+        let (_, presence) = &mut self.people[who];
+        match presence.look(packets, at_ms) {
+            Some(time) if self.began => self.note_away(&self.job.speakers[who].user_id, time),
+            _ => Ok(()),
+        }
+    }
+
+    /// All of it is on disk when this returns.
+    async fn finish(mut self) -> Result<(), String> {
+        self.quiet(false)?;
+        let now = Instant::now();
+        for who in 0..self.people.len() {
+            self.count(who, None, now)?;
+        }
+        let mut recorders: Vec<_> = self.people.into_iter().map(|(one, _)| one).collect();
+        let written = tokio::task::spawn_blocking(move || {
+            recorders.iter_mut().for_each(Recorder::finish);
+        });
+        written.await.map_err(|err| err.to_string())
+    }
+}
+
+/// Which of the speakers this is. Who somebody is, the media server knows from what the
+/// organization server signed, and not from what they call themselves.
+fn speaker(speakers: &[Speaker], identity: &ParticipantIdentity) -> Option<usize> {
+    speakers
+        .iter()
+        .position(|speaker| speaker.identity == identity.as_str())
+}
+
+/// Asks for this track if it is the microphone of a speaker. Their pictures are not asked for.
+fn want(speakers: &[Speaker], who: &RemoteParticipant, track: &RemoteTrackPublication) {
+    if track.source() == TrackSource::Microphone && speaker(speakers, &who.identity()).is_some() {
+        track.set_subscribed(true);
+    }
+}
+
+/// Whether every microphone of a speaker that is there is heard. One who has none on yet is not
+/// waited for.
+fn hears(room: &Room, speakers: &[Speaker]) -> bool {
+    let people = room.remote_participants();
+    let mut speaking = people
+        .values()
+        .filter(|person| speaker(speakers, &person.identity()).is_some());
+    speaking.all(|person| {
+        let tracks = person.track_publications();
+        let mut microphones = tracks
+            .values()
+            .filter(|track| track.source() == TrackSource::Microphone);
+        microphones.all(|track| track.track().is_some())
+    })
+}
+
+/// Joins the call of this job and stays as long as the server wants. `media_url` is where this
+/// machine reaches the media server, if that is another place than where the apps do.
+/// `Ok(false)`: it was cut off, and another run has to go on.
+pub async fn capture(
+    server: &Server,
+    job: &Job,
+    audio: &Path,
+    media_url: Option<&str>,
+    closing: watch::Receiver<bool>,
+) -> Result<bool, String> {
+    let (ready, is_ready) = watch::channel(false);
+    let (order, orders) = watch::channel(Orders {
+        record_until: None,
+        go_on: true,
+    });
+    let work = record(server, job, audio, media_url, ready, orders, closing);
+    tokio::pin!(work);
+    let stay = stay(server, job, is_ready, order);
+    tokio::select! {
+        done = &mut work => return done,
+        () = stay => {}
+    }
+    // The server wants no more of it. What is there has to be written down.
+    work.await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn record(
+    server: &Server,
+    job: &Job,
+    audio: &Path,
+    media_url: Option<&str>,
+    ready: watch::Sender<bool>,
+    mut orders: watch::Receiver<Orders>,
+    mut closing: watch::Receiver<bool>,
+) -> Result<bool, String> {
+    let dir = dir_of(audio, &job.call_id).map_err(|err| err.to_string())?;
+    let speakers = &job.speakers;
+    if !speakers.iter().all(|speaker| is_plain(&speaker.user_id)) {
+        return Err("a speaker has another name".to_string());
+    }
+    let join = job.join.as_ref().ok_or("the job names no way in")?;
+    let mut options = RoomOptions::default();
+    options.auto_subscribe = false;
+    let url = media_url.unwrap_or(&join.url);
+    let connected = tokio::select! {
+        connected = Room::connect(url, &join.token, options) => connected,
+        _ = orders.wait_for(|orders| !orders.go_on) => return Ok(true),
+        _ = closing.wait_for(|closing| *closing) => return Ok(false),
+    };
+    // What the library says of it may hold the way in.
+    let (room, mut events) = connected.map_err(|_| format!("cannot join the call at {url}"))?;
+    let (heard, mut sounds) = mpsc::channel(WAITING);
+    let (counted, mut counts) = mpsc::channel(WAITING);
+    let mut ears: HashMap<TrackSid, Ear> = HashMap::new();
+    let mut notes = Notes::new(server, job, dir);
+    for person in room.remote_participants().values() {
+        for track in person.track_publications().values() {
+            want(speakers, person, track);
+        }
+    }
+    let mut connected = true;
+    let mut heard_all = false;
+    let whole = loop {
+        heard_all = heard_all || hears(&room, speakers);
+        let now_is = connected && heard_all;
+        ready.send_if_modified(|was| std::mem::replace(was, now_is) != now_is);
+        notes.quiet(orders.borrow().record_until.is_some() && notes.began && ears.is_empty())?;
+        tokio::select! {
+            changed = orders.changed() => {
+                let now = *orders.borrow_and_update();
+                if changed.is_err() || !now.go_on {
+                    break true;
+                }
+                if now.record_until.is_none() {
+                    notes.pause();
+                } else {
+                    notes.begin()?;
+                }
+            }
+            event = events.recv() => match event {
+                Some(RoomEvent::TrackPublished { publication, participant }) => {
+                    want(speakers, &participant, &publication);
+                }
+                Some(RoomEvent::TrackSubscribed { track, participant, publication }) => {
+                    let who = speaker(speakers, &participant.identity());
+                    if let (RemoteTrack::Audio(track), Some(who)) = (&track, who) {
+                        let ear = Ear {
+                            who,
+                            listening: listen(track, who, heard.clone()),
+                            counting: count(&publication, track, who, counted.clone()),
+                        };
+                        ears.insert(publication.sid(), ear);
+                    }
+                }
+                Some(RoomEvent::TrackUnsubscribed { publication, .. }) => {
+                    if let Some(ear) = ears.remove(&publication.sid()) {
+                        notes.count(ear.who, None, Instant::now())?;
+                    }
+                }
+                Some(RoomEvent::Reconnecting) => connected = false,
+                Some(RoomEvent::Reconnected) => connected = true,
+                Some(RoomEvent::Disconnected { .. }) | None => break false,
+                Some(_) => {}
+            },
+            Some(sound) = sounds.recv() => {
+                let until = orders.borrow().record_until;
+                notes.hear(&sound, until)?;
+            }
+            Some(Count { who, packets, at }) = counts.recv() => notes.count(who, packets, at)?,
+            _ = closing.wait_for(|closing| *closing) => break false,
+        }
+    };
+    ready.send_replace(false);
+    drop(ears);
+    let began = notes.began;
+    notes.finish().await?;
+    // Whoever is put out does not know yet whether the call is over: the media server may be faster
+    // to say so than the organization server. What this one hears now is when the recording ended.
+    let whole =
+        whole || matches!(server.heartbeat(job, false, None).await, Ok(told) if !told.go_on);
+    if whole && began {
+        // It can be made into text now. If this does not arrive, that begins a little later.
+        let _ = server.captured(job).await;
+    }
+    let _ = timeout(GOODBYE, room.close()).await;
+    Ok(whole)
+}
+
+#[cfg(test)]
+mod tests;

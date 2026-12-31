@@ -1,0 +1,4 @@
+**
+!org-rs/scribe/Cargo.toml
+!org-rs/scribe/Cargo.lock
+!org-rs/scribe/src/**
