@@ -59,6 +59,7 @@ impl Place {
             silence_ms: 0,
             uuid: String::new(),
             stays: false,
+            prepare: false,
             bound_profile: None,
             bound_error: None,
         }
@@ -775,6 +776,22 @@ fn settled(printed: &[Value]) -> Vec<&Value> {
 /// The driver sends a message that comes while agy writes at once, as during a tool: the read
 /// of a reply agy goes on writing after it is what such a test is about.
 const NOT_CUT: (&str, &str) = (clarp_acp::agy::steer::CUT_ENV, "off");
+
+/// An order to prepare opens the conversation as its turn would, and asks nothing in it.
+#[test]
+fn an_order_to_prepare_opens_the_conversation_and_sends_no_prompt() {
+    let place = Place::new("prepare", "turn");
+    let order = Order {
+        prepare: true,
+        prompt: String::new(),
+        headed: String::new(),
+        ..place.order("conv-1")
+    };
+    let (_, status) = place.run(&order);
+    assert!(status.success());
+    assert_eq!(place.sent_of("session/resume").len(), 1);
+    assert!(place.sent_of("session/prompt").is_empty());
+}
 
 fn steering(place: &Place, case: &str) -> Order {
     let mut order = place.order("");

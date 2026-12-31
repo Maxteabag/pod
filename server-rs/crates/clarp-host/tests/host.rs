@@ -73,6 +73,8 @@ mod audio_playback_progress;
 mod auto_model_discovery;
 #[path = "host/backend_auth.rs"]
 mod backend_auth;
+#[path = "host/background_jobs_delta.rs"]
+mod background_jobs_delta;
 #[path = "host/body_text.rs"]
 mod body_text;
 #[path = "host/bound_privacy.rs"]
@@ -359,6 +361,8 @@ mod remote_action;
 mod render_spec_export;
 #[path = "host/report_recovery.rs"]
 mod report_recovery;
+#[path = "host/robot_pre_avatars.rs"]
+mod robot_pre_avatars;
 #[path = "host/roster_fields.rs"]
 mod roster_fields;
 #[path = "host/send_while_busy.rs"]
@@ -427,6 +431,8 @@ mod voice_names;
 mod voice_pool;
 #[path = "host/voice_timeline.rs"]
 mod voice_timeline;
+#[path = "host/warm_on_intent.rs"]
+mod warm_on_intent;
 #[path = "host/wave2_features.rs"]
 mod wave2_features;
 #[path = "host/wave4_features.rs"]

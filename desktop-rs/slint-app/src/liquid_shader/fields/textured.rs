@@ -1,4 +1,4 @@
-//! Rose Thread and Storm Smoke. Both renderers receive the same five OKLab
+//! Rose Thread, Storm Smoke and Dune Grain. Both renderers receive the same five OKLab
 //! stops. The last segment of the ramp returns to the page colour.
 use super::*;
 
@@ -8,6 +8,8 @@ pub(crate) enum Gradient {
     RoseLight,
     Storm,
     StormLight,
+    Dune,
+    DuneLight,
 }
 
 impl Gradient {
@@ -18,11 +20,21 @@ impl Gradient {
     }
 
     pub(crate) fn light(self) -> bool {
-        matches!(self, Self::RoseLight | Self::StormLight)
+        matches!(self, Self::RoseLight | Self::StormLight | Self::DuneLight)
     }
 
     pub(crate) fn smoke(self) -> bool {
         matches!(self, Self::Storm | Self::StormLight)
+    }
+
+    pub(crate) fn arc(self) -> bool {
+        matches!(self, Self::Dune | Self::DuneLight)
+    }
+
+    /// How much of the arc shows behind words that have no surface of their
+    /// own. The light arc runs to navy, the colour of its own ink.
+    pub(crate) fn reading(self) -> f32 {
+        if self == Self::DuneLight { 0.48 } else { 0.56 }
     }
 
     pub(crate) fn stops(self, base: Color) -> [Color; 5] {
@@ -31,8 +43,17 @@ impl Gradient {
             Self::RoseLight => [0x1E8E5A, 0x0C140D, 0xE0457B, 0xFF9EBB],
             Self::Storm => [0x2E3478, 0xA98BC4, 0xFFC9AE, 0xE4694F],
             Self::StormLight => [0xFFD3BE, 0xD9A6C0, 0x8E86C8, 0xC9CBEB],
+            Self::Dune => [0x7E4A38, 0xC17858, 0x7A7357, 0x283545],
+            Self::DuneLight => [0xC17858, 0x7A7357, 0x283545, 0x152233],
         };
-        [base, rgb(a), rgb(b), rgb(c), rgb(d)].map(oklab)
+        // Text needs a brighter panel than the sand itself. Keep the panels
+        // light and let the paper behind them carry most of the sand.
+        let page = if self == Self::DuneLight {
+            mix(base, rgb(0xE0D3C0), 0.8)
+        } else {
+            base
+        };
+        [page, rgb(a), rgb(b), rgb(c), rgb(d)].map(oklab)
     }
 }
 
@@ -161,6 +182,53 @@ impl Column {
     }
 }
 
+/// Pigment swept across grained paper in one arc, with a slow glint along
+/// it. `(x, y)` is a texel, one point wide in the software field. The band
+/// follows an ellipse in page fractions, so it keeps its composition in any
+/// window. The grain stays in points.
+fn arc(x: f32, y: f32, [w, h]: [f32; 2], time: f32, k: &[Color; 5]) -> Color {
+    let (qx, qy) = ((x / w + 0.007) / 0.96, (y / h + 0.036) / 0.694);
+    let r = qx.hypot(qy);
+    let slope = (qx / 0.96 / w).hypot(qy / 0.694 / h) / r;
+    let angle = qy.atan2(qx);
+    // Turn the lattice so its axes do not show in the paper.
+    let (a, b) = (0.8 * x - 0.6 * y, 0.6 * x + 0.8 * y);
+    let fine = hash(x, y) - 0.5;
+    let pulp = noise(a / 1.6, b / 1.6) - 0.5;
+    let cloud = noise(a / 90., b / 90.) - 0.5;
+    let ridge = 1. - (2. * noise(a / 5.2 + 17., b / 5.2 + 9.) - 1.).abs();
+    let fibre = step(0.88, 0.99, ridge)
+        * step(0.55, 0.75, noise(a / 8. + 3., b / 8. + 31.))
+        * (2. * step(0.4, 0.6, noise(a / 15. + 71., b / 15. + 5.)) - 1.);
+
+    // Loose grains at the rims, a smoother blend between the pigments.
+    let loose = 0.45 + 0.75 * step(0.10, 0.24, (r - 1.06).abs());
+    let e = r + cloud * 0.04 + (pulp * 0.07 + fine * 0.08) * loose;
+    let mut color = k[0];
+    let rims = [0.74, 0.93, 1.09, 1.20, 1.29, 1.47];
+    for i in 0..5 {
+        color = mix(color, k[(i + 1) % 5], step(rims[i], rims[i + 1], e));
+    }
+
+    let ring = r * 58.;
+    let n = ring.floor();
+    let seed = hash(n + 3.5, 7.5);
+    let off = (fract(ring) - (0.25 + 0.5 * seed)).abs() / 58. / slope;
+    let hairline = (1. - step(0.1, 1., off))
+        * step(0.56, 0.92, noise(angle * 4. + seed * 97., n * 3.7 + 0.5))
+        * (0.35 + 0.65 * hash(n + 0.5, 41.5))
+        * step(0.80, 0.92, r)
+        * (1. - step(1.30, 1.45, r));
+    let bell = |d: f32, width: f32| (-(d / width).powi(2)).exp();
+    let glint = bell(angle - 0.86 - 0.25 * (time * 0.24).sin(), 0.36);
+    let d = r - 1. + pulp * 0.012;
+    let glow = (0.80 * bell(d, 0.016) + 0.34 * bell(d, 0.055)) * glint + 0.55 * hairline;
+    // Warm white, #FFF1DA in OKLab.
+    color = mix(color, [0.9632, 0.0056, 0.0333], glow.clamp(0., 0.92));
+    color[0] += fine * 0.026 + pulp * 0.030 + fibre * 0.030;
+    color
+}
+
 pub(super) fn render(s: Scene, gradient: Gradient) -> SharedPixelBuffer<Rgba8Pixel> {
     let s = Scene {
         t: Gradient::phase(s.t, s.e),
@@ -168,6 +236,10 @@ pub(super) fn render(s: Scene, gradient: Gradient) -> SharedPixelBuffer<Rgba8Pix
     };
     let k = gradient.stops(s.base);
     let h = s.h as f32;
+    if gradient.arc() {
+        let size = [s.w as f32, h];
+        return s.draw(|u, v| srgb(arc(u * size[0], v * h, size, s.t, &k), 0.));
+    }
     let columns: Vec<_> = (0..s.w)
         .map(|i| Column::new((i as f32 + 0.5) / h, s.t))
         .collect();
@@ -207,4 +279,49 @@ pub(super) fn render(s: Scene, gradient: Gradient) -> SharedPixelBuffer<Rgba8Pix
         };
         srgb(color, hash(x as f32 + 0.5, (1. - y) * h) - 0.5)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn faint_words_stay_readable_over_the_arc() {
+        let luminance = |c: Color| {
+            let [r, g, b] = c.map(|v| {
+                let v = v / 255.;
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            });
+            0.2126 * r + 0.7152 * g + 0.0722 * b
+        };
+        for (id, g) in [
+            ("dune-grain", Gradient::Dune),
+            ("dune-grain-light", Gradient::DuneLight),
+        ] {
+            let theme = clarp_core::reading_theme::effective(id);
+            let token = |key: &str| {
+                let c = crate::view::color(theme[key].as_str().unwrap()).unwrap();
+                [c.red(), c.green(), c.blue()].map(f32::from)
+            };
+            let window = token("window");
+            let [page, stops @ ..] = g.stops(window);
+            for stop in stops {
+                for grain in [-0.03, 0.03] {
+                    let mut c = mix(page, stop, g.reading());
+                    c[0] += grain;
+                    // A chat pane lays half of the window colour over the page.
+                    let behind = luminance(mix(srgb(c, 0.), window, 0.5)) + 0.05;
+                    for ink in ["mutedText", "faintText", "secondary"] {
+                        let ink = luminance(token(ink)) + 0.05;
+                        let ratio = ink.max(behind) / ink.min(behind);
+                        assert!(ratio >= 4.5, "{id} {ratio}");
+                    }
+                }
+            }
+        }
+    }
 }

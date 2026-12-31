@@ -265,6 +265,33 @@ impl Worker {
         self.actor = None;
     }
 
+    /// What the agent's ACP lane is started with, beside a turn's own order.
+    pub(super) fn agy_start(&self) -> crate::lane::agy::Start {
+        crate::lane::agy::Start {
+            run: self.setup.profile.run_dir.clone(),
+            agent: self.setup.record.agent_id.clone(),
+            session: self.setup.record.session.clone(),
+            epoch: self.setup.hub.epoch().to_owned(),
+            conversation: self.setup.record.conversation_id.clone(),
+            // A changed persona is another lane's: the kept process has the old one in its
+            // instructions.
+            guidance: clarp_backend::agy_acp::standing(
+                self.setup
+                    .profile
+                    .told
+                    .as_ref()
+                    .and_then(|told| told.identity.as_deref()),
+                &self.setup.record.persona,
+                &self.setup.record.session,
+            ),
+            login_lock: self
+                .setup
+                .pool()
+                .and_then(|pool| pool.login_lock())
+                .map(std::path::Path::to_owned),
+        }
+    }
+
     /// The agent's native session is about to change hands. An active
     /// driver owns its Stop protocol, so only ask an idle keeper to leave.
     pub(super) fn end_acp_lane(&self) {
@@ -356,6 +383,7 @@ impl Worker {
             || self.native.owns()
             || self.terminals > 0
             || self.muse.is_busy()
+            || self.ahead.is_busy()
         {
             let _ = answer.send(Ok(Err(RotateRefused::Busy)));
             return Ok(());

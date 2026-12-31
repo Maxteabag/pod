@@ -31,6 +31,23 @@ An explicit request to replace an established avatar authorizes that change.
 Proceed without a second confirmation. Keep the existing avatar when the user
 only asks for a preview or has not requested a replacement.
 
+## The robot a new agent starts with
+
+On a Rust Host with the feature `robot_pre_avatars` (contract 348), an agent made with no
+picture, no symbol and no built-in face for its name starts with a random robot of its
+backend. All the apps draw it. It is a placeholder, not a portrait:
+
+- Its `avatar_url` begins with `/static/avatars/robots/`. A portrait of its own begins with
+  `/avatars/`. An agent that shows a robot still needs a real portrait: step 5 applies as before.
+- `portrait select` puts the real portrait in its place; there is nothing to remove first. A
+  symbol or a persona's picture replaces it too.
+- It stays the same through restarts and a change of backend. You cannot choose or reroll it.
+- `GET /agent-portraits` does not list it, and it cannot be the source for generated portraits.
+
+Agents made before contract 348, and agents on a backend with no robots yet, show their
+backend's default picture (`/static/avatars/default-<backend>.png`) or none. They need a real
+portrait just the same.
+
 ## An agent's picture
 
 Record the current portrait ID before switching. To undo, select that portrait
@@ -197,8 +214,9 @@ every few seconds, so a 304 is mostly for quiet periods.
 
 Contract 249 offers two optional transfers. Only use `list_delta` with a
 client that implements and verifies the `pod-copy` binary format in
-`docs/protocol.md`. It needs the original bytes, their tag and, for artifacts,
-an exact base hash. An ordinary script should keep using JSON and 304.
+`docs/protocol.md`. It needs the original bytes, their tag and, for artifacts
+and background jobs, an exact base hash. An agent's own read of background jobs
+is always sent whole. An ordinary script should keep using JSON and 304.
 With `mobile_events`, a reader of `GET /events` can request
 `X-Pod-Stream: mobile-v1` if it counts SSE comments as activity. An idle
 connection then gets a comment every 20 seconds. Readers that need the

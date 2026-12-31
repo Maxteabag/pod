@@ -477,6 +477,11 @@ impl AgentHandle {
         .await
     }
 
+    /// Starts the agent's lane ahead of a turn, where one may be.
+    pub(crate) async fn warm(&self) -> Result<crate::agent::Warm, Unavailable> {
+        self.ask(|answer| Ask::Warm { answer }).await
+    }
+
     pub async fn stop(&self, by: String) -> Result<Stopped, Unavailable> {
         self.ask(|answer| Ask::Stop {
             by: Control::by(by),

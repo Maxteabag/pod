@@ -341,7 +341,8 @@ fn participant_avatar_url(app: &App, record: &AgentRecord, backend: &str) -> Str
         );
     }
     if record.avatar_symbol.is_empty() {
-        app.faces.of(&record.persona, backend)
+        app.faces
+            .of(&record.persona, record.robot.as_deref(), backend)
     } else {
         String::new()
     }

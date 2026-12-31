@@ -23,6 +23,7 @@ impl Worker {
             || self.transcript_due.is_some()
             || self.native.is_busy()
             || self.muse.is_busy()
+            || self.ahead.is_busy()
             || self.historical_reading
             || self.playback_to_mirror.is_some()
         {

@@ -1,6 +1,6 @@
 # Desktop theme engine
 
-The Rust desktop offers 64 bundled presets. Open **Settings → Appearance → Theme** or
+The Rust desktop offers 66 bundled presets. Open **Settings → Appearance → Theme** or
 search for **reading theme** in **Ctrl+K**. The picker shows the active choice,
 a sample of each palette, its typeface and a description. Search also matches
 material, density, stream and type categories. Enter applies the selection to
@@ -36,8 +36,12 @@ Solar Prism, Crimson Prism, Arctic Prism, Silk Aurora, Liquid Mesh, Orbital
 Rings, Starfield Horizon, Ember Halftone, Night Halftone or Cobalt Pool for
 dark glass. Riso Halftone, Compass Field and Sunlit Muscat use light surfaces.
 Rose Thread draws fine green and pink contours. Storm Smoke draws layered
-clouds at half resolution. Each has a Light variant in the same picker.
-Both use a 30 fps ceiling on GPU and software. Reduce Motion holds a single frame. The animation pauses while the window
+clouds at half resolution. Dune Grain sweeps terracotta, moss and midnight
+across grained paper, with a slow glint along the arc. The arc shows
+in full below the words of an empty chat. Everywhere else it steps back, so
+names, times and settings on the page stay readable.
+Each has a Light variant in the same picker.
+All three use a 30 fps ceiling on GPU and software. Reduce Motion holds a single frame. The animation pauses while the window
 is hidden. A local copy of a preset inherits its colors and geometry only.
 
 ## Textured glass

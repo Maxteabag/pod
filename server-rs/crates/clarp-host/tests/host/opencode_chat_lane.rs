@@ -553,7 +553,7 @@ impl World {
     }
 
     /// The server each turn ran on, in order.
-    fn servers(&self) -> Vec<String> {
+    pub(super) fn servers(&self) -> Vec<String> {
         self.lines("turns")
             .iter()
             .map(|line| line.split(' ').next().unwrap_or_default().to_owned())
@@ -695,7 +695,7 @@ pub(super) fn asked(host: &Host, session: &str, word: &str) {
 }
 
 /// The agent's lane is up and holds no claim.
-fn lane_ready(socket: &std::path::Path) {
+pub(super) fn lane_ready(socket: &std::path::Path) {
     wait_for("the lane to be ready", || {
         lane_state(socket).is_some_and(|state| state["available"] == true)
     });

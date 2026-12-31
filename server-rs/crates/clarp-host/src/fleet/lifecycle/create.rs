@@ -308,6 +308,10 @@ impl Fleet {
                 .and_then(|persona| persona["id"].as_str())
                 .and_then(|id| self.book.picture_of(&owner, id)),
         };
+        // Neither: a robot of its tool, until it has a picture.
+        let robot = (avatar.is_none() && avatar_symbol.is_empty())
+            .then_some(self.works.config.static_dir.as_deref())
+            .and_then(|pictures| crate::faces::robot_for(pictures, &persona, &backend));
         let (conversation_id, branched_by) = match forked {
             Some(forked) => (forked.conversation, forked.by),
             None => (ids::uuid(), branch.and_then(|b| b.by.clone())),
@@ -345,6 +349,7 @@ impl Fleet {
             personality,
             avatar_symbol,
             avatar,
+            robot,
             ..AgentRecord::default()
         };
         // Refused before anything is written: an agent whose backend this Host lacks.

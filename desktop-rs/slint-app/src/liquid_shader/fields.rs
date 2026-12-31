@@ -53,7 +53,7 @@ pub(super) enum Field {
     Terminal,
     Textured(Gradient),
 }
-pub(super) const THEMES: [(&str, Field); 26] = [
+pub(super) const THEMES: [(&str, Field); 28] = [
     ("aurora-prism", Field::Glass(0)),
     ("solar-prism", Field::Glass(1)),
     ("crimson-prism", Field::Glass(2)),
@@ -80,6 +80,8 @@ pub(super) const THEMES: [(&str, Field); 26] = [
     ("rose-thread-light", Field::Textured(Gradient::RoseLight)),
     ("storm-smoke", Field::Textured(Gradient::Storm)),
     ("storm-smoke-light", Field::Textured(Gradient::StormLight)),
+    ("dune-grain", Field::Textured(Gradient::Dune)),
+    ("dune-grain-light", Field::Textured(Gradient::DuneLight)),
 ];
 
 #[derive(Clone, Copy)]
@@ -189,7 +191,9 @@ mod tests {
                         | Field::Compass
                         | Field::Muscat
                         | Field::Arctic
-                        | Field::Textured(Gradient::RoseLight | Gradient::StormLight)
+                        | Field::Textured(
+                            Gradient::RoseLight | Gradient::StormLight | Gradient::DuneLight
+                        )
                 )
             );
             let c = crate::view::color(theme["window"].as_str().unwrap()).unwrap();

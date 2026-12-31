@@ -7,6 +7,7 @@ use skia::{
     Canvas, FilterMode, ImageFilter, Matrix, RuntimeEffect, image_filters as filters,
     runtime_effect::RuntimeShaderBuilder as Builder,
 };
+use slint::Model;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -17,6 +18,7 @@ struct Programs {
     field: RuntimeEffect,
     rose: RuntimeEffect,
     storm: RuntimeEffect,
+    dune: RuntimeEffect,
     lens: RuntimeEffect,
     pyramid: [ImageFilter; 3],
 }
@@ -25,18 +27,19 @@ impl Programs {
     fn compile() -> Result<Self, String> {
         let kawase = RuntimeEffect::make_for_shader(include_str!("kawase.sksl"), None)?;
         let frost = |levels| Self::frost(&kawase, levels).ok_or("invalid blur filter");
-        let textured = |smoke: bool| {
+        let textured = |smoke: bool, arc: bool| {
             RuntimeEffect::make_for_shader(
                 format!(
-                    "const bool smoke = {smoke};\n{}",
+                    "const bool smoke = {smoke};\nconst bool arc = {arc};\n{}",
                     include_str!("textured.sksl")
                 ),
                 None,
             )
         };
         Ok(Self {
-            rose: textured(false)?,
-            storm: textured(true)?,
+            rose: textured(false, false)?,
+            storm: textured(true, false)?,
+            dune: textured(false, true)?,
             field: RuntimeEffect::make_for_shader(include_str!("field.sksl"), None)?,
             lens: RuntimeEffect::make_for_shader(include_str!("lens.sksl"), None)?,
             pyramid: [frost(1)?, frost(2)?, frost(3)?],
@@ -213,6 +216,8 @@ impl Scene {
             energy: clock.energy.x,
             time: clock.phase as f32,
             chat: window.get_surface() == "chats" && !window.get_selected_name().is_empty(),
+            welcome: (gradient(self.theme).is_some_and(fields::Gradient::arc) && welcome(window))
+                .then_some(WELCOME_TOP),
         };
         let opacity = window.get_window_opacity();
         if textured && presenting {
@@ -265,6 +270,22 @@ struct FieldFrame {
     energy: f32,
     time: f32,
     chat: bool,
+    /// Where the arc begins on the welcome page, as a fraction of the height.
+    welcome: Option<f32>,
+}
+
+/// Level with the last words of the welcome page. The arc fades in from here.
+const WELCOME_TOP: f32 = 0.58;
+
+/// No chat is open, or the open one has nothing in it yet. A chat that still
+/// loads keeps the reading strength, so switching chats does not flash.
+fn welcome(window: &AppWindow) -> bool {
+    window.get_surface() == "chats"
+        && window
+            .get_panes()
+            .iter()
+            .filter(|p| p.shown)
+            .all(|p| !p.is_artifact && !p.loading_messages && p.messages.row_count() == 0)
 }
 
 impl FieldFrame {
@@ -315,6 +336,8 @@ impl FieldFrame {
         // logical point spacing even when the cloud has only 1/4 the pixels.
         let effect = if g.smoke() {
             &programs.storm
+        } else if g.arc() {
+            &programs.dune
         } else {
             &programs.rose
         };
@@ -328,6 +351,12 @@ impl FieldFrame {
         b.set_uniform_float("light", &[if g.light() { 1. } else { 0. }])
             .ok()?;
         b.set_uniform_float("time", &[fields::Gradient::phase(self.time, self.energy)])
+            .ok()?;
+        // Names, times and settings lie on the page itself, so the arc steps
+        // back behind them. The welcome page shows it in full, below its words.
+        b.set_uniform_float("strength", &[self.welcome.map_or(g.reading(), |_| 1.)])
+            .ok()?;
+        b.set_uniform_float("top", &[self.welcome.unwrap_or(0.)])
             .ok()?;
         let stops = g.stops(base.map(|v| v * 255.));
         for (key, stop) in ["k0", "k1", "k2", "k3", "k4"].into_iter().zip(stops) {
@@ -495,6 +524,7 @@ mod tests {
             time: STILL_PHASE,
             energy: IDLE,
             chat: false,
+            welcome: None,
         };
         let mut target = skia::surfaces::raster_n32_premul((160, 100)).unwrap();
         let canvas = target.canvas();
@@ -554,6 +584,7 @@ mod tests {
                 time: STILL_PHASE,
                 energy: IDLE,
                 chat: false,
+                welcome: Some(0.),
             };
             let mut surface = skia::surfaces::raster_n32_premul((w, h)).unwrap();
             let canvas = surface.canvas();
@@ -595,6 +626,7 @@ mod tests {
             time: STILL_PHASE,
             energy: IDLE,
             chat: true,
+            welcome: None,
         };
         let draw = |opacity| {
             let mut surface = skia::surfaces::raster_n32_premul((96, 64)).unwrap();

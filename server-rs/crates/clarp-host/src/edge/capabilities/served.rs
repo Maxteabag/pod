@@ -20,6 +20,8 @@ pub(super) const SERVED: &[Feature] = &[
     // `/orgs/{org_id}/rooms/{room_id}/calls` and `/calls/{call_id}*`: the calls of such a chat, and
     // what was said in them.
     ("org_call_transcripts", 349),
+    // `POST /agents/{session}/warm`: an agent's lane started while its user still writes.
+    ("agent_warm_on_intent", 347),
     // `/orgs` and `POST /agent-org`: organizations this computer belongs to, any number of them
     // at once, and which of them each agent works for.
     ("multi_org", 346),

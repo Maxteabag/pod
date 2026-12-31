@@ -125,6 +125,8 @@ def test_optional_features_keep_their_introduction_contract():
         311: {"oracle_agent_mind"},
         337: {"call_audio_backup"},
         336: {"oracle_work_timestamps"},
+        348: {"robot_pre_avatars"},
+        347: {"agent_warm_on_intent"},
         345: {"browser_handoff_parent_chat"},
         346: {"multi_org", "org_rooms", "org_artifact_share", "org_shield"},
         349: {

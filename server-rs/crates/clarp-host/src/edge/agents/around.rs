@@ -68,7 +68,7 @@ impl Pictures {
         let faces = context.faces;
         let default = default_model_for_backend(context.owners, backend);
         let avatar_url = if record.avatar_symbol.is_empty() {
-            faces.of(&record.persona, backend)
+            faces.of(&record.persona, record.robot.as_deref(), backend)
         } else {
             String::new()
         };

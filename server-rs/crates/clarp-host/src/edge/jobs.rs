@@ -175,7 +175,7 @@ async fn background_jobs(
     let digests: Vec<(String, [u8; 32])> = listed
         .iter()
         .map(|row| {
-            let id = row["id"].as_str().unwrap_or_default().to_owned();
+            let id = row["job_id"].as_str().unwrap_or_default().to_owned();
             (id, crate::delta::digest_job_value(row))
         })
         .collect();

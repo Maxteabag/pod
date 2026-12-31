@@ -28,6 +28,12 @@ fn random(count: usize) -> Vec<u8> {
     bytes
 }
 
+/// Any one of the numbers below `count`, each as likely. `None` below 0.
+pub fn below(count: usize) -> Option<usize> {
+    let bytes = random(8).try_into().unwrap_or_default();
+    usize::try_from(u64::from_le_bytes(bytes).checked_rem(count as u64)?).ok()
+}
+
 /// `count` random bytes as lowercase hex.
 pub fn hex(count: usize) -> String {
     random(count)

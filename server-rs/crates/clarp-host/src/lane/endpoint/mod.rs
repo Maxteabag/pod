@@ -8,7 +8,7 @@ use clarp_shim::lane::{LOGIN_CHANGED, Lifecycle, Status, owner_group, owner_lock
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use super::room::make_room;
+use super::room::{has_a_place, make_room};
 use super::{
     ENDED_WAIT, LEAVE_WAIT, LEAVING_LOOK, MAX_STATE, Place, RELEASE_LOOK, ROOM_INSPECT_WAIT,
     RPC_TIMEOUT, Room, TURN_LEAVE_WAIT, Tool, gate, holder, scope, turn_file,
@@ -145,6 +145,11 @@ impl Endpoint {
             );
             Ok(Place::Full)
         }
+    }
+
+    /// Whether this lane may start within `room` with no other lane asked to leave for it.
+    pub(crate) fn has_a_place(&self, run: &Path, room: Room) -> bool {
+        has_a_place(run, self, room)
     }
 
     /// Waits until `until` for a lane nobody answers for while its owner lock is held: until the

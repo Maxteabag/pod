@@ -169,6 +169,7 @@ mod usage_provider;
 pub mod voice;
 pub(crate) mod voice_timeline;
 pub mod voices;
+mod warm;
 mod web_app;
 pub mod wire;
 

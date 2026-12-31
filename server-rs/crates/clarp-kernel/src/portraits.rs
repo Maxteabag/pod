@@ -28,6 +28,9 @@ pub fn model_avatars(stored: Option<&str>) -> bool {
 pub const AVATARS: &str = "/static/avatars";
 /// Where the pictures of a name on a family of model are fetched from.
 pub const MODEL_AVATARS: &str = "/static/avatars/models";
+/// Where the robots a new agent may wear until it has a picture are fetched from, in a folder
+/// for each kind of tool.
+pub const ROBOTS: &str = "/static/avatars/robots";
 /// Where an agent's own picture is fetched from.
 pub const OWN: &str = "/avatars";
 
@@ -102,20 +105,50 @@ pub fn model_files(persona: &str, backend: &str, model: &str, default_model: &st
         .collect()
 }
 
+/// The file, under [`AVATARS`], that holds the picture of a name, where one is shipped.
+pub fn named_file(persona: &str) -> Option<String> {
+    let name = slug(persona);
+    (!name.is_empty()).then(|| format!("{name}.png"))
+}
+
+/// The word a tool's pictures are filed under: its own id, but Antigravity's are filed under
+/// the model it runs.
+pub fn filed_under(backend: &str) -> String {
+    let family = clarp_speech::listen::strip(backend).to_lowercase();
+    match family.as_str() {
+        "agy" | "agy-acp" => "gemini".to_string(),
+        _ => family,
+    }
+}
+
+/// Whether a text names a robot under [`ROBOTS`]: a folder and a picture in it, both in signs
+/// that need no quoting, neither hidden nor a way out of the folder.
+pub fn is_robot(robot: &str) -> bool {
+    let plain = |part: &str| {
+        !part.is_empty()
+            && !part.starts_with('.')
+            && part
+                .bytes()
+                .all(|sign| sign.is_ascii_alphanumeric() || b"_-.".contains(&sign))
+    };
+    robot.split_once('/').is_some_and(|(folder, file)| {
+        let kind = file.rsplit_once('.').map(|(_, kind)| kind);
+        plain(folder) && plain(file) && matches!(kind, Some("jpg" | "jpeg" | "png" | "webp"))
+    })
+}
+
+/// The robot an address made by [`address`] under [`ROBOTS`] shows, if it is one.
+pub fn robot_at(address: &str) -> Option<String> {
+    let path = address.split('?').next()?;
+    let robot = path.strip_prefix(ROBOTS)?.strip_prefix('/')?;
+    is_robot(robot).then(|| robot.to_string())
+}
+
 /// The files, under [`AVATARS`], that may hold the picture of an agent that chose none: the
 /// one of its name, then the one of its tool. The first that is there is the one.
 pub fn files(persona: &str, backend: &str) -> Vec<String> {
-    let mut files = Vec::new();
-    let name = slug(persona);
-    if !name.is_empty() {
-        files.push(format!("{name}.png"));
-    }
-    let family = clarp_speech::listen::strip(backend).to_lowercase();
-    // Antigravity's pictures are filed under the model it runs.
-    let family = match family.as_str() {
-        "agy" | "agy-acp" => "gemini",
-        family => family,
-    };
+    let mut files: Vec<String> = named_file(persona).into_iter().collect();
+    let family = filed_under(backend);
     if !family.is_empty() {
         files.push(format!("default-{family}.png"));
     }
@@ -242,6 +275,46 @@ pub fn face_for_push(
         }
         None if shipped.is_empty() => None,
         None => Some((format!("{base}{shipped}"), false)),
+    }
+}
+
+#[cfg(test)]
+mod robot_tests {
+    use super::*;
+
+    #[test]
+    fn a_robot_is_a_picture_in_a_folder_and_nothing_that_leads_elsewhere() {
+        assert!(is_robot("claude/claude-01-1.jpg"));
+        assert!(is_robot("muse/muse_1.webp"));
+        for no in [
+            "",
+            "claude",
+            "claude/",
+            "/claude-01-1.jpg",
+            "claude/README.md",
+            "claude/.jpg",
+            "../claude-01-1.jpg",
+            "claude/../secret.jpg",
+            "claude/deeper/claude-01-1.jpg",
+            "claude/a b.jpg",
+            "claude/a%2fb.jpg",
+        ] {
+            assert!(!is_robot(no), "{no}");
+        }
+        let shown = "/static/avatars/robots/claude/claude-01-1.jpg?v=0123456789abcdef";
+        assert_eq!(robot_at(shown).as_deref(), Some("claude/claude-01-1.jpg"));
+        for no in [
+            "/static/avatars/rachel.png?v=1",
+            "/static/avatars/robots/../rachel.png",
+            "/static/avatars/robotsclaude/a.jpg",
+            "/avatars/agent-1?v=1",
+            "",
+        ] {
+            assert_eq!(robot_at(no), None, "{no}");
+        }
+        assert_eq!(filed_under("agy"), filed_under("agy-acp"));
+        assert_eq!(filed_under("agy"), "gemini");
+        assert_eq!(filed_under("muse"), "muse");
     }
 }
 

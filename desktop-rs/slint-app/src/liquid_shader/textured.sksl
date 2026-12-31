@@ -3,6 +3,7 @@ uniform float3 k0, k1, k2, k3, k4;
 uniform float time, light;
 uniform float2 resolution;
 uniform float height;
+uniform float strength, top;
 
 float hash(float2 p) {
     float3 q = fract(p.xyx * 0.1031);
@@ -87,9 +88,57 @@ float3 storm(float2 p) {
     return mix(c,light > 0.5 ? mix(k3,c,0.80) : mix(k0,c,0.52),(1.0-lit)*b);
 }
 
+float bell(float d, float width) {
+    return exp(-(d*d)/(width*width));
+}
+
+// Pigment swept across grained paper in one arc. See arc() in textured.rs.
+float3 dune(float2 frag) {
+    float2 pt = frag*height/resolution.y;
+    float2 page = float2(resolution.x*height/resolution.y, height);
+    // The welcome page moves the whole sweep below its words.
+    float2 reach = float2(0.96,0.694*(1.0-top));
+    float2 at = pt/page - float2(0,top);
+    float2 q = (float2(at.x,max(at.y,0.0)) + float2(0.007,0.036*(1.0-top)))/reach;
+    float show = top > 0.0 ? strength*smoothstep(0.0,0.14,at.y) : strength;
+    float r = length(q);
+    float slope = length(q/reach/page)/r;
+    float angle = atan(q.y,q.x);
+    float2 a = float2(0.8*pt.x-0.6*pt.y, 0.6*pt.x+0.8*pt.y);
+    float fine = hash(floor(frag)+0.5)-0.5;
+    float pulp = noiseValue(a/1.6)-0.5;
+    float cloud = noiseValue(a/90.0)-0.5;
+    float ridge = 1.0-abs(2.0*noiseValue(a/5.2+float2(17,9))-1.0);
+    float fibre = smoothstep(0.88,0.99,ridge)*smoothstep(0.55,0.75,noiseValue(a/8.0+float2(3,31)))
+                * (2.0*smoothstep(0.4,0.6,noiseValue(a/15.0+float2(71,5)))-1.0);
+
+    float loose = 0.45+0.75*smoothstep(0.10,0.24,abs(r-1.06));
+    float e = r + cloud*0.04 + (pulp*0.07+fine*0.08)*loose;
+    float3 c = mix(k0,k1,smoothstep(0.74,0.93,e));
+    c = mix(c,k2,smoothstep(0.93,1.09,e));
+    c = mix(c,k3,smoothstep(1.09,1.20,e));
+    c = mix(c,k4,smoothstep(1.20,1.29,e));
+    c = mix(c,k0,smoothstep(1.29,1.47,e));
+
+    float ring = r*58.0, n = floor(ring);
+    float seed = hash(float2(n+3.5,7.5));
+    float off = abs(fract(ring)-(0.25+0.5*seed))/58.0/slope;
+    float hairline = (1.0-smoothstep(0.1,1.0,off))
+                   * smoothstep(0.56,0.92,noiseValue(float2(angle*4.0+seed*97.0,n*3.7+0.5)))
+                   * (0.35+0.65*hash(float2(n+0.5,41.5)))
+                   * smoothstep(0.80,0.92,r)*(1.0-smoothstep(1.30,1.45,r));
+    float glint = bell(angle-0.86-0.25*sin(time*0.24),0.36);
+    float d = r-1.0+pulp*0.012;
+    float glow = (0.80*bell(d,0.016)+0.34*bell(d,0.055))*glint + 0.55*hairline;
+    c = mix(c,float3(0.9632,0.0056,0.0333),clamp(glow,0.0,0.92)*show*show*show);
+    c = mix(k0,c,show);
+    c.x += fine*0.026+pulp*0.030+fibre*0.030;
+    return c;
+}
+
 half4 main(float2 frag) {
     float2 p = frag/resolution.y;
-    float3 c = smoke ? storm(p) : rose(p,frag);
-    float dither = (hash(float2(frag.x,resolution.y-frag.y))-0.5)/255.0;
+    float3 c = arc ? dune(frag) : smoke ? storm(p) : rose(p,frag);
+    float dither = arc ? 0.0 : (hash(float2(frag.x,resolution.y-frag.y))-0.5)/255.0;
     return half4(saturate(srgb(c) + dither),1.0);
 }

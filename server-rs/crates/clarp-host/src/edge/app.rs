@@ -295,6 +295,7 @@ pub(super) fn served(app: &App) -> Router<App> {
         .merge(crate::compact::routes())
         .merge(crate::session_history::routes())
         .merge(crate::turn_retry::routes())
+        .merge(crate::warm::routes())
         .merge(crate::schedules::routes())
         .merge(crate::lockdown::routes())
         .merge(crate::pulse_lab::routes())

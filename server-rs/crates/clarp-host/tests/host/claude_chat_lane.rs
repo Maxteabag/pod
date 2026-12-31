@@ -370,16 +370,16 @@ fn turns_queued_back_to_back_run_on_one_process_started_as_the_first() {
 /// A Claude agent with a lane on the first login, its first turn answered on it.
 /// Its fields are dropped in order: the Host stops, its lanes are asked to leave, and only then
 /// is the place looked at for what was left running.
-struct Switched {
-    host: Host,
+pub(super) struct Switched {
+    pub(super) host: Host,
     _lanes: Lanes,
-    place: Place,
+    pub(super) place: Place,
     credentials: std::path::PathBuf,
     config: std::path::PathBuf,
 }
 
 impl Switched {
-    fn new(name: &str) -> Self {
+    pub(super) fn new(name: &str) -> Self {
         let place = Place::new(name);
         let lanes = Lanes(place.root.clone());
         let claude = place.root.join("claude");
@@ -428,7 +428,7 @@ impl Switched {
         std::fs::write(&self.credentials, said.to_string()).unwrap();
     }
 
-    fn cold(&self) -> u64 {
+    pub(super) fn cold(&self) -> u64 {
         self.host.get("/lane-settings")["cold_starts_last_hour"]["tools"]["claude"]
             .as_u64()
             .unwrap_or(0)

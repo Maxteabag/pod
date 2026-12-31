@@ -263,24 +263,32 @@ impl Beside {
     /// As the turn starts: the lane is started beside it, without the session, on a thread of
     /// its own so that nothing of the turn waits for it.
     pub(super) fn start(self, session: String) {
-        let Some(start) = self.start else {
+        if self.start.is_none() {
             return;
-        };
+        }
         let _ = std::thread::Builder::new()
             .name("opencode-lane-start".into())
-            .spawn(move || {
-                match self
-                    .lane
-                    .start(&self.launcher, &self.profile, &start, &session, self.want)
-                {
-                    Ok(Some(mut child)) => {
+            .spawn(move || self.start_now(&session));
+    }
+
+    /// The same, waiting until the lane is ready.
+    pub(super) fn start_now(&self, session: &str) {
+        let Some(start) = &self.start else {
+            return;
+        };
+        match self
+            .lane
+            .start(&self.launcher, &self.profile, start, session, self.want)
+        {
+            Ok(Some(mut child)) => {
+                let _ = std::thread::Builder::new()
+                    .name("opencode-lane-reaper".into())
+                    .spawn(move || {
                         let _ = child.wait();
-                    }
-                    Ok(None) => {}
-                    Err(error) => {
-                        eprintln!("clarp-host: the OpenCode lane did not start: {error}");
-                    }
-                }
-            });
+                    });
+            }
+            Ok(None) => {}
+            Err(error) => eprintln!("clarp-host: the OpenCode lane did not start: {error}"),
+        }
     }
 }

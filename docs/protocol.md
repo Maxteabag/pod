@@ -163,12 +163,15 @@ that wants the saving keeps the body and its tag itself and sends `If-None-Match
 ### Changed list transfers
 
 A Host advertising `list_delta` (contract 249) accepts `A-IM: pod-copy` on
-authenticated GETs for `/agents/snapshot` and `/artifacts`. Send it on the
+authenticated GETs for `/agents/snapshot` and `/artifacts`, and later Hosts
+also for `/background-jobs` (below). Send it on the
 first read too. Keep the returned JSON bytes after HTTP decompression and
 their weak ETag together. On the next read of that exact URL and credential
-send the tag in `If-None-Match`. For artifacts also send `X-Pod-Base` with
-the first 16 bytes of SHA-256 of the held JSON as 32 lowercase hex digits.
-Two bodies can have different clock digits under one artifact tag.
+send the tag in `If-None-Match`. For artifacts and background jobs also send
+`X-Pod-Base` with the first 16 bytes of SHA-256 of the held JSON as 32
+lowercase hex digits. Two bodies of these can have different clock digits
+under one tag. Without the header, with a wrong one or with two, the answer is
+the ordinary one.
 
 * A 200 is an ordinary full response. Replace the base after successful decoding.
 * A 304 keeps the held answer. It carries no patch.
@@ -190,6 +193,16 @@ keeps up to 16 recent bases totalling at most 12 MiB per router, separated
 by reader, device class, credentials and request path including query. A
 cache miss or a patch too large to beat the negotiated full body returns the
 normal answer. No write or stream uses this format.
+
+For `/background-jobs` only the first page is patched: the plain list, without
+`after_revision` or `ended_before`. Its tag leaves out `observed_at`,
+`elapsed_ms` and `heartbeat_age_ms`, so while only the clock moves the answer
+is a 304 and the app counts on from the held `observed_at`. Those the Host
+gives no tag (an agent's turn or tool, another Host) get the full answer, and a
+limited device gets 403, as without the header. There is no feature of its own
+for this path: a Host that does not serve it ignores the offer and answers in
+full or with 304, so a client that has seen `list_delta` can always send it. A
+restarted Host knows no base and answers in full once.
 
 ### Mobile event streams
 
@@ -382,6 +395,12 @@ Rules:
 - The snapshot is read-only: calling it never changes server state, so it is
   safe to call as often as needed (the server reconciles stale state on the
   way out).
+- `avatar_url` is the agent's own portrait (`/avatars/...`) when it has one,
+  empty when it has a symbol instead, else a picture the Host ships: the face
+  of its name, or the robot it was given when it was made
+  (`/static/avatars/robots/<tool>/<file>`, feature `robot_pre_avatars`, Host
+  contract 348), or its tool's default. A robot stays the same for that agent
+  until it has a portrait or a symbol, and is not listed by `/agent-portraits`.
 - `model_avatar_url` is the bundled portrait drawn for the model this agent
   runs on, empty when none is bundled for that persona and family. It is
   offered whether or not the user wants it; `model_avatars` is the Computer's
@@ -3453,6 +3472,34 @@ sent nothing). It is sent once per turn and reason, however many clips of that r
 - Lines spoken outside a turn (announcements, notes) have no reply row and send nothing yet.
 - An older client shows `message` where it shows `tts-error` today (a status line).
 
+### A lane started while the user writes: `POST /agents/{session}/warm` (feature `agent_warm_on_intent`, Rust Host contract 347)
+
+An app may tell the Host that its user began to write or dictate to an agent. The Host then starts
+the agent's lane as the agent's next turn would, so that the message finds it there. The request has
+no body: what the user writes stays on the device until they send it, and a request with anything
+in its body is `400 body_not_allowed`. No model is asked anything.
+
+The answer comes at once and does not wait for the lane:
+
+```json
+{"ok": true, "warming": true}
+{"ok": true, "warming": false, "reason": "already_warm"}
+```
+
+`reason` says why nothing starts: `already_warm` (the agent has a lane), `starting` (an earlier ask
+is starting it), `busy` (it works, its queue is held, it has a goal of its own or an open terminal),
+`lane_off` (the owner keeps no lane for it, or the organization it works for lets its tool run no
+turn now) or `no_session` (its first message has not been sent).
+Treat one you do not know as any other. `warming: true` is no promise: where the lanes' limits
+have no place left, none starts, and no other agent's lane is sent away for it.
+
+Ask once when the draft goes from empty to not empty or when dictation starts, not at each key, and
+not again for the same agent within a minute. Never wait for the answer, and never show an error of
+it: `POST /send` does the same without it. A send that comes while the lane starts waits for that
+start, which it would have made itself. `403 owner_only` for an agent's own request, and `403
+other_organization` where it names an agent across the line between organizations. `404` for an
+unknown agent, and the Lockdown refusal of `POST /send` where that holds.
+
 ### The owner's settings of lanes: `/lane-settings` (feature `lane_settings`, Rust Host contract 178)
 
 A Rust Host can keep an agent's tool running between its chat turns (a lane: Codex's app-server,
@@ -3975,6 +4022,19 @@ before, and for a limited device, both are `403`.
 those. Since Host contract 330 (feature `background_jobs_ended_pages`) `ended_next` says where the rest
 begin, and is `null` when all are listed. `GET /background-jobs?ended_before=<ended_next>` answers
 `{"jobs", "ended_next", "observed_at"}` with the next 100, and so on.
+
+The list has a weak `ETag` for the owner, and a changed one can come as a patch of the list an app
+holds: see [Changed list transfers](#changed-list-transfers). Prefer that to `after_revision`.
+
+`?after_revision=N` (feature `background_jobs_delta`, contract 238) takes the `revision` of an earlier
+answer and gives, with `delta: true`, the rows that changed since in `jobs` and in `removed` the `job_id`s
+that are no longer in the first page (they ended a day ago, or were pushed off it), or, with `full: true`,
+the whole page. It does not say the order: what runs comes first, then the last `updated_at`, then the
+higher `job_id`. A `revision` counts for the list and the Host process that gave it, and begins at a random
+number below 2^52 in each: it is no count, and may be lower after a restart. Any other number, and one more than
+256 changes old, is answered in full. `GET /agents/snapshot?after_revision=N` has numbers of the same
+kind. Hosts without this correction (they number from 1) name every job by an empty id there, and can miss
+rows after a restart.
 
 ### Listing a directory: `GET /agent-files`
 
