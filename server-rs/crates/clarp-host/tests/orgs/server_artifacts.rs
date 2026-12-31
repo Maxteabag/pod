@@ -1,45 +1,20 @@
-//! What the stand-in for an organization's server does with artifacts: their revisions, who may read
-//! and change them, their files, and what it tells of them (`artifact_refs`). What two changed at
-//! once it puts together by the arithmetic a Host has.
+//! What the stand-in for an organization's server does with artifacts: their revisions, their files,
+//! and what it tells of them (`artifact_refs`). What two changed at once it puts together by the
+//! arithmetic a Host has.
 
 use clarp_org::Said;
 
+use super::sharing::Role;
 use super::*;
-
-/// What somebody may do with an artifact.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub(super) enum Role {
-    View,
-    Edit,
-    Owner,
-}
-
-impl Role {
-    fn named(name: &str) -> Option<Self> {
-        match name {
-            "view" => Some(Self::View),
-            "edit" => Some(Self::Edit),
-            _ => None,
-        }
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::View => "view",
-            Self::Edit => "edit",
-            Self::Owner => "owner",
-        }
-    }
-}
 
 /// An artifact, as the organization has it.
 pub(super) struct Kept {
     /// Every revision whole, the oldest first.
     pub(super) revisions: Vec<Value>,
     pub(super) scope: String,
-    scope_role: Role,
-    members: BTreeMap<String, Role>,
-    sharing_revision: u64,
+    pub(super) scope_role: Role,
+    pub(super) members: BTreeMap<String, Role>,
+    pub(super) sharing_revision: u64,
 }
 
 impl Kept {
@@ -51,12 +26,23 @@ impl Kept {
         self.revisions[0]["owner_user_id"].as_str().unwrap()
     }
 
-    fn room(&self) -> Option<&str> {
+    pub(super) fn room(&self) -> Option<&str> {
         self.scope.strip_prefix("room:")
     }
 
     fn created_at(&self) -> i64 {
         self.revisions[0]["created_at"].as_i64().unwrap()
+    }
+
+    /// Whom it is shared with, in one word.
+    pub(super) fn mode(&self) -> &'static str {
+        match self.scope.split(':').next() {
+            Some("room") => "room",
+            Some("group") => "group",
+            Some("org") => "org",
+            _ if self.members.is_empty() => "private",
+            _ => "members",
+        }
     }
 }
 
@@ -66,6 +52,8 @@ pub(super) struct File {
     pub(super) kind: String,
     pub(super) bytes: Vec<u8>,
     by: String,
+    /// The room it was brought to: nobody else opens it, and nothing else shows it.
+    room: Option<String>,
 }
 
 /// How a file is answered that something is wrong with.
@@ -122,6 +110,21 @@ const SAYS: [&str; 8] = [
     "payload",
 ];
 
+/// What the history tells of a revision.
+const OF_A_REVISION: [&str; 11] = [
+    "revision",
+    "version_label",
+    "title",
+    "summary",
+    "sha256",
+    "media_id",
+    "updated_at",
+    "updated_by",
+    "updated_by_name",
+    "updated_by_agent",
+    "restored_from",
+];
+
 fn alike(one: &Value, other: &Value) -> bool {
     SAYS.iter().all(|name| one[name] == other[name])
 }
@@ -139,7 +142,7 @@ fn named_files(value: &Value) -> BTreeSet<String> {
 }
 
 impl State {
-    fn role(&self, person: &str, kept: &Kept) -> Option<Role> {
+    pub(super) fn role(&self, person: &str, kept: &Kept) -> Option<Role> {
         let who = &self.people[person];
         if kept.owner() == person {
             return Some(Role::Owner);
@@ -161,16 +164,16 @@ impl State {
     pub(super) fn readable(&self, by: By<'_>, id: &str) -> Result<(&Kept, Role), Refused> {
         let found = self.artifacts.get(id);
         let found = found.ok_or_else(|| refused(404, "artifact_not_found"))?;
-        let role = self.role(by.person, found).ok_or_else(|| refused(403, "forbidden"))?;
-        let since = found.room().map(|room| self.since(by, room));
-        let since = since.transpose().map_err(|_| refused(403, "forbidden"))?;
+        // The room is asked first, whatever the artifact says of itself.
+        let since = found.room().map(|room| self.since(by, room)).transpose()?;
         if since.is_some_and(|since| found.created_at() < since.ms) {
             return Err(refused(403, "forbidden"));
         }
+        let role = self.role(by.person, found).ok_or_else(|| refused(403, "forbidden"))?;
         Ok((found, role))
     }
 
-    fn readers(&self, id: &str) -> BTreeMap<String, Role> {
+    pub(super) fn readers(&self, id: &str) -> BTreeMap<String, Role> {
         let Some(kept) = self.artifacts.get(id) else {
             return BTreeMap::new();
         };
@@ -184,6 +187,10 @@ impl State {
     fn file(&self, by: By<'_>, media_id: &str) -> Result<&File, Refused> {
         let file = self.media.get(media_id);
         let file = file.ok_or_else(|| refused(404, "media_not_found"))?;
+        if let Some(room) = &file.room {
+            let there = self.since(by, room);
+            return there.map(|_| file).map_err(|_| refused(403, "media_forbidden"));
+        }
         let shown = |(id, kept): (&String, &Kept)| {
             let mut all = kept.revisions.iter();
             self.readable(by, id).is_ok()
@@ -192,12 +199,18 @@ impl State {
         if file.by == by.person || self.artifacts.iter().any(shown) {
             Ok(file)
         } else {
-            Err(refused(403, "forbidden"))
+            // To others it is as if there were none.
+            Err(refused(404, "media_not_found"))
         }
     }
 
-    /// The fields of `asked`, as they are taken into an artifact.
-    fn taken(&self, by: By<'_>, asked: &Value) -> Result<Map<String, Value>, Refused> {
+    /// The fields of `asked`, as they are taken into an artifact with this scope.
+    fn taken(
+        &self,
+        by: By<'_>,
+        asked: &Value,
+        scope: &str,
+    ) -> Result<Map<String, Value>, Refused> {
         let mut fields = Map::new();
         let known: &[&str] = if self.before_refs {
             &["title", "summary", "content_type", "content", "media_id"]
@@ -229,17 +242,22 @@ impl State {
             return Err(refused(400, "agent_name_not_allowed"));
         }
         for media_id in named_files(&Value::Object(fields.clone())) {
-            if self.file(by, &media_id).is_err() {
-                let Refused(status, mut why) = refused(400, "media_not_readable");
-                why["media_id"] = json!(media_id);
-                return Err(Refused(status, why));
+            let file = self.file(by, &media_id);
+            let file = file.map_err(|_| refused(400, "media_not_readable"))?;
+            let of_room = file.room.as_ref();
+            if of_room.is_some_and(|room| scope != format!("room:{room}")) {
+                return Err(refused(400, "dm_scope_required"));
             }
+        }
+        // One without a label has none, however that was said.
+        if fields.get("version_label").is_some_and(|label| *label == "") {
+            fields.insert("version_label".to_owned(), Value::Null);
         }
         Ok(fields)
     }
 
-    /// What is told of an artifact, with what is counted of it.
-    fn described(&self, mut artifact: Value) -> Value {
+    /// What is told of an artifact to this person, with what is counted of it.
+    pub(super) fn described(&self, person: &str, mut artifact: Value) -> Value {
         let file = artifact["media_id"].as_str().and_then(|id| self.media.get(id));
         let content = artifact["content"].as_str().unwrap_or_default();
         artifact["sha256"] = match file {
@@ -253,13 +271,32 @@ impl State {
             return artifact;
         }
         artifact["size_bytes"] = json!(file.map(|file| file.bytes.len()));
+        let kept = &self.artifacts[artifact["id"].as_str().unwrap()];
+        let mut sharing = self.shown_sharing(person, kept);
+        artifact["members"] = sharing["members"].take();
+        artifact["sharing"] = json!({});
+        for name in ["mode", "shared_count", "scope_role", "sharing_revision", "can_manage", "my_role"] {
+            artifact["sharing"][name] = sharing[name].take();
+        }
         artifact
     }
 
     /// The same without its content, as it stands in a list.
-    pub(super) fn row(&self, artifact: &Value) -> Value {
-        let mut row = self.described(artifact.clone());
+    pub(super) fn row(&self, person: &str, artifact: &Value) -> Value {
+        let mut row = self.described(person, artifact.clone());
         row.as_object_mut().unwrap().remove("content");
+        row
+    }
+
+    /// A revision, as it stands in the history.
+    pub(super) fn revision_row(&self, person: &str, artifact: &Value) -> Value {
+        let mut row = self.row(person, artifact);
+        let told: &[&str] = if self.before_refs {
+            &["revision", "sha256", "updated_at", "updated_by", "summary"]
+        } else {
+            &OF_A_REVISION
+        };
+        row.as_object_mut().unwrap().retain(|name, _| told.contains(&name.as_str()));
         row
     }
 
@@ -295,6 +332,10 @@ impl State {
         if !self.before_refs {
             data["updated_by_agent"] = now["updated_by_agent"].clone();
             data["restored_from"] = now["restored_from"].clone();
+            data["artifact_kind"] = shown("artifact_kind");
+            data["version_label"] = shown("version_label");
+            let counted = self.described(kept.owner(), now.clone());
+            data["sha256"] = if open { counted["sha256"].clone() } else { Value::Null };
         }
         let room = now["source_room_id"].as_str().map(str::to_owned);
         self.tells(name, data.clone(), To::Readers(id.to_owned()));
@@ -312,13 +353,13 @@ impl State {
     }
 
     pub(super) fn publish(&mut self, by: By<'_>, asked: &Value) -> Result<Value, Refused> {
-        let mut fields = self.taken(by, asked)?;
+        let scope = asked["scope"].as_str().unwrap_or("private").to_owned();
+        let mut fields = self.taken(by, asked, &scope)?;
         let media = asked["media_id"].as_str();
         if media.is_none() && !asked["content"].is_string() {
             return Err(refused(400, "missing_content"));
         }
         let file = media.map(|id| self.file(by, id)).transpose()?;
-        let scope = asked["scope"].as_str().unwrap_or("private").to_owned();
         if let Some(room) = scope.strip_prefix("room:") {
             self.enters_as(by, room)?;
         }
@@ -340,7 +381,7 @@ impl State {
         let id = random("art_");
         let mut artifact = json!({
             "id": id, "artifact_id": id, "org_id": self.org_id, "scope": scope, "summary": "",
-            "content": content, "media_id": null, "artifact_kind": null, "version_label": "",
+            "content": content, "media_id": null, "artifact_kind": null, "version_label": null,
             "payload": null, "revision": 1, "owner_user_id": by.person,
             "source_room_id": asked["source_room_id"], "source_agent": asked["source_agent"],
             "created_at": now_ms(), "created_by": by.person, "updated_at": now_ms(),
@@ -358,7 +399,7 @@ impl State {
         };
         self.artifacts.insert(id.clone(), kept);
         self.told_of("artifact_created", &id);
-        Ok(self.described(artifact))
+        Ok(self.described(by.person, artifact))
     }
 
     /// Changes an artifact on top of the revision that was seen: `If-Match`, or
@@ -374,12 +415,18 @@ impl State {
         if kept.now()["artifact_kind"] == "call_transcript" {
             return Err(refused(403, "transcript_fixed"));
         }
+        // Whoever may read it and no more is refused with the word for those who may not even that.
         if role < Role::Edit {
-            return Err(refused(403, "artifact_read_only"));
+            return Err(refused(403, "forbidden"));
         }
-        let fields = self.taken(by, change)?;
+        let fields = self.taken(by, change, &kept.scope)?;
         if fields.is_empty() {
             return Err(refused(400, "empty_update"));
+        }
+        let of_content = ["content", "media_id", "payload"].iter().any(|name| fields.contains_key(*name));
+        let kind = fields.get("artifact_kind").filter(|kind| **kind != kept.now()["artifact_kind"]);
+        if kind.is_some() && !of_content {
+            return Err(refused(400, "invalid_artifact_kind"));
         }
         let seen = seen.or(change["expected_revision"].as_u64());
         let seen = seen.ok_or_else(|| refused(428, "revision_required"))?;
@@ -398,7 +445,7 @@ impl State {
             (next, more) = merged(&base, &next, &current)?;
         }
         let made = self.next_revision(by, id, &next, change, Value::Null);
-        let mut answer = self.described(made);
+        let mut answer = self.described(by.person, made);
         answer.as_object_mut().unwrap().extend(more);
         Ok(answer)
     }
@@ -436,8 +483,11 @@ impl State {
         asked: &Value,
     ) -> Result<Value, Refused> {
         let (kept, role) = self.readable(by, id)?;
+        if kept.now()["artifact_kind"] == "call_transcript" {
+            return Err(refused(403, "transcript_fixed"));
+        }
         if role < Role::Edit {
-            return Err(refused(403, "artifact_read_only"));
+            return Err(refused(403, "forbidden"));
         }
         if !asked["updated_by_agent"].is_null() && !by.host {
             return Err(refused(400, "agent_name_not_allowed"));
@@ -452,101 +502,10 @@ impl State {
         let then = all.find(|one| one["revision"] == asked["revision"]);
         let then = then.ok_or_else(|| refused(404, "revision_not_found"))?.clone();
         if alike(&then, &current) {
-            return Ok(self.described(current));
+            return Ok(self.described(by.person, current));
         }
         let made = self.next_revision(by, id, &then, asked, asked["revision"].clone());
-        Ok(self.described(made))
-    }
-
-    // ---- who may read it ---------------------------------------------------------------------------
-
-    fn asked_members(
-        &self,
-        asked: &Value,
-        owner: &str,
-    ) -> Result<BTreeMap<String, Role>, Refused> {
-        let mut members = BTreeMap::new();
-        for one in asked.as_array().into_iter().flatten() {
-            let id = one["user_id"].as_str().unwrap_or_default();
-            let person = self.people.get(id);
-            let person = person.ok_or_else(|| refused(400, "unknown_member"))?;
-            let role = Role::named(one["role"].as_str().unwrap_or("view"));
-            let role = role.ok_or_else(|| refused(400, "invalid_role"))?;
-            if person.role == "guest" && role > Role::View {
-                return Err(refused(400, "guest_view_only"));
-            }
-            if id != owner {
-                members.insert(id.to_owned(), role);
-            }
-        }
-        Ok(members)
-    }
-
-    pub(super) fn sharing(&self, by: By<'_>, id: &str) -> Result<Value, Refused> {
-        let (person, (kept, role)) = (by.person, self.readable(by, id)?);
-        let member = |(user_id, role): (&String, &Role)| {
-            json!({
-                "user_id": user_id, "display_name": self.people[user_id].name, "role": role.name(),
-            })
-        };
-        let all = kept.members.iter();
-        let members: Vec<Value> = all
-            .filter(|(user_id, _)| role == Role::Owner || user_id.as_str() == person)
-            .map(member)
-            .collect();
-        Ok(json!({
-            "artifact_id": id, "owner_user_id": kept.owner(), "scope": kept.scope,
-            "scope_role": kept.scope_role.name(), "members": members,
-            "sharing_revision": kept.sharing_revision, "can_manage": role == Role::Owner,
-            "my_role": role.name(),
-        }))
-    }
-
-    pub(super) fn share(&mut self, by: By<'_>, id: &str, asked: &Value) -> Result<Value, Refused> {
-        let (person, (kept, role)) = (by.person, self.readable(by, id)?);
-        if role != Role::Owner {
-            return Err(refused(403, "not_artifact_owner"));
-        }
-        if kept.now()["artifact_kind"] == "call_transcript" {
-            return Err(refused(403, "transcript_fixed"));
-        }
-        if kept.room().is_some() {
-            return Err(refused(400, "dm_scope_fixed"));
-        }
-        if asked["expected_sharing_revision"] != kept.sharing_revision {
-            let Refused(status, mut why) = refused(409, "sharing_conflict");
-            why["sharing"] = self.sharing(by, id)?;
-            return Err(Refused(status, why));
-        }
-        let members = self.asked_members(&asked["members"], person)?;
-        let scope = asked["scope"].as_str().unwrap_or("private").to_owned();
-        let scope_role = Role::named(asked["scope_role"].as_str().unwrap_or("view"));
-        let scope_role = scope_role.ok_or_else(|| refused(400, "invalid_role"))?;
-        let before = self.readers(id);
-        let kept = self.artifacts.get_mut(id).unwrap();
-        if (&kept.scope, kept.scope_role, &kept.members) == (&scope, scope_role, &members) {
-            return self.sharing(by, id);
-        }
-        kept.sharing_revision += 1;
-        (kept.scope, kept.scope_role, kept.members) = (scope.clone(), scope_role, members);
-        for revision in &mut kept.revisions {
-            revision["scope"] = json!(scope);
-        }
-        let number = kept.sharing_revision;
-        let after = self.readers(id);
-        for person in self.people.keys().cloned().collect::<Vec<_>>() {
-            let now = after.get(&person);
-            if before.get(&person) == now {
-                continue;
-            }
-            let data = json!({
-                "org_id": self.org_id, "artifact_id": id,
-                "access": now.map_or("none", |role| role.name()),
-                "sharing_revision": number, "ts_ms": now_ms(),
-            });
-            self.tells("artifact_access_changed", data, To::These([person].into()));
-        }
-        self.sharing(by, id)
+        Ok(self.described(by.person, made))
     }
 
     pub(super) fn removes(&mut self, by: By<'_>, id: &str) -> Result<Value, Refused> {
@@ -579,20 +538,34 @@ impl State {
 
     // ---- files -------------------------------------------------------------------------------------
 
-    /// Keeps a file. The same bytes of the same type are the same file.
-    pub(super) fn brought(&mut self, person: &str, kind: &str, bytes: &[u8]) -> Value {
-        let mut all = self.media.iter();
-        let known = all.find(|(_, file)| file.kind == kind && file.bytes == bytes);
+    /// Keeps a file. The same bytes of the same type are the same file, but for one that is brought
+    /// to a room: that is always one of its own.
+    pub(super) fn brought(
+        &mut self,
+        person: &str,
+        kind: &str,
+        bytes: &[u8],
+        room: Option<&str>,
+    ) -> Value {
+        let mut all = self.media.iter().filter(|_| room.is_none());
+        let known = all.find(|(_, file)| {
+            file.room.is_none() && file.kind == kind && file.bytes == bytes
+        });
         let id = known.map_or_else(|| random("med_"), |(id, _)| id.clone());
         self.media.entry(id.clone()).or_insert_with(|| File {
             kind: kind.to_owned(),
             bytes: bytes.to_vec(),
             by: person.to_owned(),
+            room: room.map(str::to_owned),
         });
-        json!({
+        let mut said = json!({
             "media_id": id, "size_bytes": bytes.len(), "content_type": kind,
             "sha256": clarp_org::sha256_hex(bytes),
-        })
+        });
+        if let Some(room) = room {
+            said["room_id"] = json!(room);
+        }
+        said
     }
 
     pub(super) fn opened_file(
@@ -612,11 +585,11 @@ impl State {
         let artifact = json!({
             "id": id, "artifact_id": id, "org_id": self.org_id, "scope": format!("room:{room_id}"),
             "title": "Call", "summary": "", "content": text, "content_type": "text/markdown",
-            "media_id": null, "artifact_kind": "call_transcript", "version_label": "",
+            "media_id": null, "artifact_kind": "call_transcript", "version_label": null,
             "payload": null, "revision": 1, "owner_user_id": by, "source_room_id": room_id,
             "source_agent": null, "created_at": now_ms(), "created_by": by,
-            "updated_at": now_ms(), "updated_by": by, "updated_by_agent": null,
-            "restored_from": null,
+            "updated_at": now_ms(), "updated_by": by, "updated_by_name": self.people[by].name,
+            "updated_by_agent": null, "restored_from": null,
         });
         let kept = Kept {
             revisions: vec![artifact],
@@ -652,11 +625,19 @@ fn merged(base: &Value, one: &Value, other: &Value) -> Result<(Value, Map<String
             next[name] = stands[name].clone();
         }
     }
-    let unit = |of: &Said| (of.payload.clone(), of.text.is_none());
-    let replaced = unit(&mine) != unit(&was)
-        && unit(&theirs) != unit(&was)
-        && unit(&mine) != unit(&theirs)
-        && !named_files(one).is_empty();
+    let of_all = [base, one, other];
+    let is_text = |of: &Value| {
+        let kind = of["content_type"].as_str().unwrap_or_default();
+        kind.starts_with("text/") && (of["content"] != "" || of["media_id"].is_null())
+    };
+    let texts = of_all.into_iter().all(is_text);
+    let whole = |of: &Value| {
+        let is = (!texts).then(|| json!([of["artifact_kind"], of["content_type"], of["content"]]));
+        json!([of["media_id"], of["payload"], is])
+    };
+    let has_files = |of: &Value| !of["media_id"].is_null() || !named_files(&of["payload"]).is_empty();
+    let [was, mine, theirs] = of_all.map(whole);
+    let replaced = of_all.into_iter().any(has_files) && mine != was && theirs != was && mine != theirs;
     let mut more = Map::new();
     if replaced {
         more.insert("replaced_revision".to_owned(), json!(now));
@@ -672,13 +653,13 @@ impl OrgServer {
     pub fn artifact(&self, id: &str) -> Option<Value> {
         let state = self.state();
         let kept = state.artifacts.get(id)?;
-        Some(state.described(kept.now().clone()))
+        Some(state.described(kept.owner(), kept.now().clone()))
     }
 
     pub fn artifacts(&self) -> Vec<Value> {
         let state = self.state();
         let all = state.artifacts.values();
-        all.map(|kept| state.described(kept.now().clone())).collect()
+        all.map(|kept| state.described(kept.owner(), kept.now().clone())).collect()
     }
 
     /// Every revision of an artifact whole, the oldest first.
@@ -730,33 +711,6 @@ impl OrgServer {
         done.unwrap_or_else(|why| panic!("{}", why.1))
     }
 
-    /// Has the owner of an artifact say who may read it.
-    pub fn shares(&self, person: &str, id: &str, scope: &str, members: &[(&str, &str)]) -> Value {
-        let members: Vec<Value> = members
-            .iter()
-            .map(|(user_id, role)| json!({ "user_id": user_id, "role": role }))
-            .collect();
-        let done = {
-            let mut state = self.state();
-            let now = state.artifacts[id].sharing_revision;
-            let asked = json!({
-                "scope": scope, "scope_role": "edit", "members": members,
-                "expected_sharing_revision": now,
-            });
-            state.share(By { person, host: false }, id, &asked)
-        };
-        self.told();
-        done.unwrap_or_else(|why| panic!("{}", why.1))
-    }
-
-    /// Who may read it, as its owner is told.
-    pub fn shared(&self, id: &str) -> Value {
-        let state = self.state();
-        let owner = state.artifacts[id].owner().to_owned();
-        let by = By { person: &owner, host: false };
-        state.sharing(by, id).unwrap_or_else(|why| panic!("{}", why.1))
-    }
-
     /// Has an artifact be gone.
     pub fn removes(&self, person: &str, id: &str) {
         let done = self.state().removes(By { person, host: false }, id);
@@ -766,8 +720,13 @@ impl OrgServer {
 
     /// Has somebody bring a file, and answers what it is called there.
     pub fn brings(&self, person: &str, kind: &str, bytes: &[u8]) -> String {
-        let made = self.state().brought(person, kind, bytes);
+        let made = self.state().brought(person, kind, bytes, None);
         made["media_id"].as_str().unwrap().to_owned()
+    }
+
+    /// The room a file was brought to, where it was brought to one.
+    pub fn room_of(&self, media_id: &str) -> Option<String> {
+        self.state().media[media_id].room.clone()
     }
 
     pub fn files(&self) -> Vec<(String, Vec<u8>)> {

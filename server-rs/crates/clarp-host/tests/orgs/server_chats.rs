@@ -9,8 +9,8 @@ use super::*;
 pub(super) struct Seat {
     id: String,
     owner: String,
-    host: String,
-    agent: String,
+    pub(super) host: String,
+    pub(super) agent: String,
     history: &'static str,
     /// The last message it does not see.
     from_seq: u64,
@@ -27,12 +27,15 @@ pub(super) struct Since {
     pub(super) ms: i64,
 }
 
-/// A call that is over, and what was written down of it.
+/// A call that is over.
 pub(super) struct Call {
     room: String,
-    artifact: String,
-    transcript: String,
-    speakers: Vec<String>,
+    /// Who called, and who was called.
+    people: Vec<String>,
+    /// When it was, by the server's clock.
+    at: i64,
+    /// What was written down of it: the artifact, and whether that is all that was said.
+    transcript: Option<(String, String)>,
 }
 
 impl State {
@@ -102,6 +105,44 @@ impl State {
         }
     }
 
+    /// The chats that whoever asks may enter, each with who the other one is.
+    pub(super) fn chats(&self, by: By<'_>) -> Result<Vec<Value>, Refused> {
+        if self.before_chats {
+            return Err(refused(404, "not_found"));
+        }
+        let mine = self.rooms.keys().filter(|id| self.is_chat(id) && self.since(by, id).is_ok());
+        let row = |room_id: &String| {
+            let mut members = self.rooms[room_id].members.iter();
+            let other = &self.people[members.find(|member| *member != by.person).unwrap()];
+            let since = self.since(by, room_id).unwrap_or_default();
+            let last = self.messages(room_id, since.seq).pop();
+            let last = last.map(|message| {
+                json!({
+                    "seq": message["seq"], "from_user_id": message["from_user_id"],
+                    "from_agent": message["from_agent"], "preview": message["body"],
+                    "ts_ms": message["ts_ms"],
+                })
+            });
+            json!({
+                "room_id": room_id, "kind": "dm", "org_id": self.org_id, "peer": self.peer(other),
+                "last_activity_ms": last.as_ref().map_or(json!(1), |last| last["ts_ms"].clone()),
+                "last_message": last, "last_read_seq": null, "unread": null, "writable": true,
+                "stopped": self.rooms[room_id].stopped, "max_hops": self.rooms[room_id].max_hops,
+                "settings": null, "agents": self.agents(by, room_id).unwrap_or_default(),
+                "active_call": null, "notices": [],
+            })
+        };
+        Ok(mine.map(row).collect())
+    }
+
+    /// Somebody, as the other one of a chat is told of them.
+    pub(super) fn peer(&self, person: &Person) -> Value {
+        json!({
+            "user_id": person.id, "kind": "human", "display_name": person.name,
+            "avatar_url": null, "status": "active",
+        })
+    }
+
     /// The agents in a chat, as everybody in it is told of them.
     pub(super) fn agents(&self, by: By<'_>, room_id: &str) -> Result<Vec<Value>, Refused> {
         if self.before_chats {
@@ -112,16 +153,51 @@ impl State {
             return Err(refused(400, "dm_required"));
         }
         let seats = self.seats.get(room_id).into_iter().flatten();
-        let row = |seat: &Seat| {
-            json!({
-                "seat_id": seat.id, "room_id": room_id, "owner_user_id": seat.owner,
-                "owner_display_name": self.people[&seat.owner].name, "host_id": seat.host,
-                "host_managed": false, "agent_name": seat.agent, "history": seat.history,
-                "from_seq": seat.from_seq, "state": "active", "created_at": seat.created_at,
-                "removed_at": null, "removed_by": null,
-            })
+        Ok(seats.map(|seat| self.seat_row(room_id, seat, "active")).collect())
+    }
+
+    pub(super) fn seat_row(&self, room_id: &str, seat: &Seat, state: &str) -> Value {
+        json!({
+            "seat_id": seat.id, "room_id": room_id, "owner_user_id": seat.owner,
+            "owner_display_name": self.people[&seat.owner].name, "host_id": seat.host,
+            "host_managed": false, "agent_name": seat.agent, "history": seat.history,
+            "from_seq": seat.from_seq, "state": state, "created_at": seat.created_at,
+            "removed_at": null, "removed_by": null,
+        })
+    }
+
+    /// A seat that is made now.
+    pub(super) fn a_seat(
+        &self,
+        room_id: &str,
+        owner: &str,
+        agent: &str,
+        host: &str,
+        history: &'static str,
+    ) -> Seat {
+        let seat = Seat {
+            id: random("seat_"),
+            owner: owner.to_owned(),
+            host: host.to_owned(),
+            agent: agent.to_owned(),
+            history,
+            from_seq: 0,
+            from_ms: 0,
+            created_at: now_ms(),
         };
-        Ok(seats.map(row).collect())
+        self.begun(room_id, seat)
+    }
+
+    /// The same seat with where its agent reads the chat from, as of now.
+    pub(super) fn begun(&self, room_id: &str, seat: Seat) -> Seat {
+        let last = self.messages(room_id, 0);
+        let last = last.last().and_then(|message| message["seq"].as_u64());
+        let new = seat.history == "new";
+        Seat {
+            from_seq: last.filter(|_| new).unwrap_or(0),
+            from_ms: if new { now_ms() } else { 0 },
+            ..seat
+        }
     }
 
     /// Sends an agent away, as either of the two may, and the Host that it is of.
@@ -138,27 +214,91 @@ impl State {
         Ok(())
     }
 
-    fn chat_changed(&mut self, room_id: &str, change: &str) {
+    pub(super) fn chat_changed(&mut self, room_id: &str, change: &str) {
         let data = json!({ "org_id": self.org_id, "room_id": room_id, "change": change });
         let people = self.in_room(room_id);
         self.tells("dm_updated", data, people);
     }
 
+    /// A call, where whoever asks may enter its chat, and it was not before what they see of that.
+    fn known_call(&self, by: By<'_>, call_id: &str) -> Result<&Call, Refused> {
+        let unknown = || refused(404, "call_not_found");
+        let call = self.calls.get(call_id).ok_or_else(unknown)?;
+        let since = self.since(by, &call.room)?;
+        if call.at < since.ms { Err(unknown()) } else { Ok(call) }
+    }
+
+    /// The calls of a chat, the latest first.
+    pub(super) fn calls_in(&self, by: By<'_>, room_id: &str) -> Result<Vec<Value>, Refused> {
+        let since = self.since(by, room_id)?;
+        let these = self.calls.iter().filter(|(_, call)| call.room == room_id && call.at >= since.ms);
+        let mut these: Vec<(&String, &Call)> = these.collect();
+        these.sort_by_key(|(_, call)| std::cmp::Reverse(call.at));
+        Ok(these.into_iter().map(|(id, call)| self.call_row(id, call)).collect())
+    }
+
+    pub(super) fn call(&self, by: By<'_>, call_id: &str) -> Result<Value, Refused> {
+        Ok(self.call_row(call_id, self.known_call(by, call_id)?))
+    }
+
+    fn call_row(&self, id: &str, call: &Call) -> Value {
+        let was_answered = call.transcript.is_some();
+        let when = |at: i64| was_answered.then_some(at);
+        let one = |id: &String| {
+            json!({
+                "user_id": id, "display_name": self.people[id].name, "connected": false,
+                "joined_at": when(call.at), "left_at": when(call.at + 60_000),
+                "consent": if was_answered { "yes" } else { "unasked" },
+                "consent_source": was_answered.then_some("call"), "sign_shown": was_answered,
+            })
+        };
+        let there = call.transcript.as_ref();
+        let kept = there.is_some_and(|(artifact, _)| self.artifacts.contains_key(artifact));
+        json!({
+            "call_id": id, "org_id": self.org_id, "room_id": call.room, "media": "audio",
+            "state": if was_answered { "ended" } else { "missed" },
+            "end_reason": if was_answered { "hangup" } else { "no_answer" }, "ring": false,
+            "caller_user_id": call.people[0], "callee_user_id": call.people[1],
+            "created_at": call.at, "expires_at": call.at + 45_000, "answered_at": when(call.at),
+            "active_at": when(call.at), "ended_at": call.at + 60_000,
+            "people": call.people.iter().map(one).collect::<Vec<_>>(),
+            "transcription": { "available": true, "reason": null, "locality": "local" },
+            "transcript_state": match there {
+                None => "off",
+                Some(_) if !kept => "deleted",
+                Some((_, state)) => state,
+            },
+            "transcript_detail": null,
+            "transcript_artifact_id": there.filter(|_| kept).map(|(artifact, _)| artifact),
+            "revision": 9,
+        })
+    }
+
     pub(super) fn transcript(&self, by: By<'_>, call_id: &str) -> Result<Value, Refused> {
-        let call = self.calls.get(call_id).ok_or_else(|| refused(404, "call_not_found"))?;
-        self.enters_as(by, &call.room)?;
-        if !self.artifacts.contains_key(&call.artifact) {
-            return Err(refused(410, "transcript_deleted"));
-        }
+        let call = self.known_call(by, call_id)?;
+        let Some((artifact, state)) = &call.transcript else {
+            return Err(refused(404, "transcript_not_found"));
+        };
+        let kept = self.artifacts.get(artifact);
+        let kept = kept.ok_or_else(|| refused(410, "transcript_deleted"))?;
         let speaker = |id: &String| {
             json!({ "user_id": id, "display_name": self.people[id].name })
         };
-        let speakers: Vec<Value> = call.speakers.iter().map(speaker).collect();
+        let speakers: Vec<Value> = call.people.iter().map(speaker).collect();
+        // Everybody says a line of it, in turns.
+        let text = kept.now()["content"].as_str().unwrap();
+        let segments = text.lines().zip(call.people.iter().cycle()).zip(0_u64..);
+        let segments = segments.map(|((line, speaker), at)| {
+            json!({
+                "speaker": speaker, "start_ms": at * 3_000, "end_ms": at * 3_000 + 2_000,
+                "language": "en", "text": line,
+            })
+        });
         Ok(json!({
             "schema": "pod.call-transcript/1", "call_id": call_id, "room_id": call.room,
-            "artifact_id": call.artifact, "state": call.transcript, "started_at": now_ms(),
-            "duration_ms": 60_000, "speakers": speakers, "segments": [], "gaps": [],
-            "engine": "test",
+            "artifact_id": artifact, "state": state, "started_at": call.at,
+            "duration_ms": 60_000, "speakers": speakers, "segments": segments.collect::<Vec<_>>(),
+            "gaps": [], "engine": { "model": "test", "locality": "local" },
         }))
     }
 }
@@ -194,19 +334,7 @@ impl OrgServer {
         // What was made just now was made before, by whatever clock.
         std::thread::sleep(std::time::Duration::from_millis(2));
         let mut state = self.state();
-        let last = state.messages(room_id, 0);
-        let last = last.last().and_then(|message| message["seq"].as_u64());
-        let new = history == "new";
-        let seat = Seat {
-            id: random("seat_"),
-            owner: person.to_owned(),
-            host: host.to_owned(),
-            agent: agent.to_owned(),
-            history,
-            from_seq: last.filter(|_| new).unwrap_or(0),
-            from_ms: if new { now_ms() } else { 0 },
-            created_at: now_ms(),
-        };
+        let seat = state.a_seat(room_id, person, agent, host, history);
         let id = seat.id.clone();
         state.seats.entry(room_id.to_owned()).or_default().push(seat);
         state.chat_changed(room_id, "agents");
@@ -252,9 +380,9 @@ impl OrgServer {
         let artifact = state.transcript_of(room_id, speakers[0], text);
         let call = Call {
             room: room_id.to_owned(),
-            artifact: artifact.clone(),
-            transcript: transcript.to_owned(),
-            speakers: speakers.iter().map(ToString::to_string).collect(),
+            people: speakers.iter().map(ToString::to_string).collect(),
+            at: now_ms(),
+            transcript: Some((artifact.clone(), transcript.to_owned())),
         };
         let call_id = random("call_");
         state.calls.insert(call_id.clone(), call);
@@ -268,5 +396,18 @@ impl OrgServer {
         drop(state);
         self.told();
         (call_id, artifact)
+    }
+
+    /// The first of these called the other one, who did not answer. Answers the call's id.
+    pub fn missed(&self, room_id: &str, people: [&str; 2]) -> String {
+        let call = Call {
+            room: room_id.to_owned(),
+            people: people.map(str::to_owned).into(),
+            at: now_ms(),
+            transcript: None,
+        };
+        let id = random("call_");
+        self.state().calls.insert(id.clone(), call);
+        id
     }
 }

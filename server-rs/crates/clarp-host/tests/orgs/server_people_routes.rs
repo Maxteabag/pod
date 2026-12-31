@@ -1,0 +1,312 @@
+//! What the stand-in for an organization's server tells of the people there, and what it does for a
+//! Host that wants an agent of its owner's in a chat between two people.
+
+use axum::routing::patch;
+
+use super::super::artifacts::To;
+use super::super::chats::Seat;
+use super::super::{OrgServer, Person, Room, State};
+use super::*;
+
+pub(super) fn routes() -> Router<Arc<World>> {
+    Router::new()
+        .route("/v1/me", patch(change_me))
+        .route("/v1/members", get(members))
+        .route("/v1/members/{id}", get(member))
+        .route("/v1/dms", get(chats).post(open_chat))
+        .route("/v1/rooms/{id}/agents/request", post(ask_in))
+        .route("/v1/rooms/{id}/calls", get(calls))
+        .route("/v1/calls/{id}", get(call))
+        .route("/v1/calls/{id}/transcript", get(transcript))
+}
+
+// ---- who is there --------------------------------------------------------------------------------
+
+impl Person {
+    /// As the others are told of them.
+    fn told(&self) -> Value {
+        // What they are there, as the organization calls it.
+        let role = match self.role.as_str() {
+            "owner" => "org_owner",
+            "admin" => "org_admin",
+            "guest" => "external_guest",
+            role => role,
+        };
+        json!({
+            "user_id": self.id, "kind": "human", "display_name": self.name, "bio": self.bio,
+            "role": role, "status": "active", "groups": self.groups, "avatar_media_id": null,
+            "avatar_url": null, "profile_revision": self.profile,
+        })
+    }
+}
+
+impl State {
+    /// Without the ways to people it is a server from before anybody could look for them.
+    fn has_people(&self) -> Result<(), Refused> {
+        if self.before_people { Err(refused(404, "not_found")) } else { Ok(()) }
+    }
+
+    /// Tells everybody that somebody goes by another name now, or says something else of
+    /// themselves.
+    pub(in super::super) fn profile_changed(&mut self, person: &str) {
+        let changed = self.people.get_mut(person).unwrap();
+        changed.profile += 1;
+        let data = json!({
+            "org_id": self.org_id, "user_id": person, "profile_revision": changed.profile,
+            "change": "profile",
+        });
+        let everybody = self.people.keys().cloned().collect();
+        self.tells("member_updated", data, To::These(everybody));
+    }
+}
+
+async fn members(
+    In(world): In<Arc<World>>,
+    Query(asked): Query<Asked>,
+    headers: HeaderMap,
+) -> Answer {
+    let who = person(&world, &headers)?;
+    let state = world.state();
+    state.has_people()?;
+    if state.people[&who].role == "guest" {
+        return Err(refused(403, "guest_forbidden"));
+    }
+    let words = asked.get("q").map(|words| words.to_lowercase()).unwrap_or_default();
+    let mut found: Vec<&Person> = state.people.values().collect();
+    found.retain(|person| person.name.to_lowercase().contains(&words));
+    found.sort_by_key(|person| (&person.name, &person.id));
+    if let Some(after) = asked.get("after") {
+        let past = found.iter().position(|person| person.id == *after);
+        found.drain(..=past.ok_or_else(|| refused(400, "invalid_paging"))?);
+    }
+    let limit = asked.get("limit").map_or(200, |limit| limit.parse().unwrap());
+    let more = found.len() > limit;
+    found.truncate(limit);
+    let last = found.last().filter(|_| more).map(|person| &person.id);
+    let rows: Vec<Value> = found.iter().map(|person| person.told()).collect();
+    done(200, json!({ "members": rows, "next_after": last }))
+}
+
+/// Somebody in the organization, as the others are told of them.
+async fn member(In(world): In<Arc<World>>, Path(id): Path<String>, headers: HeaderMap) -> Answer {
+    person(&world, &headers)?;
+    let state = world.state();
+    state.has_people()?;
+    let who = state.people.get(&id).ok_or_else(|| refused(404, "member_not_found"))?;
+    done(200, who.told())
+}
+
+async fn change_me(
+    In(world): In<Arc<World>>,
+    headers: HeaderMap,
+    Json(asked): Json<Value>,
+) -> Answer {
+    // A Host stands for nobody. The sign-in of its owner's that it holds does, for this.
+    let (who, true) = signed_in(&world, &headers)? else {
+        return Err(refused(403, "forbidden"));
+    };
+    let seen = headers.get(header::IF_MATCH).ok_or_else(|| refused(428, "revision_required"))?;
+    let seen = seen.to_str().unwrap().trim_matches('"').parse::<u64>().unwrap();
+    let mut state = world.state();
+    state.has_people()?;
+    let (name, bio) = (asked["display_name"].as_str(), asked["bio"].as_str());
+    if name.is_none() && bio.is_none() {
+        return Err(refused(400, "empty_patch"));
+    }
+    if name.is_some_and(|name| name.trim().is_empty() || name.chars().count() > 80) {
+        return Err(refused(400, "invalid_display_name"));
+    }
+    if bio.is_some_and(|bio| bio.chars().count() > 280) {
+        return Err(refused(400, "invalid_bio"));
+    }
+    let person = state.people.get_mut(&who.person).unwrap();
+    if person.profile != seen {
+        let Refused(status, mut why) = refused(412, "stale_revision");
+        why["profile_revision"] = json!(person.profile);
+        return Err(Refused(status, why));
+    }
+    person.name = name.map_or(person.name.clone(), str::to_owned);
+    person.bio = bio.map_or(person.bio.clone(), str::to_owned);
+    state.profile_changed(&who.person);
+    let answer = state.shown(&state.people[&who.person]);
+    drop(state);
+    world.told();
+    done(200, answer)
+}
+
+// ---- chats between two people --------------------------------------------------------------------
+
+impl State {
+    /// The chat of these two, where they have one.
+    fn chat_of(&self, one: &str, other: &str) -> Option<String> {
+        let theirs = |room: &Room| {
+            room.kind == "dm" && [one, other].iter().all(|who| room.members.contains(*who))
+        };
+        let mut rooms = self.rooms.iter();
+        rooms.find(|(_, room)| theirs(room)).map(|(id, _)| id.clone())
+    }
+
+    /// Asks the owner of a Host to let its agent in. To ask again changes nothing.
+    fn asks_in(&mut self, by: By<'_>, room_id: &str, agent: &str) -> Result<(Value, bool), Refused> {
+        if self.before_chats {
+            return Err(refused(404, "not_found"));
+        }
+        // Nothing lets a Host in yet that asks. It is enough that its owner is one of the two.
+        self.enters(by.person, room_id)?;
+        if self.rooms[room_id].kind != "dm" {
+            return Err(refused(400, "dm_required"));
+        }
+        let host = self.host_ids[by.person].clone();
+        let is_its = |seat: &&Seat| seat.agent == agent && seat.host == host;
+        let sits = self.seats.get(room_id).into_iter().flatten().find(is_its);
+        if let Some(seat) = sits {
+            return Ok((self.seat_row(room_id, seat, "active"), false));
+        }
+        let asked = self.asked.get(room_id).into_iter().flatten().find(is_its).cloned();
+        let seat = asked.unwrap_or_else(|| {
+            let seat = self.a_seat(room_id, by.person, agent, &host, "new");
+            self.asked.entry(room_id.to_owned()).or_default().push(seat.clone());
+            seat
+        });
+        Ok((self.seat_row(room_id, &seat, "requested"), true))
+    }
+}
+
+/// The chats between two people that whoever asks may enter.
+async fn chats(In(world): In<Arc<World>>, headers: HeaderMap) -> Answer {
+    let who = asks(&world, &headers)?;
+    let chats = world.state().chats(who.by())?;
+    done(200, json!({ "dms": chats }))
+}
+
+/// A Host opens a chat for an agent, which its owner is asked for in an app of theirs.
+async fn open_chat(
+    In(world): In<Arc<World>>,
+    headers: HeaderMap,
+    Json(asked): Json<Value>,
+) -> Answer {
+    let who = asks(&world, &headers)?;
+    let mut state = world.state();
+    if state.before_chats {
+        return Err(refused(404, "not_found"));
+    }
+    if !who.host {
+        return Err(refused(403, "person_required"));
+    }
+    let other = text(&asked, "user_id").to_owned();
+    let agent = asked["agent_name"].as_str().ok_or_else(|| refused(400, "agent_name_required"))?;
+    if other == who.person {
+        return Err(refused(400, "invalid_peer"));
+    }
+    let peer = state.people.get(&other).cloned().ok_or_else(|| refused(404, "member_not_found"))?;
+    if peer.role == "guest" {
+        return Err(refused(403, "guest_forbidden"));
+    }
+    let room_id = state.chat_of(&who.person, &other).unwrap_or_else(|| {
+        let room_id = random("room_");
+        let room = Room {
+            kind: "dm".to_owned(),
+            max_hops: 2,
+            members: [who.person.clone(), other.clone()].into(),
+            ..Room::default()
+        };
+        state.rooms.insert(room_id.clone(), room);
+        room_id
+    });
+    let (seat, is_asked) = state.asks_in(who.by(), &room_id, agent)?;
+    let answer = json!({
+        "asked": is_asked, "room_id": room_id, "kind": "dm", "org_id": state.org_id,
+        "peer": state.peer(&peer), "seat": seat,
+    });
+    done(if is_asked { 202 } else { 200 }, answer)
+}
+
+async fn ask_in(
+    In(world): In<Arc<World>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(asked): Json<Value>,
+) -> Answer {
+    let who = asks(&world, &headers)?;
+    let (seat, is_asked) = world.state().asks_in(who.by(), &id, text(&asked, "agent_name"))?;
+    done(if is_asked { 201 } else { 200 }, seat)
+}
+
+// ---- calls ---------------------------------------------------------------------------------------
+
+async fn calls(In(world): In<Arc<World>>, Path(id): Path<String>, headers: HeaderMap) -> Answer {
+    let who = asks(&world, &headers)?;
+    let calls = world.state().calls_in(who.by(), &id)?;
+    done(200, json!({ "calls": calls, "next_before": null }))
+}
+
+async fn call(In(world): In<Arc<World>>, Path(id): Path<String>, headers: HeaderMap) -> Answer {
+    let who = asks(&world, &headers)?;
+    let call = world.state().call(who.by(), &id)?;
+    done(200, json!({ "call": call }))
+}
+
+async fn transcript(
+    In(world): In<Arc<World>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Answer {
+    let who = asks(&world, &headers)?;
+    let transcript = world.state().transcript(who.by(), &id)?;
+    done(200, transcript)
+}
+
+// ---- what a test does there ----------------------------------------------------------------------
+
+impl OrgServer {
+    /// Has this person say something of themselves.
+    pub fn says_of_themselves(&self, person: &str, bio: &str) {
+        let mut state = self.state();
+        bio.clone_into(&mut state.people.get_mut(person).unwrap().bio);
+        state.profile_changed(person);
+        drop(state);
+        self.told();
+    }
+
+    /// What somebody is called there, and what they say of themselves.
+    pub fn profile(&self, person: &str) -> (String, String) {
+        let state = self.state();
+        let person = &state.people[person];
+        (person.name.clone(), person.bio.clone())
+    }
+
+    /// Has it be a server from before anybody could look for the people there.
+    pub fn before_people(&self) {
+        self.state().before_people = true;
+    }
+
+    /// The chat of these two, where they have one.
+    pub fn chat_between(&self, one: &str, other: &str) -> Option<String> {
+        self.state().chat_of(one, other)
+    }
+
+    /// The agents that wait to be let into a chat, by their names.
+    pub fn waiting(&self, room_id: &str) -> Vec<String> {
+        let state = self.state();
+        let asked = state.asked.get(room_id).into_iter().flatten();
+        asked.map(|seat| seat.agent.clone()).collect()
+    }
+
+    /// The owner of an agent that asked to come into a chat answers in an app of theirs: it comes
+    /// in and reads the chat from now on, or it does not.
+    pub fn answers(&self, room_id: &str, agent: &str, yes: bool) {
+        // What was said just now was said before, by whatever clock.
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let mut state = self.state();
+        let asked = state.asked.get_mut(room_id).unwrap();
+        let at = asked.iter().position(|seat| seat.agent == agent).unwrap();
+        let seat = asked.remove(at);
+        if yes {
+            let seat = state.begun(room_id, seat);
+            state.seats.entry(room_id.to_owned()).or_default().push(seat);
+        }
+        state.chat_changed(room_id, "agents");
+        drop(state);
+        self.told();
+    }
+}

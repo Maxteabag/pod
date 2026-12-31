@@ -38,8 +38,11 @@ async fn card(In(world): In<Arc<World>>) -> Answer {
         capabilities.extend(["org_events", "artifact_refs"]);
         card["limits"] = json!({ "media_bytes": state.media_most });
     }
+    if !state.before_people {
+        capabilities.push("member_profiles");
+    }
     if !state.before_chats {
-        capabilities.extend(["direct_messages", "room_scope"]);
+        capabilities.extend(["direct_messages", "room_scope", "calls", "call_transcripts"]);
     }
     card["capabilities"] = json!(capabilities);
     done(200, card)
@@ -121,7 +124,7 @@ async fn listed(
             (None, of_a_room) => !of_a_room,
         };
         if named && scope && state.readable(who.by(), id).is_ok() {
-            found.push(state.row(artifact));
+            found.push(state.row(&who.person, artifact));
         }
     }
     found.sort_by_key(|row| std::cmp::Reverse(row["created_at"].as_i64()));
@@ -142,9 +145,8 @@ async fn publish(
 async fn artifact(In(world): In<Arc<World>>, Path(id): Path<String>, headers: HeaderMap) -> Answer {
     let who = asks(&world, &headers)?;
     let state = world.state();
-    let mut found = state.row(state.readable(who.by(), &id)?.0.now());
-    found["content"] = state.artifacts[&id].now()["content"].clone();
-    whole(200, found)
+    let now = state.readable(who.by(), &id)?.0.now();
+    whole(200, state.described(&who.person, now.clone()))
 }
 
 async fn revise(
@@ -222,21 +224,15 @@ async fn revisions(
     let state = world.state();
     let (kept, _) = state.readable(who.by(), &id)?;
     let all = kept.revisions.iter().rev();
+    let row = |one| state.revision_row(&who.person, one);
     if state.before_refs {
-        let told = |one: &Value| {
-            let mut row = Map::new();
-            for name in ["revision", "sha256", "updated_at", "updated_by", "summary"] {
-                row.insert(name.to_owned(), state.row(one)[name].clone());
-            }
-            Value::Object(row)
-        };
-        let all: Vec<Value> = all.map(told).collect();
+        let all: Vec<Value> = all.map(row).collect();
         return done(200, json!({ "artifact_id": id, "revisions": all }));
     }
     let before = number(&asked, "before").unwrap_or(u64::MAX);
     let limit = usize::try_from(number(&asked, "limit").unwrap_or(50).clamp(1, 100)).unwrap();
     let earlier = all.filter(|one| one["revision"].as_u64().unwrap() < before);
-    let rows: Vec<Value> = earlier.clone().take(limit).map(|one| state.row(one)).collect();
+    let rows: Vec<Value> = earlier.clone().take(limit).map(row).collect();
     let more = earlier.count() > rows.len();
     done(200, json!({ "artifact_id": id, "revisions": rows, "has_more": more }))
 }
@@ -251,15 +247,19 @@ async fn revision(
     let (kept, _) = state.readable(who.by(), &id)?;
     let found = kept.revisions.iter().find(|one| one["revision"] == revision);
     let found = found.ok_or_else(|| refused(404, "revision_not_found"))?;
-    let mut answer = state.row(found);
-    answer["content"] = found["content"].clone();
-    whole(200, answer)
+    whole(200, state.described(&who.person, found.clone()))
 }
 
 // ---- files ---------------------------------------------------------------------------------------
 
-async fn upload(In(world): In<Arc<World>>, headers: HeaderMap, bytes: Bytes) -> Answer {
-    let who = person(&world, &headers)?;
+/// `?room_id=` brings a file to a room.
+async fn upload(
+    In(world): In<Arc<World>>,
+    Query(asked): Query<Asked>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    let who = asks(&world, &headers)?;
     if bytes.is_empty() {
         return Err(refused(400, "empty_media"));
     }
@@ -271,7 +271,12 @@ async fn upload(In(world): In<Arc<World>>, headers: HeaderMap, bytes: Bytes) -> 
     if bytes.len() as u64 > state.media_most {
         return Err(refused(413, "media_too_large"));
     }
-    let made = state.brought(&who, &kind, &bytes);
+    // One from before two had a chat of their own takes no notice of it.
+    let room = asked.get("room_id").filter(|_| !state.before_chats);
+    if let Some(room) = room {
+        state.since(who.by(), room)?;
+    }
+    let made = state.brought(&who.person, &kind, &bytes, room.map(String::as_str));
     done(201, made)
 }
 
@@ -330,8 +335,11 @@ async fn file(In(world): In<Arc<World>>, Path(id): Path<String>, headers: Header
             Ok((StatusCode::PARTIAL_CONTENT, named, place, some).into_response())
         }
         Some(Err(())) => {
-            let place = [(header::CONTENT_RANGE, format!("bytes */{}", bytes.len()))];
-            Ok((StatusCode::RANGE_NOT_SATISFIABLE, place).into_response())
+            let place = [
+                (header::ACCEPT_RANGES, "bytes".to_owned()),
+                (header::CONTENT_RANGE, format!("bytes */{}", bytes.len())),
+            ];
+            Ok((place, refused(416, "range_not_satisfiable")).into_response())
         }
     }
 }

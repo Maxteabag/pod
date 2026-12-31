@@ -9,6 +9,8 @@ mod artifacts;
 mod chats;
 #[path = "server_routes.rs"]
 mod routes;
+#[path = "server_sharing.rs"]
+mod sharing;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -42,6 +44,10 @@ struct Person {
     email: String,
     role: String,
     groups: Vec<String>,
+    /// What they say of themselves.
+    bio: String,
+    /// Counts the changes of what they are called and say of themselves.
+    profile: u64,
 }
 
 #[derive(Clone)]
@@ -100,6 +106,8 @@ struct State {
     media: BTreeMap<String, artifacts::File>,
     /// The agents in the chats between two people, by the chat.
     seats: BTreeMap<String, Vec<chats::Seat>>,
+    /// The agents that wait to be let into one, by the chat.
+    asked: BTreeMap<String, Vec<chats::Seat>>,
     calls: BTreeMap<String, chats::Call>,
     /// Files whose answers go wrong.
     broken: BTreeMap<String, Broken>,
@@ -115,12 +123,16 @@ struct State {
     held: Option<String>,
     /// The next request like this is carried out, and its answer never comes.
     lost: Option<String>,
+    /// What is held from then on.
+    then_held: Option<String>,
     /// It is from before a room could be read from its end.
     older: bool,
     /// It is from before artifacts were shared by reference.
     before_refs: bool,
     /// It is from before two people had a chat of their own.
     before_chats: bool,
+    /// It is from before anybody could look for the people there.
+    before_people: bool,
     /// Grows when every open stream is to end.
     cut: u64,
 }
@@ -222,6 +234,7 @@ impl OrgServer {
             gone: BTreeMap::new(),
             media: BTreeMap::new(),
             seats: BTreeMap::new(),
+            asked: BTreeMap::new(),
             calls: BTreeMap::new(),
             broken: BTreeMap::new(),
             media_most: 75 * 1024 * 1024,
@@ -231,9 +244,11 @@ impl OrgServer {
             away: false,
             held: None,
             lost: None,
+            then_held: None,
             older: false,
             before_refs: false,
             before_chats: false,
+            before_people: false,
             cut: 0,
         };
         let world = Arc::new(World {
@@ -285,6 +300,9 @@ impl OrgServer {
     pub fn called(&self, person: &str, name: &str) {
         let mut state = self.state();
         name.clone_into(&mut state.people.get_mut(person).unwrap().name);
+        state.profile_changed(person);
+        drop(state);
+        self.told();
     }
 
     pub fn in_group(&self, person: &str, group: &str) {
@@ -445,6 +463,13 @@ impl OrgServer {
         self.state().held = Some(path.to_owned());
     }
 
+    /// Has the next request like this be carried out and its answer be lost, and every request
+    /// like `held` wait for its answer from then on.
+    pub fn loses_then_holds(&self, request: &str, held: &str) {
+        self.loses(request);
+        self.state().then_held = Some(held.to_owned());
+    }
+
     /// Answers what waits, and holds nothing back any more.
     pub fn lets_through(&self) {
         self.state().held = None;
@@ -500,9 +525,11 @@ fn named(who: &str, role: &str, groups: &[String]) -> Person {
     Person {
         id: format!("usr-{who}"),
         name,
-        email: format!("{who}@example.com"),
+        email: format!("{who}@example.test"),
         role: role.to_owned(),
         groups: groups.to_vec(),
+        bio: String::new(),
+        profile: 1,
     }
 }
 
@@ -569,8 +596,10 @@ impl State {
 
     fn shown(&self, person: &Person) -> Value {
         json!({
-            "id": person.id, "user_id": person.id, "email": person.email,
-            "display_name": person.name, "role": person.role, "groups": person.groups,
+            "id": person.id, "user_id": person.id, "kind": "human", "email": person.email,
+            "display_name": person.name, "bio": person.bio, "role": person.role,
+            "status": "active", "groups": person.groups, "avatar_media_id": null,
+            "avatar_url": null, "profile_revision": person.profile,
         })
     }
 
@@ -670,8 +699,9 @@ impl State {
         if hop_count > room.max_hops {
             return Err(refused(409, "hop_limit_exceeded"));
         }
+        let guest = room.guests.contains(person) || self.people[person].role == "guest";
+        self.shown_by_message(by, room_id, said)?;
         let who = &self.people[person];
-        let guest = room.guests.contains(person) || who.role == "guest";
         let list = |key: &str| said.get(key).cloned().unwrap_or_else(|| json!([]));
         let seq = self.seq + 1;
         let message = json!({

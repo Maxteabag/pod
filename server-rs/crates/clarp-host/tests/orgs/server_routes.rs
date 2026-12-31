@@ -2,6 +2,8 @@
 
 #[path = "server_artifact_routes.rs"]
 mod artifact_routes;
+#[path = "server_people_routes.rs"]
+mod people_routes;
 
 use std::collections::HashMap;
 use std::convert::Infallible;
@@ -16,7 +18,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use futures_util::stream;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use super::artifacts::By;
 use super::{Invitation, Received, Refused, SignIn, Told, World, artifacts, named, random, refused};
@@ -40,7 +42,6 @@ pub(super) fn served(world: Arc<World>) -> Router {
         .route("/v1/auth/device/poll", post(device_poll))
         .route("/v1/devices/{id}", delete(device_gone))
         .route("/v1/me", get(me))
-        .route("/v1/members/{id}", get(member))
         .route("/v1/bundle", get(bundle))
         .route("/v1/invites", post(invite))
         .route("/v1/rooms", get(rooms).post(open_room))
@@ -51,7 +52,7 @@ pub(super) fn served(world: Arc<World>) -> Router {
         .route("/v1/rooms/{id}/resume", post(resume))
         .route("/v1/rooms/{id}/agents", get(agents))
         .route("/v1/rooms/{id}/agents/{seat}", delete(agent_gone))
-        .route("/v1/calls/{id}/transcript", get(transcript))
+        .merge(people_routes::routes())
         .merge(artifact_routes::routes())
         .layer(middleware::from_fn_with_state(world.clone(), kept))
         .layer(DefaultBodyLimit::disable())
@@ -92,7 +93,12 @@ async fn kept(In(world): In<Arc<World>>, request: Request, next: Next) -> Respon
     let answer = next.run(Request::from_parts(parts, bytes.into())).await;
     let lost = {
         let mut state = world.state();
-        like(&state.lost).then(|| state.lost = None).is_some()
+        let lost = like(&state.lost);
+        if lost {
+            state.lost = None;
+            state.held = state.then_held.take();
+        }
+        lost
     };
     // Something between the two gave up.
     if lost { StatusCode::BAD_GATEWAY.into_response() } else { answer }
@@ -153,21 +159,6 @@ fn text<'a>(body: &'a Value, key: &str) -> &'a str {
 }
 
 // ---- belonging to it ---------------------------------------------------------------------------
-
-/// Somebody in the organization, as the others are told of them.
-async fn member(In(world): In<Arc<World>>, Path(id): Path<String>, headers: HeaderMap) -> Answer {
-    person(&world, &headers)?;
-    let state = world.state();
-    let who = state.people.get(&id).ok_or_else(|| refused(404, "member_not_found"))?;
-    // What they are there, as the organization calls it.
-    let role = match who.role.as_str() {
-        "owner" => "org_owner",
-        "admin" => "org_admin",
-        "guest" => "external_guest",
-        role => role,
-    };
-    done(200, json!({ "user_id": who.id, "display_name": who.name, "role": role }))
-}
 
 async fn discovery(In(world): In<Arc<World>>) -> Answer {
     let state = world.state();
@@ -417,16 +408,6 @@ async fn agent_gone(
     world.state().sent_away(who.by(), &id, &seat)?;
     world.told();
     done(200, json!({ "seat_id": seat, "room_id": id, "state": "removed" }))
-}
-
-async fn transcript(
-    In(world): In<Arc<World>>,
-    Path(id): Path<String>,
-    headers: HeaderMap,
-) -> Answer {
-    let who = asks(&world, &headers)?;
-    let transcript = world.state().transcript(who.by(), &id)?;
-    done(200, transcript)
 }
 
 /// A room's stream: what was said since the message named, and then what happens.
