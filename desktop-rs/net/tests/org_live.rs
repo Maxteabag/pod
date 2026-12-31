@@ -2,7 +2,7 @@
 //! event streams and their files never meet.
 use clarp_core::org_client::{OrgConnection, OrgEvent};
 use clarp_net::credentials::Backend;
-use clarp_net::org::{OrgAccess, OrgEventSignal, OrgHttpClient, OrgRoomStreamSignal};
+use clarp_net::org::{OrgAccess, OrgEventSignal, OrgHttpClient, OrgRoomStreamSignal, Watch};
 use clarp_net::org_credentials;
 use clarp_net::org_media::MAX_MEDIA_BYTES;
 use serde_json::{Value, json};
@@ -27,6 +27,8 @@ struct Reply {
     body: Vec<u8>,
     /// Leave the length out, as a server that streams does.
     unsized_body: bool,
+    /// Say nothing more, and leave the connection as it is.
+    falls_silent: bool,
 }
 
 impl Reply {
@@ -36,6 +38,7 @@ impl Reply {
             headers: vec![("Content-Type".into(), content_type.into())],
             body: body.into(),
             unsized_body: false,
+            falls_silent: false,
         }
     }
 
@@ -104,6 +107,9 @@ impl Org {
                     let socket = stream.get_mut();
                     let _ = socket.write_all(format!("{head}\r\n").as_bytes()).await;
                     let _ = socket.write_all(&reply.body).await;
+                    if reply.falls_silent {
+                        std::future::pending::<()>().await;
+                    }
                     let _ = socket.shutdown().await;
                 });
             }
@@ -236,6 +242,82 @@ async fn an_event_stream_goes_on_from_where_it_was_cut_off() {
     assert_eq!(org.header("last-event-id")[before].as_deref(), Some("a-13"));
 }
 
+/// Nobody says so when a line is dead: the computer was asleep, or is in
+/// another network now.
+fn silent(text: &str) -> Reply {
+    Reply { falls_silent: true, ..Reply::stream(text) }
+}
+
+fn watching(silence: Duration, network: &Arc<Mutex<&'static str>>) -> Watch {
+    let network = network.clone();
+    Watch { silence, every: Duration::from_millis(10), network: Arc::new(move || (*network.lock().unwrap()).to_owned()) }
+}
+
+#[tokio::test]
+async fn a_stream_that_fell_silent_is_opened_again() {
+    let org = Org::start(|request, _| {
+        if request.line.contains("/rooms/") { silent(": open\n\n") } else { silent("id: a-10\n\n") }
+    })
+    .await;
+    let runtime = tokio::runtime::Handle::current();
+    let network = Arc::new(Mutex::new("home"));
+    let client = OrgHttpClient::new(org.base.clone(), "access-alice").watching(watching(Duration::from_millis(200), &network));
+
+    let (sender, mut signals) = unbounded_channel();
+    let stream = client.spawn_events_stream(&runtime, "org-alpha".into(), Arc::default(), move |signal| {
+        let _ = sender.send(signal);
+    });
+    for connected in [true, false, true] {
+        assert_eq!(next(&mut signals).await, OrgEventSignal::Connected(connected));
+    }
+    stream.abort();
+    assert_eq!(org.header("last-event-id")[..2], [None, Some("a-10".to_owned())], "it goes on from there");
+
+    // The stream of one room has the same line.
+    let (sender, mut signals) = unbounded_channel();
+    let stream = client.spawn_room_events_stream(&runtime, "room-shared".into(), 0, move |signal| {
+        let _ = sender.send(signal);
+    });
+    for connected in [true, false, true] {
+        let signal = tokio::time::timeout(Duration::from_secs(10), signals.recv()).await.unwrap().unwrap();
+        assert!(matches!(signal, OrgRoomStreamSignal::Connected(now) if now == connected), "{signal:?}");
+    }
+    stream.abort();
+}
+
+#[tokio::test]
+async fn another_network_opens_the_stream_again_at_once() {
+    let org = Org::start(|_, before| if before == 2 { Reply::new(503, "application/json", "{}") } else { silent("id: a-10\n\n") }).await;
+    let runtime = tokio::runtime::Handle::current();
+    let network = Arc::new(Mutex::new("home"));
+    let client = OrgHttpClient::new(org.base.clone(), "access-alice").watching(watching(Duration::from_secs(60), &network));
+    let (sender, mut signals) = unbounded_channel();
+    let stream = client.spawn_events_stream(&runtime, "org-alpha".into(), Arc::default(), move |signal| {
+        let _ = sender.send(signal);
+    });
+    assert_eq!(next(&mut signals).await, OrgEventSignal::Connected(true));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(signals.try_recv().is_err(), "a quiet line in the same network is left alone");
+
+    let moved = std::time::Instant::now();
+    *network.lock().unwrap() = "office";
+    assert_eq!(next(&mut signals).await, OrgEventSignal::Connected(false));
+    assert_eq!(next(&mut signals).await, OrgEventSignal::Connected(true));
+    assert!(moved.elapsed() < Duration::from_millis(400), "without waiting first: {:?}", moved.elapsed());
+
+    // The next network is not ready yet. Waiting for it ends when there is another one.
+    *network.lock().unwrap() = "none";
+    assert_eq!(next(&mut signals).await, OrgEventSignal::Connected(false));
+    while org.seen.lock().unwrap().len() < 3 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let refused = std::time::Instant::now();
+    *network.lock().unwrap() = "home";
+    assert_eq!(next(&mut signals).await, OrgEventSignal::Connected(true));
+    assert!(refused.elapsed() < Duration::from_millis(400), "{:?}", refused.elapsed());
+    stream.abort();
+}
+
 #[tokio::test]
 async fn a_stream_ends_when_the_session_does_or_when_the_server_has_none() {
     // Whoever may not listen is still signed in.
@@ -287,7 +369,7 @@ async fn after_an_hour() -> Org {
         }
         match request.line.as_str() {
             "GET /v1/rooms HTTP/1.1" => Reply::json(json!({"rooms": [{"id": "room-shared", "name": "Shared"}]})),
-            "GET /v1/media/photo HTTP/1.1" => Reply::new(200, "image/png", "photo"),
+            "GET /v1/media/photo HTTP/1.1" => Reply::new(200, "image/png", "photo").header("ETag", &format!("\"{}\"", hex(b"photo"))),
             line if line.contains("/events") => Reply::events(&[]),
             line => panic!("{line}"),
         }
@@ -409,24 +491,31 @@ async fn a_file_arrives_whole_or_not_at_all() {
         match request.line.as_str() {
             "GET /v1/media/photo HTTP/1.1" => whole.header("ETag", &format!("\"{sum}\"")),
             "GET /v1/media/untagged HTTP/1.1" => whole,
+            "GET /v1/media/vague HTTP/1.1" => whole.header("ETag", "\"revision:7\""),
             "GET /v1/media/damaged HTTP/1.1" => whole.header("ETag", &format!("\"{}\"", "0".repeat(64))),
             "GET /v1/media/announced HTTP/1.1" => {
-                Reply::new(200, "video/mp4", "").header("Content-Length", &(MAX_MEDIA_BYTES + 1).to_string())
+                Reply::new(200, "video/mp4", "").header("ETag", &format!("\"{sum}\"")).header("Content-Length", &(MAX_MEDIA_BYTES + 1).to_string())
             }
             "GET /v1/media/endless HTTP/1.1" => {
-                Reply { unsized_body: true, ..Reply::new(200, "video/mp4", vec![0; MAX_MEDIA_BYTES + 1]) }
+                let whole = Reply::new(200, "video/mp4", vec![0; MAX_MEDIA_BYTES + 1]).header("ETag", &format!("\"{sum}\""));
+                Reply { unsized_body: true, ..whole }
             }
-            "GET /v1/media/short HTTP/1.1" => Reply::new(200, "video/mp4", "half").header("Content-Length", "8"),
+            "GET /v1/media/short HTTP/1.1" => Reply::new(200, "video/mp4", "half").header("ETag", &format!("\"{sum}\"")).header("Content-Length", "8"),
             line => panic!("{line}"),
         }
     })
     .await;
     let client = OrgHttpClient::new(org.base.clone(), "access-alice");
-    for id in ["photo", "untagged"] {
-        let media = client.media(id).await.unwrap();
-        // Known before any of it is read, so that a large one can be left.
-        assert_eq!((media.content_type.as_str(), media.size), ("image/png", Some(70_000)));
-        assert!(media.bytes().await.unwrap() == bytes, "{id}");
+    let media = client.media("photo").await.unwrap();
+    // Known before any of it is read, so that a large one can be left.
+    assert_eq!((media.content_type.as_str(), media.size), ("image/png", Some(70_000)));
+    assert!(media.bytes().await.unwrap() == bytes);
+    // Without a checksum nobody can say whether this is the file that was
+    // shared. It is refused before its bytes are read, and not as a problem
+    // with the connection.
+    for id in ["untagged", "vague"] {
+        let refused = client.media(id).await.err().expect(id);
+        assert!(refused.contains("can’t check"), "{id}: {refused}");
     }
     for id in ["damaged", "announced", "endless", "short"] {
         assert!(client.media(id).await.unwrap().bytes().await.is_err(), "{id}");

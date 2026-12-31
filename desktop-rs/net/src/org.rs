@@ -26,6 +26,7 @@ use crate::USER_AGENT;
 pub use crate::org_access::{OrgAccess, Renew, Renewed};
 use crate::org_access::Renewal;
 pub use crate::org_events::OrgEventSignal;
+pub use crate::org_line::Watch;
 
 #[derive(Debug, Clone)]
 #[allow(clippy::large_enum_variant)]
@@ -43,6 +44,7 @@ pub struct OrgHttpClient {
     pub(crate) api: OrgApiBuilder,
     editor_etag: Option<String>,
     pub(crate) renewal: Option<Renewal>,
+    pub(crate) watch: Watch,
 }
 
 /// Why a policy was not saved.
@@ -82,7 +84,14 @@ impl OrgHttpClient {
             api: OrgApiBuilder::new(base_url, access_token),
             editor_etag: None,
             renewal: None,
+            watch: Watch::default(),
         }
+    }
+
+    /// Takes a stream for dead when `watch` says so.
+    pub fn watching(mut self, watch: Watch) -> Self {
+        self.watch = watch;
+        self
     }
 
     pub fn from_connection(connection: &OrgConnection) -> Self {
@@ -659,6 +668,7 @@ impl OrgHttpClient {
             let mut last_seq = initial_last_seq;
             let mut backoff_ms = 500u64;
             loop {
+                let here = client.watch.here();
                 match client.open(client.api.room_events(&room_id, last_seq)).await {
                     Ok(mut resp) => {
                         let status = resp.status().as_u16();
@@ -677,8 +687,8 @@ impl OrgHttpClient {
                             sink(OrgRoomStreamSignal::Connected(true));
                             let mut parser = SseParser::default();
                             loop {
-                                match resp.chunk().await {
-                                    Ok(Some(chunk)) => match parser.try_feed(&chunk) {
+                                match client.watch.next(&mut resp, &here).await {
+                                    Ok(Some(chunk)) => match parser.try_feed(chunk.as_ref()) {
                                         Ok(messages) => {
                                             for msg in messages {
                                                 received_event = true;
@@ -727,8 +737,8 @@ impl OrgHttpClient {
                         )));
                     }
                 }
-                tokio::time::sleep(Duration::from_millis(backoff_ms)).await;
-                backoff_ms = (backoff_ms * 2).min(10_000);
+                let moved = client.watch.rest(Duration::from_millis(backoff_ms), &here).await;
+                backoff_ms = if moved { 500 } else { (backoff_ms * 2).min(10_000) };
             }
         })
     }

@@ -548,6 +548,9 @@ fn login_state(state: LoginState) {
     }
     if woke && let Some(app) = crate::app() {
         app.engine.borrow_mut().wake_from_sleep();
+        if let Some(window) = crate::window() {
+            crate::org_view::listen_again(&app, &window, true);
+        }
     }
 }
 

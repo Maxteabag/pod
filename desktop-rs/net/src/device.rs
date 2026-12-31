@@ -65,6 +65,13 @@ pub fn fingerprint(interfaces: &[Interface]) -> String {
     seen.join(",")
 }
 
+/// The networks this device is in, as text that changes with them. Containers
+/// and virtual machines start and stop without that.
+pub fn whereabouts(interfaces: &[Interface]) -> String {
+    let own: Vec<Interface> = interfaces.iter().filter(|i| usable(i.address) && !virtual_name(&i.name)).cloned().collect();
+    fingerprint(&own)
+}
+
 /// This device's interfaces now; None where they cannot be listed.
 #[cfg(unix)]
 pub fn interfaces() -> Option<Vec<Interface>> {
@@ -130,6 +137,17 @@ mod tests {
 
     fn iface(name: &str, address: &str, up: bool) -> Interface {
         Interface { name: name.into(), address: address.parse().unwrap(), up, loopback: name == "lo", wireless: name.starts_with("wl") }
+    }
+
+    #[test]
+    fn another_network_is_told_from_a_container_that_starts() {
+        let home = vec![iface("lo", "127.0.0.1", true), iface("wlan0", "192.168.1.5", true), iface("tailscale0", "100.90.1.2", true)];
+        let with = |more: &[Interface]| whereabouts(&[home.clone(), more.to_vec()].concat());
+        assert_eq!(with(&[]), with(&[iface("docker0", "172.17.0.1", true), iface("veth12", "fe80::1", true), iface("eth0", "10.0.0.9", false)]));
+        assert_eq!(with(&[]), with(&[iface("wlan0", "fe80::2", true)]), "an address that says nothing of the network");
+        assert_ne!(with(&[]), with(&[iface("eth0", "10.0.0.9", true)]));
+        assert_ne!(with(&[]), whereabouts(&home[..2]), "without the private network");
+        assert_eq!(whereabouts(&[]), whereabouts(&home[..1]), "no network at all");
     }
 
     #[test]

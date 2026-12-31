@@ -9,13 +9,11 @@ use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
 use crate::org::OrgHttpClient;
+use crate::org_line::Watch;
 use crate::sse::should_reset_backoff;
 
 const FIRST_WAIT: Duration = Duration::from_millis(500);
 const LONGEST_WAIT: Duration = Duration::from_secs(10);
-/// The server says something at least every 15 seconds. A computer that was
-/// asleep finds its old connection silent, and only this ends it.
-const SILENCE: Duration = Duration::from_secs(50);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OrgEventSignal {
@@ -43,12 +41,13 @@ impl OrgHttpClient {
             let mut wait = FIRST_WAIT;
             loop {
                 let from = place.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                let here = client.watch.here();
                 match client.open(client.api.org_events(&from)).await {
                     Ok(stream) => match stream.status().as_u16() {
                         200..300 => {
                             sink(OrgEventSignal::Connected(true));
                             let since = Instant::now();
-                            let heard = listen(stream, &org_id, &place, &sink).await;
+                            let heard = listen(stream, (&client.watch, &here), &org_id, &place, &sink).await;
                             sink(OrgEventSignal::Connected(false));
                             if should_reset_backoff(since.elapsed(), heard) {
                                 wait = FIRST_WAIT;
@@ -60,8 +59,8 @@ impl OrgHttpClient {
                     },
                     Err(error) => eprintln!("Organization: no event stream: {error}"),
                 }
-                tokio::time::sleep(wait).await;
-                wait = (wait * 2).min(LONGEST_WAIT);
+                let moved = client.watch.rest(wait, &here).await;
+                wait = if moved { FIRST_WAIT } else { (wait * 2).min(LONGEST_WAIT) };
             }
         })
     }
@@ -73,7 +72,11 @@ impl OrgHttpClient {
             for (name, value) in &request.headers {
                 builder = builder.header(name.as_str(), value.as_str());
             }
-            builder.send().await.map_err(|error| error.without_url().to_string())
+            // A line that is dead already takes the request and never answers.
+            match tokio::time::timeout(self.watch.silence, builder.send()).await {
+                Ok(answer) => answer.map_err(|error| error.without_url().to_string()),
+                Err(_) => Err("no answer".to_owned()),
+            }
         };
         self.with_access(request, start, |response| response.status() == 401).await
     }
@@ -82,14 +85,15 @@ impl OrgHttpClient {
 /// Delivers what arrives until the stream breaks. True when an event did.
 async fn listen(
     mut stream: reqwest::Response,
+    (watch, here): (&Watch, &str),
     org_id: &str,
     place: &Mutex<String>,
     sink: &impl Fn(OrgEventSignal),
 ) -> bool {
     let mut parser = SseParser::default();
     let mut heard = false;
-    while let Ok(Ok(Some(bytes))) = tokio::time::timeout(SILENCE, stream.chunk()).await {
-        let Ok(messages) = parser.try_feed(&bytes) else { break };
+    while let Ok(Some(bytes)) = watch.next(&mut stream, here).await {
+        let Ok(messages) = parser.try_feed(bytes.as_ref()) else { break };
         for message in messages {
             heard = true;
             if let Some(event) = org_client::parse_org_event(&message, org_id) {

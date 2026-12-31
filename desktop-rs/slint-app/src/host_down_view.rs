@@ -141,7 +141,7 @@ fn platform() -> &'static str {
 
 /// After a pump: the rows, the page, the banner, and whether the tick runs.
 pub fn apply(app: &App, window: &AppWindow, changes: &[Change]) {
-    if !changes.iter().any(|c| matches!(c, Change::HostDown | Change::Connection | Change::Roster | Change::ServerInfo | Change::Hosts)) {
+    if !changes.iter().any(|c| matches!(c, Change::HostDown | Change::Connection | Change::Roster | Change::ServerInfo | Change::Hosts | Change::Selection)) {
         return;
     }
     sync_bridge(app, window);
@@ -170,8 +170,9 @@ fn sync_bridge(app: &App, window: &AppWindow) {
     let shown = down.iter().find(|v| v.url == wanted).or_else(|| down.iter().find(|v| v.url == engine.base_url()));
     // Nothing to read without the primary and nothing cached: its page
     // takes the chat area (the connection page is for a desktop with no Host).
+    // A chat with a teammate needs no computer, so that stays in front.
     let primary = down.iter().find(|v| v.url == engine.base_url() && !v.back_online);
-    let full_page = primary.is_some() && engine.roster().agents().is_empty();
+    let full_page = primary.is_some() && engine.roster().agents().is_empty() && app.active_teammate().is_none();
     bridge.set_full_page(full_page);
     let page_visible = full_page || app.overlay.borrow().as_str() == "host-down";
     match shown {
@@ -222,12 +223,16 @@ fn ticking(on: bool) {
     });
 }
 
-/// The window came to the front: every Host out of reach is asked at once
-/// and any sleeping SSE backoff loop resets immediately.
+/// The window came to the front: every Host and organization out of reach is
+/// asked at once and any sleeping SSE backoff loop resets immediately.
 pub fn window_focused(app: &App) {
     let mut engine = app.engine.borrow_mut();
     if !engine.hosts_down().is_empty() || engine.outage_active() {
         engine.wake_from_sleep();
+    }
+    drop(engine);
+    if let Some(window) = crate::window() {
+        crate::org_view::listen_again(app, &window, false);
     }
 }
 

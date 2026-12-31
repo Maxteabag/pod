@@ -12,7 +12,7 @@ use clarp_net::org::OrgEventSignal;
 use tokio::task::JoinHandle;
 
 use super::{STATE, artifacts, members, renewal, rooms, switcher};
-use crate::AppWindow;
+use crate::{App, AppWindow};
 
 /// Ends with the last interest in it.
 struct Stream(JoinHandle<()>);
@@ -30,6 +30,8 @@ struct Line {
     /// The number of the stream. Signals of an earlier one may still arrive.
     run: u64,
     stream: Option<Stream>,
+    /// It is there, and not waiting for its next try.
+    open: bool,
     /// How far it was heard, so that the next stream goes on from there.
     place: Arc<Mutex<String>>,
     unseen: BTreeSet<String>,
@@ -56,13 +58,26 @@ impl Line {
     fn stop(&mut self) {
         self.run = 0;
         self.refused = false;
+        self.open = false;
         self.stream = None;
+    }
+
+    /// Has the stream opened anew, if it is `dead` or waits for its next try.
+    /// True when it was open: whoever listens has to hear that it is not.
+    fn again(&mut self, dead: bool) -> bool {
+        let was_open = self.open;
+        if dead || !was_open {
+            self.open = false;
+            self.stream = None;
+        }
+        was_open && dead
     }
 
     fn take(&mut self, run: u64, on_screen: bool, signal: OrgEventSignal) -> Option<Told> {
         if run != self.run {
             return None;
         }
+        self.open = matches!(signal, OrgEventSignal::Event(_) | OrgEventSignal::Connected(true));
         match signal {
             OrgEventSignal::SignedOut => {
                 self.stream = None;
@@ -134,6 +149,16 @@ pub(super) fn sync(window: &AppWindow) {
         seen(&shown);
         artifacts::catch_up(window);
     }
+}
+
+/// Opens the streams anew that wait for their next try. After a sleep that is
+/// all of them, since what was open then is `dead`.
+pub(crate) fn again(app: &App, window: &AppWindow, dead: bool) {
+    let ended: Vec<_> = LINES.with_borrow_mut(|lines| lines.iter_mut().filter_map(|(key, line)| line.again(dead).then(|| key.clone())).collect());
+    for key in ended {
+        app.people.borrow_mut().heard(&key, OrgEventSignal::Connected(false));
+    }
+    sync(window);
 }
 
 fn heard(key: &OrgKey, run: u64, signal: OrgEventSignal) {
@@ -209,6 +234,27 @@ mod tests {
         line.run = 2;
         assert!(line.take(1, true, OrgEventSignal::SignedOut).is_none());
         assert!(line.take(2, false, artifact("plan")).is_some());
+    }
+
+    #[test]
+    fn after_a_sleep_every_stream_is_opened_anew_and_else_only_those_that_wait() {
+        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let mut stream = || Some(Stream(runtime.spawn(std::future::pending::<()>())));
+        let mut line = Line { run: 1, stream: stream(), ..Default::default() };
+        assert!(line.take(1, false, OrgEventSignal::Connected(true)).is_none());
+        assert!(!line.again(false));
+        assert!(line.stream.is_some(), "it is open, and nothing says that it is dead");
+        assert!(line.again(true), "it was open until now");
+        assert!(line.stream.is_none());
+
+        line.stream = stream();
+        assert!(!line.again(false), "nobody had heard that it was open");
+        assert!(line.stream.is_none(), "it does not wait for its next try");
+
+        line.stream = stream();
+        line.take(1, false, OrgEventSignal::Connected(true));
+        line.take(1, false, OrgEventSignal::Connected(false));
+        assert!(!line.again(false) && line.stream.is_none());
     }
 
     #[test]

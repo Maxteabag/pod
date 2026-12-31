@@ -17,7 +17,8 @@ pub struct OrgMedia {
     /// Without parameters, in lower case.
     pub content_type: String,
     pub size: Option<u64>,
-    sum: Option<String>,
+    /// The checksum of the file that was shared.
+    sum: String,
     response: reqwest::Response,
 }
 
@@ -27,12 +28,20 @@ fn incomplete(why: &dyn std::fmt::Display) -> String {
     tr!("The file couldn’t be fetched. Check your connection and try again.")
 }
 
+fn unproven() -> String {
+    eprintln!("Organization: a file came without its checksum");
+    // i18n: Organization, a file of a shared artifact came without the checksum that tells whether it is the one that was shared
+    tr!("Pod can’t check that this is the file that was shared, so it isn’t opened.")
+}
+
 fn too_large() -> String {
     // i18n: Organization, a file of a shared artifact is over the size limit
     tr!("This file is too large to open here.")
 }
 
 impl OrgHttpClient {
+    /// Finds a file. One without a checksum is refused before it is read:
+    /// nobody could say whether it is the one that was shared.
     pub async fn media(&self, media_id: &str) -> Result<OrgMedia, String> {
         let opened = tokio::time::timeout(SILENCE, self.open(self.api.media(media_id))).await;
         let response = opened.map_err(|e| incomplete(&e))?.map_err(|e| incomplete(&e))?;
@@ -43,8 +52,10 @@ impl OrgHttpClient {
         let header = |name: &str| response.headers().get(name).and_then(|value| value.to_str().ok()).unwrap_or("");
         let content_type = header("content-type").split(';').next().unwrap_or("").trim().to_ascii_lowercase();
         let tag = header("etag").trim_start_matches("W/").trim_matches('"').to_ascii_lowercase();
-        let sum = (tag.len() == 64 && tag.bytes().all(|b| b.is_ascii_hexdigit())).then_some(tag);
-        Ok(OrgMedia { content_type, size: response.content_length(), sum, response })
+        if tag.len() != 64 || !tag.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(unproven());
+        }
+        Ok(OrgMedia { content_type, size: response.content_length(), sum: tag, response })
     }
 }
 
@@ -64,7 +75,7 @@ impl OrgMedia {
             }
             bytes.extend_from_slice(&chunk);
         }
-        if self.sum.is_some_and(|sum| sum != sha256_hex(&bytes)) {
+        if self.sum != sha256_hex(&bytes) {
             return Err(incomplete(&"the checksum differs"));
         }
         Ok(bytes)

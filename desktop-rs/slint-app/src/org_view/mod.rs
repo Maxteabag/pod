@@ -32,6 +32,7 @@ mod switcher;
 mod workspace;
 
 pub(crate) use credentials::finish as finish_saving;
+pub(crate) use live::again as listen_again;
 pub(crate) use members::begin as know_members;
 pub(crate) use artifacts::document as artifact_document;
 pub(crate) use switcher::{mark, tag_document};
