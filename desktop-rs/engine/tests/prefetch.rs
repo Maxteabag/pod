@@ -1,6 +1,7 @@
 //! Real cache load and select, with the fixture recording any Host effects.
 mod common;
 
+use clarp_core::chat_key::Session;
 use clarp_core::transcript_cache::TranscriptCache;
 use common::{Driver, Host};
 use serde_json::json;
@@ -35,7 +36,7 @@ fn switch_from_disk() {
     for i in 0..20 {
         let (_host, mut d) = prepare(&format!("cold-switch-{i}"));
         let start = Instant::now();
-        d.engine.select("mike");
+        d.engine.select(&Session::new("mike"));
         let took = start.elapsed();
         assert_eq!(d.engine.conversation("mike").unwrap().rows().len(), 800);
         println!("COLD_US {}", took.as_micros());
@@ -78,7 +79,7 @@ fn warming_is_local_and_does_not_clear_unread_or_follow_a_chat() {
     assert_eq!(before, requests());
     // A disk miss now proves selection consumed the prefetched copy.
     TranscriptCache::new(host.dir.join("cache")).remove(&host.base, "mike");
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     assert_eq!(d.engine.conversation("mike").unwrap().rows().len(), 800);
     assert!(!d.engine.roster().find("mike").unwrap().unread);
 }
@@ -91,7 +92,7 @@ fn switch_from_prefetch() {
         d.engine.prefetch_chat("mike");
         d.settle(std::time::Duration::from_millis(150));
         let start = Instant::now();
-        d.engine.select("mike");
+        d.engine.select(&Session::new("mike"));
         let took = start.elapsed();
         assert_eq!(d.engine.conversation("mike").unwrap().rows().len(), 800);
         println!("WARM_US {}", took.as_micros());

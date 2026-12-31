@@ -2,6 +2,7 @@
 //! from selection through actual document layout and two animation callbacks.
 //! A prepared trial keeps one empty child while no page or URL is available.
 
+use clarp_core::chat_key::Session;
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
@@ -185,7 +186,7 @@ pub(super) fn run() {
                     .borrow_mut()
                     .settings_mut()
                     .set(clarp_core::prefs::IN_PANEL_WEBVIEW_KEY, "on");
-                app.engine.borrow_mut().select("rachel");
+                app.engine.borrow_mut().select(&Session::new("rachel"));
                 crate::pump();
                 let samples = DOCS.iter().map(|id| fixture(id)).collect::<Vec<_>>();
                 check(

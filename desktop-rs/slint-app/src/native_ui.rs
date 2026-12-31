@@ -5,6 +5,7 @@ use crate::{
     DashChoice, DashColumn, DashListRow, DashMetricTile, DashPillItem, DashProgressRow,
     DashTableRow, DashboardsBridge, NativeBridge, model_sync, pump_now,
 };
+use clarp_core::chat_key::Session;
 use clarp_core::{dashboards::{NativeActionItem, NativeDashboardAction}, tr};
 use clarp_engine::{Engine, NativeCommand};
 use clarp_presenter::dashboards::{self, DashBlockVm, NativeState};
@@ -442,7 +443,7 @@ fn answer_send(approved: bool) {
         {
             return;
         }
-        engine.send_to(&send.session, &send.text, true);
+        engine.send_to(&Session::new(&send.session), &send.text, true);
     }
     pump_now(&app);
 }

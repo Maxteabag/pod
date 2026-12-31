@@ -6,7 +6,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use clarp_core::panes::{FileWorkspaceStore, PaneTree, Signal, WorkspaceStore};
+use clarp_core::chat_key::{ChatKey, Session};
+use clarp_core::panes::{Content, FileWorkspaceStore, PaneTree, Signal, WorkspaceStore};
 
 use crate::{Change, Engine, Message};
 
@@ -59,12 +60,18 @@ impl Engine {
         let earlier = self.panes.tree.take_signals();
         let result = change(&mut self.panes.tree);
         let signals = self.panes.tree.take_signals();
-        if signals.contains(&Signal::ActivePaneChanged) && self.panes.tree.active_session().is_empty() {
+        if signals.contains(&Signal::ActivePaneChanged) && *self.panes.tree.active_content() == Content::Empty {
             self.waiting_for_session_choice = true;
         }
         self.apply_pane_signals(earlier.into_iter().chain(signals));
         self.start_pane_write();
         result
+    }
+
+    /// Someone chose what the active pane shows, so no roster fills it: they
+    /// emptied it, or put a teammate's chat there.
+    pub(crate) fn chat_was_chosen(&self) -> bool {
+        self.waiting_for_session_choice || self.panes.tree.active_chat().is_some_and(ChatKey::is_teammate)
     }
 
     fn pane_signals(&mut self) {
@@ -81,11 +88,13 @@ impl Engine {
                     // fork must not take focus from that newer selection.
                     self.branches.visit = self.branches.visit.wrapping_add(1);
                     self.changes.push(Change::Panes);
-                    let session = self.panes.tree.active_session();
                     // Focusing an artifact pane keeps the active chat selection intact.
-                    if clarp_core::panes::is_artifact_session(&session) {
+                    if self.panes.tree.active_is_artifact() {
                         continue;
                     }
+                    // No agent is selected while a teammate's chat is active,
+                    // so nothing the reader does there reaches one.
+                    let session = self.panes.tree.active_session();
                     if !session.is_empty() && session != self.selected {
                         self.select(&session);
                     } else if session.is_empty() && !self.selected.is_empty() {
@@ -100,17 +109,10 @@ impl Engine {
 
     /// Every shown pane's chat is loaded, not only the selected one's.
     pub(crate) fn open_shown_panes(&mut self) {
-        let sessions: Vec<String> = self
-            .panes
-            .tree
-            .visible_sessions()
-            .into_iter()
-            .filter(|session| !session.is_empty() && !clarp_core::panes::is_artifact_session(session))
-            .map(str::to_owned)
-            .collect();
+        let sessions: Vec<Session> = self.panes.tree.visible_sessions().into_iter().cloned().collect();
         self.live_shown(&sessions);
         for session in sessions {
-            if !self.conversations.contains_key(&session) {
+            if !self.conversations.contains_key(session.as_str()) {
                 self.open_log(&session);
             } else {
                 self.touch_conversation(&session);

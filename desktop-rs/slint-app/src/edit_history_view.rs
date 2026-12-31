@@ -48,7 +48,7 @@ pub fn open(app: &App, window: &AppWindow, pane: &str, id: &str) {
         return;
     }
     show(window, &versions);
-    SHOWN.with(|s| *s.borrow_mut() = (session, id.to_owned(), versions));
+    SHOWN.with(|s| *s.borrow_mut() = (session.to_string(), id.to_owned(), versions));
     crate::commands::open_overlay(app, window, OVERLAY);
 }
 

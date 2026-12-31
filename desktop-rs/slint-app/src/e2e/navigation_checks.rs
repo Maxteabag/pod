@@ -1,3 +1,4 @@
+use clarp_core::chat_key::Session;
 use super::*;
 
 mod compact;
@@ -77,7 +78,7 @@ pub(super) fn lifecycle_check(out: String) {
             if app.engine.borrow().connection_state() != "live" || !app.engine.borrow().backend_supports_fork("codex") {
                 return false;
             }
-            app.engine.borrow_mut().select("mike");
+            app.engine.borrow_mut().select(&Session::new("mike"));
             crate::pump();
             check(crate::commands::run(&app_now(), window, "relaunch-agent"), "Relaunch runs");
             true
@@ -699,14 +700,14 @@ pub(super) fn sidebar_check(out: String) {
             // the active chat and step toward its actual neighbour.
             let order = sessions(window);
             let Some(index) = order.iter().position(|id| id == &before) else { return false };
-            window.set_sidebar_cursor(before.clone().into());
+            window.set_sidebar_cursor(before.as_str().into());
             headless::press(if index == 0 { "j" } else { "k" });
-            PREVIEW_FROM.with(|p| *p.borrow_mut() = before);
+            PREVIEW_FROM.with(|p| *p.borrow_mut() = before.to_string());
             true
         })),
         ("previewed", Box::new(|app, window, elapsed| {
             let before = PREVIEW_FROM.with(|p| p.borrow().clone());
-            if app.engine.borrow().selected_session() == before || elapsed < Duration::from_millis(300) {
+            if *app.engine.borrow().selected_session() == before || elapsed < Duration::from_millis(300) {
                 return false;
             }
             check(window.get_sidebar_focused() && !report().composer_focused, "live preview opens the chat under the cursor and leaves the keyboard in the explorer");

@@ -1,6 +1,7 @@
 //! Ordered reads through the desktop's event streams, including a paired Host.
 mod common;
 
+use clarp_core::chat_key::Session;
 use clarp_engine::Change;
 use common::{Driver, Host};
 use serde_json::{Value, json};
@@ -67,7 +68,7 @@ fn bounded_notification_reads() {
             && e.roster().find("@fake-host-2/mike").is_some()
             && e.live_epoch(&peer.base).is_some_and(|n| n >= 1)
     });
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     // The first live stream also confirms the legacy contract. Until
     // then decisions wait for their ownership rules, even if an ordinary
     // notice and this test's marker have already been presented. The
@@ -168,10 +169,10 @@ fn bounded_notification_reads() {
     // Opening a chat locally must immediately clear its unread dot even when
     // stale-epoch or positionless unread entries were retained.
     assert!(unread(&d, "mike"));
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.engine.pump();
     assert!(!unread(&d, "mike"), "opening a chat clears stale-epoch and positionless unreads");
-    d.engine.select("@fake-host-2/mike");
+    d.engine.select(&Session::new("@fake-host-2/mike"));
     d.engine.pump();
     assert!(!unread(&d, "@fake-host-2/mike"), "opening a peer chat clears its unread dot immediately");
 }

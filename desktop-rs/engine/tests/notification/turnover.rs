@@ -1,5 +1,6 @@
 //! The roster, individual row, log and notification stream can each arrive first.
 //! Use server-side barriers so no assertion depends on a race against a sleep.
+use clarp_core::chat_key::Session;
 use super::{Change, Driver, Host, Value, json, popups, question};
 #[path = "verification.rs"]
 mod verification;
@@ -13,7 +14,7 @@ fn connected(name: &str) -> (Host, Driver) {
     host.control("/__control/roster-rows", json!({"fields":true,"row":true}));
     let mut d = Driver::new(&host.base);
     d.connect();
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("verified original", |e| {
         e.notification_target_matches("mike", HOME, "a2")
     });
@@ -87,7 +88,7 @@ fn a_legacy_receipt_during_reconnect_covers_the_same_alert_before_and_after_the_
         };
         let mut d = Driver::new(&host.base);
         d.connect();
-        d.engine.select("rachel");
+        d.engine.select(&Session::new("rachel"));
         d.until("ready for a legacy read", |e| {
             e.notification_target_matches("mike", HOME, "a2")
         });
@@ -215,7 +216,7 @@ fn a_vacant_route_is_not_verified_for_open_and_its_http_receipt_still_clears() {
 #[test]
 fn a_previous_transcript_cannot_suppress_an_alert_for_the_new_owner() {
     let (host, mut d) = connected("mounted-owner");
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("original conversation", |e| {
         e.conversation("mike")
             .is_some_and(|c| c.conversation_id() == "c-mike" && !c.is_empty())
@@ -352,7 +353,7 @@ fn a_restart_before_the_first_matching_roster_preserves_the_early_read() {
     {
         let mut d = Driver::with_transcript_cache(&host.base, &cache);
         d.connect();
-        d.engine.select("rachel");
+        d.engine.select(&Session::new("rachel"));
         host.control(ROSTER, json!({"hold":true}));
         let before = host.requests("GET", "/agents/snapshot").len();
         change(&host);
@@ -438,7 +439,7 @@ fn a_legacy_question_preserves_its_unread_flag_while_server_info_is_held() {
     let host = Host::start("held-legacy-question");
     let mut d = Driver::new(&host.base);
     d.connect();
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("connected before outage", |e| {
         e.notification_target_matches("mike", HOME, "a2")
     });

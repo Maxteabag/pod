@@ -182,7 +182,7 @@ impl App {
         }
         let unfolded_ref = self.unfolded.borrow();
         let selected_ancestors: &[&str] = ancestor_chains
-            .get(selected)
+            .get(selected.as_str())
             .map(Vec::as_slice)
             .unwrap_or(&[]);
         let folded_selection = self.folded_selection.borrow();

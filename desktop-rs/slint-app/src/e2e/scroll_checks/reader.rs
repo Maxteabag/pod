@@ -1,3 +1,4 @@
+use clarp_core::chat_key::Session;
 use super::*;
 
 // A bubble at the expected offset is not sufficient if its text is clipped.
@@ -58,7 +59,7 @@ pub(in crate::e2e) fn scroll_check(out: String) {
             if app.engine.borrow().roster().find("scroll").is_none() {
                 return false;
             }
-            app.engine.borrow_mut().select("scroll");
+            app.engine.borrow_mut().select(&Session::new("scroll"));
             crate::pump();
             true
         })),
@@ -73,7 +74,7 @@ pub(in crate::e2e) fn scroll_check(out: String) {
             if rows(window).len() < LONG || elapsed < Duration::from_millis(800) {
                 return false;
             }
-            app.engine.borrow_mut().select("rachel");
+            app.engine.borrow_mut().select(&Session::new("rachel"));
             crate::pump();
             true
         })),
@@ -81,7 +82,7 @@ pub(in crate::e2e) fn scroll_check(out: String) {
             if app.engine.borrow().selected_session() != "rachel" || elapsed < Duration::from_millis(400) {
                 return false;
             }
-            app.engine.borrow_mut().select("scroll");
+            app.engine.borrow_mut().select(&Session::new("scroll"));
             crate::pump();
             true
         })),
@@ -380,7 +381,7 @@ pub(in crate::e2e) fn scroll_check(out: String) {
         })),
         // Opening the chat again lands on its newest message, as always.
         ("away again", Box::new(|app, _, _| {
-            app.engine.borrow_mut().select("rachel");
+            app.engine.borrow_mut().select(&Session::new("rachel"));
             crate::pump();
             true
         })),
@@ -388,7 +389,7 @@ pub(in crate::e2e) fn scroll_check(out: String) {
             if app.engine.borrow().selected_session() != "rachel" || elapsed < Duration::from_millis(400) {
                 return false;
             }
-            app.engine.borrow_mut().select("scroll");
+            app.engine.borrow_mut().select(&Session::new("scroll"));
             crate::pump();
             true
         })),
@@ -623,7 +624,7 @@ pub(in crate::e2e) fn scroll_check(out: String) {
             if app.engine.borrow().roster().find("paged").is_none() {
                 return false;
             }
-            app.engine.borrow_mut().select("paged");
+            app.engine.borrow_mut().select(&Session::new("paged"));
             crate::pump();
             true
         })),
@@ -708,7 +709,7 @@ pub(in crate::e2e) fn scroll_check(out: String) {
             if !app.engine.borrow().chat_view_offered("convo") {
                 return false;
             }
-            app.engine.borrow_mut().select("convo");
+            app.engine.borrow_mut().select(&Session::new("convo"));
             crate::pump();
             true
         })),

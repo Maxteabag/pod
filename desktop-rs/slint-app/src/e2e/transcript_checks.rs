@@ -1,3 +1,4 @@
+use clarp_core::chat_key::Session;
 use super::*;
 
 fn check_spoken_body(window: &crate::AppWindow, expected: &str) {
@@ -89,7 +90,7 @@ pub(super) fn spoken_markdown(out: String) {
             {"id":"t6","role":"assistant","text":spoken_reply()}
         ]});
         check(control("/__control/turns", &turns).is_ok(), "load spoken Markdown");
-        app.engine.borrow_mut().select("rachel");
+        app.engine.borrow_mut().select(&Session::new("rachel"));
         crate::pump();
         true
     }))];
@@ -141,7 +142,7 @@ pub(super) fn transcript_check(out: String) {
                 return false;
             }
             check(control("/__control/turns", &tools).is_ok(), "the Host takes a transcript with tool calls");
-            app.engine.borrow_mut().select("rachel");
+            app.engine.borrow_mut().select(&Session::new("rachel"));
             crate::pump();
             true
         })),
@@ -209,7 +210,7 @@ pub(super) fn transcript_check(out: String) {
             let folded = rows(window).iter().find(|r| !r.group_id.is_empty()).is_some_and(|r| !r.expanded);
             check(folded, "a second toggle folds the group");
             check(control("/__control/fill", &fill(80)).is_ok(), "the Host takes a long chat");
-            app.engine.borrow_mut().select("mike");
+            app.engine.borrow_mut().select(&Session::new("mike"));
             crate::pump();
             true
         })),
@@ -292,7 +293,7 @@ pub(super) fn transcript_check(out: String) {
             if app.engine.borrow().roster().find("long").is_none() {
                 return false;
             }
-            app.engine.borrow_mut().select("long");
+            app.engine.borrow_mut().select(&Session::new("long"));
             crate::pump();
             true
         })),
@@ -339,7 +340,7 @@ pub(super) fn transcript_check(out: String) {
             ]});
             check(control("/__control/turns", &turn).is_ok(), "the Host takes a settled turn with text and a tool in one row");
             check(control("/__control/turn-summary", &serde_json::json!({"on": true})).is_ok(), "the Host sends turn summaries");
-            app.engine.borrow_mut().select("rachel");
+            app.engine.borrow_mut().select(&Session::new("rachel"));
             app.engine.borrow_mut().reconnect();
             true
         })),

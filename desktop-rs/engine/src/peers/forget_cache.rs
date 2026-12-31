@@ -4,6 +4,7 @@
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
+use clarp_core::chat_key::Session;
 use clarp_core::conversation::LoadKind;
 use clarp_core::settings::Settings;
 use clarp_core::transcript_cache::TranscriptCache;
@@ -241,7 +242,7 @@ fn forgotten_rows_cannot_be_reindexed_or_saved_after_a_refused_replacement() {
 
     pair_again(&mut app);
     let writer = app.cache_save_token.clone().unwrap();
-    app.open_log("chat");
+    app.open_log(&Session::new("chat"));
     assert!(app.conversations["chat"].loading(), "a full page was requested");
     app.apply_log("chat", json!({"replace_required":true}).as_object().unwrap(), LoadKind::Delta);
     app.handle_failure("log-replace:chat", "refused", 403);
@@ -292,7 +293,7 @@ fn credential_rotation_retires_queued_writes_without_forgetting_files() {
             app.connect_to_server(A, "rotated");
         }
         assert!(old.is_retired());
-        app.open_log("cold");
+        app.open_log(&Session::new("cold"));
         assert!(app.conversations["cold"].is_empty());
         app.sender.send(due).unwrap();
         release.send(()).unwrap();
@@ -315,7 +316,7 @@ fn credential_rotation_retires_queued_writes_without_forgetting_files() {
         app.pump();
         drain(&app);
         app.evict_conversation("chat");
-        app.open_log("chat");
+        app.open_log(&Session::new("chat"));
         assert_eq!(app.conversations["chat"].rows()[0].text, "fresh");
         assert!(!app.conversations["chat"].loading(), "a current copy still opens with a delta");
 
@@ -333,8 +334,8 @@ fn credential_rotation_retires_queued_writes_without_forgetting_files() {
             app.pump();
             assert_eq!(app.search_messages(text, 10).hits[0].session, visible);
             assert_eq!(app.search_messages(text, 10).cached_chats, 1);
-            app.open_log(visible);
-            app.open_log(hidden);
+            app.open_log(&Session::new(visible));
+            app.open_log(&Session::new(hidden));
             assert_eq!(app.conversations[visible].rows()[0].text, text);
             assert!(app.conversations[hidden].is_empty());
         }
@@ -384,7 +385,7 @@ fn peer_reads_offline_but_publishes_only_after_confirming_its_id() {
     peer.sender.send(read).unwrap();
     peer.pump();
     assert_eq!(peer.search_messages("offline", 10).hits[0].id, "offline");
-    peer.open_log("chat");
+    peer.open_log(&Session::new("chat"));
     assert_eq!(peer.conversations["chat"].rows()[0].text, "offline");
     peer.apply_log("chat", &page("newer"), LoadKind::Delta);
     peer.apply_log("chat", &page("newer"), LoadKind::Tail); // the cache order check
@@ -459,7 +460,7 @@ fn replacing_one_peer_retires_its_workers_and_forget_fences_the_new_alias_snapsh
     assert_eq!(cache.load(ALPHA, "cold"), page("first only"));
 
     let peer = &mut app.peers.list[0].engine;
-    peer.open_log("cold");
+    peer.open_log(&Session::new("cold"));
     assert!(peer.conversations["cold"].is_empty());
     identify(peer, "alpha");
     assert!(peer.snapshot_in_flight);
@@ -490,7 +491,7 @@ fn a_changed_peer_id_rebinds_before_publication_and_the_new_primary_can_forget_i
     app.peers.enabled = true;
     app.set_peer_credential(A, "old");
     let peer = &mut app.peers.list[0].engine;
-    peer.open_log("chat");
+    peer.open_log(&Session::new("chat"));
     peer.apply_log("chat", &page("early"), LoadKind::Delta);
     peer.apply_snapshot(json!({"agents":[{"session":"early"}]}).as_object().unwrap());
     peer.request_tail("chat", false);
@@ -661,7 +662,7 @@ fn a_retired_write_does_not_hide_the_previous_credentials_unchanged_copy() {
     assert_eq!(scratch.reopen().load(A, "chat"), saved);
     assert!(app.cache_readable("chat"));
     app.evict_conversation("chat");
-    app.open_log("chat");
+    app.open_log(&Session::new("chat"));
     assert_eq!(app.conversations["chat"].rows()[0].text, "original");
     app.connect_to_server(A, "rotated");
     assert!(!app.cache_readable("chat"));
@@ -716,7 +717,7 @@ fn a_reverified_visible_chat_requests_a_full_page_even_at_the_same_head() {
     identify(&mut app, "alpha");
     app.roster.apply_snapshot(json!({"agents":[{"session":"chat","head_revision":1,
         "conversation_id":"same"}]}).as_object().unwrap());
-    app.selected = "chat".to_owned();
+    app.selected = Session::new("chat");
     app.apply_log("chat", &page("previous"), LoadKind::Tail);
     app.apply_log("hidden", &page("other"), LoadKind::Tail);
     app.connect_to_server(A, "new");
@@ -738,7 +739,7 @@ fn hover_and_send_cannot_carry_a_snapshot_or_clock_to_a_replacement_host() {
     let mut app = dir.engine(A);
     identify(&mut app, "old-host");
     app.connected = true;
-    app.selected = "other".into();
+    app.selected = Session::new("other");
     app.roster = Roster::from_agents(vec![Agent {
         session: "chat".into(),
         agent_id: "agent".into(),

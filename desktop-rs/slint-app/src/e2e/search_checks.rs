@@ -36,6 +36,8 @@
 mod fenced;
 pub(super) mod intentions;
 
+use clarp_core::chat_key::ChatKey;
+use clarp_core::chat_key::Session;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -880,7 +882,7 @@ pub fn mention_check(out: String) {
             }
             check(sent["body"]["session"] == "mike", &format!("the message went to Mike's session: {}", sent["body"]));
             check(true, "Mike's chat opens with the sent row saying where it went");
-            check(app.engine.borrow().draft("rachel").is_empty(), "Rachel's draft is cleared");
+            check(app.engine.borrow().draft(&ChatKey::Agent(Session::new("rachel"))).is_empty(), "Rachel's draft is cleared");
             shot(&out3, "mention-03-sent");
             headless::type_text("@");
             true

@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use clarp_core::chat_key::Session;
 use clarp_core::json::{self, Object};
 use clarp_core::tr;
 use clarp_presenter::processes::{
@@ -94,7 +95,7 @@ pub fn toggle(app: &App, window: &AppWindow) {
     } else if commands::context(app, window) == "sidebar" && !cursor.is_empty() {
         cursor
     } else {
-        app.engine.borrow().selected_session().to_owned()
+        app.engine.borrow().selected_session().to_string()
     };
     if !session.is_empty() || window.get_surface() == "updates" {
         open(app, window, &session, "");
@@ -455,7 +456,7 @@ fn confirm_stop(app: &App, _window: &AppWindow) {
                 .cancel_background_job_run(&id, generation);
         }
         Target::Helper { session, name } => {
-            app.engine.borrow_mut().stop_session(&session);
+            app.engine.borrow_mut().stop_session(&Session::new(&session));
             PANEL.with(|p| {
                 let p = &mut *p.borrow_mut();
                 // i18n: processes panel note after asking a helper agent to stop; {} is its name
@@ -533,7 +534,7 @@ pub fn stop_direct(app: &App, kind: &str, id: &str) {
         return;
     }
     if kind == "helper" {
-        app.engine.borrow_mut().stop_session(id);
+        app.engine.borrow_mut().stop_session(&Session::new(id));
     } else {
         let generation = {
             let engine = app.engine.borrow();

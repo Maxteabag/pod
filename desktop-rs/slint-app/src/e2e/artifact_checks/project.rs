@@ -1,3 +1,4 @@
+use clarp_core::chat_key::Session;
 use super::*;
 
 // ---- release
@@ -98,7 +99,7 @@ pub(super) fn directory_stages(out: &str) -> Vec<Stage> {
             if app.engine.borrow().roster().find("art-directory").is_none() {
                 return false;
             }
-            app.engine.borrow_mut().select("art-directory");
+            app.engine.borrow_mut().select(&Session::new("art-directory"));
             crate::pump();
             true
         })),

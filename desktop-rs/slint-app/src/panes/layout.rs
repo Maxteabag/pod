@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use clarp_core::chat_key::ChatKey;
 use slint::{Model, SharedString, VecModel};
 
 use crate::{App, MessageRow, PaneView};
@@ -167,7 +168,7 @@ impl App {
 
     /// Each pane's chat and composer text, in window model order.
     pub fn pane_drafts(&self) -> Vec<(String, String, String)> {
-        self.pane_state.borrow().iter().map(|p| (p.id.clone(), p.session.clone(), p.draft.clone())).collect()
+        self.pane_state.borrow().iter().map(|p| (p.id.clone(), p.view.session.to_string(), p.draft.clone())).collect()
     }
 
     /// What the active pane's composer holds.
@@ -175,22 +176,22 @@ impl App {
         self.active_index().map(|i| self.pane_state.borrow()[i].draft.clone()).unwrap_or_default()
     }
 
-    /// The active pane's chat.
     /// The chat whose pane draws the live row `key` (a Running box), the
     /// open chat first.
-    pub fn session_showing(&self, key: &str) -> Option<String> {
+    pub fn session_showing(&self, key: &str) -> Option<Session> {
         let panes = self.pane_state.borrow();
         let has = |i: usize| panes[i].messages.iter().any(|r| r.live.key == key);
         let active = self.active_index().filter(|i| has(*i));
         active.or_else(|| (0..panes.len()).find(|i| has(*i))).map(|i| panes[i].session.clone())
     }
 
-    /// The chat pane `id` shows; None when there is no such pane.
-    pub fn pane_session(&self, id: &str) -> Option<String> {
+    /// The agent's chat pane `id` shows; None when there is no such pane.
+    pub fn pane_session(&self, id: &str) -> Option<Session> {
         self.pane_state.borrow().iter().find(|p| p.id == id).map(|p| p.session.clone())
     }
 
-    pub fn active_session(&self) -> String {
+    /// The active pane's agent chat: empty when it shows anything else.
+    pub fn active_session(&self) -> Session {
         self.active_index().map(|i| self.pane_state.borrow()[i].session.clone()).unwrap_or_default()
     }
 
@@ -235,7 +236,7 @@ impl App {
             return;
         }
         let starting = crate::launch_view::is_instant_open();
-        self.bump(|p| if p.session.is_empty() && !starting { p.focus_transcript += 1 } else { p.focus_composer += 1 });
+        self.bump(|p| if p.content == Content::Empty && !starting { p.focus_transcript += 1 } else { p.focus_composer += 1 });
     }
     pub fn focus_transcript(&self) {
         self.bump(|p| p.focus_transcript += 1);
@@ -284,13 +285,13 @@ impl App {
     /// Stop). Every chat showing it hears so: what the stop settles (the
     /// partial answer, the line saying it was stopped) never moves the
     /// reader, who stays at the end if they were there (#846).
-    pub fn stop_session(&self, session: &str) {
+    pub fn stop_session(&self, session: &Session) {
         self.engine.borrow_mut().stop_session(session);
         if session.is_empty() {
             return;
         }
         let mut panes = self.pane_state.borrow_mut();
-        for (index, pane) in panes.iter_mut().enumerate().filter(|(_, p)| p.session == session) {
+        for (index, pane) in panes.iter_mut().enumerate().filter(|(_, p)| p.session == *session) {
             pane.stopped += 1;
             let view = self.pane_view(pane);
             pane.view = view.clone();
@@ -332,13 +333,13 @@ impl App {
         });
     }
 
-    /// Marks message `message_id` of `session` in the active pane and
+    /// Marks message `message_id` of `chat` in the active pane and
     /// brings it into view; false while the pane does not show it (yet).
-    pub fn reveal_message(&self, session: &str, message_id: &str, branch: Option<&clarp_core::branches::Source>) -> bool {
+    pub fn reveal_message(&self, chat: &ChatKey, message_id: &str, branch: Option<&clarp_core::branches::Source>) -> bool {
         let Some(index) = self.active_index() else { return false };
         let mut panes = self.pane_state.borrow_mut();
         let pane = &mut panes[index];
-        if pane.session != session {
+        if pane.content.chat() != Some(chat) {
             return false;
         }
         let Some(at) = pane.shown.iter().position(|s| s.0.message.id == message_id || s.3 == message_id) else { return false };
@@ -350,7 +351,7 @@ impl App {
             return false;
         }
         pane.branch_mark = branch.cloned();
-        pane.marked = (session.to_owned(), row.id.to_string());
+        pane.marked = (pane.content.clone(), row.id.to_string());
         // The old tail report no longer describes the viewport. The
         // transcript reports a fresh follow state after positioning.
         pane.report.follows = false;
@@ -407,19 +408,19 @@ impl App {
     /// Puts `text` in pane `id`'s composer with the cursor at `cursor`
     /// (bytes), and in the chat's draft (and other panes on it).
     pub fn set_draft_at(&self, id: &str, text: &str, cursor: usize) {
-        let Some(session) = self.with_pane(id, |pane| {
+        let Some(chat) = self.with_pane(id, |pane| {
             pane.draft = text.to_owned();
             pane.draft_set += 1;
             pane.draft_cursor = cursor as i32 + 1;
-            pane.session.clone()
-        }) else {
+            pane.content.chat().cloned()
+        }).flatten() else {
             return;
         };
         if crate::launch_view::is_instant_open() && self.active_id() == id {
             return;
         }
-        self.engine.borrow_mut().set_draft(&session, text);
-        self.replace_draft(&session, text, Some(id));
+        self.engine.borrow_mut().set_draft(&chat, text);
+        self.replace_draft(&chat, text, Some(id));
     }
 
     /// Pane `id` stopped following a new reply with its first line at the
@@ -467,20 +468,21 @@ impl App {
     /// Typing in one pane updates the chat's draft; other panes on the same
     /// chat show it too.
     pub fn draft_edited(&self, id: &str, text: &str) {
-        let session = {
+        let chat = {
             let mut panes = self.pane_state.borrow_mut();
             let Some(pane) = panes.iter_mut().find(|p| p.id == id) else { return };
             if pane.draft != text {
                 pane.draft.clear();
                 pane.draft.push_str(text);
             }
-            pane.session.clone()
+            pane.content.chat().cloned()
         };
         if crate::launch_view::is_instant_open() && self.active_id() == id {
             return;
         }
-        self.engine.borrow_mut().set_draft(&session, text);
-        self.replace_draft(&session, text, Some(id));
+        let Some(chat) = chat else { return };
+        self.engine.borrow_mut().set_draft(&chat, text);
+        self.replace_draft(&chat, text, Some(id));
     }
 
     /// Another Host has its own drafts for a chat of the same name: every
@@ -490,10 +492,11 @@ impl App {
         let mut panes = self.pane_state.borrow_mut();
         for index in 0..panes.len() {
             let pane = &mut panes[index];
-            if pane.session.is_empty() || new_chat.as_deref() == Some(pane.id.as_str()) {
+            let Some(chat) = pane.content.chat() else { continue };
+            if new_chat.as_deref() == Some(pane.id.as_str()) {
                 continue;
             }
-            let draft = self.engine.borrow().draft(&pane.session);
+            let draft = self.engine.borrow().draft(chat);
             if pane.draft == draft {
                 continue;
             }
@@ -508,22 +511,23 @@ impl App {
         }
     }
 
-    /// Adds `text` below what is already written to `session`.
-    pub fn add_to_draft(&self, session: &str, text: &str) {
-        let next = clarp_presenter::mentions::add_below(&self.engine.borrow().draft(session), text);
-        self.engine.borrow_mut().set_draft(session, &next);
-        self.replace_draft(session, &next, None);
+    /// Adds `text` below what is already written in `chat`.
+    pub fn add_to_draft(&self, chat: &ChatKey, text: &str) {
+        let next = clarp_presenter::mentions::add_below(&self.engine.borrow().draft(chat), text);
+        self.engine.borrow_mut().set_draft(chat, &next);
+        self.replace_draft(chat, &next, None);
     }
 
-    /// Puts `text` in every composer on `session` (but `except`). Typing
+    /// Puts `text` in every composer on `chat` (but `except`). Typing
     /// (`except`, the pane typed in) changes only the other composers'
     /// text, through DraftMirror; otherwise their rows are replaced.
-    pub fn replace_draft(&self, session: &str, text: &str, except: Option<&str>) {
+    pub fn replace_draft(&self, shown: impl Into<Content>, text: &str, except: Option<&str>) {
+        let shown = shown.into();
         let mut panes = self.pane_state.borrow_mut();
         let mut mirrored = false;
         for index in 0..panes.len() {
             let pane = &mut panes[index];
-            if pane.session != session || Some(pane.id.as_str()) == except || pane.draft == text {
+            if pane.content != shown || Some(pane.id.as_str()) == except || pane.draft == text {
                 continue;
             }
             pane.draft = text.to_owned();
@@ -531,7 +535,7 @@ impl App {
                 if !mirrored && let Some(window) = crate::window() {
                     use slint::ComponentHandle;
                     let mirror = window.global::<crate::DraftMirror>();
-                    mirror.set_session(session.into());
+                    mirror.set_session(pane.view.session.clone());
                     mirror.set_except(except.into());
                     mirror.set_text(text.into());
                     mirror.set_set(mirror.get_set().wrapping_add(1));
@@ -546,7 +550,8 @@ impl App {
         }
     }
 
-    pub fn session_of(&self, id: &str) -> String {
+    /// The agent's chat pane `id` shows: empty when it shows anything else.
+    pub fn session_of(&self, id: &str) -> Session {
         self.pane_state.borrow().iter().find(|p| p.id == id).map(|p| p.session.clone()).unwrap_or_default()
     }
 

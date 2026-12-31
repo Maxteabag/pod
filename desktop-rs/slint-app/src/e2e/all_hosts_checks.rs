@@ -12,6 +12,8 @@
 //! rows with a quiet "Peer Host isn't answering · since …" row, and turning the setting
 //! off leaves only the primary's chats.
 
+use clarp_core::chat_key::ChatKey;
+use clarp_core::chat_key::Session;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -216,7 +218,7 @@ pub fn all_hosts_check(out: String) {
             peer_snapshots.set(peer_requests("GET", "/agents/snapshot").len());
             check(peer_control("/__control/roster-event", &json!({"session": "nova", "kind": "mute-changed", "set": {"muted": true}})).is_ok(), "the peer mutes Nova");
             posts_before.set(posts("/send").len());
-            app.engine.borrow_mut().select(NOVA);
+            app.engine.borrow_mut().select(&Session::new(NOVA));
             crate::pump_now(&app_now());
             true
         })),
@@ -254,10 +256,10 @@ pub fn all_hosts_check(out: String) {
             // Drafts are kept per Host: the peer's Nova and a primary chat of
             // the same name never share one.
             let mut engine = app.engine.borrow_mut();
-            engine.set_draft(NOVA, "peer draft");
-            check(engine.draft(NOVA) == "peer draft" && engine.draft("nova").is_empty(), "a peer chat's draft is its own");
-            engine.set_draft(NOVA, "");
-            engine.stop_session(NOVA);
+            engine.set_draft(&ChatKey::Agent(Session::new(NOVA)), "peer draft");
+            check(engine.draft(&ChatKey::Agent(Session::new(NOVA))) == "peer draft" && engine.draft(&ChatKey::Agent(Session::new("nova"))).is_empty(), "a peer chat's draft is its own");
+            engine.set_draft(&ChatKey::Agent(Session::new(NOVA)), "");
+            engine.stop_session(&Session::new(NOVA));
             true
         })),
         ("stop", Box::new(|_, _, _| {
@@ -288,7 +290,7 @@ pub fn all_hosts_check(out: String) {
             let Some(item) = item else { return false };
             check(item["host"] == "Peer Host", &format!("the peer's decision names its Host: {item}"));
             check(item["session"] == NOVA, "and its chat by server id and session");
-            app.engine.borrow_mut().select("rachel");
+            app.engine.borrow_mut().select(&Session::new("rachel"));
             crate::pump_now(&app_now());
             let queue = app.engine.borrow().attention_queue();
             check(queue.iter().any(|s| s == NOVA), &format!("Ctrl+J visits the peer's chat: {queue:?}"));
@@ -318,7 +320,7 @@ pub fn all_hosts_check(out: String) {
             let note = json!({"session": "nova", "turns": [{"id": "peer-warms-image", "role": "assistant",
                 "kind": "note", "origin": "note", "text": body}]});
             check(peer_control("/__control/upsert", &note).is_ok(), "the peer publishes its own image under the same path");
-            app.engine.borrow_mut().select(NOVA);
+            app.engine.borrow_mut().select(&Session::new(NOVA));
             crate::pump_now(&app_now());
             true
         })),
@@ -341,7 +343,7 @@ pub fn all_hosts_check(out: String) {
             let note = json!({"session": "rachel", "turns": [{"id": "primary-reads-peer-path", "role": "assistant",
                 "kind": "note", "origin": "note", "text": "![Another primary photo](clarp-media://asset/all-hosts-peer-first)"}]});
             check(super::control("/__control/upsert", &note).is_ok(), "the primary publishes a path already seen on the peer");
-            app.engine.borrow_mut().select("rachel");
+            app.engine.borrow_mut().select(&Session::new("rachel"));
             crate::pump_now(&app_now());
             true
         })),
@@ -594,7 +596,7 @@ pub fn unread_peers(out: String) {
                         "the same name on the primary stays awake",
                     );
                 }
-                app.engine.borrow_mut().select("rachel");
+                app.engine.borrow_mut().select(&Session::new("rachel"));
                 crate::pump_now(&app_now());
                 check(
                     peer_control(

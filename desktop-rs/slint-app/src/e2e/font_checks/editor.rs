@@ -11,6 +11,8 @@ use std::{
     time::Duration,
 };
 
+use clarp_core::chat_key::ChatKey;
+use clarp_core::chat_key::Session;
 use clarp_core::{prefs, settings::shared_filesystem_key};
 use i_slint_backend_testing::AccessibleRole;
 use i_slint_core::{
@@ -145,8 +147,8 @@ pub(super) fn append(stages: &mut Vec<Stage>, out: String) {
                 original.keys.iter().all(|(key, old)| engine.settings().get(key) == old.as_ref())
                     && w.window().size() == original.size
                     && app.active_session() == "rachel"
-                    && engine.draft(CHAT).is_empty()
-                    && engine.attachments(CHAT).is_empty()
+                    && engine.draft(&ChatKey::Agent(Session::new(CHAT))).is_empty()
+                    && engine.attachments(&Session::new(CHAT)).is_empty()
                     && engine.reading_theme() == "hacker"
                     && family(w) == "DejaVu Sans Mono"
                     && size(w) == 16.,
@@ -568,7 +570,7 @@ fn trial(
                     };
                     if app.active_session() != CHAT
                         || app.active_draft() != edited
-                        || app.engine.borrow().draft(CHAT) != edited
+                        || app.engine.borrow().draft(&ChatKey::Agent(Session::new(CHAT))) != edited
                         || photo != photo_ready()
                         || view().attachments.row_count() != usize::from(photo)
                         || sends().len() != sent
@@ -602,7 +604,7 @@ fn trial(
                     check(true, &format!("{name} fake Host received one send and echoed {wire:?}"));
                     check(
                         app.active_draft().is_empty()
-                            && app.engine.borrow().draft(CHAT).is_empty()
+                            && app.engine.borrow().draft(&ChatKey::Agent(Session::new(CHAT))).is_empty()
                             && view().attachments.row_count() == 0,
                         &format!("{name} cleared the draft and attachments"),
                     );

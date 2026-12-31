@@ -124,7 +124,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             crate::look::set_pref(&app_now(), w, "chromesize", "100");
             let pane = app.active_id();
             app.engine.borrow_mut().with_panes(|p| {
-                p.split_active("vertical", "mike");
+                p.split_active("vertical", &clarp_core::chat_key::Session::new("mike"));
                 p.focus_pane(pane.as_str());
                 p.resize_active(-0.2);
             });

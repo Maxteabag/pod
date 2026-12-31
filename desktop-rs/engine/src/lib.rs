@@ -15,7 +15,7 @@ macro_rules! on_peer {
     ($self:ident . $route:ident ($($arg:expr),*), |$engine:ident, $local:ident| $body:expr) => {
         if let Some(peer) = $self.$route($($arg),*) {
             #[allow(clippy::unit_arg)]
-            return peer.map(|($engine, $local)| $body).unwrap_or_default();
+            return peer.map(|($engine, session)| { let $local = &session; $body }).unwrap_or_default();
         }
     };
 }
@@ -30,6 +30,8 @@ mod send_feedback;
 mod prefetch;
 mod connection;
 mod chat_view;
+mod change;
+pub use change::Change;
 pub mod chat_history;
 mod coordination;
 mod dashboards;
@@ -89,6 +91,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
+use clarp_core::chat_key::{ChatKey, Session};
 use clarp_core::conversation::Conversation;
 use clarp_core::features::DesktopFeatureRegistry;
 use clarp_core::json::Object;
@@ -118,110 +121,6 @@ pub const MAX_INACTIVE_CONVERSATIONS: usize = 12;
 /// Tighter inactive conversation cap applied when the window is hidden or
 /// occluded to release heap memory while idle.
 const HIDDEN_INACTIVE_CONVERSATIONS: usize = 4;
-
-/// What a pump changed, for the UI to refresh.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(clippy::large_enum_variant)]
-pub enum Change {
-    Connection,
-    /// A Host stopped or started answering, or its panel's line changed
-    /// (`host_down`).
-    HostDown,
-    /// Original peer URL whose submitted repair has committed.
-    PeerRepaired(String),
-    ServerInfo,
-    /// The saved Hosts changed (`clarp_core::hosts`).
-    Hosts,
-    Roster,
-    /// Archived agents changed.
-    Archive,
-    /// Agent-to-agent rooms changed (list or unread).
-    Rooms,
-    Selection,
-    /// A conversation's rows or state changed.
-    Conversation(String),
-    /// A chat's history read began or ended, and nothing a row shows changed.
-    HistoryRead(String),
-    /// A chat's live items, status line or turn changed.
-    Live(String),
-    Sending,
-    Error,
-    /// A preference (mute, theme, …) changed.
-    Preferences,
-    /// The pane layout, the active pane or the save warning changed.
-    Panes,
-    /// Tool explanations, the narrator's status, level or switch changed:
-    /// transcripts present again.
-    Narrator,
-    /// Voice clips to play (announced, or recovered for the open chat).
-    Clips(Vec<Object>),
-    /// Speech should stop (a message was sent).
-    Silence,
-    /// The Host or token changed: `endpoint()` says where audio goes.
-    Endpoint,
-    /// Diagnostics, speech to text or the voice providers changed.
-    HostStatus,
-    HostUpdate,
-    /// A chat's composer attachments changed.
-    Composer(String),
-    /// Something for the user the desktop may pop up (`notifications.rs`).
-    Notification(Popup),
-    /// A read scoped to the UI chat key, originating Host and matching alerts.
-    NotificationRead(String, String, clarp_core::notify_events::ReadTarget),
-    /// The Host's notification settings changed (or whether it has them).
-    NotificationSettings,
-    /// Launch data changed: the model catalog, idle contacts, launch
-    /// defaults, paths, past sessions, assignment contacts or the
-    /// starting contact.
-    Launch,
-    /// The Host's contact pool had no one free to start.
-    LaunchPoolEmpty,
-    /// A create, rename, release or other agent setting succeeded (Qt
-    /// `agentMutationSucceeded`), for this session.
-    AgentMutated(String),
-    /// A new chat appeared on the primary Host. A settings update or a
-    /// rename must never claim a first message awaiting chat creation.
-    ChatCreated(String),
-    /// This chat's turn queue changed (items, paused, loading or error).
-    Queue(String),
-    /// The UI should offer contact assignment for a chat.
-    AssignmentRequested { session: String, automatic: bool },
-    /// A contact was assigned to this chat.
-    AssignmentSucceeded(String),
-    /// Attention items, background jobs, artifacts, their loading, error or
-    /// pending actions changed.
-    Updates,
-    /// The user is somewhere else in an audio artifact (`playback_place`).
-    PlaybackProgress,
-    /// The background job tracker changed (`agent_processes`).
-    Processes,
-    /// Tracked intentions, projected activity, filters, or mutation status changed.
-    Intentions,
-    Modules,
-    PulseLab,
-    Provider,
-    /// Custom Host dashboards, active spec/HTML payload, or action status changed.
-    Dashboards,
-    /// The profile's plan, heartbeat, prompts, loading or error.
-    Profile,
-    Voices,
-    /// A chat's media list or a cached image changed.
-    Media,
-    /// An agent's publications (`publications`), their state or a cached
-    /// image of theirs changed.
-    Publications,
-    Orchestrator,
-    /// An agent portrait arrived (`avatar_source`).
-    Avatars,
-    /// Message search's cached chats were read (`search_messages`).
-    Search,
-    /// The roster became fresh, refreshing or stale (`roster_freshness`).
-    RosterFreshness,
-    /// A chat's Stop line changed (`stop_notice`).
-    Stopped(String),
-    /// Loaded skills / active MCP servers changed (`loaded_skills`).
-    LoadedSkills,
-}
 
 enum Message {
     Reply(ReplyScope, ApiReply),
@@ -466,7 +365,7 @@ pub struct Engine {
     /// After a 404 on `/agent-conversations`, skip pair room reads until reconnect.
     rooms_unsupported: bool,
     rooms_refresh: u64,
-    selected: String,
+    selected: Session,
     waiting_for_session_choice: bool,
     conversations: HashMap<String, Conversation>,
     /// Visited sessions ordered oldest (front) to most recently accessed (back)
@@ -537,7 +436,7 @@ pub struct Engine {
     draft_flush_scheduled: bool,
     draft_flush_deadline: Option<std::time::Instant>,
     /// Single-entry cache of `(base_url, session, draft_key)` to skip repeated SHA-256 while typing.
-    last_draft_key: Option<(String, String, String)>,
+    last_draft_key: Option<(String, ChatKey, String)>,
     /// In-flight `/upload`s: tag → the pending attachment.
     pending_uploads: HashMap<String, Object>,
     panes: workspace::Panes,
@@ -739,7 +638,7 @@ impl Engine {
             rooms_dirty: false,
             rooms_unsupported: false,
             rooms_refresh: 0,
-            selected: String::new(),
+            selected: Session::default(),
             waiting_for_session_choice: false,
             conversations: HashMap::new(),
             conversation_lru: VecDeque::new(),

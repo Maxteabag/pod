@@ -4,6 +4,8 @@
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
 
+use clarp_core::chat_key::ChatKey;
+use clarp_core::chat_key::Session;
 use clarp_core::features::FeatureDataRequirement;
 use clarp_engine::Change;
 use slint::ComponentHandle;
@@ -231,7 +233,7 @@ pub fn audio_notices(notices: Vec<platform::audio::Notice>) {
                     else { continue };
                     if transcript.cut_short {
                         drop(engine);
-                        app.add_to_draft(&target, &transcript.text);
+                        app.add_to_draft(&ChatKey::Agent(Session::new(&target)), &transcript.text);
                         continue;
                     }
                     engine.send_dictation(
@@ -239,7 +241,7 @@ pub fn audio_notices(notices: Vec<platform::audio::Notice>) {
                         &transcript.trace,
                         &transcript.transcription,
                         transcript.hands_free,
-                        &target,
+                        &Session::new(&target),
                     );
                     target
                 };
@@ -317,7 +319,7 @@ pub fn pump_now(app: &Rc<App>) {
         .pane_state
         .borrow()
         .iter()
-        .map(|p| p.session.clone())
+        .map(|p| p.session.to_string())
         .collect();
     pump_showing(app, sessions);
 }

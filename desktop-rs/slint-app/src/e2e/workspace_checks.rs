@@ -1,3 +1,5 @@
+use clarp_core::chat_key::ChatKey;
+use clarp_core::chat_key::Session;
 use super::*;
 
 /// The composer's height, 0 when it is folded away (`element` finds only what
@@ -52,7 +54,7 @@ pub(super) fn composer_check(out: String) {
             check(spoken_drawn("composer-attach") && spoken_drawn("composer-voice") && !spoken_drawn("composer-send"),
                 "a draft keeps Attach and Mic visible and can be sent with Enter");
             shot(&out, "composer-draft");
-            check(app.engine.borrow().draft("rachel") == "draft one", "typing keeps the chat's draft");
+            check(app.engine.borrow().draft(&ChatKey::Agent(Session::new("rachel"))) == "draft one", "typing keeps the chat's draft");
             headless::press_with(&[Key::Control], "a");
             crate::platform::clipboard::copy("første\nandre").unwrap();
             headless::press_with(&[Key::Control], "v");
@@ -169,7 +171,7 @@ pub(super) fn composer_check(out: String) {
                 &format!("Ctrl+Enter queues the text with the attachment's path: {}", send["body"]),
             );
             check(app_now().active_draft().is_empty() && view().attachments.row_count() == 0, "sending clears the draft and the chips");
-            check(app.engine.borrow().draft("rachel").is_empty(), "and the saved draft");
+            check(app.engine.borrow().draft(&ChatKey::Agent(Session::new("rachel"))).is_empty(), "and the saved draft");
             true
         })),
         ("working", Box::new(move |app, window, _| {

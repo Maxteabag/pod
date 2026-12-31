@@ -3,7 +3,9 @@
 use crate::{Change, Engine};
 use clarp_core::all_hosts;
 use clarp_core::branches::{Source, eligible, exact};
+use clarp_core::chat_key::Session;
 use clarp_core::json::{self, Object};
+use clarp_core::panes::Content;
 use clarp_core::protocol::Agent;
 use clarp_core::tr;
 use serde_json::json;
@@ -338,18 +340,14 @@ impl Engine {
         // IDs are stable across layout moves and unique across workspaces.
         // Discard closed panes on a user action, never on a live row tick.
         let layout = self.panes().view_layout();
-        self.branches.choices.retain(|id, _| {
-            layout
-                .iter()
-                .any(|row| row.get("id").and_then(|v| v.as_str()) == Some(id.as_str()))
-        });
+        self.branches.choices.retain(|id, _| layout.iter().any(|pane| pane.id == *id));
         self.branches.choices.insert(pane.to_owned(), comparison);
         self.changes.push(Change::Composer(session.to_owned()));
     }
 
     /// One pane may compare A while another copy of the same source shows B.
     pub fn next_branch(&mut self, pane: &str, session: &str) -> bool {
-        if self.panes().session_in_pane(pane) != Some(session) {
+        if self.panes().content_in_pane(pane).is_none_or(|content| content.session() != *session) {
             return false;
         }
         let (links, index) = self.branch_choices(pane, session);
@@ -393,7 +391,8 @@ impl Engine {
             .filter(|c| c.host == self.server_id && c.joins(here, other))
             .map(|c| c.other_pane.clone());
         self.with_panes(|tree| {
-            if let Some(id) = preferred.filter(|id| tree.session_in_pane(id) == Some(target)) {
+            let target = Content::from(&Session::new(target));
+            if let Some(id) = preferred.filter(|id| tree.content_in_pane(id) == Some(&target)) {
                 if compare && !tree.zoomed_pane_id().is_empty() {
                     tree.toggle_zoom();
                 }

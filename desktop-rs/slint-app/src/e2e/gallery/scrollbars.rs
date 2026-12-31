@@ -1,6 +1,7 @@
 //! Real hover and wheel endpoints. A scrollbar may be clipped by a
 //! rounded ancestor even though its rectangular hit box is on screen.
 mod actions;
+use clarp_core::chat_key::Session;
 use super::*;
 use crate::{AppWindow, LaunchHub, ProcessesBridge};
 use beauty_compiler::geometry::{Box2, desktop::Surface};
@@ -273,7 +274,7 @@ fn setup(stages: &mut Vec<Stage>, scene: Scene) {
                         control("/__control/turns", &payload).is_ok(),
                         "load a long transcript",
                     );
-                    app.engine.borrow_mut().select("edges");
+                    app.engine.borrow_mut().select(&Session::new("edges"));
                     crate::pump();
                     true
                 }),

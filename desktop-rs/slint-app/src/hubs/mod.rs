@@ -638,7 +638,7 @@ fn handle(verb: SharedString, arg: SharedString) {
                     }
                     draft.push_str(&format!("{}/{}", s.root, r.key));
                     app.set_draft_at(&app.active_id(), &draft, draft.len());
-                    route = Some(("chat", session));
+                    route = Some(("chat", session.to_string()));
                 } else {
                     b.set_note(
                         {

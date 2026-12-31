@@ -38,7 +38,7 @@ pub(in crate::e2e::gallery) fn focus(stages: &mut Vec<Stage>) {
             check(click("find-close"), "close before splitting");
             let left = app.active_id();
             app.engine.borrow_mut().with_panes(|p| {
-                p.split_active("vertical", "rachel");
+                p.split_active("vertical", &clarp_core::chat_key::Session::new("rachel"));
                 p.focus_pane(&left);
             });
             crate::pump();

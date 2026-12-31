@@ -7,6 +7,7 @@
 //! reading at the top, and a reader at the end stays at the end. The second
 //! pass (`restart`) starts again on the same settings: the zoom is kept.
 
+use clarp_core::chat_key::Session;
 use std::time::Duration;
 
 use serde_json::json;
@@ -79,7 +80,7 @@ pub fn zoom_check(out: String) {
             }
             check(zoom(window) == 100.0, "the chat starts at 100%");
             check(control("/__control/turns", &history()).is_ok(), "the Host takes a long chat");
-            app.engine.borrow_mut().select("rachel");
+            app.engine.borrow_mut().select(&Session::new("rachel"));
             crate::pump();
             true
         })),

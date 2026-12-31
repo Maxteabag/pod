@@ -1,4 +1,5 @@
 //! Exercise ownership when one service response is held across an independent stream.
+use clarp_core::chat_key::Session;
 use super::*;
 use clarp_engine::ClickState;
 
@@ -53,7 +54,7 @@ fn active_only(name: &str) -> (Host, Driver) {
     host.control("/__control/roster-rows", json!({"active_only":true}));
     let mut d = Driver::new(&host.base);
     d.connect();
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("the Host supports a separate archive", |e| {
         e.snapshot_without_archived()
     });
@@ -120,7 +121,7 @@ fn an_unlisted_archived_chat_opens_only_after_the_original_host_verifies_its_own
             .check_notification_click("mike", HOME, "a2", Some(first)),
         ClickState::Rejected
     );
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("verified archived log", |e| {
         e.transcript_identity("mike") == Some((HOME, "a2", "c-mike"))
     });
@@ -181,7 +182,7 @@ fn a_click_lookup_cannot_cross_a_deletion_or_a_new_stream() {
 #[test]
 fn an_empty_replacement_conversation_cannot_claim_the_previous_transcript() {
     let (host, mut d) = connected("empty-new-log");
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("A displayed", |e| {
         e.conversation("mike")
             .is_some_and(|c| c.conversation_id() == "c-mike" && !c.is_empty())
@@ -211,7 +212,7 @@ fn an_empty_replacement_conversation_cannot_claim_the_previous_transcript() {
 #[test]
 fn a_new_log_before_the_roster_cannot_take_the_old_owners_card() {
     let (host, mut d) = connected("new-log-first");
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("A shown", |e| {
         e.conversation("mike")
             .is_some_and(|c| c.conversation_id() == "c-mike" && !c.is_empty())
@@ -224,7 +225,7 @@ fn a_new_log_before_the_roster_cannot_take_the_old_owners_card() {
     d.until("old identity cached", |_| {
         host.requests("GET", "/agents/snapshot").len() > before
     });
-    d.engine.refresh_session("mike");
+    d.engine.refresh_session(&Session::new("mike"));
     d.until("B log arrived", |e| {
         e.conversation("mike")
             .is_some_and(|c| c.conversation_id() == "conversation-next")
@@ -245,7 +246,7 @@ fn an_earlier_legacy_read_covers_a_question_replayed_during_the_probe() {
     let host = Host::start("earlier-legacy-read");
     let mut d = Driver::new(&host.base);
     d.connect();
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("legacy confirmation", |e| {
         e.notification_target_matches("mike", HOME, "a2")
     });

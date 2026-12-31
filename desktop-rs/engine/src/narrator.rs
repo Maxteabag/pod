@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use clarp_core::chat_key::Session;
 use clarp_core::json::Object;
 use clarp_core::narrator::{DEBOUNCE_MS, DETAIL_LEVELS, Effect, Narrator, POLL_MS, TIMEOUT_MS};
 use serde_json::Value;
@@ -74,7 +75,7 @@ impl Engine {
     }
 
     /// Asks for an activity's explanation (one the reader opened).
-    pub fn request_explanation(&mut self, session: &str, activity: &Object) {
+    pub fn request_explanation(&mut self, session: &Session, activity: &Object) {
         on_peer!(self.peer_mut(session), |engine, local| engine.request_explanation(local, activity));
         let effects = self.narrator.borrow_mut().request(&with_session(session, activity));
         self.narrate(effects);

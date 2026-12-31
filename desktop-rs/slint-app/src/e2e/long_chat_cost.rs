@@ -6,6 +6,7 @@
 //! thread's CPU, so a loaded machine does not change them much. It prints
 //! `perf long-chat` lines and asserts only that the work was done.
 
+use clarp_core::chat_key::Session;
 use std::cell::RefCell;
 use std::fmt::Write;
 use std::rc::Rc;
@@ -205,7 +206,7 @@ pub fn long_chat_cost_check(_out: String) {
                 return false;
             }
             if more && count < wanted_rows() {
-                app.engine.borrow_mut().load_older_page(SESSION, 500);
+                app.engine.borrow_mut().load_older_page(&Session::new(SESSION), 500);
                 return false;
             }
             check(count >= wanted_rows(), &format!("{count} rows are loaded"));

@@ -49,7 +49,7 @@ pub fn confirm_first(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
     editor.set_confirm_verb(verb.into());
     editor.set_confirm_danger(danger);
     let session = app.engine.borrow().selected_session().to_owned();
-    CONFIRMING.with(|c| *c.borrow_mut() = (action.to_owned(), session));
+    CONFIRMING.with(|c| *c.borrow_mut() = (action.to_owned(), session.to_string()));
     CONFIRMING_CB.with(|c| c.borrow_mut().take());
     crate::commands::open_overlay(app, window, CONFIRM);
     editor.set_confirm_request(editor.get_confirm_request() + 1);
@@ -90,7 +90,7 @@ fn confirmed(app: &Rc<App>, window: &AppWindow) {
     }
     // The yes was for the agent that was named, not for whichever chat is
     // open by now.
-    if app.engine.borrow().selected_session() != session {
+    if *app.engine.borrow().selected_session() != session {
         // i18n: the original chat or computer pairing is no longer available
         app.engine.borrow_mut().report_error(&tr!("Chat unavailable. Reopen the original item."));
         crate::pump_now(app);

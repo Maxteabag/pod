@@ -1,4 +1,5 @@
 //! Walk from Rachel's artifact pane to the cross-agent library and dashboard picker.
+use clarp_core::chat_key::Session;
 use super::*;
 use crate::{
     AppWindow, ArtifactPanelBridge, ArtifactsLibraryBridge, DashboardsBridge, NativeBridge,
@@ -46,7 +47,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 );
             }
             let mut engine = app.engine.borrow_mut();
-            engine.select("rachel");
+            engine.select(&Session::new("rachel"));
             engine.load_artifacts_library();
             true
         }),

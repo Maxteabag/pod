@@ -1,5 +1,6 @@
 //! Exercise direct animated-to-animated transitions while motion is off.
 //! Each capture comes from the normal welcome screen against the fake Host.
+use clarp_core::chat_key::Session;
 use super::{Stage, check, live_checks, run_stages, shot};
 use crate::{ChatLook, LiquidPrism, Palette};
 use slint::{ComponentHandle, Image};
@@ -47,7 +48,7 @@ pub(super) fn run(out: String) {
             }
             app.engine
                 .borrow_mut()
-                .with_panes(|panes| panes.set_active_session(""));
+                .with_panes(|panes| panes.set_active_chat(clarp_core::panes::Content::Empty));
             live_checks::set_reduced_motion(true);
             true
         }),
@@ -220,7 +221,7 @@ pub(super) fn native(out: String) {
                 .is_ok(),
                 "seed conversation",
             );
-            app.engine.borrow_mut().select("rachel");
+            app.engine.borrow_mut().select(&Session::new("rachel"));
             live_checks::set_reduced_motion(false);
             crate::pump();
             true

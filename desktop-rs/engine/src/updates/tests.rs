@@ -1,3 +1,4 @@
+use clarp_core::chat_key::Session;
 use super::*;
     
 
@@ -162,7 +163,7 @@ fn an_answer_is_said_to_be_saved_when_the_host_has_saved_it() {
     let mut engine = crate::connection::forget_order::idle_engine("https://host.test");
     engine.artifact_summary_server_info(json!({"server_id":"primary"}).as_object().unwrap());
     let save = |engine: &mut Engine, id: &str| {
-        assert!(engine.save_answer_as_artifact("rachel", id, "# Plan"));
+        assert!(engine.save_answer_as_artifact(&Session::new("rachel"), id, "# Plan"));
         format!("save-artifact:rachel|{id}")
     };
     let tag = save(&mut engine, "m1");

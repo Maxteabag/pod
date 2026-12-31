@@ -1,0 +1,16 @@
+{
+  "composerDrafts/7e9d1649f32beba7a2dc44f6ee0ca383429ab554e8707d2dfc8b958d278ee2b1/attachments": [
+    {
+      "content_type": "text/plain",
+      "id": "42c7a576-dec7-408d-bdf6-d16edc5c010e",
+      "local": true,
+      "name": "note.txt",
+      "path": "/tmp/pod-saved-state/note.txt",
+      "status": "ready"
+    }
+  ],
+  "composerDrafts/7e9d1649f32beba7a2dc44f6ee0ca383429ab554e8707d2dfc8b958d278ee2b1/text": "Half a thought\nand a second line",
+  "composerDrafts/98bb70637464be98228c8a697bf8f54a01ea7ced0fe1bf7c678fbb80752b4d14/text": "For the other computer: æøå",
+  "composerDrafts/becc08dad7aed4554f9420990bef1fd98bea37acb3657032bdcec9edc7c6bb89/text": "To both",
+  "connections/59b7003c27a8fce5a678e30ddd9e9326b7dcf2cbeb484ef0ed75dc0ee2d20dd3/sharedFilesystem": true
+}

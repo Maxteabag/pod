@@ -153,17 +153,18 @@ fn lineage_index_follows_patch_rotation_removal_and_ambiguous_ids() {
 #[test]
 fn conversation_branch_comparison_preserves_zoomed_and_deep_workspaces() {
     use clarp_core::panes::PaneTree;
+    let chat = clarp_core::chat_key::Session::new;
     let mut panes = PaneTree::new();
-    panes.set_active_session("source");
-    panes.show_related("first", true);
+    panes.set_active_chat(&chat("source"));
+    panes.show_related(&chat("first"), true);
     panes.toggle_zoom();
-    panes.show_related("source", false);
+    panes.show_related(&chat("source"), false);
     assert_eq!(panes.active_session(), "source");
     assert_eq!(panes.pane_count(), 2);
-    panes.show_related("first", true);
+    panes.show_related(&chat("first"), true);
     assert_eq!(panes.visible_sessions(), ["source", "first"]);
     for n in 1..=20 {
-        panes.show_related(&format!("sibling-{n}"), true);
+        panes.show_related(&chat(&format!("sibling-{n}")), true);
     }
     assert_eq!(panes.active_session(), "sibling-20");
     let mut restored = PaneTree::new();

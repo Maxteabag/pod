@@ -1,5 +1,6 @@
 //! --check native-ui-timings. A resident chat card, a real Slint canvas and
 //! an isolated fake Host. The stage timer never supplies a latency timestamp.
+use clarp_core::chat_key::Session;
 use super::native_ui_checks::{block, click, element};
 use super::{Rect, Stage, check, control, posts, quiet, rect, requests, rows, run_stages, shot, within};
 use crate::{AppWindow, ArtifactPanelBridge, NativeBridge, artifact_panel, headless, perf};
@@ -344,7 +345,7 @@ pub(super) fn run(out: String) {
         })),
         ("select chat", Box::new(|app, _, _| {
             if app.engine.borrow().roster().find(SESSION).is_none() { return false; }
-            app.engine.borrow_mut().select(SESSION);
+            app.engine.borrow_mut().select(&Session::new(SESSION));
             crate::pump();
             true
         })),

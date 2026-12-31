@@ -6,6 +6,7 @@
 //! chat (not after every reply), again once a clip has played, and leaves
 //! with the chat. Needs the fake Host.
 
+use clarp_core::chat_key::Session;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -178,7 +179,7 @@ fn voice_stages(out: String) -> Vec<Stage> {
                 check(elapsed < Duration::from_secs(5), "after a clip played, a new failure shows once more");
                 return elapsed >= Duration::from_secs(5);
             }
-            app.engine.borrow_mut().select("mike");
+            app.engine.borrow_mut().select(&Session::new("mike"));
             crate::pump();
             true
         })),
@@ -186,7 +187,7 @@ fn voice_stages(out: String) -> Vec<Stage> {
             if elapsed < Duration::from_millis(500) {
                 return false;
             }
-            app.engine.borrow_mut().select("rachel");
+            app.engine.borrow_mut().select(&Session::new("rachel"));
             crate::pump();
             check(window.get_error().is_empty(), &format!("the banner leaves with its chat: {:?}", window.get_error()));
             true
@@ -227,7 +228,7 @@ pub fn layout_warning_check(out: String) {
                 return false;
             }
             check(another_window_saves("external"), "another window saves its layout");
-            app.engine.borrow_mut().select("mike");
+            app.engine.borrow_mut().select(&Session::new("mike"));
             crate::pump();
             true
         })),
@@ -247,7 +248,7 @@ pub fn layout_warning_check(out: String) {
             }
             check(window.get_save_warning().is_empty(), &format!("Escape dismisses the layout warning: {:?}", window.get_save_warning()));
             check(saved_session() == "external", &format!("dismissing keeps the newer layout: {:?}", saved_session()));
-            app.engine.borrow_mut().select("rachel");
+            app.engine.borrow_mut().select(&Session::new("rachel"));
             crate::pump();
             true
         })),
@@ -258,7 +259,7 @@ pub fn layout_warning_check(out: String) {
             check(window.get_save_warning().is_empty(), &format!("after dismissing, this window saves without a new warning: {:?}", window.get_save_warning()));
             check(saved_session() == "rachel", &format!("this window's next change is saved: {:?}", saved_session()));
             check(another_window_saves("external-2"), "another window saves again");
-            crate::app().expect("the app runs").engine.borrow_mut().select("mike");
+            crate::app().expect("the app runs").engine.borrow_mut().select(&Session::new("mike"));
             crate::pump();
             true
         })),

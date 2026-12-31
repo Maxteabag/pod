@@ -13,6 +13,7 @@
 //! `CLARP_OBSERVE_SHOTS=0` leaves the screenshots out. Meant for disposable
 //! Hosts with synthetic prompts: the line carries the messages' text.
 
+use clarp_core::chat_key::Session;
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
@@ -45,7 +46,7 @@ pub fn observe_check(out: String) {
                 }
                 return;
             }
-            app.engine.borrow_mut().select(&session);
+            app.engine.borrow_mut().select(&Session::new(&session));
             crate::pump();
             opened.set(true);
             return;

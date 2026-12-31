@@ -1,3 +1,4 @@
+use clarp_core::chat_key::Session;
 use clarp_core::json::{self, Object};
 use clarp_core::protocol::display_name;
 use clarp_core::tr;
@@ -95,7 +96,7 @@ impl Engine {
     /// Sends a failed message again under its own id, in place, so the Host
     /// launches it once (or answers a started one without a second turn).
     pub fn retry_failed_message(&mut self, session: &str, message_id: &str) {
-        if self.resend_failed(session, message_id) {
+        if self.resend_failed(&Session::new(session), message_id) {
             self.record_interaction(session);
         }
     }

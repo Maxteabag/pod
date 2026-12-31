@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 
 use clarp_core::all_hosts;
+use clarp_core::chat_key::Session;
 use serde_json::Value;
 
 use crate::Engine;
@@ -134,26 +135,26 @@ impl Engine {
 
     /// on_peer! distinguishes an unavailable target from an unlisted
     /// primary item (e.g. a deleted row's hydration state).
-    pub(crate) fn artifact_peer_ref(&self, id: &str) -> Option<Option<(&Self, &str)>> {
+    pub(crate) fn artifact_peer_ref(&self, id: &str) -> Option<Option<(&Self, Session)>> {
         if self.peers.list.is_empty() {
             return (!self.artifact_identity_ready()).then_some(None);
         }
         match self.artifact_selection(id) {
             Ok(Some(Selection { peer: Some(i), .. })) => {
-                Some(Some((&self.peers.list[i].engine, "")))
+                Some(Some((&self.peers.list[i].engine, Session::default())))
             }
             Err(_) => Some(None),
             _ => None,
         }
     }
 
-    pub(crate) fn artifact_peer_mut(&mut self, id: &str) -> Option<Option<(&mut Self, &str)>> {
+    pub(crate) fn artifact_peer_mut(&mut self, id: &str) -> Option<Option<(&mut Self, Session)>> {
         if self.peers.list.is_empty() {
             return (!self.artifact_identity_ready()).then_some(None);
         }
         match self.artifact_selection(id) {
             Ok(Some(Selection { peer: Some(i), .. })) => {
-                Some(Some((&mut self.peers.list[i].engine, "")))
+                Some(Some((&mut self.peers.list[i].engine, Session::default())))
             }
             Err(_) => Some(None),
             _ => None,

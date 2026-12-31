@@ -5,6 +5,7 @@
 
 mod common;
 
+use clarp_core::chat_key::Session;
 use common::{Driver, Host};
 use serde_json::json;
 
@@ -114,7 +115,7 @@ fn casual_view_posts_casual_and_requests_log_with_view_casual() {
     let mut d = Driver::new(&host.base);
     d.connect();
     d.until("casual feature", |e| e.casual_view_offered("rachel"));
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("initial log", |e| e.conversation("rachel").is_some_and(|c| !c.rows().is_empty()));
 
     // Pick Casual for the chat: posts chat_view: "casual" and reloads /log?view=casual.
@@ -155,7 +156,7 @@ fn casual_view_falls_back_to_conversation_on_older_host_without_casual_view() {
     d.connect();
     d.until("chat_view feature", |e| e.chat_view_offered("rachel"));
     assert!(!d.engine.casual_view_offered("rachel"));
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("initial log", |e| e.conversation("rachel").is_some_and(|c| !c.rows().is_empty()));
 
     // Choosing Casual on an older Host falls back to conversation for both /agent-chat-view and /log.

@@ -1,6 +1,7 @@
 //! A retained profile can outlive the Host behind its address. Exercise
 //! Relaunch before the replacement roster arrives, even if both Hosts
 //! use the same session name and agent ID.
+use clarp_core::chat_key::Session;
 use super::*;
 
 fn hold_roster(hold: bool) {
@@ -257,7 +258,7 @@ fn after_forget(stages: &mut Vec<Stage>) {
                 "the replacement Host's profile is open",
             );
             // The active pane can change under an open profile.
-            app.engine.borrow_mut().select("mike");
+            app.engine.borrow_mut().select(&Session::new("mike"));
             check(
                 app.engine.borrow().selected_session() == "mike"
                     && crate::profile_view::session() == "rachel",

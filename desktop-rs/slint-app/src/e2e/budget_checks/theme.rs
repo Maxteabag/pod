@@ -24,6 +24,7 @@ use std::fs;
 use std::rc::Rc;
 use std::time::Duration;
 
+use clarp_core::chat_key::Session;
 use clarp_core::reading_theme;
 use i_slint_core::{
     accessibility::AccessibleStringProperty, item_tree::ItemRc, window::WindowInner,
@@ -286,7 +287,7 @@ fn fixture(run: Rc<Run>) -> Stage {
                 run.abort(format!("setting up the fake Host: {error}"));
                 return true;
             }
-            app.engine.borrow_mut().select("rachel");
+            app.engine.borrow_mut().select(&Session::new("rachel"));
             app.engine.borrow_mut().reconnect();
             crate::pump();
             headless::pace(PARTIAL);
@@ -324,7 +325,7 @@ fn settle(run: Rc<Run>) -> Stage {
                 })
                 .unwrap_or_default();
             if older && !loaded && elapsed < Duration::from_secs(12) {
-                app.engine.borrow_mut().load_older("rachel");
+                app.engine.borrow_mut().load_older(&Session::new("rachel"));
                 crate::pump();
                 return false;
             }
@@ -488,7 +489,7 @@ pub(super) fn run(out: String, requested: OsString) {
             let design = w.global::<crate::Design>();
             doc["live"] = json!({
                 "theme": app.engine.borrow().reading_theme(),
-                "session": app.active_session(), "panes": app.engine.borrow().panes().pane_count(),
+                "session": app.active_session().as_str(), "panes": app.engine.borrow().panes().pane_count(),
                 "material": design.get_material().to_string(), "stream": design.get_stream().to_string(),
                 "texture": design.get_texture().to_string(), "surfaceOpacity": design.get_surface_opacity(),
                 "bodyFamily": palette.get_body_family().to_string(),

@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use clarp_core::chat_key::Session;
 use clarp_core::directory::Contact;
 use clarp_core::json::{self, Object};
 use clarp_core::protocol::display_name;
@@ -776,7 +777,7 @@ impl Engine {
     }
 
     pub(super) fn finish_created(&mut self, session: &str) {
-        self.select(session);
+        self.select(&Session::new(session));
         self.changes.push(Change::ChatCreated(session.to_owned()));
         self.changes.push(Change::AgentMutated(session.to_owned()));
     }

@@ -1,5 +1,6 @@
 //! Plain search jumps have no Find field to handle Escape. Exercise the
 //! shortcut from both sides of the chat without calling the handler directly.
+use clarp_core::chat_key::Session;
 use super::*;
 
 pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
@@ -114,7 +115,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 app.marked_row() == "r1",
                 "a fresh mark is live before switching chats",
             );
-            app.engine.borrow_mut().select("mike");
+            app.engine.borrow_mut().select(&Session::new("mike"));
             crate::pump();
             true
         }),
@@ -129,7 +130,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 app.marked_rows().is_empty(),
                 "switching chats clears the mark",
             );
-            app.engine.borrow_mut().select("rachel");
+            app.engine.borrow_mut().select(&Session::new("rachel"));
             crate::pump();
             true
         }),

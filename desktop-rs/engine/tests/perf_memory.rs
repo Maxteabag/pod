@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use clarp_core::chat_key::Session;
 use clarp_core::settings::Settings;
 use clarp_engine::{Config, Engine};
 use serde_json::json;
@@ -1062,12 +1063,12 @@ fn inactive_conversations_evict_lru_protecting_open_panes_and_rehydrate_seamless
     });
 
     // Open chat-00 in the first pane, then split a second pane showing chat-01.
-    d.engine.select("chat-00");
+    d.engine.select(&Session::new("chat-00"));
     d.until("chat-00 loaded", |e| {
         e.conversation("chat-00").is_some_and(|c| c.len() == 1) && !e.log_pending("chat-00")
     });
     let pane_a = d.engine.panes().active_pane_id().to_owned();
-    d.engine.with_panes(|p| p.split_active("vertical", "chat-01"));
+    d.engine.with_panes(|p| p.split_active("vertical", &Session::new("chat-01")));
     d.until("chat-01 loaded in split pane", |e| {
         e.conversation("chat-01").is_some_and(|c| c.len() == 1) && !e.log_pending("chat-01")
     });
@@ -1078,7 +1079,7 @@ fn inactive_conversations_evict_lru_protecting_open_panes_and_rehydrate_seamless
     d.until("chat-00 settled", |e| !e.log_pending("chat-00"));
     for i in 2..20 {
         let session = format!("chat-{i:02}");
-        d.engine.select(&session);
+        d.engine.select(&Session::new(&session));
         d.until("visited chat loaded", |e| {
             e.conversation(&session).is_some_and(|c| c.len() == 1) && !e.log_pending(&session)
         });
@@ -1114,7 +1115,7 @@ fn inactive_conversations_evict_lru_protecting_open_panes_and_rehydrate_seamless
     }
 
     // Revisiting an evicted chat seamlessly re-hydrates its rows from the Host.
-    d.engine.select("chat-02");
+    d.engine.select(&Session::new("chat-02"));
     d.until("evicted chat re-hydrated", |e| {
         e.conversation("chat-02")
             .is_some_and(|c| c.rows().iter().any(|m| m.text == "Hello from chat-02"))

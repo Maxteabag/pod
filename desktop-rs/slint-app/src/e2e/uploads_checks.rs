@@ -1,3 +1,4 @@
+use clarp_core::chat_key::Session;
 use super::{Stage, check, media_capture, requests, run_stages};
 use crate::{
     UploadsBridge,
@@ -142,7 +143,7 @@ pub(super) fn run(out: String) {
                 }
                 w.global::<UploadsBridge>()
                     .invoke_upload_action("send".into(), "a".into());
-                let attachments = app.engine.borrow().attachments("rachel");
+                let attachments = app.engine.borrow().attachments(&Session::new("rachel"));
                 check(
                     w.get_surface() == "chats"
                         && app.active_draft() == "Listen"

@@ -7,6 +7,8 @@
 
 mod common;
 
+use clarp_core::chat_key::Session;
+use clarp_core::panes::Content;
 use std::time::Duration;
 
 use common::{Driver, Host};
@@ -47,7 +49,7 @@ fn viewport_host(name: &str) -> Host {
 fn showing_rachel(host: &Host) -> Driver {
     let mut d = Driver::new(&host.base);
     d.connect();
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("rachel shown", |e| e.viewport_effective().is_some_and(|(_, v)| v == ["rachel"]));
     d.until("rachel's log", |e| e.conversation("rachel").is_some_and(|c| c.len() == 2));
     d
@@ -60,8 +62,8 @@ fn an_older_host_keeps_the_live_query_and_reopens_for_a_new_set() {
     let mut d = Driver::new(&host.base);
     d.connect();
     assert!(!d.engine.viewport_streaming());
-    d.engine.select("rachel");
-    d.engine.select("mike");
+    d.engine.select(&Session::new("rachel"));
+    d.engine.select(&Session::new("mike"));
     d.until("the stream reopened for both", |_| events_queries(&host).iter().any(|q| q.get("live") == Some(&json!("mike,rachel"))));
     for query in events_queries(&host) {
         assert!(query.get("visible").is_none() && query.get("live_change").is_none() && query.get("chat_previews").is_none(), "{query}");
@@ -88,7 +90,7 @@ fn the_stream_names_both_sets_and_changes_them_in_place() {
     let streams = events_queries(&host).len();
 
     // Another chat in the same pane: one change, the stream stays open.
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("mike shown", |d| d.viewport_effective().is_some_and(|(_, v)| v == ["mike"]));
     assert_eq!(followed(&d), names(&["mike", "rachel"]), "rachel stays followed, out of view");
     let last = posts(&host).last().cloned().unwrap();
@@ -96,14 +98,14 @@ fn the_stream_names_both_sets_and_changes_them_in_place() {
     assert!(last["stream_id"].as_str().unwrap().starts_with("stream-"));
 
     // Two panes, then one again.
-    d.engine.with_panes(|p| p.split_active("vertical", "rachel"));
+    d.engine.with_panes(|p| p.split_active("vertical", &Session::new("rachel")));
     d.until("both shown", |d| d.viewport_effective().is_some_and(|(_, v)| v == ["mike", "rachel"]));
     let pane = d.engine.panes().active_pane_id().to_owned();
     d.engine.with_panes(|p| p.close_pane(&pane));
     d.until("one shown", |d| d.viewport_effective().is_some_and(|(_, v)| v == ["mike"]));
 
     // The last chat closed: the list only, `visible: []`, follows kept.
-    d.engine.with_panes(|p| p.set_active_session(""));
+    d.engine.with_panes(|p| p.set_active_chat(Content::Empty));
     d.until("nothing shown", |d| d.viewport_effective().is_some_and(|(l, v)| v.is_empty() && !l.is_empty()));
     assert_eq!(posts(&host).last().unwrap()["body"]["visible"], json!([]));
     assert_eq!(events_queries(&host).len(), streams, "every change on the open stream");
@@ -117,9 +119,9 @@ fn rapid_changes_collapse_to_one_change_in_flight_ending_on_the_last() {
     let mut d = showing_rachel(&host);
     let before = posts(&host).len();
     // Three screens within one pump: only the last is asked for.
-    d.engine.select("mike");
-    d.engine.select("rachel");
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
+    d.engine.select(&Session::new("rachel"));
+    d.engine.select(&Session::new("mike"));
     d.until("mike shown", |d| d.viewport_effective().is_some_and(|(_, v)| v == ["mike"]));
     d.settle(Duration::from_millis(300));
     let made: Vec<Value> = posts(&host).into_iter().skip(before).collect();
@@ -132,9 +134,9 @@ fn a_preview_patches_the_row_without_reading_history_and_showing_the_chat_catche
     let host = viewport_host("viewport-preview");
     let mut d = showing_rachel(&host);
     // mike was read once, then left for rachel: held, but hidden.
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("mike's log", |e| e.conversation("mike").is_some_and(|c| !c.is_empty()) && !e.log_pending("mike"));
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("rachel shown again", |e| e.viewport_effective().is_some_and(|(_, v)| v == ["rachel"]));
     d.settle(Duration::from_millis(200));
     let cursor = d.engine.conversation("mike").unwrap().latest_revision();
@@ -160,7 +162,7 @@ fn a_preview_patches_the_row_without_reading_history_and_showing_the_chat_catche
     // Shown again: the stream applies it, then the chat reads from its own
     // revision (not the preview's head) and its live state anew.
     let live_before = live_reads(&host, "mike");
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("the background row", |e| e.conversation("mike").is_some_and(|c| c.rows().iter().any(|m| m.id == "m-bg")));
     let read = log_reads(&host, "mike").into_iter().nth(reads).expect("one read on showing it");
     assert_eq!(read["query"]["after_revision"], json!(cursor.to_string()), "a delta from the cached revision: {read}");
@@ -171,16 +173,16 @@ fn a_preview_patches_the_row_without_reading_history_and_showing_the_chat_catche
 fn a_hidden_chats_delivery_hint_waits_and_is_read_as_a_tail_when_shown() {
     let host = viewport_host("viewport-delivery");
     let mut d = showing_rachel(&host);
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("mike's log", |e| e.conversation("mike").is_some_and(|c| !c.is_empty()) && !e.log_pending("mike"));
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("rachel shown again", |e| e.viewport_effective().is_some_and(|(_, v)| v == ["rachel"]));
     d.settle(Duration::from_millis(200));
     let reads = log_reads(&host, "mike").len();
     host.control("/__control/delivery", json!({"session": "mike", "client_msg_id": "c-1", "state": "delivered"}));
     d.settle(Duration::from_millis(400));
     assert_eq!(log_reads(&host, "mike").len(), reads, "kept for when mike is shown");
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("the read on showing", |_| log_reads(&host, "mike").len() > reads);
     let read = log_reads(&host, "mike")[reads].clone();
     assert!(read["query"].get("after_revision").is_none(), "the delivery state is re-read whole (a tail): {read}");
@@ -197,7 +199,7 @@ fn a_refused_change_reopens_the_stream_with_the_panes() {
     host.control("/__control/event", json!({"type": "agent-roster", "session": "rachel"}));
     d.until("the event", |_| host.requests("GET", "/agents/snapshot").len() > snapshots);
     host.control("/__control/viewport", json!({"on": true, "refuse": true}));
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("the stream reopened for mike", |_| events_queries(&host).iter().any(|q| q.get("visible") == Some(&json!("mike"))));
     d.until("the new stream applies mike", |e| e.viewport_effective().is_some_and(|(_, v)| v == ["mike"]));
     assert!(!posts(&host).is_empty(), "it was asked first");
@@ -210,9 +212,9 @@ fn a_refused_change_reopens_the_stream_with_the_panes() {
 fn a_dropped_stream_comes_back_with_the_screen_and_reads_only_shown_chats() {
     let host = viewport_host("viewport-drop");
     let mut d = showing_rachel(&host);
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("mike's log", |e| e.conversation("mike").is_some_and(|c| !c.is_empty()) && !e.log_pending("mike"));
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("rachel shown again", |e| e.viewport_effective().is_some_and(|(_, v)| v == ["rachel"]));
     d.settle(Duration::from_millis(200));
     let mike_reads = log_reads(&host, "mike").len();
@@ -232,7 +234,7 @@ fn a_dropped_stream_comes_back_with_the_screen_and_reads_only_shown_chats() {
 fn a_refused_change_reconciles_a_chat_that_stays_shown() {
     let host = viewport_host("viewport-refused-kept");
     let mut d = showing_rachel(&host);
-    d.engine.with_panes(|p| p.split_active("vertical", "mike"));
+    d.engine.with_panes(|p| p.split_active("vertical", &Session::new("mike")));
     d.until("both shown", |e| e.viewport_effective().is_some_and(|(_, v)| v == ["mike", "rachel"]));
     d.until("mike's log", |e| e.conversation("mike").is_some_and(|c| !c.is_empty()) && !e.log_pending("mike"));
     d.settle(Duration::from_millis(300));
@@ -262,9 +264,9 @@ fn a_refused_change_reconciles_a_chat_that_stays_shown() {
 fn panes_changed_while_disconnected_are_reconciled_from_the_new_stream_only() {
     let host = viewport_host("viewport-offline-panes");
     let mut d = showing_rachel(&host);
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("mike's log", |e| e.conversation("mike").is_some_and(|c| !c.is_empty()) && !e.log_pending("mike"));
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("rachel shown again", |e| e.viewport_effective().is_some_and(|(_, v)| v == ["rachel"]));
     d.settle(Duration::from_millis(300));
 
@@ -273,7 +275,7 @@ fn panes_changed_while_disconnected_are_reconciled_from_the_new_stream_only() {
     let (rachel_live, rachel_log) = (live_reads(&host, "rachel"), log_reads(&host, "rachel").len());
     let (mike_live, mike_log) = (live_reads(&host, "mike"), log_reads(&host, "mike").len());
     // While the stream is down the screen moves from rachel to mike.
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("live again", |e| e.connected() && e.connection_state() == "live" && !e.outage_active());
     d.until("the new stream applies mike", |e| e.viewport_effective().is_some_and(|(_, v)| v == ["mike"]));
     assert_eq!(events_queries(&host).last().unwrap()["visible"], "mike", "opened with the screen as it is now");
@@ -322,7 +324,7 @@ fn a_new_empty_workspace_stays_empty_through_snapshots_and_a_reconnect() {
     assert_eq!(host.requests("POST", "/select").len(), selects);
 
     // The user picks a chat: it opens in the new workspace.
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("mike shown", |e| e.viewport_effective().is_some_and(|(_, v)| v == ["mike"]));
     assert_eq!(d.engine.panes().active_session(), "mike");
 
@@ -358,9 +360,9 @@ fn an_outage_ends_only_after_the_new_stream_named_its_sets_and_its_shown_chats_c
     let mut d = showing_rachel(&host);
     d.engine.set_outage_grace(Duration::from_millis(1500));
     // mike read once, then hidden: held and followed, but not shown.
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("mike's log", |e| e.conversation("mike").is_some_and(|c| !c.is_empty()) && !e.log_pending("mike"));
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("rachel shown again", |e| e.viewport_effective().is_some_and(|(_, v)| v == ["rachel"]));
     d.settle(Duration::from_millis(300));
 

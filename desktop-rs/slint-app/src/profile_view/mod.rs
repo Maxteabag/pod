@@ -6,6 +6,7 @@
 //! transit projection live in [`clarp_presenter::profile`]; this module holds
 //! only the thin Slint bridge bindings and dialog layering.
 
+use clarp_core::chat_key::Session;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -459,13 +460,13 @@ fn open_at(app: &Rc<App>, window: &AppWindow, session: &str, pane: Option<&str>)
     let pane = {
         let mut engine = app.engine.borrow_mut();
         if let Some(pane) = pane {
-            if engine.panes().session_in_pane(pane) != Some(session) {
+            if !engine.panes().content_in_pane(pane).is_some_and(|c| c.session() == session) {
                 return;
             }
             engine.with_panes(|tree| tree.focus_pane(pane));
         }
         if engine.selected_session() != session {
-            engine.select(session);
+            engine.select(&Session::new(session));
         }
         engine.load_agent_profile(session);
         engine.load_media(session);
@@ -490,7 +491,7 @@ fn open_at(app: &Rc<App>, window: &AppWindow, session: &str, pane: Option<&str>)
 fn history_pane(app: &App, session: &str) -> Option<String> {
     let pane = STATE.with(|s| s.borrow().pane.clone());
     let engine = app.engine.borrow();
-    (engine.panes().session_in_pane(&pane) == Some(session) && engine.history_offered(session))
+    (engine.panes().content_in_pane(&pane).is_some_and(|c| c.session() == session) && engine.history_offered(session))
         .then_some(pane)
 }
 

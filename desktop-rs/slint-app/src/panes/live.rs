@@ -1,5 +1,6 @@
 //! Live ticking, picture decode refreshes, and workspace pane tree synchronization.
 
+use clarp_core::panes::PaneArea;
 use clarp_engine::Change;
 use slint::Model;
 
@@ -10,10 +11,7 @@ use super::*;
 impl PaneState {
     pub(crate) fn pictures_current(&self, engine: &clarp_engine::Engine) -> bool {
         self.view.shown && self.has_images && self.rows.images_current(engine, &self.session)
-            && engine.panes().pane_layout().iter().any(|row| {
-                row.get("id").and_then(|v| v.as_str()) == Some(self.id.as_str())
-                    && row.get("session").and_then(|v| v.as_str()) == Some(self.session.as_str())
-            })
+            && engine.panes().pane_layout().iter().any(|row| row.id == self.id && row.content == self.content)
     }
 
     pub(crate) fn picture_rows(&self) -> &[usize] {
@@ -181,21 +179,21 @@ impl App {
             order_for_repeater(&mut layout, &old);
             let mut next = Vec::new();
             for row in &layout {
-                let id = text(row, "id");
+                let id = row.id.clone();
                 let mut pane = match old.iter().position(|p| p.id == id) {
                     Some(index) => old.remove(index),
                     None => PaneState::new(&id),
                 };
-                let session = text(row, "session");
-                if pane.session != session {
+                if pane.content != row.content {
                     pane.forget_mark();
                     // Another chat: stash the previous chat's parsed rows and
                     // measured heights so switching back is instant, then
                     // restore any cached state for the newly selected session.
-                    let previous = std::mem::replace(&mut pane.session, session.clone());
+                    let previous = std::mem::replace(&mut pane.content, row.content.clone());
+                    pane.session = row.content.session();
                     let prev_count = pane.messages.row_count();
                     crate::scroll_journal::reset(&pane.id, "chat", prev_count);
-                    if !previous.is_empty() && prev_count > 0 {
+                    if let Some(previous) = previous.chat() && prev_count > 0 {
                         if pane.has_images {
                             pane.release_picture_pixels();
                             pane.rows.release_images();
@@ -206,14 +204,14 @@ impl App {
                             cards: std::mem::take(&mut pane.cards),
                             identity: pane.presented_chat.take(),
                         };
-                        self.chat_stash.borrow_mut().insert(previous, stashed);
+                        self.chat_stash.borrow_mut().insert(previous.clone(), stashed);
                     } else {
                         pane.rows.clear();
                         pane.book.clear();
                     }
                     pane.presented_chat = None;
                     pane.cards.clear();
-                    if let Some(restored) = self.chat_stash.borrow_mut().remove(&session) {
+                    if let Some(restored) = row.content.chat().and_then(|chat| self.chat_stash.borrow_mut().remove(chat)) {
                         pane.rows = restored.rows;
                         pane.book.restore_saved(restored.heights);
                         pane.cards = restored.cards;
@@ -233,7 +231,7 @@ impl App {
                     pane.dirty_chrome = false;
                     pane.last_live_shape = None;
                     pane.had_live_error = false;
-                    pane.draft = self.engine.borrow().draft(&session);
+                    pane.draft = row.content.chat().map(|chat| self.engine.borrow().draft(chat)).unwrap_or_default();
                     pane.draft_set += 1;
                     pane.draft_cursor = 0;
                     pane.mention = None;
@@ -242,12 +240,12 @@ impl App {
                     rebound.push(id.clone());
                 }
                 let view = &mut pane.view;
-                view.session = session.into();
-                view.x = number(row, "x");
-                view.y = number(row, "y");
-                view.width = number(row, "width");
-                view.height = number(row, "height");
-                view.shown = row.get("shown").and_then(serde_json::Value::as_bool).unwrap_or(false);
+                view.session = self.text_of(&row.content);
+                view.x = row.x as f32;
+                view.y = row.y as f32;
+                view.width = row.width as f32;
+                view.height = row.height as f32;
+                view.shown = row.shown;
                 view.active = id == active;
                 next.push(pane);
             }
@@ -297,7 +295,7 @@ impl App {
         let mut sync_pictures = layout_changed || changes.iter().any(|c| matches!(c, Change::Roster | Change::Connection | Change::Updates));
         for pane in &mut panes {
             let session = pane.session.clone();
-            if clarp_core::panes::is_artifact_session(&session) {
+            if pane.content == Content::Artifact {
                 pane.view = self.pane_view(pane);
                 continue;
             }
@@ -361,7 +359,7 @@ impl App {
                 self.messages(pane);
                 sync_pictures |= had_images || pane.has_images;
             } else if history_read && !pane.dirty_messages {
-                self.fill_conversation(pane, !pane.fill.0.is_empty());
+                self.fill_conversation(pane, pane.fill.0 != Content::Empty);
             }
             // A portrait made since: the header's avatar takes it.
             if avatar_only {
@@ -408,7 +406,7 @@ impl App {
                 // as the persistent fork marker. A new chat or reused ID
                 // must not inherit the highlight or its keyboard action.
                 if let Some(mark) = &pane.branch_mark
-                    && (pane.marked.0 != session
+                    && (pane.marked.0 != pane.content
                         || !engine.showing_branch_point(&pane.id, &session, mark)
                         || engine.conversation(&session).is_none_or(|chat| {
                             chat.conversation_id() != mark.conversation_id
@@ -458,11 +456,8 @@ impl App {
 /// view_layout lists the active workspace first. Keep the repeater's stable
 /// order instead: focus, draft and live updates write by pane_state index.
 /// A different order overwrites a sibling's row with a duplicate pane.
-fn order_for_repeater(layout: &mut [serde_json::Map<String, serde_json::Value>], old: &[PaneState]) {
-    layout.sort_by_cached_key(|row| {
-        let id = text(row, "id");
-        old.iter().position(|p| p.id == id).unwrap_or(usize::MAX)
-    });
+fn order_for_repeater(layout: &mut [PaneArea], old: &[PaneState]) {
+    layout.sort_by_cached_key(|row| old.iter().position(|p| p.id == row.id).unwrap_or(usize::MAX));
 }
 
 #[cfg(test)]
@@ -485,10 +480,16 @@ mod tests {
     #[test]
     fn split_keeps_hidden_rows_and_appends_new_pane() {
         let old = ["main", "second", "left"].map(PaneState::new);
-        let mut layout = ["left", "right", "main", "second"].map(|id| {
-            serde_json::Map::from_iter([("id".into(), id.into())])
+        let mut layout = ["left", "right", "main", "second"].map(|id| PaneArea {
+            id: id.into(),
+            content: Content::Empty,
+            x: 0.0,
+            y: 0.0,
+            width: 1.0,
+            height: 1.0,
+            shown: true,
         });
         order_for_repeater(&mut layout, &old);
-        assert_eq!(layout.map(|row| text(&row, "id")), ["main", "second", "left", "right"]);
+        assert_eq!(layout.map(|row| row.id), ["main", "second", "left", "right"]);
     }
 }

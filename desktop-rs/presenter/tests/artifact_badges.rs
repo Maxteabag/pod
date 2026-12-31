@@ -3,6 +3,7 @@
 mod common;
 
 use chrono::Utc;
+use clarp_core::chat_key::Session;
 use clarp_core::features::DesktopFeatureRegistry;
 use clarp_presenter::artifacts_library::{ArtifactFilter, project_artifacts_library};
 use clarp_presenter::badges::project_nav_badges;
@@ -28,7 +29,7 @@ fn switching_chats_changes_the_header_but_not_the_library_badge() {
     assert_eq!(filtered.items.len(), 1);
     assert_eq!(filtered.total_count, 3, "the library omits chat-only workflow runs");
     for (session, header) in [("rachel", 2), ("mike", 0), ("rachel", 2)] {
-        engine.select(session);
+        engine.select(&Session::new(session));
         assert_eq!(engine.selected_session(), session);
         assert_eq!(engine.artifacts_for_session(engine.selected_session()).len(), header);
         assert_eq!(project_nav_badges(&registry, engine).artifacts, filtered.total_count);

@@ -81,6 +81,7 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    use clarp_core::chat_key::Session;
     use super::*;
     use crate::Config;
     use clarp_core::{roster::Roster, settings::Settings};
@@ -130,11 +131,11 @@ mod tests {
         let path = dir.join("settings.json");
         {
             let mut engine = desktop(Settings::at(&path));
-            engine.open_session("cron", true);
-            engine.preview_chat("a");
-            engine.send_to("cron", "  ", false);
-            engine.select("child");
-            engine.send_to("child", "hello", false);
+            engine.open_session(&Session::new("cron"), true);
+            engine.preview_chat(&Session::new("a"));
+            engine.send_to(&Session::new("cron"), "  ", false);
+            engine.select(&Session::new("child"));
+            engine.send_to(&Session::new("child"), "hello", false);
             assert!(engine.recent_sessions().is_empty());
             assert!(
                 !engine
@@ -143,17 +144,17 @@ mod tests {
                     .keys()
                     .any(|k| k.starts_with("recentAgents/"))
             );
-            engine.select("a");
-            engine.select("b");
+            engine.select(&Session::new("a"));
+            engine.select(&Session::new("b"));
             assert_eq!(engine.recent_sessions(), ["b", "a"]);
-            assert!(engine.send_composer_to("b", "a", "hello", false));
+            assert!(engine.send_composer_to(&Session::new("b"), &Session::new("a"), "hello", false));
             assert_eq!(engine.recent_sessions(), ["a", "b"]);
             assert_eq!(engine.selected_session(), "b");
         }
         let mut engine = desktop(Settings::at(path));
-        engine.open_session("b", true);
+        engine.open_session(&Session::new("b"), true);
         assert_eq!(engine.recent_sessions(), ["a", "b"]);
-        engine.select("b");
+        engine.select(&Session::new("b"));
         assert_eq!(engine.recent_sessions(), ["b", "a"]);
         std::fs::remove_dir_all(dir).unwrap();
     }

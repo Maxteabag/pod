@@ -1,5 +1,6 @@
 //! Rendered-frame observer for server-rs/tools/feedback-lab. The sample clock
 //! starts at Enter, before any send callback, and stops after software paint.
+use clarp_core::chat_key::Session;
 use super::{Stage, check, headless, rows, run_with_timeout};
 use i_slint_backend_testing::ElementQuery;
 use slint::{ComponentHandle, Model, platform::Key};
@@ -87,7 +88,7 @@ pub(super) fn run() {
                     return false;
                 }
                 engine.set_show_when_ready(show_when_ready);
-                engine.select(&selected);
+                engine.select(&Session::new(&selected));
                 engine.set_chat_view(
                     &selected,
                     if selected.contains("-box-") {

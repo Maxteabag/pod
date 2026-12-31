@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use clarp_core::chat_key::Session;
 use clarp_core::conversation::Conversation;
 use clarp_core::features::{DesktopFeatureRegistry, FeatureDataRequirement};
 use clarp_core::json::{self, Object};
@@ -268,7 +269,7 @@ impl Engine {
             .or_else(|| self.verified_route(session))
             .map_or_else(|| session.to_owned(), |a| display_name(a).to_owned())
     }
-    pub fn selected_session(&self) -> &str {
+    pub fn selected_session(&self) -> &Session {
         &self.selected
     }
     pub fn conversation(&self, session: &str) -> Option<&Conversation> {
@@ -390,7 +391,7 @@ impl Engine {
         }
         self.presentation.toggle_group(group_id);
         let selected = self.selected.clone();
-        self.changes.push(Change::Conversation(selected));
+        self.changes.push(Change::Conversation(selected.to_string()));
     }
     /// 0 grouped, 1 always visible, 2 group old, 3 hidden
     /// (C++ `activityDisplayMode`, extended with hidden).
@@ -405,7 +406,7 @@ impl Engine {
             self.settings.set("conversation/toolsVisible", mode == clarp_core::presentation::ALWAYS_VISIBLE);
             self.changes.push(Change::Preferences);
             let selected = self.selected.clone();
-            self.changes.push(Change::Conversation(selected));
+            self.changes.push(Change::Conversation(selected.to_string()));
         }
     }
     pub fn show_when_ready(&self) -> bool {
@@ -417,7 +418,7 @@ impl Engine {
             self.settings.set("conversation/showWhenReady", value);
             self.changes.push(Change::Preferences);
             let selected = self.selected.clone();
-            self.changes.push(Change::Conversation(selected));
+            self.changes.push(Change::Conversation(selected.to_string()));
         }
     }
 
@@ -487,7 +488,7 @@ impl Engine {
         if self.presentation.show_when_ready != show {
             self.presentation.show_when_ready = show;
             let selected = self.selected.clone();
-            self.changes.push(Change::Conversation(selected));
+            self.changes.push(Change::Conversation(selected.to_string()));
         }
         let tools_visible = self.settings.boolean("conversation/toolsVisible", false);
         let mode = self

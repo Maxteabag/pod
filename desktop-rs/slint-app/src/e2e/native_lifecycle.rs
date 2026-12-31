@@ -1,5 +1,6 @@
 //! A real, already-open viewer. The isolated lab process outside the app
 //! patches data after the screenshot, and creates a second instance before sharing.
+use clarp_core::chat_key::Session;
 use super::{Stage, check, headless, labelled, native_ui_checks, run_stages, shot};
 use crate::{AppWindow, ArtifactPanelBridge, DashBlockView, NativeBridge};
 use slint::{ComponentHandle, Model, platform::Key};
@@ -89,7 +90,7 @@ pub(super) fn run(out: String) {
             {
                 return false;
             }
-            app.engine.borrow_mut().select(&session);
+            app.engine.borrow_mut().select(&Session::new(&session));
             app.engine.borrow_mut().load_updates();
             crate::pump();
             true

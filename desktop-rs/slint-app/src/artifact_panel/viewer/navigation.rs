@@ -126,11 +126,7 @@ pub(in crate::artifact_panel) fn mark_panel_open(app: &App, window: &AppWindow) 
             // Below the compact header width, use workspace zoom so the
             // reader has room without changing the surrounding divider ratios.
             if !had && canvas > 0. && p.active_is_artifact()
-                && p.pane_layout().iter().any(|r| {
-                    r.get("id").and_then(Value::as_str) == Some(reader.as_str())
-                        && r.get("width").and_then(Value::as_f64)
-                            .is_some_and(|share| (canvas * share).round() - gap < 180.)
-                })
+                && p.pane_layout().iter().any(|r| r.id == reader && (canvas * r.width).round() - gap < 180.)
             {
                 p.zoom_compact_reader();
             }

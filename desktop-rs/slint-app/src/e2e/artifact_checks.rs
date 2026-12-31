@@ -17,6 +17,7 @@ mod prompts;
 pub(super) use browser::artifact_open_check;
 pub(super) use forms::{form_events_check, form_log_check};
 
+use clarp_core::chat_key::Session;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
@@ -57,7 +58,7 @@ fn load_chat(session: &'static str, types: &'static [&'static str]) -> Vec<Stage
             if app.engine.borrow().roster().find(session).is_none() {
                 return false;
             }
-            app.engine.borrow_mut().select(session);
+            app.engine.borrow_mut().select(&Session::new(session));
             crate::pump();
             true
         })),
@@ -500,7 +501,7 @@ fn scroll_stages(out: &str) -> Vec<Stage> {
             if app.engine.borrow().roster().find("art-all").is_none() {
                 return false;
             }
-            app.engine.borrow_mut().select("art-all");
+            app.engine.borrow_mut().select(&Session::new("art-all"));
             crate::pump();
             true
         })),
@@ -509,7 +510,7 @@ fn scroll_stages(out: &str) -> Vec<Stage> {
         ("full chat opens", Box::new(move |app, window, elapsed| {
             let has_more = app.engine.borrow().conversation("art-all").is_some_and(|c| c.has_more());
             if has_more {
-                app.engine.borrow_mut().load_older("art-all");
+                app.engine.borrow_mut().load_older(&Session::new("art-all"));
                 return false;
             }
             let last = cards(window).last().map(|(_, a)| a.id.to_string()).unwrap_or_default();
@@ -727,7 +728,7 @@ fn receipt_stages(out: &str) -> Vec<Stage> {
             if app.engine.borrow().roster().find(SESSION).is_none() {
                 return false;
             }
-            app.engine.borrow_mut().select(SESSION);
+            app.engine.borrow_mut().select(&Session::new(SESSION));
             crate::pump();
             true
         })),

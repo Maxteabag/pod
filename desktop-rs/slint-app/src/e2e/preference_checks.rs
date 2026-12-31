@@ -441,7 +441,7 @@ pub(super) fn keymap_check(out: String) {
         window.get_hints().iter().map(|h| format!("{} {}", h.keys, h.label).trim().to_owned()).collect()
     }
     fn selected() -> String {
-        app_now().engine.borrow().selected_session().to_owned()
+        app_now().engine.borrow().selected_session().to_string()
     }
     let first = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
     let (first2, first3, first4, first5) = (first.clone(), first.clone(), first.clone(), first.clone());
@@ -683,7 +683,7 @@ fn keymap_restart_check(out: &str) {
             }
             let saved = engine.settings().get("keymap/bindings").cloned().unwrap_or_default();
             check(saved["next-agent"]["main"]["add"] == serde_json::json!(["Ctrl+J", "Right Right"]), &format!("the bindings survive a restart: {saved}"));
-            *first.borrow_mut() = engine.selected_session().to_owned();
+            *first.borrow_mut() = engine.selected_session().to_string();
             drop(engine);
             headless::press_with(&[Key::Control], "j");
             true

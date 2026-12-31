@@ -1,5 +1,6 @@
 //! Exercise the two list entry points with the primary chat still active.
 //! Both fake Hosts issue the same IDs. Only the peer's book has its older row.
+use clarp_core::chat_key::Session;
 use super::{
     Stage,
     all_hosts_checks::{NOVA, peer_control, peer_requests, peer_url},
@@ -104,7 +105,7 @@ pub(super) fn run(out: String) {
                     "same timestamp on two Hosts and an older publication outside the feed",
                 );
                 let mut engine = app.engine.borrow_mut();
-                engine.select("rachel");
+                engine.select(&Session::new("rachel"));
                 clarp_core::hosts::remember(engine.settings_mut(), &peer_url(), "Peer Host");
                 engine.set_all_hosts(true);
                 true

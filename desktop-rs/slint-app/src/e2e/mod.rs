@@ -2,6 +2,7 @@
 //! would, against a real Host, and saves a screenshot per stage. Each stage
 //! waits (up to a limit) for what it expects, then acts.
 
+use clarp_core::chat_key::Session;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -316,7 +317,7 @@ fn step(out: &str) {
                 "the roster lists the Host's agents",
             );
             drop(engine);
-            app.engine.borrow_mut().select("rachel");
+            app.engine.borrow_mut().select(&Session::new("rachel"));
             crate::pump();
             advance();
         }
@@ -368,7 +369,7 @@ fn step(out: &str) {
             check(engine.error().is_empty() || refused_by_lane, &format!("no error: {:?} (from {:?})", engine.error(), engine.error_source()));
             drop(engine);
             shot(out, "05-replied");
-            app.engine.borrow_mut().select("mike");
+            app.engine.borrow_mut().select(&Session::new("mike"));
             crate::pump();
             advance();
         }
@@ -411,7 +412,7 @@ pub fn start_shot(path: String, session: String) {
         }
         if !chosen.get() {
             chosen.set(true);
-            app.engine.borrow_mut().select(&session);
+            app.engine.borrow_mut().select(&Session::new(&session));
             crate::pump();
             return;
         }

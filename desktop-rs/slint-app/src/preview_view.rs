@@ -164,7 +164,7 @@ pub fn follow(app: &App) {
     STATE.with(|slot| {
         if let Some(state) = slot.borrow_mut().as_mut() {
             state.versions.restart_allowed = restart;
-            state.versions.selected_session = session;
+            state.versions.selected_session = session.to_string();
             state.versions.selected_host = host;
         }
     });

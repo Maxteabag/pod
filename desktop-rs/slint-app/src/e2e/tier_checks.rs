@@ -1,5 +1,6 @@
 //! slint-app/tests/check.sh tiers. Real software-rendered controls, synthetic
 //! loopback Host. Only its snapshot can confirm that a selection took effect.
+use clarp_core::chat_key::Session;
 use std::time::Duration;
 
 use super::{
@@ -468,7 +469,7 @@ pub(super) fn run(out: String) {
                     "new chat tier switch clears unsupported effort");
                 check(posts("/agent-llm").len() == 3, "no duplicate writes");
                 crate::launch_view::close_instant(&app_now(), window);
-                app_now().engine.borrow_mut().select("mike");
+                app_now().engine.borrow_mut().select(&Session::new("mike"));
                 crate::pump();
                 true
             }),

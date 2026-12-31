@@ -19,6 +19,8 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use clarp_core::all_hosts;
+use clarp_core::chat_key::Session;
+use clarp_core::panes::Content;
 use clarp_core::roster::Roster;
 use clarp_core::settings::{Settings, normalized_base_url};
 use serde_json::Value;
@@ -92,26 +94,26 @@ impl Engine {
 
     /// For a peer chat: Some(its peer engine and its own session), or
     /// Some(None) when that Host is not read. None for the primary's chats.
-    pub(crate) fn peer_ref<'s>(&self, session: &'s str) -> Option<Option<(&Engine, &'s str)>> {
+    pub(crate) fn peer_ref(&self, session: &str) -> Option<Option<(&Engine, Session)>> {
         let (server_id, local) = all_hosts::split(session)?;
-        Some(self.peers.list.iter().find(|p| p.server_id == server_id).map(|p| (&*p.engine, local)))
+        Some(self.peers.list.iter().find(|p| p.server_id == server_id).map(|p| (&*p.engine, Session::new(local))))
     }
 
-    pub(crate) fn peer_mut<'s>(&mut self, session: &'s str) -> Option<Option<(&mut Engine, &'s str)>> {
+    pub(crate) fn peer_mut(&mut self, session: &str) -> Option<Option<(&mut Engine, Session)>> {
         let (server_id, local) = all_hosts::split(session)?;
-        Some(self.peers.list.iter_mut().find(|p| p.server_id == server_id).map(|p| (&mut *p.engine, local)))
+        Some(self.peers.list.iter_mut().find(|p| p.server_id == server_id).map(|p| (&mut *p.engine, Session::new(local))))
     }
 
     /// The peer holding a decision or artifact (by its id): one of its
     /// Updates, or an older one its agent's publications listed.
-    pub(crate) fn owner_mut(&mut self, id: &str) -> Option<Option<(&mut Engine, &str)>> {
+    pub(crate) fn owner_mut(&mut self, id: &str) -> Option<Option<(&mut Engine, Session)>> {
         let server_id = self.owner_server(id)?;
-        Some(self.peers.list.iter_mut().find(|p| p.server_id == server_id).map(|p| (&mut *p.engine, "")))
+        Some(self.peers.list.iter_mut().find(|p| p.server_id == server_id).map(|p| (&mut *p.engine, Session::default())))
     }
 
-    pub(crate) fn owner_ref(&self, id: &str) -> Option<Option<(&Engine, &str)>> {
+    pub(crate) fn owner_ref(&self, id: &str) -> Option<Option<(&Engine, Session)>> {
         let server_id = self.owner_server(id)?;
-        Some(self.peers.list.iter().find(|p| p.server_id == server_id).map(|p| (&*p.engine, "")))
+        Some(self.peers.list.iter().find(|p| p.server_id == server_id).map(|p| (&*p.engine, Session::default())))
     }
 
     fn owner_server(&self, id: &str) -> Option<String> {
@@ -125,19 +127,19 @@ impl Engine {
     }
 
     /// The peer whose turn queue is loaded.
-    pub(crate) fn queue_peer_mut(&mut self) -> Option<Option<(&mut Engine, &str)>> {
+    pub(crate) fn queue_peer_mut(&mut self) -> Option<Option<(&mut Engine, Session)>> {
         if self.peers.queue_peer.is_empty() {
             return None;
         }
         let server_id = self.peers.queue_peer.clone();
-        Some(self.peers.list.iter_mut().find(|p| p.server_id == server_id).map(|p| (&mut *p.engine, "")))
+        Some(self.peers.list.iter_mut().find(|p| p.server_id == server_id).map(|p| (&mut *p.engine, Session::default())))
     }
 
-    pub(crate) fn queue_peer_ref(&self) -> Option<Option<(&Engine, &str)>> {
+    pub(crate) fn queue_peer_ref(&self) -> Option<Option<(&Engine, Session)>> {
         if self.peers.queue_peer.is_empty() {
             return None;
         }
-        Some(self.peers.list.iter().find(|p| p.server_id == self.peers.queue_peer).map(|p| (&*p.engine, "")))
+        Some(self.peers.list.iter().find(|p| p.server_id == self.peers.queue_peer).map(|p| (&*p.engine, Session::default())))
     }
 
     /// A turn queue is loaded for `session`: on its peer, or here.
@@ -166,7 +168,7 @@ impl Engine {
 
     /// Opens a peer's chat: this engine selects it (panes, Ctrl+R), its own
     /// Host opens it. False for the primary's chats.
-    pub(crate) fn select_on_peer(&mut self, session: &str, restoring: bool) -> bool {
+    pub(crate) fn select_on_peer(&mut self, session: &Session, restoring: bool) -> bool {
         let Some((server_id, local)) = all_hosts::split(session) else {
             // A primary chat: no peer has a chat open any more.
             for peer in &mut self.peers.list {
@@ -175,17 +177,17 @@ impl Engine {
             return false;
         };
         self.waiting_for_session_choice = false;
-        if self.selected != session {
+        if self.selected != *session {
             self.cancel_pending_focus();
-            self.selected = session.to_owned();
+            self.selected = session.clone();
             self.changes.push(Change::Selection);
-            if self.panes.tree.active_session() != session {
-                self.with_panes(|panes| panes.set_active_session(session));
+            if self.panes.tree.active_session() != *session {
+                self.with_panes(|panes| panes.set_active_chat(session));
             }
         }
         for peer in &mut self.peers.list {
             if peer.server_id == server_id {
-                peer.engine.open_session(local, restoring);
+                peer.engine.open_session(&Session::new(local), restoring);
             } else {
                 peer.engine.take_chat_selection();
             }
@@ -275,7 +277,7 @@ impl Engine {
         self.take_chat_selection();
         self.changes.push(Change::Selection);
         if let Some(first) = self.roster.first_session().map(str::to_owned) {
-            self.open_session(&first, false);
+            self.open_session(&Session::new(&first), false);
         }
     }
 
@@ -518,12 +520,12 @@ impl Engine {
                 p.engine.roster.first_session().map(|s| all_hosts::qualify(&p.server_id, s)))
         };
         if let Some(session) = session {
-            self.open_session(&session, false);
+            self.open_session(&Session::new(&session), false);
         } else if url != self.base_url {
             self.connect_to_server(url, "");
         } else {
             self.take_chat_selection();
-            self.with_panes(|panes| panes.set_active_session(""));
+            self.with_panes(|panes| panes.set_active_chat(Content::Empty));
             self.changes.push(Change::Selection);
         }
     }
@@ -534,26 +536,26 @@ impl Engine {
         if server_id.is_empty() || std::mem::replace(&mut self.peers.list[index].handed_over, true) {
             return;
         }
-        let shown: Vec<String> = self
+        let shown: Vec<Session> = self
             .panes
             .tree
             .visible_sessions()
             .into_iter()
             .filter(|s| all_hosts::split(s).is_some_and(|(id, _)| id == server_id))
-            .map(str::to_owned)
+            .cloned()
             .collect();
         let selected = self.selected.clone();
         let engine = &mut self.peers.list[index].engine;
         engine.live.shown = shown.iter().filter_map(|s| all_hosts::split(s)).map(|(_, local)| local.to_owned()).collect();
         for session in &shown {
             if *session != selected {
-                engine.open_log(all_hosts::split(session).map_or("", |(_, l)| l));
+                engine.open_log(&Session::new(all_hosts::split(session).map_or("", |(_, l)| l)));
             }
         }
         if let Some((id, local)) = all_hosts::split(&selected)
             && id == server_id
         {
-            engine.open_session(local, true);
+            engine.open_session(&Session::new(local), true);
         }
     }
 

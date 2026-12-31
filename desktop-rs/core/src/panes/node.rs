@@ -4,7 +4,7 @@ use fancy_regex::Regex;
 use serde_json::{Value, json};
 
 use crate::json::Object;
-use super::{MAXIMUM_DEPTH, MAXIMUM_PANES, is_artifact_session};
+use super::{Content, MAXIMUM_DEPTH, MAXIMUM_PANES, PaneArea};
 
 pub(super) fn clamped_ratio(ratio: f64) -> f64 {
     ratio.clamp(0.15, 0.85)
@@ -12,13 +12,13 @@ pub(super) fn clamped_ratio(ratio: f64) -> f64 {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Node {
-    Leaf { id: String, session: String },
+    Leaf { id: String, content: Content },
     Split { id: String, direction: String, ratio: f64, first: Box<Node>, second: Box<Node> },
 }
 
 impl Node {
-    pub(super) fn leaf(id: String, session: String) -> Self {
-        Self::Leaf { id, session }
+    pub(super) fn leaf(id: String, content: Content) -> Self {
+        Self::Leaf { id, content }
     }
 
     pub fn id(&self) -> &str {
@@ -74,9 +74,26 @@ impl Node {
         }
     }
 
+    /// Every pane's ID and what it shows, in layout order.
+    pub(super) fn contents(&self) -> Vec<(&str, &Content)> {
+        self.leaves()
+            .into_iter()
+            .filter_map(|leaf| match leaf {
+                Self::Leaf { id, content } => Some((id.as_str(), content)),
+                Self::Split { .. } => None,
+            })
+            .collect()
+    }
+
     pub fn serialize(&self) -> Value {
         match self {
-            Self::Leaf { id, session } => json!({"id": id, "kind": "leaf", "session": session}),
+            Self::Leaf { id, content } => {
+                let mut leaf = Object::new();
+                leaf.insert("id".into(), json!(id));
+                leaf.insert("kind".into(), json!("leaf"));
+                content.save(&mut leaf);
+                Value::Object(leaf)
+            }
             Self::Split { id, direction, ratio, first, second } => json!({
                 "id": id, "kind": "split", "direction": direction, "ratio": ratio,
                 "first": first.serialize(), "second": second.serialize(),
@@ -113,7 +130,7 @@ impl Node {
     fn split_leaf(&mut self, target: &str, direction: &str, new_leaf: Node, split_id: String) -> bool {
         match self {
             Self::Leaf { id, .. } if id == target => {
-                let old = std::mem::replace(self, Node::leaf(String::new(), String::new()));
+                let old = std::mem::replace(self, Node::leaf(String::new(), Content::Empty));
                 *self = Self::Split {
                     id: split_id,
                     direction: direction.to_owned(),
@@ -135,36 +152,29 @@ impl Node {
     }
 
     /// Swap two leaves' positions in the split tree while keeping each leaf's
-    /// `id` and `session` intact (moving one pane into the other's slot).
+    /// `id` and content intact (moving one pane into the other's slot).
     pub(super) fn swap_leaves(&mut self, first_id: &str, second_id: &str) -> bool {
         if first_id.is_empty() || second_id.is_empty() || first_id == second_id {
             return false;
         }
-        let Some(Node::Leaf { session: first_session, .. }) = self.find_leaf(first_id).cloned() else {
+        let (Some(first_leaf), Some(second_leaf)) =
+            (self.find_leaf(first_id).cloned(), self.find_leaf(second_id).cloned())
+        else {
             return false;
         };
-        let Some(Node::Leaf { session: second_session, .. }) = self.find_leaf(second_id).cloned() else {
-            return false;
-        };
-        fn replace(node: &mut Node, a_id: &str, a_sess: &str, b_id: &str, b_sess: &str) {
+        fn replace(node: &mut Node, a: &Node, b: &Node) {
             match node {
-                Node::Leaf { id, session } => {
-                    if id == a_id {
-                        *id = b_id.to_owned();
-                        *session = b_sess.to_owned();
-                    } else if id == b_id {
-                        *id = a_id.to_owned();
-                        *session = a_sess.to_owned();
-                    }
-                }
+                Node::Leaf { id, .. } if id == a.id() => *node = b.clone(),
+                Node::Leaf { id, .. } if id == b.id() => *node = a.clone(),
+                Node::Leaf { .. } => {}
                 Node::Split { first, second, .. } => {
-                    replace(first, a_id, a_sess, b_id, b_sess);
-                    replace(second, a_id, a_sess, b_id, b_sess);
+                    replace(first, a, b);
+                    replace(second, a, b);
                 }
             }
         }
         let mut candidate = self.clone();
-        replace(&mut candidate, first_id, &first_session, second_id, &second_session);
+        replace(&mut candidate, &first_leaf, &second_leaf);
         if !candidate.fits_layout() {
             return false;
         }
@@ -215,23 +225,24 @@ impl Node {
         true
     }
 
-    /// Return a copy of this tree with ephemeral `artifact:` leaves removed so
+    /// The panes that hold the artifact panel.
+    pub(super) fn artifact_panes(&self) -> Vec<String> {
+        self.contents()
+            .into_iter()
+            .filter(|(_, content)| **content == Content::Artifact)
+            .map(|(id, _)| id.to_owned())
+            .collect()
+    }
+
+    /// Return a copy of this tree with ephemeral artifact leaves removed so
     /// saved layouts remain clean across restarts and older clients.
     pub(super) fn without_artifact_leaves(&self) -> Node {
         let mut copy = self.clone();
-        let artifact_ids: Vec<String> = copy
-            .leaves()
-            .into_iter()
-            .filter_map(|leaf| match leaf {
-                Node::Leaf { id, session } if is_artifact_session(session) => Some(id.clone()),
-                _ => None,
-            })
-            .collect();
-        for id in artifact_ids {
+        for id in self.artifact_panes() {
             if copy.leaves().len() > 1 {
                 copy.close(&id);
-            } else if let Some(Node::Leaf { session, .. }) = copy.find_mut(&id) {
-                session.clear();
+            } else if let Some(Node::Leaf { content, .. }) = copy.find_mut(&id) {
+                *content = Content::Empty;
             }
         }
         copy
@@ -241,11 +252,11 @@ impl Node {
     pub(super) fn close(&mut self, target: &str) -> bool {
         let Self::Split { first, second, .. } = self else { return false };
         if first.is_leaf() && first.id() == target {
-            *self = std::mem::replace(second.as_mut(), Node::leaf(String::new(), String::new()));
+            *self = std::mem::replace(second.as_mut(), Node::leaf(String::new(), Content::Empty));
             return true;
         }
         if second.is_leaf() && second.id() == target {
-            *self = std::mem::replace(first.as_mut(), Node::leaf(String::new(), String::new()));
+            *self = std::mem::replace(first.as_mut(), Node::leaf(String::new(), Content::Empty));
             return true;
         }
         first.close(target) || second.close(target)
@@ -286,15 +297,10 @@ impl Node {
         }
     }
 
-    pub(super) fn layout(&self, x: f64, y: f64, width: f64, height: f64, panes: &mut Vec<Object>, splits: &mut Vec<Object>) {
+    pub(super) fn layout(&self, x: f64, y: f64, width: f64, height: f64, panes: &mut Vec<PaneArea>, splits: &mut Vec<Object>) {
         match self {
-            Self::Leaf { .. } => {
-                let mut pane = self.serialize().as_object().cloned().unwrap_or_default();
-                pane.insert("x".into(), json!(x));
-                pane.insert("y".into(), json!(y));
-                pane.insert("width".into(), json!(width));
-                pane.insert("height".into(), json!(height));
-                panes.push(pane);
+            Self::Leaf { id, content } => {
+                panes.push(PaneArea { id: id.clone(), content: content.clone(), x, y, width, height, shown: true });
             }
             Self::Split { id, direction, ratio, first, second } => {
                 splits.push(
@@ -316,7 +322,7 @@ impl Node {
         }
     }
 
-    pub(super) fn panes(&self) -> Vec<Object> {
+    pub(super) fn panes(&self) -> Vec<PaneArea> {
         let (mut panes, mut splits) = (Vec::new(), Vec::new());
         self.layout(0.0, 0.0, 1.0, 1.0, &mut panes, &mut splits);
         panes
@@ -341,24 +347,12 @@ pub(super) fn text(value: Option<&Value>) -> String {
 /// Rebuild a tree from saved JSON, rejecting anything malformed, deeper than
 /// 8 levels or with more than 16 panes. Tracks the highest numeric id.
 pub fn deserialize(value: &Value, depth: usize, leaf_count: &mut usize, highest: &mut u64) -> Option<Node> {
-    decode(value, depth, MAXIMUM_DEPTH, leaf_count, highest)
+    decode(value, depth, leaf_count, highest)
 }
 
-pub(super) fn has_reader(value: &Value) -> bool {
-    value.get("session").and_then(Value::as_str).is_some_and(is_artifact_session)
-        || value.get("first").is_some_and(has_reader)
-        || value.get("second").is_some_and(has_reader)
-}
-
-/// Only for live tabs previously built by PaneTree. A temporary reader can
-/// add a split below the deepest saved chat. Keep disk input on deserialize.
-pub(super) fn live_layout(value: &Value, leaf_count: &mut usize, highest: &mut u64) -> Option<Node> {
-    decode(value, 0, MAXIMUM_DEPTH + usize::from(has_reader(value)), leaf_count, highest)
-}
-
-fn decode(value: &Value, depth: usize, limit: usize, leaf_count: &mut usize, highest: &mut u64) -> Option<Node> {
+fn decode(value: &Value, depth: usize, leaf_count: &mut usize, highest: &mut u64) -> Option<Node> {
     static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:pane|split)-(\d+)$").expect("pattern"));
-    if depth > limit {
+    if depth > MAXIMUM_DEPTH {
         return None;
     }
     let id = text(value.get("id"));
@@ -373,12 +367,12 @@ fn decode(value: &Value, depth: usize, limit: usize, leaf_count: &mut usize, hig
         if *leaf_count > MAXIMUM_PANES {
             return None;
         }
-        return Some(Node::leaf(id, text(value.get("session"))));
+        return Some(Node::leaf(id, Content::saved(value)));
     }
     let direction = if text(value.get("direction")) == "horizontal" { "horizontal" } else { "vertical" };
     let ratio = clamped_ratio(variant_double(value.get("ratio"), 0.5));
-    let first = decode(value.get("first").unwrap_or(&Value::Null), depth + 1, limit, leaf_count, highest)?;
-    let second = decode(value.get("second").unwrap_or(&Value::Null), depth + 1, limit, leaf_count, highest)?;
+    let first = decode(value.get("first").unwrap_or(&Value::Null), depth + 1, leaf_count, highest)?;
+    let second = decode(value.get("second").unwrap_or(&Value::Null), depth + 1, leaf_count, highest)?;
     Some(Node::Split { id, direction: direction.into(), ratio, first: Box::new(first), second: Box::new(second) })
 }
 

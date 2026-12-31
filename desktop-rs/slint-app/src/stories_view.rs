@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use clarp_core::chat_key::Session;
 use clarp_core::stories::{StepOutcome, StorySlide, StoryViewerNavigator};
 use clarp_engine::Change;
 use clarp_presenter::stories::{
@@ -432,7 +433,7 @@ fn open_active_chat(app: &Rc<App>, window: &AppWindow) {
     if window.get_surface() != "chats" {
         window.set_surface("chats".into());
     }
-    app.engine.borrow_mut().select(&slide.session);
+    app.engine.borrow_mut().select(&Session::new(&slide.session));
     crate::app::events::pump_opened(app, &slide.session);
 }
 
@@ -442,7 +443,7 @@ fn send_reply(app: &Rc<App>, window: &AppWindow, text: &str) {
         return;
     }
     let Some(slide) = active_slide() else { return };
-    app.engine.borrow_mut().send_to(&slide.session, trimmed, false);
+    app.engine.borrow_mut().send_to(&Session::new(&slide.session), trimmed, false);
     pump_now(app);
     let bridge = window.global::<StoryViewerBridge>();
     bridge.set_reply_text("".into());

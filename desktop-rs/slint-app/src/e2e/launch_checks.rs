@@ -3,6 +3,7 @@
 
 mod queue;
 
+use clarp_core::chat_key::Session;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -31,7 +32,7 @@ fn names(window: &crate::AppWindow) -> Vec<String> {
 }
 
 fn selected(app: &crate::App) -> String {
-    app.engine.borrow().selected_session().to_owned()
+    app.engine.borrow().selected_session().to_string()
 }
 
 fn waited(elapsed: Duration, millis: u64) -> bool {
@@ -727,7 +728,7 @@ pub(super) fn agent_dialogs_check(out: String) {
             check(bridge == [json!(desktop), json!("--agent-terminal"), json!("rachel"), json!("--host"), json!(host)],
                 &format!("the same desktop bridges to the selected Host and agent: {bridge:?}"));
             check(app.engine.borrow().error().is_empty(), &format!("without an error: {:?}", app.engine.borrow().error()));
-            app.engine.borrow_mut().select("mike");
+            app.engine.borrow_mut().select(&Session::new("mike"));
             crate::pump();
             true
         })),

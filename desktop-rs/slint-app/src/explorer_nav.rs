@@ -8,6 +8,7 @@
 //! bursts trigger at most one `engine.preview_chat` + `pump_now` after movement
 //! pauses.
 
+use clarp_core::chat_key::Session;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
@@ -79,7 +80,7 @@ fn fire_preview(generation: u64) {
         return;
     }
     app.previewing.set(true);
-    app.engine.borrow_mut().preview_chat(&target);
+    app.engine.borrow_mut().preview_chat(&Session::new(&target));
     crate::app::events::pump_opened(&app, &target);
     app.previewing.set(false);
     window.set_sidebar_cursor(target.as_str().into());

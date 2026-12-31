@@ -8,6 +8,7 @@
 
 mod focus;
 
+use clarp_core::chat_key::Session;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -112,7 +113,7 @@ pub(super) fn codeblocks_check(out: String) {
             }
             app.engine.borrow_mut().set_reading_theme(&theme);
             check(control("/__control/turns", &turns).is_ok(), "the Host takes the chat with code and a wide table");
-            app.engine.borrow_mut().select("rachel");
+            app.engine.borrow_mut().select(&Session::new("rachel"));
             crate::pump();
             true
         })),

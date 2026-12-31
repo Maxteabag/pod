@@ -1,6 +1,7 @@
 //! Drive the real switches, merged rows and pump with a parked runtime.
 //! Keyring results are supplied in the order the window observes them.
 
+use clarp_core::chat_key::Session;
 use clarp_core::hosts;
 use serde_json::json;
 
@@ -365,7 +366,7 @@ fn removing_a_saved_computer_ends_its_reading_and_its_chats() {
     }
     app.pump();
     publish(&mut app, "sheet");
-    app.open_session(CHAT, false);
+    app.open_session(&Session::new(CHAT), false);
     app.load_turn_queue(CHAT);
     assert!(app.roster().find(CHAT).is_some());
     let kept = app.peers.list.iter().find(|p| p.url == C).unwrap().engine.api.media_generation();

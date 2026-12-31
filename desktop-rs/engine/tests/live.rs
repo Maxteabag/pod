@@ -5,6 +5,7 @@
 
 mod common;
 
+use clarp_core::chat_key::Session;
 use clarp_engine::Change;
 use common::{Driver, Host};
 use serde_json::{Value, json};
@@ -23,7 +24,7 @@ fn without_the_feature_the_desktop_keeps_to_the_log() {
     let mut d = Driver::new(&host.base);
     d.connect();
     assert!(!d.engine.live_items());
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("rachel's log", |e| e.conversation("rachel").is_some_and(|c| c.len() == 2));
     // A live event the Host would not send to an old client changes nothing.
     host.control("/__control/live-replay", json!({"fixture": "turn-full"}));
@@ -43,7 +44,7 @@ fn an_open_chat_subscribes_fetches_its_snapshot_and_follows_the_stream() {
     d.connect();
     assert!(d.engine.live_items());
     assert!(events_queries(&host).iter().all(|q| q.get("live").is_some()), "every stream asks for live ops: {:?}", events_queries(&host));
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("the snapshot", |e| e.live_view("rachel").is_some_and(|v| v.lseq() == Some(0)));
     // Once on opening, once more when the stream reopened listing the chat
     // (what happened between the two was not sent).
@@ -72,7 +73,7 @@ fn an_open_chat_subscribes_fetches_its_snapshot_and_follows_the_stream() {
     host.control("/__control/event", json!({"type": "agent-roster", "session": "rachel"}));
     d.until("the event", |_| host.requests("GET", "/agents/snapshot").len() > snapshots);
     let connection_changes = d.changes.iter().filter(|c| **c == Change::Connection).count();
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("the stream asks for both", |_| events_queries(&host).iter().any(|q| q.get("live") == Some(&json!("mike,rachel"))));
     let reopened = host.requests("GET", "/events").last().cloned().unwrap();
     assert!(!reopened["last_event_id"].as_str().unwrap_or_default().is_empty(), "resumed by event id: {reopened}");
@@ -87,7 +88,7 @@ fn a_gap_recovers_from_get_live() {
     host.control("/__control/live", json!({"on": true}));
     let mut d = Driver::new(&host.base);
     d.connect();
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("the subscription", |e| e.live_view("rachel").is_some_and(|v| v.lseq() == Some(0)) && events_queries(&host).iter().any(|q| q.get("live") == Some(&json!("rachel"))));
     d.settle(std::time::Duration::from_millis(300));
     // lseq 3 never arrives: the desktop asks for the snapshot.
@@ -115,7 +116,7 @@ fn a_dropped_stream_asks_for_the_snapshot_again() {
     host.control("/__control/live", json!({"on": true}));
     let mut d = Driver::new(&host.base);
     d.connect();
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("the snapshot", |e| e.live_view("rachel").is_some_and(|v| v.lseq() == Some(0)));
     d.until("the snapshot after the stream reopened", |_| host.requests("GET", "/live").len() >= 2);
     d.settle(std::time::Duration::from_millis(300));
@@ -135,7 +136,7 @@ fn turning_the_feature_on_and_reconnecting_follows_the_open_chat() {
     let host = Host::start("live-later");
     let mut d = Driver::new(&host.base);
     d.connect();
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("rachel's log", |e| e.conversation("rachel").is_some_and(|c| c.len() == 2));
     host.control("/__control/live", json!({"on": true}));
     d.engine.reconnect();
@@ -157,7 +158,7 @@ fn a_flag_without_live_events_keeps_the_old_activity() {
     let mut d = Driver::new(&host.base);
     d.connect();
     assert!(d.engine.live_items());
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("the empty snapshot", |e| e.live_view("rachel").is_some_and(|v| v.lseq() == Some(0)));
     assert!(!d.engine.live_active("rachel"), "an idle, empty snapshot does not take the chat over");
     // Events sent while the stream reopens to list the chat are not sent.
@@ -200,12 +201,12 @@ fn every_shown_pane_and_the_selected_chat_stay_live_and_only_the_rest_is_capped(
     d.connect();
     add_agents(&host, &mut d, &["p1", "p2", "p3", "p4", "b1", "b2", "b3", "b4", "b5", "b6"]);
     // Four panes shown, then a fifth to browse in.
-    d.engine.select("p1");
+    d.engine.select(&Session::new("p1"));
     for session in ["p2", "p3", "p4", "b1"] {
-        d.engine.with_panes(|p| p.split_active("vertical", session));
+        d.engine.with_panes(|p| p.split_active("vertical", &Session::new(session)));
     }
     for session in ["b2", "b3", "b4", "b5", "b6"] {
-        d.engine.select(session);
+        d.engine.select(&Session::new(session));
     }
     // Every shown pane and the selected chat keep their live view; of the
     // chats browsed past, only the four opened last stay on the stream.
@@ -216,7 +217,7 @@ fn every_shown_pane_and_the_selected_chat_stay_live_and_only_the_rest_is_capped(
     }
     assert!(d.engine.live_view("b1").is_none(), "b1 was let go");
     // Opened again, it is watched again, and the one opened longest ago goes.
-    d.engine.select("b1");
+    d.engine.select(&Session::new("b1"));
     d.until("b1 is watched again", |_| asked_for(&host, 0, &["p1", "p2", "p3", "p4", "b1", "b6", "b5", "b4", "b3"]));
     assert!(d.engine.live_view("b2").is_none(), "b2 was let go");
     for session in ["p1", "p2", "p3", "p4"] {
@@ -232,7 +233,7 @@ fn after_a_reconnect_the_selected_chat_and_the_ones_opened_last_stay_live() {
     d.connect();
     add_agents(&host, &mut d, &["c1", "c2", "c3", "c4", "c5", "c6"]);
     for session in ["c1", "c2", "c3", "c4", "c5", "c6", "c2"] {
-        d.engine.select(session);
+        d.engine.select(&Session::new(session));
     }
     let watched = ["c2", "c3", "c4", "c5", "c6"];
     let held = |d: &Driver| -> Vec<&str> { ["c1", "c2", "c3", "c4", "c5", "c6"].into_iter().filter(|s| d.engine.live_view(s).is_some()).collect() };

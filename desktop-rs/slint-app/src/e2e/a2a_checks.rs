@@ -5,6 +5,7 @@
 //! the end, and it stays open when the chat is presented again. Shot in a
 //! light and a dark theme.
 
+use clarp_core::chat_key::Session;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -61,7 +62,7 @@ pub fn a2a_check(out: String) {
             }
             if !opened {
                 app.engine.borrow_mut().set_reading_theme("paper");
-                app.engine.borrow_mut().select("rachel");
+                app.engine.borrow_mut().select(&Session::new("rachel"));
                 crate::pump();
                 opened = true;
             }
@@ -205,7 +206,7 @@ pub fn a2a_check(out: String) {
                 return false;
             }
             shot(&out4, "a2a-04-open-dark");
-            app.engine.borrow_mut().select("mike");
+            app.engine.borrow_mut().select(&Session::new("mike"));
             crate::pump();
             true
         })),
@@ -213,7 +214,7 @@ pub fn a2a_check(out: String) {
             if elapsed < Duration::from_millis(600) {
                 return false;
             }
-            app.engine.borrow_mut().select("rachel");
+            app.engine.borrow_mut().select(&Session::new("rachel"));
             crate::pump();
             true
         })),

@@ -4,6 +4,7 @@
 
 mod common;
 
+use clarp_core::chat_key::Session;
 use std::time::Duration;
 
 use clarp_engine::Change;
@@ -28,7 +29,7 @@ fn selecting_focuses_the_host_and_server_focus_moves_with_other_clients() {
     let host = Host::start("focus");
     let mut d = Driver::new(&host.base);
     d.connect();
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("mike opens", |e| e.conversation("mike").is_some_and(|c| !c.rows().is_empty()));
     // The select and the transcript fetch go out together; either may land first.
     let selected = || host.requests("POST", "/select").last().is_some_and(|r| r["body"]["session"] == "mike");
@@ -133,7 +134,7 @@ fn stopping_a_turn_and_the_states_a_chat_shows() {
     }
     host.control("/__control/event", json!({"type": "queue-updated", "session": "rachel", "queue_depth": 2, "queue_revision": 5}));
     d.until("the queue shows", |e| e.queue_count("rachel") == 2);
-    d.engine.stop_session("rachel");
+    d.engine.stop_session(&Session::new("rachel"));
     d.until("stop sent", |_| !host.requests("POST", "/stop").is_empty());
     assert_eq!(host.requests("POST", "/stop")[0]["body"]["session"], "rachel");
 }
@@ -147,7 +148,7 @@ fn a_stop_says_what_the_host_committed_and_who_stopped_it() {
     d.until("theo listed", |e| e.roster().find("theo-97e5").is_some());
     host.control("/__control/stop", json!({"respond": {"ok": true, "terminated": 1, "stop_actor": "agent:theo-97e5",
         "stop_actor_verified": true, "stop_reason": "Pebble busy with no process", "queue_paused": true, "goals_paused": 1}}));
-    d.engine.stop_session("rachel");
+    d.engine.stop_session(&Session::new("rachel"));
     d.until("the receipt", |e| !e.stop_notice("rachel").is_empty());
     assert_eq!(d.engine.stop_notice("rachel"), "Stopped by Theo: Pebble busy with no process, 1 goal paused", "nothing waits: the queue is not named");
     // Its own state row, trailing the answer, does not replace the effects.
@@ -165,14 +166,14 @@ fn a_stop_says_what_the_host_committed_and_who_stopped_it() {
     host.control("/__control/event", json!({"type": "agent-state", "session": "rachel", "kind": "thinking", "ts": chrono_now() + 2}));
     d.until("cleared again", |e| e.stop_notice("rachel").is_empty());
     host.control("/__control/stop", json!({"respond": {"ok": true, "terminated": 1}}));
-    d.engine.stop_session("rachel");
+    d.engine.stop_session(&Session::new("rachel"));
     d.until("the older receipt", |e| !e.stop_notice("rachel").is_empty());
     assert_eq!(d.engine.stop_notice("rachel"), "Stopped. Some of the work may be done.");
     // The runtime refused: no line, only the error.
     host.control("/__control/event", json!({"type": "agent-state", "session": "rachel", "kind": "thinking", "ts": chrono_now() + 3}));
     d.until("cleared once more", |e| e.stop_notice("rachel").is_empty());
     host.control("/__control/stop", json!({"respond": {"ok": true, "terminated": 0, "stop_actor": "user", "stop_actor_verified": true, "stop_reason": ""}}));
-    d.engine.stop_session("rachel");
+    d.engine.stop_session(&Session::new("rachel"));
     d.until("the error", |e| e.error() == "Stop did not take effect");
     assert!(d.engine.stop_notice("rachel").is_empty());
 }
@@ -185,7 +186,7 @@ fn a_host_that_tells_the_stop_in_a_sentence_is_shown_its_sentence() {
     d.connect();
     host.control("/__control/stop", json!({"respond": {"ok": true, "terminated": 1, "stop_actor": "user", "stop_actor_verified": true,
         "queue_paused": true, "goals_paused": 0, "text": "Stopped. 1 message waits; send one to go on."}}));
-    d.engine.stop_session("rachel");
+    d.engine.stop_session(&Session::new("rachel"));
     d.until("the receipt", |e| !e.stop_notice("rachel").is_empty());
     assert_eq!(d.engine.stop_notice("rachel"), "Stopped. 1 message waits; send one to go on.");
     // A Stop from elsewhere: the detail's sentence.
@@ -210,7 +211,7 @@ fn a_host_without_the_sentence_keeps_the_desktops_own_line() {
     d.connect();
     host.control("/__control/stop", json!({"respond": {"ok": true, "terminated": 1, "stop_actor": "user", "stop_actor_verified": true,
         "stop_reason": "", "queue_paused": true, "goals_paused": 2, "text": "Stopped. You can keep chatting."}}));
-    d.engine.stop_session("rachel");
+    d.engine.stop_session(&Session::new("rachel"));
     d.until("the receipt", |e| !e.stop_notice("rachel").is_empty());
     assert_eq!(d.engine.stop_notice("rachel"), "2 goals paused");
 }

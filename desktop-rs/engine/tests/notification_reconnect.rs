@@ -3,6 +3,7 @@ mod common;
 #[path = "notification/turnover.rs"]
 mod turnover;
 
+use clarp_core::chat_key::Session;
 use clarp_engine::Change;
 use common::{Driver, Host};
 use serde_json::{Value, json};
@@ -51,7 +52,7 @@ fn a_replayed_decision_and_a_previously_closed_card_stay_quiet_after_restart() {
     {
         let mut d = Driver::with_transcript_cache(&host.base, &cache);
         d.connect();
-        d.engine.select("rachel");
+        d.engine.select(&Session::new("rachel"));
         let closed =
             json!({"type":"chat-read","session":"mike","agent_id":"a2","decision_id":"closed"});
         assert_eq!(popups(&mut d, &host, &[question("live"), closed]), ["live"]);
@@ -96,7 +97,7 @@ fn an_automatic_stream_reconnect_refreshes_the_notification_contract_before_focu
             "chat_cursor":{"latest":8,"read_through":6},"chat_cursor_message_id":"hidden"
         }}),
     );
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("selection log while handshake is held", |e| {
         e.conversation("mike").is_some_and(|c| !c.is_empty())
     });
@@ -121,7 +122,7 @@ fn an_automatic_stream_reconnect_refreshes_the_notification_contract_before_focu
             && host.requests("GET", "/server-info").len() > probes
             && e.roster().find("mike").is_some_and(|r| !r.unread)
     });
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("legacy select", |_| {
         host.requests("POST", "/select").len() == mutations + 2
     });
@@ -163,7 +164,7 @@ fn a_failed_first_stream_waits_for_the_new_contract_and_records_an_early_popup()
         host.control("/__control/agent",json!({"session":"rachel","set":{
             "chat_cursor":{"latest":4,"read_through":3},"chat_cursor_message_id":"not-yet-visible"
         }}));
-        d.engine.select("mike");
+        d.engine.select(&Session::new("mike"));
         d.until("loaded log during the failed first stream", |e| {
             e.conversation("mike").is_some_and(|c| !c.is_empty())
         });
@@ -203,7 +204,7 @@ fn a_failed_first_stream_waits_for_the_new_contract_and_records_an_early_popup()
     {
         let mut d = Driver::with_transcript_cache(&host.base, &cache);
         d.connect();
-        d.engine.select("mike");
+        d.engine.select(&Session::new("mike"));
         assert!(popups(&mut d, &host, &[event]).is_empty());
         assert!(d.engine.roster().find("rachel").unwrap().unread);
         assert!(host.requests("POST", "/chat-read").is_empty());
@@ -226,7 +227,7 @@ fn a_live_query_replacement_can_cross_an_upgrade_without_a_disconnect() {
         "/__control/chat-read-feature",
         json!({"enabled":true,"hold":true}),
     );
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until(
         "an uninterrupted replacement asks about the contract",
         |e| {
@@ -258,7 +259,7 @@ fn an_undone_question_accepts_a_new_choice_only_at_its_new_revision() {
     let host = Host::start_with("question-revision", &["--chat-read-cursor"]);
     let mut d = Driver::new(&host.base);
     d.connect();
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     let target = ("fake-host-1", "a2");
     let id = "refresh-choice";
     let path = "/decisions/refresh-choice/resolve";
@@ -342,7 +343,7 @@ fn the_first_successful_stream_must_confirm_a_legacy_selection_is_still_safe() {
         "/__control/chat-read-feature",
         json!({"enabled":true,"hold":true}),
     );
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("cached chat loaded before the live handshake", |e| {
         e.conversation("mike").is_some_and(|c| !c.is_empty())
     });
@@ -372,7 +373,7 @@ fn the_first_legacy_unread_survives_a_held_downgrade_handshake() {
     );
     let mut d = Driver::new(&host.base);
     d.connect();
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     assert!(!d.engine.roster().find("mike").unwrap().unread);
     host.control(
         "/__control/chat-read-feature",
@@ -399,7 +400,7 @@ fn the_first_legacy_unread_survives_a_held_downgrade_handshake() {
         e.roster().find("rachel").is_some_and(|a| a.muted)
     });
     assert!(d.engine.roster().find("mike").unwrap().unread);
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("legacy explicit read", |_| {
         host.requests("POST", "/select")
             .iter()
@@ -413,7 +414,7 @@ fn a_conflicting_first_alert_waits_for_a_fresh_roster_and_the_old_owner_stays_qu
     let host = Host::start_with("held-owner", &["--chat-read-cursor"]);
     let mut d = Driver::new(&host.base);
     d.connect();
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     let before = host.requests("GET", "/agents/snapshot").len();
     host.control("/__control/hold-roster", json!({"hold":true}));
     host.control(
@@ -494,7 +495,7 @@ fn a_read_that_beats_the_replacement_roster_survives_an_old_snapshot_and_restart
     {
         let mut d = Driver::with_transcript_cache(&host.base, &cache);
         d.connect();
-        d.engine.select("rachel");
+        d.engine.select(&Session::new("rachel"));
         assert_eq!(popups(&mut d, &host, &[old]).len(), 1);
         let before = host.requests("GET", "/agents/snapshot").len();
         host.control("/__control/hold-roster", json!({"hold":true}));
@@ -552,7 +553,7 @@ fn a_retired_owners_read_only_covers_its_own_popup() {
     let host = Host::start_with("former-banner", &["--chat-read-cursor"]);
     let mut d = Driver::new(&host.base);
     d.connect();
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     let first = question("former");
     assert_eq!(popups(&mut d, &host, &[first]), ["former"]);
     let old_order = d
@@ -608,7 +609,7 @@ fn keyboard_attention_waits_for_the_new_owners_question() {
     let host = Host::start_with("attention-owner", &["--chat-read-cursor"]);
     let mut d = Driver::new(&host.base);
     d.connect();
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     let item = json!({
         "id":"old","decision_id":"old","session":"mike","agent_id":"a2",
         "kind":"decision","title":"Continue?","revision":1
@@ -668,7 +669,7 @@ fn replay_history_is_migrated_once_and_never_rewritten_by_a_cursor_burst() {
             .unwrap();
         let mut d = Driver::with_transcript_cache(&host.base, &home);
         d.connect();
-        d.engine.select("rachel");
+        d.engine.select(&Session::new("rachel"));
         let file = std::fs::read_dir(cache.root())
             .unwrap()
             .filter_map(Result::ok)

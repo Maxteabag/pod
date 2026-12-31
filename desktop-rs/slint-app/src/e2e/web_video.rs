@@ -1,5 +1,6 @@
 //! Exercise the opt-in embedded decoder on a private X11 display.
 
+use clarp_core::chat_key::Session;
 use slint::ComponentHandle;
 
 use super::{
@@ -139,7 +140,7 @@ pub(super) fn run() {
                     .is_ok(),
                     "created a video in chat and the artifact library",
                 );
-                app.engine.borrow_mut().select("rachel");
+                app.engine.borrow_mut().select(&Session::new("rachel"));
                 app.engine.borrow_mut().load_artifacts_library();
                 crate::pump();
                 true

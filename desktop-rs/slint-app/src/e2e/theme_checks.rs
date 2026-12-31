@@ -8,6 +8,7 @@
 //! per theme use `tools/theme-shots.sh`. Wrapped quotes and tables also
 //! have their own geometry pass in `row-overlap`.
 
+use clarp_core::chat_key::Session;
 use std::time::Duration;
 
 use serde_json::json;
@@ -64,7 +65,7 @@ pub fn themes_check(out: String) {
                 app.engine.borrow_mut().set_reading_theme(first);
             }
             check(control("/__control/turns", &turns).is_ok(), "the Host takes the reading sample");
-            app.engine.borrow_mut().select("rachel");
+            app.engine.borrow_mut().select(&Session::new("rachel"));
             crate::pump();
             true
         })),

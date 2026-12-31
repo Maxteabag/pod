@@ -7,6 +7,7 @@ pub(super) use inspect::budget_backdrop;
 
 use std::{env, fs, rc::Rc, time::Duration};
 
+use clarp_core::chat_key::Session;
 use clarp_core::reading_theme;
 use serde_json::json;
 use slint::{ComponentHandle, ModelRc, VecModel, platform::Key};
@@ -166,7 +167,7 @@ impl Case {
             loaded.is_ok(),
             &format!("fake Host accepts itinerary {loaded:?}"),
         );
-        app.engine.borrow_mut().select("rachel");
+        app.engine.borrow_mut().select(&Session::new("rachel"));
         crate::pump();
         app.focus_composer();
     }

@@ -1,5 +1,6 @@
 //! `--check native-ui` uses a fake Host and the production Slint window.
 //! Click actual controls, type and navigate by key, then check the wire.
+use clarp_core::chat_key::Session;
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use serde_json::json;
 use slint::{ComponentHandle, Model, ModelRc, platform::Key};
@@ -215,7 +216,7 @@ pub(super) fn run(out: String) {
                 if app.engine.borrow().roster().find("native-lab").is_none() {
                     return false;
                 }
-                app.engine.borrow_mut().select("native-lab");
+                app.engine.borrow_mut().select(&Session::new("native-lab"));
                 crate::pump();
                 true
             }),

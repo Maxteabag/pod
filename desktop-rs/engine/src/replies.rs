@@ -1,6 +1,5 @@
 //! HTTP API reply routing (`handle_reply`, `handle_not_modified`, `handle_json`, `handle_failure`).
 
-
 use clarp_core::conversation::LoadKind;
 use clarp_core::json::{self, Object};
 use clarp_net::ApiReply;
@@ -538,6 +537,7 @@ impl Engine {
 #[cfg(test)]
 mod history_tests {
     use super::*;
+    use clarp_core::chat_key::Session;
     use serde_json::json;
 
     fn cached(session: &str) -> Engine {
@@ -554,7 +554,7 @@ mod history_tests {
             || {},
         )
         .unwrap();
-        engine.selected = session.into();
+        engine.selected = Session::new(session);
         engine.ensure_conversation(session);
         let tail = json!({"latest_revision":1, "conversation_id":"row", "turns":[
             {"role":"assistant","id":"reply","revision":1,"text":"Complete"}
@@ -642,7 +642,7 @@ mod history_tests {
             if viewport {
                 engine.reconcile_log(session, crate::viewport::Read::Delta);
             } else {
-                engine.open_log(session);
+                engine.open_log(&Session::new(session));
             }
             engine.handle_reply(failed(old));
             let (next, asked) = engine.outage.log_sent[session];
@@ -663,9 +663,10 @@ mod history_tests {
             assert!(!engine.viewport_streaming());
             // Select the chat beside an empty pane. The empty pane must
             // not upgrade this chat's queued delta to a full tail.
-            engine.panes.tree.split_active("vertical", session);
+            engine.panes.tree.split_active("vertical", &Session::new(session));
             let visible = engine.panes.tree.visible_sessions();
-            assert!(visible.contains(&"") && visible.contains(&session));
+            assert_eq!(visible, [session], "the empty pane shows no chat");
+            assert!(engine.panes.tree.pane_layout().iter().any(|p| p.content.chat().is_none()));
             assert!(!engine.live_kept_sessions().contains(""));
             assert!(engine.begin_log_request(session, mode));
             let page = engine.log_request_sent(session, kind);
@@ -700,7 +701,7 @@ mod history_tests {
     fn a_refused_current_delta_does_not_repeat_for_an_ordinary_update() {
         let session = "reed";
         let mut engine = cached(session);
-        engine.panes.tree.set_active_session(session);
+        engine.panes.tree.set_active_chat(&Session::new(session));
         engine.outage_stream_dropped();
         engine.connected = true;
         engine.outage_stream_connected();

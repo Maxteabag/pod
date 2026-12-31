@@ -19,6 +19,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use clarp_core::chat_key::Session;
 use clarp_core::mention::{self, Candidate};
 use clarp_core::tr;
 use clarp_engine::Engine;
@@ -307,12 +308,12 @@ pub fn open_model_popover(app: &Rc<App>, window: &AppWindow, pane_id: &str) {
         let session = app.session_of(pane_id);
         match engine.roster().find(&session) {
             Some(agent) => (
-                session,
+                session.to_string(),
                 agent.backend.clone(),
                 agent.model.clone(),
                 agent.effort.clone(),
             ),
-            None => (session, engine.last_backend(), String::new(), String::new()),
+            None => (session.to_string(), engine.last_backend(), String::new(), String::new()),
         }
     };
 
@@ -518,7 +519,7 @@ pub fn capture_or_paste(app: &Rc<App>, pane_id: &str) {
             clipboard::attach_image(&mut app.engine.borrow_mut(), &session, png);
             pump_now(&app);
         } else {
-            capture_screenshot(session);
+            capture_screenshot(session.to_string());
         }
     });
 }
@@ -532,7 +533,7 @@ fn capture_screenshot(target_session: String) {
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(app) = crate::app() {
                     if ok && out_path.is_file() {
-                        app.engine.borrow_mut().attach_file(&target_session, &out_path);
+                        app.engine.borrow_mut().attach_file(&Session::new(&target_session), &out_path);
                     } else {
                         // i18n: composer "+" menu notice when clipboard holds no image and no screen capture tool succeeded
                         app.engine.borrow_mut().report_error(&tr!(

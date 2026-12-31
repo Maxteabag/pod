@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use clarp_core::chat_key::Session;
 use clarp_core::tr;
 use clarp_engine::Change;
 use slint::{ComponentHandle, Model};
@@ -299,7 +300,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
                 return false;
             };
             let (composer, sidebar) = (app.active_report().composer_focused, window.get_sidebar_focused());
-            app.engine.borrow_mut().select(&next);
+            app.engine.borrow_mut().select(&Session::new(&next));
             pump_opened(app, &next);
             if sidebar {
                 window.set_sidebar_cursor(next.as_str().into());
@@ -329,7 +330,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             crate::explorer_nav::cancel_preview();
             let cursor = window.get_sidebar_cursor().to_string();
             if !cursor.is_empty() {
-                app.engine.borrow_mut().select(&cursor);
+                app.engine.borrow_mut().select(&Session::new(&cursor));
                 pump_opened(app, &cursor);
                 app.focus_composer();
             }
@@ -380,7 +381,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         }
         // Snooze: the explorer's row under the keyboard, else the open chat.
         "snooze-chat" | "snooze-chat-hour" | "snooze-chat-today" | "snooze-chat-morning" | "wake-chat" | "snooze-toggle" => {
-            let target = if window.get_sidebar_focused() && !window.get_sidebar_cursor().is_empty() { window.get_sidebar_cursor().to_string() } else { selected.clone() };
+            let target = if window.get_sidebar_focused() && !window.get_sidebar_cursor().is_empty() { window.get_sidebar_cursor().to_string() } else { selected.to_string() };
             if target.is_empty() || target.starts_with("pair:") {
                 return false;
             }
@@ -706,7 +707,7 @@ pub(super) fn focus_sidebar(app: &App, window: &AppWindow) {
     }
     window.set_sidebar_visible(true);
     let selected = app.engine.borrow().selected_session().to_owned();
-    window.set_sidebar_cursor(selected.into());
+    window.set_sidebar_cursor(selected.as_str().into());
     window.invoke_focus_sidebar();
 }
 

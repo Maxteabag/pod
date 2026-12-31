@@ -54,7 +54,7 @@ pub(super) fn open_video(app: &App, window: &crate::AppWindow, id: &str, request
         surface: window.get_surface(),
         overlay: window.get_overlay(),
         pane: app.active_id(),
-        active_session: app.active_session(),
+        active_session: app.active_session().to_string(),
         queued: Cell::new(false),
     })));
 }

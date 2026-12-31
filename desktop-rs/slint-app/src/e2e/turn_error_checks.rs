@@ -6,6 +6,7 @@
 //! words, a retry posts `/turn-retry` and shows itself done, Copy fills the
 //! clipboard, and the live failed turn shows one card until its notice lands.
 
+use clarp_core::chat_key::Session;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -77,7 +78,7 @@ pub fn turn_errors_check(out: String) {
     let stages: Vec<Stage> = vec![
         ("ready", Box::new(|app, _, _| {
             if app.engine.borrow().selected_session() != SESSION {
-                app.engine.borrow_mut().select(SESSION);
+                app.engine.borrow_mut().select(&Session::new(SESSION));
             }
             app.engine.borrow().conversation(SESSION).is_some_and(|c| !c.rows().is_empty())
         })),

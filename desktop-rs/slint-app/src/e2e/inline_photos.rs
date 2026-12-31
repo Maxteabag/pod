@@ -1,6 +1,7 @@
 //! --check inline-photos exercises mounted image models and real fake-Host GETs.
 pub(super) mod handshake;
 
+use clarp_core::chat_key::Session;
 use std::time::Duration;
 
 use serde_json::json;
@@ -199,7 +200,7 @@ pub(super) fn run(out: String) {
         })),
         ("split peer", Box::new(|app, _, _| {
             if app.engine.borrow().roster().find(PEER).is_none() { return false; }
-            app.engine.borrow_mut().with_panes(|p| p.split_active("vertical", PEER));
+            app.engine.borrow_mut().with_panes(|p| p.split_active("vertical", &clarp_core::chat_key::Session::new(PEER)));
             crate::pump();
             true
         })),
@@ -294,13 +295,13 @@ pub(super) fn upload_image(out: String) {
             if app.active_session() != "rachel" || app.engine.borrow().connection_state() != "live" { return false; }
             let mut engine = app.engine.borrow_mut();
             engine.set_shared_filesystem(false);
-            engine.attach_file("rachel", std::path::Path::new("../docs/readme-media/desktop.png"));
+            engine.attach_file(&Session::new("rachel"), std::path::Path::new("../docs/readme-media/desktop.png"));
             true
         })),
         ("send caption", Box::new(|app, _, _| {
             let mut engine = app.engine.borrow_mut();
-            if engine.uploading() || engine.attachments("rachel").is_empty() { return false; }
-            engine.send_composer("rachel", CAPTION, false)
+            if engine.uploading() || engine.attachments(&Session::new("rachel")).is_empty() { return false; }
+            engine.send_composer(&Session::new("rachel"), CAPTION, false)
         })),
     ];
     let unavailable = matches!(

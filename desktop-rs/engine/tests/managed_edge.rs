@@ -1,6 +1,7 @@
 //! Drive real draft, send, reconnect, poll and confirmation behavior.
 mod common;
 
+use clarp_core::chat_key::{ChatKey, Session};
 use clarp_core::host_down::Reason;
 use clarp_core::host_mode::HostMode;
 use clarp_core::org_client::{
@@ -50,9 +51,9 @@ fn a_computer_stays_with_its_organization_whichever_is_on_screen() {
     d.engine.set_edge_session(&second);
     d.engine.bind_workspace(&assigned(&host), &first);
 
-    d.engine.set_draft("rachel", "h");
+    d.engine.set_draft(&ChatKey::Agent(Session::new("rachel")), "h");
     d.until("woken by its own organization", |_| alpha.requests("POST", INTENT).len() == 1);
-    d.engine.send_to("rachel", "one", false);
+    d.engine.send_to(&Session::new("rachel"), "one", false);
     d.until("kept by its own organization", |_| alpha.requests("POST", SENDS).len() == 1);
 
     // Leaving the other organization is nothing to this computer.
@@ -81,13 +82,13 @@ fn cold_workspace_sends_wait_for_confirmation_across_connection_start() {
     d.engine.bind_workspace(&assigned(&host), &config);
 
     for draft in ["h", "he", "hello"] {
-        d.engine.set_draft("rachel", draft);
+        d.engine.set_draft(&ChatKey::Agent(Session::new("rachel")), draft);
     }
     d.until("intent before Send", |_| {
         edge.requests("POST", INTENT).len() == 1
     });
-    d.engine.send_to("rachel", "one", false);
-    d.engine.send_to("rachel", "two", false);
+    d.engine.send_to(&Session::new("rachel"), "one", false);
+    d.engine.send_to(&Session::new("rachel"), "two", false);
     d.until("both buffered during boot", |e| {
         e.conversation("rachel").is_some_and(|c| {
             c.rows()
@@ -125,7 +126,7 @@ fn cold_workspace_sends_wait_for_confirmation_across_connection_start() {
             })
     });
     assert_eq!(edge.requests("POST", INTENT).len(), 1);
-    d.engine.send_to("rachel", "live", false);
+    d.engine.send_to(&Session::new("rachel"), "live", false);
     d.until("direct live send", |e| {
         !e.sending() && host.requests("POST", "/send").len() == 1
     });

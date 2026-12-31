@@ -10,6 +10,7 @@
 //! label shimmers instead, without moving the chat, and only while it is on
 //! screen, the window shows and motion is not reduced.
 
+use clarp_core::chat_key::Session;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -753,7 +754,7 @@ pub fn live_check(out: String) {
             if app.engine.borrow().roster().find("probe").is_none() {
                 return false;
             }
-            app.engine.borrow_mut().select("probe");
+            app.engine.borrow_mut().select(&Session::new("probe"));
             true
         })),
         ("real turn", Box::new(move |app, _window, elapsed| {

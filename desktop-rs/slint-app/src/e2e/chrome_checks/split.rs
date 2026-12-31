@@ -1,3 +1,4 @@
+use clarp_core::chat_key::Session;
 use super::*;
 use beauty_compiler::geometry::Box2;
 use i_slint_core::{
@@ -653,7 +654,7 @@ pub(in crate::e2e) fn copy_pair(stages: &mut Vec<Stage>, out: &str, transition: 
                 control("/__control/turns", &turns).is_ok(),
                 "Pair has both turns",
             );
-            app.engine.borrow_mut().select(PAIR);
+            app.engine.borrow_mut().select(&Session::new(PAIR));
             crate::pump();
             true
         }),
@@ -666,7 +667,7 @@ pub(in crate::e2e) fn copy_pair(stages: &mut Vec<Stage>, out: &str, transition: 
             }
             let left = app.active_id();
             app.engine.borrow_mut().with_panes(|p| {
-                p.split_active("vertical", "mike");
+                p.split_active("vertical", &clarp_core::chat_key::Session::new("mike"));
                 p.focus_pane(&left);
             });
             crate::pump();

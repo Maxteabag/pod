@@ -7,6 +7,7 @@
 //! go down, never down while they go up; at the top it is at the top of its
 //! track and at the end at the bottom.
 
+use clarp_core::chat_key::Session;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -531,7 +532,7 @@ pub(super) fn scrollbar_check(out: String) {
                 return false;
             }
             check(control("/__control/turns", &chat(SHORT, 60, SHORT_ROWS)).is_ok(), &format!("the Host takes a chat of {SHORT_ROWS} rows"));
-            app.engine.borrow_mut().select(SHORT);
+            app.engine.borrow_mut().select(&Session::new(SHORT));
             crate::pump();
             true
         })),
@@ -564,7 +565,7 @@ pub(super) fn scrollbar_check(out: String) {
                 let body = chat(SESSION, TURNS, usize::MAX);
                 *count.borrow_mut() = body["turns"].as_array().map_or(0, Vec::len);
                 check(control("/__control/turns", &body).is_ok(), &format!("the Host takes a long chat of {} rows", count.borrow()));
-                app.engine.borrow_mut().select(SESSION);
+                app.engine.borrow_mut().select(&Session::new(SESSION));
                 crate::pump();
                 true
             }

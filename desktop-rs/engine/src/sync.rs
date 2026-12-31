@@ -2,7 +2,9 @@
 
 use std::time::{Duration, Instant};
 
+use clarp_core::chat_key::Session;
 use clarp_core::json::{self, Object};
+use clarp_core::panes::Content;
 use clarp_core::roster::Roster;
 use clarp_core::settings::{default_token, normalized_base_url};
 use serde_json::{Value, json};
@@ -21,7 +23,7 @@ impl Engine {
     /// Connects to the configured Host, looking the credential up first
     /// when there is no token.
     pub fn start(&mut self) {
-        self.restored_session = self.panes.tree.active_session();
+        self.restored_session = self.panes.tree.active_session().to_string();
         self.restore_startup_cache();
         self.default_all_hosts_once();
         self.apply_all_hosts();
@@ -60,41 +62,34 @@ impl Engine {
             let first = Some(restored)
                 .filter(|s| !s.is_empty() && (self.roster.find(s).is_some() || s.starts_with("pair:") || self.reads_peer_session(s)))
                 .or_else(|| self.roster.first_session().map(str::to_owned));
-            if let Some(first) = first.filter(|_| !self.waiting_for_session_choice && !self.peer) {
-                self.selected = first.clone();
+            if let Some(first) = first.filter(|_| !self.chat_was_chosen() && !self.peer) {
+                self.selected = Session::new(&first);
                 self.ensure_conversation(&first);
                 self.changes.push(Change::Selection);
-                if self.panes.tree.active_session() != first {
-                    self.panes.tree.set_active_session(&first);
+                if self.panes.tree.active_session() != self.selected {
+                    self.panes.tree.set_active_chat(&self.selected);
                     let _ = self.panes.tree.take_signals();
                     self.changes.push(Change::Panes);
                 }
             }
-        } else if self.selected.is_empty() && !self.restored_session.is_empty() && !self.waiting_for_session_choice
+        } else if self.selected.is_empty() && !self.restored_session.is_empty() && !self.chat_was_chosen()
             && !self.peer && self.cache_readable(&self.restored_session)
         {
             let cached = cache.load(&self.cache_key, &self.restored_session);
             if !cached.is_empty() {
                 let first = self.restored_session.clone();
                 self.restored_from_cache = true;
-                self.selected = first.clone();
+                self.selected = Session::new(&first);
                 self.ensure_conversation(&first);
                 self.changes.push(Change::Selection);
             }
         }
-        let mut sessions: Vec<String> = self
-            .panes
-            .tree
-            .visible_sessions()
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .collect();
+        let mut sessions: Vec<Session> = self.panes.tree.visible_sessions().into_iter().cloned().collect();
         if !self.selected.is_empty() && !sessions.contains(&self.selected) {
             sessions.push(self.selected.clone());
         }
         for session in sessions.into_iter().filter(|s| !clarp_core::all_hosts::is_peer_session(s)) {
-            if self.roster_rows.withheld.contains(&session) {
+            if self.roster_rows.withheld.contains(session.as_str()) {
                 continue;
             }
             self.ensure_conversation(&session);
@@ -214,13 +209,13 @@ impl Engine {
             }
             self.open_log(&selected);
             self.request_recoverable_clips(&selected);
-            let shown: Vec<String> = self
+            let shown: Vec<Session> = self
                 .panes
                 .tree
                 .visible_sessions()
                 .into_iter()
-                .filter(|s| !s.is_empty() && *s != selected)
-                .map(str::to_owned)
+                .filter(|s| **s != selected)
+                .cloned()
                 .collect();
             for session in shown {
                 self.open_log(&session);
@@ -557,17 +552,17 @@ impl Engine {
                 .filter(|s| self.roster.find(s).is_some() || s.starts_with("pair:") || self.reads_peer_session(s))
                 .or_else(|| self.roster.first_session().map(str::to_owned));
             match first {
-                Some(first) if !self.waiting_for_session_choice && self.panes.tree.active_is_artifact() => {
+                Some(first) if !self.chat_was_chosen() && self.panes.tree.active_is_artifact() => {
                     // Opening a report can beat the initial roster. Selecting
                     // here would replace the reader and mark the chat read.
                     // Let ordinary pane focus perform that selection later.
                     let previous = self.take_chat_selection();
                     if !previous.is_empty() { self.changes.push(Change::Selection); }
-                    if !self.panes.tree.zoomed_pane_id().is_empty() || self.panes.tree.visible_sessions().contains(&previous.as_str()) {
-                        self.with_panes(|p| p.fill_reader_companion(&previous, &first));
+                    if !self.panes.tree.zoomed_pane_id().is_empty() || self.panes.tree.shows(&Content::from(&previous)) {
+                        self.with_panes(|p| p.fill_reader_companion(&previous, &Session::new(&first)));
                     }
                 }
-                Some(first) if !self.waiting_for_session_choice => self.open_session(&first, true),
+                Some(first) if !self.chat_was_chosen() => self.open_session(&Session::new(&first), true),
                 _ if !self.selected.is_empty() => {
                     self.take_chat_selection();
                     self.changes.push(Change::Selection);

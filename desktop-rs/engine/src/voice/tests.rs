@@ -2,6 +2,7 @@
 //! per-Host send slots, including which client IDs reach dispatch.
 use super::*;
 use crate::connection::forget_order::idle_engine;
+use clarp_core::chat_key::Session;
 use clarp_core::hosts;
 use serde_json::json;
 
@@ -63,7 +64,7 @@ fn peer_reinstalls_before_first_live_share_a_client_but_need_their_own_roster() 
     assert!(first != next && first.same_client(&next));
     assert_eq!(app.artifact_host_scope(CHAT).as_ref(), Some(&scope));
     assert_eq!(app.dictation_agent(CHAT), Some(DictationAgent::Pending));
-    app.send_dictation("held", "", "", false, CHAT);
+    app.send_dictation("held", "", "", false, &Session::new(CHAT));
     assert!(app.peers.list[0].engine.send_in_flight.is_empty());
     assert_eq!(app.dictation_agent("x"), Some(DictationAgent::Id("A".into())));
     // A revalidated snapshot can resume even when the retained row is identical.
@@ -83,8 +84,8 @@ fn peer_reinstalls_before_first_live_share_a_client_but_need_their_own_roster() 
     snapshot(peer, json!([{"session":"x","agent_id":"P"}]));
     assert!(first.same_client(&app.transcript_image_pairing(CHAT).unwrap()));
     assert_eq!(app.artifact_host_scope(CHAT).as_ref(), Some(&scope));
-    app.send_to(CHAT, "first", false);
-    app.send_dictation("resumed", "", "", false, CHAT);
+    app.send_to(&Session::new(CHAT), "first", false);
+    app.send_dictation("resumed", "", "", false, &Session::new(CHAT));
     let peer = &mut app.peers.list[0].engine;
     let resumed = peer.pending_sends["x"][0].client_id.clone();
     confirm(peer, "x");
@@ -105,24 +106,24 @@ fn reidentification_waits_for_the_current_snapshot_and_missing_is_terminal() {
     identify(&mut app, "primary");
     app.handle_not_modified(&format!("snapshot:{old}"));
     assert_eq!(app.dictation_agent("x"), Some(DictationAgent::Pending));
-    app.send_dictation("stale", "trace", "tx", false, "x");
+    app.send_dictation("stale", "trace", "tx", false, &Session::new("x"));
     assert!(!app.sending());
     snapshot(&mut app, json!([{"session":"x","agent_id":"B"}]));
     assert_eq!(app.dictation_agent("x"), Some(DictationAgent::Id("B".into())));
     snapshot(&mut app, json!([{"session":"x","agent_id":"B","archived_at":1}]));
     assert!(app.archived().find("x").is_some());
     assert_eq!(app.dictation_agent("x"), None);
-    app.send_dictation("gone", "", "", false, "x");
+    app.send_dictation("gone", "", "", false, &Session::new("x"));
     assert!(app.send_owners.is_empty());
 }
 
 #[test]
 fn a_waiting_peer_dictation_checks_the_issuing_row_before_the_next_merge() {
     let mut app = with_peer();
-    app.send_to(CHAT, "first", false);
-    app.send_dictation("private", "trace", "tx", true, CHAT);
-    app.send_to(CHAT, "next", true);
-    app.send_dictation("independent", "", "", false, "x");
+    app.send_to(&Session::new(CHAT), "first", false);
+    app.send_dictation("private", "trace", "tx", true, &Session::new(CHAT));
+    app.send_to(&Session::new(CHAT), "next", true);
+    app.send_dictation("independent", "", "", false, &Session::new("x"));
     let primary_send = app.send_in_flight["x"].clone();
     let peer = &mut app.peers.list[0].engine;
     let queue = &peer.pending_sends["x"];
@@ -155,13 +156,13 @@ fn legacy_names_require_a_present_row_and_survive_an_unchanged_wait() {
     assert_eq!(app.dictation_agent("x"), Some(DictationAgent::LegacyName("Ada".into())));
     assert_eq!(app.dictation_agent("y"), Some(DictationAgent::LegacyName("y".into())));
     assert_eq!(app.dictation_agent("absent"), None);
-    app.send_to("x", "first", false);
-    app.send_dictation("second", "", "", false, "x");
+    app.send_to(&Session::new("x"), "first", false);
+    app.send_dictation("second", "", "", false, &Session::new("x"));
     let second = app.pending_sends["x"][0].client_id.clone();
     confirm(&mut app, "x");
     assert_eq!(app.send_in_flight["x"], second);
-    app.send_dictation("third", "", "", false, "x");
-    app.send_dictation("fourth", "", "", false, "x");
+    app.send_dictation("third", "", "", false, &Session::new("x"));
+    app.send_dictation("fourth", "", "", false, &Session::new("x"));
     snapshot(&mut app, json!([{"session":"x","persona":"Bea"}]));
     confirm(&mut app, "x");
     assert!(app.pending_sends.is_empty() && app.send_owners.is_empty() && !app.sending());
@@ -173,8 +174,8 @@ fn legacy_names_require_a_present_row_and_survive_an_unchanged_wait() {
 fn a_timeout_cannot_release_a_waiting_dictation_after_removal_or_host_change() {
     for removed in [true, false] {
         let mut app = primary();
-        app.send_to("x", "first", false);
-        app.send_dictation("private", "", "", false, "x");
+        app.send_to(&Session::new("x"), "first", false);
+        app.send_dictation("private", "", "", false, &Session::new("x"));
         let first = app.send_in_flight["x"].clone();
         let token = app.deliveries[&first].1;
         if removed {

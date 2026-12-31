@@ -33,7 +33,7 @@ pub fn open(app: &App, window: &AppWindow) {
         "sidebar" => Origin::Sidebar,
         "composer" if app.active_report().composer_focused => Origin::Composer {
             pane: app.active_id(),
-            session: app.active_session(),
+            session: app.active_session().to_string(),
         },
         _ => Origin::Transcript,
     };

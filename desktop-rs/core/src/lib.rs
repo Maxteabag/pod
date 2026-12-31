@@ -14,6 +14,7 @@ pub mod branches;
 pub mod cache_sweep;
 pub mod catalog;
 pub mod chat_find;
+pub mod chat_key;
 pub mod chat_preview;
 pub mod chat_view;
 pub mod conversation;

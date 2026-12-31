@@ -261,6 +261,7 @@ pub(crate) fn run() {
         panes: pane_views,
         pane_state: RefCell::new(Vec::new()),
         chat_stash: RefCell::new(model_sync::LruCache::new(4)),
+        handles: RefCell::default(),
         has_busy_chat: std::cell::Cell::new(false),
         busy_chat_indices: RefCell::new(Vec::new()),
         lists_behind: std::cell::Cell::default(),

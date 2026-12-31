@@ -4,6 +4,8 @@ pub(super) mod dismiss;
 pub(super) mod input;
 pub(super) mod navigation;
 
+use clarp_core::chat_key::ChatKey;
+use clarp_core::chat_key::Session;
 use super::*;
 use crate::{AppWindow, FindBridge};
 use native_ui_checks::{click, element};
@@ -189,7 +191,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         "find inside the chat",
         Box::new(|app, _, _| {
             check(
-                app.engine.borrow().draft("mike") == "ready",
+                app.engine.borrow().draft(&ChatKey::Agent(Session::new("mike"))) == "ready",
                 "the click also positioned the caret",
             );
             headless::press_with(&[Key::Control], "f");

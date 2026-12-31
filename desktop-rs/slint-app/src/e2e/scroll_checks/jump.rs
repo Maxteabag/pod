@@ -1,3 +1,4 @@
+use clarp_core::chat_key::Session;
 use super::*;
 
 // ---- the chat jumping far up (`--check scroll-jump`)
@@ -34,7 +35,7 @@ fn seen() -> Option<Seen> {
     let shown: Vec<usize> = geo.rows.iter().filter(|r| r.2 > geo.top + 1.0 && r.1 < geo.bottom - 1.0).filter_map(|r| index(&r.0)).collect();
     let (first, last) = (*shown.iter().min()?, *shown.iter().max()?);
     Some(Seen {
-        session: app.engine.borrow().selected_session().to_owned(),
+        session: app.engine.borrow().selected_session().to_string(),
         first,
         last,
         first_id: rows[first].id.to_string(),
@@ -241,7 +242,7 @@ pub(in crate::e2e) fn scroll_jump_check(out: String) {
             if app.engine.borrow().roster().find("jump").is_none() {
                 return false;
             }
-            app.engine.borrow_mut().select("jump");
+            app.engine.borrow_mut().select(&Session::new("jump"));
             crate::pump();
             true
         })),
@@ -351,8 +352,8 @@ pub(in crate::e2e) fn scroll_jump_check(out: String) {
     // (Opening a chat empties the list and fills it again: the probe can
     // find its top laid out once before the end, between frames.)
     stages.extend(jump_case_from(s(), "another chat and back", true, true, vec![
-        (0, act(|app, _| { app.engine.borrow_mut().select("rachel"); crate::pump(); })),
-        (800, act(|app, _| { app.engine.borrow_mut().select("jump"); crate::pump(); }))], JumpTiming { watch_ms: 2500, rebase_ms: Some(1300) }, always()));
+        (0, act(|app, _| { app.engine.borrow_mut().select(&Session::new("rachel")); crate::pump(); })),
+        (800, act(|app, _| { app.engine.borrow_mut().select(&Session::new("jump")); crate::pump(); }))], JumpTiming { watch_ms: 2500, rebase_ms: Some(1300) }, always()));
     stages.extend(jump_case(s(), "a split, zoom and close", true, true, vec![
         (0, act(|app, window| { crate::commands::run(app, window, "split-right"); })),
         (700, act(|app, window| { crate::commands::run(app, window, "zoom"); })),

@@ -1,6 +1,7 @@
 //! Row order and scroll position as live turns settle, receive queued
 //! messages, or keep running after newer prompts appear in the log.
 
+use clarp_core::chat_key::Session;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -72,7 +73,7 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
             if app.engine.borrow().roster().find("anchor").is_none() {
                 return false;
             }
-            app.engine.borrow_mut().select("anchor");
+            app.engine.borrow_mut().select(&Session::new("anchor"));
             true
         })),
         ("anchor settled", Box::new(move |app, _window, elapsed| {
@@ -280,7 +281,7 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
             if app.engine.borrow().roster().find("stale").is_none() {
                 return false;
             }
-            app.engine.borrow_mut().select("stale");
+            app.engine.borrow_mut().select(&Session::new("stale"));
             true
         })),
         ("stale turn", Box::new(move |app, _window, elapsed| {

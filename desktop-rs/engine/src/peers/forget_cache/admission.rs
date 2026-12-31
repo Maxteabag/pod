@@ -32,7 +32,7 @@ fn moved_peer_checks_the_credential_before_handing_back_a_selected_chat() {
     cache.save(ALPHA, "cold", &page("private")).unwrap();
     cache.save_roster(ALPHA, &roster("cold")).unwrap();
     add_peer(&mut app, B, "alpha", "first");
-    app.select("@alpha/cold");
+    app.select(&Session::new("@alpha/cold"));
     assert_eq!(app.conversation("@alpha/cold").unwrap().rows()[0].text, "private");
 
     app.repair_peer(B, C, "second", false);
@@ -70,7 +70,7 @@ fn committed_peer_files_follow_the_same_token_across_moves_and_peer_rebuilds() {
     dispatch(&mut app.peers.list[0].engine, "second");
     drain(&app);
 
-    app.select("@alpha/chat");
+    app.select(&Session::new("@alpha/chat"));
     app.repair_peer(B, C, "two", false);
     let candidate = app.peers.list[0].repair.as_mut().unwrap();
     identify(candidate, "alpha");
@@ -89,7 +89,7 @@ fn committed_peer_files_follow_the_same_token_across_moves_and_peer_rebuilds() {
     app.set_peer_credential(C, "one");
     let peer = &mut app.peers.list[0].engine;
     assert!(peer.roster.agents().is_empty() && !peer.cache_readable("chat"));
-    peer.open_log("cold");
+    peer.open_log(&Session::new("cold"));
     assert_eq!(peer.conversations["cold"].rows()[0].text, "first");
 }
 
@@ -272,7 +272,7 @@ fn unverified_rows_require_replacement_but_untouched_offline_chats_do_not() {
         cache.save(ALPHA, "clean", &page("offline")).unwrap();
         let mut peer = app.peer_engine(B, "same", "alpha");
         peer.reconnect();
-        peer.open_log("clean");
+        peer.open_log(&Session::new("clean"));
         peer.apply_log("chat", &page("before"), LoadKind::Tail);
         let tag = format!("server-info:{}", peer.api.media_generation());
         match failure {

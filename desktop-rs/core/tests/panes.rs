@@ -2,31 +2,36 @@
 //! paneWorkspacePersistenceIsAsyncAndConflictSafe (the async half runs in the
 //! Qt adapter; here writes are flushed synchronously).
 
-use clarp_core::panes::{FileWorkspaceStore, PaneTree, WorkspaceStore};
+use clarp_core::chat_key::Session;
+use clarp_core::panes::{Content, FileWorkspaceStore, PaneTree, WorkspaceStore};
 use serde_json::{Value, json};
 
 fn session_of(pane: &PaneTree) -> String {
-    pane.active_session()
+    pane.active_session().to_string()
+}
+
+fn chat(session: &str) -> Session {
+    Session::new(session)
 }
 
 #[test]
 fn pane_tree_splits_closes_navigates_and_zooms() {
     let mut panes = PaneTree::new();
-    panes.set_active_session("rachel");
+    panes.set_active_chat(&chat("rachel"));
     let first = panes.active_pane_id().to_owned();
     assert_eq!((panes.pane_count(), session_of(&panes).as_str()), (1, "rachel"));
 
-    panes.split_active("vertical", "bella");
+    panes.split_active("vertical", &chat("bella"));
     assert_eq!((panes.pane_count(), session_of(&panes).as_str()), (2, "bella"));
     assert_eq!(panes.root_node()["direction"], "vertical");
-    panes.split_active("horizontal", "adam");
+    panes.split_active("horizontal", &chat("adam"));
     assert_eq!((panes.pane_count(), session_of(&panes).as_str()), (3, "adam"));
     panes.navigate("left");
     assert_eq!(session_of(&panes), "rachel");
 
     // Complete a 2x2 grid. Directional movement follows the rendered
     // rectangles and stops at the outer edge rather than wrapping.
-    panes.split_active("horizontal", "omar");
+    panes.split_active("horizontal", &chat("omar"));
     assert_eq!((panes.pane_count(), session_of(&panes).as_str()), (4, "omar"));
     for (direction, expected) in [("right", "adam"), ("up", "bella"), ("left", "rachel"), ("left", "rachel")] {
         panes.navigate(direction);
@@ -50,16 +55,16 @@ fn pane_tree_splits_closes_navigates_and_zooms() {
     assert!((0.15..=0.85).contains(&ratio));
 
     let mut grid = PaneTree::new();
-    grid.set_active_session("root");
-    grid.split_active("vertical", "right");
-    grid.split_active("horizontal", "right-bottom");
+    grid.set_active_chat(&chat("root"));
+    grid.split_active("vertical", &chat("right"));
+    grid.split_active("horizontal", &chat("right-bottom"));
     grid.navigate("left");
-    grid.split_active("horizontal", "left-bottom");
+    grid.split_active("horizontal", &chat("left-bottom"));
     for pass in [("vertical", "column"), ("horizontal", "row")] {
-        let ids: Vec<String> = grid.pane_layout().iter().map(|p| p["id"].as_str().unwrap().to_owned()).collect();
+        let ids: Vec<String> = grid.pane_layout().iter().map(|p| p.id.clone()).collect();
         for id in ids {
             grid.focus_pane(&id);
-            grid.split_active(pass.0, pass.1);
+            grid.split_active(pass.0, &chat(pass.1));
         }
     }
     assert_eq!(grid.pane_count(), 16);
@@ -68,9 +73,9 @@ fn pane_tree_splits_closes_navigates_and_zooms() {
         grid.pane_layout()
             .iter()
             .map(|p| {
-                let cx = p["x"].as_f64().unwrap() + p["width"].as_f64().unwrap() / 2.0;
-                let cy = p["y"].as_f64().unwrap() + p["height"].as_f64().unwrap() / 2.0;
-                ((cx - tx).abs() + (cy - ty).abs(), p["id"].as_str().unwrap().to_owned())
+                let cx = p.x + p.width / 2.0;
+                let cy = p.y + p.height / 2.0;
+                ((cx - tx).abs() + (cy - ty).abs(), p.id.clone())
             })
             .min_by(|a, b| a.0.partial_cmp(&b.0).unwrap())
             .unwrap()
@@ -84,11 +89,11 @@ fn pane_tree_splits_closes_navigates_and_zooms() {
     }
 
     let mut irregular = PaneTree::new();
-    irregular.set_active_session("top-left");
-    irregular.split_active("horizontal", "bottom");
+    irregular.set_active_chat(&chat("top-left"));
+    irregular.split_active("horizontal", &chat("bottom"));
     let bottom = irregular.active_pane_id().to_owned();
     irregular.navigate("up");
-    irregular.split_active("vertical", "top-right");
+    irregular.split_active("vertical", &chat("top-right"));
     irregular.focus_pane(&bottom);
     irregular.navigate("right");
     assert_eq!(irregular.active_pane_id(), bottom);
@@ -99,8 +104,8 @@ fn pane_tree_splits_closes_navigates_and_zooms() {
 #[test]
 fn prev_and_next_cycle_and_workspaces_switch() {
     let mut panes = PaneTree::new();
-    panes.set_active_session("a");
-    panes.split_active("vertical", "b");
+    panes.set_active_chat(&chat("a"));
+    panes.split_active("vertical", &chat("b"));
     panes.navigate("next");
     assert_eq!(panes.active_session(), "a");
     panes.navigate("prev");
@@ -112,7 +117,7 @@ fn prev_and_next_cycle_and_workspaces_switch() {
     assert_eq!(panes.pane_count(), 1);
     assert!(panes.workspaces().iter().any(|w| w["name"] == "Review"));
     // Hidden workspaces keep their panes in the view layout, not shown.
-    let hidden = panes.view_layout().iter().filter(|p| p["shown"] == false).count();
+    let hidden = panes.view_layout().iter().filter(|p| !p.shown).count();
     assert_eq!(hidden, 2);
     panes.switch_workspace(&main);
     assert_eq!(panes.pane_count(), 2);
@@ -126,14 +131,14 @@ fn prev_and_next_cycle_and_workspaces_switch() {
 #[test]
 fn a_workspace_closes_to_its_neighbour_but_the_last_stays() {
     let mut panes = PaneTree::new();
-    panes.set_active_session("a");
+    panes.set_active_chat(&chat("a"));
     let main = panes.active_workspace().to_owned();
     panes.close_workspace(&main);
     assert_eq!(panes.workspaces().len(), 1, "the last workspace stays");
     panes.create_workspace("Review");
     let review = panes.active_workspace().to_owned();
-    panes.set_active_session("b");
-    panes.split_active("vertical", "c");
+    panes.set_active_chat(&chat("b"));
+    panes.split_active("vertical", &chat("c"));
     panes.switch_workspace(&main);
     // Closing a hidden one leaves the active alone.
     panes.close_workspace(&review);
@@ -147,14 +152,14 @@ fn a_workspace_closes_to_its_neighbour_but_the_last_stays() {
     assert_eq!(panes.workspaces().len(), 1);
     assert_eq!(panes.active_workspace(), main);
     assert_eq!(panes.active_session(), "a");
-    assert!(panes.view_layout().iter().all(|p| p["shown"] == true), "no hidden panes of a closed workspace remain");
+    assert!(panes.view_layout().iter().all(|p| p.shown), "no hidden panes of a closed workspace remain");
 }
 
 #[test]
 fn saved_state_round_trips_and_rejects_malformed_trees() {
     let mut panes = PaneTree::new();
-    panes.set_active_session("a");
-    panes.split_active("horizontal", "b");
+    panes.set_active_chat(&chat("a"));
+    panes.split_active("horizontal", &chat("b"));
     panes.toggle_zoom();
     let state = panes.save_state();
     let mut restored = PaneTree::new();
@@ -162,7 +167,7 @@ fn saved_state_round_trips_and_rejects_malformed_trees() {
     assert_eq!(restored.root_node(), panes.root_node());
     assert_eq!(restored.zoomed_pane_id(), panes.zoomed_pane_id());
     // New ids continue past the restored ones.
-    restored.split_active("vertical", "c");
+    restored.split_active("vertical", &chat("c"));
     assert!(!state["root"].to_string().contains(restored.active_pane_id()));
 
     let bad = |root: Value, active: &str| {
@@ -205,9 +210,9 @@ fn pane_workspace_persistence_is_conflict_safe() {
     let (store, dir) = temp_store();
     {
         let mut first = PaneTree::persisted(&store, true);
-        first.set_active_session("scoped-alpha");
+        first.set_active_chat(&chat("scoped-alpha"));
         first.create_workspace("Scoped review");
-        first.set_active_session("scoped-beta");
+        first.set_active_chat(&chat("scoped-beta"));
         first.flush_writes(&store);
     }
     {
@@ -221,7 +226,7 @@ fn pane_workspace_persistence_is_conflict_safe() {
     std::fs::remove_dir_all(&dir).unwrap();
 
     let mut panes = PaneTree::persisted(&store, true);
-    panes.set_active_session("alpha");
+    panes.set_active_chat(&chat("alpha"));
     panes.flush_writes(&store);
     assert_eq!(saved_session(&store.read_collection()), "alpha");
     assert!(panes.workspace_save_warning().is_empty());
@@ -231,7 +236,7 @@ fn pane_workspace_persistence_is_conflict_safe() {
             "root": {"id": "pane-1", "kind": "leaf", "session": "external"}}}}).to_string();
     store.set_collection(&external).unwrap();
 
-    panes.set_active_session("beta");
+    panes.set_active_chat(&chat("beta"));
     panes.flush_writes(&store);
     assert!(panes.workspace_save_warning().contains("recovery"), "{}", panes.workspace_save_warning());
     assert!(panes.take_signals().contains(&clarp_core::panes::Signal::WorkspaceSaveWarningChanged));
@@ -252,7 +257,7 @@ fn pane_workspace_persistence_is_conflict_safe() {
         .open(dir.join("workspaces.json.workspace-save.held"))
         .unwrap();
     lock.lock().unwrap();
-    panes.set_active_session("gamma");
+    panes.set_active_chat(&chat("gamma"));
     panes.flush_writes(&store);
     assert_eq!(saved_session(&store.read_collection()), "beta");
     assert!(panes.workspace_save_warning().contains("recovery"));
@@ -262,7 +267,7 @@ fn pane_workspace_persistence_is_conflict_safe() {
     drop(lock);
     assert!(dir.join("workspaces.json.workspace-save.held").exists());
     std::fs::write(dir.join("workspaces.json.workspace-save.lock"), "").unwrap();
-    panes.set_active_session("delta");
+    panes.set_active_chat(&chat("delta"));
     panes.flush_writes(&store);
     assert_eq!(saved_session(&store.read_collection()), "delta");
     assert!(panes.workspace_save_warning().is_empty(), "{}", panes.workspace_save_warning());
@@ -273,11 +278,11 @@ fn pane_workspace_persistence_is_conflict_safe() {
 fn a_queued_layout_replaces_an_older_one_while_a_write_is_in_flight() {
     let (store, dir) = temp_store();
     let mut panes = PaneTree::persisted(&store, true);
-    panes.set_active_session("one");
+    panes.set_active_chat(&chat("one"));
     let first = panes.next_write().expect("a write is queued");
     assert!(panes.next_write().is_none(), "one write at a time");
-    panes.set_active_session("two");
-    panes.set_active_session("three");
+    panes.set_active_chat(&chat("two"));
+    panes.set_active_chat(&chat("three"));
     let result = store.write(&first);
     panes.finish_write(&result);
     let second = panes.next_write().expect("the newest layout is queued");
@@ -293,7 +298,7 @@ fn a_queued_layout_replaces_an_older_one_while_a_write_is_in_flight() {
 fn dismissing_a_layout_conflict_accepts_the_newer_layout_and_saves_normally_after() {
     let (store, dir) = temp_store();
     let mut panes = PaneTree::persisted(&store, true);
-    panes.set_active_session("alpha");
+    panes.set_active_chat(&chat("alpha"));
     panes.flush_writes(&store);
 
     // Another window saves while this one is open (two windows for a while).
@@ -301,7 +306,7 @@ fn dismissing_a_layout_conflict_accepts_the_newer_layout_and_saves_normally_afte
         "states": {"workspace-1": {"activePaneId": "pane-1",
             "root": {"id": "pane-1", "kind": "leaf", "session": "external"}}}}).to_string();
     store.set_collection(&external).unwrap();
-    panes.set_active_session("beta");
+    panes.set_active_chat(&chat("beta"));
     panes.flush_writes(&store);
     assert!(!panes.workspace_save_warning().is_empty(), "the conflict is reported");
     panes.take_signals();
@@ -314,7 +319,7 @@ fn dismissing_a_layout_conflict_accepts_the_newer_layout_and_saves_normally_afte
     assert_eq!(saved_session(&store.read_collection()), "external", "dismissing overwrites nothing");
 
     // The other window is gone: this window's next change saves as usual.
-    panes.set_active_session("gamma");
+    panes.set_active_chat(&chat("gamma"));
     panes.flush_writes(&store);
     assert!(panes.workspace_save_warning().is_empty(), "no new conflict: {}", panes.workspace_save_warning());
     assert_eq!(saved_session(&store.read_collection()), "gamma");
@@ -324,18 +329,18 @@ fn dismissing_a_layout_conflict_accepts_the_newer_layout_and_saves_normally_afte
 #[test]
 fn move_active_swaps_pane_across_neighbors_and_keeps_focus_on_moved_pane() {
     let mut panes = PaneTree::new();
-    panes.set_active_session("alpha");
+    panes.set_active_chat(&chat("alpha"));
     let left_id = panes.active_pane_id().to_owned();
-    panes.split_active("vertical", "beta");
+    panes.split_active("vertical", &chat("beta"));
     let right_id = panes.active_pane_id().to_owned();
 
     // Move right pane ("beta") left into alpha's slot.
     assert!(panes.move_active("left"));
     assert_eq!(panes.active_pane_id(), right_id, "focus follows the moved pane");
     let layout = panes.pane_layout();
-    let beta = layout.iter().find(|p| p["id"] == right_id).unwrap();
-    let alpha = layout.iter().find(|p| p["id"] == left_id).unwrap();
-    assert!(beta["x"].as_f64().unwrap() < alpha["x"].as_f64().unwrap(), "beta is now on the left");
+    let beta = layout.iter().find(|p| p.id == right_id).unwrap();
+    let alpha = layout.iter().find(|p| p.id == left_id).unwrap();
+    assert!(beta.x < alpha.x, "beta is now on the left");
 
     // Moving left again at outer edge is a clean no-op.
     assert!(!panes.move_active("left"));
@@ -343,18 +348,18 @@ fn move_active_swaps_pane_across_neighbors_and_keeps_focus_on_moved_pane() {
     // Move it back right.
     assert!(panes.move_active("right"));
     let layout = panes.pane_layout();
-    let beta = layout.iter().find(|p| p["id"] == right_id).unwrap();
-    let alpha = layout.iter().find(|p| p["id"] == left_id).unwrap();
-    assert!(beta["x"].as_f64().unwrap() > alpha["x"].as_f64().unwrap(), "beta moved back right");
+    let beta = layout.iter().find(|p| p.id == right_id).unwrap();
+    let alpha = layout.iter().find(|p| p.id == left_id).unwrap();
+    assert!(beta.x > alpha.x, "beta moved back right");
 }
 
 #[test]
 fn artifact_pane_opens_to_right_of_opener_moves_and_closes_cleanly() {
     let (store, dir) = temp_store();
     let mut panes = PaneTree::persisted(&store, false);
-    panes.set_active_session("chat-a");
+    panes.set_active_chat(&chat("chat-a"));
     let pane_a = panes.active_pane_id().to_owned();
-    panes.split_active("vertical", "chat-b");
+    panes.split_active("vertical", &chat("chat-b"));
     let pane_b = panes.active_pane_id().to_owned();
 
     // Focus pane_a (left) and open an artifact from it: should split directly to pane_a's right.
@@ -363,22 +368,22 @@ fn artifact_pane_opens_to_right_of_opener_moves_and_closes_cleanly() {
     assert!(panes.active_is_artifact());
     assert_eq!(panes.active_pane_id(), art_id);
     let layout = panes.pane_layout();
-    let a_rect = layout.iter().find(|p| p["id"] == pane_a).unwrap();
-    let art_rect = layout.iter().find(|p| p["id"] == art_id).unwrap();
-    let b_rect = layout.iter().find(|p| p["id"] == pane_b).unwrap();
-    assert!(art_rect["x"].as_f64().unwrap() > a_rect["x"].as_f64().unwrap(), "artifact opens to right of opener");
-    assert!(art_rect["x"].as_f64().unwrap() < b_rect["x"].as_f64().unwrap(), "artifact stays beside opener, left of chat-b");
+    let a_rect = layout.iter().find(|p| p.id == pane_a).unwrap();
+    let art_rect = layout.iter().find(|p| p.id == art_id).unwrap();
+    let b_rect = layout.iter().find(|p| p.id == pane_b).unwrap();
+    assert!(art_rect.x > a_rect.x, "artifact opens to right of opener");
+    assert!(art_rect.x < b_rect.x, "artifact stays beside opener, left of chat-b");
 
     // Artifact pane is movable just like any other pane!
     assert!(panes.move_active("right"));
     let layout = panes.pane_layout();
-    let art_rect = layout.iter().find(|p| p["id"] == art_id).unwrap();
-    let b_rect = layout.iter().find(|p| p["id"] == pane_b).unwrap();
-    assert!(art_rect["x"].as_f64().unwrap() > b_rect["x"].as_f64().unwrap(), "artifact moved right of chat-b");
+    let art_rect = layout.iter().find(|p| p.id == art_id).unwrap();
+    let b_rect = layout.iter().find(|p| p.id == pane_b).unwrap();
+    assert!(art_rect.x > b_rect.x, "artifact moved right of chat-b");
 
     // Ephemeral artifact panes are stripped from persisted workspaces.json.
     panes.flush_writes(&store);
-    assert!(!store.read_collection().contains("artifact:"), "persisted layout omits ephemeral artifact panes");
+    assert!(!store.read_collection().contains("artifact"), "persisted layout omits ephemeral artifact panes");
 
     // Closing artifact panes removes it cleanly.
     assert!(panes.close_artifact_panes());
@@ -390,10 +395,10 @@ fn artifact_pane_opens_to_right_of_opener_moves_and_closes_cleanly() {
 #[test]
 fn an_active_artifact_names_the_chat_beside_it_to_type_in() {
     let mut panes = PaneTree::new();
-    panes.set_active_session("first");
+    panes.set_active_chat(&chat("first"));
     let first = panes.active_pane_id().to_owned();
     assert_eq!(panes.chat_beside_artifact(), None, "it is a chat");
-    panes.split_active("vertical", "second");
+    panes.split_active("vertical", &chat("second"));
     let second = panes.active_pane_id().to_owned();
 
     panes.open_artifact_pane(&second);
@@ -411,8 +416,8 @@ fn an_active_artifact_names_the_chat_beside_it_to_type_in() {
 fn closing_a_zoomed_artifact_returns_to_its_own_chat() {
     for direction in ["vertical", "horizontal"] {
         let mut panes = PaneTree::new();
-        panes.set_active_session("first");
-        panes.split_active(direction, "second");
+        panes.set_active_chat(&chat("first"));
+        panes.split_active(direction, &chat("second"));
         let owner = panes.active_pane_id().to_owned();
         let layout = panes.pane_layout();
         let reader = panes.open_artifact_pane(&owner);
@@ -430,8 +435,8 @@ fn closing_a_zoomed_artifact_returns_to_its_own_chat() {
 fn temporary_reader_zoom_ends_after_focus_moves_but_manual_zoom_stays() {
     for manual in [false, true] {
         let mut panes = PaneTree::new();
-        panes.set_active_session("first");
-        panes.split_active("vertical", "second");
+        panes.set_active_chat(&chat("first"));
+        panes.split_active("vertical", &chat("second"));
         let owner = panes.active_pane_id().to_owned();
         let reader = panes.open_artifact_pane(&owner);
         panes.zoom_compact_reader();
@@ -453,8 +458,8 @@ fn reader_zoom_belongs_to_one_workspace_and_is_never_saved_as_chat_zoom() {
     let (store, dir) = temp_store();
     let mut panes = PaneTree::persisted(&store, false);
     let main = panes.active_workspace().to_owned();
-    panes.set_active_session("first");
-    panes.split_active("vertical", "second");
+    panes.set_active_chat(&chat("first"));
+    panes.split_active("vertical", &chat("second"));
     let owner = panes.active_pane_id().to_owned();
     panes.open_artifact_pane(&owner);
     panes.zoom_compact_reader();
@@ -462,13 +467,13 @@ fn reader_zoom_belongs_to_one_workspace_and_is_never_saved_as_chat_zoom() {
     for hidden in [false, true] {
         if hidden {
             panes.create_workspace("Other");
-            panes.set_active_session("third");
+            panes.set_active_chat(&chat("third"));
             panes.toggle_zoom();
         }
         panes.flush_writes(&store);
         let doc: Value = serde_json::from_str(&store.read_collection()).unwrap();
         assert_eq!(doc["states"][&main]["zoomedPaneId"], "");
-        assert!(!doc["states"][&main]["root"].to_string().contains("artifact:"));
+        assert!(!doc["states"][&main]["root"].to_string().contains("artifact"));
     }
     let other = panes.active_workspace().to_owned();
     panes.switch_workspace(&main);
@@ -486,9 +491,9 @@ fn a_hidden_reader_never_replaces_a_chat_layout_on_restart() {
         let (store, dir) = temp_store();
         let mut panes = PaneTree::persisted(&store, false);
         let main = panes.active_workspace().to_owned();
-        panes.set_active_session("first");
+        panes.set_active_chat(&chat("first"));
         for i in 0..depth {
-            panes.split_active("vertical", &format!("nested-{i}"));
+            panes.split_active("vertical", &chat(&format!("nested-{i}")));
         }
         let layout = panes.pane_layout();
         let owner = panes.active_pane_id().to_owned();
@@ -503,7 +508,7 @@ fn a_hidden_reader_never_replaces_a_chat_layout_on_restart() {
             panes.toggle_zoom();
         }
         panes.create_workspace("Other");
-        panes.set_active_session("remote");
+        panes.set_active_chat(&chat("remote"));
         panes.flush_writes(&store);
         let mut resumed = PaneTree::persisted(&store, true);
         assert_eq!(resumed.workspaces().len(), 2);
@@ -528,13 +533,13 @@ fn a_hidden_reader_never_replaces_a_chat_layout_on_restart() {
 #[test]
 fn a_temporary_reader_can_swap_slots_only_if_the_saved_tree_still_fits() {
     let mut panes = PaneTree::new();
-    panes.set_active_session("start");
+    panes.set_active_chat(&chat("start"));
     let left = panes.active_pane_id().to_owned();
-    panes.split_active("vertical", "right-top");
-    panes.split_active("horizontal", "right-bottom");
+    panes.split_active("vertical", &chat("right-top"));
+    panes.split_active("horizontal", &chat("right-bottom"));
     panes.focus_pane(&left);
     for i in 0..7 {
-        panes.split_active("vertical", &format!("chat-{i}"));
+        panes.split_active("vertical", &chat(&format!("chat-{i}")));
     }
     let owner = panes.active_pane_id().to_owned();
     let reader = panes.open_artifact_pane(&owner);
@@ -542,7 +547,7 @@ fn a_temporary_reader_can_swap_slots_only_if_the_saved_tree_still_fits() {
     assert!(!panes.move_active("right"), "collapsing the right branch cannot lift chats in the left branch");
     assert_eq!(panes.root_node(), after);
     assert_eq!(panes.active_pane_id(), reader);
-    panes.split_active("horizontal", "overflow");
+    panes.split_active("horizontal", &chat("overflow"));
     assert_eq!(panes.root_node(), after);
     assert!(panes.move_active("left"), "the sibling swap keeps the same saved depth");
     assert!(panes.move_active("left"), "collapsing the parent lifts both of its deepest chats");
@@ -553,16 +558,16 @@ fn moving_a_chat_cannot_turn_an_extra_reader_level_into_a_saved_split() {
     let (store, dir) = temp_store();
     let mut panes = PaneTree::persisted(&store, false);
     let main = panes.active_workspace().to_owned();
-    panes.set_active_session("first");
+    panes.set_active_chat(&chat("first"));
     for i in 0..8 {
-        panes.split_active("vertical", &format!("nested-{i}"));
+        panes.split_active("vertical", &chat(&format!("nested-{i}")));
     }
     let layout = panes.pane_layout();
     let owner = panes.active_pane_id().to_owned();
     panes.open_artifact_pane(&owner);
     panes.zoom_compact_reader();
     panes.create_workspace("Other");
-    panes.set_active_session("moving");
+    panes.set_active_chat(&chat("moving"));
     let from = panes.active_workspace().to_owned();
     panes.move_active_to_workspace(&main);
     assert_eq!(panes.active_workspace(), from);
@@ -579,9 +584,9 @@ fn moving_a_chat_cannot_turn_an_extra_reader_level_into_a_saved_split() {
 #[test]
 fn move_active_and_toggle_split_flip_between_horizontal_and_vertical() {
     let mut panes = PaneTree::new();
-    panes.set_active_session("top");
+    panes.set_active_chat(&chat("top"));
     let first_id = panes.active_pane_id().to_owned();
-    panes.split_active("horizontal", "bottom");
+    panes.split_active("horizontal", &chat("bottom"));
     let second_id = panes.active_pane_id().to_owned();
 
     // Currently stacked top/bottom. Pressing "right" flips the horizontal split
@@ -589,15 +594,29 @@ fn move_active_and_toggle_split_flip_between_horizontal_and_vertical() {
     assert!(panes.move_active("right"));
     assert_eq!(panes.active_pane_id(), second_id);
     let layout = panes.pane_layout();
-    let a = layout.iter().find(|p| p["id"] == first_id).unwrap();
-    let b = layout.iter().find(|p| p["id"] == second_id).unwrap();
-    assert!(b["x"].as_f64().unwrap() > a["x"].as_f64().unwrap(), "bottom pane moved to right side-by-side");
-    assert_eq!(a["y"], b["y"], "both panes now share top y");
+    let a = layout.iter().find(|p| p.id == first_id).unwrap();
+    let b = layout.iter().find(|p| p.id == second_id).unwrap();
+    assert!(b.x > a.x, "bottom pane moved to right side-by-side");
+    assert_eq!(a.y, b.y, "both panes now share top y");
 
     // Flipping back with toggle_split restores a horizontal (top/bottom) split.
     assert!(panes.toggle_split());
     let layout = panes.pane_layout();
-    let a = layout.iter().find(|p| p["id"] == first_id).unwrap();
-    let b = layout.iter().find(|p| p["id"] == second_id).unwrap();
-    assert!(b["y"].as_f64().unwrap() > a["y"].as_f64().unwrap(), "toggle_split flipped back to top/bottom");
+    let a = layout.iter().find(|p| p.id == first_id).unwrap();
+    let b = layout.iter().find(|p| p.id == second_id).unwrap();
+    assert!(b.y > a.y, "toggle_split flipped back to top/bottom");
+}
+
+#[test]
+fn a_blank_pane_is_in_view_until_a_chat_fills_it_or_another_pane_is_zoomed() {
+    let mut panes = PaneTree::new();
+    panes.open_artifact_pane("");
+    assert!(panes.shows(&Content::Empty) && panes.shows(&Content::Artifact), "the reader is beside a blank pane");
+    assert!(panes.visible_sessions().is_empty(), "neither is a chat");
+    panes.toggle_zoom();
+    assert!(!panes.shows(&Content::Empty), "only the zoomed reader is on screen");
+    panes.toggle_zoom();
+    panes.fill_reader_companion(&Session::default(), &chat("rachel"));
+    assert!(!panes.shows(&Content::Empty));
+    assert!(panes.shows(&Content::from(&chat("rachel"))));
 }

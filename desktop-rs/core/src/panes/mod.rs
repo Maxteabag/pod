@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashSet};
 use serde_json::{Map, Value, json};
 
+use crate::chat_key::{ChatKey, Session};
 use crate::json::Object;
 use crate::tr;
 
@@ -14,17 +15,80 @@ const MAXIMUM_DEPTH: usize = 8;
 const MAXIMUM_PANES: usize = 16;
 const MAXIMUM_WORKSPACES: usize = 8;
 
-/// Session prefix marking a first-class Artifact / Living Canvas pane inside
-/// the workspace split tree. Artifact panes participate in spatial focus,
-/// movement/swapping, split drag-resizing, zooming, and closing just like chat
-/// panes, while keeping the workspace's active chat selection untouched.
-pub const ARTIFACT_PANE_PREFIX: &str = "artifact:";
-pub const ARTIFACT_PANE_SESSION: &str = "artifact:panel";
-
-pub fn is_artifact_session(session: &str) -> bool {
-    session.starts_with(ARTIFACT_PANE_PREFIX)
+/// What a pane shows.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Content {
+    /// No chat was chosen for it.
+    #[default]
+    Empty,
+    Chat(ChatKey),
+    /// The artifact panel. Its pane takes part in spatial focus, moving,
+    /// resizing, zooming and closing like a chat's, leaves the workspace's
+    /// chat selected, and is never saved.
+    Artifact,
 }
 
+impl Content {
+    pub fn chat(&self) -> Option<&ChatKey> {
+        match self {
+            Self::Chat(chat) => Some(chat),
+            Self::Empty | Self::Artifact => None,
+        }
+    }
+
+    /// The agent's chat it shows: empty for a teammate's and for none.
+    pub fn session(&self) -> Session {
+        self.chat().map(ChatKey::session).unwrap_or_default()
+    }
+
+    fn save(&self, leaf: &mut Object) {
+        leaf.insert("session".into(), Value::from(""));
+        match self {
+            Self::Empty => {}
+            Self::Chat(chat) => chat.save(leaf),
+            Self::Artifact => {
+                leaf.insert("artifact".into(), Value::from(true));
+            }
+        }
+    }
+
+    fn saved(leaf: &Value) -> Self {
+        ChatKey::saved(leaf).map_or(Self::Empty, Self::Chat)
+    }
+}
+
+impl From<&ChatKey> for Content {
+    fn from(chat: &ChatKey) -> Self {
+        Self::Chat(chat.clone())
+    }
+}
+
+impl From<&Session> for Content {
+    fn from(session: &Session) -> Self {
+        ChatKey::agent(session).map_or(Self::Empty, Self::Chat)
+    }
+}
+
+/// One pane and where it is, in fractions of the workspace.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PaneArea {
+    pub id: String,
+    pub content: Content,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    /// Not behind another pane's zoom, nor in another workspace.
+    pub shown: bool,
+}
+
+/// A workspace that is not on screen.
+#[derive(Debug, Clone)]
+struct Layout {
+    root: Node,
+    active_pane_id: String,
+    zoomed_pane_id: String,
+}
 
 mod node;
 mod navigation;
@@ -70,7 +134,7 @@ pub struct PaneTree {
     reader_zooms: BTreeMap<String, String>,
     next_id: u64,
     active_workspace: String,
-    workspace_states: BTreeMap<String, Object>,
+    workspace_states: BTreeMap<String, Layout>,
     workspace_names: BTreeMap<String, String>,
     persistence: bool,
     last_collection: String,
@@ -93,7 +157,7 @@ impl PaneTree {
     /// A single empty pane, not persisted.
     pub fn new() -> Self {
         Self {
-            root: Node::leaf("pane-1".into(), String::new()),
+            root: Node::leaf("pane-1".into(), Content::Empty),
             active_pane_id: "pane-1".into(),
             zoomed_pane_id: String::new(),
             reader_zooms: BTreeMap::new(),
@@ -134,6 +198,7 @@ impl PaneTree {
         }
         let mut all_ids = HashSet::new();
         let mut highest_seen = self.next_id;
+        let mut layouts = BTreeMap::new();
         for (key, state) in &states {
             let (mut count, mut highest) = (0, 0);
             let Some(tree) = deserialize(state.get("root").unwrap_or(&Value::Null), 0, &mut count, &mut highest) else {
@@ -147,18 +212,23 @@ impl PaneTree {
                     return;
                 }
             }
-            if tree.find_leaf(&text(state.get("activePaneId"))).is_none() {
+            let active_pane_id = text(state.get("activePaneId"));
+            if tree.find_leaf(&active_pane_id).is_none() {
                 return;
             }
+            let mut zoomed_pane_id = text(state.get("zoomedPaneId"));
+            if tree.find_leaf(&zoomed_pane_id).is_none() {
+                zoomed_pane_id.clear();
+            }
             highest_seen = highest_seen.max(highest);
+            layouts.insert(key.clone(), Layout { root: tree, active_pane_id, zoomed_pane_id });
         }
         self.next_id = highest_seen;
-        self.workspace_states =
-            states.iter().map(|(k, v)| (k.clone(), v.as_object().cloned().unwrap_or_default())).collect();
+        self.workspace_states = layouts;
         self.workspace_names = names.iter().map(|(k, v)| (k.clone(), text(Some(v)))).collect();
-        self.active_workspace = active.clone();
-        let state = self.workspace_states[&active].clone();
-        self.load_state(&state);
+        self.active_workspace = active;
+        let layout = self.workspace_states[&self.active_workspace].clone();
+        self.restore_layout(layout);
     }
 
     // ---- read side -------------------------------------------------------
@@ -175,24 +245,29 @@ impl PaneTree {
             None => self.root_node(),
         }
     }
-    pub fn pane_layout(&self) -> Vec<Object> {
+    pub fn pane_layout(&self) -> Vec<PaneArea> {
         self.root.find(&self.zoomed_pane_id).unwrap_or(&self.root).panes()
     }
-    /// Sessions of the currently visible panes in the active workspace
-    /// (zoomed pane only when zoomed), without serializing JSON layout maps.
-    pub fn visible_sessions(&self) -> Vec<&str> {
-        fn collect<'a>(node: &'a Node, out: &mut Vec<&'a str>) {
-            match node {
-                Node::Leaf { session, .. } => out.push(session.as_str()),
-                Node::Split { first, second, .. } => {
-                    collect(first, out);
-                    collect(second, out);
-                }
-            }
-        }
-        let mut out = Vec::new();
-        collect(self.root.find(&self.zoomed_pane_id).unwrap_or(&self.root), &mut out);
-        out
+    /// The chats of the panes on screen in the active workspace (the zoomed
+    /// pane only when zoomed).
+    pub fn visible_chats(&self) -> Vec<&ChatKey> {
+        let shown = self.root.find(&self.zoomed_pane_id).unwrap_or(&self.root);
+        shown.contents().into_iter().filter_map(|(_, content)| content.chat()).collect()
+    }
+    /// Those of them that are with agents.
+    pub fn visible_sessions(&self) -> Vec<&Session> {
+        self.visible_chats()
+            .into_iter()
+            .filter_map(|chat| match chat {
+                ChatKey::Agent(session) => Some(session),
+                ChatKey::Teammate { .. } => None,
+            })
+            .collect()
+    }
+    /// A pane on screen shows this: a chat, the artifact panel, or nothing.
+    pub fn shows(&self, content: &Content) -> bool {
+        let shown = self.root.find(&self.zoomed_pane_id).unwrap_or(&self.root);
+        shown.contents().into_iter().any(|(_, held)| held == content)
     }
     pub fn split_layout(&self) -> Vec<Object> {
         let (mut panes, mut splits) = (Vec::new(), Vec::new());
@@ -204,14 +279,22 @@ impl PaneTree {
     pub fn active_pane_id(&self) -> &str {
         &self.active_pane_id
     }
-    pub fn session_in_pane(&self, id: &str) -> Option<&str> {
+    /// What pane `id` shows; None when there is no such pane.
+    pub fn content_in_pane(&self, id: &str) -> Option<&Content> {
         match self.root.find(id) {
-            Some(Node::Leaf { session, .. }) => Some(session.as_str()),
+            Some(Node::Leaf { content, .. }) => Some(content),
             _ => None,
         }
     }
-    pub fn active_session(&self) -> String {
-        self.session_in_pane(&self.active_pane_id).unwrap_or_default().to_owned()
+    pub fn active_content(&self) -> &Content {
+        self.content_in_pane(&self.active_pane_id).unwrap_or(&Content::Empty)
+    }
+    pub fn active_chat(&self) -> Option<&ChatKey> {
+        self.active_content().chat()
+    }
+    /// The active pane's agent chat: empty when it shows anything else.
+    pub fn active_session(&self) -> Session {
+        self.active_content().session()
     }
     pub fn zoomed_pane_id(&self) -> &str {
         &self.zoomed_pane_id
@@ -234,31 +317,28 @@ impl PaneTree {
 
     /// Every pane of every workspace, so views can keep hidden workspaces'
     /// panes alive; only the active workspace's panes are `shown`.
-    pub fn view_layout(&self) -> Vec<Object> {
-        let mut out = Vec::new();
-        for mut row in self.root.panes() {
-            let id = text(row.get("id"));
-            row.insert("shown".into(), json!(self.zoomed_pane_id.is_empty() || self.zoomed_pane_id == id));
-            if self.zoomed_pane_id == id {
-                for (key, value) in [("x", 0), ("y", 0), ("width", 1), ("height", 1)] {
-                    row.insert(key.into(), json!(value));
-                }
+    pub fn view_layout(&self) -> Vec<PaneArea> {
+        let mut out = self.root.panes();
+        for pane in &mut out {
+            pane.shown = self.zoomed_pane_id.is_empty() || self.zoomed_pane_id == pane.id;
+            if self.zoomed_pane_id == pane.id {
+                (pane.x, pane.y, pane.width, pane.height) = (0.0, 0.0, 1.0, 1.0);
             }
-            out.push(row);
         }
-        for (key, state) in &self.workspace_states {
-            if *key == self.active_workspace {
-                continue;
-            }
-            let (mut count, mut highest) = (0, 0);
-            if let Some(tree) = node::live_layout(state.get("root").unwrap_or(&Value::Null), &mut count, &mut highest) {
-                for mut row in tree.panes() {
-                    row.insert("shown".into(), json!(false));
-                    out.push(row);
-                }
+        for (key, hidden) in &self.workspace_states {
+            if *key != self.active_workspace {
+                out.extend(hidden.root.panes().into_iter().map(|pane| PaneArea { shown: false, ..pane }));
             }
         }
         out
+    }
+
+    fn layout(&self) -> Layout {
+        Layout {
+            root: self.root.clone(),
+            active_pane_id: self.active_pane_id.clone(),
+            zoomed_pane_id: self.zoomed_pane_id.clone(),
+        }
     }
 
     pub fn save_state(&self) -> Object {
@@ -297,16 +377,8 @@ impl PaneTree {
         // zoom. Apply the same projection to disk as for the active tab.
         for (id, hidden) in &self.workspace_states {
             if id == &self.active_workspace { continue; }
-            let saved = if let Some(root) = hidden.get("root")
-                && node::has_reader(root)
-                && let Some(tree) = node::live_layout(root, &mut 0, &mut 0)
-            {
-                let zoom = if self.reader_zooms.contains_key(id) { String::new() } else { text(hidden.get("zoomedPaneId")) };
-                Self::persisted_layout(&tree, &text(hidden.get("activePaneId")), &zoom)
-            } else {
-                Value::Object(hidden.clone())
-            };
-            states.insert(id.clone(), saved);
+            let zoom = if self.reader_zooms.contains_key(id) { "" } else { &hidden.zoomed_pane_id };
+            states.insert(id.clone(), Self::persisted_layout(&hidden.root, &hidden.active_pane_id, zoom));
         }
         let zoom = if self.reader_zooms.contains_key(&self.active_workspace) { "" } else { &self.zoomed_pane_id };
         states.insert(self.active_workspace.clone(), Self::persisted_layout(&self.root, &self.active_pane_id, zoom));
@@ -404,18 +476,9 @@ impl PaneTree {
     }
 
     pub fn load_state(&mut self, state: &Object) -> bool {
-        self.restore_layout(state, false)
-    }
-
-    fn restore_layout(&mut self, state: &Object, live: bool) -> bool {
         let (mut count, mut highest) = (0, 0);
         let root = state.get("root").unwrap_or(&Value::Null);
-        let tree = if live {
-            node::live_layout(root, &mut count, &mut highest)
-        } else {
-            deserialize(root, 0, &mut count, &mut highest)
-        };
-        let Some(tree) = tree else { return false };
+        let Some(tree) = deserialize(root, 0, &mut count, &mut highest) else { return false };
         if count == 0 {
             return false;
         }
@@ -440,23 +503,27 @@ impl PaneTree {
         if !zoom.is_empty() && tree.find_leaf(&zoom).is_none() {
             return false;
         }
-        self.root = tree;
-        self.active_pane_id = active;
-        self.zoomed_pane_id = zoom;
         self.next_id = self.next_id.max(highest);
+        self.restore_layout(Layout { root: tree, active_pane_id: active, zoomed_pane_id: zoom });
+        true
+    }
+
+    fn restore_layout(&mut self, layout: Layout) {
+        self.root = layout.root;
+        self.active_pane_id = layout.active_pane_id;
+        self.zoomed_pane_id = layout.zoomed_pane_id;
         self.emit_tree();
         self.emit_active();
-        true
     }
 
     pub fn create_workspace(&mut self, requested_name: &str) {
         if self.workspace_names.len() >= MAXIMUM_WORKSPACES {
             return;
         }
-        self.workspace_states.insert(self.active_workspace.clone(), self.save_state());
+        self.workspace_states.insert(self.active_workspace.clone(), self.layout());
         let id = format!("workspace-{}", uuid::Uuid::new_v4());
         let pane = self.next_id("pane");
-        self.root = Node::leaf(pane.clone(), String::new());
+        self.root = Node::leaf(pane.clone(), Content::Empty);
         self.active_pane_id = pane;
         self.zoomed_pane_id.clear();
         self.active_workspace = id.clone();
@@ -470,10 +537,10 @@ impl PaneTree {
         if id == self.active_workspace || !self.workspace_states.contains_key(id) {
             return;
         }
-        self.workspace_states.insert(self.active_workspace.clone(), self.save_state());
-        let state = self.workspace_states[id].clone();
+        self.workspace_states.insert(self.active_workspace.clone(), self.layout());
+        let layout = self.workspace_states[id].clone();
         self.active_workspace = id.to_owned();
-        self.restore_layout(&state, true);
+        self.restore_layout(layout);
     }
 
     /// Closes workspace `id`; the active one gives way to its neighbour in
@@ -493,50 +560,40 @@ impl PaneTree {
         let at = ids.iter().position(|w| w == id).unwrap_or(0);
         let next = ids.get(at + 1).or_else(|| at.checked_sub(1).and_then(|i| ids.get(i))).cloned().unwrap_or_default();
         self.active_workspace = next.clone();
-        let state = self.workspace_states.get(&next).cloned().unwrap_or_default();
-        if !self.restore_layout(&state, true) {
+        let layout = self.workspace_states.get(&next).cloned().unwrap_or_else(|| {
             // A neighbour without a saved layout (never left) starts empty.
             let pane = self.next_id("pane");
-            self.root = Node::leaf(pane.clone(), String::new());
-            self.active_pane_id = pane;
-            self.zoomed_pane_id.clear();
-            self.emit_tree();
-            self.emit_active();
-        }
+            Layout { root: Node::leaf(pane.clone(), Content::Empty), active_pane_id: pane, zoomed_pane_id: String::new() }
+        });
+        self.restore_layout(layout);
     }
 
     pub fn move_active_to_workspace(&mut self, id: &str) {
         if id == self.active_workspace || !self.workspace_states.contains_key(id) {
             return;
         }
-        let Some(Node::Leaf { id: pane, session }) = self.root.find(&self.active_pane_id).cloned() else { return };
-        if session.is_empty() {
+        let Some(Node::Leaf { id: pane, content }) = self.root.find(&self.active_pane_id).cloned() else { return };
+        if content == Content::Empty {
             return;
         }
-        let target_state = self.workspace_states[id].clone();
-        let (mut count, mut highest) = (0, 0);
-        let Some(mut target) = node::live_layout(target_state.get("root").unwrap_or(&Value::Null), &mut count, &mut highest)
-        else {
-            return;
-        };
-        if count >= MAXIMUM_PANES {
+        let Layout { root: mut target, active_pane_id: target_active, .. } = self.workspace_states[id].clone();
+        if target.leaves().len() >= MAXIMUM_PANES {
             return;
         }
-        let target_active = text(target_state.get("activePaneId"));
         let split_id = self.next_id("split");
-        if !target.split(&target_active, "vertical", Node::leaf(pane.clone(), session), split_id) {
+        if !target.split(&target_active, "vertical", Node::leaf(pane.clone(), content), split_id) {
             return;
         }
         if self.pane_count() == 1 {
             let fresh = self.next_id("pane");
-            self.root = Node::leaf(fresh.clone(), String::new());
+            self.root = Node::leaf(fresh.clone(), Content::Empty);
             self.active_pane_id = fresh;
         } else {
             self.root.close(&pane);
             self.active_pane_id = self.root.leaves()[0].id().to_owned();
         }
         self.zoomed_pane_id.clear();
-        self.workspace_states.insert(self.active_workspace.clone(), self.save_state());
+        self.workspace_states.insert(self.active_workspace.clone(), self.layout());
         self.root = target;
         self.active_pane_id = pane;
         self.active_workspace = id.to_owned();
@@ -549,12 +606,13 @@ impl PaneTree {
     pub fn remap_peer_sessions(&mut self, old: &str, new: &str) {
         fn rewrite(node: &mut Node, old: &str, new: &str) -> bool {
             match node {
-                Node::Leaf { session, .. } => {
+                Node::Leaf { content: Content::Chat(ChatKey::Agent(session)), .. } => {
                     let Some((id, local)) = crate::all_hosts::split(session) else { return false };
                     if id != old { return false; }
-                    *session = crate::all_hosts::qualify(new, local);
+                    *session = Session::new(&crate::all_hosts::qualify(new, local));
                     true
                 }
+                Node::Leaf { .. } => false,
                 Node::Split { first, second, .. } => {
                     let left = rewrite(first, old, new);
                     let right = rewrite(second, old, new);
@@ -565,16 +623,9 @@ impl PaneTree {
 
         let active = self.active_session();
         let mut changed = rewrite(&mut self.root, old, new);
-        for (id, state) in &mut self.workspace_states {
+        for (id, hidden) in &mut self.workspace_states {
             if *id == self.active_workspace { continue; }
-            let Some(root) = state.get_mut("root") else { continue };
-            let (mut count, mut highest) = (0, 0);
-            if let Some(mut tree) = node::live_layout(root, &mut count, &mut highest)
-                && rewrite(&mut tree, old, new)
-            {
-                *root = tree.serialize();
-                changed = true;
-            }
+            changed |= rewrite(&mut hidden.root, old, new);
         }
         if changed {
             self.emit_tree();
@@ -584,10 +635,11 @@ impl PaneTree {
         }
     }
 
-    pub fn set_active_session(&mut self, new_session: &str) {
-        let active = self.active_pane_id.clone();
+    /// Shows `chat` in the active pane.
+    pub fn set_active_chat(&mut self, chat: impl Into<Content>) {
+        let (active, chosen) = (self.active_pane_id.clone(), chat.into());
         match self.root.find_mut(&active) {
-            Some(Node::Leaf { session, .. }) if session != new_session => *session = new_session.to_owned(),
+            Some(Node::Leaf { content, .. }) if *content != chosen => *content = chosen,
             _ => return,
         }
         self.emit_tree();
@@ -597,12 +649,10 @@ impl PaneTree {
     /// Compare never duplicates an already open chat, even behind a zoom.
     /// Keep the layout restorable when another split would exceed its
     /// existing depth or pane limit. In that case the jump is still useful.
-    pub fn show_related(&mut self, target: &str, compare: bool) {
-        if target.is_empty() || self.active_is_artifact() { return; }
-        let existing = self.root.leaves().iter().find_map(|leaf| match leaf {
-            Node::Leaf { id, session } if session == target => Some(id.clone()),
-            _ => None,
-        });
+    pub fn show_related(&mut self, target: impl Into<Content>, compare: bool) {
+        let target = target.into();
+        if target == Content::Empty || self.active_is_artifact() { return; }
+        let existing = self.root.contents().into_iter().find(|(_, content)| **content == target).map(|(id, _)| id.to_owned());
         if let Some(id) = existing {
             if compare && !self.zoomed_pane_id.is_empty() {
                 self.toggle_zoom();
@@ -622,18 +672,21 @@ impl PaneTree {
         {
             self.split_active("vertical", target);
         } else {
-            self.set_active_session(target);
+            self.set_active_chat(target);
         }
     }
 
-    pub fn split_active(&mut self, direction: &str, session: &str) {
-        let Some(Node::Leaf { session: active_session, .. }) = self.root.find(&self.active_pane_id).cloned() else { return };
+    /// Opens `chat` in a new pane beside the active one, or what the active
+    /// one shows when it is empty.
+    pub fn split_active(&mut self, direction: &str, chat: impl Into<Content>) {
+        let Some(Node::Leaf { content: active_content, .. }) = self.root.find(&self.active_pane_id).cloned() else { return };
         let pane = self.next_id("pane");
-        let session = if session.is_empty() { active_session } else { session.to_owned() };
+        let chat = chat.into();
+        let content = if chat == Content::Empty { active_content } else { chat };
         let direction = if direction == "horizontal" { "horizontal" } else { "vertical" };
         let split_id = self.next_id("split");
         let active = self.active_pane_id.clone();
-        if self.root.split(&active, direction, Node::leaf(pane.clone(), session), split_id) {
+        if self.root.split(&active, direction, Node::leaf(pane.clone(), content), split_id) {
             self.active_pane_id = pane;
             self.zoomed_pane_id.clear();
             self.emit_tree();

@@ -19,6 +19,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use clarp_core::chat_key::ChatKey;
+use clarp_core::chat_key::Session;
 use clarp_core::message_search::Source;
 use clarp_engine::Engine;
 use clarp_engine::search::SearchResults;
@@ -214,7 +216,7 @@ pub fn ask(app: &App, query: &str) {
     ASKED.with(|a| *a.borrow_mut() = query.clone());
     if query.is_empty() {
         ASK_TIMER.with(|t| t.borrow_mut().take());
-        app.engine.borrow_mut().search_host("", "");
+        app.engine.borrow_mut().search_host("", &Session::new(""));
         return;
     }
     let timer = slint::Timer::default();
@@ -222,7 +224,7 @@ pub fn ask(app: &App, query: &str) {
         let Some(app) = crate::app() else { return };
         // Still the words in the field: ask.
         if ASKED.with(|a| *a.borrow() == query) {
-            app.engine.borrow_mut().search_host(&query, "");
+            app.engine.borrow_mut().search_host(&query, &Session::new(""));
             pump_now(&app);
         }
     });
@@ -464,7 +466,7 @@ pub fn open_message(app: &Rc<App>, session: &str, id: &str) {
     }
     let window = crate::window();
     let direct = window.as_ref().is_some_and(|w| w.get_surface() == "intentions");
-    app.engine.borrow_mut().select(session);
+    app.engine.borrow_mut().select(&Session::new(session));
     if let Some(window) = window.filter(|w| w.get_surface() != "chats") {
         crate::commands::run(app, &window, "chats");
     } else {
@@ -558,7 +560,7 @@ fn step(app: &Rc<App>) -> bool {
         jump_failed(app, &jump);
         return false;
     }
-    if app.engine.borrow().selected_session() != jump.session {
+    if *app.engine.borrow().selected_session() != jump.session {
         set_jump_state(app, JumpState::Idle);
         return false;
     }
@@ -615,7 +617,7 @@ fn step(app: &Rc<App>) -> bool {
                 && matches.next().is_none()
         })
     });
-    if drawn && app.reveal_message(&jump.session, &jump.id, jump.branch.as_ref()) {
+    if drawn && app.reveal_message(&ChatKey::Agent(Session::new(&jump.session)), &jump.id, jump.branch.as_ref()) {
         set_jump_state(app, JumpState::Idle);
         return false;
     }
@@ -653,7 +655,7 @@ fn step(app: &Rc<App>) -> bool {
     };
     match next {
         OlderDecision::LoadOlder => {
-            app.engine.borrow_mut().load_older_page(&jump.session, JUMP_PAGE);
+            app.engine.borrow_mut().load_older_page(&Session::new(&jump.session), JUMP_PAGE);
             JUMP.with(|j| {
                 if let Some(jump) = j.borrow_mut().as_mut() {
                     jump.pages += 1;

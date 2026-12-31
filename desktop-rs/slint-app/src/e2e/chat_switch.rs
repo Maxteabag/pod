@@ -4,6 +4,7 @@
 //! switched between, a reply streamed into one of them and the roster read
 //! again. `CLARP_CHAT_DIGEST=PATH` writes what every row shows and its
 //! height, to compare two builds.
+use clarp_core::chat_key::Session;
 use std::cell::{Cell, RefCell};
 use std::fmt::Write;
 use std::rc::Rc;
@@ -152,7 +153,7 @@ fn first_opens(out: Rc<RefCell<String>>, dir: String) -> Stage {
                 if !std::mem::replace(&mut asked, true) {
                     app.engine
                         .borrow_mut()
-                        .load_older_page(&target, ROWS - held);
+                        .load_older_page(&Session::new(&target), ROWS - held);
                 }
                 return false;
             }

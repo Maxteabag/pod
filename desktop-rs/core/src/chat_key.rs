@@ -1,0 +1,270 @@
+//! Which chat something belongs to: a pane, a draft, an unread mark, a call.
+//!
+//! An agent's chat lives on a Host, which knows it by its session. A
+//! teammate's chat lives in an organization, and no Host may learn who that is
+//! or what is written there. The two are therefore different types: a function
+//! that talks to a Host takes a [`Session`], and nothing turns a teammate into
+//! one. A [`UserId`] has no way to become text outside this crate, where only
+//! the organization's own requests and this computer's saved state read it.
+//!
+//! ```compile_fail
+//! # use clarp_core::chat_key::{Session, UserId};
+//! fn stop_agent(_: &Session) {}
+//! stop_agent(&UserId::new("usr_bob").unwrap());
+//! ```
+//! ```compile_fail
+//! # use clarp_core::chat_key::UserId;
+//! let named: String = UserId::new("usr_bob").unwrap().to_string();
+//! ```
+//! ```compile_fail
+//! # use clarp_core::chat_key::UserId;
+//! let text: &str = &UserId::new("usr_bob").unwrap();
+//! ```
+
+use std::borrow::Borrow;
+use std::fmt;
+use std::ops::Deref;
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use crate::json::{Object, string};
+use crate::org_client::OrgKey;
+use crate::panes::Content;
+
+/// How the window names a teammate's chat, followed by a number that means
+/// nothing outside this run of the app ([`Handles`]).
+const HANDLE: &str = "teammate:";
+
+/// How the window names the pane that holds the artifact panel.
+const ARTIFACT: &str = "artifact:panel";
+
+/// A chat on a Host, by the name its Host has for it: an agent's session, a
+/// room of two agents (`pair:…`), or either on another paired Host
+/// (`@server/…`). Empty where no such chat is meant, which everything that
+/// takes one reads as "nothing to do".
+#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Session(Arc<str>);
+
+impl Session {
+    /// Empty for text that names a teammate's chat, so that it opens and
+    /// sends nothing.
+    pub fn new(text: &str) -> Self {
+        Self(if text.starts_with(HANDLE) { "" } else { text }.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Self::new("")
+    }
+}
+
+impl Deref for Session {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl AsRef<str> for Session {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A map keyed by sessions can be asked with the text a Host sent.
+impl Borrow<str> for Session {
+    fn borrow(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for Session {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl fmt::Debug for Session {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.0, f)
+    }
+}
+
+impl PartialEq<str> for Session {
+    fn eq(&self, other: &str) -> bool {
+        &*self.0 == other
+    }
+}
+
+impl PartialEq<&str> for Session {
+    fn eq(&self, other: &&str) -> bool {
+        &*self.0 == *other
+    }
+}
+
+impl PartialEq<String> for Session {
+    fn eq(&self, other: &String) -> bool {
+        &*self.0 == other.as_str()
+    }
+}
+
+impl PartialEq<Session> for str {
+    fn eq(&self, other: &Session) -> bool {
+        other == self
+    }
+}
+
+impl PartialEq<Session> for &str {
+    fn eq(&self, other: &Session) -> bool {
+        other == *self
+    }
+}
+
+impl PartialEq<Session> for String {
+    fn eq(&self, other: &Session) -> bool {
+        other == self
+    }
+}
+
+/// A person in one organization, by the ID it has for them. Two organizations
+/// can use the same ID, so it says who somebody is only beside an [`OrgKey`].
+#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct UserId(Arc<str>);
+
+impl UserId {
+    pub fn new(text: &str) -> Option<Self> {
+        let text = text.trim();
+        (!text.is_empty()).then(|| Self(text.into()))
+    }
+
+    /// For the organization that gave the ID, and for what this computer saves.
+    pub(crate) fn wire(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Tells two people apart in a message without saying who they are.
+impl fmt::Debug for UserId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "UserId(#{})", &hex(Sha256::digest(self.0.as_bytes()))[..8])
+    }
+}
+
+/// One chat: with an agent, or with a teammate.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ChatKey {
+    Agent(Session),
+    Teammate { org: OrgKey, user: UserId },
+}
+
+impl ChatKey {
+    /// The agent's chat, or none for an empty session.
+    pub fn agent(session: &Session) -> Option<Self> {
+        (!session.is_empty()).then(|| Self::Agent(session.clone()))
+    }
+
+    /// What a Host knows the chat by: empty for a teammate's.
+    pub fn session(&self) -> Session {
+        match self {
+            Self::Agent(session) => session.clone(),
+            Self::Teammate { .. } => Session::default(),
+        }
+    }
+
+    pub fn is_teammate(&self) -> bool {
+        matches!(self, Self::Teammate { .. })
+    }
+
+    /// Where this computer keeps the chat's draft in its settings. An agent's
+    /// is under its Host (`host`, the address or the paired Host's ID) as it
+    /// always was. A teammate's says neither the organization nor the person.
+    pub fn draft_scope(&self, host: &str) -> String {
+        match self {
+            Self::Agent(session) => crate::settings::draft_scope_key(host, session),
+            Self::Teammate { org, user } => {
+                let mut hasher = Sha256::new();
+                for part in ["organization", &org.org_id, &org.origin, user.wire()] {
+                    hasher.update(part.as_bytes());
+                    hasher.update([0u8]);
+                }
+                format!("composerDrafts/{}", hex(hasher.finalize()))
+            }
+        }
+    }
+
+    /// As a saved layout holds it. A teammate has fields of their own beside
+    /// an empty session, which an older version reads as a pane without a chat.
+    pub(crate) fn save(&self, into: &mut Object) {
+        match self {
+            Self::Agent(session) => {
+                into.insert("session".into(), json!(session.as_str()));
+            }
+            Self::Teammate { org, user } => {
+                into.insert("session".into(), json!(""));
+                into.insert("teammate".into(), json!({"org": org.org_id, "origin": org.origin, "user": user.wire()}));
+            }
+        }
+    }
+
+    pub(crate) fn saved(from: &Value) -> Option<Self> {
+        if let Some(teammate) = from.get("teammate").and_then(Value::as_object) {
+            let org = OrgKey::new(&string(teammate, "org"), &string(teammate, "origin"));
+            let user = UserId::new(&string(teammate, "user"))?;
+            return (!org.org_id.is_empty() && !org.origin.is_empty()).then_some(Self::Teammate { org, user });
+        }
+        Self::agent(&Session::new(from.get("session").and_then(Value::as_str).unwrap_or_default()))
+    }
+}
+
+fn hex(bytes: impl AsRef<[u8]>) -> String {
+    bytes.as_ref().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The names the window's markup has for chats. It can only hold text: an
+/// agent's chat is its session there, and a teammate's a number given in this
+/// run of the app, which names nobody.
+#[derive(Debug, Default)]
+pub struct Handles {
+    teammates: Vec<ChatKey>,
+}
+
+impl Handles {
+    /// What a pane shows, empty for one without a chat.
+    pub fn content(&mut self, content: &Content) -> String {
+        match content {
+            Content::Empty => String::new(),
+            Content::Chat(chat) => self.text(chat),
+            Content::Artifact => ARTIFACT.to_owned(),
+        }
+    }
+
+    pub fn text(&mut self, chat: &ChatKey) -> String {
+        match chat {
+            ChatKey::Agent(session) => session.to_string(),
+            ChatKey::Teammate { .. } => {
+                let known = self.teammates.iter().position(|held| held == chat);
+                let number = known.unwrap_or_else(|| {
+                    self.teammates.push(chat.clone());
+                    self.teammates.len() - 1
+                });
+                format!("{HANDLE}{number}")
+            }
+        }
+    }
+
+    /// The chat the markup means. Text that names none opens nothing.
+    pub fn read(&self, text: &str) -> Option<ChatKey> {
+        match text.strip_prefix(HANDLE) {
+            Some(number) => self.teammates.get(number.parse::<usize>().ok()?).cloned(),
+            None if text == ARTIFACT => None,
+            None => ChatKey::agent(&Session::new(text)),
+        }
+    }
+}

@@ -1,6 +1,7 @@
 //! Captures the normal chat workspace against the fake Host. Pin the two
 //! hero phases only after checking that the production timer advances them.
 
+use clarp_core::chat_key::Session;
 use std::time::Duration;
 
 use serde_json::json;
@@ -24,7 +25,7 @@ pub(super) fn check_theme(out: String) {
                 crate::look::set_pref(&app_now(), window, "uiscale", "1");
                 app.engine
                     .borrow_mut()
-                    .with_panes(|panes| panes.set_active_session(""));
+                    .with_panes(|panes| panes.set_active_chat(clarp_core::panes::Content::Empty));
                 app.engine.borrow_mut().set_reading_theme("liquid-prism");
                 crate::pump();
                 let prism = window.global::<LiquidPrism>();
@@ -117,7 +118,7 @@ pub(super) fn check_theme(out: String) {
                 {"id": "prism-question", "role": "user", "text": "What makes the light bend in reeded glass?"},
                 {"id": "prism-answer", "role": "assistant", "text": "Each rounded reed bends light at a slightly different angle. The curves break a single reflection into narrow bands.\n\nAt the edge of a reed, violet and cyan separate. A little silver catches along the rim before the light fades back into the dark."}
             ]})).is_ok(), "the chat fixture was accepted");
-                app.engine.borrow_mut().select("rachel");
+                app.engine.borrow_mut().select(&Session::new("rachel"));
                 crate::pump();
                 true
             }),

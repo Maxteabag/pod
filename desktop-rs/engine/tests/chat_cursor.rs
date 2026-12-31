@@ -2,6 +2,7 @@
 //! The fixture's roster can then replay an older chat across two engine starts.
 mod common;
 
+use clarp_core::chat_key::Session;
 use clarp_engine::Change;
 use common::{Driver, Host};
 use serde_json::{Value, json};
@@ -163,7 +164,7 @@ fn a_cursor_supersedes_old_badges_and_mute_hides_without_reading() {
     let host = Host::start_with("cursor-mute", &["--chat-read-cursor"]);
     let mut d = Driver::new(&host.base);
     d.connect();
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("passive focus", |_| {
         host.requests("POST", "/select")
             .iter()
@@ -212,7 +213,7 @@ fn a_downgrade_returns_to_legacy_reads_on_the_same_host() {
     let host = Host::start_with("cursor-downgrade", &["--chat-read-cursor"]);
     let mut d = Driver::new(&host.base);
     d.connect();
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     deliver(&mut d, &host, &[alert(3, 2, "r3")]);
     assert!(unread(&d));
     host.control("/__control/chat-read-feature", json!({"enabled":false}));
@@ -234,7 +235,7 @@ fn a_downgrade_returns_to_legacy_reads_on_the_same_host() {
     old.as_object_mut().unwrap().remove("chat_cursor");
     deliver(&mut d, &host, &[old]);
     assert!(unread(&d));
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("plain selection on older Host", |_| {
         host.requests("POST", "/select")
             .iter()
@@ -299,7 +300,7 @@ fn a_hidden_minimal_workspace_preserves_unread_and_an_early_click_sets_focus() {
     assert!(host.requests("POST", "/chat-read").is_empty());
     // Until pump() is called even a very fast reply is still queued.
     d.engine.reconnect();
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("early passive selection", |e| {
         e.connected() && !host.requests("POST", "/select").is_empty()
     });
@@ -594,12 +595,12 @@ fn empty_delta_for_visit(reselect: bool) {
         host.control("/__control/roster-rows", json!({"active_only":true}));
         let mut d = Driver::new(&host.base);
         d.connect();
-        d.engine.select("mike");
+        d.engine.select(&Session::new("mike"));
         d.until("first transcript", |e| {
             e.conversation("mike")
                 .is_some_and(|c| c.index_of("m2").is_some() && !c.loading())
         });
-        d.engine.select("rachel");
+        d.engine.select(&Session::new("rachel"));
         d.until("other transcript", |e| {
             e.conversation("rachel")
                 .is_some_and(|c| c.index_of("r2").is_some() && !c.loading())
@@ -635,14 +636,14 @@ fn empty_delta_for_visit(reselect: bool) {
         }
         let hold = "/__control/hold-notification-response";
         host.control(hold, json!({"path":"/log","session":"mike","once":true}));
-        d.engine.select("mike");
+        d.engine.select(&Session::new("mike"));
         d.until("catch-up response held", |_| {
             !host.requests("HELD", "/log").is_empty()
         });
         if reselect {
             // Reselect while the old visit's response is on the wire. Its
             // empty delta must not complete the catch-up for the new visit.
-            d.engine.select("mike");
+            d.engine.select(&Session::new("mike"));
             host.control(
                 hold,
                 json!({"path":"/log","session":"mike","once":true,"rearm":true}),
@@ -728,7 +729,7 @@ fn a_page_cut_short_during_stream_recovery_leaves_the_unread_tail_reachable() {
         hold,
         json!({"path":"/log","session":"rachel","once":true,"truncate":true}),
     );
-    d.engine.load_older("rachel");
+    d.engine.load_older(&Session::new("rachel"));
     d.until("older page held", |_| {
         !host.requests("HELD", "/log").is_empty()
     });
@@ -792,7 +793,7 @@ fn paired_desktop_against_fixture() {
     signal("snapshot");
     assert_eq!(lines.next().unwrap().unwrap(), "open");
     driver.changes.clear();
-    driver.engine.select(&session);
+    driver.engine.select(&Session::new(&session));
     driver.until_within(
         "selection and initial transcript",
         Duration::from_secs(40),
@@ -846,12 +847,12 @@ fn paired_archive_against_fixture() {
     let targets: Vec<(String, String, String, String)> =
         serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
     assert_eq!(targets.len(), 4);
-    driver.engine.select(&anchor);
+    driver.engine.select(&Session::new(&anchor));
     driver.until("active list and archived count", |e| {
         e.snapshot_without_archived()
             && !e.server_id().is_empty()
             && e.archived_count() == targets.len()
-            && e.selected_session() == anchor
+            && *e.selected_session() == anchor
     });
     let host = driver.engine.server_id().to_owned();
     let verify = |driver: &mut Driver, session: &str, agent: &str| {
@@ -879,7 +880,7 @@ fn paired_archive_against_fixture() {
             ClickState::Rejected
         );
         assert_eq!(verify(&mut driver, session, agent), ClickState::Ready);
-        driver.engine.select(session);
+        driver.engine.select(&Session::new(session));
         driver.until_within(
             "matching archived transcript",
             Duration::from_secs(40),
@@ -901,7 +902,7 @@ fn paired_archive_against_fixture() {
             "archived end receipt",
             Duration::from_secs(40),
         );
-        driver.engine.select(&anchor);
+        driver.engine.select(&Session::new(&anchor));
         signal(&format!("archive-read-{i}"));
         assert_eq!(lines.next().unwrap().unwrap(), "continue");
     }
@@ -912,7 +913,7 @@ fn paired_archive_against_fixture() {
             .is_some_and(|a| a.agent_id != *old && a.unread)
     });
     assert_eq!(verify(&mut driver, session, old), ClickState::Rejected);
-    assert_eq!(driver.engine.selected_session(), anchor);
+    assert_eq!(*driver.engine.selected_session(), anchor);
     assert!(driver.engine.roster().find(session).unwrap().unread);
     signal("old-owner-rejected");
 }

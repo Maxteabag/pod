@@ -5,6 +5,7 @@
 
 mod common;
 
+use clarp_core::chat_key::Session;
 use std::time::{Duration, Instant};
 
 use common::{Driver, Host};
@@ -20,7 +21,7 @@ fn a_gateway_outage_is_quiet_then_calm_then_caught_up_once_in_order() {
     let mut d = Driver::new(&host.base);
     d.engine.set_outage_grace(Duration::from_millis(1500));
     d.connect();
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("rachel's log", |e| e.conversation("rachel").is_some_and(|c| c.rows().len() == 2));
     let before = texts(&d, "rachel");
     // A numbered event, so the stream has a place to resume from.
@@ -129,7 +130,7 @@ fn a_reopened_stream_alone_does_not_end_the_outage() {
     let mut d = Driver::new(&host.base);
     d.engine.set_outage_grace(Duration::from_millis(1500));
     d.connect();
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("rachel's log", |e| e.conversation("rachel").is_some_and(|c| c.rows().len() == 2));
     d.settle(Duration::from_millis(300));
     for path in ["/log", "/agents/snapshot"] {
@@ -162,7 +163,7 @@ fn a_log_502_with_a_healthy_stream_reads_again_by_itself() {
     let host = Host::start("outage-log-retry");
     let mut d = Driver::new(&host.base);
     d.connect();
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("rachel's log", |e| e.conversation("rachel").is_some_and(|c| c.rows().len() == 2));
     d.settle(Duration::from_millis(300));
     host.control("/__control/fail", json!({"path": "/log", "status": 502, "count": 2}));
@@ -185,7 +186,7 @@ fn a_second_drop_while_catching_up_starts_the_round_again() {
     let mut d = Driver::new(&host.base);
     d.engine.set_outage_grace(Duration::from_millis(1500));
     d.connect();
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("rachel's log", |e| e.conversation("rachel").is_some_and(|c| c.rows().len() == 2));
     d.settle(Duration::from_millis(300));
     host.control("/__control/fail", json!({"path": "/log", "status": 502, "count": 1000}));

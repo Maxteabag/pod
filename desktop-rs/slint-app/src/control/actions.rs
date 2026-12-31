@@ -164,7 +164,7 @@ pub(super) fn apply(
             "top" => app.scroll_to_row(0),
             "bottom" => app.to_latest(),
             message => {
-                if !app.reveal_message(&active, message, None) {
+                if !app.active_chat().is_some_and(|chat| app.reveal_message(&chat, message, None)) {
                     return Err("message not found".into());
                 }
             }
@@ -189,6 +189,10 @@ pub(super) fn apply(
             if cmd == Send {
                 if text.trim().is_empty() {
                     return Err("empty draft".into());
+                }
+                // An agent may write a draft, and never speaks as its owner.
+                if app.active_chat().is_some_and(|chat| chat.is_teammate()) {
+                    return Err("only the person at this computer can send to a teammate".into());
                 }
                 w.invoke_send(app.active_id(), text.into(), false);
                 if !app.active_draft().is_empty() {

@@ -9,6 +9,7 @@ mod theme;
 #[cfg(test)]
 mod tests;
 
+use clarp_core::chat_key::Session;
 use slint::SharedString;
 
 use crate::{Attachment, ChatRow};
@@ -320,7 +321,7 @@ pub(crate) fn choose_attachment(session: String) {
             return;
         }
         for path in paths {
-            app.engine.borrow_mut().attach_file(&session, &path);
+            app.engine.borrow_mut().attach_file(&Session::new(&session), &path);
         }
         pump_now(&app);
     };

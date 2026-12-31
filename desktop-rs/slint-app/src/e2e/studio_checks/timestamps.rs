@@ -4,6 +4,8 @@ use super::{PRESET, Stage, check, headless, shot};
 use crate::e2e::{Rect, control, within};
 use crate::{App, AppWindow, MessageRow, PaneView};
 use chrono::{Local, TimeZone, Timelike};
+use clarp_core::chat_key::ChatKey;
+use clarp_core::chat_key::Session;
 use clarp_core::{prefs, settings::Settings};
 use i_slint_core::{
     accessibility::AccessibleStringProperty, item_tree::ItemRc, window::WindowInner,
@@ -239,19 +241,19 @@ fn check_saved(settings: &Settings, stored: Option<bool>, h24: bool, when: &str)
 // Change format while Rachel's cached blocks are out of the pane. The pane
 // deliberately follows the latest on a chat switch, unlike a preference edit.
 fn stash_return(app: &App, w: &AppWindow, original: &[MessageRow]) {
-    app.engine.borrow_mut().select("mike");
+    app.engine.borrow_mut().select(&Session::new("mike"));
     crate::pump();
     let handle = crate::e2e::app_now();
     check(
-        app.active_session() == "mike" && app.chat_stash.borrow().contains_key("rachel"),
+        app.active_session() == "mike" && app.chat_stash.borrow().contains_key(&ChatKey::Agent(Session::new("rachel"))),
         "Rachel is stashed before the format switch",
     );
     crate::settings_view::pick(&handle, w, "timeformat", "24h");
     check(
-        app.chat_stash.borrow().contains_key("rachel"),
+        app.chat_stash.borrow().contains_key(&ChatKey::Agent(Session::new("rachel"))),
         "the format switch keeps the stashed transcript",
     );
-    app.engine.borrow_mut().select("rachel");
+    app.engine.borrow_mut().select(&Session::new("rachel"));
     crate::pump();
     let rows = crate::e2e::rows(w);
     check(

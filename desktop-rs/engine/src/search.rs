@@ -11,6 +11,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use clarp_core::chat_key::Session;
 use clarp_core::message_search::{FEATURE, Hit, HostHit, HostPage, SearchIndex, Source};
 use clarp_core::protocol;
 use serde_json::Value;
@@ -314,7 +315,7 @@ impl Engine {
             self.search.find.positions = positions;
             let (session, query) = (self.search.find.session.clone(), self.search.find.query.clone());
             if !query.is_empty() {
-                self.find_in_chat(&session, &query);
+                self.find_in_chat(&Session::new(&session), &query);
             }
             self.changes.push(Change::Search);
         }
@@ -343,13 +344,13 @@ impl Engine {
     /// Asks the Host holding `session` which rows of it hold `query`'s
     /// words (empty words clear the search). A Host without message search
     /// is not asked: `chat_find_results` searches the loaded rows.
-    pub fn find_in_chat(&mut self, session: &str, query: &str) {
+    pub fn find_in_chat(&mut self, session: &Session, query: &str) {
         on_peer!(self.peer_mut(session), |engine, local| engine.find_in_chat(local, query));
         let query = query.trim();
         let find = &mut self.search.find;
         find.generation += 1;
         find.query = query.to_owned();
-        find.session = session.to_owned();
+        find.session = session.to_string();
         find.ids.clear();
         find.epochs.clear();
         find.total = 0;
@@ -461,7 +462,7 @@ impl Engine {
                     ..ChatFindResults::default()
                 };
             }
-            None => (self, session),
+            None => (self, Session::new(session)),
         };
         if !engine.search.host.offered {
             let terms = clarp_core::chat_find::terms(query);
@@ -512,12 +513,12 @@ impl Engine {
     /// Asks every Host that searches for `query`'s words, from the newest
     /// row; `session` (empty: every chat) keeps it to one chat, on that
     /// chat's Host alone. Empty words clear the results.
-    pub fn search_host(&mut self, query: &str, session: &str) {
+    pub fn search_host(&mut self, query: &str, session: &Session) {
         let query = query.trim();
         let (scope, local) = match clarp_core::all_hosts::split(session) {
             Some((server_id, local)) => (Some(server_id.to_owned()), local.to_owned()),
             None if session.is_empty() => (None, String::new()),
-            None => (Some(self.server_id.clone()), session.to_owned()),
+            None => (Some(self.server_id.clone()), session.to_string()),
         };
         let primary = scope.as_ref().is_none_or(|id| *id == self.server_id);
         self.start_host_search(query, if primary { &local } else { "" }, primary);
@@ -679,7 +680,7 @@ impl Engine {
         let (engine, local) = match self.peer_ref(session) {
             Some(Some((engine, local))) => (engine, local),
             Some(None) => return None,
-            None => (self, session),
+            None => (self, Session::new(session)),
         };
         if let Some(hit) = engine.search.host.hits.iter().find(|h| h.session == local && h.message_id == message_id)
             && hit.epoch_ms > 0

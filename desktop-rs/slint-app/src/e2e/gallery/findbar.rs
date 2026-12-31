@@ -174,7 +174,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             }
             let left = app.active_id();
             app.engine.borrow_mut().with_panes(|p| {
-                p.split_active("vertical", "mike");
+                p.split_active("vertical", &clarp_core::chat_key::Session::new("mike"));
                 p.focus_pane(&left);
             });
             crate::pump();

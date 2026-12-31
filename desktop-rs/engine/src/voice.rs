@@ -2,6 +2,7 @@
 //! of `AudioController`): where the Host is, the clips it announces or has
 //! waiting for the open chat, and delivering a dictation as a message.
 
+use clarp_core::chat_key::Session;
 use clarp_core::{all_hosts, json::Object, protocol::display_name};
 use serde_json::Value;
 use url::Url;
@@ -149,7 +150,7 @@ impl Engine {
     pub fn dictation_agent(&self, session: &str) -> Option<DictationAgent> {
         let (owner, local) = match self.peer_ref(session) {
             Some(peer) => peer?,
-            None => (self, session),
+            None => (self, Session::new(session)),
         };
         if local.trim().is_empty() || local.starts_with('@') || local.starts_with("pair:")
             || owner.token.is_empty() || owner.connection_state() == "unauthorized"
@@ -165,7 +166,7 @@ impl Engine {
         if host.is_some_and(|id| id != owner.server_id()) {
             return None;
         }
-        let row = owner.roster.find(local)?;
+        let row = owner.roster.find(&local)?;
         let visible = self.roster().find(session)?;
         if row.agent_id.is_empty() {
             return (visible.agent_id.is_empty() && row.persona == visible.persona)
@@ -193,11 +194,11 @@ impl Engine {
 
     /// Called under the same engine borrow that checked the recording.
     /// Bind even a legacy dictation that has neither trace nor transcription ID.
-    pub fn send_dictation(&mut self, text: &str, trace: &str, transcription: &str, hands_free: bool, target: &str) {
+    pub fn send_dictation(&mut self, text: &str, trace: &str, transcription: &str, hands_free: bool, target: &Session) {
         if self.verified_artifact_scope().is_none() || self.transcript_image_pairing("").is_none() {
             return;
         }
-        let session = clarp_core::protocol::voice_delivery_session(target, &self.selected).to_owned();
+        let session = Session::new(clarp_core::protocol::voice_delivery_session(target, &self.selected));
         let Some(recipient) = self.dictation_recipient(&session) else { return };
         self.send_with_voice(&session, text, false, Some(Dictation { trace, transcription, hands_free, recipient }));
     }
@@ -236,7 +237,7 @@ impl Engine {
     pub fn report_chat_event(&self, session: &str, event: &str, level: &str, detail: impl FnOnce(&str) -> serde_json::Value) {
         if let Some(peer) = self.peer_ref(session) {
             if let Some((engine, local)) = peer {
-                engine.report_client_event(event, level, detail(local));
+                engine.report_client_event(event, level, detail(&local));
             }
             return;
         }

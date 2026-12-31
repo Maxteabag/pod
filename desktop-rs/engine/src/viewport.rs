@@ -26,6 +26,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use clarp_core::chat_key::Session;
 use clarp_core::json::{self, Object};
 use clarp_core::roster::RowChange;
 use serde_json::{Value, json};
@@ -202,10 +203,10 @@ impl Engine {
         let mut shown: BTreeSet<String> = if self.peer {
             self.live.shown.iter().cloned().collect()
         } else {
-            self.panes.tree.visible_sessions().into_iter().map(str::to_owned).collect()
+            self.panes.tree.visible_sessions().into_iter().map(Session::to_string).collect()
         };
         if !self.selected.is_empty() {
-            shown.insert(self.selected.clone());
+            shown.insert(self.selected.to_string());
         }
         shown.retain(|s| !s.is_empty() && !s.starts_with("pair:") && clarp_core::all_hosts::split(s).is_none());
         shown
@@ -276,18 +277,18 @@ impl Engine {
             expected
                 .visible
                 .iter()
-                .all(|s| (selected_valid && s == &self.selected) || (valid(s) && self.live.shown.contains(s.as_str())))
+                .all(|s| (selected_valid && *s == self.selected) || (valid(s) && self.live.shown.contains(s.as_str())))
         } else {
             let shown = self.panes.tree.visible_sessions();
             for &s in &shown {
-                if valid(s) && !expected.visible.contains(s) {
+                if valid(s) && !expected.visible.contains(s.as_str()) {
                     return false;
                 }
             }
             expected
                 .visible
                 .iter()
-                .all(|s| (selected_valid && s == &self.selected) || (valid(s) && shown.contains(&s.as_str())))
+                .all(|s| (selected_valid && *s == self.selected) || (valid(s) && shown.iter().any(|pane| *s == **pane)))
         }
     }
 

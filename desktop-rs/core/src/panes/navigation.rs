@@ -1,20 +1,15 @@
-use serde_json::Value;
-
-use crate::json::Object;
-use super::{ARTIFACT_PANE_SESSION, MAXIMUM_PANES, Node, PaneTree, is_artifact_session, text};
+use crate::chat_key::Session;
+use super::{Content, MAXIMUM_PANES, Node, PaneArea, PaneTree};
 
 impl PaneTree {
     /// Returns the ID of the first artifact pane in the active workspace, if any.
     pub fn find_artifact_pane(&self) -> Option<String> {
-        self.root.leaves().into_iter().find_map(|leaf| match leaf {
-            Node::Leaf { id, session } if is_artifact_session(session) => Some(id.clone()),
-            _ => None,
-        })
+        self.root.artifact_panes().into_iter().next()
     }
 
     /// True when the active pane is an artifact pane.
     pub fn active_is_artifact(&self) -> bool {
-        is_artifact_session(&self.active_session())
+        *self.active_content() == Content::Artifact
     }
 
     /// While an artifact pane is active, the chat to type in: the one on its
@@ -25,12 +20,10 @@ impl PaneTree {
         }
         let chats: Vec<&str> = self
             .root
-            .leaves()
+            .contents()
             .into_iter()
-            .filter_map(|leaf| match leaf {
-                Node::Leaf { id, session } if !is_artifact_session(session) => Some(id.as_str()),
-                _ => None,
-            })
+            .filter(|(_, content)| **content != Content::Artifact)
+            .map(|(id, _)| id)
             .collect();
         self.neighbor_in_direction(&self.active_pane_id, "left")
             .filter(|id| chats.contains(&id.as_str()))
@@ -39,23 +32,23 @@ impl PaneTree {
 
     /// A late roster may supply the first chat while the reader has
     /// focus. Update its companion without activating it or leaving zoom.
-    pub fn fill_reader_companion(&mut self, previous: &str, next: &str) {
-        if !self.active_is_artifact() || next.is_empty() || is_artifact_session(next) {
+    pub fn fill_reader_companion(&mut self, previous: &Session, next: &Session) {
+        if !self.active_is_artifact() || next.is_empty() {
             return;
         }
+        let previous = Content::from(previous);
         let mut target = None;
-        for leaf in self.root.leaves() {
-            let Node::Leaf { id, session } = leaf else { continue };
-            if is_artifact_session(session) { continue; }
+        for (id, content) in self.root.contents() {
+            if *content == Content::Artifact { continue; }
             // Once any chat has opened, another snapshot must not fill
             // a second, intentionally blank pane.
-            if previous.is_empty() && !session.is_empty() { return; }
-            if session == previous && target.is_none() { target = Some(id.clone()); }
+            if previous == Content::Empty && *content != Content::Empty { return; }
+            if *content == previous && target.is_none() { target = Some(id.to_owned()); }
         }
         if let Some(id) = target
-            && let Some(Node::Leaf { session, .. }) = self.root.find_mut(&id)
+            && let Some(Node::Leaf { content, .. }) = self.root.find_mut(&id)
         {
-            *session = next.to_owned();
+            *content = Content::from(next);
             self.emit_tree();
         }
     }
@@ -86,10 +79,7 @@ impl PaneTree {
             return self.active_pane_id.clone();
         }
         let anchor = if !beside_pane_id.is_empty()
-            && self.root.find_leaf(beside_pane_id).is_some_and(|n| match n {
-                Node::Leaf { session, .. } => !is_artifact_session(session),
-                _ => false,
-            })
+            && self.content_in_pane(beside_pane_id).is_some_and(|content| *content != Content::Artifact)
         {
             beside_pane_id.to_owned()
         } else if !self.active_is_artifact() && self.root.find_leaf(&self.active_pane_id).is_some() {
@@ -103,7 +93,7 @@ impl PaneTree {
         };
         let pane = self.next_id("pane");
         let split_id = self.next_id("split");
-        if self.root.split(&anchor, "vertical", Node::leaf(pane.clone(), ARTIFACT_PANE_SESSION.to_owned()), split_id) {
+        if self.root.split(&anchor, "vertical", Node::leaf(pane.clone(), Content::Artifact), split_id) {
             self.active_pane_id = pane.clone();
             self.zoomed_pane_id.clear();
             self.emit_tree();
@@ -125,15 +115,7 @@ impl PaneTree {
     /// Closes all artifact panes in the active workspace, returning true if
     /// any were closed.
     pub fn close_artifact_panes(&mut self) -> bool {
-        let ids: Vec<String> = self
-            .root
-            .leaves()
-            .into_iter()
-            .filter_map(|leaf| match leaf {
-                Node::Leaf { id, session } if is_artifact_session(session) => Some(id.clone()),
-                _ => None,
-            })
-            .collect();
+        let ids = self.root.artifact_panes();
         if ids.is_empty() {
             return false;
         }
@@ -147,8 +129,8 @@ impl PaneTree {
                     self.active_pane_id = chat;
                 }
                 self.close_pane(&id);
-            } else if let Some(Node::Leaf { session, .. }) = self.root.find_mut(&id) {
-                session.clear();
+            } else if let Some(Node::Leaf { content, .. }) = self.root.find_mut(&id) {
+                *content = Content::Empty;
                 self.emit_tree();
                 self.emit_active();
             }
@@ -167,11 +149,8 @@ impl PaneTree {
         if !horizontal && !vertical {
             return None;
         }
-        let number = |pane: &Object, key: &str| pane.get(key).and_then(Value::as_f64).unwrap_or(0.0);
-        let index = panes.iter().position(|p| text(p.get("id")) == pane_id)?;
         let negative = direction == "left" || direction == "up";
-        let current = &panes[index];
-        let (cx, cy, cw, ch) = (number(current, "x"), number(current, "y"), number(current, "width"), number(current, "height"));
+        let &PaneArea { x: cx, y: cy, width: cw, height: ch, .. } = panes.iter().find(|pane| pane.id == pane_id)?;
         let (ccx, ccy) = (cx + cw / 2.0, cy + ch / 2.0);
         let gap = |first_start: f64, first_end: f64, second_start: f64, second_end: f64| {
             if first_end < second_start {
@@ -184,11 +163,10 @@ impl PaneTree {
         };
         let mut best: Option<([f64; 5], String)> = None;
         for candidate in &panes {
-            let candidate_id = text(candidate.get("id"));
-            if candidate_id == pane_id {
+            let &PaneArea { x, y, width: w, height: h, .. } = candidate;
+            if candidate.id == pane_id {
                 continue;
             }
-            let (x, y, w, h) = (number(candidate, "x"), number(candidate, "y"), number(candidate, "width"), number(candidate, "height"));
             let (center_x, center_y) = (x + w / 2.0, y + h / 2.0);
             let primary_delta = if horizontal { center_x - ccx } else { center_y - ccy };
             if (negative && primary_delta >= -1e-9) || (!negative && primary_delta <= 1e-9) {
@@ -222,7 +200,7 @@ impl PaneTree {
                 score.partial_cmp(best_score) == Some(std::cmp::Ordering::Less)
             });
             if better {
-                best = Some((score, candidate_id));
+                best = Some((score, candidate.id.clone()));
             }
         }
         best.map(|(_, target)| target)
@@ -280,10 +258,10 @@ impl PaneTree {
             return;
         }
         if direction == "prev" || direction == "next" {
-            let Some(index) = panes.iter().position(|p| text(p.get("id")) == self.active_pane_id) else { return };
+            let Some(index) = panes.iter().position(|pane| pane.id == self.active_pane_id) else { return };
             let len = panes.len();
             let next = if direction == "prev" { (index + len - 1) % len } else { (index + 1) % len };
-            self.move_focus(text(panes[next].get("id")));
+            self.move_focus(panes[next].id.clone());
             return;
         }
         if let Some(target) = self.neighbor_in_direction(&self.active_pane_id, direction) {

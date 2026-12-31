@@ -18,6 +18,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use clarp_core::audio_journal::Journal;
+use clarp_core::chat_key::Session;
 use clarp_core::conversation::LoadKind;
 use clarp_core::json::Object;
 use clarp_core::protocol::{BUSY_STATES, is_busy_state};
@@ -140,7 +141,7 @@ impl Scenario {
         if self.outstanding().is_none() {
             match mode {
                 "delta" => self.engine.request_delta(SESSION),
-                "older" => self.engine.load_older(SESSION),
+                "older" => self.engine.load_older(&Session::new(SESSION)),
                 other => panic!("a {other} page nothing asked for"),
             }
             self.new_read();
@@ -166,7 +167,7 @@ impl Scenario {
     /// The user sends; the bubble is shown before the Host answers.
     fn send(&mut self, id: &str, text: &str) {
         let before = self.engine.conversations.get(SESSION).map_or(0, |c| c.len());
-        self.engine.send_to(SESSION, text, false);
+        self.engine.send_to(&Session::new(SESSION), text, false);
         let rows = self.engine.conversations[SESSION].rows();
         assert_eq!(rows.len(), before + 1);
         let row = rows.last().unwrap();
@@ -192,7 +193,7 @@ impl Scenario {
     fn retry(&mut self, id: &str) {
         let before = self.engine.conversations[SESSION].len();
         let row = format!("u-{}", self.minted[id]);
-        assert!(self.engine.resend_failed(SESSION, &row), "the failed row is sent again");
+        assert!(self.engine.resend_failed(&Session::new(SESSION), &row), "the failed row is sent again");
         assert_eq!(self.engine.conversations[SESSION].len(), before, "under its own id");
     }
 
@@ -224,7 +225,7 @@ impl Scenario {
         assert_eq!(step.len(), 1, "one act per step: {step:?}");
         let (act, with) = step.iter().next().unwrap();
         match act.as_str() {
-            "open" => self.engine.open_session(SESSION, false),
+            "open" => self.engine.open_session(&Session::new(SESSION), false),
             "snapshot" => self.snapshot(with),
             "log" => self.log(with["mode"].as_str().expect("a mode"), &with["response"]),
             "sse" => self.event(with, rest),

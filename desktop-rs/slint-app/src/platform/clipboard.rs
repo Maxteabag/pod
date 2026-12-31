@@ -4,6 +4,7 @@
 #[cfg(target_os = "linux")]
 mod backend;
 #[cfg(target_os = "linux")]
+use clarp_core::chat_key::Session;
 pub use backend::install;
 #[cfg(all(test, target_os = "linux"))]
 mod display_test;
@@ -154,5 +155,5 @@ pub fn attach_image(engine: &mut clarp_engine::Engine, session: &str, png: Vec<u
         engine.report_error(&clarp_core::tr!("Could not store the pasted image"));
         return;
     }
-    engine.attach_file(session, &path);
+    engine.attach_file(&Session::new(session), &path);
 }

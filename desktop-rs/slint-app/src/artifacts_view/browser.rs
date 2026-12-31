@@ -56,7 +56,7 @@ fn card_row<'a>(
     // A click from a different pane may still have one unambiguous owner.
     // A stale card in the active chat cannot confer its ID on a different row.
     let row = engine.artifact_row(id)?;
-    if row["session"] != session && card_item(app, id).is_some() {
+    if row["session"] != session.as_str() && card_item(app, id).is_some() {
         return None;
     }
     Some(row)
@@ -512,7 +512,7 @@ fn await_whole(app: &App, window: &AppWindow, id: &str, session: &str, then: The
             session: session.to_owned(),
             publisher: row["agent_id"].as_str().unwrap_or_default().to_owned(),
             chat: (surface == "chats" && overlay.is_empty())
-                .then(|| (app.active_id(), app.active_session())),
+                .then(|| (app.active_id(), app.active_session().to_string())),
             surface,
             overlay,
             then,

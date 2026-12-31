@@ -215,7 +215,7 @@ pub fn follow(app: &App) {
         }
         (session.to_owned(), count, engine.turn_queue_session().to_owned())
     };
-    let key = (session.clone(), count);
+    let key = (session.to_string(), count);
     // Read again when the count changes, and every half minute while
     // anything shows, so the strip follows the Host even when an event
     // that emptied it never came.

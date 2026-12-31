@@ -3,6 +3,7 @@
 
 mod common;
 
+use clarp_core::chat_key::Session;
 use common::{Driver, Host};
 use serde_json::json;
 use std::time::Duration;
@@ -35,19 +36,19 @@ fn switching_away_from_either_host_discards_its_pending_selection() {
         !primary.requests("HELD", "/select").is_empty()
             && e.roster().find("@fake-host-2/nova").is_some()
     });
-    d.engine.select("mike");
-    d.engine.select("@fake-host-2/nova");
+    d.engine.select(&Session::new("mike"));
+    d.engine.select(&Session::new("@fake-host-2/nova"));
     d.until("peer independent of the primary focus write", |e| {
         !peer.requests("HELD", "/select").is_empty()
             && e.conversation("@fake-host-2/nova")
                 .is_some_and(|c| !c.is_empty())
     });
-    d.engine.select("@fake-host-2/tia");
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("@fake-host-2/tia"));
+    d.engine.select(&Session::new("rachel"));
     primary.control(HOLD, json!({}));
     d.until("back on the primary", |_| visits(&primary).len() >= 2);
     assert!(visits(&peer).is_empty());
-    d.engine.select("@fake-host-2/nova");
+    d.engine.select(&Session::new("@fake-host-2/nova"));
     peer.control(HOLD, json!({}));
     d.until("back on the peer", |_| visits(&peer).len() >= 2);
     d.settle(Duration::from_millis(100));
@@ -57,11 +58,11 @@ fn switching_away_from_either_host_discards_its_pending_selection() {
 
     // The window can call shutdown while the engine remains allocated.
     peer.control(HOLD, json!({"path":"/select","once":true}));
-    d.engine.select("@fake-host-2/nova");
+    d.engine.select(&Session::new("@fake-host-2/nova"));
     d.until("another peer request held", |_| {
         peer.requests("HELD", "/select").len() == 2
     });
-    d.engine.select("@fake-host-2/tia");
+    d.engine.select(&Session::new("@fake-host-2/tia"));
     d.engine.shutdown();
     peer.control(HOLD, json!({}));
     d.until("last in-flight peer request applied", |_| {

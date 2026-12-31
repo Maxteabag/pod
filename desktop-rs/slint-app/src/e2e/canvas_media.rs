@@ -1,5 +1,6 @@
 //! Decode real attachments in Canvas on the isolated X11 display.
 
+use clarp_core::chat_key::Session;
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use serde_json::{Value, json};
@@ -88,7 +89,7 @@ pub(super) fn run(out: String) {
                     engine
                         .settings_mut()
                         .set(clarp_core::prefs::IN_PANEL_WEBVIEW_KEY, "on");
-                    engine.select("rachel");
+                    engine.select(&Session::new("rachel"));
                 }
                 let rows = [
                     attachment(

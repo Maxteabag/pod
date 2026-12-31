@@ -19,6 +19,7 @@
 mod press;
 pub(crate) use press::{pressed, released, selection_changed};
 
+use clarp_core::chat_key::Session;
 use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -175,7 +176,7 @@ pub fn open(app: &Rc<App>, window: &AppWindow) -> bool {
     } else {
         close_quietly(app, None);
         set_color(window);
-        FIND.with(|f| *f.borrow_mut() = Some(Find { pane: pane.clone(), session, seen: true, ..Find::default() }));
+        FIND.with(|f| *f.borrow_mut() = Some(Find { pane: pane.clone(), session: session.to_string(), seen: true, ..Find::default() }));
         let bridge = window.global::<FindBridge>();
         bridge.set_text("".into());
         bridge.set_text_set(bridge.get_text_set() + 1);
@@ -211,7 +212,7 @@ pub fn open_at(app: &Rc<App>, window: &AppWindow, query: &str, session: &str, id
     bridge.set_focus_on_open(false);
     bridge.set_pane(pane.into());
     bridge.set_open(true);
-    app.engine.borrow_mut().find_in_chat(session, &asked);
+    app.engine.borrow_mut().find_in_chat(&Session::new(session), &asked);
     pump_now(app);
     rows_again(app, session);
     show(app, window);
@@ -274,7 +275,7 @@ fn ask(app: &Rc<App>, window: &AppWindow, words: &str) {
         Some((find.pane.clone(), find.session.clone()))
     }) else { return };
     crate::search_view::dismiss_jump(app, &pane);
-    app.engine.borrow_mut().find_in_chat(&session, words);
+    app.engine.borrow_mut().find_in_chat(&Session::new(&session), words);
     pump_now(app);
     rows_again(app, &session);
     after_answer(app);
@@ -429,7 +430,7 @@ fn close_quietly(app: &App, keep: Option<&str>) {
     if keep != Some(find.pane.as_str()) {
         crate::search_view::dismiss_jump(app, &find.pane);
     }
-    app.engine.borrow_mut().find_in_chat(&find.session, "");
+    app.engine.borrow_mut().find_in_chat(&Session::new(&find.session), "");
     rows_again(app, &find.session);
 }
 

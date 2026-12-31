@@ -1,5 +1,6 @@
 mod common;
 
+use clarp_core::chat_key::Session;
 use common::{Driver, Host};
 use serde_json::{Value, json};
 
@@ -14,7 +15,7 @@ fn legacy_find(name: &str, contract: Value) {
     ]}));
     let mut d = Driver::new(&host.base);
     d.connect();
-    d.engine.find_in_chat("rachel", "heron");
+    d.engine.find_in_chat(&Session::new("rachel"), "heron");
     d.until("chat search answered", |e| e.chat_find_results("rachel", "heron").answered);
     let requests = host.requests("GET", "/search");
     assert_eq!(requests.len(), 2, "{requests:?}");
@@ -45,7 +46,7 @@ fn advertised_positions_use_one_request() {
     ]}));
     let mut d = Driver::new(&host.base);
     d.connect();
-    d.engine.find_in_chat("rachel", "heron");
+    d.engine.find_in_chat(&Session::new("rachel"), "heron");
     d.until("positions answered", |e| e.chat_find_results("rachel", "heron").answered);
     let requests = host.requests("GET", "/search");
     assert_eq!(requests.len(), 1, "{requests:?}");

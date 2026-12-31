@@ -3,6 +3,7 @@
 //! `live` events, one [`LiveView`] per chat. Without the feature nothing
 //! here runs and chats keep to `/log` as before.
 
+use clarp_core::chat_key::Session;
 use clarp_core::json::Object;
 use clarp_core::live::{FETCH_LIVE, LiveView};
 use serde_json::Value;
@@ -271,7 +272,7 @@ impl Engine {
     pub(crate) fn kept_watched(&self) -> std::collections::HashSet<String> {
         let mut kept = self.shown_here();
         if !self.selected.is_empty() {
-            kept.insert(self.selected.clone());
+            kept.insert(self.selected.to_string());
         }
         kept
     }
@@ -286,17 +287,13 @@ impl Engine {
             .tree
             .visible_sessions()
             .into_iter()
-            // A blank pane has no history. Requesting its tail with an
-            // empty name would instead refresh the selected chat.
-            .filter(|session| {
-                !session.is_empty() && clarp_core::all_hosts::split(session).is_none()
-            })
-            .map(str::to_owned)
+            .filter(|session| clarp_core::all_hosts::split(session).is_none())
+            .map(Session::to_string)
             .collect()
     }
 
     /// Tells each peer's engine which of its Host's chats the panes show.
-    pub(crate) fn live_shown(&mut self, shown: &[String]) {
+    pub(crate) fn live_shown(&mut self, shown: &[Session]) {
         let mut peers: std::collections::HashMap<String, std::collections::HashSet<String>> = std::collections::HashMap::new();
         for (server_id, local) in shown.iter().filter_map(|s| clarp_core::all_hosts::split(s)) {
             peers.entry(server_id.to_owned()).or_default().insert(local.to_owned());

@@ -7,6 +7,7 @@ mod common;
 
 use std::time::Duration;
 
+use clarp_core::chat_key::Session;
 use clarp_core::settings::Settings;
 use clarp_engine::Change;
 use common::{Driver, Host};
@@ -440,9 +441,9 @@ fn busy_send_uses_the_host_setting_or_one_off_and_reports_fallback() {
     // Every send says while_busy: Send's menu's choice for one message,
     // then the setting again. The Host's words for a fallback show as sent.
     host.control("/__control/send-while-working", json!({"on": true, "fallback": {"from": "steer", "to": "take_over", "reason": "not_steerable", "text": "This agent can't take a message mid-turn: stopped and sent"}}));
-    assert!(d.engine.send_composer_with_mode("rachel", "rachel", "this one now", false, Some(Mode::Steer)));
+    assert!(d.engine.send_composer_with_mode(&Session::new("rachel"), &Session::new("rachel"), "this one now", false, Some(Mode::Steer)));
     d.until("fallback said", |e| !e.send_while_working_reason("rachel").is_empty());
-    d.engine.send_to("rachel", "and this as set", false);
+    d.engine.send_to(&Session::new("rachel"), "and this as set", false);
     d.until("both sent", |_| host.requests("POST", "/send").len() >= 2);
     let sends = host.requests("POST", "/send");
     assert_eq!(sends[sends.len() - 2]["body"]["while_busy"], "steer");
@@ -509,7 +510,7 @@ fn a_late_answer_after_the_delivery_timer_and_a_chat_switch_confirms_the_chat_th
     d.until_within("the delivery timer marks it failed", Duration::from_secs(30), |e, _| {
         e.conversation("rachel").unwrap().rows().iter().any(|r| r.text == "Slow one" && r.delivery_failed)
     });
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until_within("the late 2xx confirms rachel's send", Duration::from_secs(15), |e, _| {
         e.conversation("rachel").unwrap().rows().iter().any(|r| r.text == "Slow one" && !r.delivery_failed && !r.pending)
     });
@@ -530,7 +531,7 @@ fn a_late_error_after_the_delivery_timer_shows_the_hosts_reason_in_the_chat_that
     d.until_within("the delivery timer marks it failed", Duration::from_secs(30), |e, _| {
         e.conversation("rachel").unwrap().rows().iter().any(|r| r.text == "Slow and refused" && r.delivery_failed)
     });
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until_within("the late error's reason on rachel's failed send", Duration::from_secs(15), |e, _| {
         e.conversation("rachel").unwrap().rows().iter()
             .any(|r| r.text == "Slow and refused" && r.delivery_failed && !r.delivery_error.is_empty())
@@ -625,7 +626,7 @@ fn send_feedback_is_immediate_scoped_and_dropped_on_disconnect() {
     assert!(d.engine.send_feedback("mike").is_none());
     d.engine.send("Second");
     assert_eq!(d.engine.send_feedback("rachel").unwrap().0, first);
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     assert!(d.engine.send_feedback("mike").is_none());
     d.engine.reconnect();
     assert!(d.engine.send_feedback("rachel").is_none());

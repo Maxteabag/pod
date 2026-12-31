@@ -21,6 +21,7 @@
 //! repaints its pane every frame of the wheel's animation, under 32 full
 //! frames a second and its frames under one full frame (95th percentile).
 
+use clarp_core::chat_key::Session;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -278,7 +279,7 @@ pub fn frame_budget_check(out: String) {
                 .and_then(|()| control("/__control/activity", &json!({"working": 0, "jobs": 0})))
                 .and_then(|()| control("/__control/live", &json!({"on": true})));
             check(sent.is_ok(), &format!("the Host serves 180 agents and two 250-row chats, all idle: {sent:?}"));
-            app.engine.borrow_mut().select("mike");
+            app.engine.borrow_mut().select(&Session::new("mike"));
             app.engine.borrow_mut().reconnect();
             crate::pump();
             true
@@ -348,7 +349,7 @@ pub fn frame_budget_check(out: String) {
         // Both panes on Rachel's chat: each key shows in the other pane too.
         scenario("typing, both panes on one chat", out.clone(), rows8, |app, _| {
             headless::pace(partial());
-            app.engine.borrow_mut().select("rachel");
+            app.engine.borrow_mut().select(&Session::new("rachel"));
             crate::pump();
             app.focus_composer();
             type_keys();

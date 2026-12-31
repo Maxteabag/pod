@@ -6,6 +6,7 @@
 //! its messages and what failed or stopped. Driven by the fake Host
 //! replaying the recorded `turn-full` stream, as `--check live` is.
 
+use clarp_core::chat_key::Session;
 use std::time::Duration;
 
 use serde_json::json;
@@ -187,7 +188,7 @@ pub fn quiet_chat_check(out: String) {
                 return false;
             }
             if app.engine.borrow().selected_session() != "mike" {
-                app.engine.borrow_mut().select("mike");
+                app.engine.borrow_mut().select(&Session::new("mike"));
                 return false;
             }
             let ids = shown_ids();
@@ -503,14 +504,14 @@ pub fn agent_messages_check(out: String) {
             check(setting(app, "agent-messages").is_some_and(|r| r.on), "the switch shows it on");
             check(setting(app, "agent-messages-line").is_some_and(|r| r.on), "the line setting stays listed, on: a chat's own hide still draws the line");
             // Leaving the chat ends the visit that showed the run.
-            app.engine.borrow_mut().select("mike");
+            app.engine.borrow_mut().select(&Session::new("mike"));
             true
         })),
         ("back to rachel", Box::new(|app, _window, elapsed| {
             if elapsed < Duration::from_millis(300) {
                 return false;
             }
-            app.engine.borrow_mut().select("rachel");
+            app.engine.borrow_mut().select(&Session::new("rachel"));
             true
         })),
         ("chat menu", Box::new(|app, window, elapsed| {

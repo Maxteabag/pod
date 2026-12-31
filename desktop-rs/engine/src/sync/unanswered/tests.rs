@@ -1,4 +1,5 @@
 //! The runtime stays parked: a request is only ever answered by the test.
+use clarp_core::chat_key::Session;
 use clarp_core::json::Object;
 use clarp_core::turn_error::{Action, TurnError};
 use serde_json::{Value, json};
@@ -72,7 +73,7 @@ fn a_retry_that_never_answered_can_be_pressed_again() {
 #[test]
 fn stops_tool_details_and_starts_are_free_again_after_a_reconnect() {
     let mut app = app();
-    app.stop_session("rachel");
+    app.stop_session(&Session::new("rachel"));
     app.load_tool_details("rachel", "m1");
     assert!(app.start_anonymous_agent("claude", "", ""));
     assert!(!app.start_anonymous_agent("claude", "", ""), "one start at a time");
@@ -92,15 +93,15 @@ fn an_upload_ends_with_its_connection_and_never_outlives_the_app() {
     let mut app = app();
     let file = std::env::temp_dir().join(format!("clarp-upload-{}.txt", uuid::Uuid::new_v4()));
     std::fs::write(&file, "notes").unwrap();
-    app.attach_file("rachel", &file);
-    assert_eq!(app.attachments("rachel")[0]["status"], "uploading");
+    app.attach_file(&Session::new("rachel"), &file);
+    assert_eq!(app.attachments(&Session::new("rachel"))[0]["status"], "uploading");
     reconnect(&mut app);
     assert!(!app.uploading());
-    assert_eq!(app.attachments("rachel")[0]["status"], "failed");
+    assert_eq!(app.attachments(&Session::new("rachel"))[0]["status"], "failed");
     // Saved while it ran, then the app was closed.
-    app.attach_file("rachel", &file);
+    app.attach_file(&Session::new("rachel"), &file);
     app.pending_uploads.clear();
-    assert_eq!(app.attachments("rachel")[1]["status"], "failed");
+    assert_eq!(app.attachments(&Session::new("rachel"))[1]["status"], "failed");
     std::fs::remove_file(file).unwrap();
 }
 
@@ -142,7 +143,7 @@ fn a_start_is_over_when_it_was_refused_or_its_connection_is_gone() {
 fn a_profile_and_a_search_do_not_load_for_ever() {
     let mut app = app();
     app.search_server_info(&object(json!({"capabilities":{"features":["message_search"]}})));
-    app.search_host("words", "");
+    app.search_host("words", &Session::new(""));
     app.load_agent_profile("rachel");
     app.handle_json("orchestrator-load", &object(json!({"settings":{"provider":"grok"},"providers":[{"id":"grok"}]})));
     app.load_orchestrator();

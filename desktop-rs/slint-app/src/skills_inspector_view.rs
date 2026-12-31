@@ -4,6 +4,7 @@
 //! and `GET /mcp/loaded` via `Engine::load_skills_and_mcp`, then projects rows
 //! with `clarp_presenter::loaded_skills::project_loaded_inspector`.
 
+use clarp_core::chat_key::Session;
 use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -41,7 +42,7 @@ fn to_slint_row(r: clarp_presenter::loaded_skills::InspectorRowVm) -> LoadedSkil
 pub fn open(app: &Rc<App>, window: &AppWindow, session: Option<&str>) {
     let target = match session.map(str::trim).filter(|s| !s.is_empty()) {
         Some(s) => s.to_owned(),
-        None => app.engine.borrow().selected_session().to_owned(),
+        None => app.engine.borrow().selected_session().to_string(),
     };
     TARGET_SESSION.with(|s| *s.borrow_mut() = target.clone());
     SELECTED_ITEM.with(|s| *s.borrow_mut() = None);
@@ -62,9 +63,9 @@ pub fn sync(app: &App, window: &AppWindow) {
     let session = TARGET_SESSION.with(|s| {
         let cur = s.borrow().clone();
         if cur.is_empty() {
-            engine.selected_session().to_owned()
+            engine.selected_session().clone()
         } else {
-            cur
+            Session::new(&cur)
         }
     });
     let bridge = window.global::<SkillsInspectorBridge>();

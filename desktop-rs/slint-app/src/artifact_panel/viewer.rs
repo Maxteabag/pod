@@ -82,9 +82,7 @@ fn agent_id<'a>(engine: &'a Engine, session: &str) -> &'a str {
 
 fn chat_session(session: &str) -> bool {
     let local = clarp_core::all_hosts::split(session).map_or(session, |(_, local)| local);
-    !local.trim().is_empty()
-        && !local.starts_with('@')
-        && !clarp_core::panes::is_artifact_session(local)
+    !local.trim().is_empty() && !local.starts_with('@')
 }
 
 /// A pane can outlive its connection. Qualify primary chats too, since their
@@ -684,7 +682,7 @@ pub fn open_message(app: &App, window: &AppWindow, pane_id: &str, message_id: &s
         app,
         window,
         ReportSource::Message(MessageContext {
-            session,
+            session: session.to_string(),
             message_id: message_id.to_owned(),
             markdown: raw.clone(),
         }),

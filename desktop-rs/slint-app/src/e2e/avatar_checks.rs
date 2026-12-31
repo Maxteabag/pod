@@ -11,6 +11,7 @@
 mod group;
 mod zen;
 
+use clarp_core::chat_key::Session;
 use std::time::Duration;
 
 use beauty_compiler::{geometry::Box2, grammar::Avatar};
@@ -425,7 +426,7 @@ pub fn avatars_check(out: String) {
             app.engine.borrow_mut().set_reading_theme("paper");
             let mike = json!({"session": "mike", "set": {"avatar_url": "/static/avatars/jasper.png"}});
             check(control("/__control/agent", &mike).is_ok(), "Mike has a real portrait");
-            app.engine.borrow_mut().select("rachel");
+            app.engine.borrow_mut().select(&Session::new("rachel"));
             true
         })),
         ("portraits", Box::new(move |_, window, elapsed| {

@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
+use clarp_core::chat_key::Session;
 use clarp_core::tr;
 use clarp_engine::Change;
 use clarp_presenter::quick_summon::{self as presenter, TargetEntry};
@@ -382,7 +383,7 @@ fn complete_dispatch_ui(
         if window.get_surface() != "chats" {
             window.set_surface("chats".into());
         }
-        app.engine.borrow_mut().select(session);
+        app.engine.borrow_mut().select(&Session::new(session));
         crate::app::events::pump_opened(app, session);
         app.focus_composer();
     } else {
@@ -506,19 +507,19 @@ fn submit(app: &Rc<App>, window: &AppWindow, force_open_in_main: bool) {
 
 fn dispatch_to_existing_session(app: &Rc<App>, window: &AppWindow, session: &str, unsent: Unsent, after: After) {
     let Some((path, _)) = &unsent.screenshot else {
-        app.engine.borrow_mut().send_to(session, &unsent.text, false);
+        app.engine.borrow_mut().send_to(&Session::new(session), &unsent.text, false);
         pump_now(app);
         complete_dispatch_ui(app, window, session, after);
         return;
     };
     // The screenshot goes through the chat's composer, which may hold a draft
     // and files of its own: those stay.
-    let attached = app.engine.borrow_mut().attach_file(session, path);
+    let attached = app.engine.borrow_mut().attach_file(&Session::new(session), path);
     let Some(attachment) = attached else {
         give_back(app, window, unsent);
         return;
     };
-    if app.engine.borrow_mut().send_with_attachment(session, &attachment, &unsent.text) {
+    if app.engine.borrow_mut().send_with_attachment(&Session::new(session), &attachment, &unsent.text) {
         pump_now(app);
         complete_dispatch_ui(app, window, session, after);
         return;
@@ -591,7 +592,7 @@ pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
             let engine = app.engine.borrow();
             let upload = match &pending.wait {
                 Wait::Upload { session, attachment } => engine
-                    .attachments(session)
+                    .attachments(&Session::new(session))
                     .into_iter()
                     .find(|a| a["id"] == attachment.as_str())
                     .and_then(|a| a["status"].as_str().map(str::to_owned)),
@@ -605,7 +606,7 @@ pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
             (Next::Wait, wait) => STATE.with(|cell| cell.borrow_mut().pending.push(Pending { wait, unsent, after })),
             (Next::Created(session), _) => dispatch_to_existing_session(app, window, &session, unsent, after),
             (Next::SendUpload, Wait::Upload { session, attachment }) => {
-                if app.engine.borrow_mut().send_with_attachment(&session, &attachment, &unsent.text) {
+                if app.engine.borrow_mut().send_with_attachment(&Session::new(&session), &attachment, &unsent.text) {
                     pump_now(app);
                     complete_dispatch_ui(app, window, &session, after);
                 } else {
@@ -615,7 +616,7 @@ pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
             (_, wait) => {
                 if let Wait::Upload { session, attachment } = wait {
                     // It comes back with the prompt.
-                    app.engine.borrow_mut().remove_attachment(&session, &attachment);
+                    app.engine.borrow_mut().remove_attachment(&Session::new(&session), &attachment);
                 }
                 give_back(app, window, unsent);
             }

@@ -16,6 +16,7 @@
 //! a reload too). A Host that names the desktop for version 1 only gives it
 //! the v2 form as the plain card while the v1 form stays drawn.
 
+use clarp_core::chat_key::Session;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -113,7 +114,7 @@ pub fn render_spec_check(out: String) {
             if app.engine.borrow().roster().find("forms").is_none() {
                 return false;
             }
-            app.engine.borrow_mut().select("forms");
+            app.engine.borrow_mut().select(&Session::new("forms"));
             crate::pump();
             true
         })),
@@ -241,7 +242,7 @@ pub fn render_spec_check(out: String) {
             if app.engine.borrow().roster().find("deploys").is_none() {
                 return false;
             }
-            app.engine.borrow_mut().select("deploys");
+            app.engine.borrow_mut().select(&Session::new("deploys"));
             crate::pump();
             true
         })),
@@ -383,7 +384,7 @@ pub fn render_spec_check(out: String) {
             check(item.spec_rows.row_count() == 0, "a Host without version 2 for the desktop gives the v2 form as the plain card");
             check(rows.iter().find(|a| a["artifact_id"] == ID).is_some_and(|r| r.get("content_omitted").is_some()), "while the v1 form stays drawn");
             shot(&o9, "render-spec-09-v2-plain");
-            app.engine.borrow_mut().select("forms");
+            app.engine.borrow_mut().select(&Session::new("forms"));
             crate::pump();
             true
         })),

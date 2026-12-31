@@ -1,4 +1,5 @@
 //! The lookup, the stream and the list can each reach the desktop first.
+use clarp_core::chat_key::Session;
 use super::*;
 
 fn check_owner(d: &mut Driver, session: &str, owner: &str) -> ClickState {
@@ -29,7 +30,7 @@ fn a_hidden_preview_cannot_lend_the_next_conversation_to_the_old_owner() {
     );
     // The boundary rides the same stream as the preview.
     assert!(popups(&mut d, &host, &[]).is_empty());
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("replacement log beat the roster", |e| {
         e.conversation("mike")
             .is_some_and(|c| c.conversation_id() == "conversation-next" && !c.is_empty())
@@ -54,7 +55,7 @@ fn an_archived_open_that_beats_the_active_snapshot_keeps_its_transcript() {
     host.control("/__control/roster-rows", json!({"active_only":true}));
     let mut d = Driver::new(&host.base);
     d.connect();
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("active-only snapshot", |e| e.snapshot_without_archived());
     assert_eq!(popups(&mut d, &host, &[question("first")]), ["first"]);
     host.control(ROSTER, json!({"hold":true}));
@@ -68,7 +69,7 @@ fn an_archived_open_that_beats_the_active_snapshot_keeps_its_transcript() {
     });
     assert!(d.engine.roster().find("mike").is_some());
     assert_eq!(check_owner(&mut d, "mike", "a2"), ClickState::Ready);
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("opened with the old list", |e| {
         e.transcript_identity("mike") == Some((HOME, "a2", "c-mike"))
     });
@@ -221,7 +222,7 @@ fn a_second_open_looks_up_its_owner_after_the_click_even_with_a_list_in_flight()
         verify_click(&mut d, "import", HOME, "import-id", second),
         ClickState::Ready
     );
-    d.engine.select("import");
+    d.engine.select(&Session::new("import"));
     barrier(&mut d, &host);
     assert_eq!(d.engine.archived_count(), 2);
     assert!(d.engine.roster().find("import").is_none());
@@ -260,7 +261,7 @@ fn unselected_actions(history: History) {
         host.control("/__control/roster-rows", json!({"active_only":true}));
         let mut d = Driver::new(&host.base);
         d.connect();
-        d.engine.select("rachel");
+        d.engine.select(&Session::new("rachel"));
         d.until("both chats active", |e| {
             e.snapshot_without_archived() && e.roster().find("mike").is_some()
         });
@@ -360,7 +361,7 @@ fn an_earlier_click_returning_last_cannot_retire_the_open_archive_route() {
         check_owner(&mut d, "import", "import-id"),
         ClickState::Ready
     );
-    d.engine.select("import");
+    d.engine.select(&Session::new("import"));
     assert!(d.engine.roster().find("import").is_some());
     host.control(RELEASE, json!({}));
     assert_eq!(

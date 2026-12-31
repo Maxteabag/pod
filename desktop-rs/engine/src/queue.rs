@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use clarp_core::chat_key::Session;
 use clarp_core::json::{self, Object};
 use serde_json::{Value, json};
 
@@ -260,7 +261,7 @@ impl Engine {
     pub fn restore_removed_turn(&mut self, session: &str) {
         on_peer!(self.peer_mut(session), |engine, local| engine.restore_removed_turn(local));
         if let Some((_, words)) = self.queue.removed.take_if(|(chat, _)| chat == session) {
-            self.send_to(session, &words, true);
+            self.send_to(&Session::new(session), &words, true);
             self.changes.push(Change::Queue(session.to_owned()));
         }
     }

@@ -2,6 +2,7 @@
 //! Keep cursor support unchanged so no legacy negotiation can hide the gap.
 mod common;
 
+use clarp_core::chat_key::Session;
 use common::{Driver, Host};
 use serde_json::json;
 use std::time::Duration;
@@ -72,7 +73,7 @@ fn upgrade_does_not_block_cursor_focus_or_reload_notification_settings() {
     );
     live(&mut d, &host);
     no_preview(&mut d, &host);
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("explicit focus while the media probe is held", |_| {
         !host.requests("POST", "/select").is_empty()
     });

@@ -13,6 +13,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use clarp_core::chat_key::Session;
 use clarp_core::dashboards::{NativeActionItem, NativeDashboardAction};
 use clarp_engine::Change;
 use clarp_presenter::dashboards as presenter;
@@ -49,7 +50,7 @@ fn dispatch_native_action(app: &Rc<App>, window: &AppWindow, action: &NativeDash
                 let name = app.engine.borrow().chat_name(&action.session);
                 app.engine
                     .borrow_mut()
-                    .send_to(&action.session, &action.text, true);
+                    .send_to(&Session::new(&action.session), &action.text, true);
                 app.engine
                     .borrow_mut()
                     // i18n: Dashboards, confirmation after a button sent a message; the value is the agent
@@ -669,7 +670,7 @@ mod html_bridge {
                             let verb = clarp_core::tr!("Send");
                             crate::look::confirm_callback(&app, &window, title, msg, verb, true, move |app, _window| {
                                 if app.engine.borrow().form_event_origin() != owner_origin { return; }
-                                app.engine.borrow_mut().send_to(&session, &text, true);
+                                app.engine.borrow_mut().send_to(&Session::new(&session), &text, true);
                                 pump_now(app);
                             });
                         }

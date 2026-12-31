@@ -1,4 +1,6 @@
 //! Forking messages and switching saved conversations.
+use clarp_core::chat_key::ChatKey;
+use clarp_core::chat_key::Session;
 use super::{SESSION, Stage, check, control, frame, has, posts, press, run_stages, shot, view};
 use serde_json::json;
 use slint::{ComponentHandle, Model};
@@ -22,7 +24,7 @@ fn click(area: (f32, f32, f32, f32)) {
 }
 
 pub(super) fn fork_from_mark(app: &crate::App, window: &crate::AppWindow, id: &str) -> bool {
-    app.reveal_message(SESSION, id, None)
+    app.reveal_message(&ChatKey::Agent(Session::new(SESSION)), id, None)
         && crate::commands::run(&super::app_now(), window, "fork-message")
 }
 
@@ -404,7 +406,7 @@ pub fn branch_check(out: String) {
                     return false;
                 }
                 check(
-                    app.engine.borrow().draft(SESSION).is_empty(),
+                    app.engine.borrow().draft(&ChatKey::Agent(Session::new(SESSION))).is_empty(),
                     "drafting in the fork did not touch the source composer",
                 );
                 shot(&after, "02-compare");

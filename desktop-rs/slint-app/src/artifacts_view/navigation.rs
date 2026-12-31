@@ -211,7 +211,7 @@ pub fn toggle_live(app: &App, key: &str) {
     if let Some(boxed) = key.strip_prefix(clarp_core::chat_view::STOP_PREFIX) {
         if let Some(session) = app.session_showing(boxed) {
             app.stop_session(&session);
-            app.refresh(&[Change::Live(session)]);
+            app.refresh(&[Change::Live(session.to_string())]);
         }
         return;
     }
@@ -225,7 +225,7 @@ pub fn toggle_live(app: &App, key: &str) {
     if key.starts_with(COORDINATION_PREFIX) {
         let session = app.active_session();
         app.engine.borrow_mut().show_coordination(&session);
-        app.refresh(&[Change::Conversation(session)]);
+        app.refresh(&[Change::Conversation(session.to_string())]);
         return;
     }
     {
@@ -235,7 +235,7 @@ pub fn toggle_live(app: &App, key: &str) {
         }
     }
     let session = app.active_session();
-    app.refresh(&[Change::Live(session), Change::Updates]);
+    app.refresh(&[Change::Live(session.to_string()), Change::Updates]);
 }
 
 /// W in the chat (Conversation view, #702): opens or folds the work of the
@@ -363,7 +363,7 @@ pub fn open_image(app: &App, window: &AppWindow, key: &str, index: i32) {
     report.set_image_view_index(index);
     LIGHTBOX.set(Some(Lightbox {
         pane: app.active_id(),
-        session: app.active_session(),
+        session: app.active_session().to_string(),
         pairing,
         agent: app.engine.borrow().transcript_image_agent(&app.active_session()).to_owned(),
         ticket: block.image_ticket,

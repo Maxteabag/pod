@@ -110,7 +110,7 @@ fn toggle_zen_reading(app: &App, window: &AppWindow, origin: ReadingFocus) -> bo
         app.zen_origin.replace(Some(ReadingOrigin {
             focus: origin,
             pane: app.active_id(),
-            session: app.active_session(),
+            session: app.active_session().to_string(),
         }));
         window.set_zen_reading(true);
         if !crate::find_view::focused(window) {

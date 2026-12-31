@@ -29,6 +29,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use clarp_core::catalog::antigravity_label;
+use clarp_core::chat_key::Session;
 use clarp_core::tr;
 use clarp_engine::{Change, Engine};
 use clarp_presenter::launch::{self as presenter, HubState};
@@ -372,7 +373,7 @@ fn confirm(app: &Rc<App>, window: &AppWindow) {
         return;
     };
     if row.in_chat {
-        app.engine.borrow_mut().select(&row.session);
+        app.engine.borrow_mut().select(&Session::new(&row.session));
         crate::app::events::pump_opened(app, &row.session);
         close_hub(app, window);
         return;

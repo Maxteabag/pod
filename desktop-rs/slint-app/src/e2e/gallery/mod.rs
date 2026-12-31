@@ -51,6 +51,7 @@ pub(super) mod settings;
 pub(super) mod sheets;
 mod values;
 
+use clarp_core::chat_key::Session;
 use super::*;
 
 fn preset() -> String {
@@ -107,7 +108,7 @@ pub(super) fn start(name: &str, out: String) {
                 crate::look::set_pref(&app_now(), w, "chromesize", &percent);
                 crate::look::set_pref(&app_now(), w, "chatzoom", &percent);
                 app.engine.borrow_mut().set_reading_theme(&theme);
-                app.engine.borrow_mut().select("rachel");
+                app.engine.borrow_mut().select(&Session::new("rachel"));
                 crate::pump();
                 app.focus_composer();
                 check(true, &format!("gallery {theme} at {percent}%"));

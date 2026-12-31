@@ -2,6 +2,7 @@
 //! `DialogsBridge`, `KeymapBridge`, `ConnectionBridge`, `ReportBridge`,
 //! `ProcessesBridge`, and feature views).
 
+use clarp_core::chat_key::Session;
 use crate::control::bindings::*;
 use std::rc::Rc;
 
@@ -144,7 +145,7 @@ fn wire_sidebar(window: &AppWindow) {
                     org_view::clear_if_hidden(&window);
                 }
             }
-            app.engine.borrow_mut().select(&session);
+            app.engine.borrow_mut().select(&Session::new(&session));
             super::events::pump_opened(&app, &session);
             if app.engine.borrow().conversation(&session).is_some_and(|chat| !chat.is_empty()) {
                 defer_wake_one_tick();
@@ -184,6 +185,11 @@ fn wire_workspace_and_composer(window: &AppWindow) {
         let Some(app) = crate::app() else {
             return SharedString::new();
         };
+        // An `@name` in a teammate's chat is somebody in that conversation,
+        // never an agent of a Host.
+        if app.chat_of(&pane).is_some_and(|chat| chat.is_teammate()) {
+            return SharedString::new();
+        }
         let session = app.session_of(&pane);
         let route = if text.contains('@') {
             mention_view::route(&mention_view::candidates(&app.engine.borrow()), &session, &text)
@@ -203,12 +209,12 @@ fn wire_workspace_and_composer(window: &AppWindow) {
         let sent = app
             .engine
             .borrow_mut()
-            .send_composer_with_mode(&session, &target, &dispatch_text, queue, mode);
+            .send_composer_with_mode(&session, &Session::new(&target), &dispatch_text, queue, mode);
         let mut row = SharedString::new();
         if sent {
             app.replace_draft(&session, "", None);
             if target != session {
-                app.engine.borrow_mut().select(&target);
+                app.engine.borrow_mut().select(&Session::new(&target));
             } else {
                 let unsent = {
                     let engine = app.engine.borrow();
@@ -236,7 +242,7 @@ fn wire_workspace_and_composer(window: &AppWindow) {
             app.engine.borrow().feedback_prompt(&session).is_some_and(|(id, _)| id == client)
         });
         if preview && let Some(window) = crate::window() {
-            app.refresh_panes(&window, &[Change::Conversation(session.clone()), Change::Live(session)]);
+            app.refresh_panes(&window, &[Change::Conversation(session.to_string()), Change::Live(session.to_string())]);
             defer_wake_one_tick();
         } else {
             pump_now(&app);
@@ -262,13 +268,13 @@ fn wire_workspace_and_composer(window: &AppWindow) {
     });
     window.bind_attach(|pane| {
         if let Some(app) = crate::app() {
-            view::choose_attachment(app.session_of(&pane));
+            view::choose_attachment(app.session_of(&pane).to_string());
         }
     });
     window.bind_stop(|pane| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             let session = app.session_of(&pane);
-            if session == app.engine.borrow().selected_session() {
+            if session == *app.engine.borrow().selected_session() {
                 commands::run(&app, &window, "stop-agent");
                 commands::show_hints(&app, &window);
             } else {

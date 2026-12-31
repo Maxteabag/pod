@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use clarp_core::chat_key::Session;
 use clarp_core::json;
 use clarp_engine::Change;
 use clarp_presenter::updates::{
@@ -394,7 +395,7 @@ pub fn open_chat(app: &Rc<App>, window: &AppWindow, session: &str) {
     if session.is_empty() {
         return;
     }
-    app.engine.borrow_mut().select(session);
+    app.engine.borrow_mut().select(&Session::new(session));
     window.set_surface("chats".into());
     clear_if_hidden(window);
     crate::artifacts_library_view::clear_if_hidden(window);

@@ -1,3 +1,4 @@
+use clarp_core::chat_key::Session;
 use super::*;
 
 // ---- the chat flashing another scroll state (`--check scroll-paint`)
@@ -46,11 +47,11 @@ pub(in crate::e2e) fn scroll_paint_check(out: String) {
         steps.push((format!("turn {turn}: the composer takes the keyboard"), Box::new(|| app_now().focus_composer())));
         steps.push((format!("turn {turn}: the chat takes it back"), Box::new(|| app_now().focus_transcript())));
         steps.push((format!("turn {turn}: another chat"), Box::new(|| {
-            app_now().engine.borrow_mut().select("rachel");
+            app_now().engine.borrow_mut().select(&Session::new("rachel"));
             crate::pump();
         })));
         steps.push((format!("turn {turn}: back to the streaming chat"), Box::new(|| {
-            app_now().engine.borrow_mut().select(SESSION);
+            app_now().engine.borrow_mut().select(&Session::new(SESSION));
             crate::pump();
         })));
     }
@@ -71,7 +72,7 @@ pub(in crate::e2e) fn scroll_paint_check(out: String) {
             if app.engine.borrow().roster().find(SESSION).is_none() {
                 return false;
             }
-            app.engine.borrow_mut().select(SESSION);
+            app.engine.borrow_mut().select(&Session::new(SESSION));
             crate::pump();
             true
         })),
@@ -265,7 +266,7 @@ pub(in crate::e2e) fn scroll_flash_check(out: String) {
             if app.engine.borrow().roster().find(SESSION).is_none() {
                 return false;
             }
-            app.engine.borrow_mut().select(SESSION);
+            app.engine.borrow_mut().select(&Session::new(SESSION));
             crate::pump();
             true
         })),
@@ -334,7 +335,7 @@ pub(in crate::e2e) fn scroll_flash_check(out: String) {
             let mut st = s3.borrow_mut();
             let due = (elapsed.as_millis() / 1500) as usize;
             while st.done < CHATS.len() && st.done <= due {
-                app.engine.borrow_mut().select(CHATS[st.done]);
+                app.engine.borrow_mut().select(&Session::new(CHATS[st.done]));
                 crate::pump();
                 st.done += 1;
             }
@@ -462,7 +463,7 @@ pub(in crate::e2e) fn scroll_shake_check(out: String) {
             if app.engine.borrow().roster().find(SESSION).is_none() {
                 return false;
             }
-            app.engine.borrow_mut().select(SESSION);
+            app.engine.borrow_mut().select(&Session::new(SESSION));
             crate::pump();
             true
         })),

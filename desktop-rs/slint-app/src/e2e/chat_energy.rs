@@ -6,6 +6,7 @@
 //! The idle stages say what a window nobody touches costs per second: the
 //! wakes of its event loop (the stage driver's own ten left out), those of
 //! the threads beside it, and CPU. The fake Host has remote control on.
+use clarp_core::chat_key::Session;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -251,7 +252,7 @@ fn opens() -> Stage {
                     result.set(Some((first.get().unwrap_or(elapsed), elapsed)));
                 } else if first.get().is_none() {
                     first.set(Some(elapsed));
-                    app.engine.borrow_mut().load_older_page(&target, ROWS - count);
+                    app.engine.borrow_mut().load_older_page(&Session::new(&target), ROWS - count);
                 }
             })));
             window.invoke_chat_chosen(chat.as_str().into());

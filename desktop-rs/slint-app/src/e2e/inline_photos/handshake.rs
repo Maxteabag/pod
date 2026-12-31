@@ -296,7 +296,7 @@ pub(in crate::e2e) fn run(out: String) {
                 }
                 app.engine
                     .borrow_mut()
-                    .with_panes(|p| p.split_active("vertical", PEER));
+                    .with_panes(|p| p.split_active("vertical", &clarp_core::chat_key::Session::new(PEER)));
                 crate::pump();
                 true
             }),

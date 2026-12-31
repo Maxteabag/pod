@@ -2,6 +2,7 @@
 //! live loaded skills / MCP servers fetched from `GET /skills/loaded` and
 //! `GET /mcp/loaded`.
 
+use clarp_core::chat_key::Session;
 use clarp_core::host_mode::{HostMode, HostModeInfo, RoutingProfile};
 use clarp_core::json::Object;
 use clarp_core::loaded_skills::{
@@ -230,11 +231,7 @@ impl Engine {
         }
         if self.loaded_skills.host_mode_info.loaded_skills_offered {
             let active = self.selected.clone();
-            let local = if clarp_core::all_hosts::is_peer_session(&active) {
-                String::new()
-            } else {
-                active
-            };
+            let local = if clarp_core::all_hosts::is_peer_session(&active) { Session::default() } else { active };
             self.load_skills_and_mcp(&local);
         }
     }

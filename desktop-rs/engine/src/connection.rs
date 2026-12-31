@@ -2,6 +2,7 @@
 //! and `forgetCredential`). Device tokens live in the desktop keyring; with
 //! `Config::keyring` off (checks, tests) it is never touched.
 
+use clarp_core::chat_key::Session;
 use clarp_core::json::Object;
 use clarp_core::settings::normalized_base_url;
 use serde_json::{Value, json};
@@ -145,7 +146,7 @@ impl Engine {
         self.conversation_lru.clear();
         self.chat_view = crate::chat_view::ChatView::default();
         if !self.selected.is_empty() {
-            self.selected.clear();
+            self.selected = Session::default();
             self.changes.push(Change::Selection);
         }
         self.settings.set("connection/baseUrl", normalized);

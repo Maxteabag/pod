@@ -6,6 +6,7 @@
 //! owner's report, 2026-10-10: the composer ran off the right edge). Any
 //! element whose right edge is past the window is printed, for the log.
 
+use clarp_core::chat_key::Session;
 use std::cell::Cell;
 
 use i_slint_core::accessibility::AccessibleStringProperty;
@@ -52,7 +53,7 @@ pub(super) fn narrow_check(out: String) {
                 return false;
             }
             if !prepared.get() {
-                app.engine.borrow_mut().select("rachel");
+                app.engine.borrow_mut().select(&Session::new("rachel"));
                 app_now().focus_composer();
                 w.window().set_size(LogicalSize::new(NARROW, NARROW_H));
                 prepared.set(true);

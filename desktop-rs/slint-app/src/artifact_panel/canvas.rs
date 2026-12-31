@@ -1,5 +1,7 @@
 //! Living Canvas editing, revision history, unified diff, steering, and export actions.
 
+use clarp_core::chat_key::ChatKey;
+use clarp_core::chat_key::Session;
 use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -528,7 +530,7 @@ fn dispatch(app: &Rc<App>, window: &AppWindow, session: &str, action: Request, p
         Request::Draft => {
             // Opening a split focuses the artifact pane. Only the source
             // chat can own this draft, even if it has no visible pane.
-            let previous = app.engine.borrow().draft(session);
+            let previous = app.engine.borrow().draft(&ChatKey::Agent(Session::new(session)));
             let text = if previous.is_empty() {
                 prompt.to_owned()
             } else {
@@ -542,13 +544,13 @@ fn dispatch(app: &Rc<App>, window: &AppWindow, session: &str, action: Request, p
                 app.engine.borrow_mut().with_panes(|p| p.focus_pane(&pane));
                 app.focus_composer();
             } else {
-                app.engine.borrow_mut().set_draft(session, &text);
+                app.engine.borrow_mut().set_draft(&ChatKey::Agent(Session::new(session)), &text);
             }
             // i18n: the source chat whose composer received this request
             clarp_core::tr!("Added to composer for {}", session)
         }
         Request::Revise | Request::Audio => {
-            app.engine.borrow_mut().send_to(session, prompt, true);
+            app.engine.borrow_mut().send_to(&Session::new(session), prompt, true);
             if matches!(action, Request::Audio) {
                 // i18n: Canvas actions, confirmation that an audio summary was requested
                 clarp_core::tr!("Requested audio overview")

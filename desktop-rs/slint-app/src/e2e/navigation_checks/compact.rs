@@ -1,4 +1,5 @@
 //! Compact explorer geometry while the last Ctrl+J target becomes a helper.
+use clarp_core::chat_key::Session;
 use std::{cell::Cell, ops::ControlFlow, rc::Rc, time::Duration};
 
 use i_slint_core::{
@@ -330,7 +331,7 @@ pub(super) fn short_names(stages: &mut Vec<Stage>, out: String) {
         headless::pointer_exit();
         crate::look::set_pref(&app_now(), w, "compactexplorer", "on");
         app.engine.borrow_mut().set_reading_theme("obsidian-frost-dark");
-        app.engine.borrow_mut().select("rachel");
+        app.engine.borrow_mut().select(&Session::new("rachel"));
         crate::pump();
         app.fold("rachel", Some(false));
         app.focus_composer();

@@ -4,12 +4,15 @@
 
 use std::rc::Rc;
 
+use clarp_core::chat_key::Session;
+use clarp_core::panes::Content;
 use clarp_engine::Change;
 use slint::{Model, ModelRc, VecModel};
 
 use crate::view::{RowCache, Shown};
 use crate::{MessageRow, PaneView};
 
+mod chats;
 mod layout;
 mod live;
 #[cfg(test)]
@@ -163,7 +166,10 @@ type PresentationKey = (i32, bool, Option<((bool, &'static str), chrono::NaiveDa
 
 pub struct PaneState {
     pub id: String,
-    pub session: String,
+    pub content: Content,
+    /// The agent's chat it shows: empty for a teammate's and for a pane
+    /// without a chat, so nothing here reaches a Host about either.
+    pub session: Session,
     // A roster can already name the replacement while this pane still
     // contains rows for the original agent.
     presented_chat: Option<(String, String, String)>,
@@ -178,7 +184,7 @@ pub struct PaneState {
     presented_with: Option<PresentationKey>,
     /// Conversation view (#702): older pages read this visit to fill a
     /// short screen, by the chat and view they were read for.
-    fill: (String, u32),
+    fill: (Content, u32),
     pub report: Report,
     pub draft: String,
     draft_set: i32,
@@ -193,7 +199,7 @@ pub struct PaneState {
     /// Bumped when the reader stops the chat's turn (`stop_session`).
     stopped: i32,
     /// Message search's mark (chat, row id) and its reveal request.
-    marked: (String, String),
+    marked: (Content, String),
     branch_mark: Option<clarp_core::branches::Source>,
     reveal_request: i32,
     reveal_index: i32,
@@ -274,7 +280,8 @@ impl PaneState {
         let book = crate::scroll_book::HeightBook::new();
         Self {
             id: id.to_owned(),
-            session: String::new(),
+            content: Content::Empty,
+            session: Session::default(),
             presented_chat: None,
             view: PaneView {
                 id: id.into(),
@@ -288,7 +295,7 @@ impl PaneState {
             rows: RowCache::default(),
             book,
             presented_with: None,
-            fill: (String::new(), 0),
+            fill: (Content::Empty, 0),
             report: Report { follows: true, at_end: true, ..Report::default() },
             draft: String::new(),
             draft_set: 0,
@@ -302,7 +309,7 @@ impl PaneState {
             seek_index: 0,
             seek_down: false,
             stopped: 0,
-            marked: (String::new(), String::new()),
+            marked: Default::default(),
             branch_mark: None,
             reveal_request: 0,
             reveal_index: 0,

@@ -2,6 +2,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use clarp_core::chat_key::Session;
+use clarp_core::panes::Content;
 use clarp_core::tr;
 use clarp_engine::Engine;
 use clarp_presenter::launch as presenter;
@@ -19,7 +21,7 @@ pub(super) struct InstantState {
     pub(super) effort: String,
     pub(super) directory: String,
     pub(super) persona: String,
-    pub(super) prior_pane: Option<(String, String)>,
+    pub(super) prior_pane: Option<(String, Content)>,
     pub(super) pending_prompt: Option<String>,
     pub(super) error: String,
 }
@@ -141,14 +143,7 @@ pub fn open_instant(app: &Rc<App>, window: &AppWindow) {
         )
     };
     let active_pane = app.active_id();
-    let prev_draft = if !active_pane.is_empty() {
-        Some((
-            active_pane.to_string(),
-            app.session_of(&active_pane),
-        ))
-    } else {
-        None
-    };
+    let prev_draft = app.content_of(&active_pane).map(|content| (active_pane.to_string(), content));
     instant(|s| {
         s.open = true;
         s.submitting = false;
@@ -185,10 +180,10 @@ pub fn close_instant(app: &Rc<App>, window: &AppWindow) {
         s.prior_pane.take()
     });
     window.global::<LaunchHub>().set_instant_open(false);
-    if let Some((pane_id, session)) = saved
-        && app.session_of(&pane_id) == session
+    if let Some((pane_id, content)) = saved
+        && app.content_of(&pane_id).as_ref() == Some(&content)
     {
-        let draft = app.engine.borrow().draft(&session);
+        let draft = content.chat().map(|chat| app.engine.borrow().draft(chat)).unwrap_or_default();
         app.set_draft_at(&pane_id, &draft, draft.len());
     }
     crate::mention_view::sync_model_pill(app, window);
@@ -344,14 +339,14 @@ pub(super) fn dispatch_pending_instant_prompt(app: &App, session: String, prompt
                 }
             }
             let sent = app.engine.borrow_mut().send_composer_with_mode(
-                &session,
-                &session,
+                &Session::new(&session),
+                &Session::new(&session),
                 &prompt,
                 false,
                 None,
             );
             if sent {
-                app.replace_draft(&session, "", None);
+                app.replace_draft(&Session::new(&session), "", None);
                 let pane = app.active_id();
                 app.scroll_after_send(&pane);
             }

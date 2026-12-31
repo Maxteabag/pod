@@ -1,5 +1,6 @@
 //! Pane headers, composer projection, message/live/history splicing, and fast live updates.
 
+use clarp_core::chat_key::Session;
 use clarp_engine::Engine;
 use slint::{Model, ModelRc, SharedString};
 
@@ -33,10 +34,10 @@ impl App {
         view.seek_index = pane.seek_index;
         view.seek_down = pane.seek_down;
         view.stopped = pane.stopped;
-        view.marked = if pane.marked.0 == pane.session { pane.marked.1.clone() } else { String::new() }.into();
+        view.marked = if pane.marked.0 == pane.content { pane.marked.1.clone() } else { String::new() }.into();
         view.reveal_request = pane.reveal_request;
         view.reveal_index = pane.reveal_index;
-        view.is_artifact = clarp_core::panes::is_artifact_session(&pane.session);
+        view.is_artifact = pane.content == Content::Artifact;
         view.draft_cursor = pane.draft_cursor;
         crate::mention_view::apply(self, pane, &mut view);
         view.scroll_kind = pane.scroll_kind.into();
@@ -177,9 +178,9 @@ impl App {
     }
 
     pub(super) fn composer(engine: &Engine, view: &mut PaneView, session: &str) {
-        let attachments: Vec<Attachment> = engine.attachments(session).iter().map(|a| attachment(a, session)).collect();
+        let attachments: Vec<Attachment> = engine.attachments(&Session::new(session)).iter().map(|a| attachment(a, session)).collect();
         crate::model_sync::sync_nested_model_rc(&mut view.attachments, attachments);
-        view.can_send = engine.can_send(session);
+        view.can_send = engine.can_send(&Session::new(session));
         view.queued = crate::view::queued_shown(session, engine.queue_count(session));
         view.quota_notice = engine.quota_notice(session).into();
         view.queue_paused = engine.queue_paused(session);
@@ -336,7 +337,7 @@ impl App {
             panes
                 .iter()
                 .filter(|p| p.view.shown && p.presented_with.is_some_and(|(_, _, clock, ..)| clock.is_some_and(|(_, day)| day != today)))
-                .map(|p| Change::Conversation(p.session.clone()))
+                .map(|p| Change::Conversation(p.session.to_string()))
                 .collect()
         };
         if !stale.is_empty() {
@@ -606,7 +607,7 @@ impl App {
                             let session = pane.session.clone();
                             slint::Timer::single_shot(left, move || {
                                 if let Some(app) = crate::app() {
-                                    app.refresh(&[Change::Conversation(session)]);
+                                    app.refresh(&[Change::Conversation(session.to_string())]);
                                 }
                             });
                         }
@@ -808,7 +809,7 @@ impl App {
     pub(super) fn fill_conversation(&self, pane: &mut PaneState, conversation: bool) {
         const ROWS: usize = 12;
         const PAGES: u32 = 5;
-        let round = if conversation { pane.session.clone() } else { String::new() };
+        let round = if conversation { pane.content.clone() } else { Content::Empty };
         if pane.fill.0 != round {
             pane.fill = (round, 0);
         }

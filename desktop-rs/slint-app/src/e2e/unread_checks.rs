@@ -3,6 +3,7 @@
 mod layout;
 mod switcher;
 
+use clarp_core::chat_key::Session;
 use layout::{Mark, largest, translated, visible_marks};
 use super::{
     Rect, Stage, app_now, check, control, posts, rect, report, run_stages, scroll_checks, shot,
@@ -688,7 +689,7 @@ pub(super) fn unread_check(out: String) {
                 return false;
             }
             check(true, "the original question is attached to its own reply");
-            app.engine.borrow_mut().select("rachel");
+            app.engine.borrow_mut().select(&Session::new("rachel"));
             crate::pump_now(&app_now());
             true
         }),
@@ -748,8 +749,8 @@ pub(super) fn unread_check(out: String) {
                     "the replacement preview could not rename the original conversation",
                 );
             }
-            app.engine.borrow_mut().select("mike");
-            app.engine.borrow_mut().refresh_session("mike");
+            app.engine.borrow_mut().select(&Session::new("mike"));
+            app.engine.borrow_mut().refresh_session(&Session::new("mike"));
             crate::pump_now(&app_now());
             true
         }),

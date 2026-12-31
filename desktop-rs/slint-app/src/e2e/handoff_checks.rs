@@ -1,6 +1,7 @@
 //! A browser an agent hands over (tests/handoff_host.py): its card in the
 //! chat, the browser seen and worked in the app's own window, and each way it
 //! ends.
+use clarp_core::chat_key::Session;
 use std::time::Duration;
 
 use i_slint_backend_testing::ElementQuery;
@@ -126,7 +127,7 @@ pub(super) fn run(out: String) {
                 if app.engine.borrow().roster().find(SESSION).is_none() {
                     return false;
                 }
-                app.engine.borrow_mut().select(SESSION);
+                app.engine.borrow_mut().select(&Session::new(SESSION));
                 crate::pump();
                 true
             }),

@@ -3,6 +3,8 @@
 
 mod common;
 
+use clarp_core::chat_key::Session;
+use clarp_core::panes::Content;
 use clarp_core::transcript_cache::TranscriptCache;
 use common::{Driver, Host};
 use serde_json::json;
@@ -45,7 +47,7 @@ fn held_start(host: &Host, cached: bool) -> Driver {
             && !host.requests("HELD", "/select").is_empty()
     });
     assert_eq!(writes(host, "POST"), ["rachel"]);
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     assert_eq!(d.engine.selected_session(), "mike");
     d.until("Mike's rows load independently of focus", |e| {
         e.conversation("mike").is_some_and(|c| !c.rows().is_empty())
@@ -113,9 +115,9 @@ fn restoring_then_selecting_keeps_local_rows_and_other_clients_independent() {
 fn a_blank_workspace_discards_the_unsent_focus_but_keeps_the_in_flight_barrier() {
     let host = Host::start_fixture("focus-clear", "focus_host.py", &[]);
     let mut d = held_start(&host, false);
-    d.engine.with_panes(|p| p.set_active_session(""));
+    d.engine.with_panes(|p| p.set_active_chat(Content::Empty));
     assert!(d.engine.selected_session().is_empty());
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     release(&host, &mut d, &["rachel", "rachel"]);
 }
 
@@ -123,12 +125,12 @@ fn a_blank_workspace_discards_the_unsent_focus_but_keeps_the_in_flight_barrier()
 fn a_pair_room_discards_pending_agent_focus() {
     let host = Host::start_fixture("focus-room", "focus_host.py", &[]);
     let mut d = held_start(&host, false);
-    d.engine.select("pair:a1:a2");
+    d.engine.select(&Session::new("pair:a1:a2"));
     d.until("pair room opens", |e| {
         e.conversation("pair:a1:a2")
             .is_some_and(|c| !c.rows().is_empty())
     });
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     release(&host, &mut d, &["rachel", "rachel"]);
 }
 
@@ -151,9 +153,9 @@ fn selecting_a_janitor_retires_waiting_agent_focus() {
     );
     let mut d = held_start(&host, false);
     assert!(d.engine.roster().find("quiet").unwrap().janitor);
-    d.engine.select("quiet");
+    d.engine.select(&Session::new("quiet"));
     assert_eq!(d.engine.selected_session(), "quiet");
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     release(&host, &mut d, &["rachel", "rachel"]);
 }
 
@@ -166,7 +168,7 @@ fn a_truncated_previous_acknowledgement_does_not_fail_the_open_chat() {
     d.until("first selection held", |_| {
         !host.requests("HELD", "/select").is_empty()
     });
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     host.control(HOLD, json!({}));
     d.until("Mike opens despite an interrupted acknowledgement", |e| {
         e.conversation("mike").is_some_and(|c| !c.rows().is_empty())
@@ -234,7 +236,7 @@ fn a_new_click_during_a_recheck_replaces_the_unsent_intent() {
     let host = Host::start_fixture("focus-recheck-click", "focus_host.py", &[]);
     let mut d = held_start(&host, true);
     let check = start_recheck(&host, &mut d);
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     finish_recheck(&host, &mut d, check);
     release(&host, &mut d, &["rachel", "rachel"]);
     assert_eq!(
@@ -268,7 +270,7 @@ fn a_dispatched_selection_is_never_retried_by_a_recheck() {
         !writes(&host, "APPLIED").is_empty()
     });
     host.control(HOLD, json!({"path":"/select","once":true}));
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("current visit on the wire", |_| {
         !host.requests("HELD", "/select").is_empty()
     });
@@ -301,8 +303,8 @@ fn a_truncated_acknowledgement_cannot_poison_a_revisited_session() {
             !host.requests("HELD", "/select").is_empty()
         });
         if reselect_before_release {
-            d.engine.select("mike");
-            d.engine.select("rachel");
+            d.engine.select(&Session::new("mike"));
+            d.engine.select(&Session::new("rachel"));
         }
         host.control(HOLD, json!({}));
         d.until("response broken", |_| {
@@ -310,7 +312,7 @@ fn a_truncated_acknowledgement_cannot_poison_a_revisited_session() {
         });
         d.settle(Duration::from_millis(100));
         if !reselect_before_release {
-            d.engine.select("mike");
+            d.engine.select(&Session::new("mike"));
         }
         let expected = if reselect_before_release {
             vec!["mike", "rachel"]
@@ -338,7 +340,7 @@ fn an_explicit_host_refusal_of_the_current_visit_stays_visible() {
         "/__control/fail",
         json!({"path":"/select","status":409,"response":{"error":"This chat cannot be opened now."}}),
     );
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("the refusal is reported", |e| {
         e.error() == "This chat cannot be opened now."
     });
@@ -382,7 +384,7 @@ fn cached_click(host: &Host) -> Driver {
     d.engine.start();
     assert_eq!(d.engine.selected_session(), "rachel");
     assert!(d.engine.roster().find("mike").is_some());
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     assert_eq!(d.engine.selected_session(), "mike");
     assert!(host.requests("GET", "/server-info").is_empty());
     d
@@ -445,7 +447,7 @@ fn a_cached_click_does_not_follow_a_reused_address_to_another_host() {
         "cached visit delivered to replacement: {:?}",
         writes(&host, "POST")
     );
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("a new click belongs to the replacement", |_| {
         !writes(&host, "APPLIED").is_empty()
     });

@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use clarp_core::chat_key::Session;
 use clarp_core::tr;
 use clarp_engine::Change;
 use slint::{ComponentHandle, ModelRc};
@@ -361,7 +362,7 @@ pub fn switcher_chosen(app: &Rc<App>, window: &AppWindow, index: i32) {
             if crate::launch_view::is_instant_open() {
                 crate::launch_view::close_instant(app, window);
             }
-            app.engine.borrow_mut().select(&item.target);
+            app.engine.borrow_mut().select(&Session::new(&item.target));
             crate::app::events::pump_opened(app, &item.target);
             restore = true;
         }

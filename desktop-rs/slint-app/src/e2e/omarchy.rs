@@ -1,6 +1,7 @@
 //! One picker selection and two real directory swaps in the same running app.
 use super::{Stage, check, control, run_stages, shot};
 use crate::{Palette, WidgetPalette, headless};
+use clarp_core::chat_key::Session;
 use clarp_core::reading_theme::{self, OMARCHY_ID};
 use serde_json::json;
 use slint::{ComponentHandle, Model, platform::Key};
@@ -34,7 +35,7 @@ pub(super) fn run(out: String) {
                     {"id":"answer","role":"assistant","text":"## Reading in changing light\n\nKeep the page, sidebar and composer close in tone. A little extra contrast helps the active conversation stand out.\n\n- Use a quieter color for timestamps.\n- Keep [links](https://example.com/) easy to find in a long reply.\n- Check code against the inset panel.\n\n```rust\nfn readable(ratio: f32) -> bool {\n    ratio >= 7.0\n}\n```\n\nThe same checks apply to the light palette."}
                 ]});
                 check(control("/__control/turns", &turns).is_ok(), "loaded sample");
-                app.engine.borrow_mut().select("rachel");
+                app.engine.borrow_mut().select(&Session::new("rachel"));
                 crate::pump();
                 true
             }),

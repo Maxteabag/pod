@@ -5,6 +5,7 @@
 //! back to their card; typing in the composer never reaches a card. One
 //! stage per group clicks a hint, which must still act like its key.
 
+use clarp_core::chat_key::Session;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
@@ -130,14 +131,14 @@ fn chat_stages() -> Vec<Stage> {
             if app.engine.borrow().roster().find("art-keys").is_none() {
                 return false;
             }
-            app.engine.borrow_mut().select("art-keys");
+            app.engine.borrow_mut().select(&Session::new("art-keys"));
             crate::pump();
             true
         })),
         ("chat placed", Box::new(|app, _, elapsed| {
             let has_more = app.engine.borrow().conversation("art-keys").is_some_and(|c| c.has_more());
             if has_more {
-                app.engine.borrow_mut().load_older("art-keys");
+                app.engine.borrow_mut().load_older(&Session::new("art-keys"));
                 return false;
             }
             let placed = card("cd-launch-k").is_some()

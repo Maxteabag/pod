@@ -11,6 +11,8 @@ mod settings;
 mod voice;
 
 use crate::{App, AppWindow};
+use clarp_core::panes::Content;
+use clarp_engine::Engine;
 use clarp_net::control::Channel;
 use serde_json::{Value, json};
 use slint::{ComponentHandle, Model};
@@ -83,19 +85,38 @@ fn snapshot(app: &App, w: &AppWindow, device: &str) -> Value {
         let index = playback["chapter_index"].as_i64().unwrap_or(-1) as i32;
         w.global::<crate::ArtifactPanelBridge>().set_audio_index(index);
     }
-    let ui = json!({"audio_playback":playback,"route":routes::current(&engine,w),"active_chat":engine.selected_session(),"active_item":item,
-        "active_sheet":sheet,"dialog":overlay.as_str(),"popover":popover,"composer_text":app.active_draft(),"search_query":search.as_str(),
+    let ui = json!({"audio_playback":playback,"route":routes::current(&engine,w),"active_chat":engine.selected_session().as_str(),"active_item":item,
+        "active_sheet":sheet,"dialog":overlay.as_str(),"popover":popover,"composer_text":composer_text(app),"search_query":search.as_str(),
         "theme_studio_open":sheet=="theme-studio","sidebar_open":w.get_sidebar_visible(),"artifacts_panel_open":panel,
         "visible_tabs":actions,"window_focus":crate::platform::desktop::window_focused(),"call":voice::state()});
     let active = hosts.iter().find(|h| h["active"] == true).map(|h| &h["id"]);
     let (organizations, organization_page) = crate::org_view::commands::describe(&engine, w);
     json!({"device_id":device,"name":std::env::var("HOSTNAME").or_else(|_|std::env::var("COMPUTERNAME")).unwrap_or_else(|_|"Pod Desktop".into()),
         "platform":"desktop","app_version":env!("CARGO_PKG_VERSION"),"active_host_id":active,
-        "active_route":routes::current(&engine,w),"active_chat":engine.selected_session(),"active_tab":w.get_surface().as_str(),
+        "active_route":routes::current(&engine,w),"active_chat":engine.selected_session().as_str(),"active_tab":w.get_surface().as_str(),
         "nav_actions":actions,"live_voice":voice::active(),"workspace":engine.panes().active_workspace(),"active_pane":engine.panes().active_pane_id(),
-        "panes":engine.panes().pane_layout(),"hosts":hosts,"settings":settings::read(app,w),
+        "panes":panes(&engine),"hosts":hosts,"settings":settings::read(app,w),
         "organizations":organizations,"organization_page":organization_page,
         "ui":ui,"supported_actions":registry::legacy_ids()})
+}
+
+/// The text being written, as the Host is told of it: nothing of what is
+/// written to a teammate.
+fn composer_text(app: &App) -> String {
+    let teammate = app.active_chat().is_some_and(|chat| chat.is_teammate());
+    if teammate { String::new() } else { app.active_draft() }
+}
+
+/// The panes as the Host is told of them. Of a teammate's it hears that one
+/// is there, and neither who it is with nor which organization they are in.
+fn panes(engine: &Engine) -> Vec<Value> {
+    let named = |content: &Content| match content {
+        Content::Artifact => "artifact:panel".to_owned(),
+        Content::Empty | Content::Chat(_) => content.session().to_string(),
+    };
+    engine.panes().pane_layout().iter()
+        .map(|p| json!({"id":p.id,"kind":"leaf","session":named(&p.content),"x":p.x,"y":p.y,"width":p.width,"height":p.height}))
+        .collect()
 }
 
 /// What the Host is told of the window, for a check to read.

@@ -1,5 +1,7 @@
 //! A second cut while the first comparison is still visible. The pane
 //! model is in creation order, the split tree is in layout order.
+use clarp_core::chat_key::ChatKey;
+use clarp_core::chat_key::Session;
 use super::{SESSION, Stage, check, control, frame, has, posts, press, run_stages, shot, view};
 use serde_json::json;
 use slint::Model;
@@ -206,7 +208,7 @@ pub fn sibling_check(out: String) {
                 check(
                     rendered_matches_layout(app)
                         && app.active_draft() == "Hourly"
-                        && app.engine.borrow().draft("fork-3") == "Nightly",
+                        && app.engine.borrow().draft(&ChatKey::Agent(Session::new("fork-3"))) == "Nightly",
                     "compare reuses the pane and both drafts",
                 );
                 let created = posts("/agents/rachel/branch");

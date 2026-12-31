@@ -3,6 +3,7 @@
 
 use std::sync::{Arc, Weak};
 
+use clarp_core::chat_key::Session;
 use clarp_core::{all_hosts, artifact_summary::sha256_hex, update_feeds};
 use serde_json::Value;
 
@@ -26,7 +27,7 @@ impl Engine {
     /// A retained peer list alone cannot vouch for a disconnected pairing.
     pub fn media_owner(&self, session: &str) -> Option<&Self> {
         let (owner, local) = match self.peer_ref(session) {
-            None => (self, session),
+            None => (self, Session::new(session)),
             Some(peer) => {
                 let (owner, local) = peer?;
                 if !self.reads_peer_session(session)
@@ -45,7 +46,7 @@ impl Engine {
             return None;
         }
         owner.verified_artifact_scope()?;
-        let agent = owner.roster.find(local)?.agent_id.as_str();
+        let agent = owner.roster.find(&local)?.agent_id.as_str();
         let visible = self.roster().find(session)?.agent_id.as_str();
         let matches = if std::ptr::eq(self, owner) {
             visible == agent

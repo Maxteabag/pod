@@ -13,6 +13,7 @@
 
 mod font_scale;
 
+use clarp_core::chat_key::Session;
 use font_scale::{
     Survey, Views, chrome_scaled, heights_scaled, scaled_by, survey_stage, view_stages, views_compared,
 };
@@ -667,7 +668,7 @@ pub(super) fn row_overlap_check(out: String) {
             app.engine.borrow_mut().set_reading_theme("paper");
             set(window, "shortcutbar");
             check(super::control("/__control/turns", &history()).is_ok(), "the Host takes the chat's history");
-            app.engine.borrow_mut().select(SESSION);
+            app.engine.borrow_mut().select(&Session::new(SESSION));
             crate::pump();
             true
         })),

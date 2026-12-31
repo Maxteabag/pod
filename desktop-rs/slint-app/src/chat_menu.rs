@@ -262,7 +262,7 @@ pub fn wire(window: &AppWindow) {
             if app.active_id() != pane || app.active_session() != session { return; }
             let menu = window.global::<ChatMenu>();
             app.engine.borrow_mut().read_saved_chats(&session);
-            menu.set_history_owner(session.into());
+            menu.set_history_owner(session.as_str().into());
             menu.set_submenu("history".into());
             menu.set_open(pane);
             crate::pump_now(&app);

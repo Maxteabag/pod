@@ -6,6 +6,7 @@
 //! exactly its link (recorded by `CLARP_TEST_OPEN_URL`, never a browser);
 //! Escape opens nothing; the reader never moves. Needs the fake Host.
 
+use clarp_core::chat_key::Session;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -195,7 +196,7 @@ pub fn link_hints_check(out: String) {
             }
             check(control("/__control/turns", &json!({"session": "links", "turns": links_chat()})).is_ok(), "the links chat is filled");
             check(control("/__control/turns", &json!({"session": "many", "turns": many_chat()})).is_ok(), "the twelve-link chat is filled");
-            app.engine.borrow_mut().select("links");
+            app.engine.borrow_mut().select(&Session::new("links"));
             crate::pump();
             true
         })),
@@ -397,7 +398,7 @@ pub fn link_hints_check(out: String) {
             if active() || elapsed < Duration::from_millis(200) {
                 return false;
             }
-            app.engine.borrow_mut().select("many");
+            app.engine.borrow_mut().select(&Session::new("many"));
             crate::pump();
             true
         })),

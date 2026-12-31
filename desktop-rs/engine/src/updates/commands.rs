@@ -1,4 +1,5 @@
 use super::*;
+use clarp_core::chat_key::Session;
 
 // i18n-screen: updates
 
@@ -143,7 +144,7 @@ impl Engine {
     /// Saves an assistant answer as a persistent `research` artifact (`POST /artifacts`).
     /// Returns `true` when the request was dispatched: it is saved once
     /// `take_saved_answers` names it.
-    pub fn save_answer_as_artifact(&mut self, session: &str, message_id: &str, markdown: &str) -> bool {
+    pub fn save_answer_as_artifact(&mut self, session: &Session, message_id: &str, markdown: &str) -> bool {
         on_peer!(self.peer_mut(session), |engine, local| {
             return engine.save_answer_as_artifact(local, message_id, markdown);
         });

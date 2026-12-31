@@ -4,6 +4,7 @@
 //! images, native canvases, code blocks, tables, long messages, and the
 //! publishing chat's artifacts alongside the live workspace.
 
+use clarp_core::chat_key::Session;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -432,7 +433,7 @@ pub(crate) fn open_audio_player(app: &App, window: &AppWindow, id: &str) -> Resu
 pub(crate) fn open_artifact(app: &App, window: &AppWindow, id: &str) {
     let session = app.engine.borrow().artifact_row(id)
         .map(|row| row["session"].as_str().unwrap_or_default().to_owned())
-        .unwrap_or_else(|| app.active_session());
+        .unwrap_or_else(|| app.active_session().to_string());
     viewer::open_item(app, window, id, &session, None);
 }
 
@@ -684,7 +685,7 @@ fn save_current_message_as_artifact(app: &Rc<App>, window: &AppWindow) {
         recipient_unavailable(window);
         return;
     }
-    if app.engine.borrow_mut().save_answer_as_artifact(&ctx.session, &ctx.message_id, &ctx.markdown) {
+    if app.engine.borrow_mut().save_answer_as_artifact(&Session::new(&ctx.session), &ctx.message_id, &ctx.markdown) {
         crate::pump_now(app);
     }
 }
@@ -721,8 +722,8 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
             }).unwrap_or_default()
         }
         "report" => CURRENT_MESSAGE.with_borrow(|m| m.as_ref().map(|ctx| ctx.session.clone()))
-            .unwrap_or_else(|| app.active_session()),
-        _ => app.active_session(),
+            .unwrap_or_else(|| app.active_session().to_string()),
+        _ => app.active_session().to_string(),
     };
     let cached_len = LIST_IDS.with(|l| l.borrow().len());
     let (fp, pairing, projected) = {

@@ -7,6 +7,7 @@ use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::time::Duration;
 
+use clarp_core::chat_key::Session;
 use clarp_core::i18n::{self, format};
 use clarp_engine::Change;
 use clarp_engine::host_down::{HostDownStatus, HostDownView};
@@ -117,7 +118,7 @@ pub fn pane_state(
         .filter(|_| read_only)
         .map_or("", |d| d.label.as_str())
         .into();
-    let can_send = !read_only && engine.can_send(session);
+    let can_send = !read_only && engine.can_send(&Session::new(session));
     let panel_val = down.as_ref().map(panel).unwrap_or_default();
     (down_shown, read_only_host, can_send, panel_val)
 }
@@ -288,7 +289,7 @@ pub fn wire(window: &AppWindow) {
     });
     bridge.bind_retry_conversation(|session| {
         if let Some(app) = crate::app() {
-            app.engine.borrow_mut().refresh_session(&session);
+            app.engine.borrow_mut().refresh_session(&Session::new(&session));
             crate::pump_now(&app);
         }
     });

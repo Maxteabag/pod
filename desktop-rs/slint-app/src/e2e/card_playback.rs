@@ -1,6 +1,7 @@
 //! --check card-playback. The chat, its floating window and both fake Hosts
 //! share the playback fixtures. The check uses synthetic media and a null audio output.
 
+use clarp_core::chat_key::Session;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
@@ -75,7 +76,7 @@ pub(super) fn run(out: String) {
         })),
         ("select chat", Box::new(|app, _, _| {
             if app.engine.borrow().roster().find(CHAT).is_none() { return false; }
-            app.engine.borrow_mut().select(CHAT);
+            app.engine.borrow_mut().select(&Session::new(CHAT));
             crate::pump();
             true
         })),
@@ -282,7 +283,7 @@ pub(super) fn run(out: String) {
                     == 1,
                 "only the external video action downloaded the whole file",
             );
-            app.engine.borrow_mut().select(PEER);
+            app.engine.borrow_mut().select(&Session::new(PEER));
             crate::pump();
             true
         })),
@@ -302,7 +303,7 @@ pub(super) fn run(out: String) {
             !playback::active() && artifacts_view::card_item(app, "peer-audio").is_some_and(|c| c.media_state == "idle")
         })),
         ("focus another visible chat", Box::new(|app, _, _| {
-            app.engine.borrow_mut().with_panes(|p| p.split_active("vertical", "rachel"));
+            app.engine.borrow_mut().with_panes(|p| p.split_active("vertical", &clarp_core::chat_key::Session::new("rachel")));
             crate::pump();
             true
         })),

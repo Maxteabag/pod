@@ -1,5 +1,6 @@
 //! --check pdf-navigation uses the same 41-page PDF as media-timings.
 //! Time input to the first frame with the requested page actually in view.
+use clarp_core::chat_key::Session;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -159,7 +160,7 @@ pub(super) fn run(out: String) {
             if app.engine.borrow().connection_state() != "live" {
                 return false;
             }
-            app.engine.borrow_mut().select("rachel");
+            app.engine.borrow_mut().select(&Session::new("rachel"));
             crate::pump();
             let row = json!({
                 "type":"file", "session":"rachel", "agent_id":"rachel", "agent_name":"Rachel",

@@ -4,6 +4,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use clarp_core::chat_key::Session;
 use clarp_core::settings::Settings;
 use clarp_net::ApiReply;
 use serde_json::json;
@@ -109,7 +110,7 @@ fn queued_log_replies_cannot_settle_another_hosts_load_or_save_its_transcript() 
         assert!(disk.load(B, "only-on-a").is_empty());
 
         // B's answer still belongs to x even after selection moves on.
-        app.selected = "another".into();
+        app.selected = Session::new("another");
         app.sender.send(Message::Reply(app.api.reply_scope(), log_tail("x", "beta"))).unwrap();
         app.pump();
         assert_eq!(app.conversations["x"].latest_revision(), 7);

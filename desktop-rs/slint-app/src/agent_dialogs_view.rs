@@ -60,7 +60,7 @@ fn focus(window: &AppWindow, target: &str) {
 /// The open chat when it is an agent's (not a pair room).
 fn agent_session(app: &App) -> Option<String> {
     let selected = app.engine.borrow().selected_session().to_owned();
-    (!selected.is_empty() && !selected.starts_with("pair:")).then_some(selected)
+    (!selected.is_empty() && !selected.starts_with("pair:")).then_some(selected.to_string())
 }
 
 fn show(app: &App, window: &AppWindow) {

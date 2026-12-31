@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use clarp_core::chat_key::Session;
 use clarp_core::conversation::{Conversation, LoadKind, Op as ConversationOp, Signal as ConversationSignal};
 use clarp_core::json::{self, Object};
 use clarp_core::transcript_cache::CacheWriter;
@@ -28,7 +29,7 @@ fn only_reads(op: &ConversationOp) -> bool {
 impl Engine {
     // ---- selection and conversations ------------------------------------
 
-    pub fn select(&mut self, session: &str) {
+    pub fn select(&mut self, session: &Session) {
         self.record_interaction(session);
         self.open_session(session, false);
         self.learn_skills_count(session);
@@ -36,13 +37,13 @@ impl Engine {
 
     /// The explorer can display a chat while the cursor is moving.
     /// Only committing that choice with Enter or a click counts as a visit.
-    pub fn preview_chat(&mut self, session: &str) {
+    pub fn preview_chat(&mut self, session: &Session) {
         self.open_session(session, false);
     }
 
     /// Clear the local choice and retire focus on its owning Host. Merely
     /// moving keyboard focus to an artifact leaves the chat selected.
-    pub(crate) fn take_chat_selection(&mut self) -> String {
+    pub(crate) fn take_chat_selection(&mut self) -> Session {
         let old = std::mem::take(&mut self.selected);
         if !old.is_empty() {
             self.cancel_pending_focus();
@@ -55,7 +56,7 @@ impl Engine {
         old
     }
 
-    pub(crate) fn open_session(&mut self, session: &str, restoring: bool) {
+    pub(crate) fn open_session(&mut self, session: &Session, restoring: bool) {
         if session.is_empty() {
             return;
         }
@@ -64,8 +65,8 @@ impl Engine {
         }
         self.wake_workspace();
         self.waiting_for_session_choice = false;
-        let changed = self.selected != session;
-        let left = std::mem::replace(&mut self.selected, session.to_owned());
+        let changed = self.selected != *session;
+        let left = std::mem::replace(&mut self.selected, session.clone());
         if changed {
             self.end_coordination_visits(session);
             // The chat left takes its "not spoken" banner with it.
@@ -79,8 +80,8 @@ impl Engine {
         if changed {
             self.ensure_conversation(session);
             self.changes.push(Change::Selection);
-            if self.panes.tree.active_session() != session {
-                self.with_panes(|panes| panes.set_active_session(session));
+            if self.panes.tree.active_session() != *session {
+                self.with_panes(|panes| panes.set_active_chat(session));
             }
             self.evict_inactive_conversations(MAX_INACTIVE_CONVERSATIONS);
         } else {
@@ -110,16 +111,16 @@ impl Engine {
 
     /// Opening a chat: what this client holds (in memory, else its cached
     /// copy, shown at once) and the delta after it; the tail when nothing.
-    pub(crate) fn open_log(&mut self, session: &str) {
+    pub(crate) fn open_log(&mut self, session: &Session) {
         on_peer!(self.peer_mut(session), |engine, local| engine.open_log(local));
         self.check_cache_retirement();
         self.ensure_conversation(session);
-        if self.conversations.get(session).is_some_and(Conversation::needs_fresh_log) {
+        if self.conversations.get(session.as_str()).is_some_and(Conversation::needs_fresh_log) {
             self.request_tail(session, true);
             return;
         }
-        let empty = self.conversations.get(session).is_none_or(|c| c.is_empty() && c.latest_revision() == 0);
-        if empty && !self.roster_rows.withheld.contains(session) && self.cache_readable(session) && let Some(cache) = self.transcript_cache.clone() {
+        let empty = self.conversations.get(session.as_str()).is_none_or(|c| c.is_empty() && c.latest_revision() == 0);
+        if empty && !self.roster_rows.withheld.contains(session.as_str()) && self.cache_readable(session) && let Some(cache) = self.transcript_cache.clone() {
             let restored = if let Some(page) = self.take_prefetched(session) {
                 self.restore_local_rows(session, |chat| {
                     *chat = *page;
@@ -130,19 +131,19 @@ impl Engine {
                 !snapshot.is_empty() && self.restore_cached_log(session, &snapshot)
             };
             if restored {
-                self.order_check.insert(session.to_owned());
+                self.order_check.insert(session.to_string());
             }
         }
-        let view_matches = self.chat_view.last_log_view.get(session).copied().flatten()
+        let view_matches = self.chat_view.last_log_view.get(session.as_str()).copied().flatten()
             == self.chat_view_log_query(session);
         if self
             .conversations
-            .get(session)
+            .get(session.as_str())
             .is_some_and(|c| c.latest_revision() > 0)
             && view_matches
         {
             self.catching_up
-                .insert(session.to_owned(), self.outage.log_seq);
+                .insert(session.to_string(), self.outage.log_seq);
             self.request_delta(session);
         } else if !view_matches {
             self.request_tail(session, true);
@@ -238,12 +239,12 @@ impl Engine {
     pub(crate) fn protected_conversation_sessions(&self) -> HashSet<String> {
         let mut protected = HashSet::new();
         if !self.selected.is_empty() {
-            protected.insert(self.selected.clone());
+            protected.insert(self.selected.to_string());
         }
         if self.peer {
             protected.extend(self.live.shown.iter().cloned());
         } else {
-            protected.extend(self.panes.tree.visible_sessions().into_iter().filter(|s| !s.is_empty()).map(str::to_owned));
+            protected.extend(self.panes.tree.visible_sessions().into_iter().map(Session::to_string));
         }
         protected.extend(self.log_in_flight.iter().cloned());
         protected.extend(self.pending_log_mode.keys().cloned());
@@ -364,35 +365,35 @@ impl Engine {
         Some(result)
     }
 
-    pub fn refresh_session(&mut self, session: &str) {
+    pub fn refresh_session(&mut self, session: &Session) {
         on_peer!(self.peer_mut(session), |engine, local| engine.refresh_session(local));
         self.request_tail(session, false);
     }
 
-    pub fn load_older(&mut self, session: &str) {
+    pub fn load_older(&mut self, session: &Session) {
         self.load_older_page(session, 100);
     }
 
     /// The page of `limit` rows before the oldest loaded (a jump to an
     /// older message asks for larger pages).
-    pub fn load_older_page(&mut self, session: &str, limit: usize) {
+    pub fn load_older_page(&mut self, session: &Session, limit: usize) {
         on_peer!(self.peer_mut(session), |engine, local| engine.load_older_page(local, limit));
-        if session.is_empty() || self.log_in_flight.contains(session) {
+        if session.is_empty() || self.log_in_flight.contains(session.as_str()) {
             return;
         }
         self.ensure_conversation(session);
-        if self.conversations.get(session).is_some_and(Conversation::needs_fresh_log) {
+        if self.conversations.get(session.as_str()).is_some_and(Conversation::needs_fresh_log) {
             self.request_tail(session, true);
             return;
         }
-        let before = match self.conversations.get(session) {
+        let before = match self.conversations.get(session.as_str()) {
             Some(c) if c.has_more() && !c.is_empty() => c.rows()[0].id.clone(),
             _ => return,
         };
-        self.log_in_flight.insert(session.to_owned());
+        self.log_in_flight.insert(session.to_string());
         self.with_conversation(session, |c| c.set_loading(true));
         let limit = limit.max(1).to_string();
-        let mut query = vec![("session", session), ("limit", limit.as_str()), ("include_automated", "0"), ("before", before.as_str())];
+        let mut query = vec![("session", session.as_str()), ("limit", limit.as_str()), ("include_automated", "0"), ("before", before.as_str())];
         query.extend(self.coordination_query(session, false));
         if let Some(view) = self.chat_view_log_query(session) {
             query.push(("view", view));
@@ -426,7 +427,7 @@ impl Engine {
     }
 
     pub(crate) fn request_tail(&mut self, session: &str, replace: bool) {
-        let session = if session.is_empty() { self.selected.clone() } else { session.to_owned() };
+        let session = if session.is_empty() { self.selected.to_string() } else { session.to_owned() };
         on_peer!(self.peer_mut(&session), |engine, local| engine.request_tail(local, replace));
         // A chat no pane shows reads its history once it is shown (#905).
         let read = if replace { viewport::Read::Replace } else { viewport::Read::Tail };
@@ -451,7 +452,7 @@ impl Engine {
     }
 
     pub(crate) fn request_delta(&mut self, session: &str) {
-        let session = if session.is_empty() { self.selected.clone() } else { session.to_owned() };
+        let session = if session.is_empty() { self.selected.to_string() } else { session.to_owned() };
         on_peer!(self.peer_mut(&session), |engine, local| engine.request_delta(local));
         if self.conversations.get(&session).is_some_and(Conversation::needs_fresh_log) {
             self.request_tail(&session, true);
@@ -540,7 +541,7 @@ impl Engine {
             // A cache hit can settle with an empty delta and no row changes.
             // A verified archive may have no active row. Let the UI check
             // whether the loaded end is actually visible in either case.
-            if self.has_chat_cursors() && self.selected == session && self.selected_chat_unread() {
+            if self.has_chat_cursors() && self.selected == *session && self.selected_chat_unread() {
                 self.changes.push(Change::Roster);
             }
         }
@@ -557,13 +558,13 @@ impl Engine {
         self.send_to(&session, text, false);
     }
 
-    pub fn send_to(&mut self, session: &str, text: &str, queue_if_busy: bool) {
+    pub fn send_to(&mut self, session: &Session, text: &str, queue_if_busy: bool) {
         self.send_with_voice(session, text, queue_if_busy, None);
     }
 
     /// A send, carrying the dictation it came from (trace and
     /// transcription ids, hands-free) when there was one.
-    pub(crate) fn send_with_voice(&mut self, session: &str, text: &str, queue_if_busy: bool, voice: Option<crate::voice::Dictation<'_>>) {
+    pub(crate) fn send_with_voice(&mut self, session: &Session, text: &str, queue_if_busy: bool, voice: Option<crate::voice::Dictation<'_>>) {
         let trimmed = text.trim();
         if trimmed.is_empty() || session.is_empty() {
             return;
@@ -578,7 +579,7 @@ impl Engine {
     }
 
     /// Sends a failed message again under its own id (CLIENT-SEND-500).
-    pub(crate) fn resend_failed(&mut self, session: &str, message_id: &str) -> bool {
+    pub(crate) fn resend_failed(&mut self, session: &Session, message_id: &str) -> bool {
         on_peer!(self.peer_mut(session), |engine, local| engine.resend_failed(local, message_id));
         let Some((client_id, text)) = self.with_conversation(session, |c| c.resend_failed(message_id)).flatten() else { return false };
         self.post_send(session, &client_id, &text, false, None);
@@ -588,14 +589,14 @@ impl Engine {
     /// POST /send for a row already shown, and wait for its answer.
     /// Serialized per session so rapid back-to-back sends reach the Host and
     /// confirm in exact FIFO send order.
-    fn post_send(&mut self, session: &str, client_id: &str, text: &str, queue_if_busy: bool, voice: Option<crate::voice::Dictation<'_>>) {
+    fn post_send(&mut self, session: &Session, client_id: &str, text: &str, queue_if_busy: bool, voice: Option<crate::voice::Dictation<'_>>) {
         let trimmed = text;
         let client_id = client_id.to_owned();
         self.set_sending(true);
         let mut body = json!({
             // "client" tells the Host the desktop sent it, so the reply is
             // not pushed to the phone.
-            "session": session, "text": trimmed, "client_msg_id": client_id, "client": "desktop",
+            "session": session.as_str(), "text": trimmed, "client_msg_id": client_id, "client": "desktop",
             "synthesize_audio": !self.muted, "hands_free": voice.as_ref().is_some_and(|v| v.hands_free), "queue_if_busy": queue_if_busy,
         });
         self.send_while_working_field(&mut body);
@@ -609,9 +610,9 @@ impl Engine {
         }
         // Your own words stop the voice that was speaking.
         self.changes.push(Change::Silence);
-        if self.send_in_flight.contains_key(session) {
+        if self.send_in_flight.contains_key(session.as_str()) {
             self.pending_sends
-                .entry(session.to_owned())
+                .entry(session.to_string())
                 .or_default()
                 .push_back(PendingSend { client_id, body, dictation: voice.map(|v| v.recipient) });
             return;
@@ -619,17 +620,17 @@ impl Engine {
         self.dispatch_send(session, client_id, body);
     }
 
-    fn dispatch_send(&mut self, session: &str, client_id: String, mut body: Value) {
+    fn dispatch_send(&mut self, session: &Session, client_id: String, mut body: Value) {
         self.set_sending(true);
-        self.send_in_flight.insert(session.to_owned(), client_id.clone());
+        self.send_in_flight.insert(session.to_string(), client_id.clone());
         self.delivery_counter += 1;
         let token = self.delivery_counter;
         let owner = self.send_owners.entry(client_id.clone()).or_insert_with(|| crate::SendOwner {
-            session: session.to_owned(), unanswered: 0, latest: token,
+            session: session.to_string(), unanswered: 0, latest: token,
         });
         owner.unanswered += 1;
         owner.latest = token;
-        self.deliveries.insert(client_id.clone(), (session.to_owned(), token));
+        self.deliveries.insert(client_id.clone(), (session.to_string(), token));
         if body["hands_free"] != true && self.should_buffer(session, &client_id) {
             // The workspace has its own wake and delivery progress. It
             // does not have a running agent until the Host says so.
@@ -637,7 +638,7 @@ impl Engine {
         } else {
             self.begin_feedback(session, &client_id, token, &mut body);
             self.api.post_json(&format!("send:{token}:{client_id}"), "/send", body, None);
-            self.after(DELIVERY_TIMEOUT, Message::DeliveryDue { session: session.to_owned(), client_id, token });
+            self.after(DELIVERY_TIMEOUT, Message::DeliveryDue { session: session.to_string(), client_id, token });
         }
     }
 
@@ -659,7 +660,7 @@ impl Engine {
                 self.with_conversation(session, |c| c.mark_delivery_failed(&next.client_id));
                 continue;
             }
-            self.dispatch_send(session, next.client_id, next.body);
+            self.dispatch_send(&Session::new(session), next.client_id, next.body);
             break;
         }
         if self.pending_sends.get(session).is_some_and(|q| q.is_empty()) {
@@ -704,12 +705,12 @@ impl Engine {
         self.stop_session(&session);
     }
 
-    pub fn stop_session(&mut self, session: &str) {
+    pub fn stop_session(&mut self, session: &Session) {
         on_peer!(self.peer_mut(session), |engine, local| engine.stop_session(local));
         if !session.is_empty() {
             self.stop_preview(session);
             self.stop_requested(session);
-            self.api.post_json(&format!("stop:{session}"), "/stop", json!({"session": session}), None);
+            self.api.post_json(&format!("stop:{session}"), "/stop", json!({"session": session.as_str()}), None);
         }
     }
 

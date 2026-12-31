@@ -2,6 +2,7 @@
 //! first software-rendered frame. Keep projection, scroll gaps and paint
 //! times separate. All media, HTML and Markdown here are local fixtures.
 
+use clarp_core::chat_key::Session;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -256,7 +257,7 @@ pub(super) fn run(out: String) {
                 if app.engine.borrow().connection_state() != "live" {
                     return false;
                 }
-                app.engine.borrow_mut().select("rachel");
+                app.engine.borrow_mut().select(&Session::new("rachel"));
                 crate::pump();
                 let seeded = control(
                     "/__control/artifacts",

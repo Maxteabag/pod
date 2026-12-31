@@ -162,7 +162,9 @@ pub struct App {
     pub(crate) pane_state: RefCell<Vec<panes::PaneState>>,
     /// Recently switched-away chats (parsed `RowCache` + measured `HeightBook`
     /// heights) for instant cached chat switching.
-    pub(crate) chat_stash: RefCell<model_sync::LruCache<String, panes::StashedChat>>,
+    pub(crate) chat_stash: RefCell<model_sync::LruCache<clarp_core::chat_key::ChatKey, panes::StashedChat>>,
+    /// What the markup calls each chat (`panes/chats.rs`).
+    pub(crate) handles: RefCell<clarp_core::chat_key::Handles>,
     /// Cached O(1) sidebar activity flags and busy row indices updated on each
     /// `chats` sync so `tick_turn_stamps` and `motion::sync` avoid cloning every `ChatRow`.
     pub(crate) has_busy_chat: std::cell::Cell<bool>,

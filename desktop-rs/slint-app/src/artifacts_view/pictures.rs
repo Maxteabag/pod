@@ -697,7 +697,7 @@ impl App {
                 }
                 budget -= cost;
                 mounted.entry(key.clone()).or_default().push(Slot {
-                    pane: pane.clone(), session: session.clone(), row, block: index,
+                    pane: pane.clone(), session: session.to_string(), row, block: index,
                     ticket: block.image_ticket, at, reference: item.url.clone(),
                 });
                 let mut next = item.clone();

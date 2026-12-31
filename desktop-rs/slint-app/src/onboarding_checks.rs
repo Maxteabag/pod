@@ -1,5 +1,7 @@
 //! Isolated first-run journeys, driven by slint-app/tests/onboarding.py.
 //! The desktop renders its usual controls. Both servers are loopback fixtures.
+use clarp_core::chat_key::ChatKey;
+use clarp_core::chat_key::Session;
 use std::time::{Duration, Instant};
 
 use crate::org_view::check::{center, click, item};
@@ -145,7 +147,7 @@ impl Walk {
                 {
                     return false;
                 }
-                self.original = app.active_session();
+                self.original = app.active_session().to_string();
                 app.set_draft_at(&app.active_id(), "keep", 4);
                 headless::press_with(&[slint::platform::Key::Control], "n");
             }
@@ -160,7 +162,7 @@ impl Walk {
                 self.prompt = app.active_draft();
                 assert_eq!(self.prompt, PROMPT);
                 assert!(!hub.get_instant_launching());
-                assert_eq!(app.engine.borrow().draft(&self.original), "keep");
+                assert_eq!(app.engine.borrow().draft(&ChatKey::Agent(Session::new(&self.original))), "keep");
                 self.shot("editable");
                 crate::launch_view::close_instant(&app, w);
             }
@@ -201,9 +203,9 @@ impl Walk {
                     1
                 );
                 assert_eq!(sends.len(), 1);
-                assert_eq!(sends[0]["body"]["session"], app.active_session());
+                assert_eq!(sends[0]["body"]["session"], app.active_session().as_str());
                 assert_eq!(sends[0]["body"]["text"], self.prompt);
-                assert_eq!(app.engine.borrow().draft(&self.original), "keep");
+                assert_eq!(app.engine.borrow().draft(&ChatKey::Agent(Session::new(&self.original))), "keep");
                 // The loopback Host can receive the POST before the new pane
                 // paints. Capture the outgoing row after its first redraw.
                 if !app.active_messages().is_some_and(|rows| {
@@ -221,7 +223,7 @@ impl Walk {
                     return false;
                 }
                 self.shot("sent");
-                app.engine.borrow_mut().select("pair:a1:a2");
+                app.engine.borrow_mut().select(&Session::new("pair:a1:a2"));
                 crate::pump();
             }
             7 => {
@@ -240,7 +242,7 @@ impl Walk {
             }
             9 => {
                 assert!(!app.active_draft().is_empty());
-                assert!(app.engine.borrow().draft("pair:a1:a2").is_empty());
+                assert!(app.engine.borrow().draft(&ChatKey::Agent(Session::new("pair:a1:a2"))).is_empty());
                 center(w, "composer-editor");
                 assert!(item(w, "composer-send").is_none());
                 self.shot("editable-over-pair");

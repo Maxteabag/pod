@@ -1,5 +1,6 @@
 //! Independent branches against the desktop's fixture Host.
 mod common;
+use clarp_core::chat_key::Session;
 use common::{Driver, Host};
 use serde_json::json;
 use std::time::Duration;
@@ -7,7 +8,7 @@ use std::time::Duration;
 fn connected(host: &Host) -> Driver {
     let mut d = Driver::new(&host.base);
     d.connect();
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("rachel"));
     d.until("stored messages", |e| {
         e.conversation("rachel")
             .is_some_and(|c| c.rows().len() == 2)
@@ -112,7 +113,7 @@ fn conversation_branch_reselects_the_child_by_identity_when_the_list_changes() {
     });
     assert_eq!(selected(&d.engine, &pane), "fork-3");
     d.engine
-        .with_panes(|tree| tree.split_active("vertical", "rachel"));
+        .with_panes(|tree| tree.split_active("vertical", &Session::new("rachel")));
     let second = d.engine.panes().active_pane_id().to_owned();
     assert_ne!(second, pane);
     assert_eq!(selected(&d.engine, &second), "fork-2");
@@ -158,7 +159,7 @@ fn conversation_branch_history_failure_survives_dismiss_and_clears_only_its_own_
     let c = d.engine.conversation(fork).unwrap();
     assert!(c.error().is_empty() && c.history_failed() && c.is_empty());
     d.engine.report_error("A different action failed");
-    d.engine.refresh_session(fork);
+    d.engine.refresh_session(&Session::new(fork));
     d.until("read after dismissal", |e| {
         e.conversation(fork)
             .is_some_and(|c| !c.history_failed() && !c.is_empty())
@@ -213,14 +214,14 @@ fn conversation_branch_first_read_stays_deferred_until_a_pane_shows_it() {
                 .is_some_and(|(_, visible)| visible == ["rachel"])
     });
     assert!(d.engine.branch_from("rachel", Some(("r1", 1))));
-    d.engine.select("mike");
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("mike"));
+    d.engine.select(&Session::new("rachel"));
     d.until("fork visible only in the roster", |e| {
         !e.branch_pending("rachel") && e.roster().branch_links("rachel").len() == 1
     });
     assert_eq!(d.engine.panes().pane_count(), 1);
     let fork = "fork-2";
-    d.engine.refresh_session(fork);
+    d.engine.refresh_session(&Session::new(fork));
     assert!(d.engine.log_waiting(fork) && !d.engine.log_pending(fork));
     assert!(
         !host
@@ -246,15 +247,15 @@ fn conversation_branch_delayed_completion_or_refusal_cannot_take_focus() {
     let mut d = connected(&host);
     d.until("capability", |e| e.branches_offered("rachel"));
     assert!(d.engine.branch_from("rachel", None));
-    d.engine.select("mike");
-    d.engine.select("rachel");
+    d.engine.select(&Session::new("mike"));
+    d.engine.select(&Session::new("rachel"));
     d.until("fork registered", |e| {
         e.roster().branch_links("rachel").len() == 1 && !e.branch_pending("rachel")
     });
     d.settle(Duration::from_millis(100));
     assert_eq!(d.engine.selected_session(), "rachel");
     assert_eq!(d.engine.panes().pane_count(), 1);
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     d.until("mike loaded", |e| {
         e.conversation("mike").is_some_and(|c| !c.rows().is_empty())
     });

@@ -5,6 +5,7 @@ use std::process::{Child, Command};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use clarp_core::chat_key::{ChatKey, Session};
 use clarp_core::settings::Settings;
 use clarp_engine::{Change, Config, Engine};
 
@@ -114,7 +115,7 @@ fn the_first_roster_cannot_replace_an_open_artifact_or_mark_its_neighbor_read() 
     // The driver hasn't pumped even if the Host has already replied.
     let reader = d.engine.with_panes(|p| p.open_artifact_pane(""));
     d.until("chat alongside the reader", |e| {
-        e.connection_state() == "live" && e.panes().visible_sessions().contains(&"rachel")
+        e.connection_state() == "live" && e.panes().visible_sessions().iter().any(|s| *s == "rachel")
     });
     assert_eq!(d.engine.panes().active_pane_id(), reader);
     assert!(d.engine.panes().active_is_artifact());
@@ -173,7 +174,7 @@ fn pair_rooms_load_unread_and_are_read_once_opened() {
     assert_eq!(d.engine.rooms().len(), 1, "only pair: conversations are rooms");
     assert_eq!(d.engine.unread_rooms(), 1);
     assert_eq!(d.engine.chat_name("pair:a1:a2"), "Rachel & Mike");
-    d.engine.select("pair:a1:a2");
+    d.engine.select(&Session::new("pair:a1:a2"));
     d.until("room opened and read", |e| e.unread_rooms() == 0 && e.conversation("pair:a1:a2").is_some_and(|c| !c.rows().is_empty()));
     assert!(host.requests("POST", "/select").iter().all(|r| r["body"]["session"] != "pair:a1:a2"), "a room takes no Host focus");
 }
@@ -249,41 +250,41 @@ fn drafts_and_attachments_belong_to_the_chat_and_survive_a_restart() {
     assert!(!d.engine.shared_filesystem(), "manual override disables shared filesystem on loopback");
     d.engine.start();
     d.until("rachel open", |e| e.conversation("rachel").is_some_and(|c| c.rows().len() == 2));
-    d.engine.set_draft("rachel", "half a thought");
-    assert_eq!(d.engine.draft("rachel"), "half a thought");
-    assert_eq!(d.engine.draft("mike"), "", "a draft is the chat's own");
+    d.engine.set_draft(&ChatKey::Agent(Session::new("rachel")), "half a thought");
+    assert_eq!(d.engine.draft(&ChatKey::Agent(Session::new("rachel"))), "half a thought");
+    assert_eq!(d.engine.draft(&ChatKey::Agent(Session::new("mike"))), "", "a draft is the chat's own");
 
     let notes = host.dir.join("notes.txt");
     std::fs::write(&notes, "some notes").unwrap();
-    d.engine.attach_file("rachel", &notes);
-    assert_eq!(d.engine.attachments("rachel")[0]["status"], "uploading");
-    assert!(!d.engine.can_send("rachel"), "an upload in flight holds the send");
-    assert!(!d.engine.send_composer("rachel", "now", false));
+    d.engine.attach_file(&Session::new("rachel"), &notes);
+    assert_eq!(d.engine.attachments(&Session::new("rachel"))[0]["status"], "uploading");
+    assert!(!d.engine.can_send(&Session::new("rachel")), "an upload in flight holds the send");
+    assert!(!d.engine.send_composer(&Session::new("rachel"), "now", false));
     d.engine.clear_error();
-    d.until("uploaded", |e| e.attachments("rachel").first().is_some_and(|a| a["status"] == "ready"));
-    assert_eq!(d.engine.attachments("rachel")[0]["path"], "/srv/uploads/notes.txt");
+    d.until("uploaded", |e| e.attachments(&Session::new("rachel")).first().is_some_and(|a| a["status"] == "ready"));
+    assert_eq!(d.engine.attachments(&Session::new("rachel"))[0]["path"], "/srv/uploads/notes.txt");
     let upload = host.requests("POST", "/upload").pop().unwrap();
     assert_eq!((upload["body"]["name"].as_str(), upload["body"]["session"].as_str(), upload["body"]["size"].as_u64()), (Some("notes.txt"), Some("rachel"), Some(10)));
 
     let broken = host.dir.join("fail.txt");
     std::fs::write(&broken, "x").unwrap();
-    d.engine.attach_file("mike", &broken);
-    d.until("refused", |e| e.attachments("mike").first().is_some_and(|a| a["status"] == "failed"));
+    d.engine.attach_file(&Session::new("mike"), &broken);
+    d.until("refused", |e| e.attachments(&Session::new("mike")).first().is_some_and(|a| a["status"] == "failed"));
     assert_eq!(d.engine.error(), "The computer had a problem. Try again.");
-    let failed = d.engine.attachments("mike")[0]["id"].as_str().unwrap().to_owned();
-    d.engine.remove_attachment("mike", &failed);
-    assert!(d.engine.attachments("mike").is_empty() && d.engine.can_send("mike"));
+    let failed = d.engine.attachments(&Session::new("mike"))[0]["id"].as_str().unwrap().to_owned();
+    d.engine.remove_attachment(&Session::new("mike"), &failed);
+    assert!(d.engine.attachments(&Session::new("mike")).is_empty() && d.engine.can_send(&Session::new("mike")));
     d.engine.clear_error();
 
     // Restarting keeps the draft (written on close) and the attachment.
     drop(d);
     let mut d = driver(&host.base);
-    assert_eq!(d.engine.draft("rachel"), "half a thought");
-    assert_eq!(d.engine.attachments("rachel").len(), 1);
+    assert_eq!(d.engine.draft(&ChatKey::Agent(Session::new("rachel"))), "half a thought");
+    assert_eq!(d.engine.attachments(&Session::new("rachel")).len(), 1);
     d.engine.start();
     d.until("rachel open", |e| e.conversation("rachel").is_some_and(|c| c.rows().len() == 2));
-    assert!(d.engine.send_composer("rachel", "Read this", true));
-    assert!(d.engine.draft("rachel").is_empty() && d.engine.attachments("rachel").is_empty(), "sending clears both");
+    assert!(d.engine.send_composer(&Session::new("rachel"), "Read this", true));
+    assert!(d.engine.draft(&ChatKey::Agent(Session::new("rachel"))).is_empty() && d.engine.attachments(&Session::new("rachel")).is_empty(), "sending clears both");
     d.until("sent", |_| host.requests("POST", "/send").iter().any(|r| r["body"]["text"] == "Read this /srv/uploads/notes.txt"));
     let send = host.requests("POST", "/send").pop().unwrap();
     assert_eq!(send["body"]["queue_if_busy"], true, "Ctrl+Enter queues behind the running turn");
@@ -330,14 +331,14 @@ fn panes_follow_the_selection_and_their_layout_is_restored() {
     d.engine.start();
     d.until("rachel open", |e| e.conversation("rachel").is_some_and(|c| c.rows().len() == 2));
     assert_eq!(d.engine.panes().active_session(), "rachel", "the selection is the active pane's chat");
-    d.engine.with_panes(|p| p.split_active("vertical", "mike"));
+    d.engine.with_panes(|p| p.split_active("vertical", &Session::new("mike")));
     assert_eq!(d.engine.panes().pane_count(), 2);
     assert_eq!(d.engine.selected_session(), "mike", "the new pane is active and its chat selected");
     d.until("mike loads in its pane", |e| e.conversation("mike").is_some_and(|c| !c.rows().is_empty()));
-    let left = d.engine.panes().pane_layout().iter().find(|p| p["session"] == "rachel").unwrap()["id"].as_str().unwrap().to_owned();
+    let left = d.engine.panes().pane_layout().iter().find(|p| p.content.session() == "rachel").unwrap().id.clone();
     d.engine.with_panes(|p| p.focus_pane(&left));
     assert_eq!(d.engine.selected_session(), "rachel", "focusing a pane selects its chat");
-    d.engine.select("mike");
+    d.engine.select(&Session::new("mike"));
     assert_eq!(d.engine.panes().active_session(), "mike", "choosing a chat puts it in the active pane");
     assert_eq!(d.engine.panes().pane_count(), 2);
     d.until("saved", |_| std::fs::read_to_string(&store).is_ok_and(|s| s.contains("mike") && s.contains("vertical")));
@@ -347,7 +348,7 @@ fn panes_follow_the_selection_and_their_layout_is_restored() {
     assert_eq!(d.engine.panes().pane_count(), 2, "the layout is restored");
     d.engine.start();
     d.until("both panes load", |e| e.conversation("mike").is_some_and(|c| !c.rows().is_empty()) && e.selected_session() == "mike");
-    assert!(d.engine.panes().pane_layout().iter().all(|p| p["session"] == "mike"), "{:?}", d.engine.panes().pane_layout());
+    assert!(d.engine.panes().pane_layout().iter().all(|p| p.content.session() == "mike"), "{:?}", d.engine.panes().pane_layout());
 }
 
 #[test]
@@ -448,7 +449,7 @@ fn tool_activity_is_explained_in_plain_english_once_asked() {
     d.engine.set_narrator_enabled(true);
     d.engine.set_narrator_detail_level(3);
     assert_eq!(d.engine.settings().integer("experiments/toolDetailLevel", 0), 3, "the level is kept");
-    d.engine.request_explanation("rachel", &activity);
+    d.engine.request_explanation(&Session::new("rachel"), &activity);
     d.until("explained", |e| e.explanation_for("rachel", &activity) == "Explained: list the files");
     let asked = host.requests("POST", "/tool-explanations");
     assert!(asked.len() >= 2, "a pending answer is polled: {asked:?}");
