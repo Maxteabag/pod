@@ -233,7 +233,7 @@ pub(crate) use crossing::{in_its_name, may_send, media as may_change_media, pass
 pub use guard::{CLASSES, Class, Names, class_of, guard};
 pub(crate) use left_out::LeftOut;
 pub(crate) use owners::owners_tool;
-pub(crate) use policy::{KEPT, ask_sharing};
+pub(crate) use policy::{KEPT, ask_for_org};
 pub use policy::{
     Asked, Binding, Change, ReadersChange, answered, ask_binding, ask_org, asks, binding_of,
     change_readers, let_go, must_ask,

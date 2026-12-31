@@ -18,7 +18,7 @@ use super::theirs::{self, Known, Theirs, local_id};
 use super::{Shared, serve};
 use crate::edge::App;
 use crate::org::members::Membership;
-use crate::org::routes::{beside, text};
+use crate::org::routes::{beside, org_of, text};
 use crate::org::server::OrgRefusal;
 use crate::org::who::Asker;
 
@@ -77,7 +77,7 @@ pub(super) async fn pull(
 ) -> Result<Value, OrgRefusal> {
     let reads = Reads::of(app, asker, org_id)?;
     let which = Which::read(asked)?;
-    let org = app.org.reach(org_id).ok_or_else(|| OrgRefusal::not_joined(org_id))?;
+    let org = org_of(app, org_id)?;
     let asked = Asked {
         app,
         asker,

@@ -77,6 +77,29 @@ async fn a_change_waits_for_the_server_and_goes_together_with_what_others_made()
     assert_eq!(scene.turns(HERS).await, turns);
 }
 
+/// Bob chose to leave in it how to reach him. That somebody here changes another line takes none
+/// of that away, at once or later, and nothing new of the kind gets there with it.
+#[tokio::test]
+async fn how_to_reach_somebody_stays_where_it_stands_and_gets_nowhere_new() {
+    let scene = Scene::new("theirs-contact").await;
+    let text = |last: &str| format!("Ask bob@example.test, or call +1 202 555 0143.\n\n{last}");
+    let hers = text(&format!("Or alice@example.test, with {KEY}."));
+    let there = text(&format!("Or [REDACTED:EMAIL], with {TAKEN_OUT}."));
+    for by in [HERS, ""] {
+        let id = scene.reads_one_of_bobs(HERS, "org", &text("Two.")).await;
+        let said = scene.updates(by, &id, &hers).await;
+        assert_eq!(said.exit, 0, "{said:?}");
+        assert_eq!(taken_out(&said.out["taken_out"]), (2, vec!["email_address", "github_token"]));
+        assert_eq!(scene.org.artifact(&id).unwrap()["content"], there, "{by}");
+        assert_eq!(scene.org.revisions(&id).len(), 2);
+    }
+    let id = scene.reads_one_of_bobs(HERS, "org", &text("Two.")).await;
+    scene.updates_too_early(HERS, &id, &hers).await;
+    scene.org.away(false);
+    assert_eq!(scene.there(&id, 2).await["content"], there);
+    assert!(!scene.org.knows("alice@example.test") && !scene.org.knows(KEY));
+}
+
 /// The server had it, and nobody was told. It is not there twice, whatever others made of it.
 #[tokio::test]
 async fn a_change_whose_answer_was_lost_is_not_made_twice() {
@@ -167,6 +190,49 @@ async fn what_was_written_for_one_that_was_closed_is_the_agents_own() {
     assert!(shown.exit == 1 && shown.err.contains("no longer shared with you"), "{shown:?}");
     assert_eq!(scene.org.artifacts().len(), 1, "it is for nobody else");
     assert_eq!(scene.org.revisions(&id).len(), 1);
+}
+
+/// Whoever may only read it is told so. It is not taken for one that is gone: it is still read,
+/// and what was written for it waits until its owner lets this member change it.
+#[tokio::test]
+async fn one_that_may_only_be_read_is_not_changed_and_not_lost() {
+    let scene = Scene::new("theirs-read-only").await;
+    let id = scene.reads_one_of_bobs(HERS, "org", "One.\n\nTwo.\n").await;
+    // That she may change it is told by the organization's stream.
+    scene.listens().await;
+    scene.updates_too_early(HERS, &id, "One.\n\nHers.\n").await;
+    // As a reader Bob has her now.
+    let lets = |role| scene.org.shares("usr-bob", &id, "private", &[("usr-alice", role)]);
+    lets("view");
+    scene.org.away(false);
+    let failed = |sync: Value| sync["failed"] == "artifact_read_only";
+    until("a refusal", async || failed(scene.waits(HERS, &id).await)).await;
+    assert_eq!(scene.waits(HERS, &id).await["state"], "sending");
+    assert!(scene.own_texts(HERS).await.is_empty(), "it is still for that one");
+
+    for by in [HERS, ""] {
+        let other = scene.org.publish("usr-bob", "private", "Another", "One.");
+        scene.org.changes("usr-bob", &other, json!({ "content": "Two." }));
+        scene.org.shares("usr-bob", &other, "private", &[("usr-alice", "view")]);
+        let words = |what: &str, more: &[&str]| {
+            let mut words = vec![what, other.as_str(), "--org", "org-alpha", "--revision", "2"];
+            words.extend(more);
+            words.into_iter().map(str::to_owned).collect::<Vec<_>>()
+        };
+        let ways = [words("update", &["--content", "Hers."]), words("restore", &[])];
+        for words in ways {
+            let words: Vec<&str> = words.iter().map(String::as_str).collect();
+            let refused = scene.artifact(by, &words).await;
+            assert!(refused.exit == 1 && refused.err.contains("may read this artifact there"), "{refused:?}");
+        }
+        let shown = scene.artifact(by, &["show", &other, "--org", "org-alpha"]).await;
+        assert_eq!((shown.exit, &shown.out["content"]), (0, &json!("Two.")), "{shown:?}");
+        assert_eq!(scene.org.revisions(&other).len(), 2);
+    }
+
+    lets("edit");
+    assert_eq!(scene.there(&id, 2).await["content"], "One.\n\nHers.\n");
+    scene.is_through().await;
 }
 
 /// An agent that has no seat in a chat any more writes nothing into it, although this member

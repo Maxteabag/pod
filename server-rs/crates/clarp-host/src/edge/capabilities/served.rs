@@ -5,6 +5,13 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // `GET /artifacts/{id}/revisions`, `POST /artifacts/{id}/restore` and a `PATCH` that brings a new
+    // file: every kind with content keeps what it was, and its next version has the id it has.
+    ("artifact_history", 347),
+    // `/orgs/{org_id}/artifacts/{id}/*`, `/orgs/{org_id}/pull`, `/changes`, `/subscriptions` and
+    // `/settings`: an artifact that is shared is one for everybody there, with its files, its
+    // history and who may read it, and an agent hears of what changes.
+    ("org_artifact_refs", 347),
     // `/orgs` and `POST /agent-org`: organizations this computer belongs to, any number of them
     // at once, and which of them each agent works for.
     ("multi_org", 346),

@@ -11,6 +11,7 @@ mod begin;
 mod by_hand;
 mod cards;
 mod changed;
+mod in_message;
 mod incoming;
 mod meant;
 mod media;
@@ -40,10 +41,12 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 pub(super) use access::{Place, Reads, Shelf};
 pub(crate) use by_hand::{change, restore, share};
-pub(crate) use cards::approved;
+pub(super) use cards::{ended, shares};
 pub(super) use changed::{
     Changed, in_words, is_among, meant, open_to, outside, since, told_as, under,
 };
+pub(super) use in_message::in_message;
+pub(super) use outgoing::words_there;
 pub(super) use routes::routes;
 pub(crate) use serve::SAID_TO_BE;
 use settle::{Asking, Work};

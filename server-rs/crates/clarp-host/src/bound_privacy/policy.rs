@@ -237,16 +237,17 @@ pub async fn ask_org(
     }))
 }
 
-/// Asks the owner, on a card in the asking agent's chat, to change who can read an artifact at an
-/// organization. `of` is the agent whose artifact it is.
-pub(crate) async fn ask_sharing(
+/// Asks the owner, on a card in the asking agent's chat, for what they alone decide at an
+/// organization: who can read an artifact there, or what they are called. `of` is the agent whose
+/// artifact it is, or that asks.
+pub(crate) async fn ask_for_org(
     app: &App,
     reader: &Reader,
     of: &AgentRecord,
     change: Change,
     card: Ask,
 ) -> Result<Value, (StatusCode, Value)> {
-    let why = "An agent asks for a change of who can read an artifact from its own turn.";
+    let why = "An agent asks its owner for this from its own turn.";
     let asker = asker_of(app, reader, why)?;
     let made = ask_owner(app, &asker, of, change, card).await?;
     Ok(json!({
@@ -342,9 +343,9 @@ async fn apply(app: &App, asked: &Asked) {
     };
     match &asked.change {
         // It asks the organization's server: whoever answers the card does not wait for that.
-        Change::Sharing { .. } | Change::Unshare { .. } => {
+        Change::Sharing { .. } | Change::Unshare { .. } | Change::Profile { .. } => {
             let (app, asked) = (app.clone(), asked.clone());
-            tokio::spawn(async move { crate::org::artifacts::approved(&app, &asked).await });
+            tokio::spawn(async move { crate::org::ask::approved(&app, &asked).await });
         }
         Change::Org { org_id } => {
             let moved = crate::org::binding::moved(app, &bound.record, org_id.clone()).await;

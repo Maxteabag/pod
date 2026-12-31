@@ -21,6 +21,7 @@ pub(super) fn told(line: &[&str], session: &str, org_id: Option<&str>) -> Result
         session,
         org_id,
         waited: 0,
+        called: "this-one",
         file: &files,
     };
     read(command, &argv[command.split(' ').count()..], &caller)
@@ -283,10 +284,13 @@ fn the_shield_is_shown_and_tried() {
         ]
         .concat(),
         path,
-        json!({ "cases": ["en-shell-human", "no-shell-human"], "session": "agent-alice" }),
+        json!({
+            "cases": ["en-shell-human", "no-shell-human"], "session": "agent-alice",
+            "try": "this-one",
+        }),
     );
     let other = [&test[..], &["--session", "agent-bob"]].concat();
-    post(&other, path, json!({ "session": "agent-bob" }));
+    post(&other, path, json!({ "session": "agent-bob", "try": "this-one" }));
 }
 
 /// An agent that works for an organization means that one; the owner's own agent names one.

@@ -36,6 +36,14 @@ pub(super) struct Way<'a> {
     /// What the artifact's agent has published itself: nothing else of this Host goes along.
     pub published: &'a MediaBook,
     pub scrub: Scrub,
+    /// The chat that the artifact belongs to. Its files are that chat's then, and nobody else can
+    /// open them, not even by their names.
+    pub chat: Option<String>,
+}
+
+/// The room that an artifact with this scope belongs to.
+pub(super) fn chat_of(scope: &Value) -> Option<String> {
+    scope.as_str()?.trim().strip_prefix("room:").map(str::to_owned)
 }
 
 /// Whether an artifact of this kind is for others at all.
@@ -75,8 +83,7 @@ impl Outgoing {
         let (said, mut taken_out) = whole.scrubbed(scrub, &|found| known.contains(found));
         let names: BTreeSet<String> = super::media::named(whole).collect();
         for upload in link.files.values().filter(|upload| names.contains(&upload.media_id)) {
-            taken_out.count += upload.taken_out.count;
-            taken_out.kinds.extend(upload.taken_out.kinds.iter().cloned());
+            taken_out.and(&upload.taken_out);
         }
         Self { said, taken_out }
     }
@@ -111,6 +118,41 @@ impl Outgoing {
         }
         fields
     }
+}
+
+/// The words the others have in an artifact, as its server answers with it.
+pub(in crate::org) fn words_there(there: &Value) -> String {
+    let says = ["title", "summary", "version_label", "content", "payload"];
+    says.map(|name| there[name].to_string()).join("\n")
+}
+
+/// The fields of a change that somebody makes in what stands there, without the contact details
+/// that are new in it: the ones that stand there already, whoever reads it has. `read` is the
+/// revision it was made from, which is only looked at where there is such a thing in the change.
+pub(super) fn over_what_was_read(
+    mut fields: Map<String, Value>,
+    read: impl FnOnce() -> Result<Value, OrgRefusal>,
+) -> Result<(Map<String, Value>, TakenOut), OrgRefusal> {
+    let has_some = |value: &Value| {
+        value.as_str().is_some_and(|text| Scrub::Everything.done(text).redactions_count > 0)
+    };
+    let mut taken_out = TakenOut::default();
+    if !fields.values().any(has_some) {
+        return Ok((fields, taken_out));
+    }
+    let known = match read() {
+        Ok(read) => words_there(&read),
+        // Nothing can be made from that one. What is wrong with it is told of the change itself.
+        Err(why) if !why.passing() => String::new(),
+        Err(why) => return Err(why),
+    };
+    for value in fields.values_mut() {
+        if let Value::String(text) = value {
+            let there = |found: &str| known.contains(found);
+            *text = taken_out.note(Scrub::Everything.done_but_for(text, &there));
+        }
+    }
+    Ok((fields, taken_out))
 }
 
 fn texts(said: &Said) -> String {
@@ -205,7 +247,7 @@ impl Way<'_> {
     /// Uploads these bytes. Answers what they are called there.
     fn sent_up(&self, content_type: &str, bytes: &[u8]) -> Result<String, OrgRefusal> {
         self.takes(bytes.len() as u64, "This artifact")?;
-        let said = self.server.upload(content_type, bytes)?;
+        let said = self.server.upload(content_type, bytes, self.chat.as_deref())?;
         let media_id = said["media_id"].as_str().unwrap_or_default().to_owned();
         // It goes into an address and into the text.
         if clarp_org::artifact_id(&media_id).as_deref() != Some(media_id.as_str()) {

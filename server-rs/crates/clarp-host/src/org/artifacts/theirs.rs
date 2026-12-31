@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use clarp_kernel::artifacts::New;
 use clarp_kernel::artifacts::history::{Author, REVISION_CONFLICT};
 use clarp_org::link::Conflict;
-use clarp_org::{Said, sha256_hex};
+use clarp_org::{Said, TakenOut, sha256_hex};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tokio::sync::OwnedMutexGuard;
@@ -23,6 +23,7 @@ use tokio::sync::OwnedMutexGuard;
 use super::access::{Reads, no_such_artifact};
 use super::media::{Files, valid};
 use super::meant::Meant;
+use super::outgoing::over_what_was_read;
 use super::settle::named_as_agent;
 use super::{ANY, held};
 use crate::bound_privacy::Reader;
@@ -60,7 +61,8 @@ pub(super) struct Known {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct Edit {
     pub agent_id: String,
-    /// The fields it changed, as they go there.
+    /// The fields it changed. Contact details are in them until they are sent: which of them
+    /// stand there already is known to the server alone.
     pub fields: Map<String, Value>,
     /// The revision it had read.
     pub base_revision: u64,
@@ -375,14 +377,15 @@ enum How {
     Over,
 }
 
+/// Answers what stands there then, and which contact details of the change were taken out.
 async fn sent(
     org: &Arc<Membership>,
     id: &str,
     agent: &Member,
     edit: &Edit,
     how: How,
-) -> Result<Value, OrgRefusal> {
-    let (org, path, edit) = (org.clone(), format!("/v1/artifacts/{id}"), edit.clone());
+) -> Result<(Value, TakenOut), OrgRefusal> {
+    let (org, path, mut edit) = (org.clone(), format!("/v1/artifacts/{id}"), edit.clone());
     let by = named_as_agent(&Author::Agent(agent.record.persona.clone()));
     beside(move || {
         let server = org.server();
@@ -391,12 +394,15 @@ async fn sent(
             return Err(OrgRefusal::outdated());
         }
         let mut over = edit.base_revision;
+        let read = || server.get(&format!("{path}/revisions/{over}"));
+        let (fields, taken_out) = over_what_was_read(edit.fields, read)?;
+        edit.fields = fields;
         if how != How::First {
             let current = server.get(&path)?;
             let latest = current["revision"].as_u64();
             let latest = latest.ok_or_else(|| OrgRefusal::unreadable(server.base()))?;
             if latest != over && is_there(&server, &path, &edit, &current)? {
-                return Ok(current);
+                return Ok((current, taken_out));
             }
             if how == How::Over {
                 over = latest;
@@ -407,7 +413,8 @@ async fn sent(
             fields.insert("on_conflict".to_owned(), json!("merge"));
             fields.extend(by);
         }
-        server.put_over(&path, &Value::Object(fields), over)
+        let made = server.put_over(&path, &Value::Object(fields), over)?;
+        Ok((made, taken_out))
     })
     .await
 }
@@ -473,13 +480,14 @@ async fn stays_its_own(agent: &Member, org_id: &str, edit: &Edit) -> Result<(), 
 
 /// What became of a change of an agent's.
 pub(super) enum Written {
-    /// The artifact as it is there now.
-    There(Value),
+    /// The artifact as it is there now, and which contact details were taken out of the change.
+    There(Value, TakenOut),
     /// It waits for the server to answer.
     Waits(Edit),
 }
 
 /// An agent changes an artifact of somebody else's. What waited of its own before goes along.
+/// `fields` are without everything that never leaves this computer.
 pub(super) async fn write(
     app: &App,
     meant: &Meant,
@@ -507,11 +515,11 @@ pub(super) async fn write(
         None => (edit, How::First),
     };
     match sent(&meant.org, &meant.id, agent, &edit, how).await {
-        Ok(made) => {
+        Ok((made, taken_out)) => {
             if !of_another {
                 theirs.note(&meant.id, |known| known.waits = None).await?;
             }
-            Ok(Written::There(made))
+            Ok(Written::There(made, taken_out))
         }
         Err(why) if why.passing() && !of_another => {
             let edit = failed(edit, &why);

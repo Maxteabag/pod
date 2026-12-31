@@ -1,6 +1,8 @@
 //! What a recording or a film says of itself, where its maker does not say it: how long it is, and
 //! the chapters that are written into the file.
 
+use clarp_kernel::artifacts::TRANSCRIPT;
+
 use super::*;
 
 /// The id of the published file a payload shows, where it is written as one.
@@ -49,6 +51,16 @@ pub(in crate::library) async fn measured(
     if needs_chapters && let Some(chapters) = crate::media::probe_chapters(app, asset).await {
         payload.insert("chapters".to_owned(), Value::Array(chapters));
     }
+}
+
+/// Whether an artifact has a transcript that this change says nothing of. It goes with its
+/// recording ([`TRANSCRIPT`]), and whoever changes that is told.
+pub(super) fn transcribed(member: &Member, id: &str, data: &Map<String, Value>, by: &Author) -> bool {
+    let view = member.agent.view();
+    let book = sides::ground(&view.books.artifacts, id, by);
+    let part = data.get("payload_patch").and_then(Value::as_object);
+    book.get(id).is_some_and(|current| current.payload.contains_key(TRANSCRIPT))
+        && part.is_some_and(|part| !part.contains_key(TRANSCRIPT))
 }
 
 /// The same for a change of an artifact that is there. Answers whether it brings another file and

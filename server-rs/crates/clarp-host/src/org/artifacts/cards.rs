@@ -9,21 +9,15 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use clarp_kernel::artifacts::decisions::Ask;
-use clarp_kernel::conversation::Message;
-use clarp_kernel::turn::{Admission, Origin};
 use clarp_org::{OrgLink, plain_name};
 use serde_json::{Value, json};
 
 use super::{Shared, sharing, unshare};
-use crate::bound_privacy::{Asked, Change, ask_sharing};
+use crate::bound_privacy::Change;
 use crate::edge::App;
-use crate::fleet::AgentRecord;
+use crate::org::ask::{WAITS, asked, asks};
 use crate::org::server::OrgRefusal;
 use crate::org::who::Asker;
-
-/// What the asking agent is told beside the card.
-const WAITS: &str = "Your owner was asked on a card. Nothing changes until they say yes. This \
-                     computer does it then: do not do it again.";
 
 /// What the asked change is about.
 pub(super) struct About<'a> {
@@ -119,25 +113,6 @@ pub(super) async fn ask_sharing_of(
     }))
 }
 
-async fn asked(
-    app: &App,
-    asker: &Asker,
-    of: &AgentRecord,
-    change: Change,
-    card: Ask,
-) -> Result<Value, OrgRefusal> {
-    let asked = ask_sharing(app, &asker.0, of, change, card).await;
-    asked.map_err(|(status, body)| {
-        let text = |key: &str| body[key].as_str().unwrap_or_default().to_owned();
-        OrgRefusal::new(status.as_u16(), &text("error"), text("message"))
-    })
-}
-
-fn asks(app: &App, asker: &Asker) -> String {
-    let agent = asker.agent(app);
-    agent.map_or_else(|| "An agent".to_owned(), |agent| agent.record.persona.clone())
-}
-
 fn members(sharing: &Value) -> impl Iterator<Item = (&str, &str)> {
     let all = sharing["members"].as_array().into_iter().flatten();
     all.filter_map(|one| Some((one["user_id"].as_str()?, one["role"].as_str()?)))
@@ -183,65 +158,25 @@ fn beside(org: &str, now: &Value, next: &Value, names: &BTreeMap<String, String>
     said
 }
 
-/// Does what the owner said yes to. Where it cannot be done, the agent that asked hears that, in
-/// words of this computer's own.
-pub(crate) async fn approved(app: &App, asked: &Asked) {
-    let (what, done) = match &asked.change {
-        Change::Unshare { artifact_id } => {
-            let done = ended(app, artifact_id).await;
-            (format!("end the sharing of the artifact {artifact_id}"), done)
-        }
-        Change::Sharing {
-            org_id,
-            artifact_id,
-            sharing,
-        } => {
-            let done = sharing::written(app, org_id, artifact_id, sharing.clone()).await;
-            let what = format!("change who can read the artifact {artifact_id} of {org_id}");
-            (what, done.map(|_| ()))
-        }
-        _ => return,
-    };
-    let Err(why) = done else {
-        return;
-    };
-    eprintln!("clarp-host: what an owner approved was not done: {}", why.code);
-    // The code is a word of the server's. Nothing else it says is told in a turn like this one.
-    let code: String = why.code.chars().filter(|ch| ch.is_ascii_alphanumeric() || *ch == '_').collect();
-    let code: String = code.chars().take(60).collect();
-    let text = format!(
-        "Your owner said yes to a request of yours: to {what}. It was not done ({code}). Look at \
-         how it stands before you ask again."
-    );
-    tell(app, asked, text).await;
+/// Has these read the artifact, and no others, as the owner said yes to.
+pub(in crate::org) async fn shares(
+    app: &App,
+    org_id: &str,
+    artifact_id: &str,
+    sharing: &Value,
+) -> Result<(), OrgRefusal> {
+    let written = sharing::written(app, org_id, artifact_id, sharing.clone()).await;
+    written.map(|_| ())
 }
 
-async fn ended(app: &App, artifact_id: &str) -> Result<(), OrgRefusal> {
+/// Shares an artifact of this computer no more, as the owner said yes to.
+pub(in crate::org) async fn ended(app: &App, artifact_id: &str) -> Result<(), OrgRefusal> {
     let one = app.org.desk().one(artifact_id).lock_owned().await;
     let shared = Shared::find(app, artifact_id).ok_or_else(super::no_such_artifact)?;
     let Some(link) = shared.link() else {
         return Ok(());
     };
     unshare::ended(app, &shared, &link, one).await.map(|_| ())
-}
-
-async fn tell(app: &App, asked: &Asked, text: String) {
-    let directory = app.fleet.directory();
-    let Some(agent) = directory.member_by_id(&asked.asker_id) else {
-        return;
-    };
-    let message = Message {
-        id: format!("u-org-sharing-{}", asked.decision_id),
-        text,
-        origin: Origin::Trigger {
-            name: "automation".to_string(),
-        },
-        unminted: true,
-        ..Message::default()
-    };
-    if let Err(why) = agent.agent.send(message, Admission::Background).await {
-        eprintln!("clarp-host: an agent was not told what became of its request: {}", why.0);
-    }
 }
 
 #[cfg(test)]

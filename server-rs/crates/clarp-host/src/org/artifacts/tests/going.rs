@@ -220,7 +220,7 @@ async fn a_report_too_long_for_a_request_is_a_file_there_until_it_is_short_again
 #[tokio::test]
 async fn contact_details_stay_only_where_both_let_them() {
     let scene = Scene::new("artifacts-contact").await;
-    let words = format!("Write to alice@example.test or call +47 22 33 44 55. The key: {KEY}");
+    let words = format!("Write to alice@example.test or call +1 202 555 0143. The key: {KEY}");
     let shares = async |by: &str| {
         let id = scene.writes(HERS, &words).await;
         let shared = scene.artifact(by, &["share", &id, "--org", "org-alpha"]).await;

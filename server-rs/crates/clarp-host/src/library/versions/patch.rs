@@ -2,6 +2,8 @@
 //! an agent that may. Of a recording that is its chapters, how they are grouped, and the recording
 //! itself. A native layout has a `PATCH` of its own ([`super::super::native_ui`]).
 
+use clarp_kernel::artifacts::TRANSCRIPT;
+
 use super::*;
 
 const FIELDS: [&str; 6] = [
@@ -14,7 +16,7 @@ const FIELDS: [&str; 6] = [
 ];
 /// What a recording says of its file: it changes with the file, and not by itself.
 const OF_ITS_FILE: [&str; 4] = ["mime_type", "file_name", "size_bytes", "asset_id"];
-const RECORDING: [&str; 10] = [
+const RECORDING: [&str; 11] = [
     "url",
     "mime_type",
     "file_name",
@@ -25,6 +27,7 @@ const RECORDING: [&str; 10] = [
     clarp_artifacts::model::AUDIO_SECTIONS,
     "author",
     "thumbnail_url",
+    TRANSCRIPT,
 ];
 
 fn bad(message: impl Into<String>) -> ApiError {

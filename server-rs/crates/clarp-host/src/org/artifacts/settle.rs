@@ -33,7 +33,7 @@ use crate::fleet::Member;
 use crate::library::sides;
 use crate::library::{self, Books, Want};
 use crate::org::members::Membership;
-use crate::org::routes::beside;
+use crate::org::routes::{beside, org_of};
 use crate::org::server::{Card, OrgRefusal, Server};
 
 /// So many revisions are written down in one go.
@@ -220,8 +220,7 @@ impl Work {
     /// The way to an organization, whoever the artifact's agent works for by now: what was shared
     /// there can always be taken back.
     pub(super) fn reaches(&self, org_id: &str) -> Result<There, OrgRefusal> {
-        let org = self.app.org.reach(org_id);
-        let org = org.ok_or_else(|| OrgRefusal::not_joined(org_id))?;
+        let org = org_of(&self.app, org_id)?;
         Ok(There {
             server: org.server(),
             card: org.card()?,
@@ -514,10 +513,9 @@ impl Work {
 
     /// Brings the files of what is shown there, and writes down what they are called before
     /// anything names them. Answers the link with them.
-    pub(super) fn bring(&self, now: &Now, there: &There) -> Result<OrgLink, OrgRefusal> {
+    pub(super) fn bring(&self, now: &Now, way: &Way<'_>) -> Result<OrgLink, OrgRefusal> {
         let mut link = now.link.clone();
         let (_, theirs) = self.sides_of(now, &now.shown.says_itself())?;
-        let way = self.way(now, there);
         let brought = way.bring_files(&theirs, &mut link);
         // What did get there is not sent once more, whatever became of the rest.
         if link.files != now.link.files {
@@ -526,13 +524,15 @@ impl Work {
         brought.map(|()| link)
     }
 
-    pub(super) fn way<'a>(&'a self, now: &'a Now, there: &'a There) -> Way<'a> {
+    /// The way there for what the artifact is made of, which has or gets this scope.
+    pub(super) fn way<'a>(&'a self, now: &'a Now, there: &'a There, scope: &Value) -> Way<'a> {
         Way {
             server: &there.server,
             card: there.card,
             blobs: self.app.blobs.as_ref(),
             published: &now.books.media,
             scrub: self.scrub(now, there),
+            chat: outgoing::chat_of(scope),
         }
     }
 
@@ -540,7 +540,8 @@ impl Work {
     /// was made from.
     fn send(&self, now: &Now, there: &There, current: &Value) -> Result<Step, OrgRefusal> {
         let at = self.at_link(now, there, Some(current))?;
-        let link = self.bring(now, there)?;
+        let way = self.way(now, there, &current["scope"]);
+        let link = self.bring(now, &way)?;
         let (_, whole) = self.shown(now, &link)?;
         let out = Outgoing::of(&whole, &link, self.scrub(now, there), Some(&at.shared));
         let mut fields = out.over(&at.shared, there.card);
@@ -550,7 +551,6 @@ impl Work {
             self.accepted(now.number, by, &link, out.taken_out)?;
             return Ok(Step::Sent);
         }
-        let way = self.way(now, there);
         way.fits(&fields)?;
         way.as_file(&mut fields)?;
         let author = now.author();

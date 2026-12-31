@@ -13,7 +13,7 @@ use super::{Shared, closed, links};
 use crate::bound_privacy::may_read;
 use crate::edge::App;
 use crate::org::members::Membership;
-use crate::org::routes::beside;
+use crate::org::routes::{beside, org_of};
 use crate::org::server::OrgRefusal;
 use crate::org::who::Asker;
 
@@ -44,8 +44,7 @@ impl Shared {
 
 impl Meant {
     pub(super) fn of(app: &App, org_id: &str, id: &str) -> Result<Self, OrgRefusal> {
-        let org = app.org.reach(org_id);
-        let org = org.ok_or_else(|| OrgRefusal::not_joined(org_id))?;
+        let org = org_of(app, org_id)?;
         if let Some(shared) = Shared::find(app, id)
             && let Some(link) = shared.link().filter(|link| link.org_id == org_id)
         {

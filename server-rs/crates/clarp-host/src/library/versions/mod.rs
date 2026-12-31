@@ -6,6 +6,8 @@
 //! `POST` to the artifact and the agents' `publish-version` all come to [`publish`], so that they
 //! cannot disagree.
 
+use clarp_kernel::artifacts::TRANSCRIPT;
+
 use super::*;
 use crate::bound_privacy::Reader;
 
@@ -284,6 +286,7 @@ pub(crate) async fn publish(
     access: render_spec::Access,
 ) -> Result<Value, ApiError> {
     let keeps_chapters = measured::fill(app, member, id, &mut data, &edit.by).await;
+    let transcribed = measured::transcribed(member, id, &data, &edit.by);
     let side = sides::side_of(&edit.by);
     let want = Want::Update {
         artifact_id: id.to_owned(),
@@ -301,6 +304,9 @@ pub(crate) async fn publish(
     });
     if keeps_chapters && kept > 0 {
         answer["chapters_kept"] = json!(kept);
+    }
+    if transcribed && answer["artifact"]["payload"].get(TRANSCRIPT).is_none() {
+        answer["transcript_dropped"] = json!(true);
     }
     Ok(answer)
 }

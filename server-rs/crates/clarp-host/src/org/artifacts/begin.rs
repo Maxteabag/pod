@@ -10,6 +10,7 @@ use clarp_org::{Begun, First, LinkState as State, OrgLink, sha256_hex};
 use serde_json::{Map, Value, json};
 
 use super::outgoing::Outgoing;
+use super::routes::for_whom;
 use super::settle::{Now, Step, There, Work, named_as_agent};
 use crate::org::server::OrgRefusal;
 
@@ -66,11 +67,14 @@ impl Work {
         if !there.card.refs && needs_refs(&begun.asked) {
             return Err(OrgRefusal::outdated());
         }
-        let link = self.bring(now, &there)?;
+        let mut asked = begun.asked.clone();
+        for_whom(&there.server, &mut asked)?;
+        let begun = Begun { asked, ..begun.clone() };
+        let way = self.way(now, &there, &begun.asked["scope"]);
+        let link = self.bring(now, &way)?;
         let (_, whole) = self.shown(now, &link)?;
         let out = Outgoing::of(&whole, &link, self.scrub(now, &there), None);
         let mut fields = out.whole(there.card);
-        let way = self.way(now, &there);
         way.fits(&fields)?;
         way.as_file(&mut fields)?;
         let sent = First {
@@ -78,12 +82,12 @@ impl Work {
             title: text(&fields, "title").to_owned(),
             sha256: sha256_hex(text(&fields, "content").as_bytes()),
             media_id: fields.get("media_id").and_then(Value::as_str).map(str::to_owned),
-            known: self.mine(&there, begun)?.into_iter().collect(),
+            known: self.mine(&there, &begun)?.into_iter().collect(),
         };
         // From here on it may be there, whatever happens to this computer.
         let begun = Begun {
             sent: Some(sent),
-            ..begun.clone()
+            ..begun
         };
         let link = OrgLink {
             state: State::Beginning(begun.clone()),
@@ -126,7 +130,7 @@ impl Work {
         };
         let link = OrgLink {
             org_artifact_id,
-            sharing_revision: made["sharing_revision"].as_u64().unwrap_or(1),
+            sharing_revision: made["sharing"]["sharing_revision"].as_u64().unwrap_or(1),
             ..sent.clone()
         };
         let author = now.row(number).map(|row| row.author.clone()).unwrap_or_default();

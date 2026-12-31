@@ -12,6 +12,8 @@ use super::*;
 const NOW: Card = Card {
     refs: true,
     dms: true,
+    people: true,
+    calls: true,
     media_bytes: 1024,
 };
 const BEFORE: Card = Card { refs: false, ..NOW };
@@ -159,6 +161,7 @@ fn what_is_too_large_for_the_server_is_refused_with_its_limit() {
         blobs: blobs.as_ref(),
         published: &published,
         scrub: Scrub::Everything,
+        chat: None,
     };
     let fields = |name: &str, value: Value| Map::from_iter([(name.to_owned(), value)]);
     let long = json!({ "rows": "x".repeat(PAYLOAD_MOST) });
@@ -186,6 +189,7 @@ fn a_file_of_another_agents_stops_all_of_it() {
         blobs: blobs.as_ref(),
         published: &published,
         scrub: Scrub::Everything,
+        chat: None,
     };
     let names = |file: &str| {
         let text = format!("![a]({file})");

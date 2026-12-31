@@ -65,6 +65,9 @@ pub(super) const GROUPS: [&str; 5] = [
     "org shield",
 ];
 
+/// How long it is until something is asked again that has more to tell at once.
+const SOON_MS: u64 = 100;
+
 /// Who asks, and what their command line leaves to them.
 struct Caller<'a> {
     /// The session of the agent that asks; empty where none does.
@@ -73,6 +76,8 @@ struct Caller<'a> {
     org_id: Option<&'a str>,
     /// For how many seconds the command has been running.
     waited: u64,
+    /// What tells this command from every other one that was typed, however often it asks.
+    called: &'a str,
     /// Reads a file where the command was called.
     file: &'a dyn Fn(&str) -> Result<String, String>,
 }
@@ -91,12 +96,14 @@ pub(super) async fn asked(
         .and_then(|agent| agent.record.org_id.clone());
     let (call, rest) = (call.clone(), rest.to_vec());
     let waited = waited(app, &call);
+    let called = format!("{}-{}", call.started_ms, call.ppid);
     tokio::task::spawn_blocking(move || {
         let file = |name: &str| text_of(&super::super::written_from(&call, name), name);
         let caller = Caller {
             session: &session,
             org_id: org_id.as_deref(),
             waited,
+            called: &called,
             file: &file,
         };
         read(command, &rest, &caller)
@@ -162,6 +169,8 @@ pub(super) fn more(
         "org artifact download" if done => Some(artifact::to_save(rest, address, answer)),
         "org watch" if done => Some(follow::watched(rest, waited(app, call), answer)),
         "org watch" => follow::tries_again(rest, waited(app, call), status),
+        // There are cases that no model was asked about yet.
+        "org shield test" if answer["running"] == true => Some(ToolAnswer::again(SOON_MS)),
         _ => None,
     }
 }
@@ -457,6 +466,7 @@ fn shield(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, Strin
     if parsed.flags.contains("--live") || parsed.option("--session").is_some() {
         let session = whose(parsed.option("--session"), caller.session)?;
         body.insert("session".to_owned(), json!(session));
+        body.insert("try".to_owned(), json!(caller.called));
     }
     Ok(Ask::post(
         format!("/orgs/{org_id}/shield/test"),

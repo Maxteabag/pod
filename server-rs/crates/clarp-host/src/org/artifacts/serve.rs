@@ -94,7 +94,13 @@ pub(super) async fn file(
         }
     };
     let server = meant.org.server();
-    let (path, came) = beside(move || files.get(&server, &media_id)).await?;
+    let got = beside(move || files.get(&server, &media_id)).await;
+    if got.as_ref().is_err_and(|why| matches!(why.status, 403 | 404)) {
+        // Of a file nobody is told why it is not for them. It may be the artifact that was closed
+        // to this member, and then nothing of it stays here.
+        meant.read(app, "").await?;
+    }
+    let (path, came) = got?;
     // It is gone again where the artifact was closed to this member in that moment.
     let file = tokio::fs::File::open(path).await.map_err(|_| no_such_file())?;
     answered(file, &came, asked).await

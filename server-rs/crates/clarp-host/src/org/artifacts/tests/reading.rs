@@ -65,6 +65,10 @@ async fn an_agent_reads_nothing_of_a_room_it_does_not_sit_in() {
             let (status, said) = scene.host.agent_asks(HERS, Method::GET, &path, Value::Null).await;
             assert_eq!((status, &said["error"]), (404, &json!("artifact_not_found")), "{path}");
         }
+        let pull = json!({ "artifact_id": id });
+        let pulled = scene.host.agent_asks(HERS, Method::POST, "/orgs/org-alpha/pull", pull);
+        let (status, said) = pulled.await;
+        assert_eq!((status, &said["error"]), (404, &json!("artifact_not_found")), "{said}");
         // To know that it is a room's, nothing of it was asked for.
         assert_eq!((scene.looked_at(id), scene.looked_at(file)), (0, 0));
     };
@@ -185,6 +189,30 @@ async fn a_file_is_given_out_whole_or_in_parts_for_the_artifact_that_shows_it() 
         let why = serve::file(app, &other, asked, &HeaderMap::new()).await.unwrap_err();
         assert_eq!((why.status, why.code.as_str()), (404, "media_not_found"));
     }
+}
+
+/// Nobody is told why a file is not for them. The artifact is looked at again then: where that was
+/// closed to this member nothing of it stays here, although nothing was heard of it. Nobody here
+/// had been told of this one, so it is answered as one that never was.
+#[tokio::test]
+async fn a_refused_file_has_its_artifact_looked_at_again() {
+    let scene = Scene::new("reading-refused").await;
+    let brings = |tag: &[u8]| scene.org.brings("usr-bob", "image/png", &png(tag));
+    let (one, other) = (brings(b"one"), brings(b"another"));
+    let text = format!("![a](/v1/media/{one}) ![b](/v1/media/{other})");
+    let id = scene.org.publish("usr-bob", "org", "Two pictures", &text);
+    let gets = async |file: &str| {
+        let path = format!("{}/media/{file}", at(&id));
+        scene.host.asks(Method::GET, &path, Value::Null).await
+    };
+    assert_eq!(gets(&one).await.0, 200);
+    assert_eq!(scene.kept("media"), [one.clone()]);
+    scene.org.shares("usr-bob", &id, "private", &[]);
+    for file in [&other, &one] {
+        let (status, said) = gets(file).await;
+        assert_eq!((status, &said["error"]), (404, &json!("artifact_not_found")), "{said}");
+    }
+    assert!(scene.kept("media").is_empty());
 }
 
 #[tokio::test]

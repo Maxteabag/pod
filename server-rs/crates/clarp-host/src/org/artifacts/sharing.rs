@@ -13,7 +13,7 @@ use super::settle::Work;
 use super::{ANY, Shared};
 use crate::bound_privacy::Reader;
 use crate::edge::App;
-use crate::org::routes::beside;
+use crate::org::routes::{beside, org_of};
 use crate::org::server::{OrgRefusal, Server};
 use crate::org::who::{Asker, Wants};
 
@@ -65,13 +65,13 @@ pub(super) async fn change(
     }
     let (server, path) = (meant.org.server(), at(&meant.id));
     let now = beside(move || server.get(&path)).await?;
-    let next = next(&now, asked)?;
+    let mut shown = now.clone();
+    if !inside {
+        without_names(&mut shown);
+    }
+    let next = next(&shown, asked)?;
     if same(&now, &next) {
-        let mut now = now;
-        if !inside {
-            without_names(&mut now);
-        }
-        return Ok(json!({ "ok": true, "changed": false, "sharing": now }));
+        return Ok(json!({ "ok": true, "changed": false, "sharing": shown }));
     }
     if asker.0 == Reader::Owner {
         let made = written(app, org_id, &meant.id, next).await?;
@@ -95,8 +95,7 @@ pub(super) async fn written(
     org_artifact_id: &str,
     sharing: Value,
 ) -> Result<Value, OrgRefusal> {
-    let org = app.org.reach(org_id);
-    let server = org.ok_or_else(|| OrgRefusal::not_joined(org_id))?.server();
+    let server = org_of(app, org_id)?.server();
     let path = at(org_artifact_id);
     let made = beside(move || {
         let made = server.put(&path, &sharing)?;
@@ -164,7 +163,10 @@ fn next(now: &Value, asked: &Map<String, Value>) -> Result<Value, OrgRefusal> {
     let expected = asked.get("expected_sharing_revision").filter(|given| !given.is_null());
     if expected.is_some_and(|expected| expected != revision) {
         let why = "Who can read this artifact was changed since. Look at it again.";
-        return Err(OrgRefusal::new(409, "sharing_conflict", why).with("sharing", now.clone()));
+        let fields = now.as_object().into_iter().flatten();
+        let refused = OrgRefusal::new(409, "sharing_conflict", why);
+        // How it stands now is told as its server tells it: beside the code.
+        return Err(fields.fold(refused, |why, (name, value)| why.with(name, value.clone())));
     }
     let word = |name: &str| match asked.get(name) {
         None | Some(Value::Null) => Ok(now[name].clone()),
@@ -250,8 +252,7 @@ fn names(
             names.insert(user_id, name);
             continue;
         }
-        let there: String = url::form_urlencoded::byte_serialize(user_id.as_bytes()).collect();
-        match server.get(&format!("/v1/members/{there}")) {
+        match server.member(&user_id) {
             Ok(person) => {
                 if let Some(name) = person["display_name"].as_str() {
                     names.insert(user_id, name.to_owned());
@@ -324,6 +325,12 @@ mod tests {
         ] {
             assert_eq!(asked(wrong.clone()), Err(code.to_owned()), "{wrong}");
         }
+        // How it stands is told beside the code, as its server tells it.
+        let late = json!({ "scope": "private", "expected_sharing_revision": 3 });
+        let refused = next(&now(), late.as_object().unwrap()).unwrap_err().body();
+        assert_eq!((&refused["sharing_revision"], &refused["scope"]), (&json!(4), &json!("org")));
+        assert_eq!(refused["members"], now()["members"]);
+        assert_eq!(refused["error"], "sharing_conflict");
         let mut rooms = now();
         rooms["scope"] = json!("room:r1");
         let refused = next(&rooms, &Map::new()).unwrap_err();

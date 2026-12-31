@@ -8,13 +8,13 @@ use clarp_kernel::artifacts::history::{Author, REVISION_CONFLICT, REVISION_NOT_F
 use clarp_org::{Begun, LinkState as State, OrgLink};
 use serde_json::{Map, Value, json};
 
-use super::routes::may_put_there;
+use super::routes::{for_whom, may_put_there};
 use super::settle::{Asking, Now, Settled, Work, named_as_agent};
 use super::{Shared, no_such_artifact, outgoing, theirs, unshare};
 use crate::bound_privacy::Reader;
 use crate::edge::App;
 use crate::library::sides;
-use crate::org::routes::text;
+use crate::org::routes::{org_of, text};
 use crate::org::server::OrgRefusal;
 use crate::org::who::{Asker, Wants};
 
@@ -43,8 +43,7 @@ pub(crate) async fn share(
     let shared = Shared::find(app, artifact_id).ok_or_else(no_such_artifact)?;
     shared.may(asker, &wish.org_id)?;
     outgoing::shareable(&shared.artifact.as_shown().kind)?;
-    let org = app.org.reach(&wish.org_id);
-    let org = org.ok_or_else(|| OrgRefusal::not_joined(&wish.org_id))?;
+    let org = org_of(app, &wish.org_id)?;
     may_put_there(app, &org, asker.agent(app).as_deref(), &wish.readers.fields).await?;
     let work = shared.work(app);
     let done = work.on_its_own(one, move |work| work.share(&wish)).await;
@@ -199,8 +198,7 @@ struct Readers {
     said: bool,
 }
 
-/// Everybody in the organization, where nobody is named; and nobody but those who are, where
-/// somebody is.
+/// What is asked for, and nothing where nobody is named ([`super::routes::for_whom`]).
 fn readers(asked: &Map<String, Value>) -> Result<Readers, OrgRefusal> {
     let invalid = |why: &str| OrgRefusal::new(400, "invalid_request", why);
     let mut fields = Map::new();
@@ -226,13 +224,10 @@ fn readers(asked: &Map<String, Value>) -> Result<Readers, OrgRefusal> {
         fields.insert("scope_role".to_owned(), json!(role));
     }
     let scope = text(asked, "scope");
-    let said = !scope.is_empty() || !fields.is_empty();
-    let scope = match (scope.as_str(), fields.contains_key("members")) {
-        ("", true) => "private",
-        ("", false) => "org",
-        (scope, _) => scope,
-    };
-    fields.insert("scope".to_owned(), json!(scope));
+    if !scope.is_empty() {
+        fields.insert("scope".to_owned(), json!(scope));
+    }
+    let said = !fields.is_empty();
     let room = text(asked, "source_room_id");
     if !room.is_empty() {
         fields.insert("source_room_id".to_owned(), json!(room));
@@ -300,6 +295,14 @@ impl Work {
         self.keep(Some(&link))
     }
 
+    /// Who is to read it by this wish, with what goes without saying.
+    fn asked_of(&self, wish: &Wish) -> Result<Map<String, Value>, OrgRefusal> {
+        let org = org_of(&self.app, &wish.org_id)?;
+        let mut asked = wish.readers.fields.clone();
+        for_whom(&org.server(), &mut asked)?;
+        Ok(asked)
+    }
+
     /// It is shared there already, or was to be no more: then it is, as before.
     fn shared_on(&self, now: &Now, wish: &Wish) -> Result<(), OrgRefusal> {
         let mut link = OrgLink {
@@ -311,18 +314,18 @@ impl Work {
         match &mut link.state {
             State::Beginning(begun) => {
                 begun.ends = false;
-                other = wish.readers.said && begun.asked != wish.readers.fields;
-                if other && begun.sent.is_none() {
-                    begun.asked.clone_from(&wish.readers.fields);
-                    other = false;
+                match &begun.sent {
+                    _ if !wish.readers.said => {}
+                    None => begun.asked.clone_from(&wish.readers.fields),
+                    Some(_) => other = begun.asked != self.asked_of(wish)?,
                 }
             }
             state => {
                 if wish.readers.said {
                     let there = self.there(&now.link.org_id)?;
                     let scope = there.source(&now.link).current()?["scope"].clone();
-                    let fields = &wish.readers.fields;
-                    other = fields["scope"] != scope || fields.contains_key("members");
+                    let asked = self.asked_of(wish)?;
+                    other = asked["scope"] != scope || asked.contains_key("members");
                 }
                 if matches!(state, State::Stopping { .. }) {
                     let since = now.is_changed().then(|| now.author().to_string());
@@ -397,8 +400,8 @@ impl Work {
         asked.insert("revision".to_owned(), json!(theirs));
         asked.insert("expected_revision".to_owned(), json!(after.link.revision));
         asked.extend(named_as_agent(by));
-        let path = format!("/v1/artifacts/{}/restore", after.link.org_artifact_id);
-        match there.server.post(&path, &Value::Object(asked)) {
+        let path = format!("/v1/artifacts/{}", after.link.org_artifact_id);
+        match there.server.restore(&path, &Value::Object(asked)) {
             Ok(made) => {
                 let changed = made["revision"].as_u64() != Some(after.link.revision);
                 // Whatever becomes of the next question, it is told here in the end.
@@ -437,13 +440,11 @@ mod tests {
     }
 
     #[test]
-    fn it_is_for_everybody_there_unless_somebody_is_named() {
-        assert_eq!(read(json!({})), Ok((json!({ "scope": "org" }), false)));
+    fn who_is_to_read_it_is_what_somebody_said() {
+        assert_eq!(read(json!({})), Ok((json!({}), false)));
+        assert_eq!(read(json!({ "source_room_id": "r1" })), Ok((json!({ "source_room_id": "r1" }), false)));
         let bob = json!([{ "user_id": "usr-bob", "role": "edit" }]);
-        assert_eq!(
-            read(json!({ "members": bob })),
-            Ok((json!({ "members": bob, "scope": "private" }), true))
-        );
+        assert_eq!(read(json!({ "members": bob })), Ok((json!({ "members": bob }), true)));
         assert_eq!(
             read(json!({ "scope": "group:ops", "scope_role": "view", "source_room_id": "r1" })),
             Ok((
