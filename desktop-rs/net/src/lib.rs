@@ -19,6 +19,7 @@ pub mod org_credentials;
 mod org_enterprise;
 mod org_events;
 pub mod org_media;
+pub mod org_people;
 pub use org_enterprise::unconfirmed as edge_unconfirmed;
 pub mod pairing;
 pub mod probe;

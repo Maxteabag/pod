@@ -52,7 +52,7 @@ static MACHINE_WORD: LazyLock<Regex> = LazyLock::new(|| {
 static CAPITALS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b[A-Z]{4,}\b").expect("static pattern"));
 const ACRONYMS: &[&str] = &[
-    "HTML", "HTTP", "HTTPS", "JSON", "JWKS", "OIDC", "SCIM", "TOML", "YYYY",
+    "HTML", "HTTP", "HTTPS", "JPEG", "JSON", "JWKS", "OIDC", "SCIM", "TOML", "YYYY",
 ];
 
 /// What translated copy does wrong on top of [`breaks`]: capitals for

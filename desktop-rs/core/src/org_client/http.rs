@@ -6,6 +6,11 @@ use super::{
     OrgRegisterMcpServer, address_or_default, sha256_hex,
 };
 
+/// What this device is: a person's own app, and not a Host. The server lets
+/// only such a device read direct messages, and it says so every time it gets
+/// new access.
+const APP: &str = "app";
+
 /// Builds canonical `pod-org-host` requests from `base_url` and bearer `access_token`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrgApiBuilder {
@@ -92,6 +97,7 @@ impl OrgApiBuilder {
         body.insert("display_name".into(), json!(display_name.trim()));
         body.insert("email".into(), json!(email.trim()));
         body.insert("device_name".into(), json!(device_name.trim()));
+        body.insert("device_kind".into(), json!(APP));
         if let Some(pk) = device_public_key.filter(|s| !s.trim().is_empty()) {
             body.insert("device_public_key".into(), json!(pk.trim()));
         }
@@ -136,6 +142,7 @@ impl OrgApiBuilder {
         let mut body = Map::new();
         body.insert("code".into(), json!(code.trim()));
         body.insert("device_name".into(), json!(device_name.trim()));
+        body.insert("device_kind".into(), json!(APP));
         if let Some(pk) = device_public_key.filter(|s| !s.trim().is_empty()) {
             body.insert("device_public_key".into(), json!(pk.trim()));
         }
@@ -152,7 +159,7 @@ impl OrgApiBuilder {
             method: "POST",
             url: self.endpoint("/v1/auth/refresh"),
             headers: Vec::new(),
-            body: Some(json!({ "refresh_token": refresh_token.trim() })),
+            body: Some(json!({"refresh_token": refresh_token.trim(), "device_kind": APP})),
         }
     }
 
@@ -302,6 +309,7 @@ impl OrgApiBuilder {
                 "state": state.trim(),
                 "code": code.trim(),
                 "code_verifier": code_verifier.trim(),
+                "device_kind": APP,
             })),
         }
     }

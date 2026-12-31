@@ -358,9 +358,9 @@ impl Conversation {
             let same_chat = !next_id.is_empty() && next_id == self.conversation_id && !self.needs_fresh_log();
             self.replace_rows(rows, same_chat);
         } else if kind == LoadKind::Older {
-            self.prepend_rows(&turns);
+            self.prepend_rows(turns.iter().map(|object| Message::from_json(object)).collect());
         } else {
-            self.merge_rows(&turns);
+            self.merge_rows(turns.iter().map(|object| Message::from_json(object)).collect());
             if kind == LoadKind::Tail {
                 self.adopt_tail_order(&turns);
             }
@@ -474,23 +474,6 @@ impl Conversation {
         }
         self.apply_log(snapshot, LoadKind::Tail);
         true
-    }
-
-    pub fn add_optimistic(&mut self, client_message_id: &str, text: &str) {
-        let message = Message {
-            id: format!("u-{client_message_id}"),
-            role: "user".into(),
-            text: text.to_owned(),
-            display_text: text.to_owned(),
-            timestamp: now_iso(),
-            pending: true,
-            sent_here: true,
-            ..Message::default()
-        };
-        let at = self.messages.len();
-        self.insert(at, vec![message]);
-        self.emit(Signal::CountChanged);
-        self.emit(Signal::RowsAppended { from_current_user: true });
     }
 
     /// Edge progress is transient. It cannot confirm a user row.
@@ -730,6 +713,7 @@ impl Conversation {
 
 
 mod helpers;
+mod messages;
 mod rows;
 #[cfg(test)]
 mod tests;

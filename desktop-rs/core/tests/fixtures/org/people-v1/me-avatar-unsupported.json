@@ -1,0 +1,18 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/me/avatar",
+    "headers": {
+      "Content-Type": "image/png"
+    },
+    "file": "release-notes.txt"
+  },
+  "response": {
+    "status": 415,
+    "body": {
+      "error": "unsupported_image",
+      "message": "a picture is a JPEG, PNG or WebP file"
+    }
+  }
+}

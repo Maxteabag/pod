@@ -1,0 +1,14 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/rooms/room_alice_bob/history?after_seq=1&before_seq=2"
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "invalid_paging",
+      "message": "after_seq, before_seq and tail exclude each other"
+    }
+  }
+}

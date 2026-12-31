@@ -1,0 +1,17 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "PATCH",
+    "path": "/v1/rooms/room_alice_bob/settings",
+    "body": {
+      "notify": "loud"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "invalid_settings",
+      "message": "notify is 'all' or 'none'"
+    }
+  }
+}

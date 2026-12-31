@@ -1,0 +1,30 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms/room_alice_bob/messages",
+    "body": {
+      "body": "Shall we ship on Friday?",
+      "client_message_id": "example-1"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "msg_1",
+      "seq": 1,
+      "room_id": "room_alice_bob",
+      "from_user_id": "usr_alice",
+      "from_display_name": "alice",
+      "from_agent": null,
+      "trust_tier": "internal",
+      "body": "Shall we ship on Friday?",
+      "mentions": [],
+      "reply_to": null,
+      "hop_count": 0,
+      "artifacts": [],
+      "ts_ms": 1767225600000,
+      "org_signature": "c2lnbmVkIGJ5IHRoZSBvcmdhbml6YXRpb24="
+    }
+  }
+}

@@ -341,6 +341,8 @@ pub struct OrgPeerCard {
     pub public_key: String,
     pub protocol_version: String,
     pub capabilities: Vec<String>,
+    /// The largest file it takes, where it says so.
+    pub media_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

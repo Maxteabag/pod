@@ -1,0 +1,55 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/members"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "members": [
+        {
+          "user_id": "usr_alice",
+          "kind": "human",
+          "display_name": "alice",
+          "bio": "Release planning",
+          "role": "member",
+          "status": "active",
+          "groups": [
+            "engineering"
+          ],
+          "avatar_media_id": "med_avatar",
+          "avatar_url": "/v1/members/usr_alice/avatar?v=3f9a1c20",
+          "profile_revision": 3
+        },
+        {
+          "user_id": "usr_bob",
+          "kind": "human",
+          "display_name": "bob",
+          "bio": "",
+          "role": "member",
+          "status": "active",
+          "groups": [
+            "engineering"
+          ],
+          "avatar_media_id": null,
+          "avatar_url": null,
+          "profile_revision": 1
+        },
+        {
+          "user_id": "usr_carol",
+          "kind": "human",
+          "display_name": "carol",
+          "bio": "",
+          "role": "org_owner",
+          "status": "active",
+          "groups": [],
+          "avatar_media_id": null,
+          "avatar_url": null,
+          "profile_revision": 1
+        }
+      ],
+      "next_after": null
+    }
+  }
+}

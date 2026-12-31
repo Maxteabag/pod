@@ -161,7 +161,7 @@ mod tests {
     }
 
     fn room(id: &str, notice: &str) -> OrgEventSignal {
-        OrgEventSignal::Event(OrgEvent::Room(OrgRoomNotice { room_id: id.into(), notice: notice.into() }))
+        OrgEventSignal::Event(OrgEvent::Room(OrgRoomNotice { room_id: id.into(), notice: notice.into(), seq: 0 }))
     }
 
     #[test]

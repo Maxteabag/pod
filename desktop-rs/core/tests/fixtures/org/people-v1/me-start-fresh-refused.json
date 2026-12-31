@@ -1,0 +1,15 @@
+{
+  "as": "alice-new",
+  "request": {
+    "method": "POST",
+    "path": "/v1/me/devices/start-fresh",
+    "body": {}
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": "approved_device_exists",
+      "message": "allow this device on one that you already use"
+    }
+  }
+}

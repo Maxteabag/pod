@@ -6,7 +6,7 @@ use crate::sse::SseMessage;
 
 use super::http::encode_segment;
 use super::parse::{opt_string, revision};
-use super::{OrgApiBuilder, OrgApiRequest, OrgArtifactSummary};
+use super::{OrgApiBuilder, OrgApiRequest, OrgArtifactSummary, OrgDirectChange, OrgMemberChange};
 
 #[cfg(test)]
 mod tests;
@@ -15,6 +15,10 @@ mod tests;
 pub enum OrgEvent {
     Artifact(OrgArtifactChange),
     Room(OrgRoomNotice),
+    Member(OrgMemberChange),
+    /// Something about a chat of two people, other than a new message: that
+    /// is a [`OrgEvent::Room`] like in every other room.
+    Direct(OrgDirectChange),
 }
 
 /// A new artifact, or a newer revision of one. It does not carry the content.
@@ -37,6 +41,8 @@ pub struct OrgRoomNotice {
     pub room_id: String,
     /// `created`, `message`, `stopped` or `resumed`.
     pub notice: String,
+    /// The number of the message, where the server says it.
+    pub seq: i64,
 }
 
 /// Reads one event of the organization `org_id`, which is empty before the
@@ -65,10 +71,16 @@ pub fn parse_org_event(message: &SseMessage, org_id: &str) -> Option<OrgEvent> {
             })
         });
     }
+    match event.as_str() {
+        "member_updated" => return super::members::member_change(data).map(OrgEvent::Member),
+        "dm_updated" => return super::dms::direct_change(data).map(OrgEvent::Direct),
+        _ => {}
+    }
     let happened = event.strip_prefix("room_").or((event == "message").then_some("message"))?;
     let room_id = string(data, "room_id");
     let notice = opt_string(data, "notice").unwrap_or_else(|| happened.to_owned());
-    (!room_id.is_empty()).then_some(OrgEvent::Room(OrgRoomNotice { room_id, notice }))
+    let seq = integer(data, "seq");
+    (!room_id.is_empty()).then_some(OrgEvent::Room(OrgRoomNotice { room_id, notice, seq }))
 }
 
 impl OrgArtifactSummary {

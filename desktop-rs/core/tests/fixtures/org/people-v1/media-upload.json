@@ -1,0 +1,21 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/media?room_id=room_alice_bob",
+    "headers": {
+      "Content-Type": "text/plain"
+    },
+    "file": "release-notes.txt"
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "media_id": "med_notes",
+      "sha256": "0c1f06bc000b0450710b648d942c7dcf49d0d6da5a700b5a970605b3202df71e",
+      "size_bytes": 18,
+      "content_type": "text/plain",
+      "room_id": "room_alice_bob"
+    }
+  }
+}

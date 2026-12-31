@@ -1,0 +1,14 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/dms/search?q="
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "empty_query",
+      "message": "q is required"
+    }
+  }
+}

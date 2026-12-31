@@ -426,6 +426,8 @@ pub fn parse_rooms_list(obj: &Object) -> Vec<OrgRoomSummary> {
     array(obj, "rooms")
         .into_iter()
         .filter_map(|v| v.as_object().map(parse_room_summary))
+        // Two people's messages are a chat, not one of the organization's rooms.
+        .filter(|room| room.kind != "dm")
         .collect()
 }
 
@@ -463,6 +465,7 @@ pub fn parse_peer_card(obj: &Object) -> OrgPeerCard {
         public_key: string(obj, "public_key"),
         protocol_version: string(obj, "protocol_version"),
         capabilities: string_vec(obj, "capabilities"),
+        media_bytes: object(obj, "limits").get("media_bytes").and_then(Value::as_u64).filter(|most| *most > 0),
     }
 }
 

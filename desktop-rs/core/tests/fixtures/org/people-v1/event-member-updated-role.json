@@ -1,0 +1,15 @@
+{
+  "to": [
+    "alice",
+    "bob",
+    "carol"
+  ],
+  "stream": "/v1/events",
+  "event": "member_updated",
+  "data": {
+    "org_id": "org_alpha",
+    "user_id": "usr_bob",
+    "profile_revision": 1,
+    "change": "role"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms/room_alice_bob/agents/seat_asked/answer",
+    "body": {
+      "answer": "no"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": "seat_answered",
+      "message": "this request has been answered"
+    }
+  }
+}

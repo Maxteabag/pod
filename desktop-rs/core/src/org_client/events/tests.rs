@@ -54,7 +54,7 @@ fn an_event_about_another_organization_is_refused() {
 #[test]
 fn a_room_notice_names_its_room_and_the_rest_is_ignored() {
     let notice = |event: &str, data| parse_org_event(&message(event, data), "org-alpha");
-    let room = |notice: &str| Some(OrgEvent::Room(OrgRoomNotice { room_id: "room-shared".into(), notice: notice.into() }));
+    let room = |notice: &str| Some(OrgEvent::Room(OrgRoomNotice { room_id: "room-shared".into(), notice: notice.into(), seq: 0 }));
     let told = json!({"room_id": "room-shared", "org_id": "org-alpha", "notice": "stopped", "seq": null});
     assert_eq!(notice("room_notice", told), room("stopped"));
     // Without a word for it, the event itself says what happened.
@@ -133,7 +133,7 @@ fn a_stream_split_anywhere_gives_the_same_events() {
         let mut messages = parser.feed(&text.as_bytes()[..at]);
         messages.extend(parser.feed(&text.as_bytes()[at..]));
         let events: Vec<_> = messages.iter().filter_map(|m| parse_org_event(m, "org-alpha")).collect();
-        let created = OrgRoomNotice { room_id: "room-shared".into(), notice: "created".into() };
+        let created = OrgRoomNotice { room_id: "room-shared".into(), notice: "created".into(), seq: 0 };
         assert_eq!(events, [OrgEvent::Artifact(change(5)), OrgEvent::Room(created)], "{at}");
         assert_eq!(parser.last_id(), "12");
     }

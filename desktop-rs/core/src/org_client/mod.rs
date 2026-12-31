@@ -8,10 +8,13 @@
 pub mod compliance;
 mod connections;
 pub mod console;
+mod dms;
 mod enterprise;
 mod events;
+mod failure;
 mod http;
 mod http_rooms;
+mod members;
 mod models;
 mod parse;
 mod pictures;
@@ -20,9 +23,14 @@ mod policy_form;
 mod tests;
 
 pub use connections::*;
+pub use dms::*;
+pub(crate) use dms::{chat_to_json, message_to_json};
 pub use enterprise::*;
 pub use events::*;
+pub use failure::OrgFailure;
 pub use http::OrgApiBuilder;
+pub use members::*;
+pub(crate) use members::picture_link;
 pub use models::*;
 pub use parse::*;
 pub use pictures::{OrgTextPart, split_pictures};

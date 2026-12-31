@@ -128,7 +128,8 @@ impl OrgHttpClient {
             .send()
             .await
             .map_err(|e| {
-                eprintln!("Organization: request failed: {e}");
+                // Without the address: it names people and what was searched for.
+                eprintln!("Organization: request failed: {}", e.without_url());
                 // i18n: Organization, a request did not reach the organization's service
                 clarp_core::tr!("Your organization couldn’t be reached. Check your connection and try again.")
             })?;
@@ -141,7 +142,7 @@ impl OrgHttpClient {
         let body = resp
             .text()
             .await
-            .map_err(|e| unreadable(&e))?;
+            .map_err(|e| unreadable(&e.without_url()))?;
         Ok((status, etag, body))
     }
 

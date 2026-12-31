@@ -1,0 +1,14 @@
+{
+  "as": "alice-host-session",
+  "request": {
+    "method": "GET",
+    "path": "/v1/dms"
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "person_required",
+      "message": "only a person's own app can do this"
+    }
+  }
+}

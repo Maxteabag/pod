@@ -1,0 +1,48 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/dms"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "dms": [
+        {
+          "room_id": "room_alice_bob",
+          "kind": "dm",
+          "org_id": "org_alpha",
+          "peer": {
+            "user_id": "usr_alice",
+            "kind": "human",
+            "display_name": "alice",
+            "avatar_url": null,
+            "status": "active"
+          },
+          "last_message": {
+            "seq": 1,
+            "from_user_id": "usr_alice",
+            "from_agent": null,
+            "preview": "Shall we ship on Friday?",
+            "ts_ms": 1767225600000
+          },
+          "last_read_seq": 0,
+          "unread": 1,
+          "writable": true,
+          "stopped": false,
+          "max_hops": 2,
+          "settings": {
+            "muted_until": null,
+            "notify": "all",
+            "calls": "ring",
+            "transcribe": "ask"
+          },
+          "agents": [],
+          "active_call": null,
+          "notices": [],
+          "last_activity_ms": 1767225600000
+        }
+      ]
+    }
+  }
+}

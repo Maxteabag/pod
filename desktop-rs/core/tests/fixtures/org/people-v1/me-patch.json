@@ -1,0 +1,38 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PATCH",
+    "path": "/v1/me",
+    "headers": {
+      "If-Match": "\"1\""
+    },
+    "body": {
+      "display_name": "alice",
+      "bio": "Release planning"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "ETag": "\"2\""
+    },
+    "body": {
+      "id": "usr_alice",
+      "user_id": "usr_alice",
+      "kind": "human",
+      "email": "alice@example.test",
+      "display_name": "alice",
+      "bio": "Release planning",
+      "role": "member",
+      "status": "active",
+      "groups": [
+        "engineering"
+      ],
+      "admin_groups": [],
+      "group_admin_group_ids": [],
+      "avatar_media_id": null,
+      "avatar_url": null,
+      "profile_revision": 2
+    }
+  }
+}

@@ -1,0 +1,473 @@
+//! Member profiles, devices and direct messages against the examples the
+//! organization's server checks itself with (`fixtures/org/people-v1`).
+
+use clarp_core::chat_key::UserId;
+use clarp_core::json::Object;
+use clarp_core::org_client::{
+    AgentSeat, DirectChange, DirectFrom, DirectSetting, MemberChange, OrgApiBuilder, OrgApiRequest, OrgEvent,
+    OrgFailure, ProfileChange, RoomId, SeatHistory, SeatState, Transcribe, check_bio, check_name,
+    parse_device, parse_devices, parse_direct_chat, parse_direct_chats, parse_direct_message, parse_direct_page,
+    parse_direct_search, parse_direct_settings, parse_member, parse_members, parse_org_event, parse_peer_card,
+    parse_profile, parse_read_mark, parse_rooms_list, parse_seat, parse_seats,
+};
+use clarp_core::sse::SseMessage;
+use clarp_core::ui_text::is_sentence;
+use serde_json::{Value, json};
+use url::Url;
+
+const BASE: &str = "https://alpha.example.test";
+const TOKEN: &str = "pod_at_example";
+/// The first moment of 2026: every time in the examples.
+const THEN: i64 = 1_767_225_600_000;
+
+fn directory(of: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/org").join(of)
+}
+
+fn example(name: &str) -> Value {
+    let path = directory("people-v1").join(format!("{name}.json"));
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    serde_json::from_str(&text).unwrap()
+}
+
+/// What the server answers in an example.
+fn answer(name: &str) -> Object {
+    example(name)["response"]["body"].as_object().unwrap().clone()
+}
+
+fn api() -> OrgApiBuilder {
+    OrgApiBuilder::new(BASE, TOKEN)
+}
+
+fn user(id: &str) -> UserId {
+    UserId::new(id).unwrap()
+}
+
+fn room() -> RoomId {
+    RoomId::new("room_alice_bob").unwrap()
+}
+
+/// Path and query, read the way a server reads them.
+fn address(url: &str) -> (String, Vec<(String, String)>) {
+    let url = Url::parse(url).unwrap();
+    assert!(url.as_str().starts_with(BASE), "{url}");
+    (url.path().to_owned(), url.query_pairs().into_owned().collect())
+}
+
+#[track_caller]
+fn same(name: &str, request: &OrgApiRequest) {
+    let example = example(name);
+    let wanted = &example["request"];
+    assert_eq!(request.method, wanted["method"], "{name}: method");
+    let path = format!("{BASE}{}", wanted["path"].as_str().unwrap());
+    assert_eq!(address(&request.url), address(&path), "{name}: address");
+    assert_eq!(request.body.as_ref(), wanted.get("body"), "{name}: body");
+    let (access, others): (Vec<_>, Vec<_>) = request.headers.iter().partition(|(header, _)| header == "Authorization");
+    let signed = example["as"] != "nobody";
+    assert_eq!(access.len(), usize::from(signed), "{name}: access");
+    assert!(access.iter().all(|(_, value)| *value == format!("Bearer {TOKEN}")), "{name}: access");
+    let others: Object = others.into_iter().map(|(header, value)| (header.clone(), json!(value))).collect();
+    assert_eq!(others, wanted.get("headers").and_then(Value::as_object).cloned().unwrap_or_default(), "{name}: headers");
+}
+
+// ---- requests
+
+#[test]
+fn every_request_is_one_the_server_knows() {
+    let api = api();
+    let nobody = OrgApiBuilder::new(BASE, "");
+    let (alice, bob) = (user("usr_alice"), user("usr_bob"));
+    let change = |name: Option<&str>, bio: Option<&str>| ProfileChange {
+        name: name.map(str::to_owned),
+        bio: bio.map(str::to_owned),
+    };
+
+    // A device says what it is every time it gets access.
+    same("auth-join", &nobody.join_invite("code_alice", "alice phone", None));
+    same("auth-refresh", &nobody.refresh("pod_rt_alice_phone"));
+
+    same("me", &api.me());
+    same("me-patch", &api.change_profile(&change(Some("alice"), Some("Release planning")), 1));
+    same("me-patch-stale", &api.change_profile(&change(None, Some("Out of date")), 1));
+    same("me-avatar-put", &api.upload_picture("image/png"));
+    same_file("me-avatar-put", "avatar.png");
+    same("me-avatar-delete", &api.remove_picture());
+
+    same("members-page", &api.members("", None, 1));
+    same("members-next-page", &api.members("", Some("after_alice"), 2));
+    let asked = api.members("ALI", None, 0);
+    same("members-search", &asked);
+    same("member", &api.member(&alice));
+    same("member-avatar", &api.member_picture(&alice, "3f9a1c20"));
+
+    same("me-devices", &api.my_devices());
+    same("me-device-approve", &api.approve_device("dev_alice_desktop"));
+    same("me-start-fresh", &api.start_fresh());
+
+    same("dms-list", &api.direct_chats());
+    same("dms-open", &api.open_direct(&bob));
+    same("history-tail", &api.direct_history(&room(), DirectFrom::Newest, 1));
+    same("history-before", &api.direct_history(&room(), DirectFrom::Before(2), 50));
+    same("history-after", &api.direct_history(&room(), DirectFrom::After(1), 50));
+    same("message-post", &api.post_direct(&room(), "Shall we ship on Friday?", &[], "example-1"));
+    let notes = ["art_notes".to_owned()];
+    same("message-with-file", &api.post_direct(&room(), "Here are the release notes", &notes, "example-2"));
+    same("read", &api.mark_read(&room(), 1));
+    let all = [
+        DirectSetting::MutedUntil(Some(1_767_229_200_000)),
+        DirectSetting::Notify(false),
+        DirectSetting::Ring(false),
+        DirectSetting::Transcribe(Transcribe::Always),
+    ];
+    same("settings", &api.direct_settings(&room(), &all));
+    same("dms-search", &api.search_direct("FRIDAY", None, None, 0));
+
+    same("agents", &api.seats(&room()));
+    same("agent-invite", &api.invite_agent(&room(), "hst_alice", "agent-alice-2", SeatHistory::All));
+    same("agent-answer", &api.answer_seat(&room(), "seat_asked", Some(SeatHistory::New)));
+    same("agent-answer-again", &api.answer_seat(&room(), "seat_asked", None));
+    same("agent-remove", &api.remove_seat(&room(), "seat_all"));
+
+    same("media-upload", &api.upload_direct_file(&room(), "text/plain"));
+    same_file("media-upload", "release-notes.txt");
+    same("artifact-create", &api.publish_direct_file(&room(), "Release notes", "med_notes"));
+    same("artifacts-in-room", &api.direct_artifacts(&room(), "release"));
+}
+
+/// The body of these is the file itself, which the client sends beside the
+/// request.
+#[track_caller]
+fn same_file(name: &str, file: &str) {
+    assert_eq!(example(name)["request"]["file"], file, "{name}");
+    assert!(directory("people-v1").join(file).exists(), "{file}");
+}
+
+#[test]
+fn a_search_goes_back_page_by_page_in_one_chat_or_all() {
+    let asked = |request: OrgApiRequest| address(&request.url).1;
+    let pair = |key: &str, value: &str| (key.to_owned(), value.to_owned());
+    assert_eq!(
+        asked(api().search_direct("a & b", Some(&room()), Some("before_9"), 20)),
+        [pair("q", "a & b"), pair("room_id", "room_alice_bob"), pair("before", "before_9"), pair("limit", "20")],
+    );
+}
+
+#[test]
+fn an_older_server_gets_the_same_sign_in_with_one_more_field() {
+    let bootstrap = api().bootstrap("code", "alice", "alice@example.test", "alice desktop", None);
+    assert_eq!(bootstrap.body.unwrap()["device_kind"], "app");
+    let callback = api().oidc_callback("state", "code", "verifier");
+    assert_eq!(callback.body.unwrap()["device_kind"], "app");
+}
+
+#[test]
+fn what_a_server_calls_a_person_or_a_picture_stays_inside_the_path() {
+    // An ID with a slash, and a picture's address on another server.
+    let odd = user("../admin?x=1#y");
+    assert_eq!(address(&api().member(&odd).url).0, "/v1/members/..%2Fadmin%3Fx%3D1%23y");
+    let mut hostile = answer("member");
+    for link in ["@mallory.example.test/x?v=1", "//mallory.example.test/x?v=1", "https://mallory.example.test/x?v=1"] {
+        hostile.insert("avatar_url".into(), json!(link));
+        let member = parse_member(&hostile).unwrap();
+        let request = api().member_picture(&member.user, member.picture.as_deref().unwrap());
+        assert_eq!(address(&request.url).0, "/v1/members/usr_alice/avatar", "{link}");
+    }
+}
+
+// ---- answers
+
+#[test]
+fn a_profile_is_read_as_the_member_sees_it() {
+    let mine = parse_profile(&answer("me")).unwrap();
+    assert_eq!(mine.email, "alice@example.test");
+    assert_eq!(mine.member.user, user("usr_alice"));
+    assert_eq!(mine.member.name, "alice");
+    assert_eq!(mine.member.bio, "Release planning");
+    assert_eq!(mine.member.role, "member");
+    assert_eq!(mine.member.groups, ["engineering"]);
+    assert_eq!(mine.member.picture.as_deref(), Some("3f9a1c20"));
+    assert_eq!(mine.member.revision, 3);
+    assert!(mine.member.active && mine.member.person);
+
+    let new = parse_profile(&answer("me-new")).unwrap();
+    assert_eq!((new.member.picture, new.member.bio.as_str(), new.member.revision), (None, "", 1));
+    let changed = parse_profile(&answer("me-patch")).unwrap();
+    assert_eq!(changed.member.revision, 2);
+    // Somebody else's says the same about them, and not their address.
+    assert_eq!(parse_member(&answer("member")).unwrap(), mine.member);
+}
+
+#[test]
+fn an_older_server_has_profiles_without_a_bio_or_a_picture() {
+    let old = json!({"id": "usr_alice", "email": "alice@example.test", "display_name": "alice", "role": "member", "active": true, "groups": []});
+    let mine = parse_profile(old.as_object().unwrap()).unwrap();
+    assert_eq!(mine.member.user, user("usr_alice"));
+    assert!(mine.member.active);
+    assert_eq!((mine.member.revision, mine.member.picture), (0, None));
+    assert!(parse_profile(&Object::new()).is_none(), "nobody");
+}
+
+#[test]
+fn the_directory_comes_page_by_page() {
+    let first = parse_members(&answer("members-page"));
+    assert_eq!(first.next.as_deref(), Some("after_alice"));
+    let last = parse_members(&answer("members-next-page"));
+    assert_eq!(last.next, None);
+    let names: Vec<_> = first.members.iter().chain(&last.members).map(|m| m.name.as_str()).collect();
+    assert_eq!(names, ["alice", "bob", "carol"]);
+    assert_eq!(last.members[1].role, "org_owner");
+}
+
+#[test]
+fn devices_say_which_may_read_direct_messages() {
+    let devices = parse_devices(&answer("me-devices"));
+    let said: Vec<_> = devices.iter().map(|d| (d.name.as_str(), d.current, d.approved, d.private_from_ms)).collect();
+    assert_eq!(said, [("alice phone", true, true, Some(0)), ("alice desktop", false, false, None)]);
+    assert!(devices[1].waits() && !devices[0].waits());
+    let approved = parse_device(&answer("me-device-approve")).unwrap();
+    assert_eq!((approved.id.as_str(), approved.approved, approved.waits()), ("dev_alice_desktop", true, false));
+    assert_eq!(parse_device(&answer("me-start-fresh")).unwrap().private_from_ms, Some(THEN));
+}
+
+#[test]
+fn a_direct_chat_has_the_person_the_last_message_and_what_is_unread() {
+    let chats = parse_direct_chats(&answer("dms-list"));
+    let [chat] = &chats[..] else { panic!("{chats:?}") };
+    assert_eq!(chat.room, room());
+    assert_eq!((&chat.peer.user, chat.peer.name.as_str(), chat.peer.active), (&user("usr_alice"), "alice", true));
+    assert_eq!(chat.peer.picture, None);
+    let last = chat.last.as_ref().unwrap();
+    assert_eq!((last.seq, last.preview.as_str(), last.ts_ms), (1, "Shall we ship on Friday?", THEN));
+    assert_eq!((&last.from, last.agent.as_deref()), (&user("usr_alice"), None));
+    assert_eq!((chat.last_read_seq, chat.unread), (0, 1));
+    assert!(chat.writable && !chat.stopped);
+    assert_eq!(chat.last_activity_ms, THEN);
+    assert_eq!(chat.settings.muted_until, None);
+    assert!(chat.settings.notify && chat.settings.ring);
+    assert_eq!(chat.settings.transcribe, Transcribe::Ask);
+    assert_eq!(chat.new_device_ms, None);
+    assert!(!chat.settings.muted(THEN));
+
+    let changed = parse_direct_chats(&answer("dms-list-new-device")).remove(0);
+    assert_eq!(changed.new_device_ms, Some(THEN), "bob is told of alice's new device");
+    assert!(!changed.settings.notify && !changed.settings.ring);
+    assert_eq!(changed.settings.transcribe, Transcribe::Always);
+    assert!(changed.settings.muted(1_767_229_199_999) && !changed.settings.muted(1_767_229_200_000));
+    assert_eq!(changed.last.unwrap().agent.as_deref(), Some("agent-alice"));
+
+    let left = parse_direct_chats(&answer("dms-list-peer-left")).remove(0);
+    assert!(!left.writable && !left.peer.active);
+    assert_eq!(left.seats.len(), 1);
+
+    let empty = parse_direct_chat(&answer("dms-open")).unwrap();
+    assert_eq!((empty.last, empty.unread), (None, 0));
+}
+
+#[test]
+fn history_is_oldest_first_and_says_whether_there_is_more() {
+    let newest = parse_direct_page(&answer("history-tail"));
+    assert!(newest.more);
+    let [message] = &newest.messages[..] else { panic!("{newest:?}") };
+    assert_eq!((message.id.as_str(), message.seq, message.ts_ms), ("msg_2", 2, THEN));
+    assert_eq!((&message.from, message.from_name.as_str()), (&user("usr_alice"), "alice"));
+    assert_eq!(message.body, "Here are the release notes");
+    assert_eq!(message.artifacts, ["art_notes"]);
+    assert_eq!((message.agent.as_deref(), message.reply_to.as_deref()), (None, None));
+    assert!(!parse_direct_page(&answer("history-before")).more);
+
+    let posted = parse_direct_message(&answer("message-post")).unwrap();
+    assert_eq!(posted, parse_direct_message(&answer("message-post-retry")).unwrap(), "sent twice, one message");
+    let agent = parse_direct_message(&answer("message-by-agent")).unwrap();
+    assert_eq!((agent.agent.as_deref(), agent.from_name.as_str()), (Some("agent-alice"), "alice"));
+
+    let found = parse_direct_search(&answer("dms-search"));
+    assert_eq!((found.messages[0].id.as_str(), found.next), ("msg_1", None));
+}
+
+#[test]
+fn agents_in_a_chat_have_an_owner_and_a_start() {
+    let seats = parse_seats(&answer("agents"));
+    assert_eq!(seats.len(), 2);
+    let AgentSeat { id, owner, owner_name, host_id, host_managed, agent, history, state } = &seats[0];
+    assert_eq!((id.as_str(), owner, owner_name.as_str()), ("seat_asked", &user("usr_alice"), "alice"));
+    assert_eq!((host_id.as_str(), *host_managed, agent.as_str()), ("hst_alice", false, "agent-alice"));
+    assert_eq!((*history, *state), (SeatHistory::New, SeatState::Active));
+    assert_eq!(seats[1].history, SeatHistory::All);
+    assert_eq!(parse_seat(&answer("agent-remove")).unwrap().state, SeatState::Removed);
+}
+
+#[test]
+fn marks_and_settings_come_back_as_they_count_now() {
+    assert_eq!(parse_read_mark(&answer("read")), Some((1, 0)));
+    let settings = parse_direct_settings(&answer("settings")).unwrap();
+    assert_eq!(settings.muted_until, Some(1_767_229_200_000));
+}
+
+#[test]
+fn a_field_a_state_or_a_word_from_a_later_server_is_passed_over() {
+    let mut chat = answer("dms-open");
+    chat.insert("reactions".into(), json!([1]));
+    chat.insert("notices".into(), json!([{"type": "moon"}, 7]));
+    chat.insert("settings".into(), json!({"notify": "whisper", "calls": "hum", "transcribe": "later"}));
+    chat.insert("agents".into(), json!([{"seat_id": "s", "agent_name": "agent-alice", "owner_user_id": "usr_alice", "state": "sleeping"}, "?"]));
+    let chat = parse_direct_chat(&chat).unwrap();
+    assert!(chat.settings.notify, "a word it does not know hides no message");
+    assert!(chat.settings.ring);
+    assert_eq!(chat.settings.transcribe, Transcribe::Ask, "and is no consent");
+    assert_eq!(chat.seats[0].state, SeatState::Unknown);
+    assert!(parse_direct_chat(&Object::new()).is_none());
+    let nobody = json!({"dms": [{"room_id": "room_x"}, 3, {"peer": {"user_id": "usr_bob"}}]});
+    assert!(parse_direct_chats(nobody.as_object().unwrap()).is_empty(), "a chat has a room and a person");
+}
+
+#[test]
+fn direct_messages_are_no_organization_rooms() {
+    let rooms = json!({"rooms": [
+        {"room_id": "room_plans", "name": "plans", "kind": "group"},
+        {"room_id": "room_alice_bob", "name": "", "kind": "dm"},
+    ]});
+    let listed = parse_rooms_list(rooms.as_object().unwrap());
+    assert_eq!(listed.iter().map(|r| r.room_id.as_str()).collect::<Vec<_>>(), ["room_plans"]);
+}
+
+#[test]
+fn a_server_says_what_it_can_do() {
+    let card = parse_peer_card(&answer("peer-card"));
+    let can = card.abilities();
+    assert!(can.profiles && can.direct_messages);
+    assert!(!can.calls && !can.transcripts && !can.artifact_refs);
+    assert_eq!(can.media_bytes, None);
+    let later = json!({"capabilities": ["calls", "call_transcripts", "artifact_refs"], "limits": {"media_bytes": 78_643_200}});
+    let can = parse_peer_card(later.as_object().unwrap()).abilities();
+    assert!(can.calls && can.transcripts && can.artifact_refs && !can.direct_messages);
+    assert_eq!(can.media_bytes, Some(75 * 1024 * 1024));
+}
+
+// ---- refusals
+
+#[test]
+fn every_refusal_is_a_sentence_without_its_code() {
+    let mut seen = 0;
+    for entry in std::fs::read_dir(directory("people-v1")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|kind| kind != "json") {
+            continue;
+        }
+        let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
+        let response = example(&name)["response"].clone();
+        let status = response["status"].as_u64().unwrap_or(0) as u16;
+        if status < 400 {
+            continue;
+        }
+        seen += 1;
+        let failure = OrgFailure::read(status, &response["body"].to_string());
+        let code = response["body"]["error"].as_str().unwrap();
+        assert!(failure.is(code), "{name}");
+        let said = failure.sentence();
+        assert!(is_sentence(&said), "{name}: {said}");
+        assert!(!said.contains(code) && !said.contains(&status.to_string()), "{name}: {said}");
+        assert!(!failure.passes(), "{name}: the same request is refused again");
+    }
+    assert!(seen > 20, "{seen}");
+}
+
+#[test]
+fn what_may_go_through_later_is_told_from_what_never_will() {
+    assert!(OrgFailure::Unreachable.passes());
+    for status in [408, 429, 500, 503] {
+        assert!(OrgFailure::read(status, "").passes(), "{status}");
+    }
+    assert_eq!(OrgFailure::read(401, ""), OrgFailure::SignedOut);
+    assert!(!OrgFailure::SignedOut.passes());
+    let closed = |name: &str| {
+        let response = &example(name)["response"];
+        OrgFailure::read(response["status"].as_u64().unwrap() as u16, &response["body"].to_string()).closes_chat()
+    };
+    assert!(closed("room-forbidden") && closed("room-not-found"));
+    assert!(!closed("message-peer-inactive"), "it can still be read");
+    assert!(!closed("device-not-approved") && !closed("message-artifact-not-readable"));
+    assert!(!OrgFailure::Unreachable.closes_chat());
+}
+
+#[test]
+fn a_refusal_in_a_message_names_nobody() {
+    let shown = format!("{:?}", OrgFailure::read(409, &example("message-peer-inactive")["response"]["body"].to_string()));
+    assert!(shown.contains("peer_inactive") && !shown.contains("bob"), "{shown}");
+    let shown = format!("{:?}", parse_direct_chats(&answer("dms-list")));
+    for private in ["alice", "Friday", "room_alice_bob"] {
+        assert!(!shown.contains(private), "{private}: {shown}");
+    }
+    let shown = format!("{:?}{:?}", parse_direct_page(&answer("history-tail")), parse_member(&answer("member")));
+    for private in ["alice", "release notes", "Release planning"] {
+        assert!(!shown.contains(private), "{private}: {shown}");
+    }
+}
+
+#[test]
+fn names_and_bios_follow_the_servers_rule() {
+    assert_eq!(check_name("  alice "), Ok("alice".into()));
+    assert_eq!(check_name(&"å".repeat(80)), Ok("å".repeat(80)));
+    let family = "\u{1f469}\u{200d}\u{1f467}";
+    assert_eq!(check_name(family), Ok(family.into()), "the joiner of an emoji is part of what is seen");
+    for bad in ["", "   ", &"a".repeat(81), "alice\u{202e}", "al\u{200b}ice", "al\nice", "al\u{7}ice", "\u{feff}alice", "a\u{e0041}"] {
+        assert!(is_sentence(&check_name(bad).unwrap_err()), "{bad:?}");
+    }
+    assert_eq!(check_bio("Release planning\n\tand tests"), Ok("Release planning\n\tand tests".into()));
+    assert_eq!(check_bio(""), Ok(String::new()), "a bio can be taken away");
+    assert_eq!(check_bio(&"b".repeat(280)), Ok("b".repeat(280)));
+    for bad in [&"b".repeat(281), "x\u{202e}", "x\u{2066}", "x\u{200b}", "x\u{0}"] {
+        assert!(is_sentence(&check_bio(bad).unwrap_err()), "{bad:?}");
+    }
+}
+
+// ---- events
+
+fn event(name: &str) -> Option<OrgEvent> {
+    let example = example(name);
+    let message = SseMessage {
+        event: example["event"].as_str().unwrap().into(),
+        data: example["data"].as_object().unwrap().clone(),
+        ..SseMessage::default()
+    };
+    assert_eq!(parse_org_event(&message, "org_beta"), None, "{name}: another organization");
+    parse_org_event(&message, "org_alpha")
+}
+
+#[test]
+fn members_and_chats_say_what_changed() {
+    for (name, wanted, revision) in [
+        ("event-member-updated-profile", MemberChange::Profile, 2),
+        ("event-member-updated-role", MemberChange::Role, 1),
+        ("event-member-updated-joined", MemberChange::Joined, 1),
+        ("event-member-updated-left", MemberChange::Left, 1),
+    ] {
+        let Some(OrgEvent::Member(change)) = event(name) else { panic!("{name}") };
+        assert_eq!((change.change, change.revision), (wanted, revision), "{name}");
+    }
+    for (name, wanted) in [
+        ("event-dm-updated-read", DirectChange::Read),
+        ("event-dm-updated-settings", DirectChange::Settings),
+        ("event-dm-updated-agents", DirectChange::Agents),
+        ("event-dm-updated-closed", DirectChange::Closed),
+        ("event-dm-updated-device", DirectChange::Device),
+    ] {
+        let Some(OrgEvent::Direct(change)) = event(name) else { panic!("{name}") };
+        assert_eq!((change.room, change.change), (room(), wanted), "{name}");
+    }
+    let Some(OrgEvent::Room(notice)) = event("event-room-notice") else { panic!() };
+    assert_eq!((notice.room_id.as_str(), notice.notice.as_str(), notice.seq), ("room_alice_bob", "message", 1));
+}
+
+#[test]
+fn a_change_without_a_word_for_it_still_says_that_something_changed() {
+    let told = |event: &str, data: Value| {
+        let message = SseMessage { event: event.into(), data: data.as_object().unwrap().clone(), ..SseMessage::default() };
+        parse_org_event(&message, "org_alpha")
+    };
+    let member = told("member_updated", json!({"org_id": "org_alpha", "user_id": "usr_bob", "change": "moved"}));
+    assert!(matches!(member, Some(OrgEvent::Member(change)) if change.change == MemberChange::Other));
+    let chat = told("dm_updated", json!({"org_id": "org_alpha", "room_id": "room_alice_bob", "change": "painted"}));
+    assert!(matches!(chat, Some(OrgEvent::Direct(change)) if change.change == DirectChange::Other));
+    assert_eq!(told("member_updated", json!({"org_id": "org_alpha"})), None, "nobody");
+    assert_eq!(told("dm_updated", json!({"org_id": "org_alpha"})), None, "no chat");
+}

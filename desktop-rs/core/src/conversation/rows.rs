@@ -59,11 +59,10 @@ impl Conversation {
         self.drop_superseded_live_turns();
     }
 
-    pub(super) fn merge_rows(&mut self, rows: &[&Object]) {
+    pub(super) fn merge_rows(&mut self, rows: Vec<Message>) {
         let mut inserted = false;
         let mut appended = false;
-        for object in rows {
-            let incoming = Message::from_json(object);
+        for incoming in rows {
             if incoming.id.is_empty() {
                 continue;
             }
@@ -231,15 +230,8 @@ impl Conversation {
         self.emit(Signal::CountChanged);
     }
 
-    pub(super) fn prepend_rows(&mut self, rows: &[&Object]) {
-        let mut older: Vec<Message> = Vec::new();
-        for object in rows {
-            let incoming = Message::from_json(object);
-            if incoming.id.is_empty() || self.by_id.contains_key(&incoming.id) {
-                continue;
-            }
-            older.push(incoming);
-        }
+    pub(super) fn prepend_rows(&mut self, mut older: Vec<Message>) {
+        older.retain(|incoming| !incoming.id.is_empty() && !self.by_id.contains_key(&incoming.id));
         if older.is_empty() {
             return;
         }

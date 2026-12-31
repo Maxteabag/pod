@@ -1,0 +1,22 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/me/devices/dev_alice_desktop/approve",
+    "body": {}
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "device": {
+        "device_id": "dev_alice_desktop",
+        "name": "alice desktop",
+        "kind": "app",
+        "current": false,
+        "approved": true,
+        "private_from_ms": 0,
+        "created_at": 1767225600000
+      }
+    }
+  }
+}

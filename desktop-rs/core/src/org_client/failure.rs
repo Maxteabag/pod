@@ -1,0 +1,123 @@
+//! Why an organization did not do what one of its people asked for.
+
+use std::fmt;
+
+use serde_json::Value;
+
+use crate::json::string;
+use crate::tr;
+
+use super::{changed_elsewhere, format_api_error};
+
+/// A refusal keeps the server's code to decide by and says it in words. Its
+/// message can name people, so it is never written to a log.
+#[derive(Clone, PartialEq, Eq)]
+pub enum OrgFailure {
+    /// No answer arrived. The same request may be sent again.
+    Unreachable,
+    /// The session there has ended.
+    SignedOut,
+    Refused { status: u16, code: String, body: String },
+}
+
+impl OrgFailure {
+    pub fn read(status: u16, body: &str) -> Self {
+        if status == 401 {
+            return Self::SignedOut;
+        }
+        let code = match serde_json::from_str::<Value>(body) {
+            Ok(Value::Object(reply)) => string(&reply, "error"),
+            _ => String::new(),
+        };
+        Self::Refused { status, code, body: body.to_owned() }
+    }
+
+    pub fn is(&self, wanted: &str) -> bool {
+        matches!(self, Self::Refused { code, .. } if code == wanted)
+    }
+
+    /// Whether the same request, unchanged, can still go through later.
+    pub fn passes(&self) -> bool {
+        match self {
+            Self::Unreachable => true,
+            Self::SignedOut => false,
+            Self::Refused { status, .. } => matches!(status, 408 | 429 | 500..),
+        }
+    }
+
+    /// Whether the chat itself is closed to this person, so that what this
+    /// computer saved of it goes too.
+    pub fn closes_chat(&self) -> bool {
+        ["room_forbidden", "room_not_found"].iter().any(|code| self.is(code))
+    }
+
+    /// What it says to the person who asked.
+    pub fn sentence(&self) -> String {
+        match self {
+            // i18n: Organization, a request did not reach the organization's service
+            Self::Unreachable => tr!("Your organization couldn’t be reached. Check your connection and try again."),
+            Self::SignedOut => format_api_error(401, ""),
+            Self::Refused { status, code, body } => said(code).unwrap_or_else(|| format_api_error(*status, body)),
+        }
+    }
+}
+
+/// Without the message: this ends up in logs.
+impl fmt::Debug for OrgFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unreachable => f.write_str("Unreachable"),
+            Self::SignedOut => f.write_str("SignedOut"),
+            Self::Refused { status, code, .. } => write!(f, "Refused({status} {code})"),
+        }
+    }
+}
+
+fn said(code: &str) -> Option<String> {
+    Some(match code {
+        "stale_revision" => changed_elsewhere(),
+        "invalid_display_name" => name_rule(),
+        "invalid_bio" => bio_rule(),
+        // i18n: Account, the chosen file is no picture the organization takes; JPEG, PNG and WebP are file formats
+        "unsupported_image" => tr!("Choose a JPEG, PNG or WebP picture."),
+        // i18n: Account, the chosen picture is over the organization's limit
+        "image_too_large" => tr!("This picture is too large. It can have up to 5 MB and 40 megapixels."),
+        // i18n: a teammate's chat, the person asking is an external guest of the organization
+        "guest_forbidden" => tr!("Guests can’t write to people in this organization."),
+        // i18n: a teammate's chat, somebody tried to open one with themselves
+        "invalid_peer" => tr!("A chat needs another person."),
+        // i18n: a teammate's profile or chat, the person was removed from the organization
+        "member_not_found" => tr!("This person isn’t in the organization any more."),
+        // i18n: a teammate's chat, a message could not be sent because the person has left
+        "peer_inactive" => tr!("This person has left the organization."),
+        // i18n: a teammate's chat, this computer has not been allowed to read direct messages yet
+        "device_not_approved" | "approved_device_exists" => tr!("Allow this computer on a device you already use."),
+        // i18n: a teammate's chat, the organization needs a newer version of this app
+        "app_update_required" => tr!("Update Pod to read direct messages."),
+        // i18n: a teammate's chat, the sign-in in use is a computer's and not a person's
+        "person_required" => tr!("Sign in as yourself to do this."),
+        // i18n: a teammate's chat, access to it has ended
+        "room_forbidden" | "room_not_found" => tr!("You can’t open this chat any more."),
+        // i18n: a teammate's chat, a file of it can no longer be opened
+        "media_forbidden" => tr!("You can’t open this file any more."),
+        // i18n: a teammate's chat, a file could not be attached because the sender may not read it
+        "artifact_not_readable" => tr!("You can only send files that you can open yourself."),
+        // i18n: a teammate's chat, a file is over the organization's size limit
+        "media_too_large" => tr!("This file is too large for your organization."),
+        // i18n: a teammate's chat, the computer an agent runs on is not connected to the organization
+        "host_not_found" => tr!("The agent’s computer isn’t connected to this organization."),
+        // i18n: a teammate's chat, the question whether an agent may join was answered already
+        "seat_answered" => tr!("This has been answered already."),
+        _ => return None,
+    })
+}
+
+pub(super) fn name_rule() -> String {
+    // i18n: Account, rule for a person's name
+    tr!("A name has 1 to 80 visible characters.")
+}
+
+pub(super) fn bio_rule() -> String {
+    // i18n: Account, rule for the text a person writes about themselves
+    tr!("A bio has up to 280 visible characters.")
+}

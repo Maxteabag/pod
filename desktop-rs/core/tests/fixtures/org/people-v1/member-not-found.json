@@ -1,0 +1,14 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/members/usr_unknown"
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "error": "member_not_found",
+      "message": "member not found"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "as": "carol",
+  "request": {
+    "method": "GET",
+    "path": "/v1/media/med_notes"
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "media_forbidden",
+      "message": "this file belongs to a room that you are not in"
+    }
+  }
+}

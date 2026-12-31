@@ -1,0 +1,35 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms/room_alice_bob/messages",
+    "body": {
+      "body": "Here are the release notes",
+      "artifacts": [
+        "art_notes"
+      ],
+      "client_message_id": "example-2"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "id": "msg_2",
+      "seq": 2,
+      "room_id": "room_alice_bob",
+      "from_user_id": "usr_alice",
+      "from_display_name": "alice",
+      "from_agent": null,
+      "trust_tier": "internal",
+      "body": "Here are the release notes",
+      "mentions": [],
+      "reply_to": null,
+      "hop_count": 0,
+      "artifacts": [
+        "art_notes"
+      ],
+      "ts_ms": 1767225600000,
+      "org_signature": "c2lnbmVkIGJ5IHRoZSBvcmdhbml6YXRpb24="
+    }
+  }
+}
