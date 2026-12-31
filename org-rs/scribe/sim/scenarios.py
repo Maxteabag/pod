@@ -47,6 +47,8 @@ class Case:
         self.box = box
         self.proofs: list[dict] = []
         self.numbers: dict[str, object] = {}
+        # By how many ms more than usual a network may delay what somebody asks for.
+        self.late = 0
 
     def proves(self, what: str, expected: object, actual: object, is_so: bool) -> None:
         self.proofs.append({"what": what, "expected": expected, "actual": actual, "ok": is_so})
@@ -109,7 +111,7 @@ def calls(case: Case, caller: Device, callee: Device, media: str = "audio") -> s
     case.same(f"{caller.person} calls and is let in", [201, "ringing", True],
               [called["status"], call.get("state"), called.get("joined")])
     rang = callee.wait("ring", 5, call_id=called["call_id"])
-    case.within(f"{callee.name} rings, after ms", 3000, rang["at"] - asked)
+    case.within(f"{callee.name} rings, after ms", 3000 + case.late, rang["at"] - asked)
     return called["call_id"]
 
 
@@ -221,7 +223,7 @@ def hang_up(case: Case, who: Device, call_id: str, *others: Device, reason: str 
     case.same(f"{who.person} hangs up", 200, said["status"])
     for one in (who, *others):
         over = one.wait("state", 5, call_id=call_id, state="ended")
-        case.within(f"it is over for {one.name}, after ms", 2000, over["at"] - asked, -50)
+        case.within(f"it is over for {one.name}, after ms", 2000 + case.late, over["at"] - asked, -50)
     case.same("why it ended", reason, the_call(who, call_id)["end_reason"])
     gone(case, call_id)
 
@@ -917,6 +919,8 @@ def poor_network(case: Case) -> None:
     box = case.box
     for one in (box.alice, box.bob):
         one.meddle("tc qdisc add dev eth0 root netem delay 200ms loss 5%")
+    # The first packet of one in 400 connections is lost twice. TCP sends it again after three seconds.
+    case.late = 3000
     try:
         call_id = talk(case, box.alice, box.bob)
         agree(case, call_id, box.alice, box.bob)
