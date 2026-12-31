@@ -124,20 +124,22 @@ redaction rules. These endpoints require a signed-in internal user's device.
 
 ## 5. Shared Artifacts Library
 
-- `POST /v1/artifacts` -> `{"title":"...","summary":"...","content_type":"text/html|text/markdown|application/json","content":"...","scope":"private|group:<slug>|org","source_room_id":"...","source_agent":"..."}` -> `201 {"artifact_id":"...","sha256":"...","created_at":MS}`
+- `POST /v1/artifacts` -> `{"title":"...","summary":"...","content_type":"text/html|text/markdown|application/json","content":"...","scope":"private|group:<slug>|org|room:<room_id>","source_room_id":"...","source_agent":"..."}` -> `201 {"artifact_id":"...","sha256":"...","created_at":MS}`
 - `GET /v1/artifacts?scope=...&q=...` -> lists/searches artifacts visible to caller (strict ACL enforcement: `engineering` member cannot see `group:sales` artifacts; `external_guest` cannot see `org` artifacts).
 - `GET /v1/artifacts/:id` -> returns full artifact (`403` if unauthorized).
+- An artifact of the scope `room:<room_id>` is read by those who read that room, and listed only for `scope=room:<room_id>`. See [Direct messages](#files-and-artifacts).
 
 ---
 
 ## 6. Room Chats, SSE Streaming & Cross-Colleague Open Room Protocol (`v1`)
 
-- `POST /v1/rooms` -> `{"name":"eng-backend","kind":"group|dm","group_slug":"engineering","member_user_ids":[...],"guest_user_ids":[...],"max_hops":2}` -> `201 {"room_id":"..."}`
+- `POST /v1/rooms` -> `{"name":"eng-backend","kind":"group|dm","group_slug":"engineering","member_user_ids":[...],"guest_user_ids":[...],"max_hops":2}` -> `201 {"room_id":"..."}`. A `dm` is the one room of two members, with rules of its own: see [Direct messages](#direct-messages).
 - `POST /v1/rooms/:id/messages` -> signed/attributed envelope:
-  `{"body":"...","from_agent":"...","mentions":["@agent-a"],"reply_to":"...","hop_count":0,"artifacts":["..."]}`
+  `{"body":"...","from_agent":"...","mentions":["@agent-a"],"reply_to":"...","hop_count":0,"artifacts":["..."],"client_message_id":"..."}`
+  - `client_message_id` (optional, 1 to 64 characters) is the sender's own name for the message. The same one again answers `200` with the message as it is, and nothing is posted twice. It is not part of the message or of what is signed.
   - Server stamps authoritative `id`, `seq`, `room_id`, `from_user_id`, `from_display_name`, `trust_tier` (`internal` vs `external_peer` for guests/external hosts), `ts_ms`, and `org_signature` (Ed25519).
   - **Circuit breaker:** If `hop_count > room.max_hops` (default 2) OR room is halted (`stopped == true`), returns `409 hop_limit_exceeded` / `409 room_stopped`!
-- `GET /v1/rooms/:id/history?after_seq=0&limit=50` -> paginated messages (`403` if not a room member/group member).
+- `GET /v1/rooms/:id/history?after_seq=0&limit=50` -> paginated messages, the oldest first, and `has_more` (`403` if not a room member/group member). `before_seq=<seq>` answers with the page before that message and `tail=1` with the newest page. The three exclude each other (`400 invalid_paging`).
 - `GET /v1/rooms/:id/events` -> real-time SSE stream (`text/event-stream`, supports `Last-Event-ID` catch-up, emits `message` and `room-stopped` events with `id: <seq>`).
 - `POST /v1/rooms/:id/stop` -> emergency human halt (`stopped: true`, broadcasts `room-stopped` SSE event); `POST /v1/rooms/:id/resume` re-enables posting.
 - `GET /v1/peers/:id/card` -> public peer/org card (`org_id`, `public_key`, capabilities, supported protocol version).
@@ -247,3 +249,89 @@ A server that has it names `member_profiles` among the capabilities of its peer 
 - `POST /v1/me/devices/:id/approve`, from an approved app of the same member, lets the device read what the approving one reads. `409 device_is_host` for a Host, `404 device_not_found`.
 - `POST /v1/me/devices/start-fresh`, from the waiting app itself, lets it read what comes from now on. `409 approved_device_exists` while another approved device of the member is signed in.
 - **Limit:** whoever controls the organization's identity provider or the server's disk can still act as a member. This keeps the ordinary administration API from doing it.
+
+## Direct messages
+
+A direct message is a room of the kind `dm` between exactly two members, and each pair has one.
+Its examples are in [`fixtures/people-v1`](fixtures/README.md) as well. A server that has it names
+`direct_messages` and `room_scope` among the capabilities of its peer card.
+
+### Open and list
+
+- `POST /v1/dms` `{"user_id":"..."}` -> the direct message with this member, `201` if it was made just now and `200` if it was there. Two who ask at once get the same room. `400 invalid_peer` for oneself, `404 member_not_found` for nobody and for a former member, `403 guest_forbidden` where one of the two is a guest.
+- `GET /v1/dms` -> `{"dms":[...]}`: the caller's own, the latest activity first. One that only the other person has opened is listed once there is a message or a call in it.
+- A direct message: `room_id`, `kind`, `org_id`, `peer` (`user_id`, `kind`, `display_name`, `avatar_url`, `status`), `last_message` (`seq`, `from_user_id`, `from_agent`, `preview`, `ts_ms`, or `null`), `last_read_seq`, `unread`, `writable`, `stopped`, `max_hops`, `settings`, `agents`, `active_call`, `notices`, `last_activity_ms`. A Host is not told how far its owner has read nor what they set: `last_read_seq`, `unread` and `settings` are `null` for it.
+- `notices` holds `{"type":"new_device","user_id","ts_ms"}` for each time that the other person began anew on a device which none of theirs vouched for. A client shows it as a line in the conversation.
+- `POST /v1/rooms` with `"kind":"dm"` opens the same room, for older clients. `400 dm_needs_two_people`, `dm_group_forbidden` or `dm_guest_forbidden`.
+- When one of the two leaves the organization the other one keeps what is there. `writable` is `false`, and to add anything is `409 peer_inactive`. Whoever comes back is in the same room again.
+- An invitation cannot name a direct message among its `room_ids` (`400 dm_invite_forbidden`), and an older one that does lets nobody in.
+
+### Who may enter
+
+| Caller | What they may do |
+| --- | --- |
+| Each of the two, in an app that may read their direct messages | Read, write, stop, resume, call. With a later `private_from_ms` they see what came since |
+| A Host with an agent that one of them let in | Read from the start of that agent's seat, write as that agent, stop |
+| Anybody else: owners and administrators of the organization, its groups, guests, runners, other Hosts, even of the two | Nothing. `403 room_forbidden` |
+
+- `404 room_not_found` is the answer for an ID that does not exist.
+- One of the two on a device that may not read direct messages gets `403 device_not_approved`, and in an app that has not said what it is `403 app_update_required`. See [Devices](#devices).
+- What only a person may do answers a Host with `403 person_required`: to read marks and settings, to search, to resume, and to let an agent in.
+- The rule covers all that hangs on the room: its messages, events, files, artifacts and their revisions, agents and calls. Lists and searches leave out what the caller may not read, and say nothing of having done so.
+- A stream is asked again for each event. It ends when its agent is sent away, its device revoked or its member gone.
+
+### Messages, reading and settings
+
+- A person sends no `from_agent` (`400 agent_not_allowed`). A Host names an agent of its own that sits in the room (`403 agent_seat_required`). So nobody takes the words of an agent for those of its owner.
+- An artifact that a message names has to be one that its sender may read (`400 artifact_not_readable`).
+- `POST /v1/rooms/:id/stop` stops the agents in a direct message, and not the two people.
+- `PUT /v1/rooms/:id/read` `{"seq":41}` -> `{"room_id","last_read_seq","unread"}`. It only moves forward. The other person is not told.
+- `PATCH /v1/rooms/:id/settings` takes any of `muted_until` (a time, or `null`), `notify` (`all`, `none`), `calls` (`ring`, `silent`) and `transcribe` (`ask`, `always`, `never`), and answers with all of them. They are the caller's own. `400 invalid_settings` or `empty_patch`.
+- `GET /v1/dms/search?q=&room_id=&before=&limit=` -> `{"messages":[...],"next_before":null}`: the caller's own direct messages with this text, whatever the case, the latest first. `next_before` goes back as `before`. `400 empty_query`. The text is written down nowhere.
+
+### Agents
+
+Only a person lets an agent in, in an app of theirs. The server cannot tell what the owner of a Host clicked from what one of its agents did, so a Host can only ask.
+
+- `POST /v1/rooms/:id/agents` `{"host_id","agent_name","history":"new|all"}` -> `201` with the seat, which is `active` at once, or `200` where the agent sits there already. The Host is the caller's own (`404 host_not_found`). `new`, which is the default, opens what comes from now on. `all` opens whatever the inviting device can read, the words of the other person too.
+- `POST /v1/rooms/:id/agents/request` `{"agent_name"}`, from the member's own Host (`403 host_required`) -> `201` with a seat that is `requested`. It opens nothing, and only its owner sees it.
+- `POST /v1/rooms/:id/agents/:seat_id/answer` `{"answer":"yes|no","history":"new|all"}`, from its owner -> the seat, `active` or `declined`. `409 seat_answered`, `404 seat_not_found`.
+- `GET /v1/rooms/:id/agents` -> `{"agents":[...]}` for everybody in the room: the seats that are active and whose Host is signed in, and to a person their own requests.
+- `DELETE /v1/rooms/:id/agents/:seat_id` -> the seat, `removed`. Either of the two may, and so may its Host.
+- `POST /v1/dms` from a Host carries `agent_name` too (`400 agent_name_required`) -> `202 {"asked":true,"room_id","kind","org_id","peer","seat"}`, or `200` with `"asked":false` where the agent sits there already. The other person hears of nothing until the first message.
+- A seat: `seat_id`, `room_id`, `owner_user_id`, `owner_display_name`, `host_id`, `host_managed` (whether the organization runs that Host), `agent_name`, `history`, `from_seq` (the last message that it does not see), `state` (`requested`, `active`, `declined`, `removed`), `created_at`, `removed_at`, `removed_by`.
+- **Limit:** a Host is known by its token and not by which agent asks. It has to keep its agents apart itself, and sees what the one of them sees that was let in first.
+
+### Files and artifacts
+
+- `POST /v1/media?room_id=<room_id>` sends a file to the room. It has a `media_id` of its own, whatever else has the same bytes, and only those who read the room can open it. Everybody else gets `403 media_forbidden`.
+- An artifact with `"scope":"room:<room_id>"` belongs to the room. What names a direct message as its `source_room_id` has that scope and no other, and a file of the room is shown only by an artifact of the room (`400 dm_scope_required`). It is taken out of the room by no change (`400 dm_scope_fixed`), and neither a grant nor a front desk opens it. To show it to others, publish a new one.
+- To send a file: upload it with `room_id`, publish an artifact with that `media_id` and the scope of the room, and post a message that names the artifact.
+- `GET /v1/artifacts` without a scope, or with another one, never lists what belongs to a room, not even for those who read it. With `scope=room:<room_id>` it does, and answers `403` to whoever may not enter.
+- The room is asked first, whatever the artifact says of itself. One with the scope `org` that was made in a direct message is still read by nobody but those in it.
+- `artifact_kind` is `null` for what a member or an agent published. The server sets it on what it made itself.
+
+### `dm_updated`
+
+`GET /v1/events` tells those in the room `{"org_id","room_id","change"}` when something is to be read again: `agents`, `closed` (the other person left), and `device` (a new line in `notices`). `read` and `settings` go to the caller's own devices alone. A `room_notice` says that there is a message. Neither holds a word of what was said.
+
+### Notifications
+
+A server whose operator has set up a way to phones names `org_push` on its peer card. Otherwise registering answers `503 push_unavailable`.
+
+- `PUT /v1/me/push` `{"platform":"ios","environment":"production|sandbox","alert_grant","voip_grant","features":["org_call/1"],"origin":"https://...","previews":false}` registers the device of the session, and `DELETE /v1/me/push` forgets it. The grants are what the push relay gave the phone for this organization. An organization that sends to Apple itself takes `alert_token` and `voip_token` instead. `origin` is the address at which the app knows the organization and comes back in every push. `400 invalid_push`.
+- A registration ends with its device, and with the membership.
+- A message that is not read within two seconds is told to the phones of everybody in the direct message but its writer, in a push of the kind `org-message` with `org_id`, `origin`, `room_id` and `seq`. Several of one room become one. Nothing is sent for a room that is muted, that has `notify` at `none`, or that the device may not read.
+- The push says "New message from alice". What the message says is in it only if that person asked for `previews`, and never under a policy that keeps such words from services outside.
+- Only direct messages are told to phones, and not what is said in other rooms.
+
+### What administrators see
+
+The [audit log](#8-immutable-audit-log--compliance-export) and the compliance exports say who did what in which room, when, and whether it was allowed. Of a direct message they hold neither text, title, file name nor search word, nor a hash to know a content by. So an administrator can see that two people talk, and not what they say.
+
+The conversation is stored on the organization's server and is not encrypted between the two devices. Whoever can read the disk of the server can read it.
+
+### Rooms from before, and going back
+
+- Rooms of this kind that older servers made are taken over once. The newest of two active members becomes theirs. Any other stays readable for those in it, takes nothing new (`409 room_read_only`) and lets nobody in.
+- **Do not go back to an older server with the same data.** It knows none of these rules and lets every administrator into direct messages. Restore the copy of the data directory from before the upgrade instead.

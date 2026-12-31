@@ -1,10 +1,13 @@
 //! Compares what the server says with an example. An ID in an example is a name for one that the
 //! server makes: the first time it is met it is noted, and from then on it has to be the same one.
 use super::org::{Events, Org, Person, Reply, EVENTS};
+use super::phones::{with_phones, Phones};
+use org_core::{now_ms, AppState};
 use regex::{Captures, Regex};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 /// What is made anew each time. Only that there is something is compared.
 const MADE: [&str; 9] = [
@@ -23,6 +26,7 @@ const TIME: i64 = 1_600_000_000_000;
 
 pub struct Wire {
     pub org: Org,
+    phones: Arc<Phones>,
     dir: PathBuf,
     used: BTreeSet<String>,
     people: BTreeMap<String, Person>,
@@ -32,12 +36,23 @@ pub struct Wire {
     version: Regex,
 }
 
+/// Whether nothing on the server has this name: it stands for what is not there, or it is a word
+/// that only looks like an ID.
 fn is_made_up(id: &str) -> bool {
-    id.ends_with("_unknown") || id.ends_with("_example")
+    let words = ["_id", "_seq", "org_call", "_unknown", "_example"];
+    words.iter().any(|end| id.ends_with(end))
+}
+
+fn organization() -> (Org, Arc<Phones>) {
+    let phones = Arc::default();
+    let org = with_phones(AppState::new_in_memory("org-alpha").unwrap(), &phones);
+    (org, phones)
 }
 
 impl Wire {
-    pub fn new(org: Org, dir: &str) -> Self {
+    /// The examples of a directory, in an organization of their own.
+    pub fn new(dir: &str) -> Self {
+        let (org, phones) = organization();
         let root = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../contract/org/fixtures"
@@ -52,10 +67,24 @@ impl Wire {
             id: Regex::new(&format!(r"\b(?:{ids})_[a-z0-9_]+\b")).unwrap(),
             version: Regex::new(r"\?v=[0-9a-f]{8}\b").unwrap(),
             org,
+            phones,
         };
-        wire.name("org_alpha", &wire.org.state.org_id.clone());
-        wire.sign_in("nobody", &Person::nobody());
+        wire.begin();
         wire
+    }
+
+    fn begin(&mut self) {
+        self.name("org_alpha", &self.org.state.org_id.clone());
+        self.sign_in("nobody", &Person::nobody());
+    }
+
+    /// Another organization, in which nothing has happened yet.
+    pub fn anew(&mut self) {
+        (self.org, self.phones) = organization();
+        self.people.clear();
+        self.names.clear();
+        self.streams.clear();
+        self.begin();
     }
 
     /// From now on this is what the examples mean by the name.
@@ -283,14 +312,43 @@ impl Wire {
         }
     }
 
-    /// Every file of the directory was used, but for these.
-    #[allow(dead_code)]
-    pub fn is_complete(&self, but: &[&str]) {
+    /// Has the phones told what there is to tell by now, and looks for the push of an example.
+    pub async fn pushed(&mut self, file: &str) {
+        let example = self.example(file);
+        // Longer than a message waits for being read.
+        let now = now_ms() + 10_000;
+        for push in org_server::push::due(&self.org.state, now).unwrap() {
+            push.send(&self.org.state).await.unwrap();
+        }
+        let given = self.phones.given.lock().unwrap();
+        for who in example["to"].as_array().unwrap() {
+            let device = &self.people[who.as_str().unwrap()].device;
+            let reached = self.org.look(&format!(
+                "SELECT json_array(alert, voip) FROM push_devices WHERE device_id = '{device}'"
+            ));
+            let reached = reached.as_array().into_iter().flatten();
+            let reached: Vec<_> = reached.filter_map(Value::as_str).collect();
+            let own = given
+                .iter()
+                .filter(|(to, _)| reached.contains(&to.as_str()));
+            let mut missed = Vec::new();
+            let mut found = false;
+            for (_, push) in own {
+                let push = serde_json::to_value(push).unwrap();
+                match self.same("", &example["push"], &push, &mut self.names.clone()) {
+                    Ok(()) => found = true,
+                    Err(why) => missed.push(why),
+                }
+            }
+            assert!(found, "{file}: {who} was not told, but {missed:#?}");
+        }
+    }
+
+    /// Every file of the directory was used.
+    pub fn is_complete(&self) {
         let files = std::fs::read_dir(&self.dir).unwrap();
         let names = files.map(|file| file.unwrap().file_name().into_string().unwrap());
-        let left: Vec<_> = names
-            .filter(|name| !self.used.contains(name) && !but.contains(&name.as_str()))
-            .collect();
+        let left: Vec<_> = names.filter(|name| !self.used.contains(name)).collect();
         assert_eq!(left, Vec::<String>::new(), "nothing checks these");
     }
 }

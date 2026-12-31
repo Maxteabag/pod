@@ -1,12 +1,11 @@
 use super::*;
 
 /// Carol founds the organization, alice and bob join it, and dave comes as a guest.
-async fn story() -> Wire {
-    let mut wire = Wire::new(Org::memory(), "people-v1");
+async fn found(wire: &mut Wire) -> Person {
     let carol = wire.org.found("carol").await;
     wire.sign_in("carol", &carol);
     wire.name("usr_carol", &carol.id);
-    wire
+    carol
 }
 
 async fn invite(wire: &mut Wire, code: &str, name: &str) {
@@ -16,12 +15,9 @@ async fn invite(wire: &mut Wire, code: &str, name: &str) {
     wire.name(code, &made);
 }
 
-#[tokio::test]
-async fn member_profiles() {
-    let mut wire = story().await;
-    let carol = wire.person("carol").clone();
-
-    invite(&mut wire, "code_alice", "alice").await;
+pub async fn member_profiles(wire: &mut Wire) {
+    let carol = found(wire).await;
+    invite(wire, "code_alice", "alice").await;
     let joined = wire.exchange("auth-join").await;
     let alice = signed_in(&joined);
     wire.sign_in("alice", &alice);
@@ -73,7 +69,7 @@ async fn member_profiles() {
     wire.sign_in("dave", &dave);
     wire.exchange("members-guest-forbidden").await;
 
-    invite(&mut wire, "code_alice_again", "alice").await;
+    invite(wire, "code_alice_again", "alice").await;
     wire.exchange("auth-join-again").await;
     wire.exchange("me-devices").await;
     wire.exchange("me-device-approve").await;
@@ -105,8 +101,8 @@ async fn member_profiles() {
 /// Signing in at an identity provider answers in the same words.
 #[tokio::test]
 async fn a_sign_in_at_the_provider_answers_as_joining_does() {
-    let mut wire = story().await;
-    let carol = wire.person("carol").clone();
+    let mut wire = Wire::new("people-v1");
+    let carol = found(&mut wire).await;
     invite(&mut wire, "code_alice", "alice").await;
     let joined = wire.exchange("auth-join").await;
     let idp = Idp::of(&wire.org, &carol).await;

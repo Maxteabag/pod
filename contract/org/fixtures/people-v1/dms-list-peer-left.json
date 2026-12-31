@@ -27,7 +27,7 @@
             "ts_ms": 1767225600000
           },
           "last_read_seq": 0,
-          "unread": 0,
+          "unread": 1,
           "writable": false,
           "stopped": false,
           "max_hops": 2,
@@ -37,7 +37,23 @@
             "calls": "ring",
             "transcribe": "ask"
           },
-          "agents": [],
+          "agents": [
+            {
+              "seat_id": "seat_asked",
+              "room_id": "room_alice_bob",
+              "owner_user_id": "usr_alice",
+              "owner_display_name": "alice",
+              "host_id": "hst_alice",
+              "host_managed": false,
+              "agent_name": "agent-alice",
+              "history": "new",
+              "from_seq": 2,
+              "state": "active",
+              "created_at": 1767225600000,
+              "removed_at": null,
+              "removed_by": null
+            }
+          ],
           "active_call": null,
           "notices": [],
           "last_activity_ms": 1767225600000

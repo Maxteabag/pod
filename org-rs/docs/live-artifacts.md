@@ -27,9 +27,13 @@ same. The number of the revision is also the `ETag`, here `"1"`.
   "content": "# First", "media_id": null, "sha256": "<of the content>",
   "revision": 1, "created_at": 1767225600000, "created_by": "usr_example",
   "updated_at": 1767225600000, "updated_by": "usr_example",
-  "owner_user_id": "usr_example", "source_room_id": null, "source_agent": null
+  "owner_user_id": "usr_example", "source_room_id": null, "source_agent": null,
+  "artifact_kind": null
 }
 ```
+
+`artifact_kind` is `null` for what a member or an agent published. The server
+sets it on what it made itself.
 
 `PUT /v1/artifacts/{id}` takes any of `title`, `summary`, `content`,
 `content_type` and `media_id`. What is left out stays as it is. Say which
@@ -55,11 +59,22 @@ was then.
 - `private`: its owner alone.
 - `org`: every member, runner and Host. Guests have no access.
 - `group:<slug>`: the members of the group and the Org administrators.
+- `room:<room_id>`: whoever may read that room. For a [direct
+  message](../../contract/org/SPEC.md#direct-messages) that is the two people
+  and the agents they let in, and nobody else.
 - A grant for one artifact, which a guest can have too, is for reading only.
+  Grants do not open what belongs to a room.
 
 Whoever may read it by its scope may change it, so check `updated_by` and the
 revisions to see whose text it is. `source_room_id` links an artifact to a room
-that the publisher has access to. A change withdraws the artifact from a
+that the publisher has access to. What is made in a direct message has the scope
+of that room (400 `dm_scope_required`) and keeps it (400 `dm_scope_fixed`).
+
+`GET /v1/artifacts` lists what belongs to a room only for
+`?scope=room:<room_id>`, also for those who read the room. So a search among the
+other artifacts never carries something out of a conversation.
+
+A change withdraws the artifact from a
 [front desk](team-sharing.md) that published it. Review the new text and
 register it again.
 
@@ -78,6 +93,11 @@ The answer is 201 with `{"media_id":"med_example","sha256":"...",
 (413 `media_too_large`). An empty body is refused (400 `empty_media`), and so
 is a form (415 `raw_bytes_required`). Guests cannot upload. The same bytes are
 stored once, and get the same `media_id` whoever sends them with the same type.
+
+`POST /v1/media?room_id=<room_id>` sends the file to a room instead. Only those
+who read the room can open it, and everybody else gets 403 `media_forbidden`. It
+always gets a `media_id` of its own, and only an artifact of that room can show
+it.
 
 Put the ID into `media_id` of an artifact, or name it in the content, for
 example as `![Plan](/v1/media/med_example)`. An artifact without content of its
@@ -110,10 +130,13 @@ data: {"artifact_id":"art_example","org_id":"org_example","revision":2,...}
 
 - `artifact_created` and `artifact_updated` carry `artifact_id`, `org_id`,
   `revision`, `updated_at`, `updated_by`, `title`, `content_type`, `media_id`,
-  `sha256` and `source_room_id`. Fetch the artifact for its content.
+  `sha256` and `source_room_id`. Fetch the artifact for its content. Of what
+  belongs to a room, `title`, `content_type`, `media_id` and `sha256` are `null`.
 - `room_notice` carries `org_id`, `room_id`, `notice`, `seq` and `ts_ms`. The
   notice is `created`, `message`, `stopped` or `resumed`. With `message`, `seq`
   is the number of the message, and otherwise `null`. Read the text in the room.
+- `dm_updated` and `member_updated` are described in the
+  [specification](../../contract/org/SPEC.md#direct-messages).
 
 Keep the last `id`, and send it as `Last-Event-ID` when you connect again. All
 that came after it follows in order. `?after_seq=<id>` does the same. Without
@@ -135,4 +158,5 @@ again on return, so compare `revision` here as well.
 The files are in `media` in the data directory, next to `org.db`. Back them up
 together. Revisions and events are kept for good, and each revision holds its
 whole content. The [audit log](../../contract/org/SPEC.md) records
-`artifact.create`, `artifact.update` and `media.upload`.
+`artifact.create`, `artifact.update` and `media.upload`, with a hash of the
+content except for what belongs to a room.
