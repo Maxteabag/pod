@@ -325,9 +325,13 @@ def whole_call(case: Case, media: str) -> None:
     case.same("the phone gets one push of the kind that rings", [["pg1.bob-voip", "voip", "10"]],
               [[one["grant"], one["push"]["pushType"], one["push"]["priority"]] for one in pushes])
     call = the_call(alice, call_id)
+    # The relay takes no push that ends more than 45 seconds ahead, by its own clock. So the push
+    # ends up to a second before the call stops ringing, and never after it.
+    ends = pushes[0]["push"]["payload"]["expires_at"]
+    case.within("the push ends before the ringing does, by ms", 1000, call["expires_at"] - ends)
     case.same("what the push says, and nothing more", {
         "kind": "org-call", "org_id": call["org_id"], "origin": "https://org-alpha.example.test", "call_id": call_id,
-        "room_id": room, "caller_name": "alice", "media": media, "expires_at": call["expires_at"],
+        "room_id": room, "caller_name": "alice", "media": media, "expires_at": ends,
     }, pushes[0]["push"]["payload"])
 
     # bob answers on the phone.
