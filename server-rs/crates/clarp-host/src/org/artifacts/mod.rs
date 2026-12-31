@@ -47,7 +47,7 @@ pub(super) use changed::{
 };
 pub(super) use in_message::in_message;
 pub(super) use outgoing::words_there;
-pub(super) use routes::routes;
+pub(super) use routes::{published, routes};
 pub(crate) use serve::SAID_TO_BE;
 use settle::{Asking, Work};
 use theirs::Theirs;
@@ -145,7 +145,9 @@ impl Desk {
     /// Whether it has to be looked at once more; it is over where it has not.
     fn goes_on(&self, artifact_id: &str, must: bool) -> bool {
         let mut busy = held(&self.busy);
-        let more = busy.get_mut(artifact_id).is_some_and(|busy| std::mem::take(&mut busy.more));
+        let more = busy
+            .get_mut(artifact_id)
+            .is_some_and(|busy| std::mem::take(&mut busy.more));
         if !must && !more {
             busy.remove(artifact_id);
         }
@@ -162,7 +164,12 @@ pub fn start(app: &App) {
     if app.org.desk().news.set(news).is_err() {
         return;
     }
-    for folder in app.org.all().iter().filter_map(|org| app.org.folder(&org.org_id())) {
+    for folder in app
+        .org
+        .all()
+        .iter()
+        .filter_map(|org| app.org.folder(&org.org_id()))
+    {
         media::sweep(&folder);
     }
     look(app, |_| true);
@@ -182,9 +189,11 @@ pub(super) fn links(app: &App) -> Vec<(String, OrgLink)> {
     let mut found = Vec::new();
     for member in &app.fleet.directory().members {
         let view = member.agent.view();
-        let links = view.books.artifacts.artifacts().filter_map(|artifact| {
-            Some((artifact.artifact_id.clone(), link_of(artifact)?))
-        });
+        let links = view
+            .books
+            .artifacts
+            .artifacts()
+            .filter_map(|artifact| Some((artifact.artifact_id.clone(), link_of(artifact)?)));
         found.extend(links);
     }
     found
@@ -199,7 +208,13 @@ pub(super) fn look(app: &App, which: impl Fn(&str) -> bool) {
             desk.hears(&artifact_id, ANY);
         }
     }
-    for org_id in app.org.all().iter().map(|org| org.org_id()).filter(|org_id| which(org_id)) {
+    for org_id in app
+        .org
+        .all()
+        .iter()
+        .map(|org| org.org_id())
+        .filter(|org_id| which(org_id))
+    {
         for artifact_id in theirs::waiting(&app.org, &org_id) {
             desk.hears(&artifact_id, ANY);
         }
@@ -217,18 +232,30 @@ pub(super) async fn caught_up(
     let mut there = revisions(listed);
     let (org_id, desk) = (org.org_id(), app.org.desk());
     let mut own = BTreeSet::new();
-    for (artifact_id, link) in links(app).into_iter().filter(|(_, link)| link.org_id == org_id) {
+    for (artifact_id, link) in links(app)
+        .into_iter()
+        .filter(|(_, link)| link.org_id == org_id)
+    {
         let known = there.get(&link.org_artifact_id) == Some(&link.revision);
         if link.waits() || !known {
             desk.hears(&artifact_id, ANY);
         }
         own.insert(link.org_artifact_id);
     }
-    let (theirs, files) = (Theirs::of(&app.org, &org_id)?, media::Files::of(&app.org, &org_id)?);
+    let (theirs, files) = (
+        Theirs::of(&app.org, &org_id)?,
+        media::Files::of(&app.org, &org_id)?,
+    );
     let kept = theirs.ids().into_iter().chain(files.artifacts());
-    let kept: BTreeMap<String, theirs::Known> =
-        kept.filter(|id| !own.contains(id)).map(|id| (id.clone(), theirs.get(&id))).collect();
-    for room in kept.values().filter_map(|known| known.room.as_deref()).collect::<BTreeSet<_>>() {
+    let kept: BTreeMap<String, theirs::Known> = kept
+        .filter(|id| !own.contains(id))
+        .map(|id| (id.clone(), theirs.get(&id)))
+        .collect();
+    for room in kept
+        .values()
+        .filter_map(|known| known.room.as_deref())
+        .collect::<BTreeSet<_>>()
+    {
         match access::in_room(org, room).await {
             Err(why) if why.passing() => return Err(why),
             of_it => there.extend(of_it.as_ref().map(revisions).unwrap_or_default()),
@@ -247,7 +274,8 @@ pub(super) async fn caught_up(
 /// Which revision each artifact of a list has.
 fn revisions(listed: &serde_json::Value) -> HashMap<String, u64> {
     let rows = listed["artifacts"].as_array().into_iter().flatten();
-    let of = |row: &serde_json::Value| Some((row["id"].as_str()?.to_owned(), row["revision"].as_u64()?));
+    let of =
+        |row: &serde_json::Value| Some((row["id"].as_str()?.to_owned(), row["revision"].as_u64()?));
     rows.filter_map(of).collect()
 }
 
@@ -260,9 +288,8 @@ pub(super) async fn heard(app: &App, org: &Arc<Membership>, news: &News) {
     };
     let org_id = org.org_id();
     let desk = app.org.desk();
-    let of_it = |(_, link): &(String, OrgLink)| {
-        link.org_id == org_id && link.org_artifact_id == *id
-    };
+    let of_it =
+        |(_, link): &(String, OrgLink)| link.org_id == org_id && link.org_artifact_id == *id;
     if let Some((artifact_id, _)) = links(app).into_iter().find(of_it) {
         return desk.hears(&artifact_id, revision);
     }

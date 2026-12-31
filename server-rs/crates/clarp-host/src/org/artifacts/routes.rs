@@ -3,6 +3,8 @@
 //! Everything that goes out is scrubbed. What comes back was written by others there: an agent is
 //! told so beside it, and one that works for the owner alone gets it as quoted data.
 
+use std::sync::Arc;
+
 use axum::extract::{Path, RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -13,8 +15,8 @@ use clarp_org::{Scrub, TakenOut, frame_tool_output};
 use serde_json::{Map, Value, json};
 
 use super::access::Reads;
-use super::media::{Files, valid};
 use super::meant::Meant;
+use super::media::{Files, valid};
 use super::names::{sent_back, shown_here};
 use super::outgoing::over_what_was_read;
 use super::settle::named_as_agent;
@@ -38,7 +40,10 @@ pub(in crate::org) fn routes() -> Router<App> {
         .route("/orgs/{org_id}/artifacts/{id}", get(read).put(change))
         .route("/orgs/{org_id}/artifacts/{id}/revisions", get(revisions))
         .route("/orgs/{org_id}/artifacts/{id}/restore", post(restore))
-        .route("/orgs/{org_id}/artifacts/{id}/sharing", get(readers).put(share_with))
+        .route(
+            "/orgs/{org_id}/artifacts/{id}/sharing",
+            get(readers).put(share_with),
+        )
         .route("/orgs/{org_id}/artifacts/{id}/media", get(own_file))
         .route("/orgs/{org_id}/artifacts/{id}/media/{media_id}", get(file))
         .route("/orgs/{org_id}/pull", post(bring))
@@ -85,10 +90,20 @@ async fn list(
         if let Some((_, local)) = here.iter().find(|(there, _)| *there == id) {
             fields.insert("local_id".to_owned(), json!(local));
         } else if kept.contains(&id) {
-            fields.extend(theirs::beside_it(&app, &asker, &org_id, &id).into_iter().flatten());
+            fields.extend(
+                theirs::beside_it(&app, &asker, &org_id, &id)
+                    .into_iter()
+                    .flatten(),
+            );
         }
     }
-    Ok(told(&asker, &reads, &org_id, "artifacts of the organization", listed))
+    Ok(told(
+        &asker,
+        &reads,
+        &org_id,
+        "artifacts of the organization",
+        listed,
+    ))
 }
 
 /// What the artifacts of this computer that are shared there are called here, by the ids they have
@@ -98,7 +113,9 @@ pub(super) fn names_here(app: &App, asker: &Asker, org_id: &str) -> Vec<(String,
         let holder = crate::library::holder_of(app, id);
         holder.is_some_and(|holder| may_read(&asker.0, &holder.record))
     };
-    let of_it = links(app).into_iter().filter(|(_, link)| link.org_id == org_id);
+    let of_it = links(app)
+        .into_iter()
+        .filter(|(_, link)| link.org_id == org_id);
     of_it
         .filter(|(id, link)| !link.org_artifact_id.is_empty() && is_theirs(id))
         .map(|(id, link)| (link.org_artifact_id, id))
@@ -138,7 +155,11 @@ async fn read(
         if let Some(here) = here.filter(|here| may_read(&asker.0, &here.member.record)) {
             fields.insert("local_id".to_owned(), json!(here.artifact.artifact_id));
         } else if meant.here.is_none() {
-            fields.extend(theirs::beside_it(&app, &asker, &org_id, &meant.id).into_iter().flatten());
+            fields.extend(
+                theirs::beside_it(&app, &asker, &org_id, &meant.id)
+                    .into_iter()
+                    .flatten(),
+            );
         }
     }
     let what = "an artifact of the organization";
@@ -146,7 +167,9 @@ async fn read(
     let own = artifact["media_id"].as_str().filter(|id| valid(id));
     let plain = json!({ "media_id": own, "files": ids_and_sizes(&artifact) });
     let Json(mut said) = told(&asker, &reads, &org_id, what, artifact);
-    if let (Reads::Published, Some(fields), Value::Object(plain)) = (reads, said.as_object_mut(), plain) {
+    if let (Reads::Published, Some(fields), Value::Object(plain)) =
+        (reads, said.as_object_mut(), plain)
+    {
         fields.extend(plain);
     }
     Ok(Json(said))
@@ -154,7 +177,8 @@ async fn read(
 
 fn ids_and_sizes(artifact: &Value) -> Vec<Value> {
     let rows = artifact["files"].as_array().into_iter().flatten();
-    rows.map(|row| json!({ "media_id": row["media_id"], "size_bytes": row["size_bytes"] })).collect()
+    rows.map(|row| json!({ "media_id": row["media_id"], "size_bytes": row["size_bytes"] }))
+        .collect()
 }
 
 /// `GET /orgs/{org_id}/artifacts/{id}/revisions?before=&limit=`: who changed it when, the newest
@@ -286,7 +310,11 @@ pub(super) fn for_whom(server: &Server, fields: &mut Map<String, Value>) -> Resu
     if fields.contains_key("scope") {
         return Ok(());
     }
-    let room = fields.get("source_room_id").and_then(Value::as_str).unwrap_or_default().trim();
+    let room = fields
+        .get("source_room_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim();
     let scope = if fields.contains_key("members") {
         "private".to_owned()
     } else if !room.is_empty() && rooms::is_between_two(server, room)? {
@@ -309,9 +337,23 @@ async fn create(
 ) -> Result<Response, ApiError> {
     asker.may(&app, Wants::Into(&org_id))?;
     let given = fields(&body)?;
-    if text(&given, "title").is_empty() || text(&given, "content").is_empty() {
+    let org = org_of(&app, &org_id)?;
+    let agent = asker.agent(&app);
+    let (made, taken_out) = published(&app, &org, agent.as_deref(), &given).await?;
+    Ok((StatusCode::CREATED, Json(done(made, &taken_out))).into_response())
+}
+
+/// Publishes something new: as this agent, or as the owner themselves where none is named. Answers
+/// it as it is there, and what was taken out of it.
+pub(in crate::org) async fn published(
+    app: &App,
+    org: &Arc<Membership>,
+    agent: Option<&Member>,
+    given: &Map<String, Value>,
+) -> Result<(Value, TakenOut), OrgRefusal> {
+    if text(given, "title").is_empty() || text(given, "content").is_empty() {
         let why = "An artifact has a title and content.";
-        return Err(OrgRefusal::new(400, "missing_content", why).into());
+        return Err(OrgRefusal::new(400, "missing_content", why));
     }
     let keys = [
         "title",
@@ -324,14 +366,13 @@ async fn create(
         "members",
         "source_room_id",
     ];
-    let (mut fields, taken_out) = outgoing(&given, &keys, Scrub::Everything)?;
-    let agent = asker.agent(&app);
+    let (mut fields, taken_out) = outgoing(given, &keys, Scrub::Everything)?;
     // Known by its name to those it works with; the owner's own agent is theirs to tell of.
-    if let Some(agent) = agent.as_ref().filter(|agent| agent.record.org_id.is_some()) {
+    if let Some(agent) = agent.filter(|agent| agent.record.org_id.is_some()) {
         fields.insert("source_agent".into(), json!(agent.record.persona));
     }
-    let org = org_of(&app, &org_id)?;
-    may_put_there(&app, &org, agent.as_deref(), &fields).await?;
+    may_put_there(app, org, agent, &fields).await?;
+    let (org, by) = (org.clone(), by(agent));
     let made = beside(move || {
         let refs = org.card()?.refs;
         let only_later = ["version_label", "scope_role", "members"];
@@ -340,10 +381,10 @@ async fn create(
         }
         let server = org.server();
         for_whom(&server, &mut fields)?;
-        fields.extend(by(agent.as_deref()).filter(|_| refs));
+        fields.extend(by.filter(|_| refs));
         server.post("/v1/artifacts", &Value::Object(fields))
     });
-    Ok((StatusCode::CREATED, Json(done(made.await?, &taken_out))).into_response())
+    Ok((made.await?, taken_out))
 }
 
 /// `PUT /orgs/{org_id}/artifacts/{id}` `{title, summary, content, content_type, version_label,
@@ -366,7 +407,13 @@ async fn change(
                    top of that one alone.";
         return Err(OrgRefusal::new(428, "revision_required", why).into());
     };
-    let keys = ["title", "summary", "content", "content_type", "version_label"];
+    let keys = [
+        "title",
+        "summary",
+        "content",
+        "content_type",
+        "version_label",
+    ];
     let (mut fields, mut taken_out) = outgoing(&given, &keys, Scrub::AllButContactDetails)?;
     if fields.is_empty() {
         let why = "Say what to change: a title, a summary, content, a content type or the name of \
@@ -410,7 +457,10 @@ async fn change(
             fields.insert("on_conflict".to_owned(), json!("merge"));
             fields.extend(by(agent.as_deref()));
         }
-        Ok((server.put_over(&path, &Value::Object(fields), expected)?, details))
+        Ok((
+            server.put_over(&path, &Value::Object(fields), expected)?,
+            details,
+        ))
     });
     let made = made.await;
     meant.changed(&app);
@@ -429,7 +479,12 @@ async fn restore(
 ) -> Result<Json<Value>, ApiError> {
     asker.may(&app, Wants::Out(&org_id))?;
     let given = fields(&body)?;
-    let number = |name: &str| given.get(name).and_then(Value::as_u64).filter(|number| *number > 0);
+    let number = |name: &str| {
+        given
+            .get(name)
+            .and_then(Value::as_u64)
+            .filter(|number| *number > 0)
+    };
     let Some(revision) = number("revision") else {
         let why = "Say which revision to bring back (revision).";
         return Err(OrgRefusal::new(400, "invalid_revision", why).into());
@@ -464,7 +519,9 @@ async fn bring(
     asker: Asker,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    Ok(Json(pull::pull(&app, &asker, &org_id, &fields(&body)?).await?))
+    Ok(Json(
+        pull::pull(&app, &asker, &org_id, &fields(&body)?).await?,
+    ))
 }
 
 /// `GET /orgs/{org_id}/artifacts/{id}/sharing`: who can read it.
@@ -484,5 +541,7 @@ async fn share_with(
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
     let asked = fields(&body)?;
-    Ok(Json(sharing::change(&app, &asker, &org_id, &id, &asked).await?))
+    Ok(Json(
+        sharing::change(&app, &asker, &org_id, &id, &asked).await?,
+    ))
 }
