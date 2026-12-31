@@ -1,4 +1,5 @@
 use crate::crypto::{now_ms, random_token_hex, sha256_hex};
+use crate::devices::DeviceKind;
 use crate::error::ApiError;
 use crate::models::Role;
 use crate::{AppState, Db};
@@ -23,6 +24,10 @@ pub struct Principal {
     pub display_name: String,
     pub role: Role,
     pub device_id: Option<String>,
+    /// What holds the device. A Host token is not a device.
+    pub device_kind: DeviceKind,
+    /// From when on the device reads direct messages. `None`: not at all.
+    pub private_from_ms: Option<i64>,
     pub host_id: Option<String>,
     pub is_runner: bool,
     pub groups: Vec<String>,
@@ -214,18 +219,25 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
 
     match kind.as_str() {
         "access" | "host" => {
+            let (mut device_kind, mut private_from_ms) = (DeviceKind::Unknown, None);
             if kind == "access" {
                 if let Some(ref dev_id) = device_id {
-                    let dev_revoked: Option<i64> = conn
-                        .prepare_cached("SELECT revoked FROM devices WHERE id = ?1")?
-                        .query_row(params![dev_id], |row| row.get(0))
+                    let device: Option<(i64, String, Option<i64>)> = conn
+                        .prepare_cached(
+                            "SELECT revoked, kind, private_from_ms FROM devices WHERE id = ?1",
+                        )?
+                        .query_row(params![dev_id], |row| {
+                            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                        })
                         .optional()?;
-                    if dev_revoked != Some(0) {
+                    let Some((0, kind, from)) = device else {
                         return Err(ApiError::unauthorized(
                             "device_revoked",
                             "device is revoked",
                         ));
-                    }
+                    };
+                    device_kind = DeviceKind::from_column(&kind);
+                    private_from_ms = device_kind.reads_from(from);
                 }
             }
             let uid = user_id.ok_or_else(|| {
@@ -270,6 +282,8 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
                 display_name,
                 role,
                 device_id,
+                device_kind,
+                private_from_ms,
                 host_id,
                 is_runner: false,
                 groups,
@@ -301,6 +315,8 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
                 display_name: name,
                 role: Role::Member,
                 device_id: None,
+                device_kind: DeviceKind::Unknown,
+                private_from_ms: None,
                 host_id: Some(rid),
                 is_runner: true,
                 groups,
@@ -408,6 +424,28 @@ impl Session {
         Ok(p)
     }
 
+    /// The member themselves, in an app of theirs that may read their direct messages. Neither a
+    /// Host nor a device that somebody else let in stands for a person.
+    pub fn person(&self, conn: &Connection) -> Result<Principal, ApiError> {
+        let p = Self::require_app(self.principal(conn)?)?;
+        if p.private_from_ms.is_none() {
+            return Err(device_not_approved());
+        }
+        Ok(p)
+    }
+
+    /// An app that the member holds, whether or not they have allowed it anything yet.
+    pub fn require_app(p: Principal) -> Result<Principal, ApiError> {
+        match p.device_kind {
+            DeviceKind::App => Ok(p),
+            DeviceKind::Unknown if p.is_human() => Err(app_update_required()),
+            _ => Err(ApiError::forbidden(
+                "person_required",
+                "only a person's own app can do this",
+            )),
+        }
+    }
+
     pub fn admin(&self, conn: &Connection) -> Result<Principal, ApiError> {
         let p = self.human(conn)?;
         if !p.is_org_admin() {
@@ -418,6 +456,22 @@ impl Session {
         }
         Ok(p)
     }
+}
+
+/// The member is not wrong about who they are. The device has to say what it is, or somebody has to
+/// speak for it, so both are told apart from having no right.
+pub fn app_update_required() -> ApiError {
+    ApiError::forbidden(
+        "app_update_required",
+        "update the app to read direct messages",
+    )
+}
+
+pub fn device_not_approved() -> ApiError {
+    ApiError::forbidden(
+        "device_not_approved",
+        "allow this device on one that you already use",
+    )
 }
 
 pub fn issue_device_tokens(
@@ -498,8 +552,8 @@ pub fn create_test_user_and_token(
 
         let device_id = format!("dev_{}", uuid::Uuid::new_v4().simple());
         conn.execute(
-            "INSERT INTO devices (id, user_id, name, revoked, created_at)
-             VALUES (?1, ?2, 'test-device', 0, ?3)",
+            "INSERT INTO devices (id, user_id, name, revoked, created_at, kind)
+             VALUES (?1, ?2, 'test-device', 0, ?3, 'app')",
             params![device_id, user_id, now],
         )?;
         let (access_token, _) = issue_device_tokens(conn, &user_id, &device_id)?;

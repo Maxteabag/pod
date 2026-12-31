@@ -8,6 +8,7 @@ use axum::Router;
 use futures_util::stream::{self, Stream};
 use org_core::auth::Session;
 use org_core::events::last_place;
+use org_core::people::MEMBER_UPDATED;
 use org_core::{artifacts, ApiError, AppState, Principal};
 use rusqlite::{params, Connection};
 use serde::Deserialize;
@@ -37,17 +38,25 @@ struct Logged {
     event_type: String,
     artifact_id: Option<String>,
     room_id: Option<String>,
+    /// The only member who hears it, on the devices that are theirs.
+    audience: Option<String>,
     data: String,
 }
 
 impl Logged {
     fn is_for(&self, conn: &Connection, reader: &Principal) -> Result<bool, ApiError> {
+        if let Some(member) = &self.audience {
+            if *member != reader.user_id || !reader.is_human() {
+                return Ok(false);
+            }
+        }
         if let Some(artifact) = &self.artifact_id {
             return artifacts::is_readable(conn, reader, artifact);
         }
         match &self.room_id {
             Some(room) => Ok(org_rooms::may_enter(conn, reader, room)? == Some(true)),
-            None => Ok(false),
+            // Of a type that this server does not know, nobody can say whom it is for.
+            None => Ok(self.event_type == MEMBER_UPDATED && !reader.is_external_guest()),
         }
     }
 }
@@ -62,7 +71,7 @@ enum Next {
 /// The first event after `place` that is for this reader.
 fn look(conn: &Connection, reader: &Principal, place: i64) -> Result<Next, ApiError> {
     let mut stmt = conn.prepare_cached(
-        "SELECT seq, event_type, artifact_id, room_id, data_json FROM org_events
+        "SELECT seq, event_type, artifact_id, room_id, audience_user_id, data_json FROM org_events
          WHERE seq > ?1 ORDER BY seq LIMIT ?2",
     )?;
     let mut rows = stmt.query(params![place, PASSED_OVER])?;
@@ -73,7 +82,8 @@ fn look(conn: &Connection, reader: &Principal, place: i64) -> Result<Next, ApiEr
             event_type: row.get(1)?,
             artifact_id: row.get(2)?,
             room_id: row.get(3)?,
-            data: row.get(4)?,
+            audience: row.get(4)?,
+            data: row.get(5)?,
         };
         if event.is_for(conn, reader)? {
             return Ok(Next::Told(event));

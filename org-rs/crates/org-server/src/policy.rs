@@ -20,7 +20,6 @@ use serde_json::{json, Value};
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/v1/me", get(get_me))
         .merge(crate::members::router())
         .route("/v1/groups", post(create_group).get(groups))
         .route("/v1/groups/{slug}/members", post(add_group_member))
@@ -31,31 +30,6 @@ pub fn router() -> Router<AppState> {
         )
         .merge(skills::router())
         .merge(effective::router())
-}
-
-async fn get_me(State(state): State<AppState>, session: Session) -> Result<Json<Value>, ApiError> {
-    let (principal, admin_group_ids) = session.read(&state.db, |conn, principal| {
-        let mut stmt = conn.prepare(
-            "SELECT group_id FROM group_members WHERE user_id = ?1 AND is_group_admin = 1 ORDER BY group_id ASC",
-        )?;
-        let mut rows = stmt.query(params![principal.user_id])?;
-        let mut ids = Vec::new();
-        while let Some(row) = rows.next()? {
-            ids.push(row.get::<_, String>(0)?);
-        }
-        Ok((principal, ids))
-    })?;
-
-    Ok(Json(json!({
-        "id": principal.user_id,
-        "user_id": principal.user_id,
-        "email": principal.email,
-        "display_name": principal.display_name,
-        "role": principal.role,
-        "groups": principal.groups,
-        "admin_groups": principal.admin_groups,
-        "group_admin_group_ids": admin_group_ids,
-    })))
 }
 
 #[derive(Debug, Deserialize)]

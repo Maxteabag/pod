@@ -10,7 +10,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures_util::{stream, StreamExt};
 use org_core::auth::Session;
-use org_core::media::MAX_MEDIA_BYTES;
+use org_core::media::{Received, MAX_MEDIA_BYTES};
 use org_core::{artifacts, now_ms, record_audit, ApiError, AppState, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
@@ -146,6 +146,32 @@ fn too_large() -> ApiError {
     )
 }
 
+/// The ID of these bytes as a file of this type. The same bytes sent before have one already.
+pub(crate) fn name(
+    conn: &Connection,
+    received: &Received,
+    content_type: &str,
+) -> Result<String, ApiError> {
+    let new_id = format!("med_{}", uuid::Uuid::new_v4().simple());
+    conn.execute(
+        "INSERT INTO media_blobs (id, sha256, size_bytes, content_type, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(sha256, content_type) DO NOTHING",
+        params![
+            new_id,
+            received.sha256,
+            received.size_bytes,
+            content_type,
+            now_ms()
+        ],
+    )?;
+    let id = conn.query_row(
+        "SELECT id FROM media_blobs WHERE sha256 = ?1 AND content_type = ?2",
+        [&received.sha256, content_type],
+        |row| row.get(0),
+    )?;
+    Ok(id)
+}
+
 async fn upload(
     State(state): State<AppState>,
     session: Session,
@@ -181,23 +207,7 @@ async fn upload(
 
     let media = session.write(&state.db, |conn, principal| {
         authorize_upload(&principal)?;
-        let new_id = format!("med_{}", uuid::Uuid::new_v4().simple());
-        conn.execute(
-            "INSERT INTO media_blobs (id, sha256, size_bytes, content_type, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(sha256, content_type) DO NOTHING",
-            params![
-                new_id,
-                received.sha256,
-                received.size_bytes,
-                content_type,
-                now_ms()
-            ],
-        )?;
-        let id: String = conn.query_row(
-            "SELECT id FROM media_blobs WHERE sha256 = ?1 AND content_type = ?2",
-            [&received.sha256, &content_type],
-            |row| row.get(0),
-        )?;
+        let id = name(conn, &received, &content_type)?;
         conn.execute(
             "INSERT OR IGNORE INTO media_uploads (media_id, user_id) VALUES (?1, ?2)",
             [&id, &principal.user_id],
@@ -238,6 +248,40 @@ async fn upload(
     ))
 }
 
+/// Removes the row of a file that nobody refers to any more: no artifact, no sender and no member
+/// whose picture it is. The answer is the hash of the bytes that may go, for [`discard`].
+pub(crate) fn forget(conn: &Connection, id: &str) -> Result<Option<String>, ApiError> {
+    let forgotten = conn
+        .prepare_cached(
+            "DELETE FROM media_blobs WHERE id = ?1
+             AND NOT EXISTS (SELECT 1 FROM media_uploads WHERE media_id = ?1)
+             AND NOT EXISTS (SELECT 1 FROM artifact_media WHERE media_id = ?1)
+             AND NOT EXISTS (SELECT 1 FROM users WHERE avatar_media_id = ?1)
+             RETURNING sha256",
+        )?
+        .query_row([id], |row| row.get(0))
+        .optional()?;
+    Ok(forgotten)
+}
+
+/// Takes bytes off the disk once it is final that their row is gone. Were it one step with the
+/// row, a commit that fails would leave a name without its file.
+pub(crate) fn discard(state: &AppState, sha256: Option<String>) -> Result<(), ApiError> {
+    let Some(sha256) = sha256 else {
+        return Ok(());
+    };
+    state.db.write(|conn| {
+        // Somebody may have sent the same bytes since.
+        let named = conn
+            .prepare_cached("SELECT 1 FROM media_blobs WHERE sha256 = ?1")?
+            .exists([&sha256])?;
+        if !named {
+            state.media.remove(&sha256)?;
+        }
+        Ok(())
+    })
+}
+
 async fn download(
     State(state): State<AppState>,
     session: Session,
@@ -247,11 +291,18 @@ async fn download(
     let media = session
         .read(&state.db, |conn, principal| readable(conn, &principal, &id))?
         .ok_or_else(not_found)?;
+    serve(&state, media, &headers, "private, immutable").await
+}
+
+/// The bytes of a file, unless the client has them already.
+pub(crate) async fn serve(
+    state: &AppState,
+    media: Media,
+    headers: &HeaderMap,
+    cache: &'static str,
+) -> Result<Response, ApiError> {
     let etag = format!("\"{}\"", media.sha256);
-    let kept = [
-        (ETAG, etag.clone()),
-        (CACHE_CONTROL, "private, immutable".to_string()),
-    ];
+    let kept = [(ETAG, etag.clone()), (CACHE_CONTROL, cache.to_string())];
     let known = headers.get(IF_NONE_MATCH).and_then(|v| v.to_str().ok());
     if known.is_some_and(|known| crate::policy::etag_matches(known, &etag)) {
         return Ok((StatusCode::NOT_MODIFIED, kept).into_response());

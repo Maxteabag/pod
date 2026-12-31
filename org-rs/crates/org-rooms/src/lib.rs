@@ -546,7 +546,8 @@ async fn get_peer_card(
             "artifact_revisions",
             "media",
             "org_events",
-            "signed_bundles"
+            "signed_bundles",
+            "member_profiles"
         ]
     })))
 }

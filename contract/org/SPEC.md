@@ -211,3 +211,39 @@ five operations. The personal Host contract is independent of this API.
 Writes require the quoted `If-Match` value returned by the posture read.
 See [the profile schema and evidence contract](../../org-rs/docs/compliance.md)
 for examples, failure handling, verification and limits.
+
+## Members, profiles and devices
+
+Every request, answer and refusal of this section has an example in [`fixtures/people-v1`](fixtures/README.md).
+A server that has it names `member_profiles` among the capabilities of its peer card.
+
+### Profiles
+
+- `GET /v1/me` -> the fields of a member, below, and `email`, `admin_groups` and `group_admin_group_ids`, which nobody else is told. `ETag` is the quoted `profile_revision`. A shared runner gets `"kind":"runner"`.
+- `PATCH /v1/me` -> `{"display_name":"...","bio":"..."}`, either or both, with `If-Match`. `200` is the profile with its new `ETag`. `428 revision_required` without the header, `412 stale_revision` with the current `profile_revision` where it was changed meanwhile, `400 invalid_revision`, `invalid_display_name`, `invalid_bio` or `empty_patch`.
+- `GET /v1/members?q=&after=&limit=` -> `{"members":[...],"next_after":null}`: the active members, by name and then ID, at most 200 at a time. `next_after` goes back as `after` (`400 invalid_paging` for one that is not from this list). Members and Hosts may ask, guests get `403 guest_forbidden`.
+- `GET /v1/members/:id` -> one member. A guest may ask for those they share a room with. Anybody else, and an ID that does not exist, is `404 member_not_found`. A former member still answers, with `"status":"inactive"`, so that what they wrote keeps its name.
+- A member: `user_id`, `kind` (always `human` today; others may come), `display_name`, `bio`, `role`, `status` (`active` or `inactive`), `groups`, `avatar_media_id`, `avatar_url` (relative to the organization's address, or `null`), `profile_revision`.
+- A name has 1 to 80 characters and a bio at most 280, counted as Unicode scalar values. Neither may hold control, bidirectional or zero-width characters, except line breaks and tabs in a bio.
+- A name that the member chose stays. OIDC and SCIM set it only until then.
+- A message keeps the name that it was signed with. Clients show the current name of `from_user_id`.
+
+### Avatars
+
+- `PUT /v1/me/avatar` takes the bytes of a JPEG, PNG or WebP image, at most 5 MiB and 40 megapixels, and answers with the profile. What it is, its content decides, and not the header: `415 unsupported_image`, `413 image_too_large`. The server turns it upright, cuts out the middle square and stores a JPEG of 512 by 512. The original and its metadata are not kept.
+- `DELETE /v1/me/avatar` -> the profile without one.
+- `GET /v1/members/:id/avatar` -> the image, with `ETag` and `Cache-Control: private, max-age=86400`, for whoever may see the member. `404 avatar_not_found` where there is none. `avatar_url` changes with the picture.
+
+### `member_updated`
+
+`GET /v1/events` tells every member, and no guest, `{"org_id","user_id","profile_revision","change":"profile|role|joined|left"}`. It holds neither a name nor a bio. Whoever hears it reads the member again.
+
+### Devices
+
+- `POST /v1/auth/bootstrap`, `/join`, `/refresh` and `/oidc/callback` take `"device_kind":"app"` or `"host"` (`400 invalid_device_kind`) and answer with `device_kind` and `private_from_ms`. An app sends it at every refresh. A device that has never said is `unknown`. `unknown` may become either and `app` may become `host`. A `host` stays one.
+- `private_from_ms` says from when on the device reads direct messages: `0` for all of them, a time for what came since, `null` for none.
+- It is `null` on a device that was signed in with an administrator's code for somebody who was a member already, and at the first OIDC sign-in that finds an account which was used before. Everything else on such a device works.
+- `GET /v1/me/devices` -> `{"devices":[{"device_id","name","kind","current","approved","private_from_ms","created_at"}]}`.
+- `POST /v1/me/devices/:id/approve`, from an approved app of the same member, lets the device read what the approving one reads. `409 device_is_host` for a Host, `404 device_not_found`.
+- `POST /v1/me/devices/start-fresh`, from the waiting app itself, lets it read what comes from now on. `409 approved_device_exists` while another approved device of the member is signed in.
+- **Limit:** whoever controls the organization's identity provider or the server's disk can still act as a member. This keeps the ordinary administration API from doing it.

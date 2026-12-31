@@ -84,6 +84,15 @@ impl MediaStore {
         Ok(())
     }
 
+    /// Takes a file off the disk. The caller has the writer reserved and has seen that nothing
+    /// names it any more, so nobody is putting the same bytes there at this moment.
+    pub fn remove(&self, sha256: &str) -> io::Result<()> {
+        match fs::remove_file(self.path(sha256)) {
+            Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
+            removed => removed,
+        }
+    }
+
     /// Fails where the file is missing or is not whole.
     pub async fn read(&self, sha256: &str, size_bytes: u64) -> io::Result<File> {
         let file = File::open(self.path(sha256)).await?;

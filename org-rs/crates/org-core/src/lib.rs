@@ -5,6 +5,7 @@ pub mod control;
 pub mod crypto;
 pub mod db;
 pub mod desk_cards;
+pub mod devices;
 pub mod error;
 pub mod events;
 pub mod group_slug;
@@ -12,6 +13,7 @@ pub mod hub;
 pub mod media;
 pub mod models;
 pub mod net;
+pub mod people;
 
 pub use audit::{record_audit, verify_audit_chain, AuditEntry, GENESIS_HASH};
 pub use auth::{
@@ -26,6 +28,7 @@ pub use crypto::{
 pub use db::{
     bump_policy_revision_conn, current_policy_revision_conn, get_meta_conn, set_meta_conn, Db,
 };
+pub use devices::{DeviceKind, NewDevice, SignedIn};
 pub use error::ApiError;
 pub use hub::{RoomEventHub, RoomSseEvent};
 pub use models::{

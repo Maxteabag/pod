@@ -408,6 +408,18 @@ fn prepare(conn: &Connection) -> Result<(), ApiError> {
     crate::group_slug::migrate(conn)
 }
 
+fn add_columns(conn: &Connection, alters: &[&str]) -> Result<(), ApiError> {
+    for sql in alters {
+        match conn.execute(sql, []) {
+            Ok(_) => {}
+            // The column is there already.
+            Err(err) if err.to_string().contains("duplicate column name") => {}
+            Err(err) => return Err(err.into()),
+        }
+    }
+    Ok(())
+}
+
 fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
     let alters = [
         "ALTER TABLE mcp_approvals ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0",
@@ -427,15 +439,18 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
         "ALTER TABLE artifacts ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE artifacts ADD COLUMN updated_by TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE artifacts ADD COLUMN media_id TEXT",
+        "ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE users ADD COLUMN avatar_media_id TEXT",
+        // 1: the member chose the name, and a directory leaves it alone.
+        "ALTER TABLE users ADD COLUMN display_name_own INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE users ADD COLUMN profile_revision INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE devices ADD COLUMN kind TEXT NOT NULL DEFAULT 'unknown'",
+        // From when on it reads direct messages. 0: all of them. NULL: none until approved.
+        "ALTER TABLE devices ADD COLUMN private_from_ms INTEGER DEFAULT 0",
+        // 1: the identity provider said who holds it.
+        "ALTER TABLE devices ADD COLUMN by_login INTEGER NOT NULL DEFAULT 0",
     ];
-    for sql in alters {
-        match conn.execute(sql, []) {
-            Ok(_) => {}
-            // The column is there already.
-            Err(err) if err.to_string().contains("duplicate column name") => {}
-            Err(err) => return Err(err.into()),
-        }
-    }
+    add_columns(conn, &alters)?;
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
     // A used legacy code is accepted history. A pending legacy code has no
     // durable binding to an existing account, so only allow new-user joins.
@@ -507,6 +522,17 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
     tx.execute_batch(include_str!("lifecycle.sql"))?;
     tx.execute_batch(include_str!("promotion.sql"))?;
     tx.execute_batch(include_str!("front_desk.sql"))?;
+    // Of tables that are made only just now, where the database is new.
+    add_columns(
+        &tx,
+        &[
+            // When set, only this member hears it.
+            "ALTER TABLE org_events ADD COLUMN audience_user_id TEXT",
+            // For devices.private_from_ms of a device that signs in by this issuer.
+            "ALTER TABLE login_issuers ADD COLUMN private_from_ms INTEGER DEFAULT 0",
+        ],
+    )?;
+    tx.execute_batch(include_str!("people.sql"))?;
     tx.commit()?;
     Ok(())
 }

@@ -1,0 +1,296 @@
+//! Compares what the server says with an example. An ID in an example is a name for one that the
+//! server makes: the first time it is met it is noted, and from then on it has to be the same one.
+use super::org::{Events, Org, Person, Reply, EVENTS};
+use regex::{Captures, Regex};
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+/// What is made anew each time. Only that there is something is compared.
+const MADE: [&str; 9] = [
+    "access_token",
+    "refresh_token",
+    "token",
+    "org_signature",
+    "public_key",
+    "message",
+    "ETag",
+    "next_after",
+    "sha256",
+];
+/// The first moment of 2026 in the examples. Whatever is this large is a time.
+const TIME: i64 = 1_600_000_000_000;
+
+pub struct Wire {
+    pub org: Org,
+    dir: PathBuf,
+    used: BTreeSet<String>,
+    people: BTreeMap<String, Person>,
+    names: BTreeMap<String, String>,
+    streams: BTreeMap<(String, String), Events>,
+    id: Regex,
+    version: Regex,
+}
+
+fn is_made_up(id: &str) -> bool {
+    id.ends_with("_unknown") || id.ends_with("_example")
+}
+
+impl Wire {
+    pub fn new(org: Org, dir: &str) -> Self {
+        let root = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../contract/org/fixtures"
+        );
+        let ids = "usr|dev|org|room|msg|art|med|call|seat|hst|code|after|pod_rt";
+        let mut wire = Self {
+            dir: PathBuf::from(root).join(dir),
+            used: BTreeSet::new(),
+            people: BTreeMap::new(),
+            names: BTreeMap::new(),
+            streams: BTreeMap::new(),
+            id: Regex::new(&format!(r"\b(?:{ids})_[a-z0-9_]+\b")).unwrap(),
+            version: Regex::new(r"\?v=[0-9a-f]{8}\b").unwrap(),
+            org,
+        };
+        wire.name("org_alpha", &wire.org.state.org_id.clone());
+        wire.sign_in("nobody", &Person::nobody());
+        wire
+    }
+
+    /// From now on this is what the examples mean by the name.
+    pub fn name(&mut self, name: &str, real: &str) {
+        self.names.insert(name.to_string(), real.to_string());
+    }
+
+    pub fn real(&self, name: &str) -> &str {
+        &self.names[name]
+    }
+
+    pub fn sign_in(&mut self, name: &str, person: &Person) {
+        // What the session before was listening to ended with it.
+        self.streams.retain(|(who, _), _| who != name);
+        self.people.insert(name.to_string(), person.clone());
+    }
+
+    pub fn person(&self, name: &str) -> &Person {
+        &self.people[name]
+    }
+
+    fn example(&mut self, file: &str) -> Value {
+        self.used.insert(format!("{file}.json"));
+        let path = self.dir.join(format!("{file}.json"));
+        let text = std::fs::read(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+        serde_json::from_slice(&text).unwrap()
+    }
+
+    /// A text of an example, as this server would say it.
+    fn filled(&self, text: &str) -> String {
+        let text = self.id.replace_all(text, |found: &Captures| {
+            let name = &found[0];
+            match self.names.get(name) {
+                Some(real) => real.clone(),
+                None if is_made_up(name) => name.to_string(),
+                None => panic!("the examples have not said yet what {name} is"),
+            }
+        });
+        let version = |_: &Captures| format!("?v={}", &self.names["med_avatar"][4..12]);
+        self.version.replace_all(&text, version).into_owned()
+    }
+
+    fn filled_body(&self, body: &Value) -> Value {
+        match body {
+            Value::String(text) => Value::String(self.filled(text)),
+            Value::Array(items) => items.iter().map(|item| self.filled_body(item)).collect(),
+            Value::Object(fields) => {
+                let filled = fields.iter().map(|(k, v)| (k.clone(), self.filled_body(v)));
+                Value::Object(filled.collect())
+            }
+            other => other.clone(),
+        }
+    }
+
+    /// Sends the request of an example and compares the answer, which it returns.
+    pub async fn exchange(&mut self, file: &str) -> Value {
+        let example = self.example(file);
+        let request = &example["request"];
+        let field = |name: &str| request[name].as_str().unwrap();
+        let who = self.people[example["as"].as_str().unwrap()].clone();
+        let mut ask = self
+            .org
+            .ask(field("method"), &self.filled(field("path")), &who);
+        for (name, value) in request["headers"].as_object().into_iter().flatten() {
+            ask = ask.header(name, &self.filled(value.as_str().unwrap()));
+        }
+        let reply = if let Some(name) = request["file"].as_str() {
+            self.used.insert(name.to_string());
+            ask.send(std::fs::read(self.dir.join(name)).unwrap()).await
+        } else if let Some(length) = request["bytes"].as_u64() {
+            ask.send(vec![0; length as usize]).await
+        } else if request["body"].is_null() {
+            ask.send("").await
+        } else {
+            ask.json(self.filled_body(&request["body"])).await
+        };
+        if let Err(why) = self.compare(&example["response"], &reply) {
+            panic!(
+                "{file}: {why}\nthe server said {}: {}",
+                reply.status,
+                reply.json()
+            );
+        }
+        reply.json()
+    }
+
+    fn compare(&mut self, expected: &Value, reply: &Reply) -> Result<(), String> {
+        if expected["status"] != reply.status {
+            return Err(format!("expected status {}", expected["status"]));
+        }
+        for (name, value) in expected["headers"].as_object().into_iter().flatten() {
+            let value = value.as_str().unwrap();
+            let got = reply.header(name);
+            let made = value.contains("etag_") && got.starts_with('"') && got.len() > 2;
+            if !made && got != value {
+                return Err(format!("expected {name}: {value}, got {got:?}"));
+            }
+        }
+        if let Some(size) = expected["image"].as_object() {
+            let image = image::load_from_memory(&reply.body).map_err(|err| err.to_string())?;
+            let same = size["width"] == image.width() && size["height"] == image.height();
+            return same.then_some(()).ok_or("another size".to_string());
+        }
+        if expected["body"].is_null() {
+            let empty = reply.body.is_empty();
+            return empty.then_some(()).ok_or("expected no body".to_string());
+        }
+        let mut names = self.names.clone();
+        self.same("", &expected["body"], &reply.json(), &mut names)?;
+        self.names = names;
+        Ok(())
+    }
+
+    fn same(
+        &self,
+        at: &str,
+        expected: &Value,
+        got: &Value,
+        names: &mut BTreeMap<String, String>,
+    ) -> Result<(), String> {
+        let differs = || Err(format!("{at}: expected {expected}, got {got}"));
+        let key = at.rsplit('.').next().unwrap_or_default();
+        match (expected, got) {
+            (Value::Object(fields), Value::Object(others)) => {
+                let names_of = |fields: &serde_json::Map<String, Value>| {
+                    fields.keys().cloned().collect::<BTreeSet<_>>()
+                };
+                if names_of(fields) != names_of(others) {
+                    return differs();
+                }
+                for (name, value) in fields {
+                    self.same(&format!("{at}.{name}"), value, &others[name], names)?;
+                }
+                Ok(())
+            }
+            (Value::Array(items), Value::Array(others)) if items.len() == others.len() => {
+                for (n, (item, other)) in items.iter().zip(others).enumerate() {
+                    self.same(&format!("{at}[{n}]"), item, other, names)?;
+                }
+                Ok(())
+            }
+            (Value::String(text), Value::String(other)) => {
+                if MADE.contains(&key) {
+                    if self.id.is_match(text) && key == "next_after" {
+                        names.insert(text.clone(), other.clone());
+                    }
+                    return if other.is_empty() { differs() } else { Ok(()) };
+                }
+                self.same_text(text, other, names).or_else(|_| differs())
+            }
+            (Value::Number(number), Value::Number(other)) => {
+                let is_time = |n: &serde_json::Number| n.as_i64().is_some_and(|n| n >= TIME);
+                if (is_time(number) && is_time(other)) || number == other {
+                    return Ok(());
+                }
+                differs()
+            }
+            _ if expected == got => Ok(()),
+            _ => differs(),
+        }
+    }
+
+    fn same_text(
+        &self,
+        text: &str,
+        got: &str,
+        names: &mut BTreeMap<String, String>,
+    ) -> Result<(), ()> {
+        // A word such as `org_owner` looks like an ID, and is not one.
+        if text == got {
+            return Ok(());
+        }
+        let whole = self.id.find(text).is_some_and(|id| id.as_str() == text);
+        if whole && !names.contains_key(text) {
+            let prefix = text.split('_').next().unwrap_or_default();
+            let rest = got.strip_prefix(prefix).and_then(|r| r.strip_prefix('_'));
+            let made =
+                rest.is_some_and(|r| r.len() == 32 && r.bytes().all(|b| b.is_ascii_hexdigit()));
+            if !made || names.values().any(|known| known == got) {
+                return Err(());
+            }
+            names.insert(text.to_string(), got.to_string());
+            return Ok(());
+        }
+        let text = self.id.replace_all(text, |found: &Captures| {
+            names
+                .get(&found[0])
+                .unwrap_or(&found[0].to_string())
+                .clone()
+        });
+        let version = |_: &Captures| {
+            let media = names.get("med_avatar").map_or("", |id| &id[4..12]);
+            format!("?v={media}")
+        };
+        let text = self.version.replace_all(&text, version);
+        (text == got).then_some(()).ok_or(())
+    }
+
+    /// Waits until everybody whom an example names has heard its event.
+    pub async fn heard(&mut self, file: &str) {
+        let example = self.example(file);
+        let stream = self.filled(example["stream"].as_str().unwrap_or(EVENTS));
+        let event = example["event"].as_str().unwrap();
+        for who in example["to"].as_array().unwrap() {
+            let who = who.as_str().unwrap().to_string();
+            let place = (who.clone(), stream.clone());
+            let mut events = match self.streams.remove(&place) {
+                Some(events) => events,
+                None => self.org.listen(&stream, &self.people[&who], "0").await,
+            };
+            let mut passed = Vec::new();
+            loop {
+                let Some(frame) = events.event().await else {
+                    panic!("{file}: {who} did not hear it, but {passed:#?}");
+                };
+                let mut names = self.names.clone();
+                let same = self.same("", &example["data"], &frame.data, &mut names);
+                if frame.event == event && same.is_ok() {
+                    self.names = names;
+                    break;
+                }
+                passed.push((frame.event, frame.data, same));
+            }
+            self.streams.insert(place, events);
+        }
+    }
+
+    /// Every file of the directory was used, but for these.
+    #[allow(dead_code)]
+    pub fn is_complete(&self, but: &[&str]) {
+        let files = std::fs::read_dir(&self.dir).unwrap();
+        let names = files.map(|file| file.unwrap().file_name().into_string().unwrap());
+        let left: Vec<_> = names
+            .filter(|name| !self.used.contains(name) && !but.contains(&name.as_str()))
+            .collect();
+        assert_eq!(left, Vec::<String>::new(), "nothing checks these");
+    }
+}

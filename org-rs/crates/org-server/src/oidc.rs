@@ -8,9 +8,9 @@ use axum::{Json, Router};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use jwt::{verify_jwt_with_jwks, JwksDocument};
 use org_core::{
-    bump_policy_revision_conn, constant_time_eq, get_meta_conn, issue_device_tokens,
-    load_user_groups, now_ms, random_token_hex, record_audit, resolve_and_pin_outbound_url,
-    set_meta_conn, validate_outbound_url, ApiError, AppState, Principal, Role, UserProfile,
+    bump_policy_revision_conn, constant_time_eq, get_meta_conn, load_user_groups, now_ms, people,
+    random_token_hex, record_audit, resolve_and_pin_outbound_url, set_meta_conn,
+    validate_outbound_url, ApiError, AppState, DeviceKind, NewDevice, Principal, Role, UserProfile,
 };
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -235,6 +235,7 @@ struct OidcCallbackRequest {
     state: String,
     code: String,
     code_verifier: String,
+    device_kind: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -276,6 +277,7 @@ async fn oidc_callback(
     State(state): State<AppState>,
     Json(req): Json<OidcCallbackRequest>,
 ) -> Result<Json<Value>, ApiError> {
+    let kind = DeviceKind::said(req.device_kind.as_deref())?;
     let cfg = load_oidc_config(&state)?
         .filter(|c| c.enabled)
         .ok_or_else(|| ApiError::bad_request("oidc_not_enabled", "OIDC is not enabled"))?;
@@ -435,8 +437,8 @@ async fn oidc_callback(
         .get("name")
         .or_else(|| claims.get("display_name"))
         .and_then(Value::as_str)
-        .map(ToString::to_string)
-        .unwrap_or_else(|| email.clone());
+        .unwrap_or_default();
+    let display_name = people::given_name(display_name, &email);
 
     let raw_groups: Vec<String> = claims
         .get(&cfg.group_claim)
@@ -473,7 +475,7 @@ async fn oidc_callback(
             )
             .optional()?;
 
-        let (user_id, final_email, final_role) = if let Some((
+        let (user_id, final_email, final_role, newcomer) = if let Some((
             uid,
             existing_email,
             existing_role_str,
@@ -506,10 +508,14 @@ async fn oidc_callback(
                 existing_email
             };
             conn.execute(
-                "UPDATE users SET email = ?1, display_name = ?2, role = ?3 WHERE id = ?4",
-                params![next_email, display_name, final_role.as_str(), uid],
+                "UPDATE users SET email = ?1, role = ?2 WHERE id = ?3",
+                params![next_email, final_role.as_str(), uid],
             )?;
-            (uid, next_email, final_role)
+            // A directory may have made the account, and this is the first to use it.
+            let newcomer = !conn
+                .prepare_cached("SELECT 1 FROM devices WHERE user_id = ?1")?
+                .exists([&uid])?;
+            (uid, next_email, final_role, newcomer)
         } else {
             let by_email: Option<UserRow> = conn
                 .query_row(
@@ -573,10 +579,10 @@ async fn oidc_callback(
                     _ => assigned_role.clone(),
                 };
                 conn.execute(
-                    "UPDATE users SET display_name = ?1, role = ?2, external_id = ?3 WHERE id = ?4",
-                    params![display_name, final_role.as_str(), sub, uid],
+                    "UPDATE users SET role = ?1, external_id = ?2 WHERE id = ?3",
+                    params![final_role.as_str(), sub, uid],
                 )?;
-                (uid, existing_email, final_role)
+                (uid, existing_email, final_role, false)
             } else {
                 let uid = format!("usr_{}", uuid::Uuid::new_v4().simple());
                 conn.execute(
@@ -584,11 +590,12 @@ async fn oidc_callback(
                      VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6)",
                     params![uid, email, display_name, assigned_role.as_str(), sub, now],
                 )?;
-                (uid, email.clone(), assigned_role.clone())
+                (uid, email.clone(), assigned_role.clone(), true)
             }
         };
+        let display_name = people::rename(conn, &user_id, &display_name)?;
 
-        identity::bind(conn, &cfg, &req.state, &user_id)?;
+        let private_from_ms = identity::bind(conn, &cfg, &req.state, &user_id, newcomer)?;
 
         // Synchronize group memberships from IdP group_claim (never for external_guest).
         if final_role == Role::ExternalGuest {
@@ -623,13 +630,15 @@ async fn oidc_callback(
             bump_policy_revision_conn(conn)?;
         }
 
-        let device_id = format!("dev_{}", uuid::Uuid::new_v4().simple());
-        conn.execute(
-            "INSERT INTO devices (id, user_id, name, revoked, created_at)
-             VALUES (?1, ?2, ?3, 0, ?4)",
-            params![device_id, user_id, device_name, now],
-        )?;
-        let (access_token, refresh_token) = issue_device_tokens(conn, &user_id, &device_id)?;
+        let device = NewDevice {
+            user_id: &user_id,
+            name: &device_name,
+            public_key: None,
+            kind,
+            private_from_ms,
+            by_login: true,
+        };
+        let device = device.sign_in(conn)?;
         let (groups, admin_groups) = load_user_groups(conn, &user_id)?;
 
         record_audit(
@@ -638,7 +647,7 @@ async fn oidc_callback(
             "oidc.login",
             &user_id,
             "success",
-            &json!({"device_id": device_id, "groups": groups, "role": final_role.as_str()}),
+            &json!({"device_id": device.device_id, "groups": groups, "role": final_role.as_str()}),
         )?;
 
         let user = UserProfile {
@@ -651,12 +660,7 @@ async fn oidc_callback(
             admin_groups,
         };
 
-        Ok(Ok(json!({
-            "user": user,
-            "device_id": device_id,
-            "access_token": access_token,
-            "refresh_token": refresh_token,
-        })))
+        Ok(Ok(crate::auth::signed_in(&user, device)))
     })??;
 
     if result["user"]["role"] == "external_guest" {

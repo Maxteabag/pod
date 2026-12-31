@@ -1,5 +1,9 @@
+mod avatar;
+mod devices;
 mod directory;
 pub(crate) mod offboard;
+mod picture;
+mod profile;
 use crate::managed_hosts::retire;
 use axum::body::HttpBody;
 use axum::extract::{FromRequest, Path, Request, State};
@@ -16,6 +20,9 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/v1/users", get(list_users))
         .route("/v1/users/{id}", patch(patch_user))
         .route("/v1/users/{id}/offboard", post(offboard_user))
+        .merge(profile::router())
+        .merge(avatar::router())
+        .merge(devices::router())
 }
 
 pub(crate) use org_core::auth::Session;

@@ -1,0 +1,144 @@
+//! A member's picture. It has a route of its own: the same bytes may also be in an artifact that
+//! somebody cannot read, and that closes them there and not here.
+use super::{picture, profile};
+use crate::media;
+use axum::body::Body;
+use axum::extract::{Path, State};
+use axum::http::header::CONTENT_LENGTH;
+use axum::http::HeaderMap;
+use axum::response::Response;
+use axum::routing::{get, put};
+use axum::Router;
+use futures_util::StreamExt;
+use org_core::auth::Session;
+use org_core::{record_audit, ApiError, AppState};
+use rusqlite::{params, Connection};
+use serde_json::json;
+use tokio::sync::Semaphore;
+
+/// How many pictures are taken apart at a time. Each may need several hundred megabytes for the
+/// moment that it takes.
+static AT_WORK: Semaphore = Semaphore::const_new(2);
+
+pub(super) fn router() -> Router<AppState> {
+    Router::new()
+        .route("/v1/me/avatar", put(set).delete(remove))
+        .route("/v1/members/{id}/avatar", get(show))
+}
+
+/// The file, of which no more is taken in than a picture may have.
+async fn received(headers: &HeaderMap, body: Body) -> Result<Vec<u8>, ApiError> {
+    let declared = headers
+        .get(CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok()?.parse::<usize>().ok());
+    if declared.is_some_and(|length| length > picture::MAX_BYTES) {
+        return Err(picture::too_large());
+    }
+    let mut file = Vec::with_capacity(declared.unwrap_or_default());
+    let mut body = body.into_data_stream();
+    while let Some(chunk) = body.next().await {
+        let chunk = chunk.map_err(|_| {
+            ApiError::bad_request("incomplete_upload", "the body ended before it was complete")
+        })?;
+        if file.len() + chunk.len() > picture::MAX_BYTES {
+            return Err(picture::too_large());
+        }
+        file.extend_from_slice(&chunk);
+    }
+    Ok(file)
+}
+
+/// Shows this file, or none, as the picture of the member from now on. The answer is the hash of
+/// bytes that nobody needs any more.
+fn replace(
+    conn: &Connection,
+    user_id: &str,
+    media_id: Option<&str>,
+) -> Result<Option<String>, ApiError> {
+    let before: Option<String> = conn.query_row(
+        "SELECT avatar_media_id FROM users WHERE id = ?1",
+        [user_id],
+        |row| row.get(0),
+    )?;
+    if before.as_deref() == media_id {
+        return Ok(None);
+    }
+    conn.execute(
+        "UPDATE users SET avatar_media_id = ?2, profile_revision = profile_revision + 1
+         WHERE id = ?1",
+        params![user_id, media_id],
+    )?;
+    record_audit(
+        conn,
+        Some(user_id),
+        "member.avatar_update",
+        user_id,
+        "success",
+        &json!({"avatar": media_id.is_some()}),
+    )?;
+    match before {
+        Some(before) => media::forget(conn, &before),
+        None => Ok(None),
+    }
+}
+
+async fn set(
+    State(state): State<AppState>,
+    session: Session,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, ApiError> {
+    // Nothing is taken in from somebody who has no picture here. They are asked again when it is
+    // all there.
+    session.read(&state.db, |_, principal| Session::require_device(principal))?;
+    let file = received(&headers, body).await?;
+    let failed = |err: &dyn std::fmt::Display| ApiError::internal(format!("picture: {err}"));
+    let jpeg = {
+        let _turn = AT_WORK.acquire().await.map_err(|err| failed(&err))?;
+        let work = tokio::task::spawn_blocking(move || picture::portrait(&file));
+        work.await.map_err(|err| failed(&err))??
+    };
+    let mut upload = state.media.receive()?;
+    upload.write(&jpeg).await?;
+    let received = upload.finish().await?;
+    let (answer, unused) = state.db.write(|conn| {
+        let principal = session.human(conn)?;
+        let id = media::name(conn, &received, picture::CONTENT_TYPE)?;
+        let unused = replace(conn, &principal.user_id, Some(&id))?;
+        // Before the commit, so that there is never a name without its file.
+        state.media.keep(received)?;
+        Ok((profile::own(conn, &principal)?, unused))
+    })?;
+    media::discard(&state, unused)?;
+    state.org_events.send_replace(());
+    Ok(answer)
+}
+
+async fn remove(State(state): State<AppState>, session: Session) -> Result<Response, ApiError> {
+    let (answer, unused) = state.db.write(|conn| {
+        let principal = session.human(conn)?;
+        let unused = replace(conn, &principal.user_id, None)?;
+        Ok((profile::own(conn, &principal)?, unused))
+    })?;
+    media::discard(&state, unused)?;
+    state.org_events.send_replace(());
+    Ok(answer)
+}
+
+async fn show(
+    State(state): State<AppState>,
+    session: Session,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let picture = session.read(&state.db, |conn, principal| {
+        let member = profile::known(conn, &principal, &id)?;
+        let found = match &member.avatar_media_id {
+            Some(media) => media::load(conn, media)?,
+            None => None,
+        };
+        found.ok_or_else(|| ApiError::not_found("avatar_not_found", "the member has no picture"))
+    })?;
+    // Another picture has another address, so this one may be kept for a day.
+    media::serve(&state, picture, &headers, "private, max-age=86400").await
+}
