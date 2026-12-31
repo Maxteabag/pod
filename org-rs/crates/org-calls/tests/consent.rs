@@ -280,7 +280,7 @@ impl World {
             }
             12 => {
                 let present = [&NAMES[..], &NAMES[..], &NAMES[..], &NAMES[..1]];
-                call.seen(dice.pick(&present), now, now);
+                call.seen(dice.pick(&present), now);
             }
             13 if dice.throw(3) == 0 => {
                 if call.rejoin(who, device).is_ok() {
@@ -368,7 +368,7 @@ fn whatever_everybody_does_nothing_is_recorded_without_both() {
         let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let mut world = World::new(&mut dice);
         world.call.answer(NAMES[1], DEVICES[1], world.now).unwrap();
-        world.call.seen(&NAMES, world.now, world.now);
+        world.call.seen(&NAMES, world.now);
         for _ in 0..60 {
             world.happen(&mut dice);
             world.go_on(&mut dice);

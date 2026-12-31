@@ -395,29 +395,18 @@ fn compare(
                 call.stop(Reason::Security, now);
                 return Ok(());
             }
-            // Whoever was cut off was gone before anybody noticed. The other one was not.
+            let here: Vec<&str> = here.iter().map(String::as_str).collect();
+            call.seen(&here, now);
             let dead =
                 |person: &&Person| cut_off.is_some_and(|left| is_named(person, &left.identity));
-            if let Some(dead) = call
-                .people
-                .iter()
-                .find(dead)
-                .filter(|dead| !here.contains(&dead.user_id))
-            {
-                let there = call.people.iter();
-                let there = there.filter(|one| one.is_connected() && one.user_id != dead.user_id);
-                let there: Vec<String> = there.map(|one| one.user_id.clone()).collect();
-                call.seen(&names(&there), now - NOTICED_MS, now);
+            if let Some(dead) = call.people.iter().find(dead) {
+                let user_id = dead.user_id.clone();
+                call.cut_off(&user_id, now - NOTICED_MS);
             }
-            call.seen(&names(&here), now, now);
             Ok(())
         },
     )?);
     Ok(Errands(errands))
-}
-
-fn names(people: &[String]) -> Vec<&str> {
-    people.iter().map(String::as_str).collect()
 }
 
 /// Whether this is what the media server calls this person, on the device that is in the call.

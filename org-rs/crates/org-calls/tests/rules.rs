@@ -42,7 +42,7 @@ fn connecting() -> Call {
 
 fn active() -> Call {
     let mut call = connecting();
-    call.seen(&BOTH, START, START + 2_000);
+    call.seen(&BOTH, START + 2_000);
     call
 }
 
@@ -97,7 +97,7 @@ fn the_first_device_that_answers_has_the_call() {
     // The answer to its answer got lost, so it asks again.
     assert_eq!(call.answer("bob", PHONE, START + 6_000), Ok(()));
     assert_eq!(call, before);
-    call.seen(&BOTH, START, START + 7_000);
+    call.seen(&BOTH, START + 7_000);
     assert_eq!(
         call.answer("bob", DESKTOP, START + 7_001),
         Err(Refusal::Elsewhere)
@@ -163,7 +163,7 @@ fn what_leaving_means_depends_on_who_leaves_and_when() {
             call.sign("bob", PHONE, true, START + 10_000),
             Err(Refusal::Over)
         );
-        call.seen(&BOTH, START, START + 10_000);
+        call.seen(&BOTH, START + 10_000);
         call.lost(START + 10_000);
         call.stop(Reason::Security, START + 10_000);
         call.settle(&READY, START + 10_000);
@@ -192,7 +192,7 @@ fn a_device_that_is_not_in_the_call_does_not_end_it() {
 fn it_fails_when_they_do_not_get_through_to_each_other_in_20_seconds() {
     for present in [&[][..], &["alice"], &["bob"]] {
         let mut call = connecting();
-        call.seen(present, START, START + 2_000);
+        call.seen(present, START + 2_000);
         call.tick(START + 20_999);
         assert_eq!(call.state, State::Connecting);
         call.tick(START + 30_000);
@@ -207,9 +207,9 @@ fn it_fails_when_they_do_not_get_through_to_each_other_in_20_seconds() {
 #[test]
 fn it_is_active_from_when_both_are_there() {
     let mut call = connecting();
-    call.seen(&["alice"], START, START + 1_500);
+    call.seen(&["alice"], START + 1_500);
     assert_eq!(call.state, State::Connecting);
-    call.seen(&BOTH, START, START + 2_500);
+    call.seen(&BOTH, START + 2_500);
     assert_eq!(
         (call.state, call.active_at),
         (State::Active, Some(START + 2_500))
@@ -217,7 +217,7 @@ fn it_is_active_from_when_both_are_there() {
     assert_eq!(call.caller().joined_at, Some(START + 1_500));
     // The one who calls may be there before anybody answers, and that makes it nothing more.
     let mut call = ringing();
-    call.seen(&["alice"], START, START + 500);
+    call.seen(&["alice"], START + 500);
     assert_eq!(call.state, State::Ringing);
 }
 
@@ -226,12 +226,13 @@ fn whoever_is_cut_off_has_30_seconds_to_come_back() {
     // Noticed 21 seconds after it happened.
     let cut = START + 60_000;
     let mut call = active();
-    call.seen(&["alice"], cut, cut + 21_000);
+    call.seen(&["alice"], cut + 21_000);
+    call.cut_off("bob", cut);
     assert_eq!(call.callee().left_at, Some(cut));
     call.tick(cut + 29_999);
     assert_eq!(call.state, State::Active);
     let mut back = call.clone();
-    back.seen(&BOTH, cut, cut + 29_000);
+    back.seen(&BOTH, cut + 29_000);
     back.tick(cut + 90_000);
     assert_eq!(back.state, State::Active);
     assert!(back.callee().is_connected());
@@ -252,8 +253,10 @@ fn whoever_is_cut_off_has_30_seconds_to_come_back() {
 #[test]
 fn when_both_are_cut_off_the_same_clock_runs_from_the_first() {
     let mut call = active();
-    call.seen(&["alice"], START + 60_000, START + 81_000);
-    call.seen(&[], START + 70_000, START + 85_000);
+    call.seen(&["alice"], START + 81_000);
+    call.cut_off("bob", START + 60_000);
+    call.seen(&[], START + 85_000);
+    call.cut_off("alice", START + 70_000);
     call.tick(START + 89_999);
     assert_eq!(call.state, State::Active);
     call.tick(START + 90_000);
@@ -264,14 +267,50 @@ fn when_both_are_cut_off_the_same_clock_runs_from_the_first() {
 }
 
 #[test]
+fn nobody_is_said_to_have_been_gone_while_they_were_there() {
+    let gone = |call: &Call| {
+        let since = call
+            .absences
+            .iter()
+            .map(|away| (away.start_ms, away.end_ms));
+        (call.callee().left_at, since.collect::<Vec<_>>())
+    };
+    let mut call = active();
+    // Whoever is there is not gone, whatever is said of them.
+    call.cut_off("bob", START + 5_000);
+    assert_eq!(gone(&call), (None, vec![]));
+    let mut early = call.clone();
+    early.seen(&["alice"], START + 12_000);
+    early.cut_off("bob", START - 9_000);
+    let joined_at = early.callee().joined_at;
+    assert_eq!(gone(&early), (joined_at, vec![(joined_at.unwrap(), None)]));
+
+    call.seen(&["alice"], START + 40_000);
+    call.seen(&BOTH, START + 50_000);
+    call.seen(&["alice"], START + 60_000);
+    let first = (START + 40_000, Some(START + 50_000));
+    // Later than what is known already.
+    call.cut_off("bob", START + 61_000);
+    let known = (Some(START + 60_000), vec![first, (START + 60_000, None)]);
+    assert_eq!(gone(&call), known);
+    call.cut_off("bob", START + 39_000);
+    let known = (Some(START + 50_000), vec![first, (START + 50_000, None)]);
+    assert_eq!(gone(&call), known);
+    call.stop(Reason::Hangup, START + 62_000);
+    let over = call.clone();
+    call.cut_off("bob", START + 45_000);
+    assert_eq!(call, over);
+}
+
+#[test]
 fn a_media_server_that_forgot_the_call_gives_them_the_same_time() {
     let mut call = active();
     call.lost(START + 60_000);
     call.lost(START + 65_000);
     let mut back = call.clone();
-    back.seen(&["bob"], START + 60_000, START + 70_000);
+    back.seen(&["bob"], START + 70_000);
     assert_eq!(back.lost_at, Some(START + 60_000));
-    back.seen(&BOTH, START + 60_000, START + 75_000);
+    back.seen(&BOTH, START + 75_000);
     back.tick(START + 200_000);
     assert_eq!((back.state, back.lost_at), (State::Active, None));
     call.tick(START + 90_000);
@@ -444,7 +483,7 @@ fn what_both_said_beforehand_starts_it_without_a_word() {
         transcript(&call),
         (TranscriptState::Waiting, Some(Detail::WaitingForScribe))
     );
-    call.seen(&BOTH, START, START + 2_000);
+    call.seen(&BOTH, START + 2_000);
     call.settle(&around, START + 2_000);
     assert_eq!(transcript(&call), (TranscriptState::Recording, None));
     // From now on she wants to be asked. That is no yes to this call.

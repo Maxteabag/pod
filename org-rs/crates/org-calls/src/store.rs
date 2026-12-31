@@ -657,16 +657,16 @@ fn save(
             locality.as_str()
         ])?;
     }
-    for away in call
-        .absences
-        .iter()
-        .filter(|now| !before.absences.contains(now))
-    {
-        conn.prepare_cached(
-            "INSERT INTO call_absences (call_id, user_id, start_ms, end_ms) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT (call_id, user_id, start_ms) DO UPDATE SET end_ms = excluded.end_ms",
-        )?
-        .execute(params![call.id, away.user_id, away.start_ms, away.end_ms])?;
+    if call.absences != before.absences {
+        conn.prepare_cached("DELETE FROM call_absences WHERE call_id = ?1")?
+            .execute([&call.id])?;
+        for away in &call.absences {
+            conn.prepare_cached(
+                "INSERT INTO call_absences (call_id, user_id, start_ms, end_ms)
+                 VALUES (?1, ?2, ?3, ?4)",
+            )?
+            .execute(params![call.id, away.user_id, away.start_ms, away.end_ms])?;
+        }
     }
     let mut errands: Vec<Errand> = employ(conn, before, call, now)?.into_iter().collect();
     if call.state.is_over() && !before.state.is_over() {

@@ -160,21 +160,37 @@ async fn whoever_is_cut_off_has_half_a_minute_to_come_back() {
 async fn somebody_whose_line_is_dead_was_gone_before_the_media_server_noticed() {
     let s = Scene::new().await;
     for (why, back) in [("CONNECTION_TIMEOUT", 21_000), ("CLIENT_INITIATED", 0)] {
-        let id = s.talks().await;
-        // They talked for long enough that it was in this call that he was cut off.
-        s.pass(60_000);
-        s.sfu.leave(&id, &seat(&s.bob));
-        let body = news("participant_left", &id, &seat(&s.bob), why);
-        let at = now_ms();
-        s.hook(&body, &signed_now(&body)).await.is(200);
-        let gone = "SELECT count(*) FROM call_people WHERE left_at IS NOT NULL
-                    AND call_id IN (SELECT id FROM calls WHERE state = 'active')";
-        s.until("he is gone", |s| s.org.look(gone) == 1).await;
-        let left = s.now(&id).await["people"][1]["left_at"].as_i64().unwrap();
-        let said = left - (at - back);
-        assert!((0..5_000).contains(&said), "{why}: {said}");
-        s.act(&s.alice, &id, "end", json!({})).await.is(200);
-        s.pass(60_000);
+        // Of his microphone it says that it is gone a moment before it says so of him, and then
+        // this one has already looked.
+        for looked in [false, true] {
+            let id = s.talks().await;
+            // They talked for long enough that it was in this call that he was cut off.
+            s.pass(60_000);
+            s.sfu.leave(&id, &seat(&s.bob));
+            if looked {
+                s.look(&id).await;
+            }
+            let body = news("participant_left", &id, &seat(&s.bob), why);
+            let (at, asked) = (now_ms(), s.asked(&id));
+            s.hook(&body, &signed_now(&body)).await.is(200);
+            s.until("it looked", |s| s.asked(&id) > asked).await;
+            let gone = format!(
+                "SELECT coalesce((SELECT left_at / 5000 FROM call_people
+                 WHERE call_id = '{id}' AND left_at IS NOT NULL), 0)"
+            );
+            let then = (at - back) / 5_000;
+            s.until("he is gone since then", |s| {
+                (s.org.look(&gone).as_i64().unwrap() - then).abs() <= 1
+            })
+            .await;
+            let left = s.now(&id).await["people"][1]["left_at"].as_i64().unwrap();
+            let away = "SELECT json_group_array(start_ms) FROM call_absences WHERE end_ms IS NULL";
+            assert_eq!(s.org.look(away), json!([left]), "{why} {looked}");
+            s.later(30_000 - back).await;
+            let ended = s.now(&id).await;
+            assert_eq!(ended["end_reason"], "connection_lost", "{why} {looked}");
+            s.pass(60_000);
+        }
     }
 }
 

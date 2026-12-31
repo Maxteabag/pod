@@ -415,8 +415,8 @@ impl Call {
         Ok(())
     }
 
-    /// Who is in it, as the media server sees it. `gone_at` is since when the others are not.
-    pub fn seen(&mut self, present: &[&str], gone_at: i64, now: i64) {
+    /// Who is in it, as the media server sees it.
+    pub fn seen(&mut self, present: &[&str], now: i64) {
         if self.state.is_over() {
             return;
         }
@@ -432,11 +432,10 @@ impl Call {
                     }
                 }
             } else if !here && person.is_connected() {
-                let since = gone_at.max(person.joined_at.unwrap_or(gone_at));
-                person.left_at = Some(since);
+                person.left_at = Some(now);
                 self.absences.push(Absence {
                     user_id: person.user_id.clone(),
-                    start_ms: since,
+                    start_ms: now,
                     end_ms: None,
                 });
             }
@@ -450,10 +449,33 @@ impl Call {
         }
     }
 
+    /// The line of somebody who is not in it any more was dead since then. That is known only
+    /// after it was seen that they are gone.
+    pub fn cut_off(&mut self, user_id: &str, since: i64) {
+        let place = self.place(user_id);
+        let person = &mut self.people[place];
+        let (Some(joined_at), Some(left_at)) = (person.joined_at, person.left_at) else {
+            return;
+        };
+        if self.state.is_over() || left_at <= since {
+            return;
+        }
+        let own = |absence: &&Absence| absence.user_id == user_id;
+        let back_at = self.absences.iter().filter(own);
+        let back_at = back_at.filter_map(|absence| absence.end_ms).max();
+        let since = since.max(back_at.unwrap_or(joined_at));
+        person.left_at = Some(since);
+        for absence in &mut self.absences {
+            if absence.user_id == user_id && absence.end_ms.is_none() {
+                absence.start_ms = since;
+            }
+        }
+    }
+
     /// The media server has no room for it any more, so nobody is in it.
     pub fn lost(&mut self, now: i64) {
         if !self.state.is_over() {
-            self.seen(&[], now, now);
+            self.seen(&[], now);
             self.lost_at = self.lost_at.or(Some(now));
         }
     }
