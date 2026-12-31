@@ -1,7 +1,8 @@
-//! What was read of one member's organization: its rooms, their messages, the
-//! shared agents and files. All of it belongs to that account at that address.
-//! Another account, another address or signing out leaves none of it behind,
-//! in memory or on screen, and nothing that was still on its way lands later.
+//! What was read of one member's organization and what was typed for it: its
+//! rooms, their messages, the shared agents and files, the drafts. All of it
+//! belongs to that account in that organization. Another account, another
+//! organization or signing out leaves none of it behind, in memory or on
+//! screen, and nothing that was still on its way lands later.
 
 use clarp_core::org_client::{OrgRoomMessage, OrgRoomSummary};
 use slint::ComponentHandle;
@@ -16,15 +17,18 @@ pub(super) fn mark() -> u64 {
 }
 
 impl OrgState {
-    /// Keeps the workspace while account and address stay the same, as when
-    /// the page is opened again, and clears it when either changes.
+    /// Keeps the workspace while account and organization stay the same, as
+    /// when the page is opened again, and clears it when either changes.
     pub(super) fn own_workspace(&mut self, w: &AppWindow) {
-        let owner = (self.config.effective_base_url(), self.config.user_id.clone());
+        let owner = (self.orgs.active.key(), self.orgs.active.user_id.clone());
         if owner == self.owner {
             return;
         }
-        // An older sign-in without a stored ID gets it from the profile.
-        let named = self.owner.0 == owner.0 && self.owner.1.is_empty();
+        // An older sign-in stored neither ID. The first answers bring them.
+        let (org, user) = &self.owner;
+        let named = org.origin == owner.0.origin
+            && (org.org_id.is_empty() || org.org_id == owner.0.org_id)
+            && (user.is_empty() || *user == owner.1);
         self.owner = owner;
         if !named {
             self.clear_workspace(w);
@@ -47,6 +51,7 @@ impl OrgState {
 
     fn clear_workspace(&mut self, w: &AppWindow) {
         self.workspace += 1;
+        self.loaded = false;
         self.leave_room();
         self.rooms.clear();
         self.selected_room_id.clear();
@@ -56,10 +61,16 @@ impl OrgState {
         self.selected_agent_id.clear();
         self.agent_turns.clear();
         self.artifacts.clear();
+        self.artifacts_filter = None;
+        self.artifacts_reading.clear();
         self.wanted_artifact.clear();
         self.selected_artifact = None;
         self.audit.clear();
         let b = w.global::<OrgBridge>();
+        b.set_server_healthy(false);
+        b.set_access_denied(false);
+        b.set_org_public_key("".into());
+        b.set_org_version("".into());
         b.set_rooms(Default::default());
         b.set_room_picks(Default::default());
         b.set_selected_room_id("".into());
@@ -71,6 +82,10 @@ impl OrgState {
         b.set_room_composer_text("".into());
         b.set_room_composer_agent("".into());
         b.set_peer_card_summary("".into());
+        b.set_new_room_name("".into());
+        b.set_new_room_kind("group".into());
+        b.set_new_room_group("".into());
+        b.set_new_room_max_hops("2".into());
         b.set_shared_agents(Default::default());
         b.set_selected_agent_id("".into());
         b.set_selected_agent_name("".into());
@@ -81,13 +96,43 @@ impl OrgState {
         b.set_selected_agent_removed("".into());
         b.set_agent_turns(Default::default());
         b.set_agent_turn_body("".into());
+        b.set_agents_group_filter("".into());
+        b.set_grad_name("".into());
+        b.set_grad_group("".into());
+        b.set_grad_mode("clean_handoff".into());
+        b.set_grad_summary("".into());
+        b.set_grad_skills("".into());
+        b.set_grad_transcript("".into());
+        b.set_dlp_report("".into());
+        b.set_dlp_redacted(false);
         b.set_artifacts(Default::default());
+        b.set_artifacts_query("".into());
+        b.set_artifacts_scope("all".into());
+        b.set_artifacts_group_scope("".into());
+        b.set_show_publish_artifact(false);
+        b.set_pub_art_title("".into());
+        b.set_pub_art_summary("".into());
+        b.set_pub_art_scope("org".into());
+        b.set_pub_art_group("".into());
+        b.set_pub_art_type("text/markdown".into());
+        b.set_pub_art_content("".into());
         b.set_selected_artifact_id("".into());
         b.set_selected_artifact_title("".into());
         b.set_selected_artifact_meta("".into());
         b.set_selected_artifact_kind("".into());
         b.set_selected_artifact_content("".into());
         b.set_selected_artifact_blocks(Default::default());
+        b.set_selected_artifact_file("".into());
+        b.set_selected_artifact_image(Default::default());
+        b.set_approval_note("".into());
+        b.set_audit_query("".into());
+        b.set_audit_filter("".into());
+        b.set_runner_name("".into());
+        b.set_runner_groups("".into());
+        b.set_scim_token("".into());
+        b.set_scim_new_email("".into());
+        b.set_scim_new_name("".into());
+        b.set_scim_new_role("member".into());
         // Saved over another organization these would replace its sign-in.
         b.set_oidc_loaded(false);
         b.set_oidc_enabled(false);
@@ -192,29 +237,52 @@ mod tests {
                 let w = AppWindow::new().unwrap();
                 let b = w.global::<OrgBridge>();
                 let mut state = OrgState::default();
-                state.config.base_url = "https://team.example".into();
-                state.config.user_id = "ada".into();
+                state.orgs.active.org_id = "org-alpha".into();
+                state.orgs.active.base_url = "https://team.example.test".into();
+                state.orgs.active.user_id = "alice".into();
                 state.own_workspace(&w);
-                state.rooms.push(room("a"));
-                state.selected_room_id = "a".into();
-                state.room_messages.push(message(1));
-                b.set_room_messages(slint::ModelRc::new(slint::VecModel::from(vec![Default::default()])));
-                b.set_oidc_loaded(true);
-                b.set_oidc_issuer_url("https://login.example".into());
+                let fill = |state: &mut OrgState| {
+                    state.rooms.push(room("a"));
+                    state.selected_room_id = "a".into();
+                    state.room_messages.push(message(1));
+                    b.set_room_messages(slint::ModelRc::new(slint::VecModel::from(vec![Default::default()])));
+                    b.set_oidc_loaded(true);
+                    b.set_oidc_issuer_url("https://login.example.test".into());
+                    b.set_pub_art_title("A draft".into());
+                    b.set_scim_token("scim".into());
+                    b.set_artifacts_scope("group:design".into());
+                };
+                fill(&mut state);
                 let workspace = state.workspace;
 
                 // The page opened again: the same account keeps its place.
                 state.own_workspace(&w);
                 assert_eq!(state.workspace, workspace);
                 assert_eq!(state.room_messages.len(), 1);
+                assert_eq!(b.get_pub_art_title(), "A draft");
 
-                state.config.user_id = "bob".into();
+                let empty = |state: &OrgState| {
+                    assert!(state.rooms.is_empty() && state.room_messages.is_empty());
+                    assert!(state.selected_room_id.is_empty() && !state.loaded);
+                    assert_eq!(b.get_room_messages().row_count(), 0);
+                    assert!(!b.get_oidc_loaded() && b.get_oidc_issuer_url().is_empty());
+                    assert!(b.get_pub_art_title().is_empty() && b.get_scim_token().is_empty());
+                    assert_eq!(b.get_artifacts_scope(), "all");
+                };
+                state.orgs.active.user_id = "bob".into();
                 state.own_workspace(&w);
-                assert!(state.rooms.is_empty() && state.room_messages.is_empty());
-                assert!(state.selected_room_id.is_empty());
-                assert_eq!(b.get_room_messages().row_count(), 0);
-                assert!(!b.get_oidc_loaded() && b.get_oidc_issuer_url().is_empty());
+                empty(&state);
                 assert_ne!(state.workspace, workspace, "a late answer is about the last account");
+
+                // An organization is an ID at an address: each alone may be another's.
+                fill(&mut state);
+                state.orgs.active.org_id = "org-beta".into();
+                state.own_workspace(&w);
+                empty(&state);
+                fill(&mut state);
+                state.orgs.active.base_url = "https://other.example.test".into();
+                state.own_workspace(&w);
+                empty(&state);
             })
             .unwrap()
             .join()

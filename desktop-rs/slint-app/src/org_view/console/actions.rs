@@ -45,7 +45,7 @@ enum MemberAction {
 
 fn change(id: &str, action: MemberAction) {
     let Some(w) = crate::window() else { return };
-    let cfg = STATE.with_borrow(|s| s.config.clone());
+    let cfg = STATE.with_borrow(|s| s.orgs.active.clone());
     let Some(member) = DATA.with_borrow(|d| d.members.iter().find(|m| m.person.id == id).cloned())
     else {
         return;
@@ -189,12 +189,6 @@ fn save(w: &AppWindow) {
 
 pub(super) fn wire(w: &AppWindow) {
     let c = w.global::<OrgConsole>();
-    c.bind_address_edited(|| {
-        if let Some(w) = crate::window() {
-            reset(&w);
-            w.global::<OrgBridge>().set_busy(false);
-        }
-    });
     c.bind_search(|| {
         if let Some(w) = crate::window()
             && w.global::<OrgConsole>().get_allowed()

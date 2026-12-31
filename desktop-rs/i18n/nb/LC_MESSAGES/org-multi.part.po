@@ -1,0 +1,46 @@
+#. Organization, the server at this address says it is another organization than the member's; {} is the member's organization
+msgid "Another organization answers at this address now. Ask {} for its new address."
+msgstr "En annen organisasjon svarer på denne adressen nå. Be {} om den nye adressen."
+
+#. Shared artifacts, button that saves the artifact's file on this computer (verb)
+msgid "Download"
+msgstr "Last ned"
+
+#. Organization header, last choice in the list of the member's organizations: opens the form for an invitation (verb phrase)
+msgid "Join another organization"
+msgstr "Bli med i en annen organisasjon"
+
+#. Organization pages, says which organization the room, artifact or approval beside it belongs to; {} is the organization's name
+msgid "Organization: {}"
+msgstr "Organisasjon: {}"
+
+#. Organization, a file of a shared artifact did not arrive complete
+msgid "The file couldn’t be fetched. Check your connection and try again."
+msgstr "Filen kunne ikke hentes. Sjekk tilkoblingen og prøv igjen."
+
+#. Organization, a file of a shared artifact is over the size limit
+msgid "This file is too large to open here."
+msgstr "Filen er for stor til å åpnes her."
+
+#. Organization, the invitation is for another organization than the one at its address; {} is the one that answered
+msgid "This invitation isn’t for {}. Ask your organization for a new link."
+msgstr "Denne invitasjonen gjelder ikke {}. Be organisasjonen om en ny lenke."
+
+#. Organization header, describes the button with the organization's name: it opens the list of the member's organizations (noun phrase)
+msgid "Your organizations"
+msgstr "Organisasjonene dine"
+
+#. Organization header, describes the button with the organization's name while another of the member's organizations has something new
+msgid "Your organizations. There is something new in another one."
+msgstr "Organisasjonene dine. Det er noe nytt i en annen."
+
+#. list of the member's organizations, note beside one; {n} is how many rooms and artifacts there have something new
+msgid "{n} new"
+msgid_plural "{n} new"
+msgstr[0] "{n} ny"
+msgstr[1] "{n} nye"
+
+#. list of the member's organizations, note beside one: the session there ended (adjective)
+msgctxt "organization"
+msgid "Signed out"
+msgstr "Logget ut"

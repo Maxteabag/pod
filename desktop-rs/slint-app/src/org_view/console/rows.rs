@@ -22,7 +22,7 @@ pub(super) fn role(role: &str) -> String {
     }
 }
 
-pub(super) fn manageable(p: &Person, cfg: &OrgConfig) -> bool {
+pub(super) fn manageable(p: &Person, cfg: &OrgConnection) -> bool {
     p.id != cfg.user_id
         && cfg.has_session()
         && cfg.is_org_admin()
@@ -46,7 +46,7 @@ fn person(p: &Person, names: &Directory) -> MemberRow {
     }
 }
 
-fn account(m: &Member, cfg: &OrgConfig, names: &Directory) -> MemberRow {
+fn account(m: &Member, cfg: &OrgConnection, names: &Directory) -> MemberRow {
     let mut r = person(&m.person, names);
     r.active = m.active;
     r.manageable = manageable(&m.person, cfg);
@@ -98,7 +98,7 @@ pub(crate) fn gallery_members(w: &AppWindow, members: Vec<Member>, invites: Vec<
     c.set_role_label(role("org_owner").into());
     let mut rows = Vec::new();
     for member in members {
-        let mut row = account(&member, &OrgConfig::default(), &Directory::default());
+        let mut row = account(&member, &OrgConnection::default(), &Directory::default());
         // Include both editable and read-only examples in the isolated gallery.
         row.manageable = member.person.role == "org_admin";
         rows.push(row);
@@ -110,7 +110,7 @@ pub(crate) fn gallery_members(w: &AppWindow, members: Vec<Member>, invites: Vec<
 pub(super) fn people(w: &AppWindow) {
     let c = w.global::<OrgConsole>();
     let query = c.get_query().trim().to_lowercase();
-    let cfg = STATE.with_borrow(|s| s.config.clone());
+    let cfg = STATE.with_borrow(|s| s.orgs.active.clone());
     let names = crate::org_view::groups::directory(w);
     let items = DATA.with_borrow(|d| {
         d.members

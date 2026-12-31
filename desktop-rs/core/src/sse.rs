@@ -33,6 +33,7 @@ pub struct SseParser {
     buffer: Vec<u8>,
     scan_pos: usize,
     max_bytes: usize,
+    last_id: String,
 }
 
 impl Default for SseParser {
@@ -47,11 +48,17 @@ impl SseParser {
             buffer: Vec::new(),
             scan_pos: 0,
             max_bytes: max_bytes.max(64),
+            last_id: String::new(),
         }
     }
 
     pub fn max_bytes(&self) -> usize {
         self.max_bytes
+    }
+
+    /// Where the stream is: the last ID it gave, also in a block without data.
+    pub fn last_id(&self) -> &str {
+        &self.last_id
     }
 
     /// Feeds incoming SSE chunk bytes, returning parsed messages or [`EventTooLarge`]
@@ -111,6 +118,9 @@ impl SseParser {
             cursor = end + 2;
             search_from = cursor;
             let message = parse_block(block);
+            if !message.id.is_empty() {
+                self.last_id.clone_from(&message.id);
+            }
             if !message.data.is_empty() {
                 messages.push(message);
             }

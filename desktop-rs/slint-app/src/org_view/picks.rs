@@ -74,7 +74,7 @@ pub(super) fn load_rooms(w: &AppWindow) {
     if STATE.with_borrow(|s| !s.rooms.is_empty()) {
         return sync_rooms(w);
     }
-    let Some((runtime, client, cfg)) = super::current_client(w) else {
+    let Some((runtime, client, cfg)) = super::current_client() else {
         return;
     };
     if !cfg.has_session() {

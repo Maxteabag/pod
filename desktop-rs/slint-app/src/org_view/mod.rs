@@ -7,29 +7,38 @@
 
 
 mod agents;
+mod artifacts;
 mod auth;
+pub(crate) mod commands;
 mod console;
+mod credentials;
 #[cfg(feature = "e2e")]
 pub(crate) mod check;
 mod enterprise_gov;
 mod governance;
 mod groups;
+mod live;
 mod managed_host;
+mod media;
 mod oidc_callback;
 mod picks;
 mod policy_editor;
+mod renewal;
 mod rooms;
+mod switcher;
 mod workspace;
 
+pub(crate) use credentials::finish as finish_saving;
 pub use managed_host::add_managed_host_from_connection;
 
 use crate::control::bindings::*;
 use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use clarp_core::org_client::{
-    self, OrgAgentTurnResult, OrgArtifactDetail, OrgArtifactSummary, OrgAuditEntry, OrgConfig,
-    OrgRoomMessage, OrgRoomSummary, OrgSharedAgent, OrgSignedBundle, OrgUserProfile,
+    self, OrgAgentTurnResult, OrgArtifactDetail, OrgArtifactSummary, OrgAuditEntry, OrgConnection,
+    OrgConnections, OrgKey, OrgRoomMessage, OrgRoomSummary, OrgSharedAgent, OrgSignedBundle, OrgUserProfile,
 };
 use clarp_net::org::OrgHttpClient;
 use clarp_presenter::org::{
@@ -41,7 +50,7 @@ use tokio::task::JoinHandle;
 use crate::{App, AppWindow, OrgBridge, OrgGovBridge};
 use crate::launch::protocol::Link;
 
-use self::agents::{run_refresh_agents, run_refresh_artifacts};
+use self::agents::run_refresh_agents;
 use self::auth::run_check_health;
 use self::enterprise_gov::{
     run_load_routing, run_refresh_gov_mcp, run_refresh_gov_skills, run_refresh_managed_hosts,
@@ -52,9 +61,20 @@ use self::rooms::{run_refresh_rooms, stop_room_stream};
 
 #[derive(Default)]
 struct OrgState {
-    config: OrgConfig,
-    /// The address and account that everything below was read for.
-    owner: (String, String),
+    /// Every organization this computer is connected to, one of them on screen.
+    orgs: OrgConnections,
+    /// `orgs` was read from the settings.
+    known: bool,
+    /// Those whose session is being read from the credential store, and those
+    /// for which that was done.
+    reading: HashSet<OrgKey>,
+    looked_up: HashSet<OrgKey>,
+    /// A link asked for the sign-in, which starts when the session was read.
+    sign_in: bool,
+    /// The organization and account that everything below was read for.
+    owner: (OrgKey, String),
+    /// The open page was read for that account.
+    loaded: bool,
     /// Rises when that is cleared: `workspace::mark`.
     workspace: u64,
     rooms: Vec<OrgRoomSummary>,
@@ -72,6 +92,15 @@ struct OrgState {
     selected_agent_id: String,
     agent_turns: Vec<OrgAgentTurnResult>,
     artifacts: Vec<OrgArtifactSummary>,
+    /// What that list was asked for, once it was.
+    artifacts_filter: Option<artifacts::Filter>,
+    /// The number of the last question for the list, and of the last answer
+    /// that was taken: they overtake each other.
+    artifacts_asked: u64,
+    artifacts_taken: u64,
+    /// Artifacts that are being read again, and whether another change arrived
+    /// meanwhile.
+    artifacts_reading: HashMap<String, bool>,
     selected_artifact: Option<OrgArtifactDetail>,
     /// The file chosen last: an earlier one may answer after it.
     wanted_artifact: String,
@@ -114,74 +143,46 @@ fn set_status(window: &AppWindow, msg: impl Into<String>) {
 
 
 
-fn keyring_enabled() -> bool {
-    std::env::var("CLARP_KEYRING").map_or(true, |v| v != "off")
-}
-
-/// Persists in-memory Org secrets (`access_token`, `refresh_token`, `scim_token`)
-/// to the configured OS credential store keyed by normalized Org server URL.
-pub(super) fn persist_org_secrets(app: &Rc<App>, cfg: &OrgConfig) {
-    app.engine.borrow_mut().set_edge_session(Some(cfg));
-    if !keyring_enabled() {
-        return;
-    }
-    let key = org_client::org_credential_key(&cfg.effective_base_url());
-    let backend = clarp_net::credentials::Backend::from_settings(app.engine.borrow().settings());
-    let runtime = app.engine.borrow().runtime();
-    if cfg.has_secrets() {
-        let payload = cfg.encode_secrets();
-        runtime.spawn(async move {
-            if let Err(err) = backend.store(&key, &payload).await {
-                eprintln!("clarp-slint: could not store org credentials: {err}");
-            }
-        });
-    } else {
-        runtime.spawn(async move {
-            let _ = backend.remove(&key).await;
-        });
-    }
-}
-
-/// Removes persisted Org secrets for `base_url` from the OS credential store.
-pub(super) fn remove_org_secrets(app: &Rc<App>, base_url: &str) {
-    app.engine.borrow_mut().set_edge_session(None);
-    if !keyring_enabled() {
-        return;
-    }
-    let key = org_client::org_credential_key(base_url);
-    let backend = clarp_net::credentials::Backend::from_settings(app.engine.borrow().settings());
-    let runtime = app.engine.borrow().runtime();
-    runtime.spawn(async move {
-        let _ = backend.remove(&key).await;
-    });
-}
-
-fn current_client(window: &AppWindow) -> Option<(tokio::runtime::Handle, OrgHttpClient, OrgConfig)> {
+/// A client for the organization on screen. What it sends goes there, whatever
+/// somebody types in the address field meanwhile.
+fn current_client() -> Option<(tokio::runtime::Handle, OrgHttpClient, OrgConnection)> {
     let app = crate::app()?;
+    know_connections(&app);
     let runtime = app.engine.borrow().runtime();
-    let url_input = window.global::<OrgBridge>().get_server_url().to_string();
-    let (cfg, switched) = STATE.with(|s| {
-        let mut st = s.borrow_mut();
-        let switched = st
-            .config
-            .switch_base_url(&url_input, app.engine.borrow_mut().settings_mut());
-        (st.config.clone(), switched)
-    });
-    if switched {
-        window.global::<OrgBridge>().set_scim_token(SharedString::new());
-        STATE.with_borrow_mut(|st| sync_config_to_bridge(window, st));
-    } else if org_client::normalize_org_base_url(&url_input) == cfg.effective_base_url()
-        && url_input != cfg.effective_base_url()
-    {
-        window.global::<OrgBridge>().set_server_url(cfg.effective_base_url().into());
-    }
-    let client = OrgHttpClient::from_config(&cfg);
-    Some((runtime, client, cfg))
+    let org = STATE.with_borrow(|st| st.orgs.active.clone());
+    Some((runtime, renewal::client(&org), org))
 }
 
-pub(crate) fn connector_client(window: &AppWindow) -> Option<clarp_net::connectors::Client> {
-    let (_, client, cfg) = current_client(window)?;
-    if !cfg.has_session() { return None; }
+/// Goes to the address in the field. The organization that was on screen keeps
+/// its account and its session.
+fn use_typed_address(window: &AppWindow) {
+    let Some(app) = crate::app() else { return };
+    know_connections(&app);
+    let typed = window.global::<OrgBridge>().get_server_url();
+    let went = STATE.with_borrow_mut(|st| st.orgs.go_to(&typed, app.engine.borrow_mut().settings_mut()));
+    if went {
+        show_connection(window);
+    } else {
+        show_address(window);
+    }
+}
+
+/// Puts the address of the organization on screen back in the field. True when
+/// something else stood there.
+fn show_address(window: &AppWindow) -> bool {
+    let bridge = window.global::<OrgBridge>();
+    // Never suggest the local management address as an employee's team.
+    let base = STATE.with_borrow(|st| org_client::normalize_org_base_url(&st.orgs.active.base_url));
+    let other = bridge.get_server_url() != base.as_str();
+    if other {
+        bridge.set_server_url(base.into());
+    }
+    other
+}
+
+pub(crate) fn connector_client() -> Option<clarp_net::connectors::Client> {
+    let (_, client, org) = current_client()?;
+    if !org.has_session() { return None; }
     client.connectors()
 }
 
@@ -191,11 +192,18 @@ pub(crate) fn refresh_connector_warnings(window: &AppWindow) {
     }
 }
 
-fn sync_config_to_bridge(window: &AppWindow, st: &mut OrgState) {
+/// Puts the organization that is on screen now on the page. What only its
+/// server knows, such as the member's name and rights, is asked for again.
+fn show_connection(window: &AppWindow) {
     console::reset(window);
-    st.own_workspace(window);
-    let cfg = &st.config;
+    let org = STATE.with_borrow_mut(|st| {
+        st.own_workspace(window);
+        st.orgs.active.clone()
+    });
     let bridge = window.global::<OrgBridge>();
+    // What was asked before is not taken any more.
+    bridge.set_busy(false);
+    bridge.set_visit(bridge.get_visit().wrapping_add(1));
     bridge.set_user_display_name("".into());
     bridge.set_user_email("".into());
     bridge.set_user_groups_label("".into());
@@ -208,23 +216,22 @@ fn sync_config_to_bridge(window: &AppWindow, st: &mut OrgState) {
     bridge.set_scim_users(Default::default());
     bridge.set_created_runner_info("".into());
     bridge.set_device_flow_result("".into());
-    // Never suggest the local management address as an employee's team.
-    let base = org_client::normalize_org_base_url(&cfg.base_url);
-    if bridge.get_server_url().as_str() != base.as_str() {
-        bridge.set_server_url(base.into());
+    if show_address(window) {
+        bridge.set_join_address(bridge.get_server_url());
     }
-    bridge.set_org_name(cfg.org_name.clone().into());
-    bridge.set_org_id(cfg.org_id.clone().into());
-    bridge.set_signed_in(cfg.has_session());
-    bridge.set_user_id(cfg.user_id.clone().into());
-    bridge.set_user_role(cfg.role.clone().into());
-    bridge.set_device_id(cfg.device_id.clone().into());
+    bridge.set_org_name(org.org_name.clone().into());
+    bridge.set_org_id(org.org_id.clone().into());
+    bridge.set_signed_in(org.has_session());
+    bridge.set_user_id(org.user_id.clone().into());
+    bridge.set_user_role(org.role.clone().into());
+    bridge.set_device_id(org.device_id.clone().into());
     sync_governance_roles(window, "", &[]);
-    if cfg.scim_token.is_empty() {
-        bridge.set_scim_token(SharedString::new());
-    } else if bridge.get_scim_token().is_empty() {
-        bridge.set_scim_token(cfg.scim_token.clone().into());
+    if org.scim_token.is_empty() || bridge.get_scim_token().is_empty() {
+        bridge.set_scim_token(org.scim_token.into());
     }
+    picks::sync_skills(window);
+    switcher::sync(window);
+    artifacts::leave_panel(window);
 }
 
 fn apply_profile_to_bridge(window: &AppWindow, profile: &OrgUserProfile) {
@@ -247,16 +254,17 @@ fn apply_profile_to_bridge(window: &AppWindow, profile: &OrgUserProfile) {
         sync_governance_roles(window, "", &[]);
     }
     groups::set_profile(window, &profile.groups, &profile.admin_groups);
-    STATE.with(|s| {
-        let mut st = s.borrow_mut();
-        st.config.user_id = profile.id.clone();
-        st.config.role = profile.role.clone();
+    STATE.with_borrow_mut(|st| {
+        st.orgs.active.user_id.clone_from(&profile.id);
+        st.orgs.active.role.clone_from(&profile.role);
         st.own_workspace(window);
-        console::profile(window, &st.config, profile.active);
+        console::profile(window, &st.orgs.active, profile.active);
         if let Some(app) = crate::app() {
-            st.config.save(app.engine.borrow_mut().settings_mut());
+            st.orgs.save(app.engine.borrow_mut().settings_mut());
         }
     });
+    switcher::sync(window);
+    live::sync(window);
 }
 
 fn apply_bundle_to_bridge(window: &AppWindow, bundle: &OrgSignedBundle) {
@@ -280,49 +288,14 @@ pub fn wire(window: &AppWindow) {
 
     bridge.bind_select_tab(|tab| {
         let Some(window) = crate::window() else { return };
-        let tab_str = tab.to_string();
-        if !enterprise_gov::allowed(&window, &tab_str) {
+        if !show_tab(&window, &tab) || !STATE.with_borrow(|st| st.orgs.active.has_session()) {
             return;
         }
-        if console::is_tab(&tab_str) {
-            if !window.global::<crate::OrgConsole>().get_allowed()
-                || (tab_str == "compliance" && window.global::<OrgBridge>().get_org_id().trim().is_empty())
-            {
-                return;
-            }
-            window.global::<OrgBridge>().invoke_dismiss_banner();
+        if !is_connection_tab(&tab) {
+            // An address that was typed and not used is not where the others lead.
+            show_address(&window);
         }
-        if tab_str != "rooms" {
-            stop_room_stream();
-        }
-        enterprise_gov::invalidate_read(&window);
-        window
-            .global::<crate::OrgGovBridge>()
-            .set_confirming("".into());
-        console::clear_warnings(&window);
-        window.global::<OrgBridge>().set_active_tab(tab);
-        console::select(&window);
-        let signed_in = STATE.with(|s| s.borrow().config.has_session());
-        if !signed_in {
-            return;
-        }
-        match tab_str.as_str() {
-            "connect" | "setup" => {
-                groups::load(&window);
-                run_check_health(&window);
-            }
-            "connectors" => crate::connectors::refresh_org(&window),
-            "rooms" => run_refresh_rooms(&window),
-            "agents" => run_refresh_agents(&window),
-            "artifacts" => run_refresh_artifacts(&window),
-            "policies" => run_refresh_policies(&window),
-            "skills" => run_refresh_gov_skills(&window),
-            "mcp" => run_refresh_gov_mcp(&window),
-            "routing" => run_load_routing(&window),
-            "managed-hosts" => run_refresh_managed_hosts(&window),
-            "audit" => run_refresh_audit(&window),
-            _ => {}
-        }
+        load_tab(&window, &tab);
     });
 
     bridge.bind_dismiss_banner(|| {
@@ -337,9 +310,12 @@ pub fn wire(window: &AppWindow) {
     auth::wire(&bridge);
     groups::wire(&bridge);
     picks::wire(&bridge);
+    switcher::wire(&bridge);
     console::wire(window);
     rooms::wire(&bridge);
     agents::wire(&bridge);
+    artifacts::wire(&bridge);
+    media::wire(&bridge);
     governance::wire(&bridge);
     policy_editor::wire(&bridge);
     let gov = window.global::<OrgGovBridge>();
@@ -347,8 +323,67 @@ pub fn wire(window: &AppWindow) {
     enterprise_gov::wire(&gov);
 }
 
-/// Stops background room streaming when leaving the Organization surface.
+/// Goes to a page. False when the member may not open it.
+fn show_tab(window: &AppWindow, tab: &str) -> bool {
+    if !enterprise_gov::allowed(window, tab) {
+        return false;
+    }
+    let bridge = window.global::<OrgBridge>();
+    if console::is_tab(tab) {
+        if !window.global::<crate::OrgConsole>().get_allowed()
+            || (tab == "compliance" && bridge.get_org_id().trim().is_empty())
+        {
+            return false;
+        }
+        bridge.invoke_dismiss_banner();
+    }
+    if tab != "rooms" {
+        stop_room_stream();
+    }
+    if tab != "connect" {
+        bridge.set_join_form(false);
+    }
+    enterprise_gov::invalidate_read(window);
+    window.global::<OrgGovBridge>().set_confirming("".into());
+    console::clear_warnings(window);
+    bridge.set_active_tab(tab.into());
+    if !console::is_tab(tab) {
+        console::select(window);
+    }
+    true
+}
+
+/// The pages about the address and the session.
+fn is_connection_tab(tab: &str) -> bool {
+    matches!(tab, "connect" | "setup")
+}
+
+/// Reads one page from the organization.
+fn load_tab(window: &AppWindow, tab: &str) {
+    STATE.with_borrow_mut(|st| st.loaded = true);
+    match tab {
+        tab if console::is_tab(tab) => console::select(window),
+        "connectors" => crate::connectors::refresh_org(window),
+        "rooms" => run_refresh_rooms(window),
+        "agents" => run_refresh_agents(window),
+        "artifacts" => artifacts::refresh(window),
+        "policies" => run_refresh_policies(window),
+        "skills" => run_refresh_gov_skills(window),
+        "mcp" => run_refresh_gov_mcp(window),
+        "routing" => run_load_routing(window),
+        "managed-hosts" => run_refresh_managed_hosts(window),
+        "audit" => run_refresh_audit(window),
+        _ => {
+            groups::load(window);
+            run_check_health(window);
+        }
+    }
+}
+
+/// Stops listening when the Organization page is left. The open room ends
+/// with it, and the organizations unless the side panel shows a file of one.
 pub fn clear_if_hidden(window: &AppWindow) {
+    live::sync(window);
     if window.get_surface() == "organization" {
         return;
     }
@@ -356,28 +391,24 @@ pub fn clear_if_hidden(window: &AppWindow) {
     console::clear_warnings(window);
 }
 
+/// Whether the side panel shows a document of the organization on screen.
+pub(crate) fn owns_panel(window: &AppWindow) -> bool {
+    artifacts::on_panel(window).is_some()
+}
+
+/// The document on the side panel was closed.
+pub(crate) fn document_closed(window: &AppWindow) {
+    live::sync(window);
+}
+
 /// Refreshes whichever Organization sub-tab is currently visible (`F5`).
 pub fn refresh_active(window: &AppWindow) {
-    if window.get_surface() != "organization" {
-        return;
-    }
-    match window.global::<OrgBridge>().get_active_tab().as_str() {
-        tab if console::is_tab(tab) => console::select(window),
-        "connectors" => crate::connectors::refresh_org(window),
-        "rooms" => run_refresh_rooms(window),
-        "agents" => run_refresh_agents(window),
-        "artifacts" => run_refresh_artifacts(window),
-        "policies" => run_refresh_policies(window),
-        "skills" => run_refresh_gov_skills(window),
-        "mcp" => run_refresh_gov_mcp(window),
-        "routing" => run_load_routing(window),
-        "managed-hosts" => run_refresh_managed_hosts(window),
-        "audit" => run_refresh_audit(window),
-        _ => run_check_health(window),
+    if window.get_surface() == "organization" {
+        load_tab(window, &window.global::<OrgBridge>().get_active_tab());
     }
 }
 
-/// Opens the Organization surface, loading persisted `OrgConfig` from Settings.
+/// Opens the Organization page on the organization that was on screen last.
 pub fn open(app: &Rc<App>, window: &AppWindow) {
     open_surface(app, window, false);
 }
@@ -391,33 +422,16 @@ pub(crate) fn open_link(app: &Rc<App>, window: &AppWindow, link: Link<'_>) {
     let bridge = window.global::<OrgBridge>();
     bridge.set_active_tab("connect".into());
     if let Link::Join(raw) = link {
-        bridge.set_join_input(raw.into());
+        put_invitation(window, raw);
     }
     open_surface(app, window, matches!(link, Link::SignIn));
 }
 
-// Loading saved credentials resets the authorization epoch. Start SSO only
-// after that read, so a previous session cannot invalidate its own renewal.
-fn finish_open(window: &AppWindow, sign_in: bool) {
-    let base = STATE.with_borrow(|state| state.config.base_url.clone());
-    if sign_in {
-        if base.starts_with("https://") {
-            managed_host::run_oidc_login(window, base, true);
-        } else {
-            set_error(window, {
-                // i18n: Organization, sign-in without a usable address
-                clarp_core::tr!("Enter your organization’s https:// address before signing in.")
-            });
-        }
-    } else if !base.trim().is_empty() {
-        run_check_health(window);
-        // Leaving the page ended the open room's live connection.
-        if window.global::<OrgBridge>().get_active_tab() == "rooms"
-            && STATE.with_borrow(|state| state.config.has_session())
-        {
-            run_refresh_rooms(window);
-        }
-    }
+/// Puts an invitation in the form. What was said about the last one goes.
+fn put_invitation(window: &AppWindow, link: &str) {
+    let bridge = window.global::<OrgBridge>();
+    bridge.invoke_dismiss_banner();
+    bridge.set_join_input(link.into());
 }
 
 fn open_surface(app: &Rc<App>, window: &AppWindow, sign_in: bool) {
@@ -427,57 +441,119 @@ fn open_surface(app: &Rc<App>, window: &AppWindow, sign_in: bool) {
     crate::intentions_view::clear_if_hidden(window);
     crate::dashboards_view::clear_if_hidden(window);
 
-    let cfg = {
-        let engine = app.engine.borrow();
-        OrgConfig::load(engine.settings())
-    };
-    let had_legacy_plaintext = cfg.has_secrets();
-    // Reopening with keyring disabled must keep the authenticated in-memory account.
-    let cfg = STATE.with_borrow(|s| {
-        if !keyring_enabled() && !had_legacy_plaintext && cfg.user_id == s.config.user_id
-            && cfg.effective_base_url() == s.config.effective_base_url() && s.config.has_session()
-        {
-            s.config.clone()
-        } else {
-            cfg
-        }
+    let wanted = read_connections(app);
+    show_connection(window);
+    let waits = STATE.with_borrow_mut(|st| {
+        st.sign_in = sign_in;
+        st.reading.contains(&st.orgs.active.key())
     });
-    if had_legacy_plaintext {
-        // Migrate legacy plaintext tokens out of settings.json into the credential store.
-        cfg.save(app.engine.borrow_mut().settings_mut());
-        persist_org_secrets(app, &cfg);
+    for org in wanted {
+        look_up(app, org);
     }
-    STATE.with_borrow_mut(|st| {
-        st.config = cfg.clone();
-        sync_config_to_bridge(window, st);
-    });
-    if !had_legacy_plaintext && keyring_enabled() && !cfg.base_url.trim().is_empty() {
-        let generation = console::epoch();
-        let base_expected = cfg.effective_base_url();
-        let key = org_client::org_credential_key(&base_expected);
-        let backend = clarp_net::credentials::Backend::from_settings(app.engine.borrow().settings());
-        let runtime = app.engine.borrow().runtime();
-        runtime.spawn(async move {
-            let raw = backend.lookup(&key).await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
-                if console::epoch() != generation { return; }
-                if !raw.trim().is_empty() {
-                    STATE.with(|s| {
-                        let mut st = s.borrow_mut();
-                        if st.config.effective_base_url() == base_expected
-                            && st.config.apply_secrets_json(&raw)
-                        {
-                            sync_config_to_bridge(&window, &mut st);
-                        }
-                    });
-                }
-                finish_open(&window, sign_in);
-            });
-        });
-    } else {
-        finish_open(window, sign_in);
+    if !waits {
+        load_page(window, true);
     }
+    live::sync(window);
     crate::motion::sync(app, window);
     window.invoke_focus_organization();
+}
+
+/// Reads the organizations again, since another window may have joined or left
+/// one. Returns those whose session has to be looked up.
+fn read_connections(app: &Rc<App>) -> Vec<OrgConnection> {
+    reload_connections(app);
+    STATE.with_borrow_mut(|st| {
+        let active = st.orgs.active.key();
+        let missing = st.orgs.all().filter(|org| !org.has_session() && st.reading.insert(org.key()));
+        let mut wanted: Vec<_> = missing.cloned().collect();
+        // The page waits for the one it shows.
+        wanted.sort_by_key(|org| org.key() != active);
+        wanted
+    })
+}
+
+/// The organizations, for when the page was not opened yet.
+pub(crate) fn know_connections(app: &Rc<App>) {
+    if !STATE.with_borrow(|st| st.known) {
+        reload_connections(app);
+    }
+}
+
+fn reload_connections(app: &Rc<App>) {
+    let plain = STATE.with_borrow_mut(|st| {
+        let mut engine = app.engine.borrow_mut();
+        st.known = true;
+        let plain = st.orgs.reload(engine.settings());
+        if plain {
+            // They were in the settings in plain text. They move to the store.
+            st.orgs.save(engine.settings_mut());
+        }
+        plain.then(|| st.orgs.active.clone())
+    });
+    if let Some(org) = plain {
+        credentials::keep(app, &org);
+    }
+}
+
+fn look_up(app: &Rc<App>, org: OrgConnection) {
+    let key = org.key();
+    let Some(read) = credentials::stored(app, &org) else {
+        return session_found(&key, None);
+    };
+    let runtime = app.engine.borrow().runtime();
+    runtime.spawn(async move {
+        let found = read.await;
+        let _ = slint::invoke_from_event_loop(move || session_found(&key, found));
+    });
+}
+
+fn session_found(key: &OrgKey, found: Option<OrgConnection>) {
+    let Some(window) = crate::window() else { return };
+    let (restored, shown) = STATE.with_borrow_mut(|st| {
+        st.reading.remove(key);
+        st.looked_up.insert(key.clone());
+        (found.is_some_and(|found| st.orgs.restore(&found)), st.orgs.active.key() == *key)
+    });
+    if shown {
+        if restored {
+            show_connection(&window);
+        }
+        load_page(&window, true);
+    }
+    switcher::sync(&window);
+    live::sync(&window);
+}
+
+/// Reads what the page shows, once it is known whose session it has. `told`
+/// says how it went; otherwise only the page itself changes.
+fn load_page(window: &AppWindow, told: bool) {
+    if window.get_surface() != "organization" {
+        return;
+    }
+    let (org, sign_in, loaded) = STATE.with_borrow_mut(|st| {
+        (st.orgs.active.clone(), std::mem::take(&mut st.sign_in), st.loaded)
+    });
+    if sign_in {
+        // Showing the connection ends a sign-in that is under way, so this
+        // had to wait for the stored session.
+        if org.base_url.starts_with("https://") {
+            managed_host::run_oidc_login(window, org.base_url, true);
+        } else {
+            set_error(window, {
+                // i18n: Organization, sign-in without a usable address
+                clarp_core::tr!("Enter your organization’s https:// address before signing in.")
+            });
+        }
+        return;
+    }
+    if org.base_url.trim().is_empty() {
+        return;
+    }
+    let tab = window.global::<OrgBridge>().get_active_tab();
+    let on_connection = is_connection_tab(&tab);
+    auth::check(window, told || on_connection);
+    // Leaving the page ended the open room's live connection.
+    if org.has_session() && !on_connection && (!loaded || tab == "rooms") {
+        load_tab(window, &tab);
+    }
 }

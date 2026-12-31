@@ -15,7 +15,7 @@ use clarp_presenter::org_governance as gov_presenter;
 use slint::{ComponentHandle, Model, SharedString};
 
 use crate::{
-    AppWindow, OrgApprovalItem, OrgBridge, OrgGovBridge, OrgGovMcpItem, OrgGovSkillItem,
+    AppWindow, OrgBridge, OrgGovBridge, OrgGovMcpItem, OrgGovSkillItem,
     OrgManagedHostItem, OrgRoutingBasics, OrgRoutingProfileItem, model_sync,
 };
 
@@ -164,7 +164,7 @@ pub(super) fn skill_names() -> Vec<(String, String)> {
 }
 
 pub(super) fn run_refresh_gov_skills(window: &AppWindow) {
-    let Some((runtime, client, cfg)) = current_client(window) else { return };
+    let Some((runtime, client, cfg)) = current_client() else { return };
     if !cfg.has_session() {
         // i18n: Organization > Skills, shown with a Sign in button
         ask_sign_in(window, tr!("Sign in to see your organization’s skills."));
@@ -189,7 +189,7 @@ pub(super) fn run_refresh_gov_skills(window: &AppWindow) {
 }
 
 pub(super) fn run_refresh_gov_mcp(window: &AppWindow) {
-    let Some((runtime, client, cfg)) = current_client(window) else { return };
+    let Some((runtime, client, cfg)) = current_client() else { return };
     if !cfg.has_session() {
         // i18n: Organization > MCP servers, shown with a Sign in button
         ask_sign_in(window, tr!("Sign in to see your organization’s MCP servers."));
@@ -215,27 +215,14 @@ pub(super) fn run_refresh_gov_mcp(window: &AppWindow) {
                 Ok(approvals) => approvals,
                 Err(err) => return set_error(&window, err),
             };
-            let bridge = window.global::<OrgBridge>();
-            let rows: Vec<OrgApprovalItem> = clarp_presenter::org::project_approvals(approvals)
-                .into_iter()
-                .map(|a| OrgApprovalItem {
-                    approval_id: a.approval_id.into(),
-                    server_id: a.server_id.into(),
-                    tool_name: a.tool_name.into(),
-                    arguments_json: a.arguments_json.into(),
-                    requested_by: a.requested_by.into(),
-                    status: a.status.into(),
-                    created_label: a.created_label.into(),
-                })
-                .collect();
-            model_sync::sync_model_rc(&bridge.get_approvals(), rows, |m| bridge.set_approvals(m));
+            super::governance::sync_approvals(&window, approvals);
             set_busy(&window, false);
         });
     });
 }
 
 pub(super) fn run_load_routing(window: &AppWindow) {
-    let Some((runtime, client, cfg)) = current_client(window) else { return };
+    let Some((runtime, client, cfg)) = current_client() else { return };
     if !cfg.has_session() {
         // i18n: Organization > Model routing, shown with a Sign in button
         ask_sign_in(window, tr!("Sign in to change the rules."));
@@ -316,7 +303,7 @@ fn sync_managed_hosts(window: &AppWindow, hosts: &[clarp_core::org_client::OrgMa
 }
 
 pub(super) fn run_refresh_managed_hosts(window: &AppWindow) {
-    let Some((runtime, client, cfg)) = current_client(window) else { return };
+    let Some((runtime, client, cfg)) = current_client() else { return };
     if !cfg.has_session() {
         // i18n: Organization > Managed computers, shown with a Sign in button
         ask_sign_in(window, tr!("Sign in to see managed computers."));
@@ -403,7 +390,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
     });
     gov.bind_save_gov_skill(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client(&window) else { return };
+        let Some((runtime, client, _)) = current_client() else { return };
         let g = window.global::<OrgGovBridge>();
         let edit_id = g.get_skill_edit_id().to_string();
         let req = OrgUpsertSkill {
@@ -444,7 +431,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         if !confirmed(&window, "skill", &id) {
             return;
         }
-        let Some((runtime, client, _)) = current_client(&window) else { return };
+        let Some((runtime, client, _)) = current_client() else { return };
         let skill_id = id.to_string();
         set_busy(&window, true);
         let generation = super::console::epoch();
@@ -515,7 +502,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         {
             return;
         }
-        let Some((runtime, client, _)) = current_client(&window) else { return };
+        let Some((runtime, client, _)) = current_client() else { return };
         let g = window.global::<OrgGovBridge>();
         let edit_id = g.get_mcp_edit_id().to_string();
         let name = g.get_mcp_name().to_string();
@@ -588,7 +575,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         if !confirmed(&window, "mcp", &id) {
             return;
         }
-        let Some((runtime, client, _)) = current_client(&window) else { return };
+        let Some((runtime, client, _)) = current_client() else { return };
         let srv_id = id.to_string();
         set_busy(&window, true);
         let generation = super::console::epoch();
@@ -716,7 +703,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         {
             return;
         }
-        let Some((runtime, client, _)) = current_client(&window) else { return };
+        let Some((runtime, client, _)) = current_client() else { return };
         let g = window.global::<OrgGovBridge>();
         let scope = g.get_routing_scope().to_string();
         let group_slug = g.get_routing_group_slug().to_string();
@@ -774,7 +761,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
     // ---- Managed Hosts Admin Registry
     gov.bind_create_managed_host(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client(&window) else { return };
+        let Some((runtime, client, _)) = current_client() else { return };
         let g = window.global::<OrgGovBridge>();
         let host_name = g.get_mh_name().trim().to_owned();
         let host_url = g.get_mh_url().trim().to_owned();
@@ -824,7 +811,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         if !confirmed(&window, "host", &id) {
             return;
         }
-        let Some((runtime, client, _)) = current_client(&window) else { return };
+        let Some((runtime, client, _)) = current_client() else { return };
         let mh_id = id.to_string();
         set_busy(&window, true);
         let generation = super::console::epoch();

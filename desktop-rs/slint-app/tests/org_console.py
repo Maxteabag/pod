@@ -193,6 +193,9 @@ class Fixture:
     def respond(self, verb, path, token, body, if_match):
         assert path.startswith("/team/")
         path = path.removeprefix("/team")
+        if (verb, path) == ("GET", "/v1/events"):
+            # This organization has no news stream, which the desktop must cope with.
+            return 404, {}
         if self.mode in STALE_RECEIPTS and self.calls["POST", "/v1/invites"] and not path.startswith("/v1/org/compliance/"):
             self.after_invite.append((verb, path))
         if self.calls["POST", "/v1/users/sky/offboard"] and not path.startswith("/v1/org/compliance/"):

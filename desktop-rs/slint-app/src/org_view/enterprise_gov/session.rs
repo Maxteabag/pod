@@ -137,6 +137,9 @@ pub(in crate::org_view) fn clear(w: &AppWindow) {
     b.set_policy_form(false);
     super::super::policy_editor::forget(w);
     b.set_group_form(false);
+    b.set_new_group_name("".into());
+    b.set_new_group_classification("internal".into());
+    b.set_member_is_admin(false);
     b.set_member_group_slug("".into());
     b.set_member_user_id("".into());
     b.set_member_query("".into());

@@ -99,6 +99,25 @@ The `native-ui` headless check uses the fake Host, drives the Slint
 controls, inspects outgoing requests and captures the chat, canvas, table,
 saved type and dashboard.
 
+## Organizations
+
+The Organization page holds every organization the member joined on this
+computer, one of them on screen. The settings file lists them under
+`org/connections`, one entry for each organization ID and server address; the
+single connection an earlier version kept becomes the first entry
+(`clarp_core::org_client::connections`). Tokens are never in that file. The
+credential store has one entry for each, named
+`org.<org_id>.accessToken@<origin>` and likewise `refreshToken` and
+`scimToken`.
+
+The name in the page's header opens the list of organizations. Each has its own
+letters and colour, there and beside every room, shared artifact and approval.
+While the page is open the app listens to the `GET /v1/events` stream of every
+organization it is signed in to. A changed artifact is drawn again in place, on
+the page and in the side panel; what happens in another organization is counted
+in the list until the member goes there. Access that a server refuses is renewed
+once with the refresh token, and the request is sent again.
+
 ## Build and run
 
 ```sh
@@ -120,6 +139,7 @@ slint-app/tests/check.sh NAME [OUT]      # e.g. startup, artifacts, scroll, tran
 slint-app/tests/shot.sh OUT.png SESSION  # one screenshot
 slint-app/tests/perf.sh [RUNS]           # launch-to-first-chat time and memory (release build)
 net/tests/run-keyring-tests.sh           # keyring against a throwaway gnome-keyring
+python3 slint-app/tests/org_multi.py OUT # two made-up organizations at once (needs `--features clarp-slint/e2e`)
 ```
 
 `check.sh` prints `ok`/`FAIL` lines; read those, not the exit code alone.

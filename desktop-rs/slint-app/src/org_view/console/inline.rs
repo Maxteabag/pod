@@ -3,8 +3,7 @@
 //! requests, change their busy/error state, or replace a dashboard draft.
 use crate::control::bindings::*;
 use super::{
-    AppWindow, ComponentHandle, OrgBridge, OrgConsole, OrgHttpClient, Posture, STATE, compliance,
-    epoch, model,
+    AppWindow, ComponentHandle, OrgBridge, OrgConsole, Posture, STATE, compliance, epoch, model,
 };
 use crate::{ControlRow, OrgCompliance};
 use clarp_core::org_client::compliance::Status;
@@ -79,7 +78,7 @@ pub(super) fn refresh(w: &AppWindow) {
         return;
     }
     let Some(app) = crate::app() else { return };
-    let cfg = STATE.with_borrow(|s| s.config.clone());
+    let cfg = STATE.with_borrow(|s| s.orgs.active.clone());
     if !cfg.has_session()
         || cfg.org_id.is_empty()
         || !cfg.is_org_admin()
@@ -90,7 +89,7 @@ pub(super) fn refresh(w: &AppWindow) {
     {
         return;
     }
-    let client = OrgHttpClient::from_config(&cfg);
+    let client = crate::org_view::renewal::client(&cfg);
     let generation = epoch();
     let serial = SERIAL.get();
     let tab = tab.to_string();

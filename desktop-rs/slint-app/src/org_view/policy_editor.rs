@@ -92,7 +92,7 @@ pub(super) fn show(w: &AppWindow, group: Option<String>, stored: StoredPolicy) {
 /// Reads the policy of the chosen scope into the open form.
 fn load(w: &AppWindow) {
     forget(w);
-    let Some((runtime, client, cfg)) = current_client(w) else {
+    let Some((runtime, client, cfg)) = current_client() else {
         return;
     };
     if !cfg.has_session() {
@@ -172,7 +172,7 @@ fn save(w: &AppWindow) {
             b.get_policy_require_local_stt()
         },
     };
-    let Some((runtime, client, _)) = current_client(w) else {
+    let Some((runtime, client, _)) = current_client() else {
         return;
     };
     b.set_policy_confirming(false);

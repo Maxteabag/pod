@@ -11,7 +11,7 @@ use crate::{AppWindow, OrgApprovalItem, OrgAuditRow, OrgBridge, OrgDirectoryUser
 
 use super::{
     apply_bundle_to_bridge, apply_profile_to_bridge, ask_sign_in, current_client, set_busy, set_error,
-    set_status,
+    set_status, workspace,
 };
 
 pub(super) fn directory_item(user: clarp_core::org_client::OrgUserProfile) -> OrgDirectoryUserItem {
@@ -36,7 +36,7 @@ pub(super) fn sync_directory(
 }
 
 pub(super) fn run_refresh_policies(window: &AppWindow) {
-    let Some((runtime, client, cfg)) = current_client(window) else {
+    let Some((runtime, client, cfg)) = current_client() else {
         return;
     };
     if !cfg.has_session() {
@@ -80,44 +80,46 @@ pub(super) fn run_refresh_policies(window: &AppWindow) {
     });
 }
 
-pub(super) fn run_refresh_mcp(window: &AppWindow) {
-    let Some((runtime, client, cfg)) = current_client(window) else {
+pub(super) fn sync_approvals(window: &AppWindow, approvals: Vec<clarp_core::org_client::OrgApprovalCard>) {
+    let bridge = window.global::<OrgBridge>();
+    let rows: Vec<OrgApprovalItem> = clarp_presenter::org::project_approvals(approvals)
+        .into_iter()
+        .map(|a| OrgApprovalItem {
+            approval_id: a.approval_id.into(),
+            server_id: a.server_id.into(),
+            tool_name: a.tool_name.into(),
+            arguments_json: a.arguments_json.into(),
+            requested_by: a.requested_by.into(),
+            status: a.status.into(),
+            created_label: a.created_label.into(),
+        })
+        .collect();
+    model_sync::sync_model_rc(&bridge.get_approvals(), rows, |m| bridge.set_approvals(m));
+}
+
+/// Reads the requests again after one was answered.
+fn refresh_approvals(window: &AppWindow) {
+    let Some((runtime, client, _)) = current_client() else {
         return;
     };
-    if !cfg.has_session() {
-        // i18n: Organization > MCP servers, shown with a Sign in button
-        ask_sign_in(window, tr!("Sign in to see your organization’s MCP servers."));
-        return;
-    }
     set_busy(window, true);
+    let generation = super::console::epoch();
     runtime.spawn(async move {
-        let approvals_res = client.list_approvals().await;
+        let approvals = client.list_approvals().await;
         let _ = slint::invoke_from_event_loop(move || {
             let Some(window) = crate::window() else {
                 return;
             };
-            let bridge = window.global::<OrgBridge>();
-            let approvals = match approvals_res {
-                Ok(approvals) => approvals,
-                Err(err) => {
-                    set_error(&window, err);
-                    return;
+            if generation != super::console::epoch() {
+                return;
+            }
+            match approvals {
+                Ok(approvals) => {
+                    sync_approvals(&window, approvals);
+                    set_busy(&window, false);
                 }
-            };
-            let rows: Vec<OrgApprovalItem> = clarp_presenter::org::project_approvals(approvals)
-                .into_iter()
-                .map(|a| OrgApprovalItem {
-                    approval_id: a.approval_id.into(),
-                    server_id: a.server_id.into(),
-                    tool_name: a.tool_name.into(),
-                    arguments_json: a.arguments_json.into(),
-                    requested_by: a.requested_by.into(),
-                    status: a.status.into(),
-                    created_label: a.created_label.into(),
-                })
-                .collect();
-            model_sync::sync_model_rc(&bridge.get_approvals(), rows, |m| bridge.set_approvals(m));
-            set_busy(&window, false);
+                Err(err) => set_error(&window, err),
+            }
         });
     });
 }
@@ -185,7 +187,7 @@ pub(super) fn activity_result(ok: bool, checked: i64) -> String {
 }
 
 pub(super) fn run_refresh_audit(window: &AppWindow) {
-    let Some((runtime, client, cfg)) = current_client(window) else {
+    let Some((runtime, client, cfg)) = current_client() else {
         return;
     };
     if !cfg.has_session() {
@@ -233,7 +235,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let Some(window) = crate::window() else {
             return;
         };
-        let Some((runtime, client, _)) = current_client(&window) else {
+        let Some((runtime, client, _)) = current_client() else {
             return;
         };
         let b = window.global::<OrgBridge>();
@@ -247,12 +249,16 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let known = super::groups::directory(&window).groups;
         let slug = clarp_presenter::org_governance::id_from_name(&name, "group", |id| known.contains_key(id));
         set_busy(&window, true);
+        let workspace = workspace::mark();
         runtime.spawn(async move {
             let res = client.create_group(&slug, &name, &classification).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else {
                     return;
                 };
+                if workspace != workspace::mark() {
+                    return;
+                }
                 match res {
                     Ok(g) => {
                         let b = window.global::<OrgBridge>();
@@ -290,7 +296,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let Some(window) = crate::window() else {
             return;
         };
-        let Some((runtime, client, _)) = current_client(&window) else {
+        let Some((runtime, client, _)) = current_client() else {
             return;
         };
         let b = window.global::<OrgBridge>();
@@ -303,12 +309,16 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         }
         set_busy(&window, true);
+        let workspace = workspace::mark();
         runtime.spawn(async move {
             let res = client.add_group_member(&slug, &user_id, is_admin).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else {
                     return;
                 };
+                if workspace != workspace::mark() {
+                    return;
+                }
                 match res {
                     Ok(()) => {
                         let b = window.global::<OrgBridge>();
@@ -335,12 +345,13 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let Some(window) = crate::window() else {
             return;
         };
-        let Some((runtime, client, _)) = current_client(&window) else {
+        let Some((runtime, client, _)) = current_client() else {
             return;
         };
         let note = window.global::<OrgBridge>().get_approval_note().to_string();
         let apr_id = approval_id.to_string();
         set_busy(&window, true);
+        let workspace = workspace::mark();
         runtime.spawn(async move {
             let res = client
                 .resolve_approval(
@@ -353,6 +364,9 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                 let Some(window) = crate::window() else {
                     return;
                 };
+                if workspace != workspace::mark() {
+                    return;
+                }
                 match res {
                     Ok(card) => {
                         set_status(
@@ -365,7 +379,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                                 tr!("Request denied.")
                             },
                         );
-                        run_refresh_mcp(&window);
+                        refresh_approvals(&window);
                     }
                     Err(err) => set_error(&window, err),
                 }
@@ -400,16 +414,20 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let Some(window) = crate::window() else {
             return;
         };
-        let Some((runtime, client, _)) = current_client(&window) else {
+        let Some((runtime, client, _)) = current_client() else {
             return;
         };
         set_busy(&window, true);
+        let workspace = workspace::mark();
         runtime.spawn(async move {
             let res = client.verify_audit().await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else {
                     return;
                 };
+                if workspace != workspace::mark() {
+                    return;
+                }
                 match res {
                     Ok(v) => {
                         let label = activity_result(v.ok, v.checked);

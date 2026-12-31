@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use clarp_core::org_client::{
-    self, OrgDiscovery, ProvisionedManagedHost, normalize_org_domain_or_url, pkce_s256_challenge,
+    self, OrgConnection, OrgDiscovery, ProvisionedManagedHost, normalize_org_domain_or_url, pkce_s256_challenge,
 };
 use clarp_net::org::OrgHttpClient;
 use slint::{ComponentHandle, SharedString};
@@ -18,7 +18,7 @@ use slint::{ComponentHandle, SharedString};
 use crate::{App, AppWindow, ConnectionBridge, OrgBridge, OrgGovBridge, pump_now};
 
 use super::auth::save_auth_session;
-use super::{STATE, set_error, set_status};
+use super::{STATE, know_connections, renewal, set_error, set_status};
 
 fn set_managed_busy(window: &AppWindow, busy: bool) {
     window.global::<OrgGovBridge>().set_managed_host_busy(busy);
@@ -43,7 +43,7 @@ fn set_managed_error(window: &AppWindow, msg: impl Into<String>) {
     set_error(window, text);
 }
 
-fn apply_discovery(window: &AppWindow, base_url: &str, disc: &OrgDiscovery) {
+fn apply_discovery(window: &AppWindow, disc: &OrgDiscovery) {
     let gov = window.global::<OrgGovBridge>();
     gov.set_discovered_org_name(disc.org_name.clone().into());
     gov.set_discovered_managed_mode(disc.managed_mode);
@@ -56,26 +56,9 @@ fn apply_discovery(window: &AppWindow, base_url: &str, disc: &OrgDiscovery) {
         clarp_core::tr!("Routing profiles: {}", labels.join(clarp_core::text::list_comma()))
     };
     gov.set_discovered_profiles_summary(profiles_summary.into());
-
-    let bridge = window.global::<OrgBridge>();
-    if !base_url.is_empty() {
-        if bridge.get_server_url().as_str() != base_url {
-            super::console::reset(window);
-        }
-        bridge.set_server_url(base_url.into());
-    }
-    if !disc.org_name.is_empty() {
-        bridge.set_org_name(disc.org_name.clone().into());
-    }
-    if !disc.org_id.is_empty() {
-        bridge.set_org_id(disc.org_id.clone().into());
-    }
-    if !disc.org_public_key.is_empty() {
-        bridge.set_org_public_key(disc.org_public_key.clone().into());
-    }
 }
 
-fn connect_provisioned_host(app: &Rc<App>, window: &AppWindow, prov: ProvisionedManagedHost) {
+fn connect_provisioned_host(app: &Rc<App>, window: &AppWindow, prov: ProvisionedManagedHost, org: &OrgConnection) {
     if prov.host_url.trim().is_empty() {
         // i18n: Organization, the organization has not assigned a computer
         set_managed_error(window, clarp_core::tr!("Ask your organization to check which computer is assigned to you."));
@@ -86,9 +69,7 @@ fn connect_provisioned_host(app: &Rc<App>, window: &AppWindow, prov: Provisioned
     } else {
         prov.host_name.clone()
     };
-    STATE.with_borrow(|state| {
-        app.engine.borrow_mut().bind_workspace(&prov, &state.config);
-    });
+    app.engine.borrow_mut().bind_workspace(&prov, org);
     app.engine.borrow_mut().connect_managed_host(
         &prov.host_url,
         &prov.session_token,
@@ -157,12 +138,14 @@ fn begin<T: Send + 'static>(
     STEP.set(Some((id, task)));
 }
 
-fn spawn_provision(window: &AppWindow, runtime: tokio::runtime::Handle, client: OrgHttpClient) {
+/// Asks the organization for the member's computer, and connects to it.
+fn spawn_provision(window: &AppWindow, runtime: tokio::runtime::Handle, org: OrgConnection) {
     // i18n: Organization, waiting for a computer to be assigned
     let waiting = clarp_core::tr!("Getting your work computer ready…");
+    let client = renewal::client(&org);
     let work = async move { client.provision_my_host().await };
-    begin(window, &runtime, uuid::Uuid::new_v4(), waiting, work, |app, window, assigned| match assigned {
-        Ok(prov) => connect_provisioned_host(app, window, prov),
+    begin(window, &runtime, uuid::Uuid::new_v4(), waiting, work, move |app, window, assigned| match assigned {
+        Ok(prov) => connect_provisioned_host(app, window, prov, &org),
         Err(err) => set_managed_error(window, err),
     });
 }
@@ -203,28 +186,22 @@ pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_aft
             .await
             // i18n: Organization, the browser sign-in was not finished in time
             .map_err(|_| clarp_core::tr!("Sign-in timed out. Try again."))??;
-        client.oidc_callback(&state, &code, &verifier).await
+        let session = client.oidc_callback(&state, &code, &verifier).await?;
+        Ok((client.healthz().await.unwrap_or_default(), session))
     };
     // i18n: Organization, user must finish sign-in in the browser
     let waiting = clarp_core::tr!("Sign in using your browser, then return to Pod.");
-    begin(window, &runtime, id, waiting, work, move |app, window, session: Result<_, String>| {
-        let session = match session {
-            Ok(session) => session,
+    begin(window, &runtime, id, waiting, work, move |app, window, signed_in: Result<_, String>| {
+        let (found, session) = match signed_in {
+            Ok(signed_in) => signed_in,
             Err(err) => return set_managed_error(window, err),
         };
-        STATE.with(|s| {
-            s.borrow_mut()
-                .config
-                .switch_base_url(&base_url, app.engine.borrow_mut().settings_mut());
-        });
-        window.global::<OrgBridge>().set_server_url(base_url.clone().into());
-        let token = session.access_token.clone();
         // i18n: Organization, confirmation after single sign-on
         let done = clarp_core::tr!("Signed in via Organization SSO.");
-        save_auth_session(window, session, &done);
+        save_auth_session(window, &base_url, &found, &session, &done);
         if provision_after {
             let rt = app.engine.borrow().runtime();
-            spawn_provision(window, rt, OrgHttpClient::new(base_url, token));
+            spawn_provision(window, rt, STATE.with_borrow(|st| st.orgs.active.clone()));
         } else {
             set_managed_busy(window, false);
         }
@@ -245,15 +222,6 @@ pub(super) fn run_discover_and_add(window: &AppWindow, raw_domain: &str) {
     }
     let Some(app) = crate::app() else { return };
     let runtime = app.engine.borrow().runtime();
-    let existing_token = STATE.with(|s| {
-        let cfg = &s.borrow().config;
-        if org_client::normalize_org_base_url(&cfg.base_url) == base_url && cfg.has_session() {
-            Some(cfg.access_token.clone())
-        } else {
-            None
-        }
-    });
-
     // i18n: Organization, looking up the company address
     let looking = clarp_core::tr!("Finding your organization…");
     let client = OrgHttpClient::new(base_url.clone(), "");
@@ -263,23 +231,30 @@ pub(super) fn run_discover_and_add(window: &AppWindow, raw_domain: &str) {
             // i18n: Organization, failed company address lookup
             return set_managed_error(window, clarp_core::tr!("Check the organization’s address and your connection, then try again."));
         };
-        apply_discovery(window, &base_url, &disc);
-        if let Some(token) = existing_token {
+        apply_discovery(window, &disc);
+        let member = STATE.with_borrow(|st| {
+            let origin = org_client::canonical_origin(&base_url);
+            st.orgs.all().find(|org| org.has_session() && org.key().origin == origin).cloned()
+        });
+        if let Some(org) = member {
             let rt = app.engine.borrow().runtime();
-            spawn_provision(window, rt, OrgHttpClient::new(base_url, token));
+            spawn_provision(window, rt, org);
         } else if disc.oidc_enabled {
             run_oidc_login(window, base_url, true);
         } else {
+            if window.get_surface() != "organization" {
+                crate::commands::close_overlay(app, window);
+                super::open(app, window);
+            }
+            // A code alone does not say where it leads.
+            let bridge = window.global::<OrgBridge>();
+            bridge.set_join_address(base_url.into());
+            bridge.set_join_form(true);
             set_managed_status(
                 window,
                 // i18n: Organization, invite sign-in after looking up a company address
                 clarp_core::tr!("Found {}. Use your invite to join, then choose Connect my computer.", disc.org_name),
             );
-            if window.get_surface() != "organization" {
-                crate::commands::close_overlay(app, window);
-                super::open(app, window);
-                window.global::<OrgBridge>().set_server_url(base_url.into());
-            }
         }
     });
 }
@@ -302,14 +277,8 @@ pub fn add_managed_host_from_connection(app: &Rc<App>, window: &AppWindow, domai
         return;
     }
     window.global::<OrgGovBridge>().set_managed_domain(domain.into());
-    // Ensure OrgConfig is loaded in STATE so an active Org session can be reused directly.
-    let cfg = org_client::OrgConfig::load(app.engine.borrow().settings());
-    STATE.with(|s| {
-        let mut st = s.borrow_mut();
-        if st.config.base_url.is_empty() && !cfg.base_url.is_empty() {
-            st.config = cfg;
-        }
-    });
+    // Somebody who is signed in there already needs no other sign-in.
+    know_connections(app);
     run_discover_and_add(window, domain);
 }
 
@@ -322,15 +291,15 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
 
     gov.bind_provision_managed_host(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, cfg)) = super::current_client(&window) else {
+        let Some((runtime, _, org)) = super::current_client() else {
             return;
         };
-        if !cfg.has_session() {
+        if !org.has_session() {
             // i18n: Organization, a computer was asked for before signing in
             set_managed_error(&window, clarp_core::tr!("Sign in to your organization first."));
             return;
         }
-        spawn_provision(&window, runtime, client);
+        spawn_provision(&window, runtime, org);
     });
 
     gov.bind_cancel_managed_host(|| {

@@ -8,10 +8,10 @@ use clarp_core::json::Object;
 use clarp_core::org_client::{
     self, OrgAgentTransferResult, OrgAgentTurnResult, OrgApiBuilder, OrgApiRequest,
     OrgApprovalCard, OrgArtifactDetail, OrgArtifactSummary, OrgAuditEntry, OrgAuditVerify,
-    OrgAuthSession, OrgBundleFetch, OrgConfig, OrgCreateRoom, OrgDeviceApprove, OrgDevicePoll,
+    OrgAuthSession, OrgBundleFetch, OrgConnection, OrgCreateRoom, OrgDeviceApprove, OrgDevicePoll,
     OrgDeviceStart, OrgGroupCreated, OrgGroupPolicyInput, OrgHealth, OrgInviteCreated,
     OrgMcpServer, OrgOidcConfig, OrgOidcStart, OrgPeerCard, OrgPolicyInput, OrgPublishArtifact,
-    OrgRefreshResult, OrgRegisterMcpServer, OrgRoomMessage, OrgRoomStreamEvent, OrgRoomSummary,
+    OrgRegisterMcpServer, OrgRoomMessage, OrgRoomStreamEvent, OrgRoomSummary,
     OrgRunnerCreated, OrgRunnerEnrolled, OrgScimToken, OrgScimUser,
     OrgSendRoomMessage, OrgSharedAgent, OrgSkill, OrgTransferAgent, OrgUserProfile, PolicyDraft,
     StoredPolicy,
@@ -23,6 +23,9 @@ use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
 use crate::USER_AGENT;
+pub use crate::org_access::{OrgAccess, Renew, Renewed};
+use crate::org_access::Renewal;
+pub use crate::org_events::OrgEventSignal;
 
 #[derive(Debug, Clone)]
 #[allow(clippy::large_enum_variant)]
@@ -36,9 +39,10 @@ pub enum OrgRoomStreamSignal {
 #[derive(Clone)]
 pub struct OrgHttpClient {
     http: reqwest::Client,
-    stream_http: reqwest::Client,
+    pub(crate) stream_http: reqwest::Client,
     pub(crate) api: OrgApiBuilder,
     editor_etag: Option<String>,
+    pub(crate) renewal: Option<Renewal>,
 }
 
 /// Why a policy was not saved.
@@ -51,7 +55,7 @@ pub enum PolicySaveError {
 
 /// The request or its answer was not in a form this app can use. The reason
 /// goes to the log; the reader gets a sentence.
-fn unreadable(why: &dyn std::fmt::Display) -> String {
+pub(crate) fn unreadable(why: &dyn std::fmt::Display) -> String {
     eprintln!("Organization: unusable request or answer: {why}");
     // i18n: Organization, the service answered with something this app cannot read
     clarp_core::tr!("Your organization’s answer couldn’t be read. Try again.")
@@ -77,11 +81,12 @@ impl OrgHttpClient {
             stream_http,
             api: OrgApiBuilder::new(base_url, access_token),
             editor_etag: None,
+            renewal: None,
         }
     }
 
-    pub fn from_config(config: &OrgConfig) -> Self {
-        Self::new(config.effective_base_url(), config.access_token.clone())
+    pub fn from_connection(connection: &OrgConnection) -> Self {
+        Self::new(connection.effective_base_url(), connection.access_token.clone())
     }
 
     /// Scope a single editor's writes to the revision it displayed. Legacy
@@ -93,6 +98,10 @@ impl OrgHttpClient {
     }
 
     pub(crate) async fn send_raw(&self, req: OrgApiRequest) -> Result<(u16, Option<String>, String), String> {
+        self.with_access(req, |req| self.send_once(req), |(status, ..)| *status == 401).await
+    }
+
+    async fn send_once(&self, req: OrgApiRequest) -> Result<(u16, Option<String>, String), String> {
         let method = Method::from_bytes(req.method.as_bytes())
             .map_err(|e| unreadable(&e))?;
         let mut builder = self.http.request(method, &req.url);
@@ -224,11 +233,6 @@ impl OrgHttpClient {
             .send_object(self.api.join_invite(code, device_name, device_public_key))
             .await?;
         Ok(org_client::parse_auth_session(&obj))
-    }
-
-    pub async fn refresh(&self, refresh_token: &str) -> Result<OrgRefreshResult, String> {
-        let (_, _, obj) = self.send_object(self.api.refresh(refresh_token)).await?;
-        Ok(org_client::parse_refresh(&obj))
     }
 
     pub async fn revoke_device(&self, device_id: &str) -> Result<(), String> {
@@ -648,19 +652,13 @@ impl OrgHttpClient {
         initial_last_seq: i64,
         sink: impl Fn(OrgRoomStreamSignal) + Send + Sync + 'static,
     ) -> JoinHandle<()> {
-        let client = self.stream_http.clone();
-        let api = self.api.clone();
+        let client = self.clone();
         let sink = Arc::new(sink);
         runtime.spawn(async move {
             let mut last_seq = initial_last_seq;
             let mut backoff_ms = 500u64;
             loop {
-                let req_spec = api.room_events(&room_id, last_seq);
-                let mut builder = client.get(&req_spec.url);
-                for (k, v) in &req_spec.headers {
-                    builder = builder.header(k.as_str(), v.as_str());
-                }
-                match builder.send().await {
+                match client.open(client.api.room_events(&room_id, last_seq)).await {
                     Ok(mut resp) => {
                         let status = resp.status().as_u16();
                         if !(200..300).contains(&status) {

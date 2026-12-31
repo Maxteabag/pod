@@ -20,7 +20,7 @@ thread_local! {
     static DOWNLOADS: RefCell<Vec<tempfile::TempDir>> = const { RefCell::new(Vec::new()) };
 }
 
-fn size(n: u64) -> String {
+pub(crate) fn size(n: u64) -> String {
     for (unit, scale) in [("GB", 1_000_000_000), ("MB", 1_000_000), ("KB", 1000)] {
         if n >= scale {
             let tag = clarp_core::i18n::current();

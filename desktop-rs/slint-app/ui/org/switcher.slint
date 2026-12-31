@@ -1,0 +1,294 @@
+import { ScrollView } from "std-widgets.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
+import { GlassPopup } from "../glass.slint";
+import { OrgBridge } from "models.slint";
+
+// i18n-screen: Organization header
+
+// The organization's letters on its colour. The name always stands beside it:
+// a colour alone tells nothing to somebody who does not see it.
+component OrgEmblem inherits Rectangle {
+    in property <string> letters;
+    in property <color> tint;
+    width: Math.max(Grid.u10, 2 * ChromeText.micro);
+    height: self.width;
+    horizontal-stretch: 0;
+    border-radius: Look.r-chip;
+    background: root.tint;
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.letters;
+        color: OrgBridge.org-ink;
+        font-family: Palette.chrome-family;
+        font-size: ChromeText.micro;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+}
+
+// Whose the thing beside it is. With one organization there is nothing to
+// tell apart, so whoever draws it asks for more than one first.
+export component OrgTag inherits HorizontalLayout {
+    in property <string> tag-id;
+    min-width: 0px;
+    vertical-stretch: 0;
+    spacing: Space.small;
+    cross-axis-alignment: center;
+    accessible-role: text;
+    accessible-id: root.tag-id;
+    // i18n: Organization pages, says which organization the room, artifact or approval beside it belongs to; {} is the organization's name
+    accessible-label: @tr("Organization: {}", OrgBridge.org-label);
+    OrgEmblem { letters: OrgBridge.org-letter; tint: OrgBridge.org-color; }
+    Text {
+        min-width: 0px;
+        horizontal-stretch: 1;
+        overflow: elide;
+        text: OrgBridge.org-label;
+        color: Palette.muted;
+        font-family: Palette.chrome-family;
+        font-size: ChromeText.detail;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+}
+
+// The organization on screen, and the way to the member's others.
+export component OrgSwitcher inherits Rectangle {
+    min-width: 0px;
+    preferred-width: face.preferred-width;
+    height: Look.header-target;
+    border-radius: Look.r-control;
+    background: touch.pressed ? Palette.control : touch.has-hover ? Palette.hover : transparent;
+    accessible-role: button;
+    accessible-id: "org-switcher";
+    accessible-label: OrgBridge.org-label;
+    // i18n: Organization header, describes the button with the organization's name while another of the member's organizations has something new
+    accessible-description: OrgBridge.org-news ? @tr("Your organizations. There is something new in another one.")
+        // i18n: Organization header, describes the button with the organization's name: it opens the list of the member's organizations (noun phrase)
+        : @tr("Your organizations");
+    accessible-expandable: true;
+    accessible-action-default => { menu.show(); }
+
+    face := HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding-left: Space.small;
+        padding-right: Space.small;
+        spacing: Space.normal;
+        cross-axis-alignment: center;
+        if OrgBridge.organizations.length > 1: OrgEmblem { letters: OrgBridge.org-letter; tint: OrgBridge.org-color; }
+        Text {
+            min-width: 0px;
+            overflow: elide;
+            text: OrgBridge.org-label;
+            color: Palette.text;
+            font-family: Palette.chrome-family;
+            font-size: ChromeText.body;
+            font-weight: 600;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+        if OrgBridge.org-news: Rectangle {
+            width: Grid.u3;
+            height: self.width;
+            horizontal-stretch: 0;
+            border-radius: self.width / 2;
+            background: Palette.accent;
+        }
+        Image {
+            source: @image-url("../icons/chevron-down.svg");
+            width: Grid.u7;
+            height: self.width;
+            horizontal-stretch: 0;
+            colorize: Palette.muted;
+            accessible-role: none;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { menu.show(); }
+    }
+
+    menu := PopupWindow {
+        x: 0px;
+        y: root.height + Grid.u2;
+        width: Math.max(Grid.u130, 22 * ChromeText.hint);
+        height: panel.height;
+        close-policy: close-on-click-outside;
+        panel := GlassPopup {
+            width: parent.width;
+            height: list.height;
+            border-radius: Look.r-menu;
+            drop-shadow-blur: Grid.u10;
+            drop-shadow-offset-y: Grid.u3;
+            drop-shadow-color: Palette.shadow.with-alpha(0.220);
+            clip: true;
+            accessible-role: AccessibleRole.list;
+            accessible-label: @tr("Your organizations");
+            keys := FocusScope {
+                // The last choice is the way to another organization.
+                property <int> joining: OrgBridge.organizations.length;
+                property <int> choice: -1;
+                init => { self.focus(); }
+                function choose(index: int) {
+                    if (index == self.joining) {
+                        menu.close();
+                        OrgBridge.join-form = true;
+                        OrgBridge.select-tab("connect");
+                    } else if (index >= 0 && index < self.joining) {
+                        let id = OrgBridge.organizations[index].id;
+                        menu.close();
+                        OrgBridge.switch-org(id);
+                    }
+                }
+                capture-key-pressed(event) => {
+                    if (event.text == Key.Escape) { menu.close(); return accept; }
+                    if (event.text == Key.Return || event.text == " ") {
+                        if (!event.repeat) { self.choose(self.choice); }
+                        return accept;
+                    }
+                    if (event.text == Key.DownArrow) {
+                        self.choice = Math.min(self.choice + 1, self.joining);
+                        return accept;
+                    }
+                    if (event.text == Key.UpArrow) {
+                        self.choice = Math.max(self.choice - 1, 0);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            list := ScrollView {
+                width: parent.width;
+                height: Math.min(Look.popup-limit, choices.preferred-height);
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                content-height: choices.preferred-height;
+                choices := VerticalLayout {
+                    width: list.visible-width;
+                    height: self.preferred-height;
+                    padding: Space.small;
+                    spacing: Space.pin;
+                    for org[index] in OrgBridge.organizations: Rectangle {
+                        property <bool> current: keys.choice == index;
+                        changed current => {
+                            if (self.current) {
+                                list.content-y = Look.reveal(list.content-y, self.y, self.height, list.visible-height, list.content-height);
+                            }
+                        }
+                        height: Math.max(Grid.u18, words.preferred-height + Space.room);
+                        border-radius: Look.r-option;
+                        background: org-touch.has-hover || self.current ? Palette.hover : transparent;
+                        accessible-role: list-item;
+                        accessible-id: "org-choice:" + org.id;
+                        accessible-label: org.name;
+                        accessible-description: org.address != "" && org.note != "" ? org.address + ", " + org.note : org.address + org.note;
+                        accessible-item-selected: org.active;
+                        accessible-action-default => { keys.choose(index); }
+                        HorizontalLayout {
+                            padding-left: Space.normal;
+                            padding-right: Space.normal;
+                            spacing: Space.normal;
+                            cross-axis-alignment: center;
+                            OrgEmblem { letters: org.letter; tint: org.color; }
+                            words := VerticalLayout {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                Text {
+                                    min-width: 0px;
+                                    overflow: elide;
+                                    text: org.name;
+                                    color: Palette.text;
+                                    font-family: Palette.chrome-family;
+                                    font-size: ChromeText.hint;
+                                    accessible-role: none;
+                                }
+                                if org.address != "": Text {
+                                    min-width: 0px;
+                                    overflow: elide;
+                                    text: org.address;
+                                    color: Palette.muted;
+                                    font-size: ChromeText.note;
+                                    accessible-role: none;
+                                }
+                            }
+                            if org.note != "": Text {
+                                horizontal-stretch: 0;
+                                text: org.note;
+                                color: org.needs-sign-in ? Palette.muted : Palette.accent;
+                                font-size: ChromeText.note;
+                                accessible-role: none;
+                            }
+                            if org.active: Image {
+                                source: @image-url("../icons/check.svg");
+                                width: Grid.u7;
+                                height: self.width;
+                                colorize: Palette.accent;
+                                accessible-role: none;
+                            }
+                        }
+                        org-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { keys.choose(index); }
+                        }
+                    }
+                    Rectangle { height: Grid.pixel; background: Palette.rule; }
+                    Rectangle {
+                        property <bool> current: keys.choice == keys.joining;
+                        changed current => {
+                            if (self.current) {
+                                list.content-y = Look.reveal(list.content-y, self.y, self.height, list.visible-height, list.content-height);
+                            }
+                        }
+                        height: Math.max(Grid.u18, join-words.preferred-height + Space.room);
+                        border-radius: Look.r-option;
+                        background: join-touch.has-hover || self.current ? Palette.hover : transparent;
+                        accessible-role: button;
+                        accessible-id: "org-add";
+                        accessible-label: join-words.text;
+                        accessible-action-default => { keys.choose(keys.joining); }
+                        HorizontalLayout {
+                            padding-left: Space.normal;
+                            padding-right: Space.normal;
+                            spacing: Space.normal;
+                            cross-axis-alignment: center;
+                            // As wide as an emblem, so that the words line up.
+                            Rectangle {
+                                width: Math.max(Grid.u10, 2 * ChromeText.micro);
+                                height: self.width;
+                                Image {
+                                    source: @image-url("../icons/plus.svg");
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    width: Grid.u7;
+                                    height: self.width;
+                                    colorize: Palette.muted;
+                                    accessible-role: none;
+                                }
+                            }
+                            join-words := Text {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                overflow: elide;
+                                // i18n: Organization header, last choice in the list of the member's organizations: opens the form for an invitation (verb phrase)
+                                text: @tr("Join another organization");
+                                color: Palette.text;
+                                font-family: Palette.chrome-family;
+                                font-size: ChromeText.hint;
+                                accessible-role: none;
+                            }
+                        }
+                        join-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { keys.choose(keys.joining); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

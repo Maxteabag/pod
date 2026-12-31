@@ -3,10 +3,11 @@
 use crate::{Engine, Message};
 use clarp_core::host_down::Reason;
 use clarp_core::json::Object;
-use clarp_core::org_client::{OrgConfig, ProvisionedManagedHost, org_credential_key};
+use clarp_core::org_client::{OrgConnection, OrgConnections, OrgKey, ProvisionedManagedHost};
 use clarp_core::settings::normalized_base_url;
-use clarp_net::{credentials::Backend, edge_unconfirmed as unconfirmed, org::OrgHttpClient};
+use clarp_net::{credentials::Backend, edge_unconfirmed as unconfirmed, org::OrgHttpClient, org_credentials};
 use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 // i18n: chat, why a message to an agent on an organization computer was not sent
@@ -16,10 +17,12 @@ fn sign_in() -> String {
 
 #[derive(Default)]
 pub(super) struct Edge {
-    session: Option<OrgConfig>,
+    /// What this run knows of each organization's session, without the refresh
+    /// token. `None` is one that ended: the store may still have it.
+    sessions: HashMap<OrgKey, Option<OrgConnection>>,
     last: Option<(String, Instant)>,
     peer_keyring: bool,
-    pub(super) pending: std::collections::HashSet<String>,
+    pub(super) pending: HashSet<String>,
 }
 
 pub(super) struct Update {
@@ -37,7 +40,7 @@ enum Progress {
 
 #[derive(Clone, PartialEq)]
 struct Scope {
-    origin: String,
+    org: OrgKey,
     member: String,
     device: String,
     host: String,
@@ -45,31 +48,30 @@ struct Scope {
 
 struct Route {
     host: String,
-    config: OrgConfig,
+    connection: OrgConnection,
     store: Option<Backend>,
 }
 
 impl Route {
     fn scope(&self) -> Scope {
         Scope {
-            origin: self.config.effective_base_url(),
-            member: self.config.user_id.clone(),
-            device: self.config.device_id.clone(),
+            org: self.connection.key(),
+            member: self.connection.user_id.clone(),
+            device: self.connection.device_id.clone(),
             host: self.host.clone(),
         }
     }
 
     async fn client(&mut self) -> Result<OrgHttpClient, String> {
-        if !self.config.has_session()
+        if !self.connection.has_session()
             && let Some(store) = &self.store
         {
-            let key = org_credential_key(&self.config.effective_base_url());
-            self.config.apply_secrets_json(&store.lookup(&key).await);
+            org_credentials::load(store, &mut self.connection).await;
         }
-        if !self.config.has_session() {
+        if !self.connection.has_session() {
             return Err(sign_in());
         }
-        Ok(OrgHttpClient::from_config(&self.config))
+        Ok(OrgHttpClient::from_connection(&self.connection))
     }
 }
 
@@ -78,41 +80,51 @@ fn key(base: &str) -> String {
 }
 
 impl Engine {
-    pub fn set_edge_session(&mut self, config: Option<&OrgConfig>) {
-        self.edge.session = config.map(|cfg| OrgConfig {
-            base_url: cfg.base_url.clone(),
-            user_id: cfg.user_id.clone(),
-            device_id: cfg.device_id.clone(),
-            access_token: cfg.access_token.clone(),
-            ..Default::default()
-        });
+    /// The access its managed computers are reached with. Every organization
+    /// has its own, whichever is on screen.
+    pub fn set_edge_session(&mut self, connection: &OrgConnection) {
+        let session = OrgConnection {
+            refresh_token: String::new(),
+            scim_token: String::new(),
+            ..connection.clone()
+        };
+        self.note_edge_session(connection.key(), Some(session));
+    }
+
+    /// The member signed out of this organization.
+    pub fn end_edge_session(&mut self, connection: &OrgConnection) {
+        self.note_edge_session(connection.key(), None);
+    }
+
+    fn note_edge_session(&mut self, org: OrgKey, session: Option<OrgConnection>) {
+        self.edge.sessions.insert(org, session);
         for peer in &mut self.peers.list {
             // Peer engines have a snapshot of settings. A sign-out must
             // invalidate it even while the OS keyring deletion is pending.
-            peer.engine.edge.session = Some(self.edge.session.clone().unwrap_or_default());
+            peer.engine.edge.sessions.clone_from(&self.edge.sessions);
         }
     }
 
     pub(super) fn inherit_edge(&mut self, primary: &Engine) {
-        self.edge.session = primary.edge.session.clone();
+        self.edge.sessions.clone_from(&primary.edge.sessions);
         self.edge.peer_keyring = primary.keyring;
     }
 
-    pub fn bind_workspace(&mut self, assignment: &ProvisionedManagedHost, cfg: &OrgConfig) {
+    pub fn bind_workspace(&mut self, assignment: &ProvisionedManagedHost, org: &OrgConnection) {
         let setting = key(&normalized_base_url(&assignment.host_url));
         if !assignment.host_mode.is_managed()
             || !assignment.intent_buffered_wake
             || assignment.host_id.is_empty()
-            || cfg.user_id.is_empty()
+            || !org.is_member()
         {
             self.settings.remove(&setting);
             return;
         }
-        self.set_edge_session(Some(cfg));
+        self.set_edge_session(org);
         self.settings.set(
             &setting,
             json!({
-                "host":assignment.host_id, "origin":cfg.effective_base_url(), "member":cfg.user_id
+                "host":assignment.host_id, "origin":org.effective_base_url(), "org":org.org_id, "member":org.user_id
             }),
         );
         self.edge.last = None;
@@ -126,24 +138,36 @@ impl Engine {
                 .any(|h| h.url == self.base_url && h.is_managed())
     }
 
+    /// The membership the connected computer was assigned through.
+    fn assigned_by(&self) -> Option<OrgConnection> {
+        let binding = self.settings.get(&key(&self.base_url))?;
+        let field = |name: &str| binding[name].as_str().unwrap_or_default();
+        // A binding from an older version does not name the organization.
+        OrgConnections::load(&self.settings).member_at(field("origin"), field("member"), field("org")).cloned()
+    }
+
+    /// Which memberships the connected computer may be told of. One that an
+    /// organization manages reads what this app reports, and the member's
+    /// other organizations are none of its business.
+    pub fn may_tell_of(&self) -> impl Fn(&OrgConnection) -> bool + use<> {
+        let managed = self.is_managed_host() || self.saved_hosts().iter().any(|h| h.url == self.base_url && h.is_managed());
+        let only = managed.then(|| self.assigned_by());
+        move |org| only.as_ref().is_none_or(|only| only.as_ref().is_some_and(|only| only.same_account(org)))
+    }
+
     fn edge_route(&self) -> Option<Route> {
         let binding = self.settings.get(&key(&self.base_url))?;
-        let mut config = OrgConfig::load(&self.settings);
-        if binding["origin"] != config.effective_base_url() || binding["member"] != config.user_id {
-            return None;
-        }
-        if let Some(current) = &self.edge.session {
-            if current.effective_base_url() != config.effective_base_url()
-                || current.user_id != config.user_id
-                || current.device_id != config.device_id
-            {
-                return None;
+        let mut connection = self.assigned_by()?;
+        match self.edge.sessions.get(&connection.key()) {
+            Some(Some(current)) if current.same_account(&connection) => {
+                connection.access_token.clone_from(&current.access_token);
             }
-            config.access_token.clone_from(&current.access_token);
+            Some(_) => return None,
+            None => {}
         }
         Some(Route {
             host: binding["host"].as_str()?.to_owned(),
-            config,
+            connection,
             store: (self.keyring || self.edge.peer_keyring)
                 .then(|| Backend::from_settings(&self.settings)),
         })
@@ -310,12 +334,94 @@ impl Engine {
 mod tests {
     use super::*;
     use crate::Config;
+    use clarp_core::org_client::{
+        ORG_BASE_URL_KEY, ORG_ID_KEY, ORG_USER_ID_KEY, OrgAuthSession, OrgUserProfile,
+    };
     use clarp_core::settings::Settings;
+
+    fn engine(base: &str, settings: Settings) -> Engine {
+        let config = Config {
+            base_url: base.into(),
+            token: String::new(),
+            settings,
+            workspace_store: None,
+            keyring: false,
+            transcript_cache: None,
+            form_events: None,
+        };
+        Engine::new(config, || {}).unwrap()
+    }
+
+    fn session(user: &str) -> OrgAuthSession {
+        OrgAuthSession {
+            user: OrgUserProfile { id: user.into(), ..Default::default() },
+            access_token: format!("access-{user}"),
+            ..Default::default()
+        }
+    }
+
+    fn assignment(base: &str) -> ProvisionedManagedHost {
+        ProvisionedManagedHost {
+            host_id: "unique".into(),
+            host_url: base.into(),
+            intent_buffered_wake: true,
+            host_mode: clarp_core::host_mode::HostMode::Managed,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_computer_one_organization_manages_is_told_of_no_other() {
+        let base = "https://assigned.example.test";
+        let mut settings = Settings::in_memory();
+        let mut orgs = OrgConnections::default();
+        orgs.sign_in("https://alpha.example.test", "org-alpha", "Alpha", &session("alice"), &mut settings);
+        orgs.sign_in("https://beta.example.test", "org-beta", "Beta", &session("bob"), &mut settings);
+        let mut engine = engine(base, settings);
+        let told = |engine: &Engine| {
+            let may = engine.may_tell_of();
+            orgs.all().filter(|org| may(org)).map(|org| org.org_id.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(told(&engine), ["org-alpha", "org-beta"], "the member's own computer");
+        clarp_core::hosts::remember_with_mode(&mut engine.settings, base, "Work", "managed", "Alpha");
+        assert!(told(&engine).is_empty(), "which organization manages it is not known");
+        let alpha = orgs.all().next().unwrap();
+        engine.bind_workspace(&assignment(base), alpha);
+        assert_eq!(told(&engine), ["org-alpha"]);
+    }
+
+    /// Settings from before there could be several organizations: one key per
+    /// field, and a computer that was bound without its organization's ID.
+    #[test]
+    fn a_computer_bound_by_an_older_version_finds_its_member() {
+        let base = "https://assigned.example.test";
+        let mut settings = Settings::in_memory();
+        for (key, value) in [
+            (ORG_BASE_URL_KEY, "https://org.example.test"),
+            (ORG_ID_KEY, "org-alpha"),
+            (ORG_USER_ID_KEY, "alice"),
+        ] {
+            settings.set(key, value);
+        }
+        clarp_core::hosts::remember_with_mode(&mut settings, base, "Work", "managed", "Org");
+        let binding = json!({"host": "unique", "origin": "https://org.example.test", "member": "alice"});
+        settings.set(&key(base), binding);
+        let mut engine = engine(base, settings);
+        assert!(engine.edge_route().is_some());
+
+        // Joining another organization afterwards does not take it away.
+        let mut orgs = OrgConnections::load(&engine.settings);
+        orgs.sign_in("https://beta.example.test", "org-beta", "Beta", &session("bob"), &mut engine.settings);
+        engine.set_edge_session(&orgs.active);
+        let route = engine.edge_route().unwrap();
+        assert_eq!(route.connection.user_id, "alice");
+        assert!(!route.connection.has_session(), "one organization's access never serves another");
+    }
 
     #[test]
     fn progress_is_scoped_to_the_assigned_account_host_and_current_send() {
         let base = "https://assigned.example.test";
-        let mut cfg = OrgConfig {
+        let mut cfg = OrgConnection {
             base_url: "https://org.example.test".into(),
             user_id: "member".into(),
             device_id: "device".into(),
@@ -323,32 +429,11 @@ mod tests {
             ..Default::default()
         };
         let mut settings = Settings::in_memory();
-        cfg.save(&mut settings);
+        OrgConnections::from(cfg.clone()).save(&mut settings);
         clarp_core::hosts::remember_with_mode(&mut settings, base, "Work", "managed", "Org");
-        let mut engine = Engine::new(
-            Config {
-                base_url: base.into(),
-                token: String::new(),
-                settings,
-                workspace_store: None,
-                keyring: false,
-                transcript_cache: None,
-                form_events: None,
-            },
-            || {},
-        )
-        .unwrap();
+        let mut engine = engine(base, settings);
         assert!(!engine.edge_configured());
-        engine.bind_workspace(
-            &ProvisionedManagedHost {
-                host_id: "unique".into(),
-                host_url: base.into(),
-                intent_buffered_wake: true,
-                host_mode: clarp_core::host_mode::HostMode::Managed,
-                ..Default::default()
-            },
-            &cfg,
-        );
+        engine.bind_workspace(&assignment(base), &cfg);
         assert!(engine.can_buffer_chat("chat", Reason::HostAsleep));
         assert!(engine.should_buffer("chat", "client"));
         engine.connected = true;
@@ -386,7 +471,7 @@ mod tests {
         assert!(engine.conversations["chat"].rows()[0].pending);
         assert!(engine.deliveries.contains_key("client"));
         cfg.user_id = "other".into();
-        cfg.save(&mut engine.settings);
+        OrgConnections::from(cfg).save(&mut engine.settings);
         assert!(engine.edge_route().is_none());
         let mut stale = progress(7);
         stale.result = Ok(Progress::Delivered(Object::new()));

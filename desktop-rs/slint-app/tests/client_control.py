@@ -189,6 +189,24 @@ def playback(a, catalog):
     a.result("no-player", "failed")
 
 
+def organizations(a, first, catalog):
+    # Nobody joined one here, so none is listed and no command reaches any.
+    assert first["organizations"] == [] and first["organization_page"] is None
+    document = dict(title="Plan", content="# Plan")
+    for name, params, said in [
+        ("switch", dict(org_id="org-alpha"), "org-alpha"),
+        ("share_artifact", dict(org_id="org-alpha", **document), "org-alpha"),
+        ("switch", {}, "org_id"),
+        ("join", dict(link="https://org-alpha.example.test/?code=private-code"), "invitation"),
+    ]:
+        assert catalog["org." + name]["available"], name
+        ident = f"org-{name}-{said}"
+        a.enqueue(ident, "org." + name, **params)
+        a.result(ident, "failed")
+        receipt = json.dumps(a.receipts[ident])
+        assert said in receipt and "private-code" not in receipt, receipt
+
+
 def exercise(a, b):
     # A cold software renderer can spend longer than a command timeout on
     # startup. Begin timing receipts after the first authenticated upload.
@@ -241,6 +259,7 @@ def exercise(a, b):
     a.enqueue("code", "setting.set", key="desktop.preferences.codefont", value="Paper Mono")
     assert a.result("code")["settings"]["desktop"]["preferences"]["codefont"] == "Paper Mono"
     playback(a, catalog)
+    organizations(a, first, catalog)
     a.enqueue("draft", "composer.set", text="Wave")
     assert a.result("draft")["ui"]["composer_text"] == "Wave"
     a.enqueue("append", "composer.append", text=" 2")

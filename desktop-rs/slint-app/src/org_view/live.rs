@@ -1,0 +1,205 @@
+//! Listens to the organizations the member is signed in to while the page is
+//! open. What happens in the one on screen changes the page. In the others it
+//! counts as new, until the member looks there.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, Mutex};
+
+use clarp_core::org_client::{OrgEvent, OrgKey};
+use clarp_net::org::OrgEventSignal;
+use tokio::task::JoinHandle;
+
+use super::{STATE, artifacts, renewal, rooms, switcher};
+use crate::AppWindow;
+
+/// Ends with the last interest in it.
+struct Stream(JoinHandle<()>);
+
+impl Drop for Stream {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// One organization the member belongs to, and what was heard of it.
+#[derive(Default)]
+struct Line {
+    user: String,
+    /// The number of the stream. Signals of an earlier one may still arrive.
+    run: u64,
+    stream: Option<Stream>,
+    /// How far it was heard, so that the next stream goes on from there.
+    place: Arc<Mutex<String>>,
+    unseen: BTreeSet<String>,
+    /// The server has no such stream, or the member may not listen.
+    refused: bool,
+}
+
+/// What a signal leaves to be done.
+enum Told {
+    /// It is about what is on screen.
+    Page(OrgEventSignal),
+    /// There is something new elsewhere.
+    Elsewhere,
+}
+
+thread_local! {
+    static LINES: RefCell<HashMap<OrgKey, Line>> = RefCell::default();
+    static RUNS: Cell<u64> = const { Cell::new(0) };
+}
+
+impl Line {
+    fn stop(&mut self) {
+        self.run = 0;
+        self.refused = false;
+        self.stream = None;
+    }
+
+    fn take(&mut self, run: u64, on_screen: bool, signal: OrgEventSignal) -> Option<Told> {
+        if run != self.run {
+            return None;
+        }
+        match signal {
+            OrgEventSignal::SignedOut => {
+                self.stream = None;
+                None
+            }
+            OrgEventSignal::Unsupported => {
+                self.stream = None;
+                self.refused = true;
+                None
+            }
+            signal if on_screen => Some(Told::Page(signal)),
+            OrgEventSignal::Event(event) => {
+                let what = match event {
+                    OrgEvent::Artifact(change) => format!("artifact:{}", change.artifact_id),
+                    OrgEvent::Room(notice) if matches!(notice.notice.as_str(), "created" | "message") => {
+                        format!("room:{}", notice.room_id)
+                    }
+                    OrgEvent::Room(_) => return None,
+                };
+                self.unseen.insert(what).then_some(Told::Elsewhere)
+            }
+            OrgEventSignal::Connected(_) => None,
+        }
+    }
+}
+
+/// Listens to every organization somebody may look at now: all of them while
+/// the page is open, and otherwise the one the side panel shows a file of.
+pub(super) fn sync(window: &AppWindow) {
+    let open = window.get_surface() == "organization";
+    let (members, shown) = STATE.with_borrow(|st| {
+        let members: Vec<_> = st.orgs.all().filter(|org| org.is_member()).cloned().collect();
+        (members, st.orgs.active.key())
+    });
+    let mut lines = LINES.take();
+    lines.retain(|key, line| members.iter().any(|org| org.key() == *key && org.user_id == line.user));
+    for org in members {
+        let key = org.key();
+        let line = lines.entry(key.clone()).or_insert_with(|| Line { user: org.user_id.clone(), ..Default::default() });
+        if !org.has_session() || !(open || artifacts::panel_belongs_to(window, &org)) {
+            line.stop();
+            continue;
+        }
+        if line.stream.is_some() || line.refused {
+            continue;
+        }
+        if key == shown {
+            // What is on screen is read when the stream is there.
+            line.place = Arc::default();
+        }
+        let run = RUNS.get() + 1;
+        RUNS.set(run);
+        line.run = run;
+        let runtime = crate::platform::runtime::handle();
+        let place = line.place.clone();
+        let stream = renewal::client(&org).spawn_events_stream(&runtime, org.org_id.clone(), place, move |signal| {
+            let key = key.clone();
+            let _ = slint::invoke_from_event_loop(move || heard(&key, run, signal));
+        });
+        line.stream = Some(Stream(stream));
+    }
+    LINES.set(lines);
+}
+
+fn heard(key: &OrgKey, run: u64, signal: OrgEventSignal) {
+    let Some(window) = crate::window() else { return };
+    let on_screen = STATE.with_borrow(|st| st.orgs.active.key() == *key);
+    let told = LINES.with_borrow_mut(|lines| lines.get_mut(key)?.take(run, on_screen, signal));
+    match told {
+        Some(Told::Page(OrgEventSignal::Connected(true))) => artifacts::catch_up(&window),
+        Some(Told::Page(OrgEventSignal::Event(OrgEvent::Artifact(change)))) => artifacts::follow(&window, &change),
+        Some(Told::Page(OrgEventSignal::Event(OrgEvent::Room(notice)))) => rooms::follow(&window, &notice),
+        Some(Told::Elsewhere) => switcher::sync(&window),
+        _ => {}
+    }
+}
+
+/// How many artifacts and rooms there have something new.
+pub(super) fn unseen(key: &OrgKey) -> usize {
+    LINES.with_borrow(|lines| lines.get(key).map_or(0, |line| line.unseen.len()))
+}
+
+/// The member looks there now.
+pub(super) fn seen(key: &OrgKey) {
+    LINES.with_borrow_mut(|lines| {
+        if let Some(line) = lines.get_mut(key) {
+            line.unseen.clear();
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clarp_core::org_client::{OrgArtifactChange, OrgRoomNotice};
+
+    fn artifact(id: &str) -> OrgEventSignal {
+        OrgEventSignal::Event(OrgEvent::Artifact(OrgArtifactChange { artifact_id: id.into(), ..Default::default() }))
+    }
+
+    fn room(id: &str, notice: &str) -> OrgEventSignal {
+        OrgEventSignal::Event(OrgEvent::Room(OrgRoomNotice { room_id: id.into(), notice: notice.into() }))
+    }
+
+    #[test]
+    fn what_happens_elsewhere_counts_once_until_the_member_looks_there() {
+        let mut line = Line { run: 4, ..Default::default() };
+        assert!(matches!(line.take(4, false, artifact("plan")), Some(Told::Elsewhere)));
+        assert!(line.take(4, false, artifact("plan")).is_none(), "the same artifact again");
+        assert!(matches!(line.take(4, false, room("plan", "message")), Some(Told::Elsewhere)), "a room of that name");
+        assert!(line.take(4, false, room("lobby", "stopped")).is_none(), "nothing to read there");
+        assert!(line.take(4, false, OrgEventSignal::Connected(true)).is_none());
+        assert_eq!(line.unseen.len(), 2);
+
+        assert!(matches!(line.take(4, true, artifact("notes")), Some(Told::Page(_))));
+        assert_eq!(line.unseen.len(), 2, "what is on screen is not new");
+    }
+
+    #[test]
+    fn an_earlier_stream_says_nothing_any_more() {
+        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let mut line = Line { run: 1, ..Default::default() };
+        let stream = runtime.spawn(std::future::pending::<()>());
+        let watch = stream.abort_handle();
+        line.stream = Some(Stream(stream));
+        line.stop();
+        runtime.block_on(tokio::task::yield_now());
+        assert!(watch.is_finished());
+        assert!(line.take(1, false, artifact("plan")).is_none());
+        line.run = 2;
+        assert!(line.take(1, true, OrgEventSignal::SignedOut).is_none());
+        assert!(line.take(2, false, artifact("plan")).is_some());
+    }
+
+    #[test]
+    fn a_server_without_the_stream_is_asked_again_only_on_the_next_visit() {
+        let mut line = Line { run: 1, ..Default::default() };
+        assert!(line.take(1, true, OrgEventSignal::Unsupported).is_none());
+        assert!(line.refused);
+        line.stop();
+        assert!(!line.refused);
+    }
+}

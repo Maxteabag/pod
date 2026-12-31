@@ -274,6 +274,7 @@ pub(super) fn apply(
             w.get_surface()
         ))?,
         Hold | Resume | Switch => voice::select(field(p, "session")?, cmd == Hold, cmd == Switch)?,
+        OrgSwitch | OrgJoin | OrgShareArtifact => crate::org_view::commands::apply(cmd, app, w, p)?,
         Account => {
             return Err("feature unavailable on Desktop".into());
         }

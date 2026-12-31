@@ -68,7 +68,7 @@ pub(super) fn load(w: &AppWindow) {
     if known || !w.global::<OrgGovBridge>().get_is_org_admin() {
         return;
     }
-    let Some((runtime, client, cfg)) = current_client(w) else { return };
+    let Some((runtime, client, cfg)) = current_client() else { return };
     if !cfg.has_session() || cfg.org_id.is_empty() {
         return;
     }

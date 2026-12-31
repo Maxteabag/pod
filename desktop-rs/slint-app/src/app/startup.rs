@@ -357,6 +357,8 @@ pub(crate) fn run() {
             crate::onboarding_checks::start(&name, out);
         } else if name == "org-console" {
             crate::org_view::check::start(out);
+        } else if name == "org-multi" {
+            crate::org_view::check::multi::start(out);
         } else {
             crate::e2e::start_check(&name, out);
         }
@@ -375,6 +377,7 @@ pub(crate) fn run() {
     platform::audio::stop();
     // exit() runs no destructors: save drafts and the layout first.
     if let Some(app) = crate::app() {
+        crate::org_view::finish_saving(&platform::runtime::handle());
         app.engine.borrow_mut().shutdown();
     }
     // Windows tears down other threads before running thread-local

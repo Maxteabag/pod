@@ -779,6 +779,7 @@ fn wire_feature_views(state: &Rc<App>, window: &AppWindow) {
     dashboards_view::wire(window);
     crate::native_ui::wire(window);
     org_view::wire(window);
+    org_view::know_connections(state);
     chat_menu::wire(window);
     triage::wire(window);
     table_fit::wire(window);

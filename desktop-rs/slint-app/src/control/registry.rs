@@ -131,6 +131,9 @@ commands! {
     Reload "app.reload" "";
     Copy "app.copy_diagnostics" "";
     Account "account.switch" "provider,profile";
+    OrgSwitch "org.switch" "org_id,origin?";
+    OrgJoin "org.join" "link";
+    OrgShareArtifact "org.share_artifact" "org_id,title,content,summary?,content_type?,scope?,origin?";
 }
 
 pub(super) fn legacy_ids() -> Vec<&'static str> {
@@ -232,6 +235,9 @@ fn description(id: &str) -> String {
         "theme_studio.set_token" => "Edit an existing dotted path in the Studio draft".into(),
         "call.add_agent" => "Join another agent on an independent voice stream".into(),
         "call.switch_agent" => "Resume one agent and hold the other voice streams".into(),
+        "org.switch" => "Show another organization the member belongs to. State lists them as organizations. The origin tells two with the same ID apart.".into(),
+        "org.join" => "Fill in an invitation link on the Organization page. The member sees where it leads and joins there.".into(),
+        "org.share_artifact" => "Share a document with the organization on screen. Scope is org (default), private or group:<slug>. The outcome is in organization_page.".into(),
         _ => id.replace(['.', '_'], " "),
     }
 }
@@ -309,6 +315,11 @@ fn disabled(cmd: DesktopCommand, chat: bool, overlay: &str) -> Option<&'static s
             Some("start a call")
         }
         Account => Some("provider profiles unavailable on Desktop"),
+        OrgSwitch | OrgJoin | OrgShareArtifact
+            if !crate::app().is_some_and(|app| app.features.borrow().is_command_allowed("organization")) =>
+        {
+            Some("organization unavailable")
+        }
         Check | Apply if crate::app_update::row(false).is_none() => {
             Some("no built-in updater on this platform")
         }
@@ -335,8 +346,11 @@ impl DesktopCommandRegistry {
         })
     }
     pub(crate) fn recording(action: &str, params: Value) -> Result<(), String> {
-        let id = format!("recording.{action}");
-        let cmd = DEFINITIONS.iter().find(|(_, key, _)| *key == id).ok_or("unknown recording command")?.0;
+        Self::named(&format!("recording.{action}"), params)
+    }
+
+    pub(crate) fn named(id: &str, params: Value) -> Result<(), String> {
+        let cmd = DEFINITIONS.iter().find(|(_, key, _)| *key == id).ok_or("unknown command")?.0;
         Self::tray(cmd, params)
     }
 

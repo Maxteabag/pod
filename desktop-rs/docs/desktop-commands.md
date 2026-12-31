@@ -25,6 +25,27 @@ Playback opens the full-screen artifact panel by default. Its player and chapter
 
 Use `audio.status` for the current playback object in the receipt result. The same fields appear in `ui.audio_playback` on state uploads. While playing, periodic uploads use whole seconds and command receipts retain fractional seconds. A play receipt can show `preparing` until the authenticated download and decoder start. Check for `playing` or `failed` afterward.
 
+## Organizations
+
+Device state lists the organizations the member joined under `organizations`:
+`org_id`, `origin`, `name`, `user_id`, `role`, `active`, `signed_in`, `unseen`
+(how many rooms and artifacts there have something new) and `color`. While the
+Organization page is open, `organization_page` has its `tab`, the open
+`artifact` with its `revision`, and the `status` or `error` line it shows.
+Neither holds a token or an invitation code. A computer that an organization
+manages is told of that organization only.
+
+- `org.switch` with `org_id` shows another organization. Two servers can use the
+  same ID; `origin`, as the state gives it, tells them apart.
+- `org.join` with an invitation `link` opens the page with the form filled in.
+  It does not join: the member sees where the link leads and presses the button.
+- `org.share_artifact` with `org_id`, `title` and `content` shares a document.
+  `scope` is `org` (the default), `private` or `group:<slug>`, `content_type`
+  is `text/markdown` unless given, and `summary` is optional. The organization
+  has to be on screen, so that nothing goes to another one by mistake: open
+  the `organization` route and use `org.switch` first. The receipt means that it
+  was sent; `organization_page` says how it went.
+
 ## Uploads
 
 Open **Uploads** from the rail or workspace menu. The directory uses the primary

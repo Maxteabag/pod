@@ -14,7 +14,11 @@ pub(super) fn string_vec(obj: &Object, key: &str) -> Vec<String> {
         .collect()
 }
 
-fn opt_string(obj: &Object, key: &str) -> Option<String> {
+pub(super) fn revision(obj: &Object) -> u64 {
+    integer(obj, "revision").try_into().unwrap_or(0)
+}
+
+pub(super) fn opt_string(obj: &Object, key: &str) -> Option<String> {
     obj.get(key)
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
@@ -364,17 +368,23 @@ pub fn parse_artifact_summary(obj: &Object) -> OrgArtifactSummary {
             a
         }
     };
+    let owner = string(obj, "owner_user_id");
     OrgArtifactSummary {
         artifact_id,
+        org_id: string(obj, "org_id"),
         title: string(obj, "title"),
         summary: string(obj, "summary"),
         content_type: string(obj, "content_type"),
         sha256: string(obj, "sha256"),
         scope: string(obj, "scope"),
-        owner_user_id: string(obj, "owner_user_id"),
+        owner_user_id: if owner.is_empty() { string(obj, "created_by") } else { owner },
         source_room_id: opt_string(obj, "source_room_id"),
         source_agent: opt_string(obj, "source_agent"),
         created_at: integer(obj, "created_at"),
+        media_id: opt_string(obj, "media_id"),
+        revision: revision(obj),
+        updated_at: integer(obj, "updated_at"),
+        updated_by: string(obj, "updated_by"),
     }
 }
 

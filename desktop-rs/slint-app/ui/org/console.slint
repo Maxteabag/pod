@@ -45,7 +45,6 @@ export global OrgConsole {
     in-out property <bool> hard;
     out property <bool> editable: self.allowed && !self.loading && self.question == "";
 
-    callback address-edited();
     callback search();
     callback copy-link(bool);
     callback hide-code();

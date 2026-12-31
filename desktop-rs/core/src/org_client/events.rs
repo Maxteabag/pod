@@ -1,0 +1,113 @@
+//! What an organization tells its members while they are connected:
+//! `GET /v1/events`, and the files artifacts keep under `/v1/media`.
+
+use crate::json::{integer, string};
+use crate::sse::SseMessage;
+
+use super::http::encode_segment;
+use super::parse::{opt_string, revision};
+use super::{OrgApiBuilder, OrgApiRequest, OrgArtifactSummary};
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OrgEvent {
+    Artifact(OrgArtifactChange),
+    Room(OrgRoomNotice),
+}
+
+/// A new artifact, or a newer revision of one. It does not carry the content.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OrgArtifactChange {
+    pub artifact_id: String,
+    pub org_id: String,
+    pub revision: u64,
+    pub updated_at: i64,
+    pub updated_by: String,
+    pub title: String,
+    pub content_type: String,
+    pub sha256: String,
+    pub source_room_id: Option<String>,
+    pub created: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OrgRoomNotice {
+    pub room_id: String,
+    /// `created`, `message`, `stopped` or `resumed`.
+    pub notice: String,
+}
+
+/// Reads one event of the organization `org_id`, which is empty before the
+/// server has said who it is. An event that names another one is refused.
+pub fn parse_org_event(message: &SseMessage, org_id: &str) -> Option<OrgEvent> {
+    let data = &message.data;
+    let named = string(data, "org_id");
+    if !org_id.is_empty() && !named.is_empty() && named != org_id {
+        return None;
+    }
+    let event = message.event.replace('-', "_");
+    if matches!(event.as_str(), "artifact_updated" | "artifact_created") {
+        let artifact_id = string(data, "artifact_id");
+        return (!artifact_id.is_empty()).then(|| {
+            OrgEvent::Artifact(OrgArtifactChange {
+                artifact_id,
+                org_id: named,
+                revision: revision(data),
+                updated_at: integer(data, "updated_at"),
+                updated_by: string(data, "updated_by"),
+                title: string(data, "title"),
+                content_type: string(data, "content_type"),
+                sha256: string(data, "sha256"),
+                source_room_id: opt_string(data, "source_room_id"),
+                created: event == "artifact_created",
+            })
+        });
+    }
+    let happened = event.strip_prefix("room_").or((event == "message").then_some("message"))?;
+    let room_id = string(data, "room_id");
+    let notice = opt_string(data, "notice").unwrap_or_else(|| happened.to_owned());
+    (!room_id.is_empty()).then_some(OrgEvent::Room(OrgRoomNotice { room_id, notice }))
+}
+
+impl OrgArtifactSummary {
+    /// Takes what a newer revision of the same artifact changed. Events can
+    /// arrive after the list that already has them.
+    pub fn follow(&mut self, change: &OrgArtifactChange) -> bool {
+        if self.artifact_id != change.artifact_id || change.revision <= self.revision {
+            return false;
+        }
+        self.revision = change.revision;
+        self.title.clone_from(&change.title);
+        self.content_type.clone_from(&change.content_type);
+        self.sha256.clone_from(&change.sha256);
+        self.updated_at = change.updated_at;
+        self.updated_by.clone_from(&change.updated_by);
+        true
+    }
+}
+
+impl OrgApiBuilder {
+    /// Everything that happens in the organization from `last_event_id` on, or
+    /// from now on without one.
+    pub fn org_events(&self, last_event_id: &str) -> OrgApiRequest {
+        let mut headers = self.bearer_headers(None);
+        headers.push(("Accept".to_owned(), "text/event-stream".to_owned()));
+        headers.push(("Cache-Control".to_owned(), "no-cache".to_owned()));
+        if !last_event_id.is_empty() && !last_event_id.contains(['\r', '\n']) {
+            headers.push(("Last-Event-ID".to_owned(), last_event_id.to_owned()));
+        }
+        OrgApiRequest { method: "GET", url: self.endpoint("/v1/events"), headers, body: None }
+    }
+
+    /// The bytes of an artifact's file.
+    pub fn media(&self, media_id: &str) -> OrgApiRequest {
+        OrgApiRequest {
+            method: "GET",
+            url: self.endpoint(&format!("/v1/media/{}", encode_segment(media_id))),
+            headers: self.bearer_headers(None),
+            body: None,
+        }
+    }
+}

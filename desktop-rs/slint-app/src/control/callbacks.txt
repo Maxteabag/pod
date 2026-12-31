@@ -311,6 +311,7 @@ OrgBridge create_group void -
 OrgBridge create_room void -
 OrgBridge create_scim_user void -
 OrgBridge dismiss_banner void -
+OrgBridge download_artifact void -
 OrgBridge edit_policy void -
 OrgBridge filter_audit void -
 OrgBridge generate_scim_token void -
@@ -345,6 +346,7 @@ OrgBridge submit_create_invite void -
 OrgBridge submit_create_runner void -
 OrgBridge submit_device_approve void -
 OrgBridge submit_join void -
+OrgBridge switch_org void string
 OrgBridge toggle_room_stopped void -
 OrgBridge toggle_scim_user void string,bool
 OrgBridge verify_audit_chain void -
@@ -355,7 +357,6 @@ OrgCompliance fix void string
 OrgCompliance review_inline void string
 OrgCompliance save_frameworks void -
 OrgCompliance toggle void int,bool
-OrgConsole address_edited void -
 OrgConsole change_role void string,int
 OrgConsole choose_target void int
 OrgConsole confirm void bool

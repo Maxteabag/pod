@@ -24,6 +24,8 @@ pub(crate) enum ReportSource<'a> {
     Direct(&'a str),
     Native(&'a str),
     Message(MessageContext),
+    /// One that another page keeps, by its scope: `refresh_document`.
+    Document(&'a [&'a str]),
 }
 
 pub(super) struct Owner<'a> {
@@ -478,9 +480,10 @@ pub(crate) fn show_sourced_report(
     } else {
         begin_direct_view(app);
     }
-    let (artifact_id, message) = match source_kind {
-        ReportSource::Host(id) | ReportSource::Direct(id) | ReportSource::Native(id) => (id, None),
-        ReportSource::Message(ctx) => ("", Some(ctx)),
+    let (artifact_id, message, document) = match source_kind {
+        ReportSource::Host(id) | ReportSource::Direct(id) | ReportSource::Native(id) => (id, None, None),
+        ReportSource::Message(ctx) => ("", Some(ctx), None),
+        ReportSource::Document(scope) => ("", None, Some(CanvasKey::scoped(scope, None))),
     };
     CURRENT_ID.with(|c| *c.borrow_mut() = artifact_id.to_owned());
     CURRENT_IS_HTML.with(|h| h.set(html));
@@ -510,6 +513,8 @@ pub(crate) fn show_sourced_report(
     }
     let key = if let Some(host) = binding.as_ref() {
         host.key.clone()
+    } else if let Some(document) = document {
+        document
     } else if let Some(ctx) = &message {
         chat_key(&app.engine.borrow(), &ctx.session, &ctx.message_id).unwrap_or_else(CanvasKey::local)
     } else {
@@ -757,6 +762,11 @@ fn reset_closed_panel(window: &AppWindow) {
     if !bridge.get_copy_text().is_empty() {
         bridge.set_copy_text(SharedString::new());
     }
+    // A closed panel stays in the window, and says nothing of what it showed.
+    bridge.set_title(SharedString::new());
+    bridge.set_subtitle(SharedString::new());
+    bridge.set_kind(SharedString::new());
+    bridge.set_from_organization(false);
     bridge.set_editing(false);
     bridge.set_editable(false);
     bridge.set_dirty(false);
@@ -790,6 +800,7 @@ fn reset_closed_panel(window: &AppWindow) {
     bridge.set_report_offset(0.0);
     PANEL_BOUNDS.with(|b| b.set(PreviewBounds::default()));
     panel_webview::teardown();
+    crate::org_view::document_closed(window);
 }
 
 /// Closes the side panel (and its workspace Artifact pane) and clears `"report"` / `"block"` overlay if active.

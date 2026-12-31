@@ -15,7 +15,7 @@ use super::{STATE, set_error};
 use crate::{AppWindow, OrgBridge, OrgConsole};
 use clarp_core::{
     org_client::{
-        OrgConfig, OrgInviteCreated, OrgMcpServer,
+        OrgConnection, OrgInviteCreated, OrgMcpServer,
         compliance::{Posture, Write},
         console::*,
     },
@@ -169,7 +169,7 @@ pub(super) fn reset(w: &AppWindow) {
     }
 }
 
-pub(super) fn profile(w: &AppWindow, cfg: &OrgConfig, active: bool) {
+pub(super) fn profile(w: &AppWindow, cfg: &OrgConnection, active: bool) {
     let b = w.global::<OrgBridge>();
     if active && cfg.has_session() && b.get_access_denied() {
         b.set_access_denied(false);
@@ -224,7 +224,7 @@ fn healthy_org_with_rejected_access_is_not_connected() {
             assert!(!b.get_error_message().is_empty() && !b.get_connected());
             b.set_error_message("".into());
             assert!(!b.get_connected(), "dismissing the banner cannot verify access");
-            let cfg = OrgConfig { access_token: "test".into(), ..Default::default() };
+            let cfg = OrgConnection { access_token: "test".into(), ..Default::default() };
             profile(&w, &cfg, true);
             assert!(b.get_connected());
         })
@@ -271,7 +271,7 @@ impl Operation {
     async fn execute(
         self,
         client: OrgHttpClient,
-        cfg: OrgConfig,
+        cfg: OrgConnection,
         refresh_tools: bool,
     ) -> Result<Reply, Failure> {
         match self {
@@ -381,7 +381,7 @@ fn run(w: &AppWindow, op: Operation) {
     if !c.get_editable() || b.get_active_tab() != tab {
         return;
     }
-    let Some((runtime, client, cfg)) = super::current_client(w) else {
+    let Some((runtime, client, cfg)) = super::current_client() else {
         return;
     };
     if !cfg.has_session()

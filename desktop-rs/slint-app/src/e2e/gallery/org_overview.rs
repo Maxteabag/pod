@@ -181,7 +181,9 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             org.set_server_healthy(false);
             org.set_device_id("".into());
             org.set_org_name("".into());
+            org.set_join_form(false);
             org.set_join_input("".into());
+            org.set_join_address(ADDRESS.into());
             true
         }),
     ));

@@ -78,25 +78,8 @@ pub(crate) fn extension_for_artifact(
         }
     }
 
-    if let Some(mime) = mime_type.map(|m| m.split(';').next().unwrap_or(m).trim().to_ascii_lowercase()) {
-        match mime.as_str() {
-            "application/pdf" => return "pdf",
-            "text/html" | "application/xhtml+xml" => return "html",
-            "image/svg+xml" => return "svg",
-            "image/png" => return "png",
-            "image/jpeg" | "image/jpg" => return "jpg",
-            "image/gif" => return "gif",
-            "image/webp" => return "webp",
-            "image/bmp" => return "bmp",
-            "application/json" | "text/json" => return "json",
-            "text/csv" => return "csv",
-            "text/tab-separated-values" => return "tsv",
-            "text/markdown" | "text/x-markdown" => return "md",
-            "application/yaml" | "text/yaml" | "application/x-yaml" => return "yaml",
-            "application/xml" | "text/xml" => return "xml",
-            "text/plain" => return "txt",
-            _ => {}
-        }
+    if let Some(ext) = mime_type.and_then(extension_for_mime) {
+        return ext;
     }
 
     if looks_svg {
@@ -133,6 +116,28 @@ pub(crate) fn extension_for_artifact(
         },
         _ => "txt",
     }
+}
+
+/// The extension files of a MIME type go by, for the types a viewer opens.
+pub(crate) fn extension_for_mime(mime: &str) -> Option<&'static str> {
+    Some(match mime.split(';').next().unwrap_or(mime).trim().to_ascii_lowercase().as_str() {
+        "application/pdf" => "pdf",
+        "text/html" | "application/xhtml+xml" => "html",
+        "image/svg+xml" => "svg",
+        "image/png" => "png",
+        "image/jpeg" | "image/jpg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        "image/bmp" => "bmp",
+        "application/json" | "text/json" => "json",
+        "text/csv" => "csv",
+        "text/tab-separated-values" => "tsv",
+        "text/markdown" | "text/x-markdown" => "md",
+        "application/yaml" | "text/yaml" | "application/x-yaml" => "yaml",
+        "application/xml" | "text/xml" => "xml",
+        "text/plain" => "txt",
+        _ => return None,
+    })
 }
 
 /// Builds a sanitized filename ending with `.{ext}` for cache materialization.

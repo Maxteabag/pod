@@ -91,7 +91,7 @@ impl Walk {
                 headless::type_text(url.as_str());
                 assert_eq!(org.get_join_input().as_str(), url.as_str());
                 assert!(
-                    org.invoke_invite_preview(org.get_join_input(), org.get_server_url())
+                    org.invoke_invite_preview(org.get_join_input(), org.get_join_address())
                         .contains(&base)
                 );
             }

@@ -7,6 +7,8 @@ import { Palette, Look, ChromeText } from "../theme.slint";
 import { BlockIcon, CopyIcon } from "../transcript.slint";
 import { ArtifactPanelBridge } from "models.slint";
 import { ToolGroup, TabPill, CanvasActionPill, PanelMenuRow } from "pills.slint";
+import { OrgBridge } from "../org/models.slint";
+import { OrgTag } from "../org/switcher.slint";
 
 // Wrap, search and copy move together. The title and the two menu
 // actions remain on the first line even in a narrow code preview.
@@ -129,6 +131,13 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                     mouse-cursor: pointer;
                     clicked => { ArtifactPanelBridge.show-list(); }
                 }
+            }
+            // The panel stays open beside a chat, where nothing else says whose it is.
+            if ArtifactPanelBridge.from-organization && OrgBridge.organizations.length > 1: OrgTag {
+                tag-id: "artifact-panel-organization";
+                horizontal-stretch: 0;
+                max-width: root.width * 0.3;
+                padding-right: Space.small;
             }
             Text {
                 font-family: Palette.chrome-family;

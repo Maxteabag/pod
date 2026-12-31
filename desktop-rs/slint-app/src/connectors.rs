@@ -441,7 +441,7 @@ pub fn reset_org(window: &AppWindow) {
 
 pub fn refresh_org(window: &AppWindow) {
     let Some(app) = crate::app() else { return };
-    let Some(client) = crate::org_view::connector_client(window) else {
+    let Some(client) = crate::org_view::connector_client() else {
         reset_org(window);
         return;
     };
@@ -459,7 +459,7 @@ pub fn org_action(key: &str) {
     {
         return;
     }
-    let Some(client) = crate::org_view::connector_client(&window) else {
+    let Some(client) = crate::org_view::connector_client() else {
         reset_org(&window);
         return;
     };
@@ -470,7 +470,8 @@ pub fn org_action(key: &str) {
     }) {
         Scope::Org.activate(&app, &window, key);
     } else {
-        reset_org(&window);
+        // The rows are of another session.
+        refresh_org(&window);
     }
 }
 

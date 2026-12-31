@@ -14,23 +14,24 @@ use i_slint_core::item_tree::ItemRc;
 use i_slint_core::window::WindowInner;
 use slint::{ComponentHandle, Model};
 
-pub(crate) fn item(w: &AppWindow, id: &str) -> Option<ItemRc> {
-    fn find(item: ItemRc, id: &str) -> Option<ItemRc> {
-        if item
-            .accessible_string_property(AccessibleStringProperty::Id)
-            .is_some_and(|s| s.as_str() == id)
-        {
-            return Some(item);
-        }
-        let mut child = item.first_child();
-        while let Some(current) = child {
-            child = current.next_sibling();
-            if let Some(found) = find(current, id) {
-                return Some(found);
-            }
-        }
-        None
+fn find(item: ItemRc, id: &str) -> Option<ItemRc> {
+    if item
+        .accessible_string_property(AccessibleStringProperty::Id)
+        .is_some_and(|s| s.as_str() == id)
+    {
+        return Some(item);
     }
+    let mut child = item.first_child();
+    while let Some(current) = child {
+        child = current.next_sibling();
+        if let Some(found) = find(current, id) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+pub(crate) fn item(w: &AppWindow, id: &str) -> Option<ItemRc> {
     find(
         ItemRc::new_root(WindowInner::from_pub(w.window()).component()),
         id,
@@ -168,6 +169,7 @@ fn state_cleared(w: &AppWindow) {
 }
 
 pub(crate) mod compliance;
+pub(crate) mod multi;
 
 const STAGES: [&str; 50] = [
     "signed out, both tabs hidden",

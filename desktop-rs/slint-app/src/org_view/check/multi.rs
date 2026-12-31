@@ -1,0 +1,516 @@
+//! A member of two organizations at once, driven by slint-app/tests/org_multi.py.
+//! Both servers are loopback fixtures and use the same IDs on purpose, so
+//! whatever lands in the wrong place shows the other one's name.
+use std::ops::ControlFlow;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use i_slint_core::accessibility::AccessibleStringProperty as Property;
+use i_slint_core::item_tree::ItemRc;
+use i_slint_core::window::{PopupWindowLocation, WindowInner};
+use serde_json::{Value, json};
+use slint::platform::Key;
+use slint::{ComponentHandle, Model};
+
+use super::{center, click, find, item, open_page};
+use crate::control::registry::DesktopCommandRegistry;
+use crate::{AppWindow, ArtifactPanelBridge, OrgBridge, OrgListItem, headless};
+
+const STAGES: [&str; 23] = [
+    "the organization of an older version opens signed in, and only it is known",
+    "its room opens, without a mark while there is nothing to tell apart",
+    "its artifact opens",
+    "an invitation of another organization than its address is refused before it is used",
+    "a command fills in an invitation and leaves the joining to the member",
+    "org-beta is joined beside org-alpha, with nothing of it on the page",
+    "the artifact with the same ID is org-beta's own",
+    "an open artifact follows its organization in place, and the other one is marked",
+    "so does the same artifact in the side panel",
+    "a file is shown and saved",
+    "both sessions run out at once and go on, each with one renewal",
+    "the list of organizations names both and what is new",
+    "a click opens org-alpha as it was left, with its own artifacts",
+    "its room says whose it is",
+    "an approval says whose it is, and is answered while the page moves on",
+    "that answer changes nothing in org-beta",
+    "sharing names the organization, and never the wrong one",
+    "an agent sees both organizations and no secret",
+    "a question about signing out is about the organization it was asked for",
+    "signing out ends one session",
+    "org-beta leaves the list",
+    "the keyboard opens the other one",
+    "org-alpha is still signed in",
+];
+
+struct Walk {
+    out: String,
+    control: PathBuf,
+    stage: usize,
+    entered: bool,
+    since: Instant,
+    color: slint::Color,
+}
+
+fn command(id: &str, params: Value) -> Result<(), String> {
+    DesktopCommandRegistry::named(id, params)
+}
+
+/// The middle of a control in the open menu, which is a tree of its own.
+fn in_menu(w: &AppWindow, id: &str) -> Option<(f32, f32)> {
+    let inner = WindowInner::from_pub(w.window());
+    inner.active_popups().iter().find_map(|popup| {
+        let PopupWindowLocation::ChildWindow(origin) = &popup.location else { return None };
+        let control = find(ItemRc::new_root(popup.component.clone()), id)?;
+        let area = control.geometry();
+        let at = control.map_to_item_tree(area.origin, &popup.component);
+        Some((origin.x + at.x + area.size.width / 2., origin.y + at.y + area.size.height / 2.))
+    })
+}
+
+fn label(w: &AppWindow, id: &str) -> String {
+    item(w, id)
+        .and_then(|item| item.accessible_string_property(Property::Label))
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// Everything in the window that says `word`, a word of one organization.
+fn saying(w: &AppWindow, word: &str) -> Vec<String> {
+    let mut said = Vec::new();
+    let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let _ = root.visit_descendants(|item| {
+        for property in [Property::Label, Property::Value, Property::Description] {
+            if let Some(text) = item.accessible_string_property(property)
+                && text.to_lowercase().contains(word)
+            {
+                said.push(text.to_string());
+            }
+        }
+        ControlFlow::<()>::Continue(())
+    });
+    said
+}
+
+/// Neither what is drawn nor what waits on another page is of `word`.
+fn nothing_of(w: &AppWindow, word: &str) {
+    let b = w.global::<OrgBridge>();
+    assert_eq!(saying(w, word), Vec::<String>::new());
+    let mut kept = vec![
+        b.get_org_id(), b.get_org_name(), b.get_selected_room_name(), b.get_selected_artifact_title(),
+        b.get_selected_artifact_content(), b.get_status_message(), b.get_error_message(), b.get_join_input(),
+        b.get_pub_art_title(), b.get_room_composer_text(),
+    ];
+    kept.extend(b.get_rooms().iter().map(|room| room.name));
+    kept.extend(b.get_room_messages().iter().map(|message| message.body));
+    kept.extend(b.get_artifacts().iter().map(|artifact| artifact.title));
+    kept.extend(b.get_approvals().iter().map(|approval| approval.tool_name));
+    for text in kept {
+        assert!(!text.to_lowercase().contains(word), "{text}");
+    }
+}
+
+fn organization(b: &OrgBridge<'_>, name: &str) -> OrgListItem {
+    b.get_organizations().iter().find(|row| row.name == name).unwrap_or_else(|| panic!("{name} is not listed"))
+}
+
+/// Where a control is in the window: x, y, width and height.
+fn area(w: &AppWindow, id: &str) -> Option<(f32, f32, f32, f32)> {
+    let item = item(w, id)?;
+    let area = item.geometry();
+    let at = item.map_to_window(area.origin);
+    Some((at.x, at.y, area.size.width, area.size.height))
+}
+
+/// Whether the organization's colour is painted inside a control.
+fn painted(w: &AppWindow, id: &str, color: slint::Color) -> bool {
+    let scale = headless::size_from_env().2;
+    area(w, id).is_some_and(|area| headless::frame_color(area, scale, color) > 40)
+}
+
+impl Walk {
+    fn ask(&self, name: &str) {
+        std::fs::write(self.control.join(name), []).unwrap();
+    }
+
+    fn shot(&self, name: &str) {
+        headless::save_frame(&format!("{}/{name}.png", self.out)).unwrap();
+    }
+
+    /// One look at the window. True when the stage is over.
+    fn step(&mut self, w: &AppWindow) -> bool {
+        let b = w.global::<OrgBridge>();
+        let first = !std::mem::replace(&mut self.entered, true);
+        if first && self.stage == 0 {
+            assert!(crate::commands::run(&crate::app().unwrap(), w, "organization"));
+            return false;
+        }
+        if b.get_busy() {
+            return false;
+        }
+        match self.stage {
+            0 => {
+                if b.get_user_display_name().is_empty() {
+                    return false;
+                }
+                assert!(b.get_signed_in() && b.get_error_message().is_empty());
+                assert_eq!((b.get_org_id().as_str(), b.get_user_id().as_str()), ("org-alpha", "alice"));
+                assert_eq!(b.get_organizations().row_count(), 1);
+                center(w, "org-switcher");
+                open_page(w, "rooms");
+            }
+            1 => {
+                if b.get_room_messages().row_count() == 0 {
+                    return false;
+                }
+                assert_eq!(b.get_room_messages().row_data(0).unwrap().body, "Only for alpha");
+                assert!(item(w, "room-organization").is_none(), "one organization needs no mark");
+                open_page(w, "artifacts");
+            }
+            2 => {
+                if first || b.get_artifacts().row_count() == 0 {
+                    return false;
+                }
+                if b.get_selected_artifact_id().is_empty() {
+                    click(w, "pub-row:plan");
+                    return false;
+                }
+                assert_eq!(b.get_selected_artifact_content(), "The alpha plan, first draft");
+                self.shot("one-organization");
+            }
+            3 => {
+                let address = std::env::var("CLARP_TEST_ORG").unwrap();
+                assert!(address.starts_with("http://127.0.0.1:"));
+                if first {
+                    command("org.join", json!({"link": invitation(&address, "org-gamma")})).unwrap();
+                    assert_eq!(b.get_active_tab(), "connect");
+                    b.invoke_submit_join();
+                    return false;
+                }
+                if b.get_error_message().is_empty() {
+                    return false;
+                }
+                assert_eq!(b.get_org_id(), "org-alpha");
+                assert!(b.get_signed_in(), "a refused invitation ends no session");
+                assert_eq!(b.get_organizations().row_count(), 1);
+            }
+            4 => {
+                let address = std::env::var("CLARP_TEST_ORG").unwrap();
+                if first {
+                    assert!(command("org.join", json!({"link": "https://example.test"})).is_err());
+                    command("org.join", json!({"link": invitation(&address, "org-beta")})).unwrap();
+                    assert!(b.get_error_message().is_empty(), "that was about the last invitation");
+                    return false;
+                }
+                if item(w, "org-invite-join").is_none() {
+                    return false;
+                }
+                assert_eq!(b.get_organizations().row_count(), 1, "nothing is joined before the member says so");
+                assert!(saying(w, &address).len() == 1, "the form says where the invitation leads");
+                self.shot("join");
+                click(w, "org-invite-join");
+            }
+            5 => {
+                if b.get_org_id() != "org-beta" || b.get_user_display_name().is_empty() {
+                    assert!(b.get_error_message().is_empty(), "{}", b.get_error_message());
+                    return false;
+                }
+                assert!(b.get_signed_in() && b.get_user_id() == "bob");
+                let (alpha, beta) = (organization(&b, "Org Alpha"), organization(&b, "Org Beta"));
+                assert!(beta.active && !alpha.active && b.get_organizations().row_count() == 2);
+                assert_ne!(alpha.color, beta.color);
+                assert_eq!(b.get_org_color(), beta.color);
+                if !painted(w, "org-switcher", beta.color) {
+                    return false;
+                }
+                self.color = beta.color;
+                assert!(b.get_artifacts().row_count() == 0 && b.get_selected_artifact_id().is_empty());
+                nothing_of(w, "alpha");
+                self.shot("joined");
+                open_page(w, "artifacts");
+            }
+            6 => {
+                if first || b.get_artifacts().row_count() == 0 {
+                    return false;
+                }
+                if b.get_selected_artifact_id().is_empty() {
+                    click(w, "pub-row:plan");
+                    return false;
+                }
+                assert_eq!(b.get_selected_artifact_content(), "The beta plan, first draft");
+                if !painted(w, "artifact-organization", self.color) {
+                    return false;
+                }
+                assert!(label(w, "artifact-organization").contains("Org Beta"));
+                nothing_of(w, "alpha");
+                self.ask("update");
+            }
+            7 => {
+                let alpha = organization(&b, "Org Alpha");
+                if b.get_selected_artifact_content() != "The beta plan, second draft" || alpha.unseen == 0 {
+                    return false;
+                }
+                assert_eq!(b.get_selected_artifact_id(), "plan", "it stays open");
+                assert_eq!(b.get_selected_artifact_title(), "Org Beta plan, revised");
+                let listed = b.get_artifacts().iter().find(|row| row.artifact_id == "plan").unwrap();
+                assert!(listed.selected && listed.title == "Org Beta plan, revised");
+                assert_eq!((alpha.unseen, organization(&b, "Org Beta").unseen), (1, 0));
+                nothing_of(w, "alpha");
+                self.shot("updated");
+                click(w, "pub-inspect");
+            }
+            8 => {
+                let panel = w.global::<ArtifactPanelBridge>();
+                if first {
+                    assert_eq!(w.get_overlay(), "report");
+                    assert_eq!(panel.get_source_text(), "The beta plan, second draft");
+                    self.ask("panel");
+                    return false;
+                }
+                if panel.get_source_text() != "The beta plan, third draft"
+                    || !painted(w, "artifact-panel-organization", self.color)
+                {
+                    return false;
+                }
+                assert!(label(w, "artifact-panel-organization").contains("Org Beta"));
+                assert!(panel.get_open() && panel.get_title() == "Org Beta plan, revised");
+                assert_eq!(b.get_selected_artifact_content(), "The beta plan, third draft");
+                self.shot("side-panel");
+                panel.invoke_close();
+                assert!(w.get_overlay().is_empty() && panel.get_title().is_empty() && !panel.get_from_organization());
+                b.invoke_dismiss_banner();
+            }
+            9 => {
+                // The page is as wide as before once it was drawn again.
+                if first {
+                    return false;
+                }
+                if b.get_selected_artifact_id() == "plan" {
+                    click(w, "pub-row:photo");
+                    return false;
+                }
+                if b.get_selected_artifact_image().size().width == 0 {
+                    return false;
+                }
+                let size = b.get_selected_artifact_image().size();
+                assert_eq!((size.width, size.height), (6, 4));
+                assert!(!b.get_selected_artifact_file().is_empty());
+                let folder = self.control.join("Downloads");
+                let saved = std::fs::read_dir(&folder).unwrap().count();
+                if saved == 0 {
+                    if item(w, "pub-download").is_some() && b.get_status_message().is_empty() && !self.control.join("asked").exists() {
+                        self.shot("file");
+                        click(w, "pub-download");
+                        self.ask("asked");
+                    }
+                    return false;
+                }
+                if b.get_status_message().is_empty() {
+                    return false;
+                }
+                assert_eq!(saved, 1);
+                b.invoke_dismiss_banner();
+            }
+            10 => {
+                // The list moves up where the banner was once it is drawn again.
+                if first {
+                    return false;
+                }
+                if b.get_selected_artifact_id() == "photo" {
+                    click(w, "pub-row:plan");
+                    self.ask("expire");
+                    return false;
+                }
+                if b.get_selected_artifact_content() != "The beta plan, fourth draft"
+                    || organization(&b, "Org Alpha").unseen != 2
+                {
+                    return false;
+                }
+                assert!(b.get_signed_in() && b.get_connected() && b.get_error_message().is_empty());
+                assert!(b.get_organizations().iter().all(|row| !row.needs_sign_in));
+                nothing_of(w, "alpha");
+                click(w, "org-switcher");
+            }
+            11 => {
+                let alpha = organization(&b, "Org Alpha");
+                let Some((x, y)) = in_menu(w, &format!("org-choice:{}", alpha.id)) else { return false };
+                if !first && headless::frames_drawn() > 0 {
+                    self.shot("organizations");
+                    self.color = alpha.color;
+                    headless::click(x, y);
+                    return true;
+                }
+                return false;
+            }
+            12 => {
+                if b.get_org_id() != "org-alpha" || b.get_artifacts().row_count() == 0 || b.get_user_display_name().is_empty() {
+                    return false;
+                }
+                assert_eq!(b.get_active_tab(), "artifacts", "the page stays the one it was");
+                let titles: Vec<_> = b.get_artifacts().iter().map(|row| row.title.to_string()).collect();
+                assert_eq!(titles, ["Org Alpha plan, revised", "Org Alpha photo, renamed"]);
+                assert!(b.get_selected_artifact_id().is_empty());
+                assert_eq!(organization(&b, "Org Alpha").unseen, 0, "what was new is on the page");
+                if !painted(w, "org-switcher", self.color) {
+                    return false;
+                }
+                nothing_of(w, "beta");
+                self.shot("switched");
+                open_page(w, "rooms");
+            }
+            13 => {
+                if b.get_room_messages().row_count() == 0 || !painted(w, "room-organization", self.color) {
+                    return false;
+                }
+                assert!(label(w, "room-organization").contains("Org Alpha"));
+                nothing_of(w, "beta");
+                self.shot("room");
+                open_page(w, "mcp");
+            }
+            14 => {
+                if b.get_approvals().row_count() == 0 || !painted(w, "approvals-organization", self.color) {
+                    return false;
+                }
+                assert!(label(w, "approvals-organization").contains("Org Alpha"));
+                assert_eq!(b.get_approvals().row_data(0).unwrap().tool_name, "write_alpha");
+                self.shot("approval");
+                click(w, "mcp-approve:approval-1");
+                assert!(command("org.switch", json!({"org_id": "org-gamma"})).is_err());
+                command("org.switch", json!({"org_id": "org-beta"})).unwrap();
+                assert_eq!(b.get_org_id(), "org-beta");
+            }
+            15 => {
+                if !self.control.join("resolved").exists() || self.since.elapsed() < Duration::from_secs(2) {
+                    return false;
+                }
+                assert_eq!(b.get_approvals().row_count(), 0);
+                assert!(b.get_error_message().is_empty(), "{}", b.get_error_message());
+                nothing_of(w, "alpha");
+            }
+            16 => {
+                let note = |org: &str, title: &str| {
+                    command("org.share_artifact", json!({"org_id": org, "title": title, "content": "A note"}))
+                };
+                if first {
+                    let refused = note("org-alpha", "Org Alpha note").unwrap_err();
+                    assert!(refused.contains("org-alpha"), "{refused}");
+                    note("org-beta", "Org Beta note").unwrap();
+                    return false;
+                }
+                if !b.get_artifacts().iter().any(|row| row.title == "Org Beta note") {
+                    assert!(b.get_error_message().is_empty(), "{}", b.get_error_message());
+                    return false;
+                }
+            }
+            17 => {
+                let state = crate::control::state(&crate::app().unwrap(), w);
+                let listed = state["organizations"].as_array().unwrap();
+                let told: Vec<_> = listed
+                    .iter()
+                    .map(|row| (row["org_id"].as_str().unwrap(), row["user_id"].as_str().unwrap(), row["active"] == true))
+                    .collect();
+                assert_eq!(told, [("org-alpha", "alice", false), ("org-beta", "bob", true)]);
+                assert!(listed.iter().all(|row| row["signed_in"] == true && row["color"].is_string()));
+                let text = state.to_string();
+                for secret in ["access-", "refresh-", "scim-", "invite-beta"] {
+                    assert!(!text.contains(secret), "{secret} is in the state");
+                }
+                click(w, "org-sign-out");
+            }
+            18 => {
+                if first {
+                    return false;
+                }
+                assert!(item(w, "org-sign-out-confirm").is_some());
+                command("org.switch", json!({"org_id": "org-alpha"})).unwrap();
+                command("org.switch", json!({"org_id": "org-beta"})).unwrap();
+            }
+            19 => {
+                if first {
+                    return false;
+                }
+                assert!(item(w, "org-sign-out-confirm").is_none(), "the question does not wait for a return");
+                assert!(b.get_signed_in());
+                click(w, "org-sign-out");
+            }
+            20 => {
+                if item(w, "org-sign-out-confirm").is_some() {
+                    click(w, "org-sign-out-confirm");
+                    return false;
+                }
+                if b.get_signed_in() {
+                    return false;
+                }
+                assert_eq!(b.get_organizations().row_count(), 1, "only org-alpha is left");
+                assert!(!organization(&b, "Org Alpha").active);
+                self.shot("signed-out");
+                click(w, "org-switcher");
+            }
+            21 => {
+                let alpha = organization(&b, "Org Alpha");
+                if in_menu(w, &format!("org-choice:{}", alpha.id)).is_none() {
+                    return false;
+                }
+                headless::press(Key::DownArrow);
+                headless::press(Key::Return);
+            }
+            _ => {
+                if b.get_org_id() != "org-alpha" || b.get_user_display_name().is_empty() {
+                    return false;
+                }
+                // The store forgets org-beta a moment after the page does.
+                let saved = std::env::var("CLARP_CREDENTIALS_FILE").unwrap();
+                if std::fs::read_to_string(saved).unwrap().contains("org-beta") {
+                    return false;
+                }
+                assert!(b.get_signed_in() && b.get_user_id() == "alice");
+                nothing_of(w, "beta");
+                self.shot("back");
+            }
+        }
+        true
+    }
+}
+
+fn invitation(address: &str, org: &str) -> String {
+    let mut link = url::Url::parse("pod://org-join").unwrap();
+    link.query_pairs_mut()
+        .append_pair("code", &std::env::var("CLARP_TEST_INVITE").unwrap())
+        .append_pair("url", address)
+        .append_pair("org_id", org);
+    link.to_string()
+}
+
+pub(crate) fn start(out: String) {
+    let mut walk = Walk {
+        out,
+        control: PathBuf::from(std::env::var("CLARP_ORG_CONTROL").unwrap()),
+        stage: 0,
+        entered: false,
+        since: Instant::now(),
+        color: Default::default(),
+    };
+    let timer = std::rc::Rc::new(slint::Timer::default());
+    let running = timer.clone();
+    timer.start(slint::TimerMode::Repeated, Duration::from_millis(120), move || {
+        let w = crate::window().unwrap();
+        let b = w.global::<OrgBridge>();
+        assert!(!walk.control.join("failed").exists(), "the servers gave up at {}", STAGES[walk.stage]);
+        if walk.since.elapsed() > Duration::from_secs(25) {
+            walk.shot("stuck");
+            panic!("stuck at {}: {} {}", STAGES[walk.stage], b.get_error_message(), b.get_status_message());
+        }
+        if !walk.step(&w) {
+            return;
+        }
+        println!("ok  {}", STAGES[walk.stage]);
+        walk.stage += 1;
+        walk.entered = false;
+        walk.since = Instant::now();
+        if walk.stage == STAGES.len() {
+            println!("E2E_PASS");
+            running.stop();
+            slint::quit_event_loop().unwrap();
+        }
+    });
+    std::mem::forget(timer);
+}

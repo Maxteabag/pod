@@ -1,16 +1,73 @@
 //! Drive real draft, send, reconnect, poll and confirmation behavior.
 mod common;
 
+use clarp_core::host_down::Reason;
 use clarp_core::host_mode::HostMode;
-use clarp_core::org_client::{OrgConfig, ProvisionedManagedHost};
+use clarp_core::org_client::{
+    OrgAuthSession, OrgConnection, OrgConnections, OrgUserProfile, ProvisionedManagedHost,
+};
 use clarp_core::settings::Settings;
 use common::{Driver, Host};
+
+const INTENT: &str = "/v1/hosts/me/wake-intent";
+const SENDS: &str = "/v1/hosts/me/buffered-sends";
+
+fn assigned(host: &Host) -> ProvisionedManagedHost {
+    ProvisionedManagedHost {
+        host_id: "host-id".into(),
+        host_url: host.base.clone(),
+        host_mode: HostMode::Managed,
+        intent_buffered_wake: true,
+        ..Default::default()
+    }
+}
+
+fn session(user: &str) -> OrgAuthSession {
+    OrgAuthSession {
+        user: OrgUserProfile { id: user.into(), role: "member".into(), ..Default::default() },
+        device_id: format!("device-{user}"),
+        access_token: "org-user".into(),
+        refresh_token: String::new(),
+    }
+}
+
+/// Both servers take the same token, so a request that went to the wrong one
+/// would stand in its log.
+#[test]
+fn a_computer_stays_with_its_organization_whichever_is_on_screen() {
+    let alpha = Host::start_fixture("edge-alpha", "fake_workspace_edge.py", &[]);
+    let beta = Host::start_fixture("edge-beta", "fake_workspace_edge.py", &[]);
+    let host = Host::start("edge-two-organizations");
+    let mut settings = Settings::in_memory();
+    let mut orgs = OrgConnections::default();
+    orgs.sign_in(&alpha.base, "org-alpha", "Alpha", &session("alice"), &mut settings);
+    let first = orgs.active.clone();
+    orgs.sign_in(&beta.base, "org-beta", "Beta", &session("bob"), &mut settings);
+    let second = orgs.active.clone();
+    clarp_core::hosts::remember_with_mode(&mut settings, &host.base, "Mine", "managed", "Alpha");
+    let mut d = Driver::with_settings(&host.base, settings);
+    d.engine.set_edge_session(&first);
+    d.engine.set_edge_session(&second);
+    d.engine.bind_workspace(&assigned(&host), &first);
+
+    d.engine.set_draft("rachel", "h");
+    d.until("woken by its own organization", |_| alpha.requests("POST", INTENT).len() == 1);
+    d.engine.send_to("rachel", "one", false);
+    d.until("kept by its own organization", |_| alpha.requests("POST", SENDS).len() == 1);
+
+    // Leaving the other organization is nothing to this computer.
+    d.engine.end_edge_session(&second);
+    assert!(d.engine.can_buffer_chat("rachel", Reason::HostAsleep));
+    d.engine.end_edge_session(&first);
+    assert!(!d.engine.can_buffer_chat("rachel", Reason::HostAsleep));
+    assert!(beta.log().is_empty(), "{:?}", beta.log());
+}
 
 #[test]
 fn cold_workspace_sends_wait_for_confirmation_across_connection_start() {
     let edge = Host::start_fixture("edge", "fake_workspace_edge.py", &[]);
     let host = Host::start("edge-target");
-    let config = OrgConfig {
+    let config = OrgConnection {
         base_url: edge.base.clone(),
         user_id: "member".into(),
         device_id: "device".into(),
@@ -18,27 +75,16 @@ fn cold_workspace_sends_wait_for_confirmation_across_connection_start() {
         ..Default::default()
     };
     let mut settings = Settings::in_memory();
-    config.save(&mut settings);
+    OrgConnections::from(config.clone()).save(&mut settings);
     clarp_core::hosts::remember_with_mode(&mut settings, &host.base, "Mine", "managed", "Team");
     let mut d = Driver::with_settings(&host.base, settings);
-    d.engine.bind_workspace(
-        &ProvisionedManagedHost {
-            host_id: "host-id".into(),
-            host_url: host.base.clone(),
-            host_mode: HostMode::Managed,
-            intent_buffered_wake: true,
-            ..Default::default()
-        },
-        &config,
-    );
+    d.engine.bind_workspace(&assigned(&host), &config);
 
     for draft in ["h", "he", "hello"] {
         d.engine.set_draft("rachel", draft);
     }
-    let intent = "/v1/hosts/me/wake-intent";
-    let sends = "/v1/hosts/me/buffered-sends";
     d.until("intent before Send", |_| {
-        edge.requests("POST", intent).len() == 1
+        edge.requests("POST", INTENT).len() == 1
     });
     d.engine.send_to("rachel", "one", false);
     d.engine.send_to("rachel", "two", false);
@@ -51,7 +97,7 @@ fn cold_workspace_sends_wait_for_confirmation_across_connection_start() {
                 == 2
         })
     });
-    let posts = edge.requests("POST", sends);
+    let posts = edge.requests("POST", SENDS);
     assert_eq!(posts.len(), 2);
     assert_eq!(posts[0]["body"]["text"], "one");
     assert_eq!(posts[1]["body"]["text"], "two");
@@ -78,11 +124,11 @@ fn cold_workspace_sends_wait_for_confirmation_across_connection_start() {
                     == 2
             })
     });
-    assert_eq!(edge.requests("POST", intent).len(), 1);
+    assert_eq!(edge.requests("POST", INTENT).len(), 1);
     d.engine.send_to("rachel", "live", false);
     d.until("direct live send", |e| {
         !e.sending() && host.requests("POST", "/send").len() == 1
     });
-    assert_eq!(edge.requests("POST", sends).len(), 2);
+    assert_eq!(edge.requests("POST", SENDS).len(), 2);
     assert_eq!(host.requests("POST", "/send")[0]["body"]["text"], "live");
 }

@@ -1,158 +1,193 @@
 //! Organization connection health, auth/bootstrap/invite/device/runner, OIDC, and SCIM callbacks.
 
 use crate::control::bindings::*;
-use clarp_core::org_client::{self, OrgOidcConfig};
+use clarp_core::org_client::{self, OrgAuthSession, OrgHealth, OrgJoinLink, OrgOidcConfig};
+use clarp_net::org::OrgHttpClient;
 use slint::{ComponentHandle, SharedString};
 
 use crate::{AppWindow, OrgBridge, OrgScimUserItem, model_sync};
 
 use super::{
-    STATE, apply_profile_to_bridge, current_client, format_role_map, parse_role_map,
-    persist_org_secrets, remove_org_secrets, set_busy, set_error, set_status, split_csv,
-    sync_config_to_bridge,
+    STATE, apply_profile_to_bridge, current_client, format_role_map, is_connection_tab, know_connections,
+    load_tab, parse_role_map, set_busy, set_error, set_status, show_connection, split_csv, use_typed_address,
 };
 use super::rooms::stop_room_stream;
-use super::{console, workspace};
+use super::{console, credentials, live, renewal, workspace};
 
 // ---- Async actions
 
 pub(super) fn run_check_health(window: &AppWindow) {
-    let Some((runtime, client, cfg)) = current_client(window) else {
+    check(window, true);
+}
+
+/// Asks the address which organization it is, and that one whether the member
+/// still belongs. What is wrong is always said, and what is right if `told`.
+pub(super) fn check(window: &AppWindow, told: bool) {
+    let Some((runtime, client, org)) = current_client() else {
         return;
     };
-    set_busy(window, true);
+    if told {
+        set_busy(window, true);
+    }
     let generation = console::epoch();
-    let has_session = cfg.has_session();
     runtime.spawn(async move {
-        let health_res = client.healthz().await;
-        let me_res = if health_res.is_ok() && has_session {
-            Some(client.me().await)
-        } else {
-            None
-        };
+        let health = client.healthz().await;
+        // The access is for the organization that gave it, not for another one
+        // that answers at its address now.
+        let same = health
+            .as_ref()
+            .is_ok_and(|h| org.org_id.is_empty() || h.org_id.is_empty() || h.org_id == org.org_id);
+        let member = if same && org.has_session() { Some(client.me().await) } else { None };
         let _ = slint::invoke_from_event_loop(move || {
             let Some(window) = crate::window() else { return };
             if console::epoch() != generation { return; }
-            match health_res {
-                Ok(h) => {
-                    let bridge = window.global::<OrgBridge>();
-                    if !cfg.org_id.is_empty() && cfg.org_id != h.org_id {
-                        console::reset(&window);
+            let Ok(health) = health else {
+                window.global::<OrgBridge>().set_server_healthy(false);
+                // i18n: Organization, the address check did not reach the organization
+                return set_error(&window, clarp_core::tr!("Check the organization’s address and your connection, then try again."));
+            };
+            if !identify(&window, &health) {
+                window.global::<OrgBridge>().set_server_healthy(false);
+                // i18n: Organization, the server at this address says it is another organization than the member's; {} is the member's organization
+                return set_error(&window, clarp_core::tr!("Another organization answers at this address now. Ask {} for its new address.", org.org_name));
+            }
+            match member {
+                Some(Ok(profile)) => {
+                    apply_profile_to_bridge(&window, &profile);
+                    if told {
+                        // i18n: Organization, next steps for a signed-in member
+                        set_status(&window, clarp_core::tr!("Connected to {}. Open Rooms or Agents to start chatting.", health.org_name));
                     }
-                    bridge.set_server_healthy(h.ok);
-                    bridge.set_org_name(h.org_name.clone().into());
-                    bridge.set_org_id(h.org_id.clone().into());
-                    bridge.set_org_public_key(h.public_key.clone().into());
-                    bridge.set_org_version(h.version.clone().into());
-                    STATE.with(|s| {
-                        let mut st = s.borrow_mut();
-                        st.config.org_name = h.org_name.clone();
-                        st.config.org_id = h.org_id.clone();
-                        if let Some(app) = crate::app() {
-                            st.config.save(app.engine.borrow_mut().settings_mut());
-                        }
-                    });
-                    match me_res {
-                        Some(Ok(profile)) => {
-                            apply_profile_to_bridge(&window, &profile);
-                            // i18n: Organization, next steps for a signed-in member
-                            set_status(&window, clarp_core::tr!("Connected to {}. Open Rooms or Agents to start chatting.", h.org_name));
-                        }
-                        Some(Err(_)) => {
-                            console::denied(&window);
-                        }
-                        None => {
-                            // i18n: Organization, address check confirms which organization answered
-                            set_status(&window, clarp_core::tr!("Found {}. Check the organization’s name before joining.", h.org_name));
+                    if console::epoch() != generation {
+                        // The member's rights changed, so what the page had
+                        // asked for before that is not taken.
+                        set_busy(&window, false);
+                        let tab = window.global::<OrgBridge>().get_active_tab();
+                        if profile.active && !is_connection_tab(&tab) {
+                            load_tab(&window, &tab);
                         }
                     }
                 }
-                Err(_) => {
-                    window.global::<OrgBridge>().set_server_healthy(false);
-                    // i18n: Organization, the address check did not reach the organization
-                    set_error(&window, clarp_core::tr!("Check the organization’s address and your connection, then try again."));
+                Some(Err(_)) => console::denied(&window),
+                None if told => {
+                    // i18n: Organization, address check confirms which organization answered
+                    set_status(&window, clarp_core::tr!("Found {}. Check the organization’s name before joining.", health.org_name));
                 }
+                None => {}
             }
         });
     });
 }
 
-pub(super) fn save_auth_session(window: &AppWindow, session: org_client::OrgAuthSession, notice: &str) {
-    STATE.with(|s| {
-        let mut st = s.borrow_mut();
-        if st.config.user_id != session.user.id {
-            st.config.scim_token.clear();
-        }
-        st.config.access_token = session.access_token.clone();
-        st.config.refresh_token = session.refresh_token.clone();
-        st.config.device_id = session.device_id.clone();
-        st.config.user_id = session.user.id.clone();
-        st.config.role = session.user.role.clone();
-        if let Some(app) = crate::app() {
-            st.config.save(app.engine.borrow_mut().settings_mut());
-            persist_org_secrets(&app, &st.config);
-        }
-        sync_config_to_bridge(window, &mut st);
+/// Takes the name and the ID the server gives. False when it now says it is
+/// another organization than the one the member belongs to.
+fn identify(window: &AppWindow, health: &OrgHealth) -> bool {
+    let Some(app) = crate::app() else { return false };
+    let (before, after, same) = STATE.with_borrow_mut(|st| {
+        let before = st.orgs.active.clone();
+        let same = st.orgs.identify(&health.org_id, &health.org_name, app.engine.borrow_mut().settings_mut());
+        st.own_workspace(window);
+        (before, st.orgs.active.clone(), same)
     });
+    if !same {
+        return false;
+    }
+    if before.key() != after.key() && before.has_secrets() {
+        // An older version did not store the ID. Now the session has its name.
+        credentials::forget(&app, &before);
+        credentials::keep(&app, &after);
+    }
+    let bridge = window.global::<OrgBridge>();
+    bridge.set_server_healthy(health.ok);
+    bridge.set_org_name(after.org_name.into());
+    bridge.set_org_id(after.org_id.into());
+    bridge.set_org_public_key(health.public_key.clone().into());
+    bridge.set_org_version(health.version.clone().into());
+    super::switcher::sync(window);
+    true
+}
+
+/// Takes a session somebody just got, and shows its organization. The others
+/// keep theirs.
+pub(super) fn save_auth_session(
+    window: &AppWindow,
+    base_url: &str,
+    found: &OrgHealth,
+    session: &OrgAuthSession,
+    notice: &str,
+) {
+    let Some(app) = crate::app() else { return };
+    know_connections(&app);
+    stop_room_stream();
+    let org = STATE.with_borrow_mut(|st| {
+        let mut engine = app.engine.borrow_mut();
+        st.orgs.sign_in(base_url, &found.org_id, &found.org_name, session, engine.settings_mut());
+        st.orgs.active.clone()
+    });
+    credentials::keep(&app, &org);
+    show_connection(window);
     apply_profile_to_bridge(window, &session.user);
     set_status(window, notice);
+    live::sync(window);
     run_check_health(window);
 }
 
+/// Ends the session on screen. The page stays, to sign in there again.
+fn end_session(window: &AppWindow) {
+    let Some(app) = crate::app() else { return };
+    stop_room_stream();
+    let left = STATE.with_borrow_mut(|st| {
+        st.owner = Default::default();
+        st.orgs.sign_out(app.engine.borrow_mut().settings_mut())
+    });
+    credentials::forget(&app, &left);
+    show_connection(window);
+    live::sync(window);
+}
+
+fn device_name(typed: &str) -> &str {
+    if typed.trim().is_empty() { "Pod Desktop" } else { typed.trim() }
+}
+
+/// Redeems an invitation. It counts once, so the address first says which
+/// organization it is: a link that names another one is not for it.
+async fn join(client: &OrgHttpClient, invite: &OrgJoinLink, device: &str) -> Result<(OrgHealth, OrgAuthSession), String> {
+    let mut found = client.healthz().await.unwrap_or_default();
+    if let Some(named) = invite.org_id.as_deref().filter(|named| !named.is_empty()) {
+        if found.org_id.is_empty() {
+            found.org_id = named.to_owned();
+        } else if found.org_id != named {
+            // i18n: Organization, the invitation is for another organization than the one at its address; {} is the one that answered
+            return Err(clarp_core::tr!("This invitation isn’t for {}. Ask your organization for a new link.", found.org_name));
+        }
+    }
+    match client.join_invite(&invite.code, device_name(device), None).await {
+        Ok(session) if !session.access_token.is_empty() && !session.user.id.is_empty() => Ok((found, session)),
+        // i18n: Invite redemption, no confirmed membership and no automatic repeat
+        _ => Err(clarp_core::tr!("We couldn’t confirm your invitation. Check your connection or ask your organization for a new link.")),
+    }
+}
 
 pub(super) fn wire(bridge: &OrgBridge<'_>) {
     bridge.bind_check_health(|| {
         if let Some(window) = crate::window() {
+            use_typed_address(&window);
             run_check_health(&window);
         }
     });
 
     bridge.bind_refresh_token(|| {
-        let Some(window) = crate::window() else { return };
-        let Some((runtime, client, cfg)) = current_client(&window) else {
-            return;
-        };
-        if cfg.refresh_token.is_empty() {
-            // i18n: Organization, no saved access to renew
-            set_error(&window, clarp_core::tr!("Sign in again to renew access."));
-            return;
+        if let Some(window) = crate::window() {
+            renewal::run(&window);
         }
-        set_busy(&window, true);
-        let rt = cfg.refresh_token.clone();
-        let generation = console::epoch();
-        runtime.spawn(async move {
-            let res = client.refresh(&rt).await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
-                if generation != console::epoch() { return; }
-                match res {
-                    Ok(rotated) => {
-                        STATE.with(|s| {
-                            let mut st = s.borrow_mut();
-                            st.config.access_token = rotated.access_token;
-                            st.config.refresh_token = rotated.refresh_token;
-                            if let Some(app) = crate::app() {
-                                st.config.save(app.engine.borrow_mut().settings_mut());
-                                persist_org_secrets(&app, &st.config);
-                            }
-                            sync_config_to_bridge(&window, &mut st);
-                        });
-                        // i18n: Organization, sign-in renewal succeeded
-                        set_status(&window, clarp_core::tr!("Access renewed."));
-                        run_check_health(&window);
-                    }
-                    Err(err) => set_error(&window, err),
-                }
-            });
-        });
     });
 
     bridge.bind_revoke_device(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, cfg)) = current_client(&window) else {
+        let Some((runtime, client, org)) = current_client() else {
             return;
         };
-        if cfg.device_id.is_empty() {
+        if org.device_id.is_empty() {
             set_error(&window, {
                 // i18n: Organization, revoking this computer when it has no membership
                 clarp_core::tr!("This computer isn’t signed in to the organization.")
@@ -160,26 +195,15 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         }
         set_busy(&window, true);
-        let dev_id = cfg.device_id.clone();
         let generation = console::epoch();
         runtime.spawn(async move {
-            let res = client.revoke_device(&dev_id).await;
+            let res = client.revoke_device(&org.device_id).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
                 if generation != console::epoch() { return; }
                 match res {
                     Ok(()) => {
-                        stop_room_stream();
-                        STATE.with(|s| {
-                            let mut st = s.borrow_mut();
-                            let prev_base = st.config.effective_base_url();
-                            st.owner = Default::default();
-                            if let Some(app) = crate::app() {
-                                st.config.clear_auth(app.engine.borrow_mut().settings_mut());
-                                remove_org_secrets(&app, &prev_base);
-                            }
-                            sync_config_to_bridge(&window, &mut st);
-                        });
+                        end_session(&window);
                         set_status(&window, {
                             // i18n: Organization, after revoking this computer
                             clarp_core::tr!("This computer no longer has access.")
@@ -193,17 +217,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_sign_out(|| {
         let Some(window) = crate::window() else { return };
-        stop_room_stream();
-        STATE.with(|s| {
-            let mut st = s.borrow_mut();
-            let prev_base = st.config.effective_base_url();
-            st.owner = Default::default();
-            if let Some(app) = crate::app() {
-                st.config.clear_auth(app.engine.borrow_mut().settings_mut());
-                remove_org_secrets(&app, &prev_base);
-            }
-            sync_config_to_bridge(&window, &mut st);
-        });
+        end_session(&window);
         set_status(&window, {
             // i18n: Organization, after signing out
             clarp_core::tr!("Signed out.")
@@ -212,7 +226,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_submit_bootstrap(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client(&window) else {
+        use_typed_address(&window);
+        let Some((runtime, client, org)) = current_client() else {
             return;
         };
         let b = window.global::<OrgBridge>();
@@ -228,25 +243,23 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         set_busy(&window, true);
         let generation = console::epoch();
         runtime.spawn(async move {
-            let dev = if device.trim().is_empty() {
-                "Pod Desktop"
-            } else {
-                device.trim()
-            };
-            let res = client.bootstrap(&token, &name, &email, dev, None).await;
+            let res = client.bootstrap(&token, &name, &email, device_name(&device), None).await;
+            let found = if res.is_ok() { client.healthz().await.unwrap_or_default() } else { OrgHealth::default() };
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
-                if generation != console::epoch() { return; }
                 match res {
+                    // The setup key counts once, so this is taken whatever is
+                    // on screen by now.
                     Ok(session) => {
                         window
                             .global::<OrgBridge>()
                             .set_bootstrap_token(SharedString::new());
-                        save_auth_session(&window, session, &{
+                        save_auth_session(&window, &org.effective_base_url(), &found, &session, &{
                             // i18n: Organization, after its first owner is set up
                             clarp_core::tr!("The organization has an owner.")
                         });
                     }
+                    Err(_) if generation != console::epoch() => {}
                     Err(err) => set_error(&window, err),
                 }
             });
@@ -268,7 +281,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         }
         let device = b.get_join_device().to_string();
-        let (parsed, target_url) = match invitation(&b.get_join_input(), &b.get_server_url()) {
+        let (invite, target) = match invitation(&b.get_join_input(), &b.get_join_address()) {
             Ok(invite) => invite,
             Err(message) => {
                 set_error(&window, message);
@@ -277,41 +290,25 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         };
         let Some(app) = crate::app() else { return };
         let runtime = app.engine.borrow().runtime();
-        // Use an unauthenticated client for invite redemption and do not overwrite
-        // active org base_url or leak old org tokens before join_invite succeeds.
-        let client = clarp_net::org::OrgHttpClient::new(target_url.clone(), "");
+        // It carries no access: what is held here is for other organizations.
+        let client = OrgHttpClient::new(target.clone(), "");
         b.set_error_message(SharedString::new());
         set_busy(&window, true);
         let generation = console::epoch();
         runtime.spawn(async move {
-            let dev = if device.trim().is_empty() {
-                "Pod Desktop"
-            } else {
-                device.trim()
-            };
-            let res = client.join_invite(&parsed.code, dev, None).await;
+            let res = join(&client, &invite, &device).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
-                if generation != console::epoch() { return; }
                 match res {
-                    Ok(session) if !session.access_token.is_empty() && !session.user.id.is_empty() => {
-                        if let Some(app) = crate::app() {
-                            STATE.with(|s| {
-                                let mut st = s.borrow_mut();
-                                st.config.switch_base_url(
-                                    &target_url,
-                                    app.engine.borrow_mut().settings_mut(),
-                                );
-                            });
-                        }
-                        let bridge = window.global::<OrgBridge>();
-                        bridge.set_server_url(target_url.into());
-                        bridge.set_join_input(SharedString::new());
+                    // The code is spent, so this is taken whatever is on
+                    // screen by now.
+                    Ok((found, session)) => {
+                        window.global::<OrgBridge>().set_join_input(SharedString::new());
                         // i18n: Organization, success after redeeming an invitation
-                        save_auth_session(&window, session, &clarp_core::tr!("You’ve joined the organization."));
+                        save_auth_session(&window, &target, &found, &session, &clarp_core::tr!("You’ve joined the organization."));
                     }
-                    // i18n: Invite redemption, no confirmed membership and no automatic repeat
-                    Ok(_) | Err(_) => set_error(&window, clarp_core::tr!("We couldn’t confirm your invitation. Check your connection or ask your organization for a new link.")),
+                    Err(_) if generation != console::epoch() => {}
+                    Err(message) => set_error(&window, message),
                 }
             });
         });
@@ -319,7 +316,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_submit_device_approve(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client(&window) else {
+        let Some((runtime, client, _)) = current_client() else {
             return;
         };
         let code = window.global::<OrgBridge>().get_device_user_code().to_string();
@@ -361,7 +358,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_start_device_flow(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client(&window) else {
+        use_typed_address(&window);
+        let Some((runtime, client, _)) = current_client() else {
             return;
         };
         let host = window.global::<OrgBridge>().get_device_host_name().to_string();
@@ -409,7 +407,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_submit_create_runner(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client(&window) else {
+        let Some((runtime, client, _)) = current_client() else {
             return;
         };
         let b = window.global::<OrgBridge>();
@@ -455,7 +453,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_load_oidc(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client(&window) else {
+        let Some((runtime, client, _)) = current_client() else {
             return;
         };
         set_busy(&window, true);
@@ -490,7 +488,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_save_oidc(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client(&window) else {
+        let Some((runtime, client, _)) = current_client() else {
             return;
         };
         let b = window.global::<OrgBridge>();
@@ -529,7 +527,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_generate_scim_token(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client(&window) else {
+        let Some((runtime, client, _)) = current_client() else {
             return;
         };
         set_busy(&window, true);
@@ -544,14 +542,13 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                         window
                             .global::<OrgBridge>()
                             .set_scim_token(tok.scim_token.clone().into());
-                        STATE.with(|s| {
-                            let mut st = s.borrow_mut();
-                            st.config.scim_token = tok.scim_token;
-                            if let Some(app) = crate::app() {
-                                st.config.save(app.engine.borrow_mut().settings_mut());
-                                persist_org_secrets(&app, &st.config);
-                            }
+                        let org = STATE.with_borrow_mut(|st| {
+                            st.orgs.active.scim_token = tok.scim_token;
+                            st.orgs.active.clone()
                         });
+                        if let Some(app) = crate::app() {
+                            credentials::keep(&app, &org);
+                        }
                         set_status(&window, {
                             // i18n: Organization, directory sync token was made
                             clarp_core::tr!("SCIM token created.")
@@ -565,7 +562,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_refresh_scim_users(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client(&window) else {
+        let Some((runtime, client, _)) = current_client() else {
             return;
         };
         let scim_tok = window.global::<OrgBridge>().get_scim_token().to_string();
@@ -608,7 +605,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_create_scim_user(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client(&window) else {
+        let Some((runtime, client, _)) = current_client() else {
             return;
         };
         let b = window.global::<OrgBridge>();
@@ -662,7 +659,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_toggle_scim_user(|user_id, active| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client(&window) else {
+        let Some((runtime, client, _)) = current_client() else {
             return;
         };
         let scim_tok = window.global::<OrgBridge>().get_scim_token().to_string();
@@ -714,7 +711,7 @@ fn needs_address(input: &str) -> bool {
 
 // Preview and submit must agree. A pasted link with a broken destination
 // must never silently send its code to the last organization instead.
-fn invitation(input: &str, address: &str) -> Result<(org_client::OrgJoinLink, String), String> {
+pub(super) fn invitation(input: &str, address: &str) -> Result<(org_client::OrgJoinLink, String), String> {
     let raw = input.trim();
     let parsed = org_client::parse_org_join_link(raw);
     let (codes, destinations) = url::Url::parse(raw)

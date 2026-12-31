@@ -64,7 +64,7 @@ pub(crate) fn gallery_agents(
 }
 
 pub(crate) fn gallery_artifact_filter(w: &AppWindow) -> String {
-    super::super::agents::artifact_filter_scope(&w.global::<OrgBridge>())
+    super::super::artifacts::filter_scope(&w.global::<OrgBridge>())
 }
 
 pub(crate) fn gallery_publications(
@@ -75,14 +75,15 @@ pub(crate) fn gallery_publications(
     super::super::STATE.with(|state| state.borrow_mut().artifacts = rows);
     let b = w.global::<OrgBridge>();
     if let Some(detail) = selected {
-        super::super::agents::show_artifact_detail(w, detail);
+        super::super::artifacts::show_detail(w, detail);
     } else {
         super::super::STATE.with(|state| state.borrow_mut().selected_artifact = None);
         b.set_selected_artifact_id("".into());
         b.set_selected_artifact_title("".into());
         b.set_selected_artifact_meta("".into());
         b.set_selected_artifact_content("".into());
-        super::super::agents::sync_artifacts_model(w);
+        super::super::media::show(w, None);
+        super::super::artifacts::sync_list(w);
     }
     b.set_active_tab("artifacts".into());
 }

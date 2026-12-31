@@ -1,16 +1,17 @@
 use super::*;
 use serde_json::json;
+use crate::settings::Settings;
 use crate::sse::SseParser;
 
 #[test]
-fn org_config_strips_plaintext_tokens_and_clears_scim_on_sign_out_and_url_switch() {
+fn a_connection_strips_plaintext_tokens_and_clears_scim_on_sign_out_and_url_switch() {
     let mut settings = Settings::in_memory();
     // Simulate legacy plaintext tokens written by an older version.
     settings.set(ORG_ACCESS_TOKEN_KEY, "legacy_at");
     settings.set(ORG_REFRESH_TOKEN_KEY, "legacy_rt");
     settings.set(ORG_SCIM_TOKEN_KEY, "legacy_scim");
 
-    let mut cfg = OrgConfig {
+    let mut orgs = OrgConnections::from(OrgConnection {
         base_url: "https://org.acme.test///".into(),
         access_token: "pod_at_123".into(),
         refresh_token: "pod_rt_456".into(),
@@ -20,8 +21,9 @@ fn org_config_strips_plaintext_tokens_and_clears_scim_on_sign_out_and_url_switch
         role: "org_owner".into(),
         device_id: "dev_9".into(),
         scim_token: "pod_scim_xyz".into(),
-    };
-    cfg.save(&mut settings);
+        color: None,
+    });
+    orgs.save(&mut settings);
 
     assert_eq!(settings.string(ORG_BASE_URL_KEY, ""), "https://org.acme.test");
     assert_eq!(settings.get(ORG_ACCESS_TOKEN_KEY), None, "access_token must never be serialized to plaintext settings.json");
@@ -32,10 +34,11 @@ fn org_config_strips_plaintext_tokens_and_clears_scim_on_sign_out_and_url_switch
     assert_eq!(settings.string(ORG_USER_ID_KEY, ""), "usr_1");
     assert_eq!(settings.string(ORG_ROLE_KEY, ""), "org_owner");
 
-    // Secrets round-trip via the keyring payload helper, bound to the normalized base URL.
+    // The secrets of an older version, in one entry bound to the normalized base URL.
     assert_eq!(org_credential_key("https://org.acme.test/"), "org-session:https://org.acme.test");
-    let encoded = cfg.encode_secrets();
-    let mut reloaded = OrgConfig::load(&settings);
+    let encoded = json!({"access_token": "pod_at_123", "refresh_token": "pod_rt_456", "scim_token": "pod_scim_xyz"}).to_string();
+    let mut again = OrgConnections::load(&settings);
+    let reloaded = &mut again.active;
     assert_eq!(reloaded.base_url, "https://org.acme.test");
     assert!(reloaded.access_token.is_empty());
     assert!(reloaded.refresh_token.is_empty());
@@ -48,7 +51,8 @@ fn org_config_strips_plaintext_tokens_and_clears_scim_on_sign_out_and_url_switch
     assert!(reloaded.is_org_admin());
 
     // Switching base_url must clear stale tokens so credentials cannot leak to another server.
-    assert!(reloaded.switch_base_url("https://other.example/", &mut settings));
+    assert!(again.go_to("https://other.example/", &mut settings));
+    let reloaded = &again.active;
     assert_eq!(reloaded.base_url, "https://other.example");
     assert!(reloaded.access_token.is_empty());
     assert!(reloaded.refresh_token.is_empty());
@@ -57,7 +61,8 @@ fn org_config_strips_plaintext_tokens_and_clears_scim_on_sign_out_and_url_switch
     assert!(reloaded.org_id.is_empty());
 
     // Sign out / revoke device must also clear scim_token in memory and settings.
-    cfg.clear_auth(&mut settings);
+    orgs.sign_out(&mut settings);
+    let cfg = &orgs.active;
     assert!(cfg.access_token.is_empty());
     assert!(cfg.refresh_token.is_empty());
     assert!(cfg.scim_token.is_empty(), "scim_token must be cleared on sign out / revoke");

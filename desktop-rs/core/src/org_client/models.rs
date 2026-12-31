@@ -249,6 +249,7 @@ pub enum OrgBundleFetch {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OrgArtifactSummary {
     pub artifact_id: String,
+    pub org_id: String,
     pub title: String,
     pub summary: String,
     pub content_type: String,
@@ -258,6 +259,12 @@ pub struct OrgArtifactSummary {
     pub source_room_id: Option<String>,
     pub source_agent: Option<String>,
     pub created_at: i64,
+    /// A file kept beside the text, or instead of it.
+    pub media_id: Option<String>,
+    /// Counts from 1. 0 comes from a server whose artifacts never change.
+    pub revision: u64,
+    pub updated_at: i64,
+    pub updated_by: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

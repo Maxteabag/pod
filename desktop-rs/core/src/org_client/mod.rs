@@ -6,8 +6,10 @@
 
 
 pub mod compliance;
+mod connections;
 pub mod console;
 mod enterprise;
+mod events;
 mod http;
 mod http_rooms;
 mod models;
@@ -16,7 +18,9 @@ mod policy_form;
 #[cfg(test)]
 mod tests;
 
+pub use connections::*;
 pub use enterprise::*;
+pub use events::*;
 pub use http::OrgApiBuilder;
 pub use models::*;
 pub use parse::*;
@@ -27,7 +31,6 @@ use sha2::{Digest, Sha256};
 use url::Url;
 
 use crate::json::string;
-use crate::settings::Settings;
 use crate::tr;
 
 // ---- Settings persistence keys
@@ -44,142 +47,20 @@ pub const ORG_SCIM_TOKEN_KEY: &str = "org/scimToken";
 
 pub const DEFAULT_ORG_BASE_URL: &str = "http://127.0.0.1:7690";
 
-/// Persisted connection & session state for `pod-org-host`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct OrgConfig {
-    pub base_url: String,
-    pub access_token: String,
-    pub refresh_token: String,
-    pub org_name: String,
-    pub org_id: String,
-    pub user_id: String,
-    pub role: String,
-    pub device_id: String,
-    pub scim_token: String,
-}
-
-impl OrgConfig {
-    pub fn load(settings: &Settings) -> Self {
-        Self {
-            base_url: settings.string(ORG_BASE_URL_KEY, ""),
-            access_token: settings.string(ORG_ACCESS_TOKEN_KEY, ""),
-            refresh_token: settings.string(ORG_REFRESH_TOKEN_KEY, ""),
-            org_name: settings.string(ORG_NAME_KEY, ""),
-            org_id: settings.string(ORG_ID_KEY, ""),
-            user_id: settings.string(ORG_USER_ID_KEY, ""),
-            role: settings.string(ORG_ROLE_KEY, ""),
-            device_id: settings.string(ORG_DEVICE_ID_KEY, ""),
-            scim_token: settings.string(ORG_SCIM_TOKEN_KEY, ""),
-        }
-    }
-
-    pub fn save(&self, settings: &mut Settings) {
-        let base = normalize_org_base_url(&self.base_url);
-        settings.set(ORG_BASE_URL_KEY, base);
-        // Never persist bearer, refresh, or SCIM secrets in plaintext settings.json;
-        // remove any legacy plaintext entries on save.
-        settings.remove(ORG_ACCESS_TOKEN_KEY);
-        settings.remove(ORG_REFRESH_TOKEN_KEY);
-        settings.remove(ORG_SCIM_TOKEN_KEY);
-        settings.set(ORG_NAME_KEY, self.org_name.clone());
-        settings.set(ORG_ID_KEY, self.org_id.clone());
-        settings.set(ORG_USER_ID_KEY, self.user_id.clone());
-        settings.set(ORG_ROLE_KEY, self.role.clone());
-        if !self.device_id.is_empty() {
-            settings.set(ORG_DEVICE_ID_KEY, self.device_id.clone());
-        } else {
-            settings.remove(ORG_DEVICE_ID_KEY);
-        }
-    }
-
-    pub fn clear_auth(&mut self, settings: &mut Settings) {
-        self.access_token.clear();
-        self.refresh_token.clear();
-        self.scim_token.clear();
-        self.user_id.clear();
-        self.role.clear();
-        self.device_id.clear();
-        settings.remove(ORG_ACCESS_TOKEN_KEY);
-        settings.remove(ORG_REFRESH_TOKEN_KEY);
-        settings.remove(ORG_SCIM_TOKEN_KEY);
-        settings.remove(ORG_USER_ID_KEY);
-        settings.remove(ORG_ROLE_KEY);
-        settings.remove(ORG_DEVICE_ID_KEY);
-    }
-
-    /// Switches `base_url` to `new_url` when different, clearing all active
-    /// authentication and SCIM tokens so credentials can never leak to another server.
-    pub fn switch_base_url(&mut self, new_url: &str, settings: &mut Settings) -> bool {
-        let norm = normalize_org_base_url(new_url);
-        if norm.is_empty() || normalize_org_base_url(&self.base_url) == norm {
-            return false;
-        }
-        self.clear_auth(settings);
-        self.org_name.clear();
-        self.org_id.clear();
-        self.base_url = norm;
-        self.save(settings);
-        true
-    }
-
-    /// Returns whether this config has any secret tokens loaded in memory.
-    pub fn has_secrets(&self) -> bool {
-        !self.access_token.is_empty() || !self.refresh_token.is_empty() || !self.scim_token.is_empty()
-    }
-
-    /// Encodes in-memory org secrets as a JSON payload for the OS credential store.
-    pub fn encode_secrets(&self) -> String {
-        serde_json::json!({
-            "access_token": self.access_token,
-            "refresh_token": self.refresh_token,
-            "scim_token": self.scim_token,
-        })
-        .to_string()
-    }
-
-    /// Hydrates in-memory org secrets from a JSON payload retrieved from the OS credential store.
-    pub fn apply_secrets_json(&mut self, raw: &str) -> bool {
-        let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(raw) else {
-            return false;
-        };
-        self.access_token = string(&obj, "access_token");
-        self.refresh_token = string(&obj, "refresh_token");
-        self.scim_token = string(&obj, "scim_token");
-        true
-    }
-
-    pub fn effective_base_url(&self) -> String {
-        let trimmed = normalize_org_base_url(&self.base_url);
-        if trimmed.is_empty() {
-            DEFAULT_ORG_BASE_URL.to_owned()
-        } else {
-            trimmed
-        }
-    }
-
-    pub fn has_session(&self) -> bool {
-        !self.access_token.trim().is_empty()
-    }
-
-    pub fn is_org_admin(&self) -> bool {
-        matches!(self.role.as_str(), "org_owner" | "org_admin")
-    }
-
-    pub fn is_org_owner(&self) -> bool {
-        self.role == "org_owner"
-    }
-}
-
 /// Trims whitespace and trailing slashes from an org server URL.
 pub fn normalize_org_base_url(raw: &str) -> String {
     raw.trim().trim_end_matches('/').to_owned()
 }
 
-/// Credential-store key bound to a specific normalized organization server URL.
+/// The address itself, or that of a server on this computer.
+fn address_or_default(raw: &str) -> String {
+    let base = normalize_org_base_url(raw);
+    if base.is_empty() { DEFAULT_ORG_BASE_URL.to_owned() } else { base }
+}
+
+/// Where an older version, which knew one organization, kept its secrets.
 pub fn org_credential_key(base_url: &str) -> String {
-    let norm = normalize_org_base_url(base_url);
-    let base = if norm.is_empty() { DEFAULT_ORG_BASE_URL } else { &norm };
-    format!("org-session:{base}")
+    format!("org-session:{}", address_or_default(base_url))
 }
 
 /// Computes lowercase hex SHA-256 of `bytes` (used for versioned skills).

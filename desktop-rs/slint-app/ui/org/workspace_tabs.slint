@@ -8,6 +8,7 @@ import { Field, Editor } from "../fields.slint";
 import { OrgHead, OrgField, OrgFact } from "parts.slint";
 import { OrgGroupSelect, OrgPickMany } from "picks.slint";
 import { OrgBridge, OrgCard } from "models.slint";
+import { OrgTag } from "switcher.slint";
 
 // Pausing can be undone, so it reads as a plain state.
 component RoomListStatus inherits Text {
@@ -204,6 +205,7 @@ export component OrgRoomsTab inherits HorizontalLayout {
                 min-width: 0px;
                 wrap: word-wrap;
             }
+            if root.selected && OrgBridge.organizations.length > 1: OrgTag { tag-id: "room-organization"; }
             if root.selected: HorizontalLayout {
                 spacing: Space.small;
                 cross-axis-alignment: center;

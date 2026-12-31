@@ -33,14 +33,12 @@ component JoinForm inherits VerticalLayout {
             accessible-label: @tr("Invite link or code");
         }
     }
-    // A link names its organization. A code alone does not, and only a member
-    // already signed in has an address to fall back on.
-    if !OrgBridge.signed-in && OrgBridge.invite-needs-address(OrgBridge.join-input): OrgField {
+    // A link names its organization. A code alone does not.
+    if OrgBridge.invite-needs-address(OrgBridge.join-input): OrgField {
         // i18n: Organization, label of the web address field shown when the invitation is only a code (noun)
         label: @tr("Organization address");
         Field {
-            text <=> OrgBridge.server-url;
-            edited(value) => { OrgConsole.address-edited(); }
+            text <=> OrgBridge.join-address;
             input-id: "org-invite-address";
             enabled: !OrgBridge.busy;
             placeholder-text: "https://org.example.com";
@@ -49,7 +47,7 @@ component JoinForm inherits VerticalLayout {
         }
     }
     if OrgBridge.join-input != "": Text {
-        text: OrgBridge.invite-preview(OrgBridge.join-input, OrgBridge.server-url);
+        text: OrgBridge.invite-preview(OrgBridge.join-input, OrgBridge.join-address);
         font-size: ChromeText.detail;
         color: Palette.chrome-text;
         wrap: word-wrap;
@@ -90,7 +88,9 @@ component ServerSection inherits VerticalLayout {
     // Keep room for an address beside the localized actions. Below this
     // threshold the buttons move as a group without replacing the editor.
     private property <length> inline-address-width: 30 * ChromeText.label;
-    private property <bool> asking;
+    // The visit the question was asked in.
+    private property <int> asked: -1;
+    private property <bool> asking: root.asked == OrgBridge.visit;
     accessible-role: groupbox;
     accessible-id: "overview-server";
     spacing: Space.room;
@@ -110,7 +110,6 @@ component ServerSection inherits VerticalLayout {
             wrap-value: true;
             input-id: "org-team-address";
             text <=> OrgBridge.server-url;
-            edited(value) => { OrgConsole.address-edited(); }
             enabled: !OrgBridge.busy;
             placeholder-text: "https://org.example.com";
             accepted => { OrgBridge.check-health(); }
@@ -143,7 +142,7 @@ component ServerSection inherits VerticalLayout {
                 text: @tr("Remove access…");
                 danger: true;
                 enabled: !OrgBridge.busy && !root.asking;
-                clicked => { root.asking = true; }
+                clicked => { root.asked = OrgBridge.visit; }
             }
         }
     }
@@ -154,8 +153,8 @@ component ServerSection inherits VerticalLayout {
         action: @tr("Remove access");
         action-id: "overview-revoke-confirm";
         enabled: !OrgBridge.busy;
-        confirmed => { root.asking = false; OrgBridge.revoke-device(); }
-        cancelled => { root.asking = false; }
+        confirmed => { root.asked = -1; OrgBridge.revoke-device(); }
+        cancelled => { root.asked = -1; }
     }
     // The address answered: name the organization behind it.
     if OrgBridge.server-healthy && OrgBridge.org-name != "": Text {
@@ -275,7 +274,6 @@ component WorkSection inherits VerticalLayout {
 }
 
 export component OrgOverviewTab inherits VerticalLayout {
-    private property <bool> show-invite;
     min-width: 0px;
     min-height: 0px;
     OrgBody {
@@ -292,7 +290,7 @@ export component OrgOverviewTab inherits VerticalLayout {
                     accessible-id: "org-use-invite";
                     // i18n: Organization, signed-in users can still review another invitation
                     text: @tr("Use an invite");
-                    clicked => { root.show-invite = !root.show-invite; }
+                    clicked => { OrgBridge.join-form = !OrgBridge.join-form; }
                 }
             }
             OrgDivider { }
@@ -310,9 +308,9 @@ export component OrgOverviewTab inherits VerticalLayout {
             // i18n: Organization overview, label of the groups the member administers (verb, he or she manages)
             if OrgBridge.user-admin-groups-label != "": OrgFact { label: @tr("Manages"); value: OrgBridge.user-admin-groups-label; }
         }
-        if !OrgBridge.signed-in || root.show-invite || OrgBridge.join-input != "": JoinForm {
+        if !OrgBridge.signed-in || OrgBridge.join-form || OrgBridge.join-input != "": JoinForm {
             cancellable: OrgBridge.signed-in;
-            closed => { root.show-invite = false; }
+            closed => { OrgBridge.join-form = false; }
         }
         // Before joining, the form above asks for the address when it needs one.
         if OrgBridge.signed-in && !OrgBridge.connected: ServerSection { }
@@ -545,7 +543,9 @@ component DirectoryUser inherits VerticalLayout {
 }
 
 component DirectoryForm inherits VerticalLayout {
-    property <bool> asks-token;
+    // The visit the question was asked in.
+    property <int> asked: -1;
+    property <bool> asks-token: root.asked == OrgBridge.visit;
     property <[string]> roles: ["member", "group_admin", "org_admin"];
     spacing: Space.room;
     for issue in OrgCompliance.for-keys(["auth.scim.active_issuer"]): InlineWarning { entry: issue; }
@@ -565,7 +565,7 @@ component DirectoryForm inherits VerticalLayout {
             text: @tr("Generate token");
             enabled: OrgBridge.signed-in && !root.asks-token;
             clicked => {
-                if (OrgBridge.scim-token != "") { root.asks-token = true; }
+                if (OrgBridge.scim-token != "") { root.asked = OrgBridge.visit; }
                 else { OrgBridge.generate-scim-token(); }
             }
         }
@@ -579,10 +579,10 @@ component DirectoryForm inherits VerticalLayout {
         action: @tr("Create token");
         action-id: "scim-token-confirm";
         confirmed => {
-            root.asks-token = false;
+            root.asked = -1;
             OrgBridge.generate-scim-token();
         }
-        cancelled => { root.asks-token = false; }
+        cancelled => { root.asked = -1; }
     }
     HorizontalLayout {
         spacing: Space.normal;

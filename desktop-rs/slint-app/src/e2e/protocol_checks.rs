@@ -93,7 +93,7 @@ pub(super) fn run() {
                     return false;
                 }
                 let preview = bridge
-                    .invoke_invite_preview(bridge.get_join_input(), bridge.get_server_url());
+                    .invoke_invite_preview(bridge.get_join_input(), bridge.get_join_address());
                 check(
                     preview.contains("https://team.invalid")
                         && !preview.contains("a?b")

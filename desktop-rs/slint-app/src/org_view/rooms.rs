@@ -2,7 +2,7 @@
 
 use crate::control::bindings::*;
 use clarp_core::org_client::{
-    OrgCreateRoom, OrgRoomMessage, OrgRoomStreamEvent, OrgSendRoomMessage,
+    OrgCreateRoom, OrgRoomMessage, OrgRoomNotice, OrgRoomStreamEvent, OrgSendRoomMessage,
 };
 use clarp_core::tr;
 use clarp_net::org::{OrgHttpClient, OrgRoomStreamSignal};
@@ -100,7 +100,7 @@ pub(super) fn sync_room_messages_model(window: &AppWindow) {
 
 
 pub(super) fn run_refresh_rooms(window: &AppWindow) {
-    let Some((runtime, client, cfg)) = current_client(window) else {
+    let Some((runtime, client, cfg)) = current_client() else {
         return;
     };
     if !cfg.has_session() {
@@ -110,6 +110,11 @@ pub(super) fn run_refresh_rooms(window: &AppWindow) {
     }
     super::groups::load(window);
     set_busy(window, true);
+    list(runtime, client, true);
+}
+
+/// Reads the rooms. `told` says how it went; otherwise only the list changes.
+fn list(runtime: tokio::runtime::Handle, client: OrgHttpClient, told: bool) {
     let workspace = workspace::mark();
     runtime.spawn(async move {
         let res = client.list_rooms().await;
@@ -133,18 +138,46 @@ pub(super) fn run_refresh_rooms(window: &AppWindow) {
                         sync_room_messages_model(&window);
                     }
                     sync_rooms_model(&window);
-                    set_busy(&window, false);
+                    if told {
+                        set_busy(&window, false);
+                    }
                     // The page may have been left while the list was read.
-                    let shown = window.get_surface() == "organization"
-                        && window.global::<OrgBridge>().get_active_tab() == "rooms";
-                    if let Some(room_id) = open.filter(|_| shown) {
+                    if let Some(room_id) = open.filter(|_| on_page(&window)) {
                         run_select_room(&window, room_id);
                     }
                 }
-                Err(err) => set_error(&window, err),
+                Err(err) if told => set_error(&window, err),
+                Err(_) => {}
             }
         });
     });
+}
+
+fn on_page(window: &AppWindow) -> bool {
+    window.get_surface() == "organization" && window.global::<OrgBridge>().get_active_tab() == "rooms"
+}
+
+/// Something happened in a room. The one that is open has a stream of its own
+/// for what is said there.
+pub(super) fn follow(window: &AppWindow, notice: &OrgRoomNotice) {
+    let stopped = match notice.notice.as_str() {
+        "stopped" => true,
+        "resumed" => false,
+        "created" if on_page(window) => {
+            if let Some((runtime, client, _)) = current_client() {
+                list(runtime, client, false);
+            }
+            return;
+        }
+        _ => return,
+    };
+    let changed = STATE.with_borrow_mut(|st| {
+        let room = st.rooms.iter_mut().find(|room| room.room_id == notice.room_id && room.stopped != stopped);
+        room.map(|room| room.stopped = stopped).is_some()
+    });
+    if changed {
+        sync_rooms_model(window);
+    }
 }
 
 /// Every message after `after`, read before any is drawn: the stream would
@@ -180,7 +213,7 @@ fn run_select_room(window: &AppWindow, room_id: String) {
     sync_rooms_model(window);
     sync_room_messages_model(window);
 
-    let Some((runtime, client, cfg)) = current_client(window) else {
+    let Some((runtime, client, cfg)) = current_client() else {
         return;
     };
     if !cfg.has_session() || room_id.is_empty() {
@@ -279,7 +312,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_create_room(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client(&window) else {
+        let Some((runtime, client, _)) = current_client() else {
             return;
         };
         let b = window.global::<OrgBridge>();
@@ -314,7 +347,12 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                             .global::<OrgBridge>()
                             .set_new_room_name(SharedString::new());
                         window.global::<OrgBridge>().set_room_form(false);
-                        STATE.with(|s| s.borrow_mut().rooms.push(room));
+                        // The organization may have told of it already.
+                        STATE.with_borrow_mut(|st| {
+                            if !st.rooms.iter().any(|known| known.room_id == room.room_id) {
+                                st.rooms.push(room);
+                            }
+                        });
                         sync_rooms_model(&window);
                         // i18n: Organization rooms, confirmation after creating a room
                         set_status(&window, tr!("Room created."));
@@ -328,7 +366,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_send_room_message(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client(&window) else {
+        let Some((runtime, client, _)) = current_client() else {
             return;
         };
         let b = window.global::<OrgBridge>();
@@ -387,7 +425,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_toggle_room_stopped(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client(&window) else {
+        let Some((runtime, client, _)) = current_client() else {
             return;
         };
         let (room_id, stopped) = STATE.with(|s| {
@@ -443,7 +481,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_load_peer_card(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client(&window) else {
+        let Some((runtime, client, _)) = current_client() else {
             return;
         };
         set_busy(&window, true);

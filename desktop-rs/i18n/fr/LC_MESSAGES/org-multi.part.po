@@ -1,0 +1,46 @@
+#. Organization, the server at this address says it is another organization than the member's; {} is the member's organization
+msgid "Another organization answers at this address now. Ask {} for its new address."
+msgstr "Une autre organisation répond désormais à cette adresse. Demandez sa nouvelle adresse à {}."
+
+#. Shared artifacts, button that saves the artifact's file on this computer (verb)
+msgid "Download"
+msgstr "Télécharger"
+
+#. Organization header, last choice in the list of the member's organizations: opens the form for an invitation (verb phrase)
+msgid "Join another organization"
+msgstr "Rejoindre une autre organisation"
+
+#. Organization pages, says which organization the room, artifact or approval beside it belongs to; {} is the organization's name
+msgid "Organization: {}"
+msgstr "Organisation : {}"
+
+#. Organization, a file of a shared artifact did not arrive complete
+msgid "The file couldn’t be fetched. Check your connection and try again."
+msgstr "Impossible de récupérer le fichier. Vérifiez votre connexion et réessayez."
+
+#. Organization, a file of a shared artifact is over the size limit
+msgid "This file is too large to open here."
+msgstr "Ce fichier est trop volumineux pour être ouvert ici."
+
+#. Organization, the invitation is for another organization than the one at its address; {} is the one that answered
+msgid "This invitation isn’t for {}. Ask your organization for a new link."
+msgstr "Cette invitation ne concerne pas {}. Demandez un nouveau lien à votre organisation."
+
+#. Organization header, describes the button with the organization's name: it opens the list of the member's organizations (noun phrase)
+msgid "Your organizations"
+msgstr "Vos organisations"
+
+#. Organization header, describes the button with the organization's name while another of the member's organizations has something new
+msgid "Your organizations. There is something new in another one."
+msgstr "Vos organisations. Il y a du nouveau dans une autre."
+
+#. list of the member's organizations, note beside one; {n} is how many rooms and artifacts there have something new
+msgid "{n} new"
+msgid_plural "{n} new"
+msgstr[0] "{n} nouveauté"
+msgstr[1] "{n} nouveautés"
+
+#. list of the member's organizations, note beside one: the session there ended (adjective)
+msgctxt "organization"
+msgid "Signed out"
+msgstr "Déconnecté"

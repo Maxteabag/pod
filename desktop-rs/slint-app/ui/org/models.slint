@@ -22,6 +22,20 @@ export struct OrgDirectoryUserItem {
     active: bool,
 }
 
+// One of the member's organizations. The address is there when two of them
+// have the same name.
+export struct OrgListItem {
+    id: string,
+    name: string,
+    address: string,
+    letter: string,
+    color: color,
+    active: bool,
+    unseen: int,
+    note: string,
+    needs-sign-in: bool,
+}
+
 // `mine`: the signed-in member belongs to it. `manageable`: may change it.
 export struct OrgGroupItem {
     slug: string,
@@ -117,6 +131,20 @@ export global OrgBridge {
     // The error goes away by signing in; the banner offers that.
     in property <bool> error-sign-in;
 
+    // Every organization of the member, and the name, the letters and the
+    // colour of the one on screen.
+    in property <[OrgListItem]> organizations;
+    in property <string> org-label;
+    in property <string> org-letter;
+    in property <color> org-color;
+    // Letters on any of the colours.
+    in property <color> org-ink;
+    // One that is not on screen has something new.
+    in property <bool> org-news;
+    // Another one each time an organization or account comes on screen. A
+    // question is about the one it was asked in.
+    in property <int> visit;
+
     // What the forms offer by name.
     in property <[OrgPick]> group-picks;
     in property <[OrgPick]> room-picks;
@@ -156,7 +184,11 @@ export global OrgBridge {
     in-out property <string> bootstrap-device: "Pod Desktop";
 
     // Tier 1: Invite Join form
+    // A member asked for the form to join another organization.
+    in-out property <bool> join-form;
     in-out property <string> join-input;
+    // Where a code leads that does not say so itself.
+    in-out property <string> join-address;
     in-out property <string> join-device: "Pod Desktop";
 
     // Tier 1: Device Code Approval & Start
@@ -251,6 +283,10 @@ export global OrgBridge {
     // A web page opens in the side panel.
     in property <string> selected-artifact-kind;
     in property <[MessageBlock]> selected-artifact-blocks;
+    // The file it comes with: what it is or why it is not there, and the
+    // picture when it is one.
+    in property <string> selected-artifact-file;
+    in property <image> selected-artifact-image;
     in-out property <bool> show-publish-artifact;
     in-out property <string> pub-art-title;
     in-out property <string> pub-art-summary;
@@ -317,6 +353,7 @@ export global OrgBridge {
     in property <bool> audit-more;
 
     // Callbacks
+    callback switch-org(string);
     callback select-tab(string);
     callback dismiss-banner();
     callback check-health();
@@ -356,6 +393,7 @@ export global OrgBridge {
     callback select-artifact(string);
     callback publish-artifact();
     callback open-artifact-in-panel();
+    callback download-artifact();
 
     pure callback index-of([string], string) -> int;
     pure callback page-labels([NavEntry]) -> [string];

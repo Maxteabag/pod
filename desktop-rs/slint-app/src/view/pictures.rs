@@ -14,7 +14,7 @@ const THUMB_SIDE: u32 = 160;
 
 /// The path, when it was written, and its size.
 type Key = (String, u128, u64);
-type Pixels = slint::SharedPixelBuffer<slint::Rgba8Pixel>;
+pub(crate) type Pixels = slint::SharedPixelBuffer<slint::Rgba8Pixel>;
 
 #[derive(Clone)]
 enum Thumb {
@@ -33,8 +33,16 @@ pub(crate) fn trim_caches() {
 }
 
 fn decode(path: &Path, side: u32) -> Result<Pixels, String> {
-    let mut reader = image::ImageReader::open(path).map_err(|e| e.to_string())?
-        .with_guessed_format().map_err(|e| e.to_string())?;
+    decode_from(image::ImageReader::open(path).map_err(|e| e.to_string())?, side)
+}
+
+/// The picture in `bytes`, at most `side` on its longest side.
+pub(crate) fn decode_bytes(bytes: &[u8], side: u32) -> Result<Pixels, String> {
+    decode_from(image::ImageReader::new(std::io::Cursor::new(bytes)), side)
+}
+
+fn decode_from<R: std::io::BufRead + std::io::Seek>(reader: image::ImageReader<R>, side: u32) -> Result<Pixels, String> {
+    let mut reader = reader.with_guessed_format().map_err(|e| e.to_string())?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(16_384);
     limits.max_image_height = Some(16_384);

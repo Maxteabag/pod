@@ -337,6 +337,20 @@ impl Settings {
         self.save(key, None);
     }
 
+    /// Several keys at once, from what the file holds now: another window may
+    /// have saved since this one read it.
+    pub(crate) fn edit(&mut self, change: impl Fn(&mut Map<String, Value>)) {
+        let result = self.update(|_, current| {
+            change(current);
+            Ok(None)
+        });
+        if let Err(error) = result {
+            eprintln!("settings: {error}");
+            change(&mut self.values);
+            self.revision = self.revision.wrapping_add(1);
+        }
+    }
+
     /// Ordinary preferences still work for this session on write failure.
     /// Studio and imports require all-or-nothing publication and use update.
     fn save(&mut self, key: &str, value: Option<Value>) {
@@ -397,7 +411,7 @@ impl Settings {
     }
 }
 
-fn replace(values: &mut Map<String, Value>, key: &str, value: Option<Value>) {
+pub(crate) fn replace(values: &mut Map<String, Value>, key: &str, value: Option<Value>) {
     if let Some(value) = value {
         values.insert(key.to_owned(), value);
     } else {

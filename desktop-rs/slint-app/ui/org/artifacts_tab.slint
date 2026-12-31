@@ -9,12 +9,16 @@ import { ShowMore } from "../kit/show_more.slint";
 import { Block } from "../transcript.slint";
 import { OrgGroupSelect } from "picks.slint";
 import { OrgBridge, FormLabel, OrgArtifactItem } from "models.slint";
+import { OrgTag } from "switcher.slint";
 
 export component OrgArtifactsTab inherits Rectangle {
     min-width: 0px;
     min-height: 0px;
     property <bool> compact: root.height < Grid.u170;
     property <bool> selected: OrgBridge.selected-artifact-id != "";
+    // A file can be all there is, or come with a text.
+    property <bool> filed: root.selected && OrgBridge.selected-artifact-file != "";
+    property <bool> written: root.selected && OrgBridge.selected-artifact-content != "";
     property <bool> grouped: OrgBridge.artifacts-group-scope != "";
 
     function choose-scope(scope: string) {
@@ -333,6 +337,7 @@ export component OrgArtifactsTab inherits Rectangle {
                                 min-width: 0px;
                                 wrap: word-wrap;
                             }
+                            if root.selected && OrgBridge.organizations.length > 1: OrgTag { tag-id: "artifact-organization"; }
                             if OrgBridge.selected-artifact-meta != "": Text {
                                 text: OrgBridge.selected-artifact-meta;
                                 color: Palette.muted;
@@ -341,6 +346,30 @@ export component OrgArtifactsTab inherits Rectangle {
                                 wrap: word-wrap;
                             }
                             if root.selected: Rectangle { height: Grid.pixel; background: Palette.rule; }
+                            if root.filed && OrgBridge.selected-artifact-image.width > 0: Rectangle {
+                                min-width: 0px;
+                                height: picture.height;
+                                picture := Image {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: Math.min(self.source.width * Grid.device, parent.width);
+                                    height: self.width * self.source.height / self.source.width;
+                                    source: OrgBridge.selected-artifact-image;
+                                    accessible-role: image;
+                                    accessible-id: "pub-image";
+                                    accessible-label: OrgBridge.selected-artifact-title;
+                                }
+                            }
+                            if root.filed: Text {
+                                accessible-role: text;
+                                accessible-id: "pub-file";
+                                accessible-label: self.text;
+                                text: OrgBridge.selected-artifact-file;
+                                color: Palette.muted;
+                                font-size: ChromeText.note;
+                                min-width: 0px;
+                                wrap: word-wrap;
+                            }
                             for block in root.selected ? OrgBridge.selected-artifact-blocks : []: Block {
                                 block: block;
                                 body-size: ChromeText.hint;
@@ -348,7 +377,7 @@ export component OrgArtifactsTab inherits Rectangle {
                                 viewer: false;
                                 link-clicked(url) => { OrgBridge.link-clicked(url); }
                             }
-                            if root.selected && OrgBridge.selected-artifact-blocks.length == 0: Text {
+                            if root.selected && OrgBridge.selected-artifact-blocks.length == 0 && (root.written || !root.filed): Text {
                                 // i18n: Shared artifacts, selected item without a text preview
                                 text: OrgBridge.selected-artifact-content == "" ? @tr("No content to display.")
                                     // i18n: Shared artifacts, the selected item is a web page, which this preview does not show
@@ -363,7 +392,15 @@ export component OrgArtifactsTab inherits Rectangle {
                     }
                     if root.selected: HorizontalLayout {
                         alignment: end;
-                        TextButton {
+                        spacing: Space.normal;
+                        if root.filed: TextButton {
+                            accessible-id: "pub-download";
+                            // i18n: Shared artifacts, button that saves the artifact's file on this computer (verb)
+                            text: @tr("Download");
+                            enabled: !OrgBridge.busy;
+                            clicked => { OrgBridge.download-artifact(); }
+                        }
+                        if root.written || !root.filed: TextButton {
                             accessible-id: "pub-inspect";
                             // i18n: Shared artifacts, show the selected item in the workspace side panel
                             text: @tr("Open in side panel");

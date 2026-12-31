@@ -2,8 +2,8 @@ use serde_json::{Map, Value, json};
 use url::Url;
 
 use super::{
-    DEFAULT_ORG_BASE_URL, OrgApiRequest, OrgConfig, OrgGroupPolicyInput,
-    OrgOidcConfig, OrgPolicyInput, OrgRegisterMcpServer, normalize_org_base_url, sha256_hex,
+    OrgApiRequest, OrgConnection, OrgGroupPolicyInput, OrgOidcConfig, OrgPolicyInput,
+    OrgRegisterMcpServer, address_or_default, sha256_hex,
 };
 
 /// Builds canonical `pod-org-host` requests from `base_url` and bearer `access_token`.
@@ -15,23 +15,22 @@ pub struct OrgApiBuilder {
 
 impl OrgApiBuilder {
     pub fn new(base_url: impl Into<String>, access_token: impl Into<String>) -> Self {
-        let normalized = normalize_org_base_url(&base_url.into());
         Self {
-            base_url: if normalized.is_empty() {
-                DEFAULT_ORG_BASE_URL.to_owned()
-            } else {
-                normalized
-            },
+            base_url: address_or_default(&base_url.into()),
             access_token: access_token.into().trim().to_owned(),
         }
     }
 
-    pub fn from_config(config: &OrgConfig) -> Self {
-        Self::new(config.effective_base_url(), config.access_token.clone())
+    pub fn from_connection(connection: &OrgConnection) -> Self {
+        Self::new(connection.effective_base_url(), connection.access_token.clone())
     }
 
     pub fn base_url(&self) -> &str {
         &self.base_url
+    }
+
+    pub fn access_token(&self) -> &str {
+        &self.access_token
     }
 
     pub(super) fn endpoint(&self, path: &str) -> String {

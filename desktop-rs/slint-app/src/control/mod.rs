@@ -23,7 +23,7 @@ use std::{
 fn now() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
-fn field<'a>(p: &'a Value, k: &str) -> Result<&'a str, String> {
+pub(crate) fn field<'a>(p: &'a Value, k: &str) -> Result<&'a str, String> {
     p[k].as_str()
         .filter(|v| !v.trim().is_empty())
         .ok_or_else(|| format!("missing {k}"))
@@ -88,18 +88,26 @@ fn snapshot(app: &App, w: &AppWindow, device: &str) -> Value {
         "theme_studio_open":sheet=="theme-studio","sidebar_open":w.get_sidebar_visible(),"artifacts_panel_open":panel,
         "visible_tabs":actions,"window_focus":crate::platform::desktop::window_focused(),"call":voice::state()});
     let active = hosts.iter().find(|h| h["active"] == true).map(|h| &h["id"]);
+    let (organizations, organization_page) = crate::org_view::commands::describe(&engine, w);
     json!({"device_id":device,"name":std::env::var("HOSTNAME").or_else(|_|std::env::var("COMPUTERNAME")).unwrap_or_else(|_|"Pod Desktop".into()),
         "platform":"desktop","app_version":env!("CARGO_PKG_VERSION"),"active_host_id":active,
         "active_route":routes::current(&engine,w),"active_chat":engine.selected_session(),"active_tab":w.get_surface().as_str(),
         "nav_actions":actions,"live_voice":voice::active(),"workspace":engine.panes().active_workspace(),"active_pane":engine.panes().active_pane_id(),
         "panes":engine.panes().pane_layout(),"hosts":hosts,"settings":settings::read(app,w),
+        "organizations":organizations,"organization_page":organization_page,
         "ui":ui,"supported_actions":registry::legacy_ids()})
+}
+
+/// What the Host is told of the window, for a check to read.
+#[cfg(feature = "e2e")]
+pub(crate) fn state(app: &App, w: &AppWindow) -> Value {
+    snapshot(app, w, "check")
 }
 
 /// What one comparison with the Host's copy describes, for its cost.
 #[cfg(feature = "e2e")]
 pub(crate) fn describe(app: &App, w: &AppWindow) -> usize {
-    snapshot(app, w, "check").as_object().map_or(0, serde_json::Map::len)
+    state(app, w).as_object().map_or(0, serde_json::Map::len)
 }
 
 /// How often the window's state is compared with what the Host was told.

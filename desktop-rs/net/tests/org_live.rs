@@ -1,0 +1,532 @@
+//! Two organizations on loopback ports at the same time: their sessions, their
+//! event streams and their files never meet.
+use clarp_core::org_client::{OrgConnection, OrgEvent};
+use clarp_net::credentials::Backend;
+use clarp_net::org::{OrgAccess, OrgEventSignal, OrgHttpClient, OrgRoomStreamSignal};
+use clarp_net::org_credentials;
+use clarp_net::org_media::MAX_MEDIA_BYTES;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpListener;
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::task::JoinHandle;
+
+#[derive(Clone, Debug)]
+struct Request {
+    line: String,
+    headers: BTreeMap<String, String>,
+}
+
+struct Reply {
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+    /// Leave the length out, as a server that streams does.
+    unsized_body: bool,
+}
+
+impl Reply {
+    fn new(status: u16, content_type: &str, body: impl Into<Vec<u8>>) -> Self {
+        Self {
+            status,
+            headers: vec![("Content-Type".into(), content_type.into())],
+            body: body.into(),
+            unsized_body: false,
+        }
+    }
+
+    fn json(body: Value) -> Self {
+        Self::new(200, "application/json", body.to_string())
+    }
+
+    fn header(mut self, name: &str, value: &str) -> Self {
+        self.headers.push((name.into(), value.into()));
+        self
+    }
+
+    fn stream(text: impl Into<Vec<u8>>) -> Self {
+        Self { unsized_body: true, ..Self::new(200, "text/event-stream", text) }
+    }
+
+    fn events(events: &[(&str, &str, Value)]) -> Self {
+        let blocks = events.iter().map(|(id, event, data)| format!("id: {id}\nevent: {event}\ndata: {data}\n\n"));
+        Self::stream(blocks.collect::<String>())
+    }
+}
+
+struct Org {
+    base: String,
+    seen: Arc<Mutex<Vec<Request>>>,
+}
+
+impl Org {
+    /// `answer` gets each request and how many came before it.
+    async fn start(answer: impl Fn(&Request, usize) -> Reply + Send + Sync + 'static) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let seen: Arc<Mutex<Vec<Request>>> = Arc::default();
+        let (record, answer) = (seen.clone(), Arc::new(answer));
+        tokio::spawn(async move {
+            while let Ok((socket, _)) = listener.accept().await {
+                let (record, answer) = (record.clone(), answer.clone());
+                tokio::spawn(async move {
+                    let mut stream = BufReader::new(socket);
+                    let mut line = String::new();
+                    if stream.read_line(&mut line).await.unwrap_or(0) == 0 {
+                        return;
+                    }
+                    let mut request = Request { line: line.trim().into(), headers: BTreeMap::new() };
+                    loop {
+                        line.clear();
+                        if stream.read_line(&mut line).await.unwrap_or(0) == 0 || line == "\r\n" {
+                            break;
+                        }
+                        let (name, value) = line.trim().split_once(':').unwrap();
+                        request.headers.insert(name.to_lowercase(), value.trim().into());
+                    }
+                    let before = {
+                        let mut all = record.lock().unwrap();
+                        all.push(request.clone());
+                        all.len() - 1
+                    };
+                    let reply = answer(&request, before);
+                    let mut head = format!("HTTP/1.1 {} test\r\nConnection: close\r\n", reply.status);
+                    for (name, value) in &reply.headers {
+                        head += &format!("{name}: {value}\r\n");
+                    }
+                    if !reply.unsized_body && !reply.headers.iter().any(|(name, _)| name == "Content-Length") {
+                        head += &format!("Content-Length: {}\r\n", reply.body.len());
+                    }
+                    let socket = stream.get_mut();
+                    let _ = socket.write_all(format!("{head}\r\n").as_bytes()).await;
+                    let _ = socket.write_all(&reply.body).await;
+                    let _ = socket.shutdown().await;
+                });
+            }
+        });
+        Self { base, seen }
+    }
+
+    fn header(&self, name: &str) -> Vec<Option<String>> {
+        self.seen.lock().unwrap().iter().map(|r| r.headers.get(name).cloned()).collect()
+    }
+}
+
+/// An organization with one room and one artifact, open to one session only.
+async fn workspace(org: &'static str, token: &'static str) -> Org {
+    Org::start(move |request, _| {
+        if request.headers.get("authorization").map(String::as_str) != Some(&format!("Bearer {token}")) {
+            return Reply::new(401, "application/json", "{}");
+        }
+        match request.line.as_str() {
+            "GET /v1/rooms HTTP/1.1" => {
+                Reply::json(json!({"rooms": [{"id": "room-shared", "name": format!("{org} room")}]}))
+            }
+            "GET /v1/artifacts HTTP/1.1" => Reply::json(json!({"artifacts": [
+                {"id": "plan", "org_id": org, "title": format!("{org} plan"), "revision": 1}
+            ]})),
+            "GET /v1/artifacts/plan HTTP/1.1" => Reply::json(json!({
+                "id": "plan", "org_id": org, "title": format!("{org} plan"), "content": org, "revision": 1
+            })),
+            line => panic!("{line}"),
+        }
+    })
+    .await
+}
+
+fn changed(org: &str, revision: u64) -> Value {
+    json!({"artifact_id": "plan", "org_id": org, "revision": revision, "title": "Plan"})
+}
+
+async fn next(signals: &mut UnboundedReceiver<OrgEventSignal>) -> OrgEventSignal {
+    tokio::time::timeout(Duration::from_secs(10), signals.recv())
+        .await
+        .expect("a signal in time")
+        .expect("the stream is still there")
+}
+
+async fn next_revision(signals: &mut UnboundedReceiver<OrgEventSignal>) -> u64 {
+    loop {
+        if let OrgEventSignal::Event(OrgEvent::Artifact(change)) = next(signals).await {
+            return change.revision;
+        }
+    }
+}
+
+/// Alice's stream in org-alpha, which goes on from `place` and keeps it.
+fn listen(org: &Org, place: &Arc<Mutex<String>>) -> (JoinHandle<()>, UnboundedReceiver<OrgEventSignal>) {
+    let (sender, signals) = unbounded_channel();
+    let client = OrgHttpClient::new(org.base.clone(), "access-alice");
+    let runtime = tokio::runtime::Handle::current();
+    let stream = client.spawn_events_stream(&runtime, "org-alpha".into(), place.clone(), move |signal| {
+        let _ = sender.send(signal);
+    });
+    (stream, signals)
+}
+
+#[tokio::test]
+async fn two_organizations_at_once_never_see_each_others_session() {
+    let alpha = workspace("org-alpha", "access-alice").await;
+    let beta = workspace("org-beta", "access-bob").await;
+    let clients = [
+        (OrgHttpClient::new(alpha.base.clone(), "access-alice"), "org-alpha"),
+        (OrgHttpClient::new(beta.base.clone(), "access-bob"), "org-beta"),
+    ];
+    let mut work = tokio::task::JoinSet::new();
+    for _ in 0..8 {
+        for (client, org) in clients.clone() {
+            work.spawn(async move {
+                let (rooms, artifacts, artifact) = tokio::join!(
+                    client.list_rooms(),
+                    client.list_artifacts(None, None),
+                    client.get_artifact("plan"),
+                );
+                // The same IDs in both, and each answer is its own.
+                assert_eq!(rooms.unwrap()[0].name, format!("{org} room"));
+                assert_eq!(artifacts.unwrap()[0].org_id, org);
+                assert_eq!(artifact.unwrap().content, org);
+            });
+        }
+    }
+    while let Some(done) = work.join_next().await {
+        done.unwrap();
+    }
+    for (server, token) in [(&alpha, "Bearer access-alice"), (&beta, "Bearer access-bob")] {
+        let tokens = server.header("authorization");
+        assert_eq!(tokens.len(), 24);
+        assert!(tokens.iter().all(|sent| sent.as_deref() == Some(token)));
+    }
+}
+
+#[tokio::test]
+async fn an_event_stream_goes_on_from_where_it_was_cut_off() {
+    let org = Org::start(|_, before| match before {
+        // Cut off before the first event. The server had said where it begins.
+        0 => Reply::stream("id: a-10\n\n"),
+        1 => Reply::events(&[
+            ("a-11", "artifact_updated", changed("org-alpha", 2)),
+            // Meant for another organization: its number counts, its news does not.
+            ("a-12", "artifact_updated", changed("org-beta", 9)),
+        ]),
+        2 => Reply::new(503, "application/json", "{}"),
+        _ => Reply::events(&[("a-13", "artifact_updated", changed("org-alpha", 3))]),
+    })
+    .await;
+    let place = Arc::default();
+    let (stream, mut signals) = listen(&org, &place);
+    assert_eq!(next(&mut signals).await, OrgEventSignal::Connected(true));
+    assert_eq!(next_revision(&mut signals).await, 2);
+    assert_eq!(next_revision(&mut signals).await, 3);
+    stream.abort();
+    let places = org.header("last-event-id");
+    let places: Vec<_> = places[..4].iter().map(|place| place.as_deref().unwrap_or("")).collect();
+    assert_eq!(places, ["", "a-10", "a-12", "a-12"], "a refusal in between loses nothing");
+    assert!(org.header("authorization").iter().all(|sent| sent.as_deref() == Some("Bearer access-alice")));
+
+    // The next stream of the same member, as after the session was renewed.
+    assert_eq!(*place.lock().unwrap(), "a-13");
+    let before = org.seen.lock().unwrap().len();
+    let (stream, mut signals) = listen(&org, &place);
+    assert_eq!(next_revision(&mut signals).await, 3);
+    stream.abort();
+    assert_eq!(org.header("last-event-id")[before].as_deref(), Some("a-13"));
+}
+
+#[tokio::test]
+async fn a_stream_ends_when_the_session_does_or_when_the_server_has_none() {
+    // Whoever may not listen is still signed in.
+    for (status, ended) in [
+        (401, OrgEventSignal::SignedOut),
+        (403, OrgEventSignal::Unsupported),
+        (404, OrgEventSignal::Unsupported),
+        (405, OrgEventSignal::Unsupported),
+    ] {
+        let org = Org::start(move |_, _| Reply::new(status, "application/json", "{}")).await;
+        let (stream, mut signals) = listen(&org, &Arc::default());
+        assert_eq!(next(&mut signals).await, ended, "{status}");
+        stream.await.unwrap();
+        assert!(signals.recv().await.is_none(), "{status} is said once");
+        assert_eq!(org.seen.lock().unwrap().len(), 1, "{status} is not asked again");
+    }
+}
+
+#[tokio::test]
+async fn expired_access_is_told_from_an_organization_that_is_away() {
+    let org = Org::start(|request, before| match (request.line.as_str(), before) {
+        ("GET /v1/me HTTP/1.1", 0) => Reply::json(json!({"id": "alice", "role": "member", "active": true})),
+        ("GET /v1/me HTTP/1.1", 1) => Reply::new(401, "application/json", "{}"),
+        ("GET /v1/me HTTP/1.1", _) => Reply::new(503, "application/json", "{}"),
+        ("POST /v1/auth/refresh HTTP/1.1", 3) => Reply::json(json!({"access_token": "a2", "refresh_token": "r2"})),
+        ("POST /v1/auth/refresh HTTP/1.1", 4) => Reply::new(401, "application/json", "{}"),
+        // Without both tokens the session cannot go on.
+        ("POST /v1/auth/refresh HTTP/1.1", 5) => Reply::json(json!({"access_token": "a3"})),
+        ("POST /v1/auth/refresh HTTP/1.1", _) => Reply::new(502, "text/html", "<h1>Bad gateway</h1>"),
+        (line, _) => panic!("{line}"),
+    })
+    .await;
+    let client = OrgHttpClient::new(org.base.clone(), "access-alice");
+    assert_eq!(client.member().await.unwrap().id, "alice");
+    assert_eq!(client.member().await.unwrap_err(), OrgAccess::Expired);
+    assert!(matches!(client.member().await.unwrap_err(), OrgAccess::Failed(_)));
+    assert_eq!(client.renew("r1").await.unwrap().refresh_token, "r2");
+    assert_eq!(client.renew("r1").await.unwrap_err(), OrgAccess::Expired);
+    assert!(matches!(client.renew("r2").await.unwrap_err(), OrgAccess::Failed(_)));
+    assert!(matches!(client.renew("r2").await.unwrap_err(), OrgAccess::Failed(_)));
+    assert_eq!(org.header("authorization")[3], None, "the expired access is not sent along");
+}
+
+/// An organization that takes renewed access and nothing else.
+async fn after_an_hour() -> Org {
+    Org::start(|request, _| {
+        if request.headers.get("authorization").map(String::as_str) != Some("Bearer access-new") {
+            return Reply::new(401, "application/json", "{}");
+        }
+        match request.line.as_str() {
+            "GET /v1/rooms HTTP/1.1" => Reply::json(json!({"rooms": [{"id": "room-shared", "name": "Shared"}]})),
+            "GET /v1/media/photo HTTP/1.1" => Reply::new(200, "image/png", "photo"),
+            line if line.contains("/events") => Reply::events(&[]),
+            line => panic!("{line}"),
+        }
+    })
+    .await
+}
+
+/// Alice's client, which gets these answers when it asks for new access, and
+/// the tokens it asked with.
+fn renewing(org: &Org, answers: Vec<Result<&'static str, OrgAccess>>) -> (OrgHttpClient, Arc<Mutex<Vec<String>>>) {
+    let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (record, answers) = (asked.clone(), Mutex::new(VecDeque::from(answers)));
+    let client = OrgHttpClient::new(org.base.clone(), "access-alice").renewing(Arc::new(move |refused| {
+        record.lock().unwrap().push(refused);
+        let answer = answers.lock().unwrap().pop_front().expect("not asked that often");
+        Box::pin(async move { answer.map(str::to_owned) })
+    }));
+    (client, asked)
+}
+
+#[tokio::test]
+async fn a_request_refused_for_its_access_is_sent_again_with_new_access() {
+    let org = after_an_hour().await;
+    let (client, asked) = renewing(&org, vec![Ok("access-new")]);
+    assert_eq!(client.list_rooms().await.unwrap()[0].name, "Shared");
+    // Once is enough for everything this client does from then on.
+    assert_eq!(client.media("photo").await.unwrap().bytes().await.unwrap(), b"photo");
+    client.list_rooms().await.unwrap();
+    assert_eq!(*asked.lock().unwrap(), ["access-alice"]);
+    let sent = ["Bearer access-alice", "Bearer access-new", "Bearer access-new", "Bearer access-new"];
+    assert_eq!(org.header("authorization"), sent.map(|access| Some(access.to_owned())));
+}
+
+#[tokio::test]
+async fn a_stream_goes_on_with_new_access() {
+    let org = after_an_hour().await;
+    let runtime = tokio::runtime::Handle::current();
+    // The organization was out of reach the first time new access was asked for.
+    let away = Err(OrgAccess::Failed("away".into()));
+    let (client, asked) = renewing(&org, vec![away, Ok("access-new")]);
+    let (sender, mut signals) = unbounded_channel();
+    let stream = client.spawn_events_stream(&runtime, "org-alpha".into(), Arc::default(), move |signal| {
+        let _ = sender.send(signal);
+    });
+    assert_eq!(next(&mut signals).await, OrgEventSignal::Connected(true));
+    stream.abort();
+    assert_eq!(*asked.lock().unwrap(), ["access-alice", "access-alice"]);
+
+    let (client, asked) = renewing(&org, vec![Ok("access-new")]);
+    let (sender, mut signals) = unbounded_channel();
+    let stream = client.spawn_room_events_stream(&runtime, "room-shared".into(), 0, move |signal| {
+        let _ = sender.send(matches!(signal, OrgRoomStreamSignal::Connected(true)));
+    });
+    let first = tokio::time::timeout(Duration::from_secs(10), signals.recv()).await.unwrap();
+    assert_eq!(first, Some(true));
+    stream.abort();
+    assert_eq!(*asked.lock().unwrap(), ["access-alice"]);
+}
+
+#[tokio::test]
+async fn access_that_cannot_be_renewed_is_refused_once() {
+    let org = Org::start(|_, _| Reply::new(401, "application/json", "{}")).await;
+    let requests = || org.seen.lock().unwrap().len();
+    let (client, _) = renewing(&org, vec![Err(OrgAccess::Expired), Err(OrgAccess::Failed("away".into()))]);
+    assert_eq!(client.member().await.unwrap_err(), OrgAccess::Expired);
+    assert_eq!(client.member().await.unwrap_err(), OrgAccess::Failed("away".into()));
+    assert_eq!(requests(), 2);
+    // New access that is refused as well is not renewed again and again.
+    let (client, asked) = renewing(&org, vec![Ok("access-new")]);
+    assert_eq!(client.member().await.unwrap_err(), OrgAccess::Expired);
+    assert_eq!((requests(), asked.lock().unwrap().len()), (4, 1));
+
+    let (client, _) = renewing(&org, vec![Err(OrgAccess::Expired)]);
+    let (sender, mut signals) = unbounded_channel();
+    let runtime = tokio::runtime::Handle::current();
+    let stream = client.spawn_events_stream(&runtime, "org-alpha".into(), Arc::default(), move |signal| {
+        let _ = sender.send(signal);
+    });
+    assert_eq!(next(&mut signals).await, OrgEventSignal::SignedOut);
+    stream.await.unwrap();
+}
+
+#[tokio::test]
+async fn only_the_members_own_access_is_renewed() {
+    let org = Org::start(|_, _| Reply::new(401, "application/json", "{}")).await;
+    let (client, asked) = renewing(&org, vec![]);
+    assert!(client.scim_list_users("scim-alice").await.is_err());
+    assert_eq!(client.renew("refresh-alice").await.unwrap_err(), OrgAccess::Expired);
+    assert!(client.join_invite("invite-alpha", "Computer", None).await.is_err());
+    assert!(asked.lock().unwrap().is_empty());
+    let sent = org.header("authorization");
+    assert_eq!(sent, [Some("Bearer scim-alice".to_owned()), None, None]);
+}
+
+fn hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[tokio::test]
+async fn a_file_arrives_whole_or_not_at_all() {
+    let bytes: Vec<u8> = (0..70_000u32).map(|n| (n % 251) as u8).collect();
+    let (sent, sum) = (bytes.clone(), hex(&bytes));
+    let org = Org::start(move |request, _| {
+        let whole = Reply::new(200, "image/png; charset=binary", sent.clone());
+        match request.line.as_str() {
+            "GET /v1/media/photo HTTP/1.1" => whole.header("ETag", &format!("\"{sum}\"")),
+            "GET /v1/media/untagged HTTP/1.1" => whole,
+            "GET /v1/media/damaged HTTP/1.1" => whole.header("ETag", &format!("\"{}\"", "0".repeat(64))),
+            "GET /v1/media/announced HTTP/1.1" => {
+                Reply::new(200, "video/mp4", "").header("Content-Length", &(MAX_MEDIA_BYTES + 1).to_string())
+            }
+            "GET /v1/media/endless HTTP/1.1" => {
+                Reply { unsized_body: true, ..Reply::new(200, "video/mp4", vec![0; MAX_MEDIA_BYTES + 1]) }
+            }
+            "GET /v1/media/short HTTP/1.1" => Reply::new(200, "video/mp4", "half").header("Content-Length", "8"),
+            line => panic!("{line}"),
+        }
+    })
+    .await;
+    let client = OrgHttpClient::new(org.base.clone(), "access-alice");
+    for id in ["photo", "untagged"] {
+        let media = client.media(id).await.unwrap();
+        // Known before any of it is read, so that a large one can be left.
+        assert_eq!((media.content_type.as_str(), media.size), ("image/png", Some(70_000)));
+        assert!(media.bytes().await.unwrap() == bytes, "{id}");
+    }
+    for id in ["damaged", "announced", "endless", "short"] {
+        assert!(client.media(id).await.unwrap().bytes().await.is_err(), "{id}");
+    }
+    assert!(org.header("authorization").iter().all(|sent| sent.as_deref() == Some("Bearer access-alice")));
+}
+
+#[tokio::test]
+async fn a_file_is_never_fetched_from_another_address() {
+    let elsewhere = Org::start(|_, _| Reply::new(200, "image/png", "stolen")).await;
+    let target = format!("{}/v1/media/photo", elsewhere.base);
+    let org = Org::start(move |_, _| Reply::new(302, "text/plain", "").header("Location", &target)).await;
+    let client = OrgHttpClient::new(org.base.clone(), "access-alice");
+    assert!(client.media("photo").await.is_err());
+    assert!(elsewhere.seen.lock().unwrap().is_empty());
+}
+
+struct Store {
+    folder: std::path::PathBuf,
+    backend: Backend,
+}
+
+impl Store {
+    fn new() -> Self {
+        let folder = std::env::temp_dir().join(format!("clarp-organizations-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&folder).unwrap();
+        let backend = Backend::File { path: Some(folder.join("credentials.json")) };
+        Self { folder, backend }
+    }
+}
+
+impl Drop for Store {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+fn member(org: &str, base: &str, user: &str) -> OrgConnection {
+    OrgConnection {
+        base_url: base.into(),
+        org_id: org.into(),
+        user_id: user.into(),
+        access_token: format!("access-{user}"),
+        refresh_token: format!("refresh-{user}"),
+        scim_token: format!("scim-{user}"),
+        ..Default::default()
+    }
+}
+
+fn stored(connection: &OrgConnection) -> OrgConnection {
+    OrgConnection {
+        access_token: String::new(),
+        refresh_token: String::new(),
+        scim_token: String::new(),
+        ..connection.clone()
+    }
+}
+
+#[tokio::test]
+async fn each_organization_has_its_own_place_in_the_credential_store() {
+    let store = Store::new();
+    let alpha = member("org-alpha", "https://alpha.example.test", "alice");
+    // It says it is org-alpha, but it answers somewhere else.
+    let claimed = member("org-alpha", "https://claims.example.test", "mallory");
+    let beta = member("org-beta", "https://beta.example.test/team", "bob");
+    for connection in [&alpha, &claimed, &beta] {
+        org_credentials::store(&store.backend, connection).await.unwrap();
+    }
+    for connection in [&alpha, &claimed, &beta] {
+        let mut read = stored(connection);
+        assert!(org_credentials::load(&store.backend, &mut read).await);
+        assert_eq!(&read, connection);
+    }
+    org_credentials::remove(&store.backend, &beta).await;
+    let mut gone = stored(&beta);
+    assert!(!org_credentials::load(&store.backend, &mut gone).await);
+    assert!(!gone.has_secrets());
+    let mut kept = stored(&alpha);
+    assert!(org_credentials::load(&store.backend, &mut kept).await);
+    assert_eq!(kept.access_token, "access-alice");
+}
+
+#[tokio::test]
+async fn the_session_an_older_version_stored_moves_to_its_organization() {
+    let store = Store::new();
+    let older = "org-session:https://Alpha.example.test";
+    let payload = json!({"access_token": "access-alice", "refresh_token": "refresh-alice", "scim_token": ""});
+    store.backend.store(older, &payload.to_string()).await.unwrap();
+    let mut alpha = stored(&member("org-alpha", "https://Alpha.example.test/", "alice"));
+    // The other organization finds nothing under its own name or the old one.
+    let mut beta = stored(&member("org-beta", "https://beta.example.test", "bob"));
+    assert!(!org_credentials::load(&store.backend, &mut beta).await);
+
+    assert!(org_credentials::load(&store.backend, &mut alpha).await);
+    assert_eq!((alpha.access_token.as_str(), alpha.refresh_token.as_str()), ("access-alice", "refresh-alice"));
+    assert_eq!(store.backend.lookup(older).await, "", "one session has one place");
+    let mut again = stored(&alpha);
+    assert!(org_credentials::load(&store.backend, &mut again).await);
+    assert_eq!(again, alpha);
+    // The page somebody signed out on does not bring the session back.
+    let mut page = OrgConnection { user_id: String::new(), ..stored(&alpha) };
+    assert!(!org_credentials::load(&store.backend, &mut page).await && !page.has_secrets());
+}
+
+#[tokio::test]
+async fn a_token_that_is_gone_is_removed_from_the_store() {
+    let store = Store::new();
+    let mut alpha = member("org-alpha", "https://alpha.example.test", "alice");
+    org_credentials::store(&store.backend, &alpha).await.unwrap();
+    alpha.scim_token.clear();
+    alpha.access_token = "access-renewed".into();
+    org_credentials::store(&store.backend, &alpha).await.unwrap();
+    let mut read = stored(&alpha);
+    assert!(org_credentials::load(&store.backend, &mut read).await);
+    assert_eq!(read, alpha);
+    assert_eq!(store.backend.lookup(&alpha.key().credential("scimToken")).await, "");
+}

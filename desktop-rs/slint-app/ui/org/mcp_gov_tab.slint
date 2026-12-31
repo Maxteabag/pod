@@ -9,6 +9,7 @@ import { OrgCompliance, InlineWarning } from "compliance.slint";
 import { OrgBridge, OrgApprovalItem } from "models.slint";
 import { OrgGovBridge, OrgGovMcpItem } from "enterprise_models.slint";
 import { OrgHead, OrgDivider, OrgBody, OrgFact, OrgMark, OrgField, OrgChoice, OrgScopeSelect } from "parts.slint";
+import { OrgTag } from "switcher.slint";
 
 // i18n-screen: Organization > MCP servers
 
@@ -395,6 +396,7 @@ export component OrgMcpGovTab inherits VerticalLayout {
             spacing: Space.room;
             // i18n: Organization MCP tab card title for pending tool approval cards
             OrgHead { title: @tr("Pending approvals"); }
+            if OrgBridge.organizations.length > 1: OrgTag { tag-id: "approvals-organization"; }
             OrgDivider { }
             OrgField {
                 // i18n: Organization MCP approvals, field label: a note sent with the decision

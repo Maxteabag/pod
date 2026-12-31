@@ -327,6 +327,38 @@ pub(super) fn on_canvas_edit_changed(window: &AppWindow, text: &str) {
     super::reader::sync(&bridge);
 }
 
+/// The text of a document as the panel draws it.
+pub(super) fn text_blocks(text: &str, html: bool) -> Vec<MessageBlock> {
+    let markdown: std::borrow::Cow<'_, str> =
+        if html { crate::updates_view::html_markdown(text).into() } else { text.into() };
+    crate::view::coalesce_plain_prose(
+        clarp_engine::blocks::blocks(&markdown)
+            .iter()
+            .map(|b| crate::view::message_block(b, false))
+            .collect(),
+    )
+}
+
+/// Whether the panel shows what was last put there: no earlier version, and
+/// nothing the user edits or has saved over it.
+pub(super) fn shows_newest(bridge: &ArtifactPanelBridge<'_>, key: &CanvasKey) -> bool {
+    let versions = CANVAS_REVISIONS.with_borrow(|history| history.versions(key));
+    let after = bridge.get_active_version_index() + 1;
+    !bridge.get_dirty()
+        && !bridge.get_editing()
+        && versions.last().is_none_or(|last| last.marker.is_some() && after == versions.len() as i32)
+}
+
+/// Lists a new version and leaves the one that is read, and its draft, alone.
+pub(super) fn add_version(bridge: &ArtifactPanelBridge<'_>, key: &CanvasKey, text: SharedString, html: bool) {
+    let numbers = || CANVAS_REVISIONS.with_borrow(|history| history.versions(key).iter().map(|v| v.number).collect::<Vec<_>>());
+    let read = usize::try_from(bridge.get_active_version_index()).ok().and_then(|index| numbers().get(index).copied());
+    CANVAS_REVISIONS.with_borrow_mut(|history| history.record(key, Some(String::new()), text, html));
+    let index = numbers().iter().position(|number| Some(*number) == read).unwrap_or(0);
+    let draft = bridge.get_dirty().then(|| bridge.get_edit_text());
+    sync_version_bridge(bridge, key, index, draft.as_deref());
+}
+
 fn apply_canvas_text_to_view(window: &AppWindow, text: SharedString, html: bool, live: bool) {
     let bridge = window.global::<ArtifactPanelBridge>();
     super::external::retire();
@@ -348,20 +380,7 @@ fn apply_canvas_text_to_view(window: &AppWindow, text: SharedString, html: bool,
             bridge.set_blocks(window.global::<crate::ReportBridge>().get_blocks());
             return;
         }
-        let markdown;
-        let body = if html {
-            markdown = crate::updates_view::html_markdown(&text);
-            markdown.as_str()
-        } else {
-            text.as_str()
-        };
-        let blocks = crate::view::coalesce_plain_prose(
-            clarp_engine::blocks::blocks(body)
-                .iter()
-                .map(|b| crate::view::message_block(b, false))
-                .collect(),
-        );
-        bridge.set_blocks(slint::ModelRc::new(slint::VecModel::from(blocks)));
+        bridge.set_blocks(slint::ModelRc::new(slint::VecModel::from(text_blocks(&text, html))));
     } else if mode == "code" {
         let mut block = bridge.get_code_block();
         block.text = text;
