@@ -4,7 +4,7 @@
 //! images, native canvases, code blocks, tables, long messages, and the
 //! publishing chat's artifacts alongside the live workspace.
 
-use clarp_core::chat_key::Session;
+use clarp_core::chat_key::{Session, names_shared};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -13,6 +13,7 @@ use std::time::Duration;
 use slint::{ComponentHandle, Model, SharedString};
 
 use crate::panel_webview::{self, MountOutcome, PreviewBounds};
+use crate::people_view::shelf;
 use crate::{
     App, AppWindow, ArtifactPanelBridge, LinkHints, MessageBlock, PanelArtifactItem,
     PlaybackBridge, TableRow, control::bindings::*,
@@ -724,6 +725,10 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
     let current = CURRENT_ID.with_borrow(Clone::clone);
     let session = match bridge.get_mode().as_str() {
+        "report" | "pdf" | "image" if names_shared(&current) => {
+            let last = LIST_SESSION.with_borrow(Clone::clone);
+            shelf::around(app, &current, &last)
+        }
         "native_ui" => app.engine.borrow().native_canvas().map(|c| c.session.clone()).unwrap_or_default(),
         "list" if bridge.get_open() || bridge.get_aux_tab() == "canvas" => LIST_SESSION.with_borrow(Clone::clone),
         "report" | "pdf" | "image" if !current.is_empty() => {
@@ -734,15 +739,22 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
             }).unwrap_or_default()
         }
         "report" => CURRENT_MESSAGE.with_borrow(|m| m.as_ref().map(|ctx| ctx.session.clone()))
-            .unwrap_or_else(|| app.active_session().to_string()),
-        _ => app.active_session().to_string(),
+            .unwrap_or_else(|| app.active_name()),
+        _ => app.active_name(),
     };
+    // A shared artifact that came from no chat is in no list.
+    let shared = shelf::listed(app, &session).or_else(|| names_shared(&current).then(Vec::new));
+    let current = crate::people_view::things::card_of(&current).unwrap_or(current);
     let cached_len = LIST_IDS.with(|l| l.borrow().len());
     let (fp, pairing, projected) = {
         let engine = app.engine.borrow();
         let pairing = engine.media_pairing_for(&session);
         // Filter the merged list once, even on a miss in a sparse session. Questions, decisions and Stories have their own places.
-        let artifacts: Vec<_> = session_artifacts(engine.update_artifacts(), &session).filter(|a| clarp_core::artifact_summary::is_library_artifact(a["type"].as_str().unwrap_or_default())).collect();
+        let artifacts: Vec<_> = match &shared {
+            Some(rows) => rows.iter().collect(),
+            None => session_artifacts(engine.update_artifacts(), &session)
+                .filter(|a| clarp_core::artifact_summary::is_library_artifact(a["type"].as_str().unwrap_or_default())).collect(),
+        };
         let fp = list_fingerprint(&session, &current, artifacts.iter().copied());
         if LIST_FINGERPRINT.with(|last| *last.borrow() == fp)
             && LIST_PAIRING.with_borrow(|listed| *listed == pairing)

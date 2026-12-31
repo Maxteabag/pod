@@ -62,7 +62,10 @@ pub fn team_member(organization: &str) -> String {
 
 pub fn status(standing: &Standing<'_>) -> Status {
     let Standing { name, organization, .. } = *standing;
-    let trouble = if !standing.active {
+    let trouble = if !standing.active && name.is_empty() {
+        // i18n: a teammate's profile or chat, the person was removed from the organization
+        Some(tr!("This person isn’t in the organization any more."))
+    } else if !standing.active {
         // i18n: under a teammate's name; {0} is the person's name, {1} the organization's
         Some(tr!("{0} has left {1}.", name, organization))
     } else {

@@ -541,6 +541,9 @@ pub fn open_overlay(app: &App, window: &AppWindow, name: &str) {
     }
     if previous == crate::publications_view::OVERLAY && name != previous {
         crate::playback::release_idle();
+        if name == "report" {
+            crate::publications_view::covered();
+        }
     }
     if previous == "connection" && !window.get_repair_target().is_empty() {
         app.engine.borrow_mut().cancel_peer_repair(&window.get_repair_target());

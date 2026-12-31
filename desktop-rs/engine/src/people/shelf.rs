@@ -71,6 +71,11 @@ impl People {
         }
     }
 
+    /// Whether that is on its way.
+    pub fn looks_at_shared(&self, chat: &ChatKey) -> bool {
+        self.find(chat).and_then(|(at, user)| self.orgs[at].talks.get(&user)).is_some_and(|open| open.shelf.asking.is_running())
+    }
+
     /// Reads what the messages of a chat name, if they name anything.
     pub(super) fn read_named(&mut self, at: usize, user: &UserId, only_new: bool) {
         let Some(open) = self.orgs[at].talks.get(user) else { return };

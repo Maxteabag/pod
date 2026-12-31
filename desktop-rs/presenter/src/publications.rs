@@ -136,8 +136,23 @@ pub fn filters(chosen: Option<Kind>) -> Vec<PublicationFilterVm> {
     all
 }
 
-pub fn format_footer(state: &State, shown_count: usize) -> String {
+/// The gallery of a chat between people, while nothing is in it.
+fn nothing_shared(state: &State) -> String {
     if !state.known {
+        clarp_core::org_client::OrgFailure::Unreachable.sentence()
+    } else if state.kind.is_some() {
+        // i18n: artifacts gallery of a chat between people, empty state under a kind filter such as Images
+        tr!("Nothing of this kind in this chat")
+    } else {
+        // i18n: artifact side panel, empty state when the active chat has no artifacts
+        tr!("No artifacts in this chat yet")
+    }
+}
+
+pub fn format_footer(state: &State, shown_count: usize, between_people: bool) -> String {
+    if between_people && shown_count == 0 && !state.loading {
+        nothing_shared(state)
+    } else if !state.known {
         // i18n: artifacts gallery footer: the agent's computer is not connected, so nothing is shown
         tr!("Not loaded: this agent's computer is not connected")
     } else if state.loading && shown_count == 0 {
@@ -207,7 +222,7 @@ pub fn project_publications(
                 .filter(|p| !p.is_empty())
                 .collect::<Vec<_>>()
                 .join(clarp_core::text::list_comma());
-            let deletable = !item.artifact_id.is_empty()
+            let deletable = !item.artifact_id.is_empty() && !port.between_people()
                 && !port.library_discard_pending(session, &item.artifact_id);
             let confirm_delete = deletable && armed_delete == Some((item.artifact_id.as_str(), session));
             let image_awaited = item.kind == Kind::Image && image_source.is_empty() && image_coming(port, session, item);
@@ -226,7 +241,7 @@ pub fn project_publications(
             }
         })
         .collect();
-    let footer = format_footer(&state, shown.len());
+    let footer = format_footer(&state, shown.len(), port.between_people());
     let error = format_errors(&state);
     PublicationsProjection {
         agent: port.chat_name(session),
@@ -439,10 +454,17 @@ mod tests {
     #[test]
     fn format_footer_and_errors_cover_disconnected_empty_and_partial_failures() {
         let disconnected = State { known: false, ..State::default() };
-        assert!(format_footer(&disconnected, 0).contains("not connected"));
+        assert!(format_footer(&disconnected, 0, false).contains("not connected"));
 
         let empty_images = State { known: true, kind: Some(Kind::Image), ..State::default() };
-        assert_eq!(format_footer(&empty_images, 0), "No images from this agent");
+        assert_eq!(format_footer(&empty_images, 0, false), "No images from this agent");
+
+        // Between people, nobody published anything, and no computer has it.
+        assert_eq!(format_footer(&empty_images, 0, true), "Nothing of this kind in this chat");
+        assert_eq!(format_footer(&State { known: true, ..State::default() }, 0, true), "No artifacts in this chat yet");
+        assert!(format_footer(&disconnected, 0, true).starts_with("Your organization couldn’t be reached."));
+        assert_eq!(format_footer(&State { known: true, loading: true, ..State::default() }, 0, true), "Loading…");
+        assert_eq!(format_footer(&State { known: true, ..State::default() }, 2, true), "All 2 shown");
 
         let errored = State {
             known: true,

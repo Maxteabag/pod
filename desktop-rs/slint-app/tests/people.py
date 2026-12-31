@@ -6,9 +6,9 @@ names, walks through the window (slint-app/src/e2e/people_checks), and then
 reads what each of them was asked for: no Host ever hears of a teammate, and no
 organization of what belongs to the other one.
 
-There are two such scenes, side by side: one where everything is done in both
-kinds of chat, and one for what only people have, for the member's own page,
-and for two more starts of the app.
+There are three such scenes, side by side: one where everything is done in both
+kinds of chat, one for what only people have, for the member's own page, and
+for two more starts of the app, and one for what is shared.
 
     python3 slint-app/tests/people.py OUT [SIZE] [LANGUAGE] [THEME]
 
@@ -139,6 +139,16 @@ class Scene:
         if not ok:
             self.failed.append(what)
 
+    def files(self, *names):
+        """The bytes of files that the fake Host has, for an organization that keeps the same ones."""
+        folder = self.scratch / "files"
+        folder.mkdir()
+        for name in names:
+            ask = urllib.request.Request(f"{self.host_url}/media/{name}", headers={"Authorization": "Bearer probe-token"})
+            with urllib.request.urlopen(ask, timeout=10) as answer:
+                (folder / name).write_bytes(answer.read())
+        return str(folder)
+
     def run(self, part, **changes):
         binary = f"target/{os.environ.get('CLARP_CHECK_PROFILE', 'debug')}/clarp-slint"
         started = time.monotonic()
@@ -251,6 +261,15 @@ def people_alone(scene):
         scene.run("alone", CLARP_BASE_URL=f"http://127.0.0.1:{closed.getsockname()[1]}")
 
 
+def shared_things(scene):
+    """What is shared is drawn, opened, listed and played like one's own."""
+    files = scene.files("aud1", "vid1", "csv1", "img-a", "img-chart")
+    # A recording is silent here, and lasts long enough to be stopped.
+    scene.run("things", CLARP_TEST_FILES=files, CLARP_TEST_SILENT_CLIP_MS="4000")
+    scene.told_the_host()
+    scene.told_the_organizations()
+
+
 def play(part, out, *look):
     """One scene from its start to its end. Answers what failed."""
     with tempfile.TemporaryDirectory(prefix="people-check-", dir="/var/tmp") as temp:
@@ -273,7 +292,7 @@ def play(part, out, *look):
 def main(out, size="1280x800", language="en", theme=""):
     out.mkdir(parents=True, exist_ok=True)
     only = os.environ.get("PEOPLE_ONLY", "")
-    parts = [part for part in (side_by_side, people_alone) if only in ("", part.__name__)]
+    parts = [part for part in (side_by_side, people_alone, shared_things) if only in ("", part.__name__)]
     with ThreadPoolExecutor() as pool:
         failed = [what for one in pool.map(lambda part: play(part, out, size, language, theme), parts) for what in one]
     print("PEOPLE_PASS" if not failed else f"PEOPLE_FAIL {len(failed)}: {failed}")

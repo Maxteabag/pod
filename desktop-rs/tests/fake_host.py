@@ -1838,11 +1838,12 @@ def artifact_fixtures(kind, session, now_ms):
     raise KeyError(kind)
 
 
-def artifact_chat(session, kinds, now_ms):
+def artifact_chat(session, kinds, now_ms, made=()):
     """A chat where each artifact is made while its own reply is written:
     an ask, then a reply 30 s later, the artifact 10 s into it. The last
-    reply carries the last artifact, so the chat ends on a card."""
-    made = [a for kind in kinds for a in artifact_fixtures(kind, session, now_ms)]
+    reply carries the last artifact, so the chat ends on a card. `made` are
+    artifacts of the check's own."""
+    made = [a for kind in kinds for a in artifact_fixtures(kind, session, now_ms)] + [{"session": session, **a} for a in made]
     base = now_ms - 3 * 3_600_000
     rows = []
     for index, artifact in enumerate(made):
@@ -3710,10 +3711,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, host_state(int(body.get("limit", 50))))
         if url.path == "/__control/artifact-chat":
             # Test control: `session` (a new agent unless it exists) gets a
-            # chat of one reply per fixture artifact of `types`; its
-            # artifacts replace that chat's, the other chats' stay.
+            # chat of one reply per fixture artifact of `types`, and per
+            # artifact in `made`; they replace that chat's artifacts, the
+            # other chats' stay.
             session = body.get("session", "rachel")
-            rows, made = artifact_chat(session, body.get("types", []), int(time.time() * 1000))
+            rows, made = artifact_chat(session, body.get("types", []), int(time.time() * 1000), body.get("made", []))
             # `turns` follow the artifacts' replies (images in messages).
             rows += [{"timestamp": iso_at(int(time.time() * 1000) - 60_000), **turn} for turn in body.get("turns", [])]
             # `suffix` keeps one chat's artifact (and decision) ids its own.

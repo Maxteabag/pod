@@ -564,6 +564,7 @@ PersonBridge pick_agent void int
 PersonBridge pick_history void bool
 PersonBridge invite void -
 PersonBridge open_thing void string
+PersonBridge show_things void -
 AccountBridge open void -
 AccountBridge close void -
 AccountBridge choose_profile void int

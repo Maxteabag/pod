@@ -284,5 +284,7 @@ fn a_member_id_is_not_written_into_messages() {
     let user = UserId::new("usr_bob").unwrap();
     assert!(!format!("{user:?}").contains("bob"));
     assert_ne!(format!("{user:?}"), format!("{:?}", UserId::new("usr_carol").unwrap()));
-    assert_eq!(UserId::new("  "), None);
+    for text in ["", "  ", "not an ID", "usr_bob\n/v1/rooms", "usr_\u{e5}se"] {
+        assert_eq!(UserId::new(text), None, "{text:?}");
+    }
 }

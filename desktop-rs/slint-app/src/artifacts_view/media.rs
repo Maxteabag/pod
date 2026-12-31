@@ -170,7 +170,7 @@ pub(crate) fn current(engine: &Engine, id: &str) -> Option<playback::Request> {
     request_for_row(engine, row)
 }
 
-pub(super) fn request_for_row(engine: &Engine, row: &serde_json::Value) -> Option<playback::Request> {
+pub(crate) fn request_for_row(engine: &Engine, row: &serde_json::Value) -> Option<playback::Request> {
     let key = engine.media_card_key(row)?;
     let (_, path) = published_path(row["url"].as_str()?)?;
     Some(playback::Request {

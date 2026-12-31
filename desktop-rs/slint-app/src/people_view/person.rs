@@ -22,6 +22,8 @@ use crate::{App, AppWindow, PersonAgent, PersonBridge, PersonThing, avatar_view,
 // i18n-screen: Colleague's profile
 
 pub(crate) const OVERLAY: &str = "person";
+/// How much of what was shared the profile lists itself.
+const NEWEST: usize = 5;
 
 thread_local! {
     /// Whose profile is open, and what had the keyboard before.
@@ -49,6 +51,16 @@ pub(crate) fn open(app: &Rc<App>, window: &AppWindow, chat: &ChatKey) {
     fill(app, window);
     commands::open_overlay(app, window, OVERLAY);
     super::settle(app, window);
+}
+
+/// Shows the profile again that something was opened over. False without one.
+pub(crate) fn resume(app: &App, window: &AppWindow) -> bool {
+    if shown().is_none() {
+        return false;
+    }
+    commands::open_overlay(app, window, OVERLAY);
+    fill(app, window);
+    true
 }
 
 pub(crate) fn close(app: &App, window: &AppWindow) {
@@ -107,7 +119,7 @@ fn fill(app: &App, window: &AppWindow) {
     bridge.set_readers(presenter::readers().into());
     chosen(&bridge, &person);
     invite::fill(app, &bridge, &chat, &person);
-    let shared: Vec<_> = people.shared(&chat).map(|artifact| thing(&chat, artifact)).collect();
+    let shared: Vec<_> = people.shared(&chat).take(NEWEST).map(|artifact| thing(&chat, artifact)).collect();
     let nothing = shared.is_empty() && person.chat.is_some();
     // i18n: colleague's profile, under "Shared in this chat" while there is nothing (sentence)
     bridge.set_things_note(if nothing { tr!("Nothing yet.") } else { String::new() }.into());
@@ -204,5 +216,8 @@ pub(crate) fn wire(window: &AppWindow) {
     bridge.bind_invite(|| act(|app, _, chat| invite::invite(app, chat)));
     bridge.bind_open_thing(|id| act(|app, window, _| {
         crate::artifacts_view::open(app, window, &id);
+    }));
+    bridge.bind_show_things(|| act(|app, window, chat| {
+        crate::publications_view::open(app, window, &app.name_for(chat));
     }));
 }

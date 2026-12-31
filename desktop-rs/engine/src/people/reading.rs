@@ -46,6 +46,10 @@ impl Reading {
         self.once.running && self.turn == turn
     }
 
+    pub fn is_running(&self) -> bool {
+        self.once.running
+    }
+
     /// Whether it is to be read again.
     pub fn end(&mut self) -> bool {
         self.once.end()

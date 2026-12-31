@@ -574,7 +574,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             crate::artifacts_library_view::open(app, window);
         }
         "chat-artifacts" => match app.active_teammate() {
-            Some(teammate) => crate::people_view::person::open(app, window, &teammate),
+            Some(teammate) => crate::artifact_panel::open_list(app, window, &app.name_for(&teammate)),
             None => crate::artifact_panel::open_list(app, window, &selected),
         },
         "toggle-artifacts" => {

@@ -220,6 +220,11 @@ pub trait PublicationsDataPort {
     fn publication_image(&self, session: &str, asset_id: &str) -> Option<&str>;
     /// The picture could not be read: none is on its way.
     fn publication_image_failed(&self, session: &str, asset_id: &str) -> bool;
+    /// It has what people shared with each other. Whoever shared something
+    /// keeps it, so nothing is deleted from here.
+    fn between_people(&self) -> bool {
+        false
+    }
 }
 
 /// Read-only port for projecting the Dashboards surface.

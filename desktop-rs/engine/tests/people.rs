@@ -411,6 +411,19 @@ fn somebody_who_left_can_still_be_read_and_not_written_to() {
     assert_eq!(words(&desk.people, &bob), ["Goodbye"]);
 }
 
+/// A command can name anybody. A chat with somebody the organization does not
+/// have takes no words.
+#[test]
+fn nobody_writes_to_somebody_who_is_not_there() {
+    let org = org("people-nobody", &[]);
+    let mut desk = Desk::at(&org);
+    let nobody = desk.open("nobody");
+    desk.until("the organization says so", |people| people.person(&nobody).unwrap().member.is_some_and(|member| !member.active));
+    assert!(!desk.people.person(&nobody).unwrap().writable);
+    assert!(!desk.people.send(&nobody, "Are you there?", Vec::new()), "the text stays with the person");
+    assert!(desk.people.chats().is_empty() && org.requests("POST", "/v1/dms").is_empty());
+}
+
 #[test]
 fn a_new_name_is_shown_everywhere_also_beside_old_words() {
     let org = org("people-rename", &[]);

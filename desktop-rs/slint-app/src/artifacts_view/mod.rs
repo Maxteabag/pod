@@ -29,7 +29,7 @@ mod html_preview;
 mod keeper;
 pub(crate) use keeper::{kept_media, kept_path, media_of};
 mod media;
-pub(crate) use media::{cancel_video_open, current as current_media, expand_selected, publication_key, use_player};
+pub(crate) use media::{cancel_video_open, current as current_media, expand_selected, publication_key, request_for_row, use_player};
 mod navigation;
 mod pictures;
 mod posters;

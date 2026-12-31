@@ -13,9 +13,9 @@ use slint::{ComponentHandle, SharedString};
 
 use super::{names, rows};
 use crate::artifact_panel::{self, PanelDocument};
-use crate::{App, AppWindow, ArtifactPanelBridge, artifacts_view, form_server, org_view, playback};
+use crate::{App, AppWindow, ArtifactPanelBridge, artifacts_view, form_server, org_view, playback, publications_view};
 
-pub(crate) use names::name;
+pub(crate) use names::{name, of_card as card_of};
 
 /// What becomes of an artifact once all of it was read. It is given the name
 /// of the card and the name of the version.
@@ -342,6 +342,7 @@ fn over(app: &App, window: &AppWindow, org: &OrgKey, id: &str) {
     let place = artifact_panel::kept_scope(&app.engine.borrow(), &name(org, id));
     for name in &names::all(org, id) {
         form_server::forget(name);
+        publications_view::forget(name);
         app.engine.borrow_mut().forget_shared(name);
     }
     if played {

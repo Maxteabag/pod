@@ -61,6 +61,14 @@ pub struct OrgMember {
     pub revision: i64,
 }
 
+impl OrgMember {
+    /// Somebody the organization does not have.
+    pub fn nobody(user: UserId) -> Self {
+        let (name, bio, role) = Default::default();
+        Self { user, name, bio, role, groups: Vec::new(), active: false, person: true, picture: None, revision: 0 }
+    }
+}
+
 /// Without who they are: this ends up in messages.
 impl fmt::Debug for OrgMember {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

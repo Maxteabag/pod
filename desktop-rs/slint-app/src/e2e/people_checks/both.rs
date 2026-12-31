@@ -260,6 +260,16 @@ fn files(side: Side) -> Vec<Stage> {
         }, |_, _| {
             check(view().attachments.row_count() == 0, "no file waits any more");
         }),
+        when(format!("{side:?}: they stand with what the person wrote"), move |_, window| {
+            // An agent is told where they are, a person gets them.
+            let cards = if side == Side::Person { 3 } else { 0 };
+            mine(window, "three for you").is_some_and(|row| row.artifacts.row_count() == cards && drawn(&format!("spoken:{}", row.id)).is_some())
+        }, |_, window| {
+            let row = mine(window, "three for you").unwrap_or_default();
+            let (words, chat) = (drawn(&format!("spoken:{}", row.id)), drawn(&format!("chat:{}", app_now().active_id())));
+            let (words, chat) = (words.unwrap_or_default(), chat.unwrap_or_default());
+            same("how far one’s own words with files are from the edge", json!(format!("{:.0}", chat.0 + chat.2 - words.0 - words.2)));
+        }),
     ]
 }
 

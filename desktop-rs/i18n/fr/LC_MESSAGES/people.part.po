@@ -178,6 +178,10 @@ msgstr ""
 msgid "Not shared with you"
 msgstr "Non partagé avec vous"
 
+#. artifacts gallery of a chat between people, empty state under a kind filter such as Images
+msgid "Nothing of this kind in this chat"
+msgstr "Rien de ce type dans cette discussion"
+
 #. colleague's profile, under "Shared in this chat" while there is nothing (sentence)
 msgid "Nothing yet."
 msgstr "Rien pour l’instant."

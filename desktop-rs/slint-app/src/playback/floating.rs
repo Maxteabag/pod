@@ -239,13 +239,7 @@ fn restore() -> bool {
     }) else {
         return false;
     };
-    // The card of a shared recording is its place in the window.
-    if names_shared(&session) && NOW.with_borrow(|now| now.as_ref().is_some_and(|p| p.kind == super::Kind::Audio)) {
-        card::promote(card::Surface::Quick);
-        close();
-        main.window().set_minimized(false);
-        return true;
-    }
+    let session = if names_shared(&session) { crate::people_view::shelf::gallery_of(&app, &session) } else { session };
     if !publications_view::is_open(&app) || publications_view::session() != session {
         publications_view::open(&app, &main, &session);
     }

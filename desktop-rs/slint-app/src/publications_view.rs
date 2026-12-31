@@ -7,11 +7,14 @@ use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use clarp_core::chat_key::{names_shared, names_teammate};
 use clarp_engine::Change;
 use clarp_engine::publications::{Kind, Publication};
+use clarp_presenter::ports::PublicationsDataPort;
 use clarp_presenter::publications as presenter;
 use slint::ComponentHandle;
 
+use crate::people_view::{person, rows, shelf, things};
 use crate::{App, AppWindow, MessageImage, PublicationFilter, PublicationRow, PublicationsBridge, commands};
 use crate::artifacts_library_view::{ArtifactList, DeleteTarget};
 
@@ -35,6 +38,8 @@ struct Panel {
     shown: Vec<Publication>,
     viewer: Vec<String>,
     armed_delete: Option<DeleteTarget>,
+    /// The kind that shows of a chat between people. An agent's is in the engine.
+    kind: Option<Kind>,
 }
 
 #[derive(Clone)]
@@ -103,17 +108,68 @@ pub fn session() -> String {
     PANEL.with(|p| p.borrow().session.clone())
 }
 
+/// What the gallery lists: an agent's publications, or what was shared in a
+/// chat between people.
+fn read<R>(app: &App, session: &str, read: impl FnOnce(&dyn PublicationsDataPort) -> R) -> R {
+    let kind = PANEL.with_borrow(|panel| panel.kind);
+    match shelf::gallery(app, session, kind) {
+        Some(gallery) => read(&gallery),
+        None => read(&*app.engine.borrow()),
+    }
+}
+
+/// Reads the newest of it.
+fn load(app: &App, session: &str) {
+    if shelf::look(app, session) {
+        let failed = |key: &(String, u32), picture: &Picture| names_shared(&key.0) && matches!(picture, Picture::Failed);
+        forget_pictures(failed);
+    } else {
+        app.engine.borrow_mut().load_publications(session);
+    }
+}
+
+fn forget_pictures(gone: impl Fn(&(String, u32), &Picture) -> bool) {
+    for cache in [&THUMB_PICTURES, &FULL_PICTURES] {
+        cache.with_borrow_mut(|cache| cache.retain(|key, picture| !gone(key, picture)));
+    }
+}
+
+/// Nothing of the shared artifact `name` is kept.
+pub(crate) fn forget(name: &str) {
+    forget_pictures(|key, _| key.0.strip_prefix(name).is_some_and(|path| path.starts_with('/')));
+}
+
+/// Whether `list` is what people shared with each other.
+fn between_people(list: &str) -> bool {
+    names_shared(list) || names_teammate(list)
+}
+
+/// What was shared in a chat between people changed.
+pub(crate) fn people_changed(app: &App, window: &AppWindow) {
+    let session = session();
+    if !is_open(app) || !between_people(&session) {
+        return;
+    }
+    if shelf::listed(app, &session).is_none() {
+        close_player(window);
+        close_image(window);
+        return close(app, window);
+    }
+    fill(app, window);
+}
+
 pub fn open(app: &Rc<App>, window: &AppWindow, session: &str) {
     if session.is_empty() || session.starts_with("pair:") {
         return;
     }
-    let from_profile = *app.overlay.borrow() == "profile";
+    let from_profile = matches!(app.overlay.borrow().as_str(), "profile" | person::OVERLAY);
     PANEL.with(|p| {
         let mut panel = p.borrow_mut();
         if panel.session != session {
             panel.selected.clear();
         }
         panel.session = session.to_owned();
+        panel.kind = None;
         panel.armed_delete = None;
         panel.from_profile = from_profile;
         panel.returning = false;
@@ -123,7 +179,7 @@ pub fn open(app: &Rc<App>, window: &AppWindow, session: &str) {
     close_player(window);
     bridge.set_viewing(-1);
     bridge.set_selected(0);
-    app.engine.borrow_mut().load_publications(session);
+    load(app, session);
     commands::open_overlay(app, window, OVERLAY);
     crate::pump_now(app);
     fill(app, window);
@@ -147,6 +203,9 @@ pub fn close(app: &App, window: &AppWindow) {
     });
     crate::model_sync::clear_model_rc(&bridge.get_rows(), |m| bridge.set_rows(m));
     crate::model_sync::clear_model_rc(&bridge.get_images(), |m| bridge.set_images(m));
+    if from_profile && between_people(&session()) && person::resume(app, window) {
+        return;
+    }
     if from_profile && !crate::profile_view::session().is_empty() {
         crate::profile_view::resume(app, window);
     } else {
@@ -190,6 +249,20 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
     }
 }
 
+/// Something opened over the gallery, which comes back after it.
+pub(crate) fn covered() {
+    PANEL.with_borrow_mut(|panel| panel.returning = true);
+}
+
+/// The bytes of a picture: of a file on this computer, or of one that an
+/// organization keeps.
+fn bytes_of(url: &str) -> Option<std::pin::Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + Send>>> {
+    if let Some(path) = crate::profile_view::file_path(url) {
+        return Some(Box::pin(async move { tokio::fs::read(&path).await.map_err(|error| error.to_string()) }));
+    }
+    Some(Box::pin(shelf::read(&*crate::app()?, url)?))
+}
+
 fn picture(url: &str, side: u32) -> Picture {
     if url.is_empty() {
         return Picture::Failed;
@@ -199,27 +272,25 @@ fn picture(url: &str, side: u32) -> Picture {
         return found;
     }
     picture_insert(key.clone(), Picture::Decoding);
-    let Some(path) = crate::profile_view::file_path(url) else {
+    let Some(bytes) = bytes_of(url) else {
         picture_insert(key, Picture::Failed);
         return Picture::Failed;
     };
-    crate::platform::runtime::handle().spawn_blocking(move || {
-        let pixels = std::fs::read(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|bytes| {
-                let decoded = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
-                let decoded = if decoded.width().max(decoded.height()) > side {
-                    decoded.thumbnail(side, side)
-                } else {
-                    decoded
-                };
-                let rgba = decoded.into_rgba8();
-                Ok(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
-                    rgba.as_raw(),
-                    rgba.width(),
-                    rgba.height(),
-                ))
-            });
+    let decode = move |bytes: Vec<u8>| {
+        let decoded = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
+        let decoded = if decoded.width().max(decoded.height()) > side {
+            decoded.thumbnail(side, side)
+        } else {
+            decoded
+        };
+        let rgba = decoded.into_rgba8();
+        Ok(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height()))
+    };
+    crate::platform::runtime::handle().spawn(async move {
+        let pixels = match bytes.await {
+            Ok(bytes) => tokio::task::spawn_blocking(move || decode(bytes)).await.unwrap_or_else(|error| Err(error.to_string())),
+            Err(error) => Err(error),
+        };
         let landed = slint::invoke_from_event_loop(move || {
             let picture = match pixels {
                 Ok(pixels) => Picture::Ready(slint::Image::from_rgba8(pixels)),
@@ -228,7 +299,10 @@ fn picture(url: &str, side: u32) -> Picture {
                     Picture::Failed
                 }
             };
-            picture_insert(key, picture);
+            // Whoever shared it may have taken it back meanwhile.
+            if picture_get(&key).is_some() {
+                picture_insert(key, picture);
+            }
             schedule_fill();
         });
         if let Err(error) = landed {
@@ -244,10 +318,11 @@ fn fill(app: &App, window: &AppWindow) {
         return;
     }
     let bridge = window.global::<PublicationsBridge>();
-    let proj = PANEL.with_borrow_mut(|panel| {
-        let engine = app.engine.borrow();
-        let armed = DeleteTarget::armed_row(&mut panel.armed_delete, &engine);
-        presenter::project_publications(&*engine, &session, armed)
+    let proj = read(app, &session, |port| {
+        PANEL.with_borrow_mut(|panel| {
+            let armed = if port.between_people() { None } else { DeleteTarget::armed_row(&mut panel.armed_delete, &app.engine.borrow()) };
+            presenter::project_publications(port, &session, armed)
+        })
     });
     if proj.shown.iter().any(|item| matches!(item.kind, Kind::Video | Kind::Audio)) {
         crate::playback::prepare();
@@ -357,10 +432,7 @@ fn select(window: &AppWindow, index: i32) {
 
 fn delete_row(app: &Rc<App>, window: &AppWindow, index: i32) {
     let item = PANEL.with(|p| p.borrow().shown.get(index as usize).cloned());
-    let Some(item) = item else { return };
-    if item.artifact_id.is_empty() {
-        return;
-    }
+    let Some(item) = item.filter(|item| !item.artifact_id.is_empty() && !names_shared(&item.artifact_id)) else { return };
     select(window, index);
     PANEL.with_borrow_mut(|panel| {
         DeleteTarget::press(
@@ -395,6 +467,7 @@ fn choose_kind(app: &App, window: &AppWindow, index: i32) {
     }
     close_player(window);
     let session = session();
+    PANEL.with_borrow_mut(|panel| panel.kind = kind);
     app.engine.borrow_mut().set_publication_kind(&session, kind);
     window.global::<PublicationsBridge>().set_selected(0);
     PANEL.with_borrow_mut(|panel| {
@@ -411,28 +484,20 @@ fn show_images(app: &App, window: &AppWindow) {
     let session = session();
     let viewing = bridge.get_viewing();
     let keys = PANEL.with(|p| p.borrow().viewer.clone());
-    let engine = app.engine.borrow();
-    let items: Vec<Publication> = keys
-        .iter()
-        .filter_map(|key| {
-            engine
-                .publications(&session)
-                .iter()
-                .find(|item| item.key == *key)
-                .cloned()
-        })
-        .collect();
+    let items: Vec<(Publication, String, bool)> = read(app, &session, |port| {
+        let items = keys.iter().filter_map(|key| port.publications(&session).iter().find(|item| item.key == *key));
+        items.map(|item| {
+            let source = port.publication_image(&session, &item.asset_id).unwrap_or_default().to_owned();
+            (item.clone(), source, presenter::image_coming(port, &session, item))
+        }).collect()
+    });
     let images: Vec<MessageImage> = items
         .iter()
         .enumerate()
-        .map(|(index, item)| {
-            let source = engine
-                .publication_image(&session, &item.asset_id)
-                .unwrap_or_default()
-                .to_owned();
+        .map(|(index, (item, source, coming))| {
             let picture = if index as i32 == viewing && !source.is_empty() {
-                picture(&source, FULL_SIDE)
-            } else if source.is_empty() && !presenter::image_coming(&*engine, &session, item) {
+                picture(source, FULL_SIDE)
+            } else if source.is_empty() && !coming {
                 Picture::Failed
             } else {
                 Picture::Decoding
@@ -450,7 +515,6 @@ fn show_images(app: &App, window: &AppWindow) {
             }
         })
         .collect();
-    drop(engine);
     crate::model_sync::sync_model_rc(&bridge.get_images(), images, |m| bridge.set_images(m));
 }
 
@@ -505,7 +569,26 @@ fn close_image(window: &AppWindow) {
 
 // ---- opening -------------------------------------------------------------------
 
+/// The same for what an organization keeps, which has no publisher here.
+fn play_shared(app: &App, window: &AppWindow, item: &Publication) {
+    let shown = rows::shown(&item.artifact_id);
+    let request = {
+        let engine = app.engine.borrow();
+        engine.artifact_row(&shown).and_then(|row| crate::artifacts_view::request_for_row(&engine, &row))
+    };
+    let Some(request) = request else { return crate::artifacts_view::unavailable(app) };
+    if crate::playback::restore_if_same(&request.session, &request.key, &request.path, request.kind) {
+        return;
+    }
+    if crate::playback::open_publication(app, Some(&shown), request) {
+        window.global::<PublicationsBridge>().set_playing(true);
+    }
+}
+
 fn play(app: &App, window: &AppWindow, item: &Publication) {
+    if names_shared(&item.artifact_id) {
+        return play_shared(app, window, item);
+    }
     let Some(path) = item.media_path() else {
         eprintln!("clarp-slint: {} names no published file to play", item.key);
         return;
@@ -583,6 +666,9 @@ fn activate(app: &App, window: &AppWindow, index: i32) {
         Kind::Image => open_image(app, window, index as usize),
         Kind::Video | Kind::Audio => play(app, window, &item),
         _ if item.artifact_id.is_empty() => {}
+        _ if names_shared(&item.artifact_id) => {
+            things::open(app, window, &item.artifact_id);
+        }
         _ => {
             let session = session();
             let row = app.engine.borrow().publication_artifact(&item.artifact_id, &session);
@@ -636,7 +722,10 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
     }
     let count = PANEL.with(|p| p.borrow().shown.len()) as i32;
     let at = bridge.get_selected();
-    let has_more = app.engine.borrow().publications_state(&session()).has_more;
+    let (has_more, chosen) = read(app, &session(), |port| {
+        let state = port.publications_state(&session());
+        (state.has_more, state.kind)
+    });
     match crate::keymap::local_action("publications", chord).unwrap_or(chord) {
         "Down" | "J" => {
             if at + 1 >= count && has_more {
@@ -663,11 +752,9 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
         "Delete" => delete_row(app, window, at),
         "refresh" => {
             close_player(window);
-            let session = session();
-            app.engine.borrow_mut().load_publications(&session);
+            load(app, &session());
         }
         "Tab" | "Shift+Tab" => {
-            let chosen = app.engine.borrow().publications_state(&session()).kind;
             let next = presenter::cycle_kind_index(chosen, chord == "Tab");
             choose_kind(app, window, next);
         }
@@ -710,8 +797,7 @@ pub fn wire(window: &AppWindow) {
     bridge.bind_reload(|| {
         with(|app, window| {
             close_player(window);
-            let session = session();
-            app.engine.borrow_mut().load_publications(&session);
+            load(app, &session());
         })
     });
     bridge.bind_move_image(|delta| with(|app, window| move_image(app, window, delta)));

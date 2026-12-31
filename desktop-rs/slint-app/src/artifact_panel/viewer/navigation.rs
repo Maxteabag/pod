@@ -1,4 +1,6 @@
 use super::*;
+use crate::people_view::shelf;
+use clarp_core::chat_key::names_shared;
 
 /// Toggles the right-hand Artifacts panel from the NavRail button.
 pub fn toggle(app: &App, window: &AppWindow) {
@@ -6,7 +8,7 @@ pub fn toggle(app: &App, window: &AppWindow) {
     if bridge.get_open() {
         close(app, window);
     } else {
-        let session = app.active_session();
+        let session = app.active_name();
         show_list(app, window, &session);
     }
 }
@@ -29,8 +31,11 @@ pub(in crate::artifact_panel) fn show_list(app: &App, window: &AppWindow, sessio
     CURRENT_ID.with(|c| c.borrow_mut().clear());
     CURRENT_IS_HTML.with(|h| h.set(false));
     CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
+    let shared = shelf::look(app, session);
     let name = if session.is_empty() {
         String::new()
+    } else if shared {
+        shelf::owner(app, session).unwrap_or_default()
     } else {
         app.engine.borrow().chat_name(session)
     };
@@ -152,7 +157,11 @@ pub(in crate::artifact_panel) fn open_list_item(app: &App, window: &AppWindow, i
     if !session.is_empty() && LIST_IDS.with_borrow(|ids| ids.iter().any(|listed| listed == id))
         && LIST_PAIRING.with_borrow(|p| *p == app.engine.borrow().media_pairing_for(&session))
     {
-        open_item(app, window, id, &session, None);
+        if names_shared(id) {
+            crate::people_view::things::open_beside(app, window, id);
+        } else {
+            open_item(app, window, id, &session, None);
+        }
     }
 }
 

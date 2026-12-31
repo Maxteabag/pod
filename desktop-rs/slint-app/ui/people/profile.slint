@@ -318,6 +318,12 @@ export component PersonProfile inherits Modal {
                     thing: thing;
                     opened => { PersonBridge.open-thing(thing.id); }
                 }
+                if PersonBridge.things.length > 0: KeyButton {
+                    button-id: "person-things";
+                    // i18n: colleague's profile, button under the newest things shared in the chat; opens the list with everything
+                    text: @tr("Show all");
+                    clicked => { PersonBridge.show-things(); }
+                }
                 if PersonBridge.things-note != "": Words { text: PersonBridge.things-note; }
             }
             if PersonBridge.readers != "": SettingSection {

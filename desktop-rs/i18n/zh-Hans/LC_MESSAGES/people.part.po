@@ -174,6 +174,10 @@ msgstr "你的其他设备都无法打开较早的私信。如果你重新登录
 msgid "Not shared with you"
 msgstr "未与你共享"
 
+#. artifacts gallery of a chat between people, empty state under a kind filter such as Images
+msgid "Nothing of this kind in this chat"
+msgstr "此聊天中没有这种类型的内容"
+
 #. colleague's profile, under "Shared in this chat" while there is nothing (sentence)
 msgid "Nothing yet."
 msgstr "暂无内容。"

@@ -308,7 +308,8 @@ fn only_the_person() -> Vec<Stage> {
             check(commanded("composer.set", json!({"text": "written by an agent"})).is_ok(), "it may do that");
         }),
         when("an agent asks for what only the person may do", |_, _| drawn("composer-voice").is_some(), move |app, window| {
-            let before = asked("alpha").len();
+            let changed = || asked("alpha").iter().filter(|entry| entry["method"] != "GET").count();
+            let before = changed();
             told.set(sends().len());
             let pane = app.active_id().to_string();
             let (x, y, wide, high) = drawn("composer-voice").unwrap_or_default();
@@ -316,7 +317,6 @@ fn only_the_person() -> Vec<Stage> {
                 ("composer.send", json!({})),
                 ("composer.send", json!({"text": "written by an agent"})),
                 ("ui.appwindow.send", json!({"arg0": pane, "arg1": "written by an agent", "arg2": false})),
-                ("desktop.run", json!({"action": "send"})),
                 ("window.key", json!({"text": "\n"})),
                 ("window.pointer", json!({"x": x + wide / 2.0, "y": y + high / 2.0})),
                 ("composer.dictation_start", json!({})),
@@ -325,6 +325,7 @@ fn only_the_person() -> Vec<Stage> {
                 let answer = commanded(command, params);
                 check(answer.as_ref().is_err_and(|error| error.contains("only the person")), &format!("{command} is refused, and the agent is told: {answer:?}"));
             }
+            check(commanded("desktop.run", json!({"action": "send"})).is_err(), "sending is no action an agent can run");
             check(!view().recording, "nothing is recorded");
             check(app.active_draft() == "written by an agent", &format!("the draft waits for the person: {:?}", app.active_draft()));
             app.set_draft_at(&app.active_id(), "", 0);
@@ -347,7 +348,7 @@ fn only_the_person() -> Vec<Stage> {
                 let pressed = commanded(&format!("ui.block.{button}"), json!({"arg0": pane, "arg1": "plan", "arg2": "1. North first"}));
                 check(pressed.is_ok() && app.active_draft().is_empty(), &format!("{button} does nothing here: {pressed:?}"));
             }
-            check(asked("alpha").len() == before, "and the organization hears nothing");
+            check(changed() == before, "and the organization is told nothing");
         }),
         when("nothing of it arrives later either", |_, window| window.get_overlay() == "person", move |_, _| {
             check(sends().len() == agents.get(), "no agent was told anything");

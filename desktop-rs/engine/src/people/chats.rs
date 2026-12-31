@@ -431,9 +431,7 @@ impl People {
                     org.members.insert(user.clone(), member);
                 }
                 Err(failure) if failure.is("member_not_found") => {
-                    if let Some(member) = org.members.get_mut(&user) {
-                        member.active = false;
-                    }
+                    org.members.entry(user.clone()).or_insert_with(|| OrgMember::nobody(user.clone())).active = false;
                 }
                 Err(_) => {}
             }

@@ -47,6 +47,7 @@ fn what_the_person_can_do_something_about_is_said_at_once() {
         (Standing { refused: Some("Your role in the organization does not allow this."), ..bob() },
             "Your role in the organization does not allow this."),
         (Standing { active: false, ..bob() }, "bob has left org-alpha."),
+        (Standing { active: false, name: "", ..bob() }, "This person isn’t in the organization any more."),
     ] {
         let said = status(&standing);
         assert_eq!((said.text.as_str(), said.trouble), (text, true));

@@ -57,8 +57,8 @@ pub(crate) fn commanded<R>(run: impl FnOnce() -> Result<R, String>) -> Result<R,
     }
     let _before = Before(COMMANDED.replace(true));
     REFUSED.set(false);
-    let done = run()?;
-    if REFUSED.take() { Err("only the person at this computer can do that".into()) } else { Ok(done) }
+    let done = run();
+    if REFUSED.take() { Err("only the person at this computer can do that".into()) } else { done }
 }
 
 fn now() -> i64 {
@@ -529,6 +529,9 @@ mod tests {
         assert_eq!(commanded(|| Ok(7)), Ok(7));
         assert_eq!((send(), sent.get()), (Ok(()), 2));
         assert_eq!(commanded(|| Err::<(), _>("empty draft".to_owned())), Err("empty draft".into()));
+        // Not that something was missing, when that is why.
+        let failed = commanded(|| if by_a_person() { Ok(()) } else { Err("talk unavailable".to_owned()) }).unwrap_err();
+        assert!(failed.contains("only the person"), "{failed}");
     }
 
     #[test]

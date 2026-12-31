@@ -179,7 +179,7 @@ pub struct UserId(Arc<str>);
 impl UserId {
     pub fn new(text: &str) -> Option<Self> {
         let text = text.trim();
-        (!text.is_empty()).then(|| Self(text.into()))
+        (!text.is_empty() && text.bytes().all(|byte| byte.is_ascii_graphic())).then(|| Self(text.into()))
     }
 
     /// For the organization that gave the ID, and for what this computer saves.

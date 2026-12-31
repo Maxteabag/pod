@@ -8,13 +8,14 @@
 //! lands in the wrong one shows. The script reads the request logs afterwards.
 //!
 //! `CLARP_CHECK_PASS` names the part of the walk: `both` for the two chats,
-//! `person` and `account` for the rest, `again` for a start while an
-//! organization is away, `alone` without a Host.
+//! `person` and `account` for the rest, `things` for what is shared, `again`
+//! for a start while an organization is away, `alone` without a Host.
 
 mod account;
 mod again;
 mod both;
 mod person;
+mod things;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -24,6 +25,7 @@ use std::time::Duration;
 use clarp_core::chat_key::{ChatKey, Session, UserId};
 use serde_json::{Value, json};
 use slint::Model;
+use i_slint_backend_testing::ElementHandle;
 use slint::platform::Key;
 
 use super::native_ui_checks::{click, element};
@@ -47,6 +49,7 @@ pub(super) fn run(out: String) {
     let steps = match pass.as_str() {
         "person" => person::walk(&out),
         "account" => account::walk(&out),
+        "things" => things::walk(&out),
         "again" => again::away(&out),
         "alone" => again::alone(&out),
         _ => {
@@ -245,6 +248,11 @@ fn saying(window: &AppWindow, text: &str) -> Option<MessageRow> {
     rows(window).into_iter().rev().find(|row| words(row).contains(text))
 }
 
+/// The newest message the person at this computer wrote that says `text`.
+fn mine(window: &AppWindow, text: &str) -> Option<MessageRow> {
+    rows(window).into_iter().rev().find(|row| row.author == "user" && words(row).contains(text))
+}
+
 fn drawn(id: &str) -> Option<Rect> {
     element(id).map(|e| rect(&e))
 }
@@ -258,7 +266,10 @@ fn in_view(row: &str) -> bool {
 
 /// What is drawn of a control: the kind, place and size of every part.
 fn parts(id: &str) -> Vec<String> {
-    let Some(root) = element(id) else { return Vec::new() };
+    element(id).map(|root| parts_of(&root)).unwrap_or_default()
+}
+
+fn parts_of(root: &ElementHandle) -> Vec<String> {
     let origin = root.absolute_position();
     let found = root.query_descendants().match_predicate(|e| e.size().width > 0.0 && e.size().height > 0.0).find_all();
     found.iter().map(|e| {

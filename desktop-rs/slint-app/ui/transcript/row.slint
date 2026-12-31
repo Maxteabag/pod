@@ -341,8 +341,8 @@ export component TranscriptRow inherits TranscriptLane {
     padding-bottom: root.half-gap + root.glass-below;
     alignment: root.align-end ? end : stretch;
     bubble := HoverBubble {
-        // A day line spans the lane; the bubble below it still hugs its text.
-        cross-axis-self-alignment: root.clock-below || (root.align-end && root.message.day != "") ? end : stretch;
+        // A day line or a card spans the lane; the bubble still hugs its text.
+        cross-axis-self-alignment: root.clock-below || (root.align-end && (root.message.day != "" || root.message.artifacts.length > 0)) ? end : stretch;
         // Hidden outright while in flight; a fade is the only time a row
         // is drawn through a layer.
         visible: root.reveal > 0;
