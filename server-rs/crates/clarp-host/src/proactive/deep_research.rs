@@ -125,7 +125,7 @@ async fn research(app: App, member: Arc<Member>, corrected: Corrected) {
     );
     let about = Some(&member.record);
     let mut entry = Entry::of(&app, &settings, Track::DeepResearch, about, began, &verdict);
-    entry.effort = effort(&settings).unwrap_or_default();
+    entry.effort = effort(&settings);
     entry.turn_id = Some(corrected.turn);
     audit::record(&app, &entry);
 }
