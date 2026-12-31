@@ -1,4 +1,6 @@
 use super::*;
+use std::time::Duration;
+use tokio::time::timeout;
 
 /// What an event about an artifact says, taken from the artifact as the API returns it.
 fn told(artifact: &Value) -> Value {
@@ -84,6 +86,20 @@ async fn a_new_reader_is_told_where_it_begins() {
     let mut events = org.listen(EVENTS, &bob, &place).await;
     let missed = events.next("artifact_created").await;
     assert_eq!(missed.data["title"], "meanwhile");
+}
+
+/// Nobody tells a client that its line is dead. It finds out because nothing comes any more, and
+/// takes a stream for dead that says nothing for longer than this.
+#[tokio::test(start_paused = true)]
+async fn a_stream_says_that_it_is_there_while_nothing_happens() {
+    let org = Org::memory();
+    let bob = org.member("bob");
+    let mut events = org.listen(EVENTS, &bob, "").await.opened().await;
+    for _ in 0..3 {
+        let quiet = timeout(Duration::from_secs(16), events.block()).await;
+        let said = quiet.expect("nothing came").expect("the stream ended");
+        assert!(said.starts_with(':'), "{said:?}");
+    }
 }
 
 #[tokio::test]

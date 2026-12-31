@@ -402,6 +402,7 @@ A Host with an agent in the room reads calls that are over, from the start of th
 - A callee who has `calls` at `silent` is not told while it rings. They find it as `missed`.
 - A Host with an agent in the room hears one thing, that there is a transcript to read: `transcript_state` is `ready` or `partial`.
 - While a call goes on, a [direct message](#open-and-list) has the same as `active_call`, for an app that was not running when it began.
+- An app that goes to another network opens the stream again at once. The one that it had is dead, nothing says so, and a computer that nobody pushes to hears of no call meanwhile. See [the stream](../../org-rs/docs/live-artifacts.md#hear-of-it).
 
 ### Ringing a phone
 

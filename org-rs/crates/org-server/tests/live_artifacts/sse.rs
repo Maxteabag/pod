@@ -33,7 +33,7 @@ impl Events {
     }
 
     /// The next block of lines, whatever it holds. `None` when the stream has ended.
-    async fn block(&mut self) -> Option<String> {
+    pub async fn block(&mut self) -> Option<String> {
         loop {
             if let Some(end) = self.text.find("\n\n") {
                 let rest = self.text.split_off(end + 2);

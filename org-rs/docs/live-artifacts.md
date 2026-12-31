@@ -145,6 +145,10 @@ and no data, so there is always a place to go on from. To miss nothing, open
 the stream first and then read the list. An event may be older than what you
 have read, so compare `revision`.
 
+Nobody says that a line is dead. While nothing happens the stream sends a line
+that begins with a colon, at least every 15 seconds. Open it again if nothing
+came for 20 seconds, and at once when the device goes to another network.
+
 Access is checked again for each event as it is sent. The stream ends with the
 session it was opened with.
 
