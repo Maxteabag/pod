@@ -269,11 +269,11 @@ impl Fleet {
             panic!("one revision for a list");
         };
         let first = |row: &&Value| {
-            let older = rows
+            let mut same = rows
                 .iter()
                 .filter(|other| other["version"] == row["version"]);
-            older
-                .last()
+            // The newest comes first.
+            same.next_back()
                 .is_some_and(|oldest| oldest["revision"] == row["revision"])
         };
         let Some(version) = version else {
