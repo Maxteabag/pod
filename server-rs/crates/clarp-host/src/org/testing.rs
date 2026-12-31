@@ -91,6 +91,9 @@ pub(crate) struct Printed {
 impl Host {
     /// `name` is the test's own: two that run at once must not share one.
     pub(crate) async fn new(name: &str) -> Self {
+        // Many of them run at once, each with its books and its connections. A Host does the same
+        // when it starts.
+        crate::process::raise_nofile_limit();
         let place = place(name);
         let app = place.app().await;
         let data = Scratch::new(name);

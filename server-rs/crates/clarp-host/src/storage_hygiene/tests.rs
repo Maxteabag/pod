@@ -846,7 +846,11 @@ fn dormant_legacy_log_hygiene_shrinks_dormant_skips_active_and_preserves_replay(
     };
     let (reopened, _) = Actor::open(profile, Arc::new(Scripted::echo()), log, 90_000).unwrap();
     assert_eq!(reopened.goals(), &dormant.goals);
-    assert_eq!(reopened.artifacts(), &dormant.artifacts);
+    // Whoever wrote this log kept no history. What is read out of it has the number of its first
+    // revision.
+    let mut artifacts = dormant.artifacts.clone();
+    artifacts.number_histories();
+    assert_eq!(reopened.artifacts(), &artifacts);
     assert_eq!(
         reopened
             .goals()

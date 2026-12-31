@@ -181,6 +181,7 @@ mod tests {
 
     use clarp_backend::scripted::Scripted;
     use clarp_codec::standard_set;
+    use clarp_kernel::artifacts::history::{Author, Change, RevisionRecord};
     use clarp_kernel::artifacts::{
         Artifact, ArtifactBook, Ctx as ArtifactCtx, Maker, New as NewArt,
     };
@@ -420,7 +421,7 @@ mod tests {
                 page: &|_| None,
                 body: &|_| None,
             };
-            let made: Artifact = if i == 0 {
+            let mut made: Artifact = if i == 0 {
                 let made = actor
                     .artifacts()
                     .create(
@@ -444,10 +445,21 @@ mod tests {
                 existing.updated_at = now;
                 existing
             };
+            let change = Change {
+                by: &Author::Agent("Compactor".into()),
+                restored_from: None,
+                published: true,
+                page: None,
+            };
+            let book = actor.artifacts();
+            let fresh = book.chronicle(&mut made, &change, &media, &|_| None);
+            let revisions: Vec<RevisionRecord> = fresh.into_iter().map(|new| new.record).collect();
+            assert_eq!(revisions.len(), 1, "each of them is a version of it");
             actor
                 .keep(
                     &Kept {
                         artifacts: &[made],
+                        revisions: &revisions,
                         ..Default::default()
                     },
                     now,
@@ -608,6 +620,12 @@ mod tests {
             let record: clarp_kernel::artifacts::ArtifactRecord =
                 serde_json::from_slice(&item.body).unwrap();
             forward_artifacts.apply(&record);
+        }
+        // What it was is not superseded by what it is: every version is there still.
+        let versions = Kinds::only(kind::ARTIFACT_REVISION);
+        for item in disk.read_after(0, versions, 1_000).unwrap() {
+            let version: RevisionRecord = serde_json::from_slice(&item.body).unwrap();
+            forward_artifacts.apply_revision(version);
         }
         assert_eq!(forward_artifacts, artifacts_before);
     }
