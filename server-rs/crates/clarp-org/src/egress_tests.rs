@@ -90,6 +90,9 @@ fn an_invitation_is_taken_out_in_every_form_it_has() {
         "https://org.example.test/join#org_id=org-alpha&code=abcdef",
         "https://org.example.test:8443/a/join#code=abcdef&org_id=org-alpha",
         "HTTPS://ORG.EXAMPLE.TEST/join#org_id=org-alpha&amp;code=abcdef",
+        // How apps were called by before. They still open it.
+        "clarp://org-join?org_id=org-alpha&code=abcdef",
+        "Pod://Org-Join?code=abcdef",
     ] {
         let done = scrub_egress(&format!("Come in: [here]({link}) or <{link}>."));
         let left = "Come in: [here]([REDACTED:ORG_INVITATION]) or <[REDACTED:ORG_INVITATION]>.";
@@ -101,6 +104,136 @@ fn an_invitation_is_taken_out_in_every_form_it_has() {
         "https://org.example.test/join#about",
     ] {
         assert_eq!(scrub_egress(plain).redactions_count, 0, "{plain}");
+    }
+}
+
+/// Whoever opens it is let into the owner's own computer.
+#[test]
+fn a_link_that_pairs_a_device_is_taken_out() {
+    for link in [
+        "clarp://pair?name=Desk&url=https%3A%2F%2Fhost.example.test&code=ABCD-1234",
+        "pod://pair?code=ABCD-1234",
+    ] {
+        let done = scrub_all_but_contact_details(&format!("Open [this]({link}) there."));
+        assert_eq!(done.scrubbed, "Open [this]([REDACTED:PAIRING_LINK]) there.");
+        assert_eq!(done.redacted_categories, ["org_invitation"], "{link}");
+    }
+    let plain = "Open pod://pair and type the code in.";
+    assert_eq!(scrub_egress(plain).scrubbed, plain);
+}
+
+#[test]
+fn every_sign_in_an_organization_gives_is_taken_out() {
+    for kind in ["at", "rt", "ht", "rtk", "gw", "scim", "boot", "enr"] {
+        let token = format!("pod_{kind}_{}", "Ab3-_".repeat(6));
+        let done = scrub_all_but_contact_details(&format!("It is {token}, says bob."));
+        assert_eq!(
+            (done.scrubbed.as_str(), done.redactions_count),
+            ("It is [REDACTED:ORG_TOKEN], says bob.", 1),
+            "{kind}"
+        );
+        assert_eq!(done.redacted_categories, ["org_token"]);
+    }
+    // What is only called like one opens nothing.
+    for plain in ["pod_ui_v1_elements", "run pod_at_once", "pod_scimitar_long"] {
+        assert_eq!(scrub_egress(plain).redactions_count, 0, "{plain}");
+    }
+}
+
+/// The first or the last line of a key, put together here.
+fn line_of_a_key(which: &str, kind: &str) -> String {
+    format!("{0}{which} {kind}{0}", "-".repeat(5))
+}
+
+#[test]
+fn a_key_is_taken_out_whole() {
+    let row = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7ab12cd34ef56".to_owned();
+    for kind in [
+        "PRIVATE KEY",
+        "RSA PRIVATE KEY",
+        "OPENSSH PRIVATE KEY",
+        "PGP PRIVATE KEY BLOCK",
+    ] {
+        let (first, last) = (line_of_a_key("BEGIN", kind), line_of_a_key("END", kind));
+        let text = format!("Here:\n{first}\n{row}\n{row}\nab=\n{last}\nKeep this.");
+        let done = scrub_egress(&text);
+        let left = "Here:\n[REDACTED:PRIVATE_KEY]\nKeep this.";
+        assert_eq!((done.scrubbed.as_str(), done.redactions_count), (left, 1));
+        assert_eq!(done.redacted_categories, ["private_key"]);
+    }
+}
+
+/// What a tool wrote is often cut off, and with it the last line of a key.
+#[test]
+fn a_key_that_was_cut_off_is_taken_out_and_what_follows_it_stays() {
+    let row = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7ab12cd34ef56";
+    let first = line_of_a_key("BEGIN", "RSA PRIVATE KEY");
+    for (text, left) in [
+        // At the end of what there is, in the midst of a row.
+        (
+            format!("{first}\n{row}\n{row}\nab12"),
+            "[REDACTED:PRIVATE_KEY]",
+        ),
+        (
+            format!("{first}\r\n{row}\r\n{row}"),
+            "[REDACTED:PRIVATE_KEY]",
+        ),
+        // With more behind it.
+        (
+            format!("{first}\n{row}\n{row}\n\nThen restart it."),
+            "[REDACTED:PRIVATE_KEY]\n\nThen restart it.",
+        ),
+        (
+            format!("{first}\n{row}\n[cut off]"),
+            "[REDACTED:PRIVATE_KEY]\n[cut off]",
+        ),
+        // In a file of settings, with numbers before its rows, quoted, and as one row.
+        (
+            format!("key: |\n  {first}\n  {row}\n  {row}\nport: 1"),
+            "key: |\n  [REDACTED:PRIVATE_KEY]\nport: 1",
+        ),
+        (
+            format!("     1\t{first}\n     2\t{row}\n     3\t{row}\n"),
+            "     1\t[REDACTED:PRIVATE_KEY]\n",
+        ),
+        (
+            format!("> {first}\n> {row}\n> {row}\n\nWhose is it?"),
+            "> [REDACTED:PRIVATE_KEY]\n\nWhose is it?",
+        ),
+        (
+            format!(r#"{{"key":"{first}\n{row}\n{row}","port":1}}"#),
+            r#"{"key":"[REDACTED:PRIVATE_KEY]","port":1}"#,
+        ),
+        // One under a password says so first.
+        (
+            format!(
+                "{first}\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,AB12\n\n{row}\n{row}\nDone."
+            ),
+            "[REDACTED:PRIVATE_KEY]\nDone.",
+        ),
+        // Two of them.
+        (
+            format!("{first}\n{row}\nand\n{first}\n{row}\nare two."),
+            "[REDACTED:PRIVATE_KEY]\nand\n[REDACTED:PRIVATE_KEY]\nare two.",
+        ),
+    ] {
+        let done = scrub_all_but_contact_details(&text);
+        assert_eq!(done.scrubbed, left, "{text}");
+        assert_eq!(done.redacted_categories, ["private_key"]);
+        let again = scrub_all_but_contact_details(&done.scrubbed);
+        assert_eq!((again.scrubbed.as_str(), again.redactions_count), (left, 0));
+    }
+    // A text that says how one begins has none in it.
+    for plain in [
+        format!("It begins with `{first}`.\nKeep it to yourself."),
+        format!("Look for {first}\n\nThe port is 8443 and the path is /etc/example/key.pem."),
+        first.clone(),
+    ] {
+        let done = scrub_egress(&plain);
+        assert_eq!(
+            (done.scrubbed.as_str(), done.redactions_count),
+            (plain.as_str(), 0)
+        );
     }
 }
 

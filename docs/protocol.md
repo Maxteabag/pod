@@ -5592,8 +5592,12 @@ agent's own change that had not got through becomes an artifact of its own.
 always; e-mail addresses and phone numbers unless the organization leaves that to its members, the owner
 keeps them (`GET /orgs/{org_id}/settings`) and shares it in person. Passwords are not known, and nothing
 in a picture, a recording or a PDF is looked at. `taken_out` `{count, kinds}` tells it, and the own text
-stays as it was written. Where somebody changes an artifact, the contact details that stand in the
-revision they changed stay in it, and no new ones get there.
+stays as it was written. The `kinds` are `private_key`, `bearer_token`, `org_token`, `api_secret_key`,
+`github_token`, `slack_token`, `aws_access_key`, `org_invitation` (a link that lets somebody into an
+organization, or a device into this Host), `local_home_path`, `email_address` and `international_phone`;
+an app shows one it does not know as something else that was private. Where somebody changes an
+artifact, the contact details that stand in the revision they changed stay in it, and no new ones get
+there.
 
 Refusals: `404 artifact_not_found`, `404 media_not_found`, `404 org_not_joined`, `409 already_shared` (one
 organization for each artifact), `409 not_shared`, `409 not_shareable` (a decision, a question, a plan, a

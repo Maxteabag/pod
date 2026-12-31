@@ -53,10 +53,28 @@ type Spec = (
     fn(&str, Range<usize>) -> Option<Range<usize>>,
 );
 
-const SPECS: [Spec; 12] = [
+const SPECS: [Spec; 14] = [
     (
         "private_key",
-        r"-{5}BEGIN [A-Z0-9 ]*PRIVATE KEY-{5}[\s\S]*?-{5}END [A-Z0-9 ]*PRIVATE KEY-{5}",
+        concat!(
+            r"-{5}BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-{5}[\s\S]*?",
+            r"-{5}END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-{5}",
+        ),
+        "[REDACTED:PRIVATE_KEY]",
+        false,
+        all,
+    ),
+    // What a tool wrote is often cut off, and a key without its last line is a key all the same.
+    // Only rows of one are taken, whatever a tool put before each, so that a text that merely
+    // names the first line keeps what it says next.
+    (
+        "private_key",
+        concat!(
+            r"-{5}BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-{5}",
+            r"(?:(?:\\[nr]|[\s>|])*(?:Proc-Type|DEK-Info|Version|Comment):[^\n\\]*)*",
+            r"(?:(?:\\[nrt]|[^A-Za-z0-9+/=\\]|[0-9]{1,6}[^A-Za-z0-9+/=\\])*[A-Za-z0-9+/=]{32,})+",
+            r"(?:(?:\\[nr]|[\r\n])+[\t >|]*[A-Za-z0-9+/=]{1,31}\z)?",
+        ),
         "[REDACTED:PRIVATE_KEY]",
         false,
         all,
@@ -68,17 +86,18 @@ const SPECS: [Spec; 12] = [
         false,
         all,
     ),
-    // The organization's own sign-ins, and an invitation that still opens one.
+    // Every sign-in an organization gives: to people, Hosts, runners, its gateway and whatever
+    // manages its members. And an invitation that still opens one.
     (
         "org_token",
-        r"\bpod_(?:at|rt|ht)_[A-Za-z0-9_-]{8,}",
+        r"\bpod_(?:at|rt|ht|rtk|gw|scim|boot|enr)_[A-Za-z0-9_-]{8,}",
         "[REDACTED:ORG_TOKEN]",
         false,
         all,
     ),
     (
         "org_invitation",
-        r"\bpod://org-join\?[^\s\x22'`<>)]+",
+        r"(?i)\b(?:pod|clarp)://org-join\?[^\s\x22'`<>)]+",
         "[REDACTED:ORG_INVITATION]",
         false,
         all,
@@ -88,6 +107,15 @@ const SPECS: [Spec; 12] = [
         "org_invitation",
         r"(?i)\bhttps?://[^\s\x22'`<>)#]+/join[^\s\x22'`<>)#]*#[^\s\x22'`<>)]*\bcode=[^\s\x22'`<>)]+",
         "[REDACTED:ORG_INVITATION]",
+        false,
+        all,
+    ),
+    // It lets a device into the owner's own computer. To whoever reads what was taken out, both
+    // are links that invite.
+    (
+        "org_invitation",
+        r"(?i)\b(?:pod|clarp)://pair\?[^\s\x22'`<>)]+",
+        "[REDACTED:PAIRING_LINK]",
         false,
         all,
     ),
