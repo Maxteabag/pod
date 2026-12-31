@@ -1,0 +1,14 @@
+{
+  "as": "alice-old",
+  "request": {
+    "method": "GET",
+    "path": "/v1/dms"
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "app_update_required",
+      "message": "update the app to read direct messages"
+    }
+  }
+}

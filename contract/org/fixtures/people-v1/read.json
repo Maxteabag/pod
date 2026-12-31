@@ -1,0 +1,18 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/rooms/room_alice_bob/read",
+    "body": {
+      "seq": 1
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "room_id": "room_alice_bob",
+      "last_read_seq": 1,
+      "unread": 0
+    }
+  }
+}

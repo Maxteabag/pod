@@ -1,0 +1,12 @@
+{
+  "to": [
+    "bob"
+  ],
+  "stream": "/v1/events",
+  "event": "dm_updated",
+  "data": {
+    "org_id": "org_alpha",
+    "room_id": "room_alice_bob",
+    "change": "settings"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/me/push",
+    "body": {
+      "platform": "pager",
+      "environment": "production",
+      "alert_grant": null,
+      "voip_grant": null,
+      "features": []
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "invalid_push",
+      "message": "platform is 'ios'"
+    }
+  }
+}

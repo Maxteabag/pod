@@ -1,0 +1,30 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/me/push",
+    "body": {
+      "platform": "ios",
+      "environment": "production",
+      "alert_grant": "pg1.example.alert.secret",
+      "voip_grant": "pg1.example.voip.secret",
+      "features": [
+        "org_call/1"
+      ],
+      "origin": "https://org-alpha.example.test",
+      "previews": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "registered": true,
+      "platform": "ios",
+      "environment": "production",
+      "previews": false,
+      "features": [
+        "org_call/1"
+      ]
+    }
+  }
+}

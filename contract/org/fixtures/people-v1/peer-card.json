@@ -1,0 +1,32 @@
+{
+  "as": "nobody",
+  "request": {
+    "method": "GET",
+    "path": "/v1/peers/self/card"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "org_id": "org_alpha",
+      "org_name": "org-alpha",
+      "peer_id": "self",
+      "public_key": "cHVibGljIGtleSBvZiB0aGUgb3JnYW5pemF0aW9uIQ==",
+      "protocol_version": "1",
+      "capabilities": [
+        "rooms",
+        "sse",
+        "open_room_protocol_v1",
+        "mcp_gateway",
+        "artifacts",
+        "artifact_revisions",
+        "media",
+        "org_events",
+        "signed_bundles",
+        "member_profiles",
+        "direct_messages",
+        "room_scope",
+        "org_push"
+      ]
+    }
+  }
+}

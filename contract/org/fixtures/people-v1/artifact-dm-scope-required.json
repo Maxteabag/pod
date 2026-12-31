@@ -1,0 +1,20 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/artifacts",
+    "body": {
+      "title": "Release notes",
+      "content": "Not for everybody",
+      "scope": "org",
+      "source_room_id": "room_alice_bob"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "dm_scope_required",
+      "message": "what is made in a direct message has the scope of that room"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms/room_alice_bob/agents",
+    "body": {
+      "host_id": "hst_unknown",
+      "agent_name": "agent-alice",
+      "history": "new"
+    }
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "error": "host_not_found",
+      "message": "you have no such Host"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/members/usr_alice"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "user_id": "usr_alice",
+      "kind": "human",
+      "display_name": "alice",
+      "bio": "Release planning",
+      "role": "member",
+      "status": "active",
+      "groups": [
+        "engineering"
+      ],
+      "avatar_media_id": "med_avatar",
+      "avatar_url": "/v1/members/usr_alice/avatar?v=3f9a1c20",
+      "profile_revision": 3
+    }
+  }
+}

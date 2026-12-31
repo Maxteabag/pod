@@ -1,0 +1,15 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/me/devices/dev_unknown/approve",
+    "body": {}
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "error": "device_not_found",
+      "message": "device not found"
+    }
+  }
+}

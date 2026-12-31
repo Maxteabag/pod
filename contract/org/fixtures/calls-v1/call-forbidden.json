@@ -1,0 +1,14 @@
+{
+  "as": "carol",
+  "request": {
+    "method": "GET",
+    "path": "/v1/calls/call_first"
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "room_forbidden",
+      "message": "caller does not have access to this room"
+    }
+  }
+}

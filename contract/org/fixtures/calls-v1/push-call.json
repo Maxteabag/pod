@@ -1,0 +1,21 @@
+{
+  "to": [
+    "bob"
+  ],
+  "push": {
+    "pushType": "voip",
+    "priority": "10",
+    "collapseId": "org-call:call_first",
+    "expiration": 1767225645,
+    "payload": {
+      "kind": "org-call",
+      "org_id": "org_alpha",
+      "origin": "https://org-alpha.example.test",
+      "call_id": "call_first",
+      "room_id": "room_alice_bob",
+      "caller_name": "alice",
+      "media": "video",
+      "expires_at": 1767225645000
+    }
+  }
+}

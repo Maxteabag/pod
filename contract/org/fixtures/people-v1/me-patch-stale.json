@@ -1,0 +1,24 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PATCH",
+    "path": "/v1/me",
+    "headers": {
+      "If-Match": "\"1\""
+    },
+    "body": {
+      "bio": "Out of date"
+    }
+  },
+  "response": {
+    "status": 412,
+    "headers": {
+      "ETag": "\"2\""
+    },
+    "body": {
+      "error": "stale_revision",
+      "message": "the profile is at revision 2 now",
+      "profile_revision": 2
+    }
+  }
+}

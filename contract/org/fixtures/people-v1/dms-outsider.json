@@ -1,0 +1,13 @@
+{
+  "as": "carol",
+  "request": {
+    "method": "GET",
+    "path": "/v1/dms"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "dms": []
+    }
+  }
+}

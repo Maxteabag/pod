@@ -1,0 +1,33 @@
+{
+  "as": "nobody",
+  "request": {
+    "method": "POST",
+    "path": "/v1/auth/join",
+    "body": {
+      "code": "code_alice",
+      "device_name": "alice phone",
+      "device_kind": "app"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "user": {
+        "id": "usr_alice",
+        "email": "alice@example.test",
+        "display_name": "alice",
+        "role": "member",
+        "active": true,
+        "groups": [
+          "engineering"
+        ],
+        "admin_groups": []
+      },
+      "device_id": "dev_alice_phone",
+      "device_kind": "app",
+      "private_from_ms": 0,
+      "access_token": "pod_at_example",
+      "refresh_token": "pod_rt_example"
+    }
+  }
+}

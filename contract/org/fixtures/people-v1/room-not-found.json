@@ -1,0 +1,14 @@
+{
+  "as": "carol",
+  "request": {
+    "method": "GET",
+    "path": "/v1/rooms/room_unknown/history"
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "error": "room_not_found",
+      "message": "room not found"
+    }
+  }
+}

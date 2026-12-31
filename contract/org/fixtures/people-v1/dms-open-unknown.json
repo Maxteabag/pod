@@ -1,0 +1,17 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/dms",
+    "body": {
+      "user_id": "usr_unknown"
+    }
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "error": "member_not_found",
+      "message": "member not found"
+    }
+  }
+}

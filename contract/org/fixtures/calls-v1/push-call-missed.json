@@ -1,0 +1,26 @@
+{
+  "to": [
+    "bob"
+  ],
+  "push": {
+    "pushType": "alert",
+    "priority": "10",
+    "collapseId": "org-call:call_first",
+    "payload": {
+      "aps": {
+        "alert": {
+          "body": "Missed call from alice"
+        },
+        "sound": "default",
+        "thread-id": "org_alpha/room_alice_bob"
+      },
+      "kind": "org-call-missed",
+      "org_id": "org_alpha",
+      "origin": "https://org-alpha.example.test",
+      "call_id": "call_first",
+      "room_id": "room_alice_bob",
+      "caller_name": "alice",
+      "media": "video"
+    }
+  }
+}

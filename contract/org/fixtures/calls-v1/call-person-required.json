@@ -1,0 +1,17 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/calls/call_first/consent",
+    "body": {
+      "answer": "yes"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "person_required",
+      "message": "only a person's own app can do this"
+    }
+  }
+}

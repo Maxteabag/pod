@@ -1,0 +1,31 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/dms/search?q=FRIDAY"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "messages": [
+        {
+          "id": "msg_1",
+          "seq": 1,
+          "room_id": "room_alice_bob",
+          "from_user_id": "usr_alice",
+          "from_display_name": "alice",
+          "from_agent": null,
+          "trust_tier": "internal",
+          "body": "Shall we ship on Friday?",
+          "mentions": [],
+          "reply_to": null,
+          "hop_count": 0,
+          "artifacts": [],
+          "ts_ms": 1767225600000,
+          "org_signature": "c2lnbmVkIGJ5IHRoZSBvcmdhbml6YXRpb24="
+        }
+      ],
+      "next_before": null
+    }
+  }
+}

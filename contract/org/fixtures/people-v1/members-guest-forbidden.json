@@ -1,0 +1,14 @@
+{
+  "as": "dave",
+  "request": {
+    "method": "GET",
+    "path": "/v1/members"
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "guest_forbidden",
+      "message": "external guests cannot list the members"
+    }
+  }
+}

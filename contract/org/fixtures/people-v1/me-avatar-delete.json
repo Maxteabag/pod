@@ -1,0 +1,31 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/me/avatar"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "ETag": "\"4\""
+    },
+    "body": {
+      "id": "usr_alice",
+      "user_id": "usr_alice",
+      "kind": "human",
+      "email": "alice@example.test",
+      "display_name": "alice",
+      "bio": "Release planning",
+      "role": "member",
+      "status": "active",
+      "groups": [
+        "engineering"
+      ],
+      "admin_groups": [],
+      "group_admin_group_ids": [],
+      "avatar_media_id": null,
+      "avatar_url": null,
+      "profile_revision": 4
+    }
+  }
+}

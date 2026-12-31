@@ -1,0 +1,37 @@
+# Wire fixtures
+
+One file for each request, answer, refusal, push and event of member profiles and direct messages
+(`people-v1/`) and of calls (`calls-v1/`). [SPEC.md](../SPEC.md) says what they mean. A client builds
+and tests against these files alone; no server is needed.
+
+`org-rs/crates/org-server/tests/wire_fixtures.rs` sends every request in here to the real server and
+compares the answer, so a file that is wrong fails the build of the server. A change to the wire
+changes a file, and a new route or error adds one.
+
+An exchange:
+
+```json
+{
+  "as": "alice",
+  "request": {"method": "PATCH", "path": "/v1/me", "headers": {"If-Match": "\"1\""}, "body": {"bio": "Release planning"}},
+  "response": {"status": 200, "headers": {"ETag": "\"2\""}, "body": {}}
+}
+```
+
+- `as` is whose session sends it. `alice` and `bob` are members, each on a phone that may read their
+  direct messages. `bob-desktop` is his second device. `alice-new` is a device of hers that nobody
+  has approved, and `alice-old` one whose app has not said what it is. `alice-host` is her Host with
+  its Host token, and `alice-host-session` that Host with a sign-in of its member. `carol` owns the
+  organization and is in none of these conversations. `dave` is an external guest in `people-v1`,
+  and a member in `calls-v1`. `nobody` sends no token.
+- `file` in a request is a file of the same directory that is sent as the body, and `bytes` a body of
+  that many bytes. Without either, `body` is sent as JSON.
+- An event has `to`, who hears it, and `stream`, where. `data` is the data of the SSE frame.
+- A push has `to`, whose phone it is for, and `push`, one entry of `notifications` as the relay takes it.
+
+IDs are written for people to read: a real one is the same prefix and 32 hexadecimal digits. Every
+time is the first moment of 2026, or as long after it as the field needs. Tokens, signatures, hashes,
+page marks (`after_…`) and the text of `message` are examples, and only their type is fixed.
+
+Fields may be added to an answer. A client passes over what it does not know, and over a `change`,
+`state` or `reason` that it has no word for.

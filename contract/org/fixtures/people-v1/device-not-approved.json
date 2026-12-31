@@ -1,0 +1,14 @@
+{
+  "as": "alice-new",
+  "request": {
+    "method": "GET",
+    "path": "/v1/dms"
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "device_not_approved",
+      "message": "allow this device on one that you already use"
+    }
+  }
+}
