@@ -1,8 +1,8 @@
 //! What an organization keeps when this server takes over from an earlier one. The database in
 //! `fixtures/before-people.sql` was written by the version before member profiles, for an
 //! organization in which everybody is made up.
-use org_core::verify_audit_chain;
-use people::{Disk, Org, Person};
+use org_core::{sha256_hex, verify_audit_chain};
+use people::{rows, Disk, Org, Person};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -19,35 +19,17 @@ fn fill(conn: &Connection) {
     conn.execute_batch(BEFORE).unwrap();
 }
 
+/// The only file that anybody had sent.
+const FILE: &str = "Ship it on Friday\n";
+
 fn before() -> Disk {
     let disk = Disk::new();
     fill(&Connection::open(disk.0.join("org.db")).unwrap());
+    let hash = sha256_hex(FILE.as_bytes());
+    let dir = disk.0.join("media").join(&hash[..2]);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(hash), FILE).unwrap();
     disk
-}
-
-fn texts(conn: &Connection, sql: &str) -> Vec<String> {
-    let mut stmt = conn.prepare(sql).unwrap();
-    let rows = stmt.query_map([], |row| row.get(0)).unwrap();
-    rows.map(Result::unwrap).collect()
-}
-
-/// Every row of the earlier database, by table, in the columns that it had then.
-fn rows(conn: &Connection, old: &Connection) -> BTreeSet<String> {
-    let tables = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'";
-    let mut found = BTreeSet::new();
-    for table in texts(old, tables) {
-        let columns = format!("SELECT quote(name) FROM pragma_table_info('{table}')");
-        let named = texts(old, &columns).into_iter().map(|name| {
-            let name = name.trim_matches('\'');
-            format!("'{name}=' || quote(\"{name}\")")
-        });
-        let named = named.collect::<Vec<_>>().join(" || ' ' || ");
-        found.extend(texts(
-            conn,
-            &format!("SELECT '{table}: ' || {named} FROM \"{table}\""),
-        ));
-    }
-    found
 }
 
 /// Somebody who was signed in before. Their tokens are known words.
@@ -63,6 +45,24 @@ fn signed_in(org: &Org, name: &str) -> Person {
     }
 }
 
+/// Everybody has the app that says what it is.
+fn with_apps(disk: &Disk) -> Org {
+    let org = disk.open();
+    org.sql("UPDATE devices SET kind = 'app'");
+    org
+}
+
+/// The one room of the earlier database that is called this.
+fn room(org: &Org, name: &str) -> String {
+    let id = org.look(&format!("SELECT id FROM rooms WHERE name = '{name}'"));
+    people::text(&id)
+}
+
+fn artifact(org: &Org, title: &str) -> String {
+    let id = org.look(&format!("SELECT id FROM artifacts WHERE title = '{title}'"));
+    format!("/v1/artifacts/{}", people::text(&id))
+}
+
 fn devices(answer: &Value) -> Vec<Value> {
     let devices = answer["devices"].as_array().unwrap().iter();
     let told = devices.map(|d| json!([d["name"], d["kind"], d["private_from_ms"]]));
@@ -76,6 +76,18 @@ async fn an_organization_from_before_keeps_everything_however_often_it_is_opened
     let kept = rows(&old, &old);
     assert!(kept.len() > 100, "{}", kept.len());
     let disk = before();
+    let pair = room(&disk.open(), "Pair in a group");
+    let scope = format!("scope='room:{pair}'");
+    let source = format!("source_room_id='{pair}'");
+    // A direct message belongs to no group, and what was made in one is seen there alone.
+    let kept = kept.into_iter().map(|row| match row.split(':').next() {
+        Some("rooms") if row.contains("kind='dm'") => {
+            row.replace("group_slug='engineering'", "group_slug=NULL")
+        }
+        Some("artifacts") if row.contains(&source) => row.replace("scope='org'", &scope),
+        _ => row,
+    });
+    let kept: BTreeSet<_> = kept.collect();
     for time in 1..=2 {
         let org = disk.open();
         let now = org.state.db.with_conn(|conn| {
@@ -109,4 +121,155 @@ async fn a_device_that_an_administrator_let_in_before_waits_until_its_member_all
     let again = disk.open();
     let told = again.get(people::DEVICES, &phone).await;
     assert_eq!(devices(&told)[1], json!(["frank desktop", "unknown", 0]));
+}
+
+#[tokio::test]
+async fn the_newest_room_of_two_members_from_before_is_theirs() {
+    let disk = before();
+    let org = with_apps(&disk);
+    let who = |name: &str| signed_in(&org, name);
+    let (alice, bob, carol, frank) = (who("alice"), who("bob"), who("carol"), who("frank"));
+    let theirs = room(&org, "Pair in a group");
+    for (one, other, name) in [
+        (&alice, &bob, "Pair in a group"),
+        (&bob, &alice, "Pair in a group"),
+        (&frank, &carol, "With an administrator"),
+    ] {
+        let opened = org.post("/v1/dms", one, json!({"user_id":other.id})).await;
+        assert_eq!(opened.is(200)["room_id"], room(&org, name));
+    }
+    let said = json!({"body":"we go on here"});
+    let path = format!("/v1/rooms/{theirs}/messages");
+    org.post(&path, &bob, said).await.is(201);
+    // Neither the group that it was in nor the administrator gets in any more.
+    let history = format!("/v1/rooms/{theirs}/history");
+    let read = org.read(&history, &carol).await;
+    read.refused(403, "room_forbidden");
+    // Opened once more, it is not looked for again.
+    let again = disk.open();
+    let opened = again
+        .post("/v1/dms", &alice, json!({"user_id":bob.id}))
+        .await;
+    assert_eq!(opened.is(200)["room_id"], theirs.as_str());
+}
+
+#[tokio::test]
+async fn any_other_direct_room_from_before_can_be_read_by_those_in_it_and_no_more() {
+    let disk = before();
+    let org = with_apps(&disk);
+    for (name, inside, outside) in [
+        (
+            "First pair",
+            vec!["alice", "bob"],
+            vec!["carol", "frank", "dave"],
+        ),
+        (
+            "Three of them",
+            vec!["alice", "bob", "carol"],
+            vec!["frank", "dave"],
+        ),
+        ("With a guest", vec!["alice", "dave"], vec!["bob", "carol"]),
+        (
+            "With somebody who left",
+            vec!["bob"],
+            vec!["alice", "carol"],
+        ),
+        ("Alone", vec!["alice"], vec!["bob", "carol"]),
+    ] {
+        let id = room(&org, name);
+        let path = format!("/v1/rooms/{id}");
+        let said = json!({"body":"one more"});
+        for person in inside {
+            let person = signed_in(&org, person);
+            let history = org.get(&format!("{path}/history"), &person).await;
+            assert!(history["messages"].is_array());
+            let posted = org
+                .post(&format!("{path}/messages"), &person, said.clone())
+                .await;
+            posted.refused(409, "room_read_only");
+        }
+        for person in outside {
+            let person = signed_in(&org, person);
+            let read = org.read(&format!("{path}/history"), &person).await;
+            read.refused(403, "room_forbidden");
+        }
+        let frank = signed_in(&org, "frank").id;
+        let added = format!("INSERT OR IGNORE INTO room_members VALUES ('{id}', '{frank}', 0)");
+        assert!(org.refuses(&added).contains("dm_members_fixed"), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn what_was_made_in_a_direct_room_before_is_closed_to_everybody_else() {
+    let disk = before();
+    let org = with_apps(&disk);
+    let (notes, draft) = (
+        artifact(&org, "Marigold notes"),
+        artifact(&org, "Private draft"),
+    );
+    let file = org.look("SELECT media_id FROM artifacts WHERE title = 'Marigold notes'");
+    let file = format!("/v1/media/{}", people::text(&file));
+    // It had been marked for the whole organization, and dave had been given it.
+    for (name, notes_open, draft_open) in [
+        ("alice", true, false),
+        ("bob", true, true),
+        ("carol", false, false),
+        ("dave", false, false),
+        ("frank", false, false),
+    ] {
+        let person = signed_in(&org, name);
+        for (path, open) in [(&notes, notes_open), (&draft, draft_open)] {
+            let read = org.read(path, &person).await;
+            assert_eq!(read.status, if open { 200 } else { 403 }, "{name}: {path}");
+        }
+        let sent = org.look(&format!(
+            "SELECT count(*) FROM media_uploads WHERE user_id = '{}'",
+            person.id
+        ));
+        let read = org.read(&file, &person).await;
+        let status = if notes_open || sent == 1 { 200 } else { 404 };
+        assert_eq!(read.status, status, "{name}: {file}");
+        assert_eq!(read.body == FILE, status == 200, "{name}");
+        let found = org.get("/v1/artifacts?q=marigold", &person).await;
+        assert_eq!(found, json!({"artifacts":[]}), "{name}");
+    }
+    let launch = artifact(&org, "Launch plan");
+    let carol = signed_in(&org, "carol");
+    org.read(&launch, &carol).await.is(200);
+}
+
+#[tokio::test]
+async fn an_invitation_from_before_lets_nobody_into_a_direct_message() {
+    let disk = before();
+    let org = with_apps(&disk);
+    let grace = org.redeem("code-grace", "grace phone", "app").await.is(200);
+    let grace = people::signed_in(&grace);
+    let rooms = org.get("/v1/rooms", &grace).await;
+    let names: Vec<_> = rooms["rooms"].as_array().unwrap().iter().collect();
+    assert_eq!(names.len(), 1, "{rooms}");
+    assert_eq!(names[0]["name"], "Launch");
+    let path = format!("/v1/rooms/{}/history", room(&org, "Pair in a group"));
+    org.read(&path, &grace).await.refused(403, "room_forbidden");
+}
+
+#[tokio::test]
+async fn an_app_from_before_keeps_everything_but_direct_messages() {
+    let disk = before();
+    let org = disk.open();
+    let alice = signed_in(&org, "alice");
+    let path = |name: &str| format!("/v1/rooms/{}/history", room(&org, name));
+    let read = org.read(&path("Pair in a group"), &alice).await;
+    read.refused(403, "app_update_required");
+    org.read("/v1/dms", &alice)
+        .await
+        .refused(403, "app_update_required");
+    let group = org.get(&path("Launch"), &alice).await;
+    assert!(!group["messages"].as_array().unwrap().is_empty());
+    let rooms = org.get("/v1/rooms", &alice).await;
+    let kinds = rooms["rooms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|room| &room["kind"]);
+    assert_eq!(kinds.collect::<Vec<_>>(), ["group"]);
 }

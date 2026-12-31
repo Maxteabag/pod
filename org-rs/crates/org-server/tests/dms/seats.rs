@@ -1,0 +1,382 @@
+use super::*;
+
+/// The Host of alice asks for this agent.
+async fn ask(two: &Two, host: &Person, agent: &str) -> Reply {
+    let agent = json!({ "agent_name": agent });
+    two.org
+        .post(&two.path("/agents/request"), host, agent)
+        .await
+}
+
+async fn answer(two: &Two, who: &Person, seat: &Value, answer: Value) -> Reply {
+    let path = two.path(&format!("/agents/{}/answer", text(&seat["seat_id"])));
+    two.org.post(&path, who, answer).await
+}
+
+async fn remove(two: &Two, who: &Person, seat: &Value) -> Reply {
+    let path = two.path(&format!("/agents/{}", text(&seat["seat_id"])));
+    two.org.ask("DELETE", &path, who).send("").await
+}
+
+async fn agents(two: &Two, who: &Person) -> Vec<Value> {
+    let agents = two.org.get(&two.path("/agents"), who).await;
+    let agents = agents["agents"].as_array().unwrap().iter();
+    agents
+        .map(|seat| json!([seat["agent_name"], seat["state"]]))
+        .collect()
+}
+
+#[tokio::test]
+async fn an_agent_asks_and_its_owner_answers_in_an_app() {
+    let two = Two::new().await;
+    let Two {
+        org, alice, bob, ..
+    } = &two;
+    let host = org.host(alice).await;
+    two.say(bob, "before").await;
+    let mut hers = org.listen(EVENTS, alice, "").await;
+    let mut his = org.listen(EVENTS, bob, "").await;
+    let asked = ask(&two, &host, "agent-alice").await.is(201);
+    assert_eq!(
+        (&asked["state"], &asked["owner_display_name"]),
+        (&json!("requested"), &json!("alice"))
+    );
+    // Asking once more is the same question.
+    let again = ask(&two, &host, "agent-alice").await.is(201);
+    assert_eq!(again, asked);
+    assert_eq!(hers.next("dm_updated").await.data["change"], "agents");
+    let history = org.read(&two.path("/history"), &host).await;
+    history.refused(403, "room_forbidden");
+    // The question is alice's. bob does not see it, and cannot answer it either way.
+    assert_eq!(
+        agents(&two, alice).await,
+        [json!(["agent-alice", "requested"])]
+    );
+    assert_eq!(agents(&two, bob).await, Vec::<Value>::new());
+    let yes = json!({"answer":"yes"});
+    answer(&two, bob, &asked, yes.clone())
+        .await
+        .refused(404, "seat_not_found");
+    remove(&two, bob, &asked)
+        .await
+        .refused(404, "seat_not_found");
+    answer(&two, &host, &asked, yes.clone())
+        .await
+        .refused(403, "room_forbidden");
+    answer(&two, alice, &asked, json!({"answer":"maybe"}))
+        .await
+        .refused(400, "invalid_answer");
+
+    two.say(bob, "while it asked").await;
+    let sits = answer(&two, alice, &asked, yes.clone()).await.is(200);
+    assert_eq!(
+        (&sits["state"], &sits["from_seq"]),
+        (&json!("active"), &json!(2))
+    );
+    answer(&two, alice, &asked, yes)
+        .await
+        .refused(409, "seat_answered");
+    assert_eq!(his.next("room_notice").await.data["notice"], "message");
+    assert_eq!(his.next("dm_updated").await.data["change"], "agents");
+    assert_eq!(agents(&two, bob).await, [json!(["agent-alice", "active"])]);
+    // Once it sits there, there is nothing to ask for.
+    assert_eq!(ask(&two, &host, "agent-alice").await.is(200), sits);
+
+    let new = two.say(bob, "after").await;
+    assert_eq!(two.history(&host, "").await, ["after"]);
+    let mut events = org.listen(&two.path("/events"), &host, "0").await;
+    assert_eq!(events.next("message").await.data, new);
+}
+
+#[tokio::test]
+async fn a_no_is_told_to_nobody_else_and_the_agent_may_ask_again() {
+    let two = Two::new().await;
+    let Two {
+        org, alice, bob, ..
+    } = &two;
+    let host = org.host(alice).await;
+    let mut his = org.listen(EVENTS, bob, "").await;
+    let asked = ask(&two, &host, "agent-alice").await.is(201);
+    let declined = answer(&two, alice, &asked, json!({"answer":"no"}))
+        .await
+        .is(200);
+    assert_eq!(declined["state"], "declined");
+    assert_eq!(agents(&two, alice).await, Vec::<Value>::new());
+    let said = two.say(alice, "hello").await;
+    assert_eq!(his.next("room_notice").await.data["seq"], said["seq"]);
+    let again = ask(&two, &host, "agent-alice").await.is(201);
+    assert_ne!(again["seat_id"], asked["seat_id"]);
+    // alice lets it in without looking for the question first. That is an answer to it.
+    let sits = two.seat(alice, &host, "agent-alice", "new").await;
+    assert_eq!(sits["seat_id"], again["seat_id"]);
+    let path = two.path("/agents");
+    let seat = json!({"host_id":host.device,"agent_name":"agent-alice","history":"all"});
+    let same = org.post(&path, alice, seat).await.is(200);
+    assert_eq!(same["history"], "new", "inviting it again opens no more");
+}
+
+#[tokio::test]
+async fn only_an_agent_of_ones_own_live_host_is_let_in() {
+    let two = Two::new().await;
+    let Two {
+        org,
+        carol,
+        alice,
+        bob,
+        ..
+    } = &two;
+    let host = org.host(alice).await;
+    let theirs = org.host(bob).await;
+    let runner = org.runner(carol, "runner", &[]).await;
+    let invite = |host: &str, more: Value| {
+        let mut seat = json!({"host_id":host,"agent_name":"agent-alice"});
+        merge(&mut seat, more);
+        let (org, path, alice) = (org.clone(), two.path("/agents"), alice.clone());
+        async move { org.post(&path, &alice, seat).await }
+    };
+    for host in ["hst_unknown", &theirs.device, &runner.device] {
+        invite(host, json!({})).await.refused(404, "host_not_found");
+    }
+    for (more, code) in [
+        (json!({"agent_name":" "}), "invalid_agent_name"),
+        (json!({"agent_name":"x".repeat(81)}), "invalid_agent_name"),
+        (json!({"history":"some"}), "invalid_history"),
+    ] {
+        invite(&host.device, more).await.refused(400, code);
+    }
+    // One that belongs to a group is run by others too, and one that was taken away by nobody.
+    let shared = org.host(alice).await;
+    org.sql(&format!(
+        "INSERT INTO managed_hosts (id, org_id, group_slug, host_name, host_url, created_at_ms,
+                                    updated_at_ms)
+         VALUES ('{}', 'x', 'team', 'shared', 'http://127.0.0.1:0', 0, 0)",
+        shared.device
+    ));
+    let refused = invite(&shared.device, json!({})).await;
+    refused.refused(404, "host_not_found");
+    invite(&host.device, json!({})).await.is(201);
+    assert_eq!(agents(&two, bob).await.len(), 1);
+    org.sql(&format!(
+        "UPDATE tokens SET revoked = 1 WHERE host_id = '{}'",
+        host.device
+    ));
+    invite(&host.device, json!({"agent_name":"agent-alice-2"}))
+        .await
+        .refused(404, "host_not_found");
+    // What cannot read any more is not shown as if it did.
+    assert_eq!(agents(&two, bob).await, Vec::<Value>::new());
+}
+
+#[tokio::test]
+async fn an_agent_sees_what_came_after_it_unless_it_is_shown_all() {
+    let two = Two::new().await;
+    let Two {
+        org, alice, bob, ..
+    } = &two;
+    let (new, all) = (org.host(alice).await, org.host(alice).await);
+    let old = two.say(bob, "old").await;
+    let scope = format!("room:{}", two.room);
+    let publish = |title: &str| json!({"title":title,"content":title,"scope":scope});
+    let artifact = org.post("/v1/artifacts", bob, publish("old")).await.is(201);
+    let artifact = format!("/v1/artifacts/{}", text(&artifact["id"]));
+    let upload = format!("/v1/media?room_id={}", two.room);
+    let file = org.ask("POST", &upload, bob).send("old").await.is(201);
+    let file = format!("/v1/media/{}", text(&file["media_id"]));
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    two.seat(alice, &new, "agent-alice", "new").await;
+    two.seat(alice, &all, "agent-alice", "all").await;
+    let fresh = org
+        .post("/v1/artifacts", bob, publish("fresh"))
+        .await
+        .is(201);
+    two.say(bob, "fresh").await;
+
+    assert_eq!(two.history(&all, "").await, ["old", "fresh"]);
+    for query in ["", "?tail=1", "?after_seq=0", "?before_seq=100"] {
+        assert_eq!(two.history(&new, query).await, ["fresh"], "{query}");
+    }
+    for (path, code) in [(&artifact, "room_forbidden"), (&file, "media_forbidden")] {
+        assert_eq!(org.read(path, &all).await.status, 200);
+        org.read(path, &new).await.refused(403, code);
+    }
+    let list = |who: &Person| {
+        let (org, path, who) = (
+            org.clone(),
+            format!("/v1/artifacts?scope={scope}"),
+            who.clone(),
+        );
+        async move {
+            let found = org.get(&path, &who).await;
+            let found = found["artifacts"].as_array().unwrap().iter();
+            found
+                .map(|artifact| text(&artifact["title"]))
+                .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(list(&all).await, ["fresh", "old"]);
+    assert_eq!(list(&new).await, ["fresh"]);
+    // What it missed before it came is not told to it later either.
+    let mut events = org.listen(EVENTS, &new, "0").await;
+    let first = events.next("dm_updated").await;
+    assert_eq!(first.data["change"], "agents");
+    let mut seen = Vec::new();
+    while seen.last() != Some(&fresh["id"]) {
+        let event = events.event().await.unwrap();
+        assert_ne!(event.data["seq"], old["seq"]);
+        seen.push(event.data["artifact_id"].clone());
+    }
+    let listed = two.listed(&new).await;
+    assert_eq!(listed["last_message"]["preview"], "fresh");
+    for field in ["last_read_seq", "unread", "settings"] {
+        assert_eq!(
+            listed[field],
+            Value::Null,
+            "{field} is not for a Host to know"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_host_with_two_agents_sees_what_the_first_of_them_sees() {
+    let two = Two::new().await;
+    let Two {
+        org, alice, bob, ..
+    } = &two;
+    let host = org.host(alice).await;
+    two.say(bob, "one").await;
+    let first = two.seat(alice, &host, "agent-alice", "new").await;
+    two.say(bob, "two").await;
+    let second = two.seat(alice, &host, "agent-alice-2", "new").await;
+    two.say(bob, "three").await;
+    assert_eq!(two.history(&host, "").await, ["two", "three"]);
+    // A stream that is open does not go on with more than is open to it now.
+    let mut events = org.listen(&two.path("/events"), &host, "0").await;
+    assert_eq!(events.next("message").await.data["body"], "two");
+    remove(&two, bob, &first).await.is(200);
+    assert_eq!(two.history(&host, "").await, ["three"]);
+    assert_eq!(events.next("message").await.data["body"], "three");
+    let gone = json!({"body":"x","from_agent":"agent-alice"});
+    two.post(&host, gone)
+        .await
+        .refused(403, "agent_seat_required");
+    remove(&two, alice, &second).await.is(200);
+    events.ended().await;
+    org.read(&two.path("/history"), &host)
+        .await
+        .refused(403, "room_forbidden");
+}
+
+#[tokio::test]
+async fn either_of_the_two_or_the_host_itself_sends_an_agent_away() {
+    let two = Two::new().await;
+    let Two {
+        org, alice, bob, ..
+    } = &two;
+    let host = org.host(alice).await;
+    let other = org.host(alice).await;
+    two.seat(alice, &other, "agent-alice", "all").await;
+    for (n, who) in [alice, bob, &host].into_iter().enumerate() {
+        let seat = two.seat(alice, &host, "agent-alice", "all").await;
+        // Another Host of the same owner has no say in it.
+        remove(&two, &other, &seat)
+            .await
+            .refused(404, "seat_not_found");
+        let gone = remove(&two, who, &seat).await.is(200);
+        assert_eq!(
+            (&gone["state"], &gone["removed_by"]),
+            (&json!("removed"), &json!(who.id))
+        );
+        if n < 2 {
+            assert_eq!(remove(&two, who, &seat).await.is(200), gone);
+        }
+        org.read(&two.path("/history"), &host)
+            .await
+            .refused(403, "room_forbidden");
+    }
+    assert_eq!(agents(&two, bob).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_host_that_opens_a_direct_message_only_asks() {
+    let two = Two::new().await;
+    let Two {
+        org, carol, alice, ..
+    } = &two;
+    let host = org.host(alice).await;
+    let body = json!({"user_id":carol.id});
+    org.post(DMS, &host, body)
+        .await
+        .refused(400, "agent_name_required");
+    let body = json!({"user_id":carol.id,"agent_name":"agent-alice"});
+    let asked = org.post(DMS, &host, body.clone()).await.is(202);
+    assert_eq!(
+        (&asked["asked"], &asked["seat"]["state"]),
+        (&json!(true), &json!("requested"))
+    );
+    assert_eq!(asked["peer"]["user_id"], carol.id.as_str());
+    assert_eq!(org.post(DMS, &host, body).await.is(202), asked);
+    let history = format!("/v1/rooms/{}/history", text(&asked["room_id"]));
+    org.read(&history, &host)
+        .await
+        .refused(403, "room_forbidden");
+    // carol does not learn that an agent of alice thought of her.
+    assert_eq!(org.get(DMS, carol).await, json!({"dms":[]}));
+    assert_eq!(org.get(DMS, &host).await, json!({"dms":[]}));
+    let runner = org.runner(carol, "runner", &[]).await;
+    let body = json!({"user_id":alice.id,"agent_name":"agent"});
+    org.post(DMS, &runner, body)
+        .await
+        .refused(403, "person_required");
+}
+
+#[tokio::test]
+async fn an_agent_is_not_shown_more_than_the_device_that_lets_it_in() {
+    let two = Two::new().await;
+    let Two {
+        org,
+        carol,
+        alice,
+        bob,
+        ..
+    } = &two;
+    two.say(bob, "before").await;
+    let phone = format!("/v1/devices/{}", alice.device);
+    let new = org.again(carol, "alice", "alice new phone", "app").await;
+    org.ask("DELETE", &phone, carol).send("").await;
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    org.post(FRESH, &new, json!({})).await.is(200);
+    two.say(bob, "after").await;
+    let host = org.host(&new).await;
+    let seat = two.seat(&new, &host, "agent-alice", "all").await;
+    assert_eq!(
+        (&seat["history"], &seat["from_seq"]),
+        (&json!("all"), &json!(1))
+    );
+    assert_eq!(two.history(&host, "").await, ["after"]);
+    assert_eq!(two.history(bob, "").await, ["before", "after"]);
+}
+
+#[tokio::test]
+async fn a_group_room_has_no_seats() {
+    let two = Two::new().await;
+    let Two {
+        org, alice, bob, ..
+    } = &two;
+    let host = org.host(alice).await;
+    let group = json!({"name":"team","member_user_ids":[bob.id]});
+    let group = text(&org.post("/v1/rooms", alice, group).await.is(201)["room_id"]);
+    let agents = format!("/v1/rooms/{group}/agents");
+    let seat = json!({"host_id":host.device,"agent_name":"agent-alice"});
+    org.read(&agents, alice).await.refused(400, "dm_required");
+    org.post(&agents, alice, seat.clone())
+        .await
+        .refused(400, "dm_required");
+    org.post(&format!("{agents}/request"), &host, seat)
+        .await
+        .refused(400, "dm_required");
+    // Its agents write there as they always did.
+    let said = json!({"body":"x","from_agent":"agent-alice"});
+    org.post(&format!("/v1/rooms/{group}/messages"), &host, said)
+        .await
+        .is(201);
+}

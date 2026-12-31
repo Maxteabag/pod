@@ -1,0 +1,202 @@
+//! Every way to what is said and shown in a direct message.
+use super::org::{Org, Person, Reply};
+use super::scene::{Scene, WORD};
+use serde_json::{json, Value};
+
+enum Body {
+    None,
+    Json(Value),
+    File(&'static str),
+}
+
+pub struct Door {
+    pub method: &'static str,
+    /// As the router has it.
+    pub route: &'static str,
+    pub path: String,
+    header: Option<(&'static str, &'static str)>,
+    body: Body,
+    /// What it says to somebody who has no part in the conversation.
+    pub refusals: &'static [&'static str],
+    /// What it answers to alice, to bob, and to the Host of alice, whose agent is in the room.
+    pub opens: [u16; 3],
+    /// Whether what was said is behind it, for whom it opens.
+    pub shows: bool,
+}
+
+impl Door {
+    fn new(method: &'static str, route: &'static str, path: String, opens: [u16; 3]) -> Self {
+        Self {
+            method,
+            route,
+            path,
+            header: None,
+            body: Body::None,
+            refusals: &["room_forbidden"],
+            opens,
+            shows: false,
+        }
+    }
+
+    fn json(self, body: Value) -> Self {
+        Self {
+            body: Body::Json(body),
+            ..self
+        }
+    }
+
+    fn header(self, name: &'static str, value: &'static str) -> Self {
+        Self {
+            header: Some((name, value)),
+            ..self
+        }
+    }
+
+    fn says(self, refusals: &'static [&'static str]) -> Self {
+        Self { refusals, ..self }
+    }
+
+    fn shows(self) -> Self {
+        Self {
+            shows: true,
+            ..self
+        }
+    }
+
+    pub async fn knock(&self, org: &Org, who: &Person) -> Reply {
+        let mut ask = org.ask(self.method, &self.path, who);
+        if let Some((name, value)) = self.header {
+            ask = ask.header(name, value);
+        }
+        match &self.body {
+            Body::None => ask.send("").await,
+            Body::Json(body) => ask.json(body.clone()).await,
+            Body::File(bytes) => ask.header("content-type", "text/plain").send(*bytes).await,
+        }
+    }
+}
+
+/// All of them, for somebody who has this Host. The last ones end what the others need.
+pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
+    let Scene {
+        room,
+        plan,
+        notes,
+        file,
+        seat,
+        asked,
+        ..
+    } = scene;
+    let in_room = |method, route: &'static str, opens| {
+        let path = route.replace("{id}", room);
+        Door::new(method, route, path, opens)
+    };
+    let history = |query: &str, opens| {
+        let path = format!("/v1/rooms/{room}/history{query}");
+        Door::new("GET", "/v1/rooms/{id}/history", path, opens)
+    };
+    let artifact = |id: &str, more: &str| {
+        let path = format!("/v1/artifacts/{id}{more}");
+        let route = match more {
+            "" => "/v1/artifacts/{id}",
+            "/revisions" => "/v1/artifacts/{id}/revisions",
+            _ => "/v1/artifacts/{id}/revisions/{rev}",
+        };
+        Door::new("GET", route, path, [200; 3])
+    };
+    let publish = |scope: String, opens| {
+        let door = Door::new("POST", "/v1/artifacts", "/v1/artifacts".to_string(), opens);
+        door.json(json!({"title":WORD,"content":WORD,"scope":scope,"source_room_id":room}))
+    };
+    let messages = "/v1/rooms/{id}/messages";
+    let events = "/v1/rooms/{id}/events";
+    let path = |rest: &str| format!("/v1/rooms/{room}{rest}");
+    let mut upload = Door::new(
+        "POST",
+        "/v1/media",
+        format!("/v1/media?room_id={room}"),
+        [201; 3],
+    );
+    upload.body = Body::File("more marigold\n");
+    vec![
+        history("", [200; 3]).shows(),
+        history("?after_seq=0", [200; 3]).shows(),
+        history("?before_seq=1000000", [200; 3]).shows(),
+        history("?tail=1", [200; 3]).shows(),
+        history("?tail=1&after_seq=0", [400; 3]),
+        in_room("GET", events, [200; 3]),
+        in_room("GET", events, [200; 3]).header("last-event-id", "0"),
+        in_room("POST", messages, [201, 201, 403]).json(json!({"body":WORD})),
+        in_room("POST", messages, [400, 400, 201])
+            .json(json!({"body":WORD,"from_agent":"agent-alice"})),
+        in_room("PUT", "/v1/rooms/{id}/read", [200, 200, 403]).json(json!({"seq":1})),
+        in_room("PATCH", "/v1/rooms/{id}/settings", [200, 200, 403]).json(json!({"notify":"none"})),
+        in_room("POST", "/v1/rooms/{id}/stop", [200; 3]),
+        in_room("POST", "/v1/rooms/{id}/resume", [200, 200, 403]),
+        in_room("GET", "/v1/rooms/{id}/agents", [200; 3]),
+        in_room("POST", "/v1/rooms/{id}/agents", [201, 201, 403])
+            .json(json!({"host_id":host,"agent_name":"agent-new","history":"all"})),
+        in_room("POST", "/v1/rooms/{id}/agents/request", [403, 403, 201])
+            .json(json!({"agent_name":"agent-new-2"})),
+        artifact(plan, "").shows(),
+        artifact(notes, "").shows(),
+        artifact(plan, "/revisions"),
+        artifact(plan, "/revisions/1").shows(),
+        Door::new(
+            "PUT",
+            "/v1/artifacts/{id}",
+            format!("/v1/artifacts/{plan}"),
+            [200; 3],
+        )
+        .json(json!({"content":WORD,"expected_revision":2})),
+        publish(format!("room:{room}"), [201; 3]),
+        // Whoever may not enter the room is not told how to publish from it.
+        publish("org".to_string(), [400; 3]).says(&["room_forbidden", "forbidden"]),
+        publish("private".to_string(), [400; 3]),
+        Door::new(
+            "GET",
+            "/v1/artifacts",
+            format!("/v1/artifacts?scope=room:{room}&q={WORD}"),
+            [200; 3],
+        )
+        .shows(),
+        Door::new(
+            "GET",
+            "/v1/media/{id}",
+            format!("/v1/media/{file}"),
+            [200; 3],
+        )
+        .says(&["media_forbidden"])
+        .shows(),
+        upload,
+        Door::new(
+            "GET",
+            "/v1/dms/search",
+            format!("/v1/dms/search?q={WORD}&room_id={room}"),
+            [200, 200, 403],
+        )
+        .shows(),
+        // Whoever has a front desk cannot show it there either.
+        Door::new(
+            "POST",
+            "/v1/front-desk",
+            "/v1/front-desk".to_string(),
+            [400, 403, 403],
+        )
+        .json(json!({"desk_id":"desk","group_slug":"team","artifact_ids":[plan]}))
+        .says(&["desk_forbidden", "forbidden"]),
+        Door::new(
+            "POST",
+            "/v1/rooms/{id}/agents/{seat}/answer",
+            path(&format!("/agents/{asked}/answer")),
+            [200, 404, 403],
+        )
+        .json(json!({"answer":"yes"})),
+        Door::new(
+            "DELETE",
+            "/v1/rooms/{id}/agents/{seat}",
+            path(&format!("/agents/{seat}")),
+            [200; 3],
+        ),
+    ]
+}

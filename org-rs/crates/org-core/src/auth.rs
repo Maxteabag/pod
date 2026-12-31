@@ -427,7 +427,11 @@ impl Session {
     /// The member themselves, in an app of theirs that may read their direct messages. Neither a
     /// Host nor a device that somebody else let in stands for a person.
     pub fn person(&self, conn: &Connection) -> Result<Principal, ApiError> {
-        let p = Self::require_app(self.principal(conn)?)?;
+        Self::require_person(self.principal(conn)?)
+    }
+
+    pub fn require_person(p: Principal) -> Result<Principal, ApiError> {
+        let p = Self::require_app(p)?;
         if p.private_from_ms.is_none() {
             return Err(device_not_approved());
         }

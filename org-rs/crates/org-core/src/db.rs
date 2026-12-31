@@ -528,11 +528,16 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
         &[
             // When set, only this member hears it.
             "ALTER TABLE org_events ADD COLUMN audience_user_id TEXT",
+            // Who may read a room only from some moment on does not hear what was before.
+            "ALTER TABLE org_events ADD COLUMN at_ms INTEGER",
+            // What the server made it as. Nobody else says so of an artifact.
+            "ALTER TABLE artifacts ADD COLUMN artifact_kind TEXT",
             // For devices.private_from_ms of a device that signs in by this issuer.
             "ALTER TABLE login_issuers ADD COLUMN private_from_ms INTEGER DEFAULT 0",
         ],
     )?;
     tx.execute_batch(include_str!("people.sql"))?;
+    crate::rooms::migrate(&tx)?;
     tx.commit()?;
     Ok(())
 }

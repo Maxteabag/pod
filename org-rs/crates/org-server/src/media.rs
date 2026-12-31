@@ -1,6 +1,7 @@
-//! The files that artifacts show. An upload is the bytes themselves; the answer names them.
+//! The files that artifacts show. An upload is the bytes themselves; the answer names them. One that
+//! was sent to a room is that room's, and nothing but the room opens it.
 use axum::body::{Body, Bytes};
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::header::{
     CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, ETAG, IF_NONE_MATCH, X_CONTENT_TYPE_OPTIONS,
 };
@@ -11,8 +12,10 @@ use axum::{Json, Router};
 use futures_util::{stream, StreamExt};
 use org_core::auth::Session;
 use org_core::media::{Received, MAX_MEDIA_BYTES};
+use org_core::rooms::{self, Kind};
 use org_core::{artifacts, now_ms, record_audit, ApiError, AppState, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use tokio::io::AsyncReadExt;
@@ -30,16 +33,30 @@ pub(crate) struct Media {
     pub sha256: String,
     pub size_bytes: u64,
     pub content_type: String,
+    /// The room that it was sent to, if it was sent to one.
+    pub room_id: Option<String>,
+    created_at: i64,
 }
 
 pub(crate) fn not_found() -> ApiError {
     ApiError::not_found("media_not_found", "media not found")
 }
 
+fn forbidden() -> ApiError {
+    ApiError::forbidden(
+        "media_forbidden",
+        "this file belongs to a room that you are not in",
+    )
+}
+
 pub(crate) fn load(conn: &Connection, id: &str) -> Result<Option<Media>, ApiError> {
     let found = conn
         .prepare_cached(
-            "SELECT id, sha256, size_bytes, content_type FROM media_blobs WHERE id = ?1",
+            "SELECT id, sha256, size_bytes, content_type, NULL, created_at FROM media_blobs
+             WHERE id = ?1
+             UNION ALL
+             SELECT id, sha256, size_bytes, content_type, room_id, created_at FROM room_media
+             WHERE id = ?1",
         )?
         .query_row([id], |row| {
             Ok(Media {
@@ -47,44 +64,67 @@ pub(crate) fn load(conn: &Connection, id: &str) -> Result<Option<Media>, ApiErro
                 sha256: row.get(1)?,
                 size_bytes: row.get(2)?,
                 content_type: row.get(3)?,
+                room_id: row.get(4)?,
+                created_at: row.get(5)?,
             })
         })
         .optional()?;
     Ok(found)
 }
 
+/// Whether the caller sees what was sent to this room at this time. That they sent it themselves,
+/// or that an artifact elsewhere names it, opens nothing.
+fn check_room(
+    conn: &Connection,
+    principal: &Principal,
+    room: &str,
+    sent_at: i64,
+) -> Result<(), ApiError> {
+    let access =
+        rooms::room_access(conn, principal, room).map_err(|err| match err.code.as_str() {
+            "room_forbidden" => forbidden(),
+            // On a device of their own they are told what is the matter with it.
+            _ => err,
+        })?;
+    if !access.since.admits(None, sent_at) {
+        return Err(forbidden());
+    }
+    Ok(())
+}
+
 /// The file, if the caller may read it: they sent it, or they may read an artifact that shows it.
 /// What no artifact shows is open to every member who was given its ID. Nobody is told that there
-/// is a file they may not read.
+/// is a file they may not read, but for one that belongs to a room.
 pub(crate) fn readable(
     conn: &Connection,
     principal: &Principal,
     id: &str,
 ) -> Result<Option<Media>, ApiError> {
+    let Some(media) = load(conn, id)? else {
+        return Ok(None);
+    };
+    if let Some(room) = &media.room_id {
+        check_room(conn, principal, room, media.created_at)?;
+        return Ok(Some(media));
+    }
     let sent = conn
         .prepare_cached("SELECT 1 FROM media_uploads WHERE media_id = ?1 AND user_id = ?2")?
         .exists([id, &principal.user_id])?;
     if sent {
-        return load(conn, id);
+        return Ok(Some(media));
     }
-    let mut stmt = conn.prepare_cached(
-        "SELECT a.id, a.scope, a.owner_user_id
-         FROM artifact_media m JOIN artifacts a ON a.id = m.artifact_id WHERE m.media_id = ?1",
-    )?;
+    let mut stmt =
+        conn.prepare_cached("SELECT artifact_id FROM artifact_media WHERE media_id = ?1")?;
     let mut rows = stmt.query([id])?;
     let mut shown = false;
     while let Some(row) = rows.next()? {
-        let (artifact, scope, owner): (String, String, String) =
-            (row.get(0)?, row.get(1)?, row.get(2)?);
-        if artifacts::may_read(conn, principal, &artifact, &scope, &owner)? {
-            return load(conn, id);
+        if artifacts::is_readable(conn, principal, &row.get::<_, String>(0)?)? {
+            return Ok(Some(media));
         }
         shown = true;
     }
-    if shown || principal.is_external_guest() {
-        return Ok(None);
-    }
-    load(conn, id)
+    let open = !shown && !principal.is_external_guest();
+    Ok(open.then_some(media))
 }
 
 /// The IDs of files that a text names, wherever in it they are.
@@ -97,7 +137,16 @@ pub(crate) fn named_in(text: &str) -> BTreeSet<&str> {
         .collect()
 }
 
-fn authorize_upload(principal: &Principal) -> Result<(), ApiError> {
+fn authorize_upload(
+    conn: &Connection,
+    principal: &Principal,
+    room: Option<&str>,
+) -> Result<(), ApiError> {
+    if let Some(room) = room {
+        if rooms::room_access(conn, principal, room)?.kind == Kind::Dm {
+            rooms::require_open(conn, room, &principal.user_id)?;
+        }
+    }
     if principal.is_external_guest() {
         return Err(ApiError::forbidden(
             "guest_forbidden",
@@ -172,15 +221,76 @@ pub(crate) fn name(
     Ok(id)
 }
 
+/// Notes down who sent the file, among those of the organization.
+fn send(
+    conn: &Connection,
+    principal: &Principal,
+    received: &Received,
+    content_type: &str,
+) -> Result<String, ApiError> {
+    let id = name(conn, received, content_type)?;
+    conn.execute(
+        "INSERT OR IGNORE INTO media_uploads (media_id, user_id) VALUES (?1, ?2)",
+        [&id, &principal.user_id],
+    )?;
+    let said = json!({
+        "sha256": received.sha256,
+        "size_bytes": received.size_bytes,
+        "content_type": content_type,
+    });
+    let who = Some(principal.user_id.as_str());
+    record_audit(conn, who, "media.upload", &id, "success", &said)?;
+    Ok(id)
+}
+
+/// Notes down the file as one of a room. It gets an ID of its own, whatever else has the same bytes,
+/// and the log of actions does not say what the bytes are.
+fn send_to_room(
+    conn: &Connection,
+    principal: &Principal,
+    received: &Received,
+    content_type: &str,
+    room: &str,
+) -> Result<String, ApiError> {
+    let id = format!("med_{}", uuid::Uuid::new_v4().simple());
+    conn.execute(
+        "INSERT INTO room_media (id, room_id, user_id, sha256, size_bytes, content_type, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            id,
+            room,
+            principal.user_id,
+            received.sha256,
+            received.size_bytes,
+            content_type,
+            now_ms()
+        ],
+    )?;
+    let who = Some(principal.user_id.as_str());
+    let said = json!({ "room_id": room });
+    record_audit(conn, who, "media.upload", &id, "success", &said)?;
+    Ok(id)
+}
+
+#[derive(Deserialize)]
+struct UploadQuery {
+    /// The room that the file is for. Only those who read the room can open it.
+    room_id: Option<String>,
+}
+
 async fn upload(
     State(state): State<AppState>,
     session: Session,
+    Query(query): Query<UploadQuery>,
     headers: HeaderMap,
     body: Body,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let room = query.room_id.as_deref();
     // Nothing is taken in from somebody who may not send it, nor what is too large by its own
     // account.
-    session.read(&state.db, |_, principal| authorize_upload(&principal))?;
+    session.read(&state.db, |conn, principal| {
+        authorize_upload(conn, &principal, room)
+    })?;
     let content_type = content_type(&headers)?;
     let declared = headers
         .get(CONTENT_LENGTH)
@@ -205,47 +315,28 @@ async fn upload(
     }
     let received = upload.finish().await?;
 
-    let media = session.write(&state.db, |conn, principal| {
-        authorize_upload(&principal)?;
-        let id = name(conn, &received, &content_type)?;
-        conn.execute(
-            "INSERT OR IGNORE INTO media_uploads (media_id, user_id) VALUES (?1, ?2)",
-            [&id, &principal.user_id],
-        )?;
-        let media = Media {
-            id,
-            sha256: received.sha256.clone(),
-            size_bytes: received.size_bytes,
-            content_type,
-        };
-        record_audit(
-            conn,
-            Some(&principal.user_id),
-            "media.upload",
-            &media.id,
-            "success",
-            &json!({
-                "sha256": media.sha256,
-                "size_bytes": media.size_bytes,
-                "content_type": media.content_type,
-            }),
-        )?;
-        // Before the commit, so that there is never a name without its file.
-        state.media.keep(received)?;
-        Ok(media)
-    })?;
-
     // The same answer whether the bytes were there already or not: that somebody else sent them
     // is not for the caller to know.
-    Ok((
-        StatusCode::CREATED,
-        Json(json!({
-            "media_id": media.id,
-            "sha256": media.sha256,
-            "size_bytes": media.size_bytes,
-            "content_type": media.content_type,
-        })),
-    ))
+    let mut answer = json!({
+        "sha256": received.sha256,
+        "size_bytes": received.size_bytes,
+        "content_type": content_type,
+    });
+    let id = session.write(&state.db, |conn, principal| {
+        authorize_upload(conn, &principal, room)?;
+        let id = match room {
+            Some(room) => send_to_room(conn, &principal, &received, &content_type, room)?,
+            None => send(conn, &principal, &received, &content_type)?,
+        };
+        // Before the commit, so that there is never a name without its file.
+        state.media.keep(received)?;
+        Ok(id)
+    })?;
+    answer["media_id"] = json!(id);
+    if room.is_some() {
+        answer["room_id"] = json!(room);
+    }
+    Ok((StatusCode::CREATED, Json(answer)))
 }
 
 /// Removes the row of a file that nobody refers to any more: no artifact, no sender and no member
@@ -271,9 +362,12 @@ pub(crate) fn discard(state: &AppState, sha256: Option<String>) -> Result<(), Ap
         return Ok(());
     };
     state.db.write(|conn| {
-        // Somebody may have sent the same bytes since.
+        // Somebody may have sent the same bytes since, or have sent them to a room.
         let named = conn
-            .prepare_cached("SELECT 1 FROM media_blobs WHERE sha256 = ?1")?
+            .prepare_cached(
+                "SELECT 1 FROM media_blobs WHERE sha256 = ?1
+                 UNION ALL SELECT 1 FROM room_media WHERE sha256 = ?1",
+            )?
             .exists([&sha256])?;
         if !named {
             state.media.remove(&sha256)?;

@@ -7,7 +7,9 @@ use axum::http::{request::Builder, HeaderMap, Request};
 use axum::Router;
 use futures_util::StreamExt;
 use org_core::AppState;
+use rusqlite::Connection;
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use tower::ServiceExt;
 
@@ -107,7 +109,13 @@ impl Ask {
         let response = self.app.oneshot(request).await.unwrap();
         let status = response.status().as_u16();
         let headers = response.headers().clone();
-        let body = to_bytes(response.into_body(), LIMIT).await.unwrap();
+        let kind = headers.get("content-type").map(|kind| kind.as_bytes());
+        // A stream has no end to wait for.
+        let body = if kind == Some(b"text/event-stream") {
+            Bytes::new()
+        } else {
+            to_bytes(response.into_body(), LIMIT).await.unwrap()
+        };
         Reply {
             status,
             headers,
@@ -288,6 +296,18 @@ impl Org {
         run.unwrap();
     }
 
+    /// Why the database itself does not do this.
+    pub fn refuses(&self, sql: &str) -> String {
+        let run = self.state.db.with_conn(|conn| Ok(conn.execute_batch(sql)));
+        run.unwrap().expect_err(sql).to_string()
+    }
+
+    /// Every row of the database.
+    pub fn rows(&self) -> BTreeSet<String> {
+        let rows = self.state.db.with_conn(|conn| Ok(rows(conn, conn)));
+        rows.unwrap()
+    }
+
     /// One value from the database, as JSON.
     pub fn look(&self, sql: &str) -> Value {
         let found = self.state.db.with_conn(|conn| {
@@ -297,6 +317,27 @@ impl Org {
         });
         serde_json::from_str::<Value>(&found.unwrap()).unwrap()[0].take()
     }
+}
+
+fn texts(conn: &Connection, sql: &str) -> Vec<String> {
+    let mut stmt = conn.prepare(sql).unwrap();
+    let rows = stmt.query_map([], |row| row.get(0)).unwrap();
+    rows.map(Result::unwrap).collect()
+}
+
+/// Every row of a database, by table, in the tables and columns that another one has.
+pub fn rows(conn: &Connection, other: &Connection) -> BTreeSet<String> {
+    let tables = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'";
+    let mut found = BTreeSet::new();
+    for table in texts(other, tables) {
+        let columns = format!("SELECT name FROM pragma_table_info('{table}')");
+        let named = texts(other, &columns).into_iter();
+        let named = named.map(|name| format!("'{name}=' || quote(\"{name}\")"));
+        let named = named.collect::<Vec<_>>().join(" || ' ' || ");
+        let sql = format!("SELECT '{table}: ' || {named} FROM \"{table}\"");
+        found.extend(texts(conn, &sql));
+    }
+    found
 }
 
 /// Who signed in, as the server answers it.

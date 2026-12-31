@@ -1,0 +1,310 @@
+//! Who may enter a room, and from when on they see what is in it. Everything that hangs on a room
+//! asks here: its messages and events, its files and artifacts, its agents and its calls. A direct
+//! message has a rule of its own, in which neither a role nor a group has any say.
+use crate::auth::{app_update_required, device_not_approved};
+use crate::devices::DeviceKind;
+use crate::{get_meta_conn, now_ms, set_meta_conn, ApiError, Principal};
+use axum::http::StatusCode;
+use rusqlite::{params, Connection, OptionalExtension};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Group,
+    /// A direct message, between two people.
+    Dm,
+}
+
+impl Kind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Group => "group",
+            Self::Dm => "dm",
+        }
+    }
+}
+
+/// Where the view of a room begins. What came before is closed to this reader.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Since {
+    /// The last message that is not theirs to see.
+    pub seq: i64,
+    pub ms: i64,
+}
+
+impl Since {
+    pub const START: Self = Self { seq: 0, ms: 0 };
+
+    /// Whether they see what happened at this time, or this message.
+    pub fn admits(self, message: Option<i64>, at_ms: i64) -> bool {
+        at_ms >= self.ms && message.is_none_or(|seq| seq > self.seq)
+    }
+}
+
+/// A room, as it is to somebody who may enter it.
+#[derive(Debug, Clone)]
+pub struct RoomAccess {
+    pub kind: Kind,
+    pub max_hops: i64,
+    pub stopped: bool,
+    pub is_guest: bool,
+    pub since: Since,
+}
+
+pub fn not_found() -> ApiError {
+    ApiError::not_found("room_not_found", "room not found")
+}
+
+pub fn forbidden() -> ApiError {
+    ApiError::forbidden("room_forbidden", "caller does not have access to this room")
+}
+
+struct Room {
+    kind: String,
+    group: Option<String>,
+    max_hops: i64,
+    stopped: bool,
+    /// Whether the caller is among its members, and there as a guest.
+    member: Option<bool>,
+}
+
+fn load(conn: &Connection, who: &Principal, room_id: &str) -> Result<Room, ApiError> {
+    conn.prepare_cached(
+        "SELECT r.kind, r.group_slug, r.max_hops, r.stopped, m.is_guest
+         FROM rooms r LEFT JOIN room_members m ON m.room_id = r.id AND m.user_id = ?2
+         WHERE r.id = ?1",
+    )?
+    .query_row([room_id, &who.user_id], |row| {
+        Ok(Room {
+            kind: row.get(0)?,
+            group: row.get(1)?,
+            max_hops: row.get(2)?,
+            stopped: row.get(3)?,
+            member: row.get(4)?,
+        })
+    })
+    .optional()?
+    .ok_or_else(not_found)
+}
+
+/// Lets the caller into the room, or says why not. There is one rule for each kind of room, so
+/// that what lets somebody into the one cannot let them into the other.
+pub fn room_access(
+    conn: &Connection,
+    who: &Principal,
+    room_id: &str,
+) -> Result<RoomAccess, ApiError> {
+    let room = load(conn, who, room_id)?;
+    let (kind, since) = match room.kind.as_str() {
+        "dm" => (Kind::Dm, direct(conn, who, room_id, room.member.is_some())?),
+        "group" => (Kind::Group, group(who, &room)?),
+        _ => return Err(forbidden()),
+    };
+    Ok(RoomAccess {
+        kind,
+        max_hops: room.max_hops,
+        stopped: room.stopped,
+        is_guest: who.is_external_guest() || room.member == Some(true),
+        since,
+    })
+}
+
+/// The members of a room, those of its group, and the administrators.
+fn group(who: &Principal, room: &Room) -> Result<Since, ApiError> {
+    if room.member.is_some() {
+        return Ok(Since::START);
+    }
+    if who.is_external_guest() {
+        return Err(ApiError::forbidden(
+            "room_forbidden",
+            "external guest is not assigned to this room",
+        ));
+    }
+    let of_group = room
+        .group
+        .as_deref()
+        .is_some_and(|slug| who.is_member_of(slug));
+    if who.is_org_admin() || of_group {
+        return Ok(Since::START);
+    }
+    Err(forbidden())
+}
+
+/// The two people, in apps of theirs, and the agents that one of them let in. Nobody else: no
+/// administrator, no group, and no Host for being its owner's.
+fn direct(
+    conn: &Connection,
+    who: &Principal,
+    room_id: &str,
+    member: bool,
+) -> Result<Since, ApiError> {
+    if !member || who.is_runner {
+        return Err(forbidden());
+    }
+    if let Some(host) = &who.host_id {
+        // The agents of a Host cannot be told apart by its token. It sees what the one of them
+        // sees that was let in first.
+        let (seq, ms): (Option<i64>, Option<i64>) = conn
+            .prepare_cached(
+                "SELECT min(from_seq), min(from_ms) FROM room_agents
+                 WHERE room_id = ?1 AND host_id = ?2 AND owner_user_id = ?3 AND state = 'active'",
+            )?
+            .query_row([room_id, host, &who.user_id], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?;
+        return match (seq, ms) {
+            (Some(seq), Some(ms)) => Ok(Since { seq, ms }),
+            _ => Err(forbidden()),
+        };
+    }
+    match (who.device_kind, who.private_from_ms) {
+        (DeviceKind::App, Some(ms)) => Ok(Since { seq: 0, ms }),
+        (DeviceKind::App, None) => Err(device_not_approved()),
+        (DeviceKind::Unknown, _) => Err(app_update_required()),
+        (DeviceKind::Host, _) => Err(forbidden()),
+    }
+}
+
+/// As [`room_access`], for whoever only wants to know whether. `None` for a caller who is refused,
+/// and for a room that is not there.
+pub fn entered(
+    conn: &Connection,
+    who: &Principal,
+    room_id: &str,
+) -> Result<Option<RoomAccess>, ApiError> {
+    match room_access(conn, who, room_id) {
+        Ok(access) => Ok(Some(access)),
+        Err(err) if matches!(err.status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND) => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
+/// What kind of room this is, if it is one of this organization.
+pub fn kind_of(conn: &Connection, room_id: &str) -> Result<Option<Kind>, ApiError> {
+    let kind: Option<String> = conn
+        .prepare_cached("SELECT kind FROM rooms WHERE id = ?1")?
+        .query_row([room_id], |row| row.get(0))
+        .optional()?;
+    Ok(match kind.as_deref() {
+        Some("group") => Some(Kind::Group),
+        // One that this server does not know is as closed as the closest that it does.
+        Some(_) => Some(Kind::Dm),
+        None => None,
+    })
+}
+
+/// The other person of a direct message.
+#[derive(Debug, Clone)]
+pub struct Peer {
+    pub user_id: String,
+    /// Whether they are still there to read it.
+    pub present: bool,
+}
+
+/// Who a direct message is with. `None` where it is not one between two people, which only one
+/// from before there were pairs can be.
+pub fn peer(conn: &Connection, room_id: &str, user_id: &str) -> Result<Option<Peer>, ApiError> {
+    let found = conn
+        .prepare_cached(
+            "SELECT other.id, EXISTS (SELECT 1 FROM room_members m
+                                      WHERE m.room_id = p.room_id AND m.user_id = other.id)
+             FROM dm_pairs p
+             JOIN users other ON other.id = CASE ?2 WHEN p.user_a THEN p.user_b ELSE p.user_a END
+             WHERE p.room_id = ?1 AND ?2 IN (p.user_a, p.user_b)",
+        )?
+        .query_row([room_id, user_id], |row| {
+            Ok(Peer {
+                user_id: row.get(0)?,
+                present: row.get(1)?,
+            })
+        })
+        .optional()?;
+    Ok(found)
+}
+
+/// Refuses to add to a direct message that nobody else is there to read. What is in it stays.
+pub fn require_open(conn: &Connection, room_id: &str, user_id: &str) -> Result<Peer, ApiError> {
+    let peer = peer(conn, room_id, user_id)?.ok_or_else(|| {
+        ApiError::conflict(
+            "room_read_only",
+            "this room is from before direct messages were between two people",
+        )
+    })?;
+    if !peer.present {
+        return Err(ApiError::conflict(
+            "peer_inactive",
+            "the other person has left the organization",
+        ));
+    }
+    Ok(peer)
+}
+
+/// The number of the last message of a room.
+pub fn last_seq(conn: &Connection, room_id: &str) -> Result<i64, ApiError> {
+    let seq = conn
+        .prepare_cached("SELECT coalesce(max(seq), 0) FROM room_messages WHERE room_id = ?1")?
+        .query_row([room_id], |row| row.get(0))?;
+    Ok(seq)
+}
+
+/// The one room of two people, and whether it was made just now. The writer is reserved, so of two
+/// who ask at once the second finds the room of the first.
+pub fn open_dm(conn: &Connection, by: &str, with: &str) -> Result<(String, bool), ApiError> {
+    let (a, b) = if by < with { (by, with) } else { (with, by) };
+    let found: Option<String> = conn
+        .prepare_cached("SELECT room_id FROM dm_pairs WHERE user_a = ?1 AND user_b = ?2")?
+        .query_row([a, b], |row| row.get(0))
+        .optional()?;
+    if let Some(room_id) = found {
+        return Ok((room_id, false));
+    }
+    let room_id = format!("room_{}", uuid::Uuid::new_v4().simple());
+    conn.execute(
+        "INSERT INTO rooms (id, name, kind, group_slug, max_hops, stopped, created_by, created_at)
+         VALUES (?1, 'Direct message', 'dm', NULL, 2, 0, ?2, ?3)",
+        params![room_id, by, now_ms()],
+    )?;
+    conn.execute(
+        "INSERT INTO dm_pairs (user_a, user_b, room_id) VALUES (?1, ?2, ?3)",
+        [a, b, &room_id],
+    )?;
+    for user in [a, b] {
+        conn.execute(
+            "INSERT INTO room_members (room_id, user_id, is_guest) VALUES (?1, ?2, 0)",
+            [&room_id, user],
+        )?;
+    }
+    Ok((room_id, true))
+}
+
+const PAIRED: &str = "dm_pairs_made";
+
+/// Takes over the direct rooms from before there were pairs. The newest between two members is
+/// theirs. Any other keeps the people it has and takes no new ones, for to turn it into another
+/// kind of room would open it to more.
+pub(crate) fn migrate(conn: &Connection) -> Result<(), ApiError> {
+    conn.execute_batch(include_str!("rooms.sql"))?;
+    if get_meta_conn(conn, PAIRED)?.is_none() {
+        conn.execute_batch(
+            "UPDATE rooms SET group_slug = NULL WHERE kind = 'dm' AND group_slug IS NOT NULL;
+             INSERT INTO dm_pairs (user_a, user_b, room_id)
+             SELECT a, b, id FROM (
+                 SELECT id, a, b,
+                        row_number() OVER (PARTITION BY a, b ORDER BY created_at DESC, id DESC) AS n
+                 FROM (
+                     SELECT r.id, r.created_at, min(m.user_id) AS a, max(m.user_id) AS b
+                     FROM rooms r JOIN room_members m ON m.room_id = r.id
+                     JOIN users u ON u.id = m.user_id
+                     WHERE r.kind = 'dm' GROUP BY r.id
+                     HAVING count(*) = 2 AND sum(m.is_guest = 0 AND u.active != 0
+                                                 AND u.role != 'external_guest') = 2))
+             WHERE n = 1;
+             -- What was made in one of them was marked for more readers than were in it.
+             UPDATE artifacts SET scope = 'room:' || source_room_id
+             WHERE scope != 'private' AND source_room_id IN (SELECT id FROM rooms WHERE kind = 'dm');",
+        )?;
+        set_meta_conn(conn, PAIRED, "1")?;
+    }
+    // Last, for they would refuse what is put right above.
+    conn.execute_batch(include_str!("dm_guards.sql"))?;
+    Ok(())
+}

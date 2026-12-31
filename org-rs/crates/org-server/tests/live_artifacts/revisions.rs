@@ -32,7 +32,7 @@ async fn a_new_artifact_carries_its_whole_state() {
             "sha256": sha256_hex(b"# One"), "revision": 1,
             "created_at": artifact["created_at"], "updated_at": artifact["created_at"],
             "created_by": alice.id, "updated_by": alice.id, "owner_user_id": alice.id,
-            "source_room_id": null, "source_agent": null,
+            "source_room_id": null, "source_agent": null, "artifact_kind": null,
         })
     );
 

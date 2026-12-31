@@ -3,6 +3,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
+use org_core::rooms::{self, Kind};
 use org_core::{
     bump_policy_revision_conn, load_user_groups, now_ms, people, random_token_hex, record_audit,
     sha256_hex, ApiError, AppState, DeviceKind, NewDevice, Role, UserProfile,
@@ -120,6 +121,14 @@ async fn create_invite(
                 "invalid_email",
                 "email must be non-empty",
             ));
+        }
+        for room in &req.room_ids {
+            if rooms::kind_of(conn, room)? == Some(Kind::Dm) {
+                return Err(ApiError::bad_request(
+                    "dm_invite_forbidden",
+                    "nobody is invited into a direct message",
+                ));
+            }
         }
         let existing = target(conn, email, false)?;
         validate_groups(&role, &req.groups)?;
@@ -442,10 +451,11 @@ fn apply_memberships(
     if !groups.is_empty() {
         bump_policy_revision_conn(conn)?;
     }
+    // An invitation from before that was refused may name a direct message. It is passed over.
     for room in rooms {
         conn.execute(
             "INSERT OR IGNORE INTO room_members (room_id,user_id,is_guest)
-             SELECT id,?1,?2 FROM rooms WHERE id = ?3",
+             SELECT id,?1,?2 FROM rooms WHERE id = ?3 AND kind = 'group'",
             params![user.id, user.role == Role::ExternalGuest, room],
         )?;
     }

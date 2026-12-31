@@ -4,7 +4,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use org_core::{auth::Session, record_audit, sha256_hex, ApiError, AppState};
+use org_core::{artifacts, auth::Session, record_audit, sha256_hex, ApiError, AppState, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -63,7 +63,7 @@ pub(super) async fn register(
         let scope = format!("group:{}", input.group_slug);
         let mut bytes = 0;
         for id in &input.artifact_ids {
-            bytes += publish(conn, &input.desk_id, id, &scope)?;
+            bytes += publish(conn, &p, &input.desk_id, id, &scope)?;
             if bytes > 4 * 1024 * 1024 {
                 return Err(ApiError::bad_request(
                     "desk_too_large",
@@ -89,9 +89,37 @@ pub(super) async fn register(
     })
 }
 
+/// What belongs to a room stays there. Only somebody who reads it is told that this is why.
+fn keep_in_room(conn: &Connection, who: &Principal, artifact: &str) -> Result<(), ApiError> {
+    let placed: Option<(String, Option<String>)> = conn
+        .query_row(
+            "SELECT scope, source_room_id FROM artifacts WHERE id = ?1",
+            [artifact],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((scope, source)) = placed else {
+        return Ok(());
+    };
+    if artifacts::room_of(conn, &scope, source.as_deref())?.is_none() {
+        return Ok(());
+    }
+    if artifacts::is_readable(conn, who, artifact)? {
+        return Err(artifacts::dm_scope_fixed());
+    }
+    Err(denied())
+}
+
 // Grants, org-wide visibility, private ownership and room membership do
 // not qualify. Never materialize a private row and filter it afterwards.
-fn publish(conn: &Connection, desk: &str, artifact: &str, scope: &str) -> Result<usize, ApiError> {
+fn publish(
+    conn: &Connection,
+    who: &Principal,
+    desk: &str,
+    artifact: &str,
+    scope: &str,
+) -> Result<usize, ApiError> {
+    keep_in_room(conn, who, artifact)?;
     let source: Option<(String, String, String)> = conn
         .query_row(
             "SELECT title,content,sha256 FROM artifacts WHERE id=?1 AND scope=?2

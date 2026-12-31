@@ -14,6 +14,7 @@ pub mod media;
 pub mod models;
 pub mod net;
 pub mod people;
+pub mod rooms;
 
 pub use audit::{record_audit, verify_audit_chain, AuditEntry, GENESIS_HASH};
 pub use auth::{

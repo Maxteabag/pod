@@ -7,8 +7,10 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
+use org_core::artifacts::Placed;
 use org_core::auth::Session;
 use org_core::events::{record_artifact, ARTIFACT_CREATED, ARTIFACT_UPDATED};
+use org_core::rooms::room_access;
 use org_core::{artifacts, now_ms, record_audit, sha256_hex, ApiError, AppState, Principal};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Deserializer};
@@ -41,6 +43,8 @@ struct Artifact {
     sha256: String,
     updated_at: i64,
     updated_by: String,
+    /// What the server itself made it as. `None`: somebody wrote it.
+    kind: Option<String>,
 }
 
 /// The columns of an [`Artifact`]: `a` is the artifact, and `r` is where to take a revision from.
@@ -48,7 +52,7 @@ fn columns(r: &str) -> String {
     format!(
         "a.id, a.scope, a.owner_user_id, a.source_room_id, a.source_agent, a.created_at,
          {r}.revision, {r}.title, {r}.summary, {r}.content_type, {r}.content, {r}.media_id,
-         {r}.sha256, {r}.updated_at, {r}.updated_by"
+         {r}.sha256, {r}.updated_at, {r}.updated_by, a.artifact_kind"
     )
 }
 
@@ -70,6 +74,7 @@ impl Artifact {
             sha256: row.get(12)?,
             updated_at: row.get(13)?,
             updated_by: row.get(14)?,
+            kind: row.get(15)?,
         })
     }
 
@@ -80,17 +85,23 @@ impl Artifact {
             .query_row(&sql, [id], Self::from_row)
             .optional()?
             .ok_or_else(|| ApiError::not_found("artifact_not_found", "artifact not found"))?;
-        if !found.is_readable(conn, principal)? {
-            return Err(ApiError::forbidden(
-                "forbidden",
-                "caller does not have access to this artifact",
-            ));
-        }
+        artifacts::check_read(conn, principal, &found.placed())?;
         Ok(found)
     }
 
-    fn is_readable(&self, conn: &Connection, principal: &Principal) -> Result<bool, ApiError> {
-        artifacts::may_read(conn, principal, &self.id, &self.scope, &self.owner_user_id)
+    fn placed(&self) -> Placed<'_> {
+        Placed {
+            id: &self.id,
+            scope: &self.scope,
+            owner_user_id: &self.owner_user_id,
+            source_room_id: self.source_room_id.as_deref(),
+            created_at: self.created_at,
+        }
+    }
+
+    /// The room that it is not seen outside of, if there is one.
+    fn room(&self, conn: &Connection) -> Result<Option<&str>, ApiError> {
+        artifacts::room_of(conn, &self.scope, self.source_room_id.as_deref())
     }
 
     /// Whether a file stands for it, for it has no text of its own.
@@ -122,6 +133,7 @@ impl Artifact {
             "created_by": self.owner_user_id,
             "updated_at": self.updated_at,
             "updated_by": self.updated_by,
+            "artifact_kind": self.kind,
         })
     }
 
@@ -136,7 +148,8 @@ impl Artifact {
         (status, etag, Json(self.whole(org_id))).into_response()
     }
 
-    /// Keeps this revision among the others, and puts it into the log for those who listen.
+    /// Keeps this revision among the others, and puts it into the log for those who listen. Of
+    /// what belongs to a room the log does not say what it is called or what is in it.
     fn record(&self, conn: &Connection, org_id: &str, event_type: &str) -> Result<(), ApiError> {
         conn.execute(
             "INSERT INTO artifact_revisions (artifact_id, revision, title, summary, content_type,
@@ -156,28 +169,50 @@ impl Artifact {
             ],
         )?;
         let room = self.source_room_id.as_deref();
+        let open = self.room(conn)?.is_none();
         let event = json!({
             "artifact_id": self.id,
             "org_id": org_id,
             "revision": self.revision,
             "updated_at": self.updated_at,
             "updated_by": self.updated_by,
-            "title": self.title,
-            "content_type": self.content_type,
-            "media_id": self.media_id,
-            "sha256": self.sha256,
+            "title": open.then_some(&self.title),
+            "content_type": open.then_some(&self.content_type),
+            "media_id": self.media_id.as_ref().filter(|_| open),
+            "sha256": open.then_some(&self.sha256),
             "source_room_id": room,
         });
         record_artifact(conn, event_type, &self.id, room, &event)
     }
 
+    /// Writes down who made or changed it. The log of actions is read by administrators, who are
+    /// not told what somebody says in a room, nor given a hash to know it by.
+    fn log(
+        &self,
+        conn: &Connection,
+        who: &Principal,
+        action: &str,
+        mut said: Value,
+    ) -> Result<(), ApiError> {
+        if self.room(conn)?.is_none() {
+            said["sha256"] = json!(self.sha256);
+        }
+        record_audit(conn, Some(&who.user_id), action, &self.id, "success", &said)?;
+        Ok(())
+    }
+
     /// Opens the files it shows to its readers: the one beside the text, and those the text
-    /// names. Whoever wrote the text can only show what they may read themselves.
+    /// names. Whoever wrote the text can only show what they may read themselves, and what is a
+    /// room's stays the room's.
     fn show_files(&self, conn: &Connection, writer: &Principal) -> Result<(), ApiError> {
         let mut files = media::named_in(&self.content);
         files.extend(self.media_id.as_deref());
         for id in files {
-            if let Some(file) = media::readable(conn, writer, id)? {
+            let file = match media::readable(conn, writer, id) {
+                Err(err) if err.status == StatusCode::FORBIDDEN => None,
+                found => found?,
+            };
+            if let Some(file) = file.filter(|file| file.room_id.is_none()) {
                 conn.execute(
                     "INSERT OR IGNORE INTO artifact_media (media_id, artifact_id) VALUES (?1, ?2)",
                     [&file.id, &self.id],
@@ -203,13 +238,19 @@ fn missing_content() -> ApiError {
     )
 }
 
-/// The file that somebody wants to show, if they may.
+/// The file that somebody wants to show, if they may. One of a room is not shown outside of it.
+/// `room` is where the artifact is seen.
 fn chosen_file(
     conn: &Connection,
     principal: &Principal,
     media_id: &str,
+    room: Option<&str>,
 ) -> Result<Media, ApiError> {
-    media::readable(conn, principal, media_id)?.ok_or_else(media::not_found)
+    let file = media::readable(conn, principal, media_id)?.ok_or_else(media::not_found)?;
+    if file.room_id.is_some() && file.room_id.as_deref() != room {
+        return Err(artifacts::dm_scope_required());
+    }
+    Ok(file)
 }
 
 #[derive(Debug, Deserialize)]
@@ -231,7 +272,7 @@ async fn create_artifact(
     Json(req): Json<CreateArtifactRequest>,
 ) -> Result<Response, ApiError> {
     let artifact = session.write(&state.db, |conn, principal| {
-        artifacts::authorize_publish(&principal, &req.scope)?;
+        artifacts::authorize_publish(conn, &principal, &req.scope)?;
         if let Some(slug) = req.scope.strip_prefix("group:") {
             let exists = conn
                 .prepare_cached("SELECT 1 FROM groups WHERE slug = ?1")?
@@ -240,18 +281,11 @@ async fn create_artifact(
                 return Err(ApiError::not_found("group_not_found", "group not found"));
             }
         }
-        // Its changes will be told in the room, so only somebody in the room can name it. A room
-        // that is not of this organization says no more than where the artifact came from.
-        if let Some(room) = &req.source_room_id {
-            if org_rooms::may_enter(conn, &principal, room)? == Some(false) {
-                return Err(ApiError::forbidden(
-                    "room_forbidden",
-                    "caller does not have access to the source room",
-                ));
-            }
-        }
+        // Its changes will be told in the room, so only somebody in the room can name it.
+        let source = artifacts::source_of(conn, &principal, &req.scope, req.source_room_id)?;
+        let room = artifacts::room_of(conn, &req.scope, source.as_deref())?;
         let file = match &req.media_id {
-            Some(id) => Some(chosen_file(conn, &principal, id)?),
+            Some(id) => Some(chosen_file(conn, &principal, id, room)?),
             None if req.content.is_none() => return Err(missing_content()),
             None => None,
         };
@@ -265,7 +299,7 @@ async fn create_artifact(
             id: format!("art_{}", uuid::Uuid::new_v4().simple()),
             scope: req.scope,
             owner_user_id: principal.user_id.clone(),
-            source_room_id: req.source_room_id,
+            source_room_id: source,
             source_agent: req.source_agent,
             created_at: now,
             revision: 1,
@@ -277,6 +311,7 @@ async fn create_artifact(
             media_id: req.media_id,
             updated_at: now,
             updated_by: principal.user_id.clone(),
+            kind: None,
         };
         conn.execute(
             "INSERT INTO artifacts (id, title, summary, content_type, content, sha256, scope,
@@ -303,14 +338,8 @@ async fn create_artifact(
         )?;
         artifact.show_files(conn, &principal)?;
         artifact.record(conn, &state.org_id, ARTIFACT_CREATED)?;
-        record_audit(
-            conn,
-            Some(&principal.user_id),
-            "artifact.create",
-            &artifact.id,
-            "success",
-            &json!({"scope": artifact.scope, "sha256": artifact.sha256}),
-        )?;
+        let said = json!({"scope": artifact.scope});
+        artifact.log(conn, &principal, "artifact.create", said)?;
         Ok(artifact)
     })?;
     state.org_events.send_replace(());
@@ -354,7 +383,7 @@ impl UpdateArtifactRequest {
     ) -> Result<Artifact, ApiError> {
         let new_file = self.media_id.is_some();
         let file = match self.media_id {
-            Some(Some(id)) => Some(chosen_file(conn, writer, &id)?),
+            Some(Some(id)) => Some(chosen_file(conn, writer, &id, before.room(conn)?)?),
             Some(None) => None,
             None => match &before.media_id {
                 Some(id) => media::load(conn, id)?,
@@ -441,17 +470,15 @@ async fn update_artifact(
 ) -> Result<Response, ApiError> {
     let changed = session.write(&state.db, |conn, principal| {
         let before = Artifact::readable(conn, &principal, &id)?;
-        if !artifacts::may_change(&principal, &before.scope, &before.owner_user_id) {
-            return Err(ApiError::forbidden(
-                "forbidden",
-                "caller may read this artifact but not change it",
-            ));
-        }
+        artifacts::authorize_change(conn, &principal, &before.placed())?;
         if req
             .scope
             .as_ref()
             .is_some_and(|scope| *scope != before.scope)
         {
+            if before.room(conn)?.is_some() {
+                return Err(artifacts::dm_scope_fixed());
+            }
             return Err(ApiError::bad_request(
                 "scope_fixed",
                 "an artifact stays in the scope it was made for; publish a new one instead",
@@ -490,14 +517,8 @@ async fn update_artifact(
             artifact.show_files(conn, &principal)?;
         }
         artifact.record(conn, &state.org_id, ARTIFACT_UPDATED)?;
-        record_audit(
-            conn,
-            Some(&principal.user_id),
-            "artifact.update",
-            &artifact.id,
-            "success",
-            &json!({"revision": artifact.revision, "sha256": artifact.sha256}),
-        )?;
+        let said = json!({"revision": artifact.revision});
+        artifact.log(conn, &principal, "artifact.update", said)?;
         Ok(Ok(artifact))
     })?;
     match changed {
@@ -529,8 +550,14 @@ async fn list_artifacts(
     };
     let scope = wanted(query.scope);
     let q = wanted(query.q).map(|q| q.to_lowercase());
+    let room = scope
+        .as_deref()
+        .and_then(|scope| scope.strip_prefix("room:"));
 
     let artifacts = session.read(&state.db, |conn, principal| {
+        if let Some(room) = room {
+            room_access(conn, &principal, room)?;
+        }
         let sql = format!(
             "SELECT {} FROM artifacts a ORDER BY a.created_at DESC",
             columns("a")
@@ -540,9 +567,13 @@ async fn list_artifacts(
         let mut out = Vec::new();
         while let Some(row) = rows.next()? {
             let artifact = Artifact::from_row(row)?;
-            if !artifact.is_readable(conn, &principal)?
-                || scope.as_ref().is_some_and(|scope| *scope != artifact.scope)
-            {
+            // What belongs to a room is listed for whoever asks for that room, and never among
+            // the rest: there it would be carried from one conversation into another.
+            let wanted = match artifact.room(conn)? {
+                Some(its) => room == Some(its),
+                None => scope.as_ref().is_none_or(|scope| *scope == artifact.scope),
+            };
+            if !wanted || !artifacts::may_read(conn, &principal, &artifact.placed())? {
                 continue;
             }
             if let Some(q) = &q {

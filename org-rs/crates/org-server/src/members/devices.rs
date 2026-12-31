@@ -50,6 +50,7 @@ async fn start_fresh(
         let person = Session::require_app(session.principal(conn)?)?;
         let (device, changed) = devices::start_fresh(conn, &person)?;
         if changed {
+            org_rooms::tell_of_new_device(conn, &state.org_id, &person)?;
             record_audit(
                 conn,
                 Some(&person.user_id),
@@ -61,5 +62,6 @@ async fn start_fresh(
         }
         Ok(device)
     })?;
+    state.org_events.send_replace(());
     Ok(Json(json!({"device": device})))
 }
