@@ -29,8 +29,14 @@ fn an_address_is_told_from_what_only_has_its_sign() {
         ("alice@example.test", "[REDACTED:EMAIL]"),
         ("alice.b+c@mail.example.test", "[REDACTED:EMAIL]"),
         ("Ask alice@example.test.", "Ask [REDACTED:EMAIL]."),
-        ("<alice@example.test>, bob@example.test!", "<[REDACTED:EMAIL]>, [REDACTED:EMAIL]!"),
-        ("mailto:alice@example.test?subject=Hello", "mailto:[REDACTED:EMAIL]?subject=Hello"),
+        (
+            "<alice@example.test>, bob@example.test!",
+            "<[REDACTED:EMAIL]>, [REDACTED:EMAIL]!",
+        ),
+        (
+            "mailto:alice@example.test?subject=Hello",
+            "mailto:[REDACTED:EMAIL]?subject=Hello",
+        ),
         ("ALICE@EXAMPLE.TEST", "[REDACTED:EMAIL]"),
         ("kari_1@post.example.test", "[REDACTED:EMAIL]"),
         // What follows it without a space does not hide it.
@@ -90,7 +96,10 @@ fn an_invitation_is_taken_out_in_every_form_it_has() {
         assert_eq!(done.scrubbed, left, "{link}");
     }
     // A page that is merely called like it invites nobody.
-    for plain in ["https://org.example.test/join", "https://org.example.test/join#about"] {
+    for plain in [
+        "https://org.example.test/join",
+        "https://org.example.test/join#about",
+    ] {
         assert_eq!(scrub_egress(plain).redactions_count, 0, "{plain}");
     }
 }
@@ -107,9 +116,15 @@ fn contact_details_stay_only_where_that_is_asked_for_by_name() {
     assert_eq!(Scrub::Everything.done(&text), all);
     let less = scrub_all_but_contact_details(&text);
     assert_eq!(less.redactions_count, 4);
-    assert!(less.scrubbed.starts_with("alice@example.test, +1 202 555 0143, [REDACTED:GITHUB_"));
+    assert!(
+        less.scrubbed
+            .starts_with("alice@example.test, +1 202 555 0143, [REDACTED:GITHUB_")
+    );
     for gone in [key().as_str(), "/home/alice", "abcdefgh1234", "code=abc"] {
-        assert!(!less.scrubbed.contains(gone) && !all.scrubbed.contains(gone), "{gone}");
+        assert!(
+            !less.scrubbed.contains(gone) && !all.scrubbed.contains(gone),
+            "{gone}"
+        );
     }
     assert_eq!(Scrub::AllButContactDetails.done(&text), less);
     // The strict one is what a call that says nothing gets.
@@ -127,7 +142,10 @@ fn what_everybody_there_reads_already_is_no_contact_to_take_out() {
     );
     // A key goes wherever it stands.
     let done = Scrub::Everything.done_but_for(&text, &|_| true);
-    assert_eq!((done.redactions_count, done.scrubbed.contains(&key())), (1, false));
+    assert_eq!(
+        (done.redactions_count, done.scrubbed.contains(&key())),
+        (1, false)
+    );
 }
 
 #[test]

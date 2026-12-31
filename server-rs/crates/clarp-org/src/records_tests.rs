@@ -40,7 +40,12 @@ fn two_texts_come_to_what_the_contract_says() {
         let text = |name: &str| case[name].as_str().unwrap();
         for (mine, theirs) in [("mine", "theirs"), ("theirs", "mine")] {
             let merged = merge::lines(text("base"), text(mine), text(theirs));
-            assert_eq!(merged.as_deref(), case["merged"].as_str(), "{}", case["name"]);
+            assert_eq!(
+                merged.as_deref(),
+                case["merged"].as_str(),
+                "{}",
+                case["name"]
+            );
         }
     }
 }
@@ -81,7 +86,11 @@ fn two_versions_come_to_what_the_contract_says() {
         let other_way = Said::merged(&base, &theirs, &mine);
         if let Some(conflicts) = case["conflicts"].as_array() {
             let conflicts: Vec<_> = conflicts.iter().filter_map(Value::as_str).collect();
-            assert_eq!((merged, other_way), (Err(conflicts.clone()), Err(conflicts)), "{name}");
+            assert_eq!(
+                (merged, other_way),
+                (Err(conflicts.clone()), Err(conflicts)),
+                "{name}"
+            );
             continue;
         }
         let expected = version(case, "merged").unwrap();
@@ -123,8 +132,10 @@ fn an_artifact_as_the_contract_has_it_is_read_and_goes_back_the_same() {
         if answered["artifact_kind"].is_null() {
             back.insert("artifact_kind".to_owned(), Value::Null);
         }
-        let same: Map<String, Value> =
-            back.keys().map(|name| (name.clone(), answered[name].clone())).collect();
+        let same: Map<String, Value> = back
+            .keys()
+            .map(|name| (name.clone(), answered[name].clone()))
+            .collect();
         assert_eq!(back, same, "{}", path.display());
         whole += 1;
     }

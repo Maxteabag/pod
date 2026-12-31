@@ -8,7 +8,9 @@ use crate::follow::{By, Following, Hears, Placed, Span, To, Wakes};
 const ALL: &BTreeSet<String> = &BTreeSet::new();
 
 fn next(following: &Following) -> Option<(String, u64, u64)> {
-    following.next(ALL).map(|(id, span)| (id.to_owned(), span.seen, span.now))
+    following
+        .next(ALL)
+        .map(|(id, span)| (id.to_owned(), span.seen, span.now))
 }
 
 fn is(id: &str, seen: u64, now: u64) -> Option<(String, u64, u64)> {
@@ -20,7 +22,15 @@ fn only_what_is_published_is_followed_as_a_scope() {
     for named in ["org", " org ", "group:design"] {
         assert_eq!(To::scope(named), Some(To::Scope(named.trim().to_owned())));
     }
-    for named in ["", "private", "room:r1", "group:", "group:a b", "group:a/../b", "everything"] {
+    for named in [
+        "",
+        "private",
+        "room:r1",
+        "group:",
+        "group:a b",
+        "group:a/../b",
+        "everything",
+    ] {
         assert_eq!(To::scope(named), None, "{named}");
     }
 }
@@ -45,11 +55,19 @@ fn what_is_followed_has_its_own_and_nothing_else() {
         ("art_2", "group:design", Some("r1"), [false; 4]),
         ("art_2", "room:r2", Some("r1"), [false; 4]),
     ] {
-        let placed = Placed { id, scope, from_room };
+        let placed = Placed {
+            id,
+            scope,
+            from_room,
+        };
         let found = [&one, &room, &org, &group].map(|to| to.has(&placed, Some("ops")));
         assert_eq!(found, has, "{id} {scope} {from_room:?}");
     }
-    let of_a_group = Placed { id: "art_2", scope: "group:ops", from_room: Some("r1") };
+    let of_a_group = Placed {
+        id: "art_2",
+        scope: "group:ops",
+        from_room: Some("r1"),
+    };
     assert!(!room.has(&of_a_group, None), "the chat is no group's");
 }
 
@@ -60,7 +78,10 @@ fn many_changes_are_one_to_look_at() {
         assert_eq!(following.hears("art_1", revision), Hears::News);
     }
     assert_eq!(following.hears("art_1", 20), Hears::Known, "told once more");
-    assert_eq!((next(&following), following.waiting()), (is("art_1", 52, 53), 1));
+    assert_eq!(
+        (next(&following), following.waiting()),
+        (is("art_1", 52, 53), 1)
+    );
     following.saw("art_1", 40);
     assert_eq!(next(&following), is("art_1", 40, 53));
     // Something came while it looked.
@@ -69,7 +90,11 @@ fn many_changes_are_one_to_look_at() {
     assert_eq!(next(&following), is("art_1", 53, 54));
     following.saw("art_1", 54);
     assert_eq!((next(&following), following.waiting()), (None, 0));
-    assert_eq!(following.hears("art_1", 54), Hears::Known, "told once more after a restart");
+    assert_eq!(
+        following.hears("art_1", 54),
+        Hears::Known,
+        "told once more after a restart"
+    );
     // What was missed in between is not skipped.
     assert!(following.is_behind("art_1", 57) && !following.is_behind("art_1", 54));
     assert!(!following.is_behind("art_2", 57), "it never saw that one");
@@ -110,7 +135,10 @@ fn each_has_its_turn() {
         order.push(id);
         following.hears("art_1", revision);
     }
-    assert_eq!(order, ["art_1", "art_2", "art_3", "art_1", "art_1", "art_1"]);
+    assert_eq!(
+        order,
+        ["art_1", "art_2", "art_3", "art_1", "art_1", "art_1"]
+    );
 }
 
 #[test]
@@ -198,7 +226,10 @@ fn a_transcript_is_told_of_once() {
     let mut following = Following::default();
     assert_eq!(following.hears_call("call_1"), Hears::News);
     assert_eq!(following.hears_call("call_1"), Hears::Known);
-    assert_eq!((following.next_call(ALL), following.waiting()), (Some("call_1"), 1));
+    assert_eq!(
+        (following.next_call(ALL), following.waiting()),
+        (Some("call_1"), 1)
+    );
     following.is_past_call("call_1");
     assert_eq!((following.next_call(ALL), following.waiting()), (None, 0));
     assert_eq!(following.hears_call("call_1"), Hears::Known);
@@ -218,10 +249,16 @@ fn what_is_remembered_has_an_end_and_is_kept() {
     assert!(kept.len() < 40_000, "{} bytes", kept.len());
     assert_eq!(following.hears("art_1999", 2), Hears::Known);
     assert_eq!(following.hears("art_0", 3), Hears::News);
-    assert_eq!(following.next(ALL), Some(("art_0", Span { seen: 2, now: 3 })));
+    assert_eq!(
+        following.next(ALL),
+        Some(("art_0", Span { seen: 2, now: 3 }))
+    );
     let read: Following = serde_json::from_slice(&serde_json::to_vec(&following).unwrap()).unwrap();
     assert_eq!(read, following);
-    assert_eq!(serde_json::from_value::<Following>(json!({})).unwrap(), Following::default());
+    assert_eq!(
+        serde_json::from_value::<Following>(json!({})).unwrap(),
+        Following::default()
+    );
 
     // Whoever makes a thousand of them does not have a thousand looked at.
     let heard = (0..1_000).map(|n| following.hears(&format!("new_{n}"), 1));
@@ -242,7 +279,10 @@ fn what_cannot_be_read_now_holds_back_nothing_else() {
     }
     let mut later = BTreeSet::new();
     let mut found = Vec::new();
-    while let Some(id) = following.next_call(&later).or(following.next(&later).map(|(id, _)| id)) {
+    while let Some(id) = following
+        .next_call(&later)
+        .or(following.next(&later).map(|(id, _)| id))
+    {
         found.push(id.to_owned());
         later.insert(id.to_owned());
     }

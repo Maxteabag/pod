@@ -46,14 +46,18 @@ impl Said {
     /// says.
     pub fn read_over(before: &Self, there: &Value) -> Option<Incoming> {
         let mut incoming = Self::from_wire(there)?;
-        if there["artifact_kind"].as_str().is_some_and(|kind| !kind.is_empty()) {
+        if there["artifact_kind"]
+            .as_str()
+            .is_some_and(|kind| !kind.is_empty())
+        {
             return Some(incoming);
         }
         let was = before.to_wire();
-        let text = |value: Option<&Value>| value.and_then(Value::as_str).unwrap_or_default().to_owned();
+        let text =
+            |value: Option<&Value>| value.and_then(Value::as_str).unwrap_or_default().to_owned();
         let same = |name: &str| text(was.get(name)) == text(there.get(name));
-        let of_before = same("content_type")
-            && (before.is_text() || (same("content") && same("media_id")));
+        let of_before =
+            same("content_type") && (before.is_text() || (same("content") && same("media_id")));
         if !of_before {
             return Some(incoming);
         }
@@ -61,7 +65,11 @@ impl Said {
         incoming.said = Self {
             title: now.title.clone(),
             summary: now.summary.clone(),
-            text: if before.is_text() { now.text.clone() } else { before.text.clone() },
+            text: if before.is_text() {
+                now.text.clone()
+            } else {
+                before.text.clone()
+            },
             ..before.clone()
         };
         Some(incoming)

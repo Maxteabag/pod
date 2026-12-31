@@ -24,7 +24,8 @@ impl Said {
         };
         let (content, transcript) = (text("content"), text("transcript"));
         let named = |what: &str, text: Option<String>| {
-            text.filter(|text| !text.trim().is_empty()).map(|text| format!("{what}:\n{text}"))
+            text.filter(|text| !text.trim().is_empty())
+                .map(|text| format!("{what}:\n{text}"))
         };
         let version = Some(self.version_label.trim()).filter(|label| !label.is_empty());
         let mut parts = vec![
@@ -51,13 +52,20 @@ impl Said {
 /// The parts of a recording, each with when it begins, and the headings they stand under.
 fn chapters(payload: &Map<String, Value>) -> Option<String> {
     let rows = |name: &str| payload.get(name).and_then(Value::as_array);
-    let sections = rows("chapter_sections").map(Vec::as_slice).unwrap_or_default();
+    let sections = rows("chapter_sections")
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     let mut said = String::new();
     for (at, chapter) in rows("chapters")?.iter().enumerate() {
-        for section in sections.iter().filter(|it| it["first_chapter_index"].as_u64() == Some(at as u64)) {
+        for section in sections
+            .iter()
+            .filter(|it| it["first_chapter_index"].as_u64() == Some(at as u64))
+        {
             let _ = writeln!(said, "{}", line(section));
         }
-        let begins = chapter["start_ms"].as_u64().map(|ms| format!("[{}] ", clock(ms)));
+        let begins = chapter["start_ms"]
+            .as_u64()
+            .map(|ms| format!("[{}] ", clock(ms)));
         let _ = writeln!(said, "{}{}", begins.unwrap_or_default(), line(chapter));
     }
     Some(said)
@@ -148,6 +156,9 @@ mod tests {
             .unwrap()
             .clone();
         let told = podcast.in_words(None);
-        assert!(told.contains("**chapters**: none") && told.contains("We meet."), "{told}");
+        assert!(
+            told.contains("**chapters**: none") && told.contains("We meet."),
+            "{told}"
+        );
     }
 }

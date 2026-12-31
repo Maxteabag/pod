@@ -108,7 +108,14 @@ mod tests {
         ] {
             assert!(nests(whole), "{whole}");
         }
-        for apart in ["<div>", "</div>", "<div><b></div></b>", "<!-- a", "<script>a", "<div class='"] {
+        for apart in [
+            "<div>",
+            "</div>",
+            "<div><b></div></b>",
+            "<!-- a",
+            "<script>a",
+            "<div class='",
+        ] {
             assert!(!nests(apart), "{apart}");
         }
     }

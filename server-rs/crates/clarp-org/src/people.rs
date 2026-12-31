@@ -29,7 +29,10 @@ mod tests {
     #[test]
     fn a_name_is_one_line_that_can_be_seen() {
         assert_eq!(chosen_name("  Alice A. ").as_deref(), Some("Alice A."));
-        assert_eq!(chosen_name(&"å".repeat(80)).map(|name| name.chars().count()), Some(80));
+        assert_eq!(
+            chosen_name(&"å".repeat(80)).map(|name| name.chars().count()),
+            Some(80)
+        );
         for wrong in ["", " \n", "Alice\nHost", "Alice\u{202E}", &"a".repeat(81)] {
             assert_eq!(chosen_name(wrong), None, "{wrong:?}");
         }
@@ -37,9 +40,15 @@ mod tests {
 
     #[test]
     fn what_somebody_says_of_themselves_may_have_lines_and_may_be_nothing() {
-        assert_eq!(chosen_bio(" One.\r\n\tTwo. ").as_deref(), Some("One.\n\tTwo."));
+        assert_eq!(
+            chosen_bio(" One.\r\n\tTwo. ").as_deref(),
+            Some("One.\n\tTwo.")
+        );
         assert_eq!(chosen_bio("  ").as_deref(), Some(""));
-        assert_eq!(chosen_bio(&"å".repeat(280)).map(|bio| bio.chars().count()), Some(280));
+        assert_eq!(
+            chosen_bio(&"å".repeat(280)).map(|bio| bio.chars().count()),
+            Some(280)
+        );
         for wrong in ["One.\u{200B}", "One.\rTwo.", &"a".repeat(281)] {
             assert_eq!(chosen_bio(wrong), None, "{wrong:?}");
         }

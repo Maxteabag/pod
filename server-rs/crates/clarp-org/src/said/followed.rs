@@ -174,10 +174,17 @@ fn names_there<'a>(
     let emptied = own.keys().map(|name| (name.clone(), Value::Null));
     let emptied = Value::Object(emptied.collect());
     let there = value_rewritten(&emptied, &mut |name| scrub_egress(name).scrubbed);
-    let there = there.as_object().into_iter().flat_map(|fields| fields.keys().cloned());
+    let there = there
+        .as_object()
+        .into_iter()
+        .flat_map(|fields| fields.keys().cloned());
     let mut names: BTreeMap<String, &str> = BTreeMap::new();
     for (name, there) in own.keys().zip(there) {
-        let there = if shared.contains_key(name) { name.clone() } else { there };
+        let there = if shared.contains_key(name) {
+            name.clone()
+        } else {
+            there
+        };
         names.entry(there).or_insert(name);
     }
     names
@@ -216,7 +223,9 @@ fn put_back(now: &str, back: &[Instead<'_>]) -> (String, bool) {
 /// The same places in a text that begins there.
 fn from<'a>(begins: usize, places: &[Instead<'a>]) -> Vec<Instead<'a>> {
     let places = places.iter();
-    places.map(|(at, text)| (at.start - begins..at.end - begins, *text)).collect()
+    places
+        .map(|(at, text)| (at.start - begins..at.end - begins, *text))
+        .collect()
 }
 
 /// The lines of theirs that any of these marks begins in, each with what the owner has for it.
@@ -226,7 +235,10 @@ fn lines_with(shared: &str, taken: &[Instead<'_>], marks: &[usize]) -> Vec<(Stri
     for line in shared.split_inclusive('\n') {
         let ends = begins + line.len();
         let (here, later) = rest.split_at(rest.partition_point(|(at, _)| at.start < ends));
-        if here.iter().any(|(at, _)| marks.binary_search(&at.start).is_ok()) {
+        if here
+            .iter()
+            .any(|(at, _)| marks.binary_search(&at.start).is_ok())
+        {
             let whole = |line: &str| line.trim_end_matches('\n').to_owned();
             lines.push((whole(line), whole(&with(line, &from(begins, here)))));
         }
@@ -279,7 +291,11 @@ fn with(text: &str, places: &[Instead<'_>]) -> String {
 /// What the owner wrote where the others have a mark, for each mark. `None`: the one is not the
 /// other with something taken out.
 fn originals<'a>(own: &'a str, shared: &str) -> Option<Vec<Instead<'a>>> {
-    let marks: Vec<Range<usize>> = MARK.as_ref()?.find_iter(shared).map(|it| it.range()).collect();
+    let marks: Vec<Range<usize>> = MARK
+        .as_ref()?
+        .find_iter(shared)
+        .map(|it| it.range())
+        .collect();
     let first = marks.first().map_or(shared.len(), |mark| mark.start);
     let mut rest = own.strip_prefix(&shared[..first])?;
     let mut found = Vec::with_capacity(marks.len());
@@ -288,7 +304,9 @@ fn originals<'a>(own: &'a str, shared: &str) -> Option<Vec<Instead<'a>>> {
         let after = &shared[mark.end..until];
         let last = nth + 1 == marks.len();
         let end = if last {
-            rest.len().checked_sub(after.len()).filter(|end| rest.get(*end..) == Some(after))
+            rest.len()
+                .checked_sub(after.len())
+                .filter(|end| rest.get(*end..) == Some(after))
         } else {
             // What follows it may stand in it as well: a number has spaces of its own.
             let mut ends = rest.match_indices(after).map(|(at, _)| at).take(ENDS_MOST);

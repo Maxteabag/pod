@@ -86,7 +86,9 @@ fn in_common(one: &Value, other: &Value) -> usize {
     }
     match (one, other) {
         (Value::Object(one), Value::Object(other)) => {
-            let both = one.iter().filter_map(|(name, one)| Some((one, other.get(name)?)));
+            let both = one
+                .iter()
+                .filter_map(|(name, one)| Some((one, other.get(name)?)));
             both.map(|(one, other)| in_common(one, other)).sum()
         }
         (Value::Array(one), Value::Array(other)) => {
@@ -95,7 +97,10 @@ fn in_common(one: &Value, other: &Value) -> usize {
         }
         (Value::String(one), Value::String(other)) => {
             let known: HashSet<&str> = one.split_whitespace().collect();
-            other.split_whitespace().filter(|word| known.contains(word)).count()
+            other
+                .split_whitespace()
+                .filter(|word| known.contains(word))
+                .count()
         }
         _ => 0,
     }
@@ -120,8 +125,12 @@ mod tests {
     fn an_entry_is_known_again_where_it_went_and_after_it_was_changed() {
         let list = |value: serde_json::Value| value.as_array().cloned().unwrap_or_default();
         let before = list(json!([{ "a": "one", "n": 1 }, { "a": "two", "n": 1 }, "last words"]));
-        let after = list(json!(["new", "the last words", { "a": "two", "n": 1 }, { "a": "one", "n": 2 }]));
-        assert_eq!(came_from(&before, &after), [None, Some(2), Some(1), Some(0)]);
+        let after =
+            list(json!(["new", "the last words", { "a": "two", "n": 1 }, { "a": "one", "n": 2 }]));
+        assert_eq!(
+            came_from(&before, &after),
+            [None, Some(2), Some(1), Some(0)]
+        );
         assert_eq!(came_from(&before, &before), [Some(0), Some(1), Some(2)]);
         assert_eq!(came_from(&[], &before), [None, None, None]);
         // The same several times over is told apart by its place.
@@ -131,7 +140,8 @@ mod tests {
 
     #[test]
     fn a_long_list_that_was_changed_throughout_goes_by_place() {
-        let list = |much: &str| -> Vec<_> { (0..900).map(|at| json!(format!("{much} {at}"))).collect() };
+        let list =
+            |much: &str| -> Vec<_> { (0..900).map(|at| json!(format!("{much} {at}"))).collect() };
         let from = came_from(&list("a"), &list("b"));
         assert!(from.iter().enumerate().all(|(at, was)| *was == Some(at)));
     }

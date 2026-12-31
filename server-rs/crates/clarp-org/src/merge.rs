@@ -34,7 +34,10 @@ fn together(base: &str, one: &str, other: &str, one_stands: bool) -> Option<Stri
     }
     let mut names = Names::default();
     let (base, one, other) = (names.known(base), names.known(one), names.known(other));
-    let (in_one, in_other) = (kept(&base.names, &one.names)?, kept(&base.names, &other.names)?);
+    let (in_one, in_other) = (
+        kept(&base.names, &one.names)?,
+        kept(&base.names, &other.names)?,
+    );
     let mut text = String::with_capacity(one.text.len().max(other.text.len()));
     let (mut at, mut at_one, mut at_other) = (0, 0, 0);
     loop {
@@ -84,7 +87,10 @@ pub fn changed_lines(before: &str, after: &str) -> Option<String> {
     }
     let mut changed = String::new();
     let (mut from, mut from_new) = (0, 0);
-    for (was, now) in stays.into_iter().chain([(old.names.len(), new.names.len())]) {
+    for (was, now) in stays
+        .into_iter()
+        .chain([(old.names.len(), new.names.len())])
+    {
         let (gone, came) = (old.span(from, was), new.span(from_new, now));
         if !changed.is_empty() && !(gone.is_empty() && came.is_empty()) {
             changed.push('\n');
@@ -110,7 +116,10 @@ pub(crate) fn still_there(before: &str, after: &str) -> Vec<Pair> {
     let mut found = Vec::new();
     let (mut from, mut from_after) = (0, 0);
     let ends = (before.len()..before.len(), after.len()..after.len());
-    for (line, line_after) in in_both(before, after, written_lines).into_iter().chain([ends]) {
+    for (line, line_after) in in_both(before, after, written_lines)
+        .into_iter()
+        .chain([ends])
+    {
         let between = &before[from..line.start];
         let between_after = &after[from_after..line_after.start];
         for (word, word_after) in in_both(between, between_after, words) {
@@ -127,11 +136,7 @@ pub(crate) fn still_there(before: &str, after: &str) -> Vec<Pair> {
     found
 }
 
-fn in_both<'a>(
-    before: &'a str,
-    after: &'a str,
-    parts: fn(&str) -> Vec<Range<usize>>,
-) -> Vec<Pair> {
+fn in_both<'a>(before: &'a str, after: &'a str, parts: fn(&str) -> Vec<Range<usize>>) -> Vec<Pair> {
     let (old, new) = (parts(before), parts(after));
     let mut known: HashMap<&str, u32> = HashMap::new();
     let mut numbered = |text: &'a str, parts: &[Range<usize>]| -> Vec<u32> {
@@ -263,8 +268,8 @@ fn in_common(old: &[u32], new: &[u32]) -> Option<Vec<(usize, usize)>> {
     for steps in 0..=most {
         ways.push(reached[middle - steps..=middle + steps].to_vec());
         for at in (middle - steps..=middle + steps).step_by(2) {
-            let puts_in = at == middle - steps
-                || (at != middle + steps && reached[at - 1] < reached[at + 1]);
+            let puts_in =
+                at == middle - steps || (at != middle + steps && reached[at - 1] < reached[at + 1]);
             let mut x = if puts_in {
                 reached[at + 1]
             } else {
@@ -287,12 +292,7 @@ fn in_common(old: &[u32], new: &[u32]) -> Option<Vec<(usize, usize)>> {
 }
 
 /// Goes the way that was found back, and tells the places it kept.
-fn way_back(
-    mut x: usize,
-    mut y: usize,
-    ways: &[Vec<usize>],
-    middle: usize,
-) -> Vec<(usize, usize)> {
+fn way_back(mut x: usize, mut y: usize, ways: &[Vec<usize>], middle: usize) -> Vec<(usize, usize)> {
     let mut pairs = Vec::new();
     for (steps, reached) in ways.iter().enumerate().rev() {
         let of = |at: usize| reached[at + steps - middle];

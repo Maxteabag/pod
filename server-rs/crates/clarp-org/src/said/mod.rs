@@ -222,7 +222,10 @@ impl Said {
     pub fn plainly(&self) -> Self {
         let (kind, payload, text) = match &self.text {
             Some(text) if self.kind == PAGE => {
-                let page = [("read_only".to_owned(), json!(true)), ("version".to_owned(), json!("1"))];
+                let page = [
+                    ("read_only".to_owned(), json!(true)),
+                    ("version".to_owned(), json!("1")),
+                ];
                 (PAGE, Map::from_iter(page), text.clone())
             }
             Some(text) => ("document", Map::new(), text.clone()),
@@ -239,7 +242,8 @@ impl Said {
     /// The same without what tells where it was made.
     #[must_use]
     pub fn for_others(mut self) -> Self {
-        self.payload.retain(|name, _| !OF_THE_MAKER.contains(&name.as_str()));
+        self.payload
+            .retain(|name, _| !OF_THE_MAKER.contains(&name.as_str()));
         if let Some(Value::Object(more)) = self.payload.get_mut("metadata") {
             more.retain(|name, _| !OF_THE_MAKER.contains(&name.as_str()));
         }
@@ -255,15 +259,20 @@ impl Said {
             return self;
         }
         let makers = |fields: &Map<String, Value>| {
-            let known = fields.iter().filter(|(name, _)| OF_THE_MAKER.contains(&name.as_str()));
-            known.map(|(name, value)| (name.clone(), value.clone())).collect::<Vec<_>>()
+            let known = fields
+                .iter()
+                .filter(|(name, _)| OF_THE_MAKER.contains(&name.as_str()));
+            known
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect::<Vec<_>>()
         };
         for (name, value) in makers(&own.payload) {
             self.payload.entry(name).or_insert(value);
         }
-        if let (Some(Value::Object(more)), Some(Value::Object(owns))) =
-            (self.payload.get_mut("metadata"), own.payload.get("metadata"))
-        {
+        if let (Some(Value::Object(more)), Some(Value::Object(owns))) = (
+            self.payload.get_mut("metadata"),
+            own.payload.get("metadata"),
+        ) {
             for (name, value) in makers(owns) {
                 more.entry(name).or_insert(value);
             }
@@ -350,9 +359,12 @@ fn fields_rewritten(
 pub fn value_rewritten(value: &Value, write: &mut dyn FnMut(&str) -> String) -> Value {
     match value {
         Value::String(text) => Value::String(write(text)),
-        Value::Array(several) => {
-            Value::Array(several.iter().map(|one| value_rewritten(one, write)).collect())
-        }
+        Value::Array(several) => Value::Array(
+            several
+                .iter()
+                .map(|one| value_rewritten(one, write))
+                .collect(),
+        ),
         Value::Object(fields) => Value::Object(fields_rewritten(fields, write)),
         other => other.clone(),
     }

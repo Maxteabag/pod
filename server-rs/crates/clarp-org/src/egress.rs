@@ -187,7 +187,9 @@ fn is_scaled_picture(domain: &str) -> bool {
         "webp",
     ];
     let scale = domain.trim_start_matches(|ch: char| ch.is_ascii_digit() || ch == '.');
-    let ending = scale.strip_prefix(['x', 'X']).and_then(|rest| rest.strip_prefix('.'));
+    let ending = scale
+        .strip_prefix(['x', 'X'])
+        .and_then(|rest| rest.strip_prefix('.'));
     scale.len() < domain.len()
         && ending.is_some_and(|ending| PICTURES.contains(&ending.to_ascii_lowercase().as_str()))
 }
@@ -235,7 +237,10 @@ impl Scrub {
             left.push_str(&current[done..]);
             current = left;
             redactions_count += count;
-            if !redacted_categories.iter().any(|known| known == rule.category) {
+            if !redacted_categories
+                .iter()
+                .any(|known| known == rule.category)
+            {
                 redacted_categories.push(rule.category.to_string());
             }
         }

@@ -236,9 +236,9 @@ impl OrgLink {
     pub fn waits(&self) -> bool {
         match self.state {
             State::Sending(_) => self.auto_push,
-            State::Beginning(_)
-            | State::Stopping { .. }
-            | State::Uncompared { conflict: None } => true,
+            State::Beginning(_) | State::Stopping { .. } | State::Uncompared { conflict: None } => {
+                true
+            }
             State::Live
             | State::Conflict(..)
             | State::Revoked
@@ -367,7 +367,13 @@ impl From<OrgLink> for Row {
                 _ => upload.taken_out.row(),
             };
             let media_id = upload.media_id;
-            (id, UploadRow { media_id, taken_out })
+            (
+                id,
+                UploadRow {
+                    media_id,
+                    taken_out,
+                },
+            )
         });
         kept.files = files.collect();
         Self {

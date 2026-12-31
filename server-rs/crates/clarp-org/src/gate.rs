@@ -83,13 +83,26 @@ impl RoomAnswer {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RoomAction {
     ListFiles,
-    ReadFile { name: String },
-    SearchArtifacts { words: String },
-    ReadArtifact { id: String },
-    Publish { title: String, content: String },
+    ReadFile {
+        name: String,
+    },
+    SearchArtifacts {
+        words: String,
+    },
+    ReadArtifact {
+        id: String,
+    },
+    Publish {
+        title: String,
+        content: String,
+    },
     /// Has other words stand in an artifact where these stand now. The rest of it stays as it is,
     /// so that nothing is lost of what the model was not shown.
-    Change { id: String, was: String, now: String },
+    Change {
+        id: String,
+        was: String,
+        now: String,
+    },
 }
 
 impl RoomAction {
@@ -156,7 +169,10 @@ impl CapabilityProfile {
             "change_org_artifact" if !asked.title.trim().is_empty() => {
                 artifact_id(target).map(|id| {
                     let (was, now) = (asked.title.clone(), asked.content.clone());
-                    (Capability::ChangeOrgArtifact, RoomAction::Change { id, was, now })
+                    (
+                        Capability::ChangeOrgArtifact,
+                        RoomAction::Change { id, was, now },
+                    )
                 })
             }
             _ => None,

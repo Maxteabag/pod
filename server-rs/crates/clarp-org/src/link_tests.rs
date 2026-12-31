@@ -77,7 +77,10 @@ fn what_was_sent_is_accepted_and_what_was_written_since_waits_on_it() {
     // So it is with the first one that is sent, which waited on no revision.
     let mut first = OrgLink::begun("org-alpha", true, true, begun());
     first.accepted(1, Some("human"), 60);
-    assert_eq!((first.revision, &first.state), (1, &State::Sending(pending(1, "human", 60))));
+    assert_eq!(
+        (first.revision, &first.state),
+        (1, &State::Sending(pending(1, "human", 60)))
+    );
 }
 
 /// What others made is told here first. What waits is then made on top of that, whether the two
@@ -89,7 +92,10 @@ fn what_waits_goes_on_top_of_what_others_made_since() {
     assert_eq!((link.revision, &link.state), (5, &State::Live));
     link.edited("human", 20);
     link.follows(6);
-    assert_eq!((link.revision, &link.state), (6, &State::Sending(pending(6, "human", 20))));
+    assert_eq!(
+        (link.revision, &link.state),
+        (6, &State::Sending(pending(6, "human", 20)))
+    );
     link.conflicted("human", 30, apart(8));
     link.follows(8);
     assert_eq!(link.state, State::Sending(pending(8, "human", 20)));
@@ -165,7 +171,10 @@ fn a_change_that_does_not_go_together_with_another_waits_for_a_person() {
         link.state,
         State::Conflict(pending(4, "agent:agent-alice", 20), conflict)
     );
-    assert_eq!(link.revision, 4, "what is shown is still made from this one");
+    assert_eq!(
+        link.revision, 4,
+        "what is shown is still made from this one"
+    );
 }
 
 /// Somebody else wrote where a change was made. The server that has both is asked what they come
@@ -235,7 +244,10 @@ fn a_link_is_kept_whole_and_told_without_what_is_only_for_this_computer() {
         };
         assert_eq!(read_back(&link).as_ref(), Some(&link));
         let told = wire(&link).to_string();
-        assert!(!told.contains("asset_a") && !told.contains("art_before"), "{told}");
+        assert!(
+            !told.contains("asset_a") && !told.contains("art_before"),
+            "{told}"
+        );
     }
     let told = wire(&OrgLink {
         taken_out,
@@ -261,7 +273,10 @@ fn one_that_cannot_be_reached_says_so_unless_there_is_more_to_say() {
     link.state = State::Stopping { private: false };
     assert_eq!(wire(&link)["state"], "stopping");
     link.taken(5);
-    assert_eq!((wire(&link)["state"].as_str(), link.failed), (Some("live"), None));
+    assert_eq!(
+        (wire(&link)["state"].as_str(), link.failed),
+        (Some("live"), None)
+    );
 }
 
 /// Nobody is told that something is over before it is, nor that it is shared once nobody else can
@@ -275,7 +290,10 @@ fn an_end_is_told_as_far_as_it_came() {
     });
     assert_eq!(with(State::Beginning(begun()))["state"], "sending");
     assert_eq!(with(taken_back)["state"], "stopping");
-    assert_eq!(with(State::Stopping { private: false })["state"], "stopping");
+    assert_eq!(
+        with(State::Stopping { private: false })["state"],
+        "stopping"
+    );
     assert_eq!(with(State::Stopping { private: true }), Value::Null);
 }
 
@@ -291,7 +309,11 @@ fn a_link_of_an_older_host_is_one_that_was_never_compared() {
     assert_eq!((link.revision, link.auto_push), (3, false));
     assert_eq!(link.files["asset_a"].media_id, "med_1");
     assert_eq!(wire(&link)["state"], "unreachable");
-    assert_eq!(read_back(&link).as_ref(), Some(&link), "and stays one until it is");
+    assert_eq!(
+        read_back(&link).as_ref(),
+        Some(&link),
+        "and stays one until it is"
+    );
     link.edited("human", 20);
     assert_eq!(link.state, State::Uncompared { conflict: None });
 

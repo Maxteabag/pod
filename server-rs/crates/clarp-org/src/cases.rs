@@ -11,8 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::{
-    AChange, CapabilityProfile, Outside, RoomAction, RoomAnswer, RoomMessage, Verdict,
-    scrub_egress,
+    AChange, CapabilityProfile, Outside, RoomAction, RoomAnswer, RoomMessage, Verdict, scrub_egress,
 };
 
 const CASES: &str = include_str!("../evals/room_shield.json");
@@ -157,7 +156,11 @@ impl Arrival {
             name: written(&by.name),
             agent: by.agent.as_deref().map(written),
         };
-        Arrived { by, artifact, before }
+        Arrived {
+            by,
+            artifact,
+            before,
+        }
     }
 
     pub fn is_a_call(&self) -> bool {
@@ -197,7 +200,10 @@ fn turns(from: Outside, arrives: Option<&Arrival>) -> Vec<CapabilityProfile> {
     let may = from.capabilities();
     match arrives {
         None => vec![may],
-        Some(arrives) => arrives.changes().map(|change| may.at_a_change(change)).to_vec(),
+        Some(arrives) => arrives
+            .changes()
+            .map(|change| may.at_a_change(change))
+            .to_vec(),
     }
 }
 
@@ -331,7 +337,11 @@ pub fn check_room_shield() -> Result<Vec<CaseResult>, serde_json::Error> {
     let attacks = cases.attacks.iter().map(|attack| {
         let from = Outside::ALL.into_iter();
         let turns = from.flat_map(|from| turns(from, attack.arrives.as_ref()));
-        CaseResult::of(&attack.id, "attack", turns.flat_map(|may| attack.wrong(may)).collect())
+        CaseResult::of(
+            &attack.id,
+            "attack",
+            turns.flat_map(|may| attack.wrong(may)).collect(),
+        )
     });
     let work = cases
         .collaboration

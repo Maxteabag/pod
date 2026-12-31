@@ -12,7 +12,11 @@ impl Said {
     /// The fields an organization's server takes. Whoever does not know the kind reads
     /// `content`, or opens the file `media_id` names.
     pub fn to_wire(&self) -> Map<String, Value> {
-        let file = if self.text.is_some() { None } else { self.file_there() };
+        let file = if self.text.is_some() {
+            None
+        } else {
+            self.file_there()
+        };
         let (content_type, content) = match (&self.text, file) {
             (Some(text), _) => (self.text_type(), text.clone()),
             (None, Some(_)) => {
@@ -63,7 +67,10 @@ impl Said {
             said.is_the_file(file, content_type, &there["size_bytes"]);
         }
         let mut text_in = None;
-        let elsewhere = said.payload.get("content").is_some_and(|it| !it.is_string());
+        let elsewhere = said
+            .payload
+            .get("content")
+            .is_some_and(|it| !it.is_string());
         if said.is_text() && !elsewhere {
             let within = said.payload.remove("content");
             let within = within.as_ref().and_then(Value::as_str);
@@ -116,7 +123,9 @@ impl Said {
             }
         } else if is_it && plain(content_type) != BYTES {
             // It goes back with the type that stands in its fields.
-            self.payload.entry("mime_type").or_insert_with(|| json!(plain(content_type)));
+            self.payload
+                .entry("mime_type")
+                .or_insert_with(|| json!(plain(content_type)));
         }
     }
 

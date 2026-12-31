@@ -25,12 +25,11 @@ pub use crypto::{
 };
 pub use egress::{EgressDlpResult, Scrub, scrub_all_but_contact_details, scrub_egress};
 pub use gate::{Asked, OwnerRequest, RoomAction, RoomAnswer, Verdict, artifact_id, room_file_name};
+pub use link::{Begun, Conflict, First, OrgLink, Pending, Role, State as LinkState, Upload};
 pub use model::{
     BundleFetchOutcome, ModelProfile, OrgConfig, OrgError, OrgMcpServer, OrgRule, OrgSkill,
-    OwnerDecides,
-    PolicyBundle, RoutingPolicy,
+    OwnerDecides, PolicyBundle, RoutingPolicy,
 };
-pub use link::{Begun, Conflict, First, OrgLink, Pending, Role, State as LinkState, Upload};
 pub use people::{chosen_bio, chosen_name};
 pub use policy::{EffectivePolicy, ToolDecision};
 pub use room::{
@@ -39,8 +38,8 @@ pub use room::{
 };
 pub use said::{Followed, Incoming, Said, TakenOut};
 pub use shield::{
-    AChange, Capability, CapabilityProfile, Outside, TrustTier, audit_signals, envelope, envelope_header,
-    format_attributed_turn, frame_tool_output, made_by, plain_name, quoted, who,
+    AChange, Capability, CapabilityProfile, Outside, TrustTier, audit_signals, envelope,
+    envelope_header, format_attributed_turn, frame_tool_output, made_by, plain_name, quoted, who,
 };
 
 #[cfg(test)]

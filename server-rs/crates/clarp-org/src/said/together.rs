@@ -21,7 +21,11 @@ impl Said {
         let all = [base, one, other];
         let files = all.iter().any(|said| said.holds_files());
         let is_file = files && all.iter().any(|said| said.is_file().is_some());
-        let (was, mine, theirs) = (whole(base, is_file), whole(one, is_file), whole(other, is_file));
+        let (was, mine, theirs) = (
+            whole(base, is_file),
+            whole(one, is_file),
+            whole(other, is_file),
+        );
         let stands = of_three(&was, &mine, &theirs);
         let replaced = files && stands.is_none();
         let stands = stands.or(replaced.then_some(&mine));
@@ -153,9 +157,8 @@ fn by_line(
     };
     let text = lines(was, a, b)?;
     // Line by line a page can come apart: one closes a box the other has moved.
-    let whole = one.text_type() != super::HTML
-        || html::nests(&text)
-        || !(html::nests(a) && html::nests(b));
+    let whole =
+        one.text_type() != super::HTML || html::nests(&text) || !(html::nests(a) && html::nests(b));
     whole.then_some(Some(text))
 }
 

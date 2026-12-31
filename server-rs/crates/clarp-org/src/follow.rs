@@ -55,7 +55,10 @@ impl To {
             Self::Artifact(followed) => followed == it.id,
             Self::Scope(followed) => followed == it.scope,
             Self::Room(room) => {
-                let of_the_group = it.scope.strip_prefix("group:").is_some_and(|of| group == Some(of));
+                let of_the_group = it
+                    .scope
+                    .strip_prefix("group:")
+                    .is_some_and(|of| group == Some(of));
                 let of_the_room = it.scope.strip_prefix("room:") == Some(room);
                 let from_the_room = it.from_room == Some(room.as_str());
                 of_the_room || (from_the_room && (it.scope == "org" || of_the_group))
@@ -150,7 +153,10 @@ impl Following {
 
     /// Something it follows has this revision now.
     pub fn hears(&mut self, id: &str, revision: u64) -> Hears {
-        if self.looked(id).is_some_and(|looked| looked.past >= revision) {
+        if self
+            .looked(id)
+            .is_some_and(|looked| looked.past >= revision)
+        {
             return Hears::Known;
         }
         let waiting = self.waits.len();
@@ -201,7 +207,9 @@ impl Following {
         let last = |id: &str| self.looked.iter().position(|looked| looked.id == id);
         let waits = self.waits.iter().filter(|(id, _)| !later.contains(*id));
         let (id, now) = waits.min_by_key(|(id, _)| last(id))?;
-        let seen = self.looked(id).map_or(now.saturating_sub(1), |looked| looked.seen);
+        let seen = self
+            .looked(id)
+            .map_or(now.saturating_sub(1), |looked| looked.seen);
         Some((id, Span { seen, now: *now }))
     }
 
@@ -262,7 +270,11 @@ impl Following {
     fn looks(&mut self, id: &str, past: u64, seen: Option<u64>) {
         let before = self.looked.iter().position(|looked| looked.id == id);
         let before = before.and_then(|at| self.looked.remove(at));
-        let unseen = || before.as_ref().map_or(past.saturating_sub(1), |looked| looked.seen);
+        let unseen = || {
+            before
+                .as_ref()
+                .map_or(past.saturating_sub(1), |looked| looked.seen)
+        };
         let looked = Looked {
             id: id.to_owned(),
             seen: seen.unwrap_or_else(unseen),

@@ -96,7 +96,10 @@ fn a_long_text_is_merged_and_two_that_share_nothing_are_not_tried_for_long() {
     assert_eq!(merged(&base, &another, &third), None);
     // One long line.
     let long = "x".repeat(1024 * 1024);
-    assert_eq!(merged(&long, &format!("{long}a"), &format!("{long}b")), None);
+    assert_eq!(
+        merged(&long, &format!("{long}a"), &format!("{long}b")),
+        None
+    );
     assert!(begun.elapsed().as_secs() < 5, "{:?}", begun.elapsed());
 }
 
@@ -112,7 +115,15 @@ fn what_is_still_there_is_found_by_line_and_then_by_word() {
         })
         .collect();
     // Of two that changed places one is found, and what stands between words is no word.
-    assert_eq!(still, ["to", "[REDACTED:EMAIL]", "before", "Bearer [REDACTED:TOKEN]"]);
+    assert_eq!(
+        still,
+        [
+            "to",
+            "[REDACTED:EMAIL]",
+            "before",
+            "Bearer [REDACTED:TOKEN]"
+        ]
+    );
     // A whole line counts before the words other lines share.
     let still = still_there("for a then\na b\nc a then", "for a then\nBob put in 1\na b");
     assert_eq!(still, [(0..10, 0..10), (11..14, 24..27)]);
@@ -167,10 +178,17 @@ fn nothing_either_one_wrote_is_ever_left_out_of_what_is_merged() {
         }
         // A line stands where neither of the two took it out, and is gone where one did.
         for line in &base {
-            assert_eq!(has(line), one.contains(line) && other.contains(line), "{line:?}");
+            assert_eq!(
+                has(line),
+                one.contains(line) && other.contains(line),
+                "{line:?}"
+            );
         }
     }
-    assert!(merged_ones > 500 && undecided > 500, "{merged_ones} {undecided}");
+    assert!(
+        merged_ones > 500 && undecided > 500,
+        "{merged_ones} {undecided}"
+    );
 }
 
 #[test]
@@ -178,11 +196,17 @@ fn what_changed_is_told_line_by_line() {
     let before = "The plan\n\nWe meet on Friday.\nAt ten.\n\nBring a pen.\n";
     let after = "The plan\n\nWe meet on Thursday.\nAt ten.\n\nBring a pen.\nAnd paper.";
     let changed = changed_lines(before, after).unwrap();
-    assert_eq!(changed, "- We meet on Friday.\n+ We meet on Thursday.\n\n+ And paper.\n");
+    assert_eq!(
+        changed,
+        "- We meet on Friday.\n+ We meet on Thursday.\n\n+ And paper.\n"
+    );
     assert_eq!(changed_lines(after, after).as_deref(), Some(""));
     // How the last line ends is no change.
     assert_eq!(changed_lines("One.", "One.\n").as_deref(), Some(""));
-    assert_eq!(changed_lines("One.\nTwo.", "Two.").as_deref(), Some("- One.\n"));
+    assert_eq!(
+        changed_lines("One.\nTwo.", "Two.").as_deref(),
+        Some("- One.\n")
+    );
     // Nothing of it stands there any more, and what does is no more than an empty line.
     assert_eq!(changed_lines("One.\n\nTwo.", "Three.\n\nFour."), None);
     assert_eq!(changed_lines("", "New."), None);
