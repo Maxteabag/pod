@@ -1,6 +1,8 @@
 //! Where a player or a viewer takes a file from: a Host, or an organization
 //! in which somebody shared it. Both are read in parts, by the path that the
 //! artifact names, and neither the address nor the sign-in leaves this crate.
+//! What an artifact of one's own was before is read like something shared,
+//! from the Host that keeps it.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -29,27 +31,37 @@ enum Origin {
     Host(ApiClient),
     /// With the files that came whole. They are large, so they go with the
     /// player that they came for.
-    Organization(SharedFiles, Arc<Held>),
+    Organization(KeptFiles, Arc<Held>),
 }
 
 /// The file that was used last is at the end.
 #[derive(Default)]
 struct Held(Mutex<Vec<(String, Arc<Whole>)>>);
 
-/// The files of one artifact that an organization keeps. Clones are retired
+/// The files of one artifact, for everybody who shows it. Clones are retired
 /// together.
 #[derive(Clone)]
-pub struct SharedFiles(Arc<Reader>);
+pub struct KeptFiles(Arc<Reader>);
 
 struct Reader {
+    keeper: Keeper,
+    over: watch::Sender<bool>,
+}
+
+enum Keeper {
+    Organization(Organization),
+    /// One's own, as long as it is the one that was paired then.
+    Host { host: ApiClient, paired: u64 },
+}
+
+struct Organization {
     client: OrgHttpClient,
-    /// The organization sends parts of a file.
+    /// It sends parts of a file.
     parts: bool,
     /// The largest file it takes.
     most: u64,
     /// Hears that a file was refused to this person.
     refused: Box<dyn Fn() + Send + Sync>,
-    over: watch::Sender<bool>,
 }
 
 /// A file that is only sent whole.
@@ -73,8 +85,8 @@ impl From<ApiClient> for MediaClient {
     }
 }
 
-impl From<SharedFiles> for MediaClient {
-    fn from(files: SharedFiles) -> Self {
+impl From<KeptFiles> for MediaClient {
+    fn from(files: KeptFiles) -> Self {
         Self(Origin::Organization(files, Arc::default()))
     }
 }
@@ -105,24 +117,38 @@ impl Held {
     }
 }
 
-impl SharedFiles {
+impl KeptFiles {
     /// `refused` hears that the organization doesn't let this person have a
     /// file, so that the artifact is read again.
     pub fn new(client: OrgHttpClient, abilities: &OrgAbilities, refused: impl Fn() + Send + Sync + 'static) -> Self {
-        Self(Arc::new(Reader {
+        Self::of(Keeper::Organization(Organization {
             client,
             parts: abilities.artifact_refs,
             most: abilities.media_bytes.unwrap_or(MAX_MEDIA_BYTES as u64),
             refused: Box::new(refused),
-            over: watch::Sender::new(false),
         }))
     }
 
-    /// The whole file at `path`, checked: it is the one that was shared.
+    /// Those of something that this Host keeps.
+    pub fn of_host(host: &ApiClient) -> Self {
+        Self::of(Keeper::Host { host: host.clone(), paired: host.media_generation() })
+    }
+
+    fn of(keeper: Keeper) -> Self {
+        Self(Arc::new(Reader { keeper, over: watch::Sender::new(false) }))
+    }
+
+    /// The whole file at `path`. One of an organization is checked: it is the
+    /// one that was shared.
     pub async fn whole(&self, path: &str) -> Result<Vec<u8>, MediaReadError> {
         self.0.until_over(async {
-            let found = self.0.find(file_of(path)?).await?;
-            Ok(found.read(self.0.most, |_| {}).await?)
+            match &self.0.keeper {
+                Keeper::Organization(organization) => {
+                    let found = organization.find(file_of(path)?).await?;
+                    Ok(found.read(organization.most, |_| {}).await?)
+                }
+                Keeper::Host { host, paired } => whole_of_host(host, *paired, path).await,
+            }
         }).await
     }
 
@@ -149,11 +175,13 @@ impl SharedFiles {
             return Err(OVER.into());
         }
         self.0.until_over(async {
-            let id = file_of(path)?;
-            if self.0.parts {
-                self.0.part(id, start, len, expected).await
-            } else {
-                self.0.from_whole(&held.file(id), id, start, len, expected).await
+            match &self.0.keeper {
+                Keeper::Organization(organization) if organization.parts => organization.part(file_of(path)?, start, len, expected).await,
+                Keeper::Organization(organization) => {
+                    let id = file_of(path)?;
+                    organization.from_whole(&held.file(id), id, start, len, expected).await
+                }
+                Keeper::Host { host, paired } => host.playback_range(*paired, path, start, len, expected).await,
             }
         }).await
     }
@@ -209,21 +237,38 @@ impl MediaClient {
     }
 }
 
-const OVER: &str = "The artifact is not shared any more";
+const OVER: &str = "The artifact is not to be read here any more";
 
 fn file_of(path: &str) -> Result<&str, MediaReadError> {
     media_id(path).ok_or_else(|| "Only files of the organization are read here".into())
 }
 
+/// A Host sends as much of a file as is asked for. It is all of the same one.
+async fn whole_of_host(host: &ApiClient, paired: u64, path: &str) -> Result<Vec<u8>, MediaReadError> {
+    let (mut file, mut tag) = (Vec::new(), None::<String>);
+    loop {
+        let part = host.playback_range(paired, path, file.len() as u64, MAX_PART, tag.as_deref()).await?;
+        let came = part.bytes.len() as u64;
+        file.extend(part.bytes);
+        let more = part.total.map_or(came == MAX_PART, |total| came > 0 && (file.len() as u64) < total);
+        if !more {
+            return Ok(file);
+        }
+        tag = part.validator;
+    }
+}
+
 impl Reader {
     fn is_over(&self) -> bool {
-        *self.over.borrow()
+        let another = matches!(&self.keeper, Keeper::Host { host, paired } if host.media_generation() != *paired);
+        another || *self.over.borrow()
     }
 
     /// What `read` gives, unless the reader is retired before.
     async fn until_over<T>(&self, read: impl Future<Output = Result<T, MediaReadError>>) -> Result<T, MediaReadError> {
         let mut over = self.over.subscribe();
-        if *over.borrow_and_update() {
+        over.mark_unchanged();
+        if self.is_over() {
             return Err(OVER.into());
         }
         tokio::select! {
@@ -232,7 +277,9 @@ impl Reader {
             read = read => read,
         }
     }
+}
 
+impl Organization {
     async fn find(&self, id: &str) -> Result<OrgMedia, OrgMediaError> {
         self.client.media(id).await.inspect_err(|why| {
             if matches!(why, OrgMediaError::Refused(403 | 404)) {

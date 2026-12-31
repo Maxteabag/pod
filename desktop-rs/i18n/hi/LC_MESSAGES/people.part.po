@@ -186,6 +186,10 @@ msgstr "इस चैट में इस तरह का कुछ नही�
 msgid "Nothing yet."
 msgstr "अभी कुछ नहीं है।"
 
+#. folder card, note: the folder is on the computer of whoever shared it
+msgid "On another computer"
+msgstr "दूसरे कंप्यूटर पर"
+
 #. sharing an artifact that belongs to somebody else
 msgid "Only its owner can change who can read this."
 msgstr "इसे कौन पढ़ सकता है, यह सिर्फ़ इसका मालिक बदल सकता है।"

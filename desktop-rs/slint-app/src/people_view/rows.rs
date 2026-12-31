@@ -4,7 +4,7 @@
 
 use clarp_core::chat_key::ChatKey;
 use clarp_core::org_client::{OrgKey, artifact_row, artifact_scope};
-use clarp_engine::Keeper;
+use clarp_engine::{Keeper, KeptBy};
 use clarp_engine::people::PeopleChange;
 use serde_json::{Value, json};
 
@@ -31,7 +31,7 @@ pub(crate) fn put(app: &App, org: &OrgKey, id: &str) -> bool {
     let row = artifact_row(&name, artifact, text);
     let problem = opened.and_then(|opened| opened.problem.clone()).filter(|_| text.is_none());
     drop(people);
-    app.engine.borrow_mut().show_shared(&name, &Keeper { org: org.clone(), scope, files }, row, problem);
+    app.engine.borrow_mut().show_shared(&name, &Keeper { by: KeptBy::Organization(org.clone()), scope, files }, row, problem);
     true
 }
 
@@ -41,7 +41,7 @@ pub(crate) fn card(app: &App, org: &OrgKey, id: &str) -> Option<Value> {
     let name = names::name(org, id);
     if !put(app, org, id) {
         let gone = app.people.borrow().artifact_closed(org, id);
-        return gone.then(|| json!({"artifact_id": name, "type": "document", "title": super::things::gone()}));
+        return gone.then(|| json!({"artifact_id": name, "type": "document", "title": super::things::gone(), CLOSED: true}));
     }
     let shown = shown(&name);
     let mut row = app.engine.borrow().artifact_by_id(&shown)?;
@@ -56,6 +56,9 @@ pub(crate) fn card(app: &App, org: &OrgKey, id: &str) -> Option<Value> {
 /// What a card of the window's own says of itself: it shows the version that
 /// plays, and a newer one is there.
 pub(crate) const NEWER: &str = "newer";
+/// And that the person may not see what it stands for, so that there is
+/// nothing to do with it.
+pub(crate) const CLOSED: &str = "closed";
 
 /// What `name` stands for. A card stands for the version that plays, so that
 /// the person can pause it there.
@@ -76,9 +79,11 @@ pub(crate) fn pin(app: &App, name: &str) -> String {
     pinned.filter(|pinned| engine.pin_shared(name, pinned)).unwrap_or_else(|| name.to_owned())
 }
 
-/// Whether a newer version of what is read or played as `name` is there.
+/// Whether a newer version of what is read or played as `name` is there. What
+/// was one's own before is only looked at from what it is now.
 pub(crate) fn is_older(app: &App, name: &str) -> bool {
-    let (Some(number), Some(card)) = (names::number(name), names::of_card(name)) else { return false };
+    let card = names::of_card(name).filter(|_| names::own(name).is_none());
+    let (Some(number), Some(card)) = (names::number(name), card) else { return false };
     app.engine.borrow().artifact_row(&card).and_then(|row| row["revision"].as_u64()).is_some_and(|newest| newest > number)
 }
 
@@ -137,7 +142,7 @@ fn put_again(app: &App, org: &OrgKey, id: &str) -> bool {
         return false;
     }
     if let Some(row) = engine.artifact_by_id(&name) {
-        engine.show_shared(&name, &Keeper { org: org.clone(), scope, files }, row, None);
+        engine.show_shared(&name, &Keeper { by: KeptBy::Organization(org.clone()), scope, files }, row, None);
     }
     true
 }

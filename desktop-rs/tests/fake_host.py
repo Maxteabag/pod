@@ -262,6 +262,7 @@ LIVE_FIXTURES = REPO / "contract" / "live"
 # The reference reducer, kept beside this file since the Python Host it came from was removed.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from live_projection import LiveView  # noqa: E402
+from fake_host_history import Histories  # noqa: E402
 
 live_features = False
 notification_events_offered = True
@@ -799,11 +800,21 @@ def represent(artifact, representation):
     """An artifact as the Host answers it: flat-v1 without `payload`, the
     default with it (the top-level fields again)."""
     top = {k: v for k, v in artifact.items() if k != "payload" and k not in PAYLOAD_ONLY}
+    top.update(histories.shown(artifact))
     if representation == "flat-v1":
         return top
     if "payload" in artifact:
         return {**top, "payload": artifact["payload"]}
     return {**top, "payload": {k: v for k, v in artifact.items() if k in PUBLIC_FIELDS + PAYLOAD_ONLY}}
+
+
+def artifact_named(artifact_id):
+    return next((a for a in artifacts if a.get("artifact_id") == artifact_id), None)
+
+
+def kept_artifact(path):
+    """The artifact that /artifacts/<id>/… names, or None."""
+    return artifact_named(unquote(path.split("/")[2]))
 
 
 def stored(artifact):
@@ -1060,6 +1071,8 @@ RENDER_SPEC_PAYLOAD = {
         "testers": {"type": "string", "maxLength": 20},
         "notify": {"type": "boolean"}, "quiet": {"type": "boolean"}}},
 }
+# What each artifact was before (feature artifact_history); see that file.
+histories = Histories(PUBLIC_FIELDS + PAYLOAD_ONLY, RENDER_SPEC_PAYLOAD)
 # The Host's v2 example (tests/fixtures/render_spec/deploy-v2.json) with a
 # bar chart in decimals, a pie, numbers in the table and a required note.
 RENDER_SPEC_V2_PAYLOAD = {
@@ -2177,6 +2190,8 @@ class Handler(BaseHTTPRequestHandler):
                 # contract.features names the contract a feature landed in;
                 # these are test numbers, the real one is booked at landing.
                 info["contract"]["features"]["artifact_summary_v1"] = 990
+            if histories.on:
+                features.append("artifact_history")
             if "message_search" in features:
                 info["contract"]["features"]["message_search"] = 196
             if "search_positions" in features:
@@ -2489,6 +2504,10 @@ class Handler(BaseHTTPRequestHandler):
             if item.get("type") == "native_ui":
                 hold_native_reply("item" if query.get("representation") == "flat-v1" else "detail", url.path)
             return self.reply(200, {"artifact": item})
+        if url.path.startswith("/artifacts/") and url.path.endswith("/revisions") and histories.on:
+            with state_lock:
+                found = kept_artifact(url.path)
+                return self.reply(*(histories.read(found, query) if found else (404, {"error": "artifact not found"})))
         if url.path.startswith("/artifacts/") and url.path.endswith("/events"):
             artifact_id = url.path.split("/")[2]
             with state_lock:
@@ -2841,6 +2860,16 @@ class Handler(BaseHTTPRequestHandler):
         with state_lock:
             return self.reply(*modules_host_fixture.write(method, path, body))
 
+    def new_version(self, path, body, make):
+        with state_lock:
+            found = kept_artifact(path)
+            if found is None:
+                return self.reply(404, {"error": "artifact not found"})
+            status, answer = make(found, body, "human", int(time.time() * 1000))
+        if answer.get("changed"):
+            announce([found["artifact_id"]], found.get("session", ""))
+        return self.reply(status, answer)
+
     def do_PATCH(self):
         path = urlparse(self.path).path
         if path == "/server-update" and os.environ.get("CLARP_TEST_HOST_UPDATE"):
@@ -2862,6 +2891,10 @@ class Handler(BaseHTTPRequestHandler):
                         janitor_defaults[tier].update(model="", effort="")
                     janitor_defaults[tier].update(asked)
                 return self.reply(200, {**janitor_defaults["fast"], **janitor_defaults})
+        if path.startswith("/artifacts/") and path.count("/") == 2 and histories.on:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
+            record({"method": "PATCH", "path": path, "body": body})
+            return self.new_version(path, body, histories.publish)
         if module_contract != "257" or not path.startswith("/modules/"):
             return self.reply(404, {"error": "unknown route"})
         return self.module_write("PATCH", path, json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0")))))
@@ -2994,6 +3027,21 @@ class Handler(BaseHTTPRequestHandler):
             # Test control: forget the accepted answers and reopen the forms.
             reopen_render_specs()
             return self.reply(200, {"ok": True})
+        if url.path == "/__control/artifact-history":
+            # Test control: `on` has the Host keep what artifacts were. With an
+            # `id`, somebody (`author`, as "agent:Rachel") makes a version of
+            # that one: `set` is what a PATCH says, and `lost` names revisions
+            # whose content is not there any more.
+            with state_lock:
+                histories.on = body.get("on", histories.on)
+                histories.lost |= {(body.get("id"), number) for number in body.get("lost", [])}
+                found = artifact_named(body.get("id"))
+                answer = {"ok": True}
+                if found is not None and "set" in body:
+                    _, made = histories.publish(found, body["set"], body.get("author", "agent:Rachel"), int(time.time() * 1000))
+                    answer.update(made)
+            announce([body.get("id", "")], body.get("session", ""))
+            return self.reply(200, answer)
         if url.path == "/__control/artifact-summary":
             # Test control: the summary-v1 list and its markers (see
             # `artifact_summary`); the keys given replace the current ones.
@@ -3866,6 +3914,8 @@ class Handler(BaseHTTPRequestHandler):
             send_while_working["value"] = value
             broadcast({"type": "send-settings-updated", "while_busy": value})
             return self.reply(200, {"while_busy": value})
+        if url.path.startswith("/artifacts/") and url.path.endswith("/restore") and histories.on:
+            return self.new_version(url.path, body, histories.restore)
         if url.path.startswith("/artifacts/") and url.path.endswith("/discard"):
             artifact_id = unquote(url.path.split("/")[2])
             with state_lock:

@@ -142,7 +142,16 @@ pub(super) fn resolve_image(owner: &Owner, src: &str) -> Option<Image> {
     let src_owned = trimmed.to_owned();
     let owner = owner.clone();
 
-    if trimmed.starts_with('/') && !trimmed.starts_with("//") {
+    if clarp_core::chat_key::names_shared(&owner.session) && trimmed.starts_with('/') {
+        let files = app.engine.borrow().shared_keeper(&owner.session).and_then(|keeper| keeper.files.clone());
+        crate::platform::runtime::handle().spawn(async move {
+            let fetched = match files {
+                Some(files) => files.whole(&src_owned).await.map_err(|error| error.message()),
+                None => Err("nobody reads it".to_owned()),
+            };
+            finish_image(owner, src_owned, fetched).await;
+        });
+    } else if trimmed.starts_with('/') && !trimmed.starts_with("//") {
         let endpoint = app.engine.borrow().endpoint_for(&owner.session);
         let Some((base, token)) = endpoint else {
             cache_put(&owner, src_owned, CachedImage::Failed(Instant::now()));
@@ -166,47 +175,37 @@ pub(super) fn resolve_image(owner: &Owner, src: &str) -> Option<Image> {
         handle.spawn(async move {
             let _keep_alive = api;
             let fetched = match tokio::time::timeout(std::time::Duration::from_secs(15), rx).await {
-                Ok(Ok(Ok(bytes))) if bytes.len() <= MAX_IMAGE_BYTES => Ok(bytes),
-                Ok(Ok(Ok(_))) => Err("image exceeds size limit".to_owned()),
-                Ok(Ok(Err(err))) => Err(err),
+                Ok(Ok(fetched)) => fetched,
                 _ => Err("image request timed out".to_owned()),
             };
-            let decoded = match fetched {
-                Ok(bytes) => tokio::task::spawn_blocking(move || decode_rgba(&bytes))
-                    .await
-                    .unwrap_or_else(|e| Err(e.to_string())),
-                Err(err) => Err(err),
-            };
-            let _ = slint::invoke_from_event_loop(move || {
-                match decoded {
-                    Ok(buf) => cache_put(&owner, src_owned, CachedImage::Ready(Image::from_rgba8(buf))),
-                    Err(_) => cache_put(&owner, src_owned, CachedImage::Failed(Instant::now())),
-                }
-                refresh_visible_views();
-            });
+            finish_image(owner, src_owned, fetched).await;
         });
     } else if trimmed.starts_with("https://") {
         let handle = crate::platform::runtime::handle();
         handle.spawn(async move {
             let fetched = clarp_net::fetch_public_https_bytes(&src_owned, MAX_IMAGE_BYTES).await;
-            let decoded = match fetched {
-                Ok(bytes) => tokio::task::spawn_blocking(move || decode_rgba(&bytes))
-                    .await
-                    .unwrap_or_else(|e| Err(e.to_string())),
-                Err(err) => Err(err),
-            };
-            let _ = slint::invoke_from_event_loop(move || {
-                match decoded {
-                    Ok(buf) => cache_put(&owner, src_owned, CachedImage::Ready(Image::from_rgba8(buf))),
-                    Err(_) => cache_put(&owner, src_owned, CachedImage::Failed(Instant::now())),
-                }
-                refresh_visible_views();
-            });
+            finish_image(owner, src_owned, fetched).await;
         });
     } else {
         cache_put(&owner, src_owned, CachedImage::Failed(Instant::now()));
     }
     None
+}
+
+/// Draws a picture that arrived, on whichever page shows it.
+async fn finish_image(owner: Owner, src: String, fetched: Result<Vec<u8>, String>) {
+    let decoded = match fetched {
+        Ok(bytes) if bytes.len() > MAX_IMAGE_BYTES => Err("image exceeds size limit".to_owned()),
+        Ok(bytes) => tokio::task::spawn_blocking(move || decode_rgba(&bytes)).await.unwrap_or_else(|e| Err(e.to_string())),
+        Err(err) => Err(err),
+    };
+    let _ = slint::invoke_from_event_loop(move || {
+        match decoded {
+            Ok(buf) => cache_put(&owner, src, CachedImage::Ready(Image::from_rgba8(buf))),
+            Err(_) => cache_put(&owner, src, CachedImage::Failed(Instant::now())),
+        }
+        refresh_visible_views();
+    });
 }
 
 /// Explicit user-triggered Play/Stop handler for `audio` and `video` blocks.

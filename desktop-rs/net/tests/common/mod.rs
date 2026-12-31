@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
 
@@ -19,6 +19,7 @@ pub fn hex(bytes: &[u8]) -> String {
 pub struct Request {
     pub line: String,
     pub headers: BTreeMap<String, String>,
+    pub body: String,
 }
 
 pub struct Reply {
@@ -85,7 +86,7 @@ impl Org {
                     if stream.read_line(&mut line).await.unwrap_or(0) == 0 {
                         return;
                     }
-                    let mut request = Request { line: line.trim().into(), headers: BTreeMap::new() };
+                    let mut request = Request { line: line.trim().into(), headers: BTreeMap::new(), body: String::new() };
                     loop {
                         line.clear();
                         if stream.read_line(&mut line).await.unwrap_or(0) == 0 || line == "\r\n" {
@@ -94,6 +95,12 @@ impl Org {
                         let (name, value) = line.trim().split_once(':').unwrap();
                         request.headers.insert(name.to_lowercase(), value.trim().into());
                     }
+                    let length = request.headers.get("content-length").and_then(|length| length.parse().ok()).unwrap_or(0);
+                    let mut body = vec![0; length];
+                    if stream.read_exact(&mut body).await.is_err() {
+                        return;
+                    }
+                    request.body = String::from_utf8_lossy(&body).into_owned();
                     let before = {
                         let mut all = record.lock().unwrap();
                         all.push(request.clone());
@@ -126,4 +133,32 @@ impl Org {
     pub fn header(&self, name: &str) -> Vec<Option<String>> {
         self.seen.lock().unwrap().iter().map(|r| r.headers.get(name).cloned()).collect()
     }
+}
+
+pub fn recording(long: u32) -> Vec<u8> {
+    (0..long).map(|n| (n % 251) as u8).collect()
+}
+
+pub fn tag_of(file: &[u8]) -> String {
+    format!("\"{}\"", hex(file))
+}
+
+/// The answer of whoever sends parts of a file. It says that the file may be
+/// kept for good, as it never changes.
+pub fn part(request: &Request, file: &[u8], tag: &str) -> Reply {
+    let known = request.headers.get("if-range").is_none_or(|known| known == tag);
+    let asked = request.headers.get("range").filter(|_| known).map(|range| {
+        let (first, last) = range.strip_prefix("bytes=").unwrap().split_once('-').unwrap();
+        (first.parse::<usize>().unwrap(), last.parse::<usize>().unwrap())
+    });
+    let long = file.len();
+    let reply = match asked {
+        Some((first, _)) if first >= long => Reply::new(416, "application/json", "{}").header("Content-Range", &format!("bytes */{long}")),
+        Some((first, last)) => {
+            let last = last.min(long - 1);
+            Reply::new(206, "audio/mpeg", &file[first..=last]).header("Content-Range", &format!("bytes {first}-{last}/{long}"))
+        }
+        None => Reply::new(200, "audio/mpeg", file),
+    };
+    reply.header("ETag", tag).header("Cache-Control", "private, max-age=31536000, immutable")
 }

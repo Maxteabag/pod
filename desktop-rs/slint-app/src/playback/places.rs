@@ -18,6 +18,9 @@ pub(crate) struct Resume {
     /// When it was saved here; zero in a file from before that was kept.
     #[serde(default)]
     pub saved_at_ms: i64,
+    /// In the recording's own file, and in none of its chapters'.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_file: bool,
 }
 
 impl Resume {
@@ -49,7 +52,8 @@ impl Resume {
     }
 
     pub fn place(&self) -> Place {
-        Place { position: self.position, duration: None, chapter: self.chapter_index.try_into().ok(), finished: false }
+        let chapter = (!self.own_file).then(|| self.chapter_index.try_into().ok()).flatten();
+        Place { position: self.position, duration: None, chapter, finished: false }
     }
 }
 
@@ -68,6 +72,7 @@ pub(super) fn keep(scope: &str, place: &Place) {
         chapter_index: place.chapter.map_or(0, |index| index as usize),
         position: place.position,
         saved_at_ms: super::now_ms(),
+        own_file: place.chapter.is_none(),
     };
     if let Err(error) = resume.save(scope) {
         eprintln!("clarp-slint: could not save the place in a recording: {error}");
@@ -87,6 +92,9 @@ mod tests {
         assert_eq!((kept.chapter_index, kept.position), (2, 12.5));
         assert!(kept.saved_at_ms > 0);
         assert_eq!(kept.place(), Place { duration: None, ..place });
+        // Nor does one in the whole recording become one in its first chapter.
+        keep(&scope, &Place { chapter: None, ..place });
+        assert_eq!(Resume::load(&scope).unwrap().place(), Place { duration: None, chapter: None, ..place });
         keep(&scope, &Place { finished: true, ..place });
         assert!(Resume::load(&scope).is_none(), "the next time it starts at the beginning");
         keep(&scope, &place);

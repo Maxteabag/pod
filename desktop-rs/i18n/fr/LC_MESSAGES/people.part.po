@@ -186,6 +186,10 @@ msgstr "Rien de ce type dans cette discussion"
 msgid "Nothing yet."
 msgstr "Rien pour l’instant."
 
+#. folder card, note: the folder is on the computer of whoever shared it
+msgid "On another computer"
+msgstr "Sur un autre ordinateur"
+
 #. sharing an artifact that belongs to somebody else
 msgid "Only its owner can change who can read this."
 msgstr "Seul son propriétaire peut changer qui peut le lire."

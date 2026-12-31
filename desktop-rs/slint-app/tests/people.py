@@ -6,9 +6,11 @@ names, walks through the window (slint-app/src/e2e/people_checks), and then
 reads what each of them was asked for: no Host ever hears of a teammate, and no
 organization of what belongs to the other one.
 
-There are three such scenes, side by side: one where everything is done in both
-kinds of chat, one for what only people have, for the member's own page, and
-for two more starts of the app, and one for what is shared.
+Such scenes are played side by side: one where everything is done in both kinds
+of chat, one for what only people have, for the member's own page, and for two
+more starts of the app, and four for what is shared: every kind of it on its
+card, and where it is listed, while it changes and is taken back, and on the
+Organization page.
 
     python3 slint-app/tests/people.py OUT [SIZE] [LANGUAGE] [THEME]
 
@@ -40,13 +42,13 @@ PRIVATE = ["usr_", "room_alice", "lakes", "heron", "half a", "the survey is done
            "written while away", "alice@example.test"]
 
 
-def tone(path, seconds=1.0):
+def tone(path, seconds=1.0, pitch=8):
     """What the microphone hears."""
     with wave.open(str(path), "wb") as sound:
         sound.setnchannels(1)
         sound.setsampwidth(2)
         sound.setframerate(16000)
-        sound.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(n / 8))) for n in range(int(16000 * seconds))))
+        sound.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(n / pitch))) for n in range(int(16000 * seconds))))
 
 
 def lines(path):
@@ -57,7 +59,7 @@ class Scene:
     def __init__(self, scratch, out, size, language, theme):
         self.scratch, self.out = scratch, out
         self.failed = []
-        for folder in ("home", "config", "cache", "data", "state", "people"):
+        for folder in ("home", "config", "cache", "data", "state", "people", "tmp"):
             (scratch / folder).mkdir()
         (scratch / "run").mkdir(mode=0o700)
         # Longer than high, so that cutting it to a square shows.
@@ -97,7 +99,7 @@ class Scene:
             for name, secret in (("accessToken", server.org.access), ("refreshToken", server.org.refresh))}))
         self.credentials.chmod(0o600)
         self.env = dict(
-            PATH=os.environ["PATH"], HOME=str(scratch / "home"), LANG="C.UTF-8", TZ="UTC",
+            PATH=os.environ["PATH"], HOME=str(scratch / "home"), LANG="C.UTF-8", TZ="UTC", TMPDIR=str(scratch / "tmp"),
             XDG_RUNTIME_DIR=str(scratch / "run"), XDG_CONFIG_HOME=str(scratch / "config"), XDG_CACHE_HOME=str(scratch / "cache"),
             XDG_DATA_HOME=str(scratch / "data"), XDG_STATE_HOME=str(scratch / "state"),
             CLARP_BASE_URL=self.host_url, CLARP_TOKEN="probe-token", CLARP_SETTINGS=str(self.settings),
@@ -147,6 +149,13 @@ class Scene:
             ask = urllib.request.Request(f"{self.host_url}/media/{name}", headers={"Authorization": "Bearer probe-token"})
             with urllib.request.urlopen(ask, timeout=10) as answer:
                 (folder / name).write_bytes(answer.read())
+        # Two takes of a recording: whole, with a cover, and with a file and a picture for every chapter.
+        for take, chapters in enumerate((2, 3), 1):
+            tone(folder / f"v{take}.wav", chapters, 7 + take)
+            (folder / f"v{take}-cover.png").write_bytes(png(8 * take, (200, 90 * take, 60)))
+            for chapter in range(1, chapters + 1):
+                tone(folder / f"v{take}-{chapter}.wav", 1, 10 * chapter + take)
+                (folder / f"v{take}-{chapter}.png").write_bytes(png(8, (60, 40 * chapter, 90 * take)))
         return str(folder)
 
     def run(self, part, **changes):
@@ -261,13 +270,32 @@ def people_alone(scene):
         scene.run("alone", CLARP_BASE_URL=f"http://127.0.0.1:{closed.getsockname()[1]}")
 
 
-def shared_things(scene):
-    """What is shared is drawn, opened, listed and played like one's own."""
+def shared(scene, part):
     files = scene.files("aud1", "vid1", "csv1", "img-a", "img-chart")
     # A recording is silent here, and lasts long enough to be stopped.
-    scene.run("things", CLARP_TEST_FILES=files, CLARP_TEST_SILENT_CLIP_MS="4000")
+    scene.run(part, CLARP_TEST_FILES=files, CLARP_TEST_SILENT_CLIP_MS="15000")
     scene.told_the_host()
     scene.told_the_organizations()
+
+
+def shared_things(scene):
+    """What is shared is drawn, opened and played like one's own."""
+    shared(scene, "things")
+
+
+def shared_lists(scene):
+    """And listed beside the chat and in the gallery."""
+    shared(scene, "lists")
+
+
+def shared_versions(scene):
+    """It changes while somebody reads or plays it, and is taken back."""
+    shared(scene, "versions")
+
+
+def shared_page(scene):
+    """What everybody may read, on the Organization page."""
+    shared(scene, "page")
 
 
 def play(part, out, *look):
@@ -292,7 +320,8 @@ def play(part, out, *look):
 def main(out, size="1280x800", language="en", theme=""):
     out.mkdir(parents=True, exist_ok=True)
     only = os.environ.get("PEOPLE_ONLY", "")
-    parts = [part for part in (side_by_side, people_alone, shared_things) if only in ("", part.__name__)]
+    scenes = (side_by_side, people_alone, shared_things, shared_lists, shared_versions, shared_page)
+    parts = [part for part in scenes if only in ("", part.__name__)]
     with ThreadPoolExecutor() as pool:
         failed = [what for one in pool.map(lambda part: play(part, out, size, language, theme), parts) for what in one]
     print("PEOPLE_PASS" if not failed else f"PEOPLE_FAIL {len(failed)}: {failed}")

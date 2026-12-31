@@ -7,13 +7,15 @@ use clarp_engine::Engine;
 use clarp_net::{ApiClient, MediaClient};
 
 use super::artifact_host_url;
+use crate::people_view::things;
 
 /// The path of a file of artifact `id`, as its keeper reads it.
 pub(crate) fn kept_path<'a>(engine: &Engine, id: &str, raw: &'a str) -> Option<&'a str> {
-    if names_shared(id) {
+    let own = things::own(id);
+    if own.is_none() && names_shared(id) {
         return media_id(raw).map(|_| raw);
     }
-    artifact_host_url(engine.form_owner(id)?, raw)
+    artifact_host_url(engine.form_owner(own.as_deref().unwrap_or(id))?, raw)
 }
 
 /// Reads the files of artifact `id`.

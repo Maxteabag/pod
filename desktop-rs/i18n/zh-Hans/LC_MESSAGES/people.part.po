@@ -182,6 +182,10 @@ msgstr "此聊天中没有这种类型的内容"
 msgid "Nothing yet."
 msgstr "暂无内容。"
 
+#. folder card, note: the folder is on the computer of whoever shared it
+msgid "On another computer"
+msgstr "在另一台电脑上"
+
 #. sharing an artifact that belongs to somebody else
 msgid "Only its owner can change who can read this."
 msgstr "只有所有者可以更改谁能阅读此内容。"

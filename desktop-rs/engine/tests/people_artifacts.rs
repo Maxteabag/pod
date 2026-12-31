@@ -4,13 +4,19 @@
 mod common;
 #[path = "common/people.rs"]
 mod desk;
+#[path = "common/history.rs"]
+mod panel;
 
 use std::time::{Duration, Instant};
 
 use clarp_core::org_client::OrgKey;
+use clarp_core::versions::Author;
+use clarp_engine::history::Outcome;
 use clarp_engine::people::{Link, People, PeopleChange};
+use clarp_net::history::HistoryProblem;
 use common::Host;
 use desk::{Desk, answered, connection, org, say};
+use panel::Panel;
 use serde_json::{Value, json};
 
 fn shared(org: &Host, content: &str) -> String {
@@ -77,6 +83,49 @@ fn an_artifact_somebody_looks_at_is_read_again_when_it_changes() {
     desk.settle(Duration::from_millis(300));
     assert!(desk.people.opened_artifact(&key, &id).is_none());
     assert_eq!(reads(&org, &id).len(), before, "nobody looks at it any more");
+}
+
+/// What it was before is read where it is kept, and brought back there.
+#[test]
+fn an_earlier_version_is_looked_at_and_brought_back() {
+    let org = org("artifact-history", &[]);
+    let id = shared(&org, "One boat.");
+    org.control("/__control/change_artifact", json!({"id": id, "by": "bob", "agent": "agent-bob", "content": "Two boats.", "version_label": "v2"}));
+    let mut desk = Desk::at(&org);
+    let key = connection(&org, "org-alpha").key();
+    desk.until("the organization has said what it can do", |people| people.history_of(&key, &id).is_some());
+    let mut panel = Panel::of(desk.people.history_of(&key, &id).unwrap());
+    let rows: Vec<_> = panel.versions().page.versions.iter().map(|version| (version.number, version.label.as_str(), version.author.clone())).collect();
+    let agent = Author::Agent { name: "agent-bob".into(), owner: Some("bob".into()) };
+    assert_eq!(rows, [(2, "v2", agent), (1, "", Author::Me)]);
+
+    let row = panel.looks_at(1, "shared:7:1").row.clone().unwrap();
+    assert_eq!((&row["artifact_id"], &row["content"], &row["title"]), (&json!("shared:7:1"), &json!("One boat."), &json!("Plan")));
+    panel.history.restore(1);
+    assert_eq!(panel.told(), Outcome::Restored { number: 1, before: 2 });
+    let newest = panel.versions().page.versions[0].clone();
+    assert_eq!((newest.number, newest.restored_from, newest.author), (3, Some(1), Author::Me));
+
+    // Somebody takes it back while its versions are on screen.
+    org.control("/__control/drop_artifact", json!({"id": id}));
+    panel.history.again();
+    panel.until("it is over", |open| open.problem == Some(HistoryProblem::Closed));
+    assert!(panel.numbers().is_empty());
+    desk.people.open_artifact(&key, &id);
+    desk.until("nobody asks for them any more", |people| people.artifact_closed(&key, &id));
+    assert!(desk.people.history_of(&key, &id).is_none());
+}
+
+/// An organization that has not learned it yet, and one that isn't there.
+#[test]
+fn only_an_organization_that_keeps_versions_is_asked_for_them() {
+    let old = org("artifact-no-history", &["--old"]);
+    let id = shared(&old, "One boat.");
+    let mut desk = Desk::at(&old);
+    let key = connection(&old, "org-alpha").key();
+    desk.until("it has said what it can do", |people| people.organization(&key).is_some_and(|org| org.link == Link::Outdated));
+    assert!(desk.people.history_of(&key, &id).is_none());
+    assert!(desk.people.history_of(&OrgKey::new("org_beta", "https://beta.example.test"), &id).is_none());
 }
 
 /// The words of a refusal are the ones a person can do something with, and

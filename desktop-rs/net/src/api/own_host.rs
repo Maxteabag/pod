@@ -1,6 +1,6 @@
-//! One's own Host, asked about the organizations it works for. A request goes
-//! to the Host it was made for and as the device that was paired then, or it
-//! goes nowhere.
+//! One's own Host, asked about the organizations it works for and about what
+//! its artifacts were before. A request goes to the Host it was made for and
+//! as the device that was paired then, or it goes nowhere.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -18,12 +18,12 @@ use super::{ApiClient, JSON_ACCEPT, auth_headers_with_value};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Why a Host did not do it. The address is in neither: it names a room.
+/// Why a Host did not do it. The address is in none of it: it names a room.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostRefusal {
     Unreachable,
-    /// In its own words.
-    Said(String),
+    /// In its own words, and all it answered.
+    Said { status: u16, why: String, answer: Object },
 }
 
 #[derive(Clone)]
@@ -58,7 +58,7 @@ impl OwnHost {
         self.ask(Method::POST, asked.path(), Some(asked.body())).await.map(drop)
     }
 
-    async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> Result<Object, HostRefusal> {
+    pub(crate) async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> Result<Object, HostRefusal> {
         let url = resolve(&self.base, path).filter(|_| self.generation.load(Ordering::SeqCst) == self.made_at);
         let request = self.http.request(method, url.ok_or(HostRefusal::Unreachable)?).timeout(TIMEOUT);
         let request = request.headers(auth_headers_with_value(self.auth.as_ref(), JSON_ACCEPT));
@@ -71,8 +71,12 @@ impl OwnHost {
         let bytes = answer.bytes().await.map_err(|_| HostRefusal::Unreachable)?;
         if !status.is_success() {
             let gone = matches!(status, StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT);
-            let said = error_message(&bytes, "");
-            return Err(if gone && said.is_empty() { HostRefusal::Unreachable } else { HostRefusal::Said(said) });
+            let why = error_message(&bytes, "");
+            if gone && why.is_empty() {
+                return Err(HostRefusal::Unreachable);
+            }
+            let answer = serde_json::from_slice(&bytes).unwrap_or_default();
+            return Err(HostRefusal::Said { status: status.as_u16(), why, answer });
         }
         serde_json::from_slice(&bytes).map_err(|_| HostRefusal::Unreachable)
     }

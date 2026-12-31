@@ -8,14 +8,17 @@
 //! lands in the wrong one shows. The script reads the request logs afterwards.
 //!
 //! `CLARP_CHECK_PASS` names the part of the walk: `both` for the two chats,
-//! `person` and `account` for the rest, `things` for what is shared, `again`
-//! for a start while an organization is away, `alone` without a Host.
+//! `person` and `account` for the rest, `things`, `lists`, `versions` and
+//! `page` for what is shared, `again` for a start while an organization is
+//! away, `alone` without a Host.
 
 mod account;
 mod again;
 mod both;
+mod page;
 mod person;
 mod things;
+mod versions;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -29,7 +32,7 @@ use i_slint_backend_testing::ElementHandle;
 use slint::platform::Key;
 
 use super::native_ui_checks::{click, element};
-use super::{Rect, Stage, app_now, check, control, control_at, headless, posts, rect, report, requests, rows, run_with_timeout, sends, shot, view};
+use super::{Rect, Stage, app_now, check, control, control_at, headless, posts, rect, report, requests, run_with_timeout, sends, shot, view};
 use crate::{App, AppWindow, MessageRow};
 
 /// How long one step may take on a busy machine.
@@ -50,6 +53,9 @@ pub(super) fn run(out: String) {
         "person" => person::walk(&out),
         "account" => account::walk(&out),
         "things" => things::walk(&out),
+        "lists" => things::lists(&out),
+        "versions" => versions::walk(&out),
+        "page" => page::walk(&out),
         "again" => again::away(&out),
         "alone" => again::alone(&out),
         _ => {
@@ -62,6 +68,16 @@ pub(super) fn run(out: String) {
         }
     };
     run_with_timeout(steps, STEP);
+}
+
+/// What is said in the chat in front. Whatever is read or played beside it has
+/// the keyboard, but no messages.
+fn rows(_: &AppWindow) -> Vec<MessageRow> {
+    let app = app_now();
+    let Some(chat) = crate::control::composer_chat(&app) else { return Vec::new() };
+    let panes = app.pane_state.borrow();
+    let shows = |pane: &&crate::panes::PaneState| pane.content.chat() == Some(&chat);
+    panes.iter().find(shows).map(|pane| pane.messages.iter().collect()).unwrap_or_default()
 }
 
 /// The Host and both organizations have answered.
@@ -251,6 +267,13 @@ fn saying(window: &AppWindow, text: &str) -> Option<MessageRow> {
 /// The newest message the person at this computer wrote that says `text`.
 fn mine(window: &AppWindow, text: &str) -> Option<MessageRow> {
     rows(window).into_iter().rev().find(|row| row.author == "user" && words(row).contains(text))
+}
+
+/// The bubble of a message, without the cards that came with it.
+fn bubble(row: &str) -> Option<Rect> {
+    let row = element(&format!("row:{row}"))?;
+    let bubble = row.query_descendants().match_predicate(|e| e.type_name().is_some_and(|name| name == "HoverBubble")).find_first();
+    bubble.map(|bubble| rect(&bubble))
 }
 
 fn drawn(id: &str) -> Option<Rect> {

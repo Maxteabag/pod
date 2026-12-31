@@ -185,6 +185,10 @@ msgstr "Ingenting av denne typen i denne chatten"
 msgid "Nothing yet."
 msgstr "Ingenting ennå."
 
+#. folder card, note: the folder is on the computer of whoever shared it
+msgid "On another computer"
+msgstr "På en annen datamaskin"
+
 #. sharing an artifact that belongs to somebody else
 msgid "Only its owner can change who can read this."
 msgstr "Bare eieren kan endre hvem som kan lese dette."

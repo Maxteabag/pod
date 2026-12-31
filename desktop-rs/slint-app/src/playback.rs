@@ -86,7 +86,7 @@ struct Playing {
     artifact: String,
     session: String,
     /// Reads what an organization keeps.
-    shared: Option<clarp_net::SharedFiles>,
+    shared: Option<clarp_net::KeptFiles>,
     kind: Kind,
     path: String,
     /// The length the artifact gave, in seconds.
@@ -354,7 +354,7 @@ fn open_item(app: &crate::App, request: Request, card: Option<card::Card>) {
                         }
                     }
                 }
-            } else if clarp_core::chat_key::names_shared(&request.session) {
+            } else if crate::people_view::things::named(&request.session).is_some() {
                 bridge.set_message(clarp_core::org_client::OrgFailure::Unreachable.sentence().into());
             } else {
                 // i18n: media player note: the computer that holds this media is not connected
@@ -721,6 +721,7 @@ pub(crate) fn follow_audio() {
     bridge.set_message(message.into());
     bridge.set_position(at as f32);
     floating::state(&bridge);
+    audio::show_chapter(&window);
 }
 
 /// Hands the player's updates for item `generation` to the UI thread: the
@@ -821,4 +822,5 @@ fn take_state(generation: u64, mut state: mpv::State) {
     if state.failed.is_some() { bridge.set_has_rate(false); bridge.set_has_volume(false); }
     bridge.set_message(state.failed.unwrap_or_default().into());
     floating::state(&bridge);
+    audio::show_chapter(&window);
 }

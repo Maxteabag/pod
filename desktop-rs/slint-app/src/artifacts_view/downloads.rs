@@ -428,12 +428,23 @@ pub(crate) fn open_artifact_externally(app: &App, id: &str) {
             == Some(clarp_presenter::artifact_panel::MediaKind::Video) => download(app, &artifact, "video"),
         "file" | "audio" | "podcast" | "story" | "media" | "image" | "pdf" => download(app, &artifact, "file"),
         "video" => download(app, &artifact, "video"),
-        "directory" => open_directory(app, &artifact),
+        "directory" => open_directory(app, &on_its_computer(&app.engine.borrow(), artifact)),
         "workflow_run" => crate::open_link(&text(&artifact, "run_url")),
         _ => {
             let _ = open_in_browser(app, id);
         }
     }
+}
+
+/// An earlier version of a folder names a place on the computer that has the
+/// artifact now.
+fn on_its_computer(engine: &Engine, mut folder: Value) -> Value {
+    let own = crate::people_view::things::own(&text(&folder, "artifact_id"));
+    if let Some((own, now)) = own.and_then(|own| Some((own.clone(), engine.artifact_row(&own)?))) {
+        folder["session"] = now["session"].clone();
+        folder["artifact_id"] = own.into();
+    }
+    folder
 }
 
 /// A directory's path stays under its root: relative, no "..".

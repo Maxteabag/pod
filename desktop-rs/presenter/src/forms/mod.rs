@@ -380,7 +380,7 @@ pub fn project_form(
         FormState::Failed => return non_form("failed"),
         FormState::Form(form) => form,
     };
-    let read_only = view.accepted.is_some();
+    let read_only = view.accepted.is_some() || view.earlier;
     let values = view.accepted.as_ref().map_or(&view.values, |a| &a.state);
     let gaps = form.gaps(&view.values);
     let chosen = form
@@ -396,16 +396,20 @@ pub fn project_form(
         .map(|l| (l.key.clone(), l.text.clone()))
         .collect();
     let when = view.accepted.as_ref().map(answered_when).unwrap_or_default();
-    let note = footnote(
-        form,
-        &view.values,
-        view.accepted.as_ref(),
-        &view.note,
-        view.closed,
-        &captions,
-        &when,
-    );
-    let badge_override = if read_only {
+    let note = if view.earlier {
+        String::new()
+    } else {
+        footnote(
+            form,
+            &view.values,
+            view.accepted.as_ref(),
+            &view.note,
+            view.closed,
+            &captions,
+            &when,
+        )
+    };
+    let badge_override = if view.accepted.is_some() {
         let label = form
             .chosen_button(view.accepted.as_ref())
             .map(|b| b.label.as_str())
@@ -435,6 +439,7 @@ pub fn evaluate_button_press(view: &FormView, action: &str) -> ButtonPressOutcom
     if view.accepted.is_some()
         || view.sending
         || view.closed
+        || view.earlier
         || !form.gaps(&view.values).is_empty()
     {
         return ButtonPressOutcome::Ignore;

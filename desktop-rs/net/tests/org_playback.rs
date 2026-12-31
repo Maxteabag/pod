@@ -8,39 +8,11 @@ use std::time::Duration;
 
 use clarp_core::org_client::OrgAbilities;
 use clarp_net::org::OrgHttpClient;
-use clarp_net::{MediaClient, MediaRange, MediaReadError, SharedFiles};
-use common::{Org, Reply, Request, hex};
+use clarp_net::{MediaClient, MediaRange, MediaReadError, KeptFiles};
+use common::{Org, Reply, part, recording, tag_of};
 use tokio::sync::Semaphore;
 
 const FILE: &str = "/v1/media/med_1";
-
-fn recording(long: u32) -> Vec<u8> {
-    (0..long).map(|n| (n % 251) as u8).collect()
-}
-
-fn tag_of(file: &[u8]) -> String {
-    format!("\"{}\"", hex(file))
-}
-
-/// What an organization answers that sends parts of a file. It says that the
-/// file may be kept for good, as it never changes.
-fn part(request: &Request, file: &[u8], tag: &str) -> Reply {
-    let known = request.headers.get("if-range").is_none_or(|known| known == tag);
-    let asked = request.headers.get("range").filter(|_| known).map(|range| {
-        let (first, last) = range.strip_prefix("bytes=").unwrap().split_once('-').unwrap();
-        (first.parse::<usize>().unwrap(), last.parse::<usize>().unwrap())
-    });
-    let long = file.len();
-    let reply = match asked {
-        Some((first, _)) if first >= long => Reply::new(416, "application/json", "{}").header("Content-Range", &format!("bytes */{long}")),
-        Some((first, last)) => {
-            let last = last.min(long - 1);
-            Reply::new(206, "audio/mpeg", &file[first..=last]).header("Content-Range", &format!("bytes {first}-{last}/{long}"))
-        }
-        None => Reply::new(200, "audio/mpeg", file),
-    };
-    reply.header("ETag", tag).header("Cache-Control", "private, max-age=31536000, immutable")
-}
 
 /// An organization with one file.
 async fn with_file(file: &[u8]) -> Org {
@@ -57,8 +29,8 @@ fn abilities(parts: bool) -> OrgAbilities {
 }
 
 /// The files of one artifact, for alice.
-fn files(org: &Org, parts: bool) -> SharedFiles {
-    SharedFiles::new(OrgHttpClient::new(org.base.clone(), "access-alice"), &abilities(parts), || {})
+fn files(org: &Org, parts: bool) -> KeptFiles {
+    KeptFiles::new(OrgHttpClient::new(org.base.clone(), "access-alice"), &abilities(parts), || {})
 }
 
 /// What her players read from.
@@ -117,7 +89,7 @@ async fn a_player_goes_on_when_its_access_ran_out() {
     })
     .await;
     let client = OrgHttpClient::new(org.base.clone(), "access-alice").renewing(Arc::new(|_| Box::pin(async { Ok("access-new".to_owned()) })));
-    let media: MediaClient = SharedFiles::new(client, &abilities(true), || panic!("nothing was refused for good")).into();
+    let media: MediaClient = KeptFiles::new(client, &abilities(true), || panic!("nothing was refused for good")).into();
     let first = read(&media, 0, 1000, None).await.unwrap();
     let next = read(&media, 1000, 1000, first.validator.as_deref()).await.unwrap();
     assert!(next.bytes == file[1000..2000]);
@@ -279,7 +251,7 @@ async fn a_file_this_person_may_not_read_is_told() {
             let count = Arc::new(AtomicUsize::new(0));
             let counted = count.clone();
             let client = OrgHttpClient::new(org.base.clone(), "access-alice");
-            let files = SharedFiles::new(client, &abilities(parts), move || {
+            let files = KeptFiles::new(client, &abilities(parts), move || {
                 counted.fetch_add(1, Ordering::SeqCst);
             });
             let answer = read(&files.clone().into(), 0, 10, None).await;
@@ -312,7 +284,7 @@ async fn a_whole_file_may_be_as_large_as_the_organization_allows() {
     let org = Org::start(move |_, _| Reply::new(200, "audio/mpeg", sent.clone()).header("ETag", &tag)).await;
     for (most, taken) in [(2999, false), (3000, true)] {
         let allowed = OrgAbilities { media_bytes: Some(most), ..abilities(false) };
-        let files = SharedFiles::new(OrgHttpClient::new(org.base.clone(), "access-alice"), &allowed, || {});
+        let files = KeptFiles::new(OrgHttpClient::new(org.base.clone(), "access-alice"), &allowed, || {});
         assert_eq!(files.whole(FILE).await.is_ok(), taken, "{most}");
         assert_eq!(read(&files.into(), 0, 10, None).await.is_ok(), taken, "{most}");
     }

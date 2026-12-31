@@ -108,7 +108,7 @@ fn words() -> serde_json::Value {
 impl Audiobook {
     fn beginning(&self) -> Resume {
         let start_ms = self.chapters.first().map_or(0, |chapter| chapter.start_ms);
-        Resume { chapter_index: 0, position: start_ms as f64 / 1000.0, saved_at_ms: 0 }
+        Resume { chapter_index: 0, position: start_ms as f64 / 1000.0, saved_at_ms: 0, own_file: false }
     }
 
     /// Where a place is in this book; what it no longer has is its beginning.
@@ -120,7 +120,7 @@ impl Audiobook {
         };
         match chapter_index {
             Some(chapter_index) if !place.finished => {
-                Resume { chapter_index, position: place.position, saved_at_ms: 0 }
+                Resume { chapter_index, position: place.position, saved_at_ms: 0, own_file: false }
             }
             _ => self.beginning(),
         }
@@ -129,7 +129,9 @@ impl Audiobook {
     /// Where to go on: the Host's place, unless this computer was further along after it and
     /// could not say so.
     pub fn resume_from(&self, kept: Option<Kept>, saved: Option<Resume>) -> Option<Resume> {
-        let saved = saved.filter(|saved| saved.valid(self.chapters.len()));
+        let saved = saved
+            .map(|saved| if saved.own_file { Resume { saved_at_ms: saved.saved_at_ms, ..self.at(&saved.place()) } } else { saved })
+            .filter(|saved| saved.valid(self.chapters.len()));
         match (kept, saved) {
             (Some(kept), Some(saved)) if saved.saved_at_ms > kept.updated_at_ms => Some(saved),
             (Some(kept), _) => Some(self.at(&kept.place)),
@@ -201,7 +203,7 @@ mod tests {
             chapters: vec![chapter(500, true), chapter(0, false), chapter(9000, false)],
             resume: None,
         };
-        let saved = |saved_at_ms| Some(Resume { chapter_index: 1, position: 4.0, saved_at_ms });
+        let saved = |saved_at_ms| Some(Resume { chapter_index: 1, position: 4.0, saved_at_ms, own_file: false });
         let from = |kept, saved| book.resume_from(kept, saved).map(|r| (r.chapter_index, r.position));
         assert_eq!(from(None, None), None);
         assert_eq!(from(None, saved(0)), Some((1, 4.0)));
@@ -212,7 +214,13 @@ mod tests {
         assert_eq!(from(at(Some(2), 12.0, true, 50), None), Some((0, 0.5)));
         assert_eq!(from(at(Some(3), 12.0, false, 50), None), Some((0, 0.5)));
         let old = serde_json::from_str::<Resume>(r#"{"chapterIndex":1,"position":4}"#).unwrap();
-        assert_eq!(old.saved_at_ms, 0);
+        assert_eq!((old.saved_at_ms, old.own_file), (0, false));
+
+        let whole = Some(Resume { chapter_index: 0, position: 12.0, saved_at_ms: 51, own_file: true });
+        assert_eq!(from(at(Some(2), 3.0, false, 50), whole), Some((1, 12.0)), "saved in the main file");
+        let apart = Audiobook { chapters: vec![chapter(0, true), chapter(0, true)], ..book.clone() };
+        let there = apart.resume_from(None, whole).map(|resume| (resume.chapter_index, resume.position));
+        assert_eq!(there, Some((0, 0.0)), "no chapter of it is in the main file");
     }
 
     #[test]

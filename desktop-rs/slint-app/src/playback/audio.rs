@@ -104,6 +104,14 @@ pub(crate) fn snapshot(app: &App, w: &AppWindow) -> Value {
     said
 }
 
+/// Marks the chapter that plays where the player lists them.
+pub(super) fn show_chapter(w: &AppWindow) {
+    if let Some(app) = crate::app().filter(|app| crate::artifact_panel::audio_panel_active(w) && app.engine.try_borrow().is_ok()) {
+        let index = state(&app, w)["chapter_index"].as_i64().unwrap_or(-1) as i32;
+        w.global::<crate::ArtifactPanelBridge>().set_audio_index(index);
+    }
+}
+
 fn state(app: &App, w: &AppWindow) -> Value {
     NOW.with_borrow(|slot| {
         let Some(p) = slot

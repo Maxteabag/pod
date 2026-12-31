@@ -24,7 +24,7 @@ pub struct MediaPairing {
 
 impl MediaPairing {
     /// For the files of an artifact that an organization keeps.
-    pub(crate) fn of_shared(files: &clarp_net::SharedFiles) -> Self {
+    pub(crate) fn of_shared(files: &clarp_net::KeptFiles) -> Self {
         Self { owner: files.owner(), generation: files.generation(), identity: 0 }
     }
 

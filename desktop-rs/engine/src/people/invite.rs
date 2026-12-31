@@ -141,7 +141,7 @@ impl People {
 fn why(computer: &str, agent: &str, refusal: HostRefusal) -> String {
     match refusal {
         // i18n: colleague's profile, after inviting an agent; {0} is the name of the computer it runs on, {1} the agent's name, {2} the computer's own explanation (a sentence)
-        HostRefusal::Said(why) if !why.is_empty() => tr!("{0} couldn’t bring {1} into the chat: {2}", computer, agent, why),
+        HostRefusal::Said { why, .. } if !why.is_empty() => tr!("{0} couldn’t bring {1} into the chat: {2}", computer, agent, why),
         // i18n: colleague's profile, after inviting an agent; {0} is the name of the computer it runs on, {1} the agent's name
         _ => tr!("{0} didn’t answer, so {1} isn’t in the chat. Try again in a while.", computer, agent),
     }

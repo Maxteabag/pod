@@ -18,7 +18,7 @@ export component NativeCanvas inherits VerticalLayout {
         view.content-y = Math.clamp(view.content-y - delta * view.visible-height,
             Math.min(0px, view.visible-height - view.content-height), 0px);
     }
-    HorizontalLayout {
+    if !NativeBridge.earlier: HorizontalLayout {
         spacing: Space.small;
         alignment: start;
         NativeButton {
@@ -56,7 +56,7 @@ export component NativeCanvas inherits VerticalLayout {
             clicked => { NativeBridge.share(); }
         }
     }
-    if !NativeBridge.saving && NativeBridge.shareable != "": Text {
+    if !NativeBridge.earlier && !NativeBridge.saving && NativeBridge.shareable != "": Text {
         // i18n: Native artifact canvas. Sharing confirmation. {} is the type name.
         text: @tr("Sharing {} includes template text and action arguments. Live data and commands stay here.", NativeBridge.shareable);
         font-size: ChromeText.small;
@@ -130,7 +130,7 @@ export component NativeCanvas inherits VerticalLayout {
             clicked => { NativeBridge.save(); }
         }
     }
-    HorizontalLayout {
+    if !NativeBridge.earlier: HorizontalLayout {
         spacing: Design.gap;
         Text {
             // i18n: Native artifact canvas. Busy status for an action or refresh.

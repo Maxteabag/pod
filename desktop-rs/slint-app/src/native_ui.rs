@@ -658,6 +658,7 @@ pub fn show(app: &App, window: &AppWindow) {
     let bridge = window.global::<NativeBridge>();
     bridge.set_loading(c.loading());
     bridge.set_busy(c.busy());
+    bridge.set_earlier(c.earlier);
     bridge.set_message(c.message.as_str().into());
     bridge.set_error(
         if c.error.is_empty() {
@@ -702,19 +703,21 @@ pub fn show(app: &App, window: &AppWindow) {
     let (mut blocks, actions) = STATES.with_borrow_mut(|states| {
         dashboards::project_with_state(&a.spec, states.entry(k.clone()).or_default())
     });
-    if !a.has_action_command {
+    if c.earlier || !a.has_action_command {
         for b in &mut blocks {
-            disable_unavailable(b, &actions);
+            disable_unavailable(b, &actions, c.earlier);
         }
     }
     ACTIONS.with_borrow_mut(|slot| *slot = Some((k.clone(), a.revision, actions)));
     sync_bands(&bridge.get_bands(), blocks, &owner, |m| bridge.set_bands(m));
-    timer(k, a.refresh_interval_sec);
+    timer(k, if c.earlier { 0 } else { a.refresh_interval_sec });
 }
 
-fn disable_unavailable(block: &mut DashBlockVm, actions: &[NativeActionItem]) {
+/// `all` where nothing runs at all, else what a layout without a command of
+/// its own can't do.
+fn disable_unavailable(block: &mut DashBlockVm, actions: &[NativeActionItem], all: bool) {
     for child in block.lanes.iter_mut().flatten() {
-        disable_unavailable(child, actions);
+        disable_unavailable(child, actions, all);
     }
     for i in block
         .actions
@@ -724,10 +727,11 @@ fn disable_unavailable(block: &mut DashBlockVm, actions: &[NativeActionItem]) {
         .chain(std::iter::once(&mut block.action_index))
     {
         if let Some(item) = actions.get(*i as usize)
-            && !matches!(
-                item.action.kind.as_str(),
-                "refresh" | "send_agent" | "open_chat" | "open_url"
-            )
+            && (all
+                || !matches!(
+                    item.action.kind.as_str(),
+                    "refresh" | "send_agent" | "open_chat" | "open_url"
+                ))
         {
             *i = -1;
         }

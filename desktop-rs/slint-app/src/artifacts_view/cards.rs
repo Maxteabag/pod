@@ -312,6 +312,9 @@ pub fn card_with_overrides(
     if names_shared(&item.id) {
         item.kept = true;
         item.newer = artifact[crate::people_view::rows::NEWER] == true;
+        if artifact[crate::people_view::rows::CLOSED] == true {
+            item.action = Default::default();
+        }
     }
     item.hints = slint::ModelRc::new(slint::VecModel::from(card_hints(&item, overrides)));
     if item.kind == "render_spec" && !item.spec_state.is_empty() {

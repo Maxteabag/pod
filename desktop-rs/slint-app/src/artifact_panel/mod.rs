@@ -13,7 +13,7 @@ use std::time::Duration;
 use slint::{ComponentHandle, Model, SharedString};
 
 use crate::panel_webview::{self, MountOutcome, PreviewBounds};
-use crate::people_view::shelf;
+use crate::people_view::{shelf, things};
 use crate::{
     App, AppWindow, ArtifactPanelBridge, LinkHints, MessageBlock, PanelArtifactItem,
     PlaybackBridge, TableRow, control::bindings::*,
@@ -617,7 +617,7 @@ pub fn sync_webview(app: &App, window: &AppWindow) {
     };
     let zoom = f64::from(normalize_zoom(bridge.get_zoom()));
     // Nothing of one page is left for that of somebody else.
-    let keeper = app.engine.borrow().shared_keeper(&artifact_id).map(|keeper| keeper.scope.clone());
+    let keeper = app.engine.borrow().shared_keeper(&artifact_id).filter(|keeper| keeper.org().is_some()).map(|keeper| keeper.scope.clone());
     if WEB_KEEPER.replace(keeper.clone()) != keeper {
         panel_webview::teardown();
     }
@@ -723,8 +723,15 @@ pub fn sync_chat_artifacts_if_open(app: &App, window: &AppWindow) {
 /// without changing the active chat.
 pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
-    let current = CURRENT_ID.with_borrow(Clone::clone);
+    // What was before is listed as what it is now.
+    let read = CURRENT_ID.with_borrow(Clone::clone);
+    let earlier = things::own(&read);
+    let current = earlier.clone().unwrap_or(read);
     let session = match bridge.get_mode().as_str() {
+        "report" | "pdf" | "image" | "form" | "native_ui" if earlier.is_some() => {
+            let engine = app.engine.borrow();
+            engine.artifact_row(&current).and_then(|row| row["session"].as_str().map(str::to_owned)).unwrap_or_default()
+        }
         "report" | "pdf" | "image" if names_shared(&current) => {
             let last = LIST_SESSION.with_borrow(Clone::clone);
             shelf::around(app, &current, &last)
@@ -744,7 +751,7 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
     };
     // A shared artifact that came from no chat is in no list.
     let shared = shelf::listed(app, &session).or_else(|| names_shared(&current).then(Vec::new));
-    let current = crate::people_view::things::card_of(&current).unwrap_or(current);
+    let current = things::card_of(&current).unwrap_or(current);
     let cached_len = LIST_IDS.with(|l| l.borrow().len());
     let (fp, pairing, projected) = {
         let engine = app.engine.borrow();

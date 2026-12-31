@@ -214,12 +214,36 @@ fn project_form_handles_loading_newer_unreadable_and_failed_states() {
         pressed: None,
         note: String::new(),
         closed: false,
+        earlier: false,
     };
     assert_eq!(project_form(Some(&make(FormState::Loading)), None, '.').state, "loading");
     assert_eq!(project_form(Some(&make(FormState::NeedsNewer)), None, '.').state, "newer");
     assert_eq!(project_form(Some(&make(FormState::Unreadable)), None, '.').state, "unreadable");
     assert_eq!(project_form(Some(&make(FormState::Failed)), Some("Ship it"), '.').state, "failed");
     assert!(project_form(Some(&make(FormState::Failed)), Some("Ship it"), '.').badge_override.is_some());
+}
+
+/// It shows what was asked then. Nobody is told what is still to be filled in,
+/// and nothing says that it was answered.
+#[test]
+fn a_form_as_it_was_is_only_looked_at() {
+    let form = deploy_v2();
+    let values = form.initial.clone();
+    let now = FormView {
+        state: FormState::Form(Box::new(form)),
+        values,
+        accepted: None,
+        sending: false,
+        pressed: None,
+        note: String::new(),
+        closed: false,
+        earlier: false,
+    };
+    let then = FormView { earlier: true, ..now.clone() };
+    let (now, then) = (project_form(Some(&now), None, '.'), project_form(Some(&then), None, '.'));
+    assert_eq!((then.state, then.read_only, then.can_send, then.badge_override, then.footnote.as_str()), ("form", true, false, None, ""));
+    assert_eq!(then.rows.len(), now.rows.len());
+    assert!(then.rows.iter().flat_map(|row| row.cells.iter().chain([&row.leaf])).all(|leaf| !leaf.enabled && !leaf.on));
 }
 
 #[test]
@@ -232,6 +256,7 @@ fn evaluate_button_press_distinguishes_confirm_direct_and_ignore() {
         pressed: None,
         note: String::new(),
         closed: false,
+        earlier: false,
     };
     assert_eq!(evaluate_button_press(&view, "ship"), ButtonPressOutcome::SendDirectly);
     assert_eq!(
@@ -246,6 +271,9 @@ fn evaluate_button_press_distinguishes_confirm_direct_and_ignore() {
     let mut closed = view.clone();
     closed.closed = true;
     assert_eq!(evaluate_button_press(&closed, "ship"), ButtonPressOutcome::Ignore);
+    let mut earlier = view.clone();
+    earlier.earlier = true;
+    assert_eq!(evaluate_button_press(&earlier, "ship"), ButtonPressOutcome::Ignore);
 }
 
 #[test]

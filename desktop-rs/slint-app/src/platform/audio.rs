@@ -10,7 +10,7 @@ use std::time::Duration;
 use clarp_core::audio::{Effect, Output, PENDING_PLAYBACK_MS, PLAYBACK_RATE, Playback, Player, RecordingLease};
 use clarp_core::chat_key::names_teammate;
 use clarp_core::json::{self, Object};
-use clarp_net::{ApiClient, ApiReply, SharedFiles};
+use clarp_net::{ApiClient, ApiReply, KeptFiles};
 use serde_json::Value;
 use url::Url;
 
@@ -147,7 +147,7 @@ fn later(act: impl FnOnce(&mut Audio) + Send + 'static) {
 }
 
 /// As `ApiClient::get_bytes` does it for what a Host keeps.
-fn fetch_shared(files: SharedFiles, tag: String, path: String) {
+fn fetch_shared(files: KeptFiles, tag: String, path: String) {
     super::runtime::handle().spawn(async move {
         let reply = match files.whole(&path).await {
             Ok(bytes) => ApiReply::Bytes { tag, bytes, content_type: String::new() },
@@ -300,7 +300,7 @@ impl Audio {
     /// A card's Play/Pause: pauses or resumes its audio, or (again after
     /// a failure) fetches it from the Host, or from the organization where it
     /// was `shared`, and plays it, stopping speech.
-    pub fn toggle_media(&mut self, artifact: &str, path: &str, shared: Option<&SharedFiles>) {
+    pub fn toggle_media(&mut self, artifact: &str, path: &str, shared: Option<&KeptFiles>) {
         if let Some(media) = self.media.as_mut().filter(|m| m.artifact == artifact) {
             match media.state {
                 MediaState::Playing => {

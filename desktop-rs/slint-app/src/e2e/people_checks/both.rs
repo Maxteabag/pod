@@ -263,11 +263,10 @@ fn files(side: Side) -> Vec<Stage> {
         when(format!("{side:?}: they stand with what the person wrote"), move |_, window| {
             // An agent is told where they are, a person gets them.
             let cards = if side == Side::Person { 3 } else { 0 };
-            mine(window, "three for you").is_some_and(|row| row.artifacts.row_count() == cards && drawn(&format!("spoken:{}", row.id)).is_some())
+            mine(window, "three for you").is_some_and(|row| row.artifacts.row_count() == cards && bubble(&row.id).is_some())
         }, |_, window| {
-            let row = mine(window, "three for you").unwrap_or_default();
-            let (words, chat) = (drawn(&format!("spoken:{}", row.id)), drawn(&format!("chat:{}", app_now().active_id())));
-            let (words, chat) = (words.unwrap_or_default(), chat.unwrap_or_default());
+            let words = mine(window, "three for you").and_then(|row| bubble(&row.id)).unwrap_or_default();
+            let chat = drawn(&format!("chat:{}", app_now().active_id())).unwrap_or_default();
             same("how far one’s own words with files are from the edge", json!(format!("{:.0}", chat.0 + chat.2 - words.0 - words.2)));
         }),
     ]
@@ -390,7 +389,9 @@ fn away(side: Side) -> Vec<Stage> {
                 part.rsplit(',').next().and_then(|top| top.parse::<f32>().ok()).is_some_and(|top| (16.0..30.0).contains(&top))
             });
             same("the row of an unread chat", rest);
-            same("the time in the row", json!(named.iter().find(|part| part.starts_with("Text ")).and_then(|part| part.split(" at ").next())));
+            // Not every minute is as wide as another.
+            let high = |part: &String| part.split(" at ").next().and_then(|size| size.split('x').nth(1)).map(str::to_owned);
+            same("how high the time in the row is", json!(named.iter().find(|part| part.starts_with("Text ")).and_then(high)));
             check(named.iter().any(|part| part.starts_with("UnreadDot") || part.starts_with("RoomUnreadValue")), &format!("it is marked as unread: {named:?}"));
             ctrl("j");
         }),

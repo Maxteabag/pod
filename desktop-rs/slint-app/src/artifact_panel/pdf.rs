@@ -754,7 +754,8 @@ pub(super) fn show_inline_summary(app: &App, window: &AppWindow, artifact: &Valu
         && clarp_presenter::artifact_panel::artifact_file_url(artifact)
             .and_then(|url| crate::artifacts_view::kept_path(&engine, id, url)).is_some();
     bridge.set_can_save_file(file);
-    bridge.set_can_open_external(file || kind == "directory"
+    // The folder of somebody else is on their computer.
+    bridge.set_can_open_external(file || (kind == "directory" && things::named(id).is_none())
         || (kind == "workflow_run" && artifact["run_url"].as_str().is_some_and(|s| s.starts_with("https://github.com/"))));
 }
 

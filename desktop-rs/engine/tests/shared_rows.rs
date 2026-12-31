@@ -8,7 +8,7 @@ use std::time::Duration;
 use clarp_core::chat_key::Session;
 use clarp_core::org_client::OrgKey;
 use clarp_core::proactive::{Choice, Kind};
-use clarp_engine::{Engine, Hydration, Keeper};
+use clarp_engine::{Engine, Hydration, KeptBy, Keeper};
 use common::{Driver, Host};
 use serde_json::{Value, json};
 
@@ -20,7 +20,7 @@ const FILE: &str = "/media/med_shared";
 /// An organization that nobody is signed in to, so that no file is read.
 fn keeper(name: &str) -> Keeper {
     let org = OrgKey::new(&format!("org_{name}"), &format!("https://{name}.example.test"));
-    Keeper { org, scope: format!("{name} art_1"), files: None }
+    Keeper { by: KeptBy::Organization(org), scope: format!("{name} art_1"), files: None }
 }
 
 fn alpha() -> Keeper {
@@ -220,7 +220,7 @@ fn what_an_organization_keeps_goes_with_it() {
     let beta = keeper("beta");
     driver.engine.show_shared("shared:1", &alpha(), podcast(1), None);
     driver.engine.show_shared("shared:2", &beta, json!({"artifact_id": "shared:2", "session": "shared:2", "type": "document"}), None);
-    driver.engine.forget_shared_of(&alpha().org);
+    driver.engine.forget_shared_of(alpha().org().unwrap());
     assert!(driver.engine.artifact_by_id("shared:1").is_none());
     assert!(driver.engine.artifact_by_id("shared:2").is_some());
     // A name of a Host's artifact is never taken over.

@@ -40,7 +40,7 @@ use clarp_core::org_client::{
     DirectMessage, OrgAbilities, OrgConnection, OrgDevice, OrgEvent, OrgFailure, OrgKey, OrgMember, OrgProfile, RoomId,
 };
 use clarp_core::people::{Attachments, Outbox, Place, Saved};
-use clarp_net::SharedFiles;
+use clarp_net::KeptFiles;
 use clarp_net::org::{OrgEventSignal, OrgHttpClient};
 use tokio::runtime::Handle;
 
@@ -184,7 +184,7 @@ pub struct Organization {
     opened: HashMap<String, Opened>,
     named: named::Named,
     /// The readers of the artifacts whose files were asked for.
-    files: HashMap<String, SharedFiles>,
+    files: HashMap<String, KeptFiles>,
     /// Artifacts this person may not read any more, whatever showed them.
     closed: HashSet<String>,
     own: invite::Own,

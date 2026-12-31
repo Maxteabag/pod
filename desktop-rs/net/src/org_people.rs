@@ -7,8 +7,8 @@ use std::time::Duration;
 use clarp_core::chat_key::UserId;
 use clarp_core::json::Object;
 use clarp_core::org_client::{
-    self, AgentSeat, DirectChat, DirectFrom, DirectMessage, DirectPage, DirectPost, DirectSearch, DirectSetting, DirectSettings,
-    OrgAbilities, OrgApiRequest, OrgArtifactDetail, OrgArtifactSummary, OrgDevice, OrgFailure, OrgMember, OrgMemberPage, OrgProfile,
+    self, AgentSeat, ArtifactEdit, DirectChat, DirectFrom, DirectMessage, DirectPage, DirectPost, DirectSearch, DirectSetting,
+    DirectSettings, EditOutcome, OrgAbilities, OrgApiRequest, OrgArtifactDetail, OrgArtifactSummary, OrgDevice, OrgFailure, OrgMember, OrgMemberPage, OrgProfile,
     ProfileChange, RoomId, SeatHistory,
 };
 use futures_util::stream::try_unfold;
@@ -183,8 +183,11 @@ impl OrgHttpClient {
     /// The artifact with all of its text. Where that lies in a file, it may
     /// be out of reach though the rest is here.
     pub async fn artifact_to_read(&self, id: &str) -> Answer<(OrgArtifactDetail, Result<(), OrgMediaError>)> {
-        let mut detail = self.artifact_of(id).await?;
-        let Some(file) = org_client::text_in(&detail.summary, &detail.content) else { return Ok((detail, Ok(()))) };
+        Ok(self.with_its_text(self.artifact_of(id).await?).await)
+    }
+
+    async fn with_its_text(&self, mut detail: OrgArtifactDetail) -> (OrgArtifactDetail, Result<(), OrgMediaError>) {
+        let Some(file) = org_client::text_in(&detail.summary, &detail.content) else { return (detail, Ok(())) };
         let text = async { self.media(file).await?.bytes().await };
         let read = match text.await {
             Ok(bytes) => {
@@ -195,7 +198,28 @@ impl OrgHttpClient {
             }
             Err(why) => Err(why),
         };
-        Ok((detail, read))
+        (detail, read)
+    }
+
+    // ---- what an artifact was before
+
+    /// The versions older than `before`, or the newest, as the organization
+    /// tells of them.
+    pub(crate) async fn artifact_versions(&self, id: &str, before: Option<u64>, limit: u32) -> Answer<Object> {
+        self.asked(self.api.artifact_versions(id, before, limit)).await
+    }
+
+    pub(crate) async fn artifact_version_to_read(&self, id: &str, version: u64) -> Answer<(OrgArtifactDetail, Result<(), OrgMediaError>)> {
+        let version = org_client::parse_artifact_detail(&self.asked(self.api.artifact_version(id, version)).await?);
+        Ok(self.with_its_text(version).await)
+    }
+
+    pub(crate) async fn restore_artifact(&self, id: &str, version: u64, expected: u64) -> Answer<OrgArtifactDetail> {
+        Ok(org_client::parse_artifact_detail(&self.asked(self.api.restore_artifact(id, version, expected)).await?))
+    }
+
+    pub(crate) async fn change_artifact(&self, id: &str, edit: &ArtifactEdit) -> Answer<EditOutcome> {
+        Ok(org_client::parse_edit_outcome(&self.asked(self.api.change_artifact(id, edit)).await?))
     }
 
     /// What was shared in a chat of two people.

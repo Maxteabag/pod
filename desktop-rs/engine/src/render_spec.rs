@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 
 use clarp_core::json::{self, Object};
-use clarp_core::render_spec::{Accepted, Answer, Form, Meaning, Read, Reading, Refusal, Submission, Values};
+use clarp_core::render_spec::{Accepted, Answer, Form, Meaning, Read, Reading, Refusal, Submission, Values, read};
 use serde_json::{Value, json};
 
 use crate::{Change, Engine};
@@ -46,6 +46,29 @@ pub struct FormView {
     /// The action of the button last pressed (a version 2 button form):
     /// the one being sent while `sending`.
     pub pressed: Option<String>,
+    /// It is looked at as it was before: nothing in it can be chosen or sent.
+    pub earlier: bool,
+}
+
+impl FormView {
+    fn of(state: FormState) -> Self {
+        let (values, note) = (Values::new(), String::new());
+        FormView { state, values, accepted: None, sending: false, note, closed: false, pressed: None, earlier: false }
+    }
+
+    /// The form that `row` was. One that this app can't draw says so.
+    fn of_before(row: &Value) -> Self {
+        let mut view = Self::of(match read(row) {
+            Reading::Form(form) => FormState::Form(form),
+            Reading::NeedsNewer => FormState::NeedsNewer,
+            Reading::Unreadable(_) => FormState::Unreadable,
+        });
+        if let FormState::Form(form) = &view.state {
+            view.values = form.initial.clone();
+        }
+        view.earlier = true;
+        view
+    }
 }
 
 struct Entry {
@@ -60,7 +83,7 @@ struct Entry {
 impl Entry {
     fn new() -> Self {
         Entry {
-            view: FormView { state: FormState::Loading, values: Values::new(), accepted: None, sending: false, note: String::new(), closed: false, pressed: None },
+            view: FormView::of(FormState::Loading),
             asked_for: i64::MIN,
             reading: None,
             submission_id: new_submission_id(),
@@ -84,6 +107,9 @@ const SUBMIT: &str = "render-spec-submit:";
 impl Engine {
     /// The form as the card draws it; None before its card asked for it.
     pub fn render_spec(&self, artifact_id: &str) -> Option<FormView> {
+        if let Some(row) = self.shared_row(artifact_id).filter(|row| row["type"] == "render_spec") {
+            return Some(FormView::of_before(row));
+        }
         on_peer!(self.owner_ref(artifact_id), |engine, _local| engine.render_spec(artifact_id));
         self.render_specs.entries.get(artifact_id).map(|e| e.view.clone())
     }

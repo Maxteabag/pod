@@ -15,7 +15,7 @@ use super::{names, rows};
 use crate::artifact_panel::{self, PanelDocument};
 use crate::{App, AppWindow, ArtifactPanelBridge, artifacts_view, form_server, org_view, playback, publications_view};
 
-pub(crate) use names::{name, of_card as card_of};
+pub(crate) use names::{name, named, of_card as card_of, own};
 
 /// What becomes of an artifact once all of it was read. It is given the name
 /// of the card and the name of the version.

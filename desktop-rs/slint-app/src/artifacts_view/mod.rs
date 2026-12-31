@@ -343,7 +343,13 @@ pub(crate) fn row_owner<'a>(engine: &'a Engine, id: &str, row: &Value) -> Option
 /// unless the engine's submit and journal APIs agree about the owner.
 pub(crate) fn page_context(engine: &Engine, id: &str, row: &Value) -> Option<FormContext> {
     if let Some(keeper) = engine.shared_keeper(id) {
-        return Some(FormContext::sealed(row, &keeper.scope, engine.media_pairing_for(id)));
+        if keeper.org().is_some() {
+            return Some(FormContext::sealed(row, &keeper.scope, engine.media_pairing_for(id)));
+        }
+        // What was before looks as it did, and answers nothing.
+        let mut context = FormContext::from_row(row, keeper.scope.clone(), false);
+        context.pairing = engine.media_pairing_for(id);
+        return (!context.interactive).then_some(context);
     }
     let owner = row_owner(engine, id, row)?;
     if let Some(context) = FormContext::for_artifact(engine, id, row) {

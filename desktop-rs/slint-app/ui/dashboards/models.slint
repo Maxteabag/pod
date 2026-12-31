@@ -138,6 +138,8 @@ export global NativeBridge {
     in property <string> error;
     in property <bool> loading;
     in property <bool> busy;
+    // It is looked at as it was before: it only shows what it said.
+    in property <bool> earlier;
     in-out property <int> scroll-request;
     in-out property <float> scroll-delta;
     in-out property <bool> keyboard;

@@ -120,10 +120,6 @@ fn snapshot(app: &App, w: &AppWindow, device: &str) -> Value {
         }
     };
     let playback = crate::playback::audio::snapshot(app, w);
-    if crate::artifact_panel::audio_panel_active(w) {
-        let index = playback["chapter_index"].as_i64().unwrap_or(-1) as i32;
-        w.global::<crate::ArtifactPanelBridge>().set_audio_index(index);
-    }
     let ui = json!({"audio_playback":playback,"route":routes::current(&engine,w),"active_chat":engine.selected_session().as_str(),"active_item":item,
         "active_sheet":sheet,"dialog":overlay.as_str(),"popover":popover,"composer_text":composer::told(app),"search_query":search.as_str(),
         "theme_studio_open":sheet=="theme-studio","sidebar_open":w.get_sidebar_visible(),"artifacts_panel_open":panel,

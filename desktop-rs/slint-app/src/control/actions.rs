@@ -38,7 +38,8 @@ pub(super) fn apply(
             };
             audio::play(app, id, p)?;
             if open {
-                artifact_panel::open_audio_player(app, w, id)?;
+                // The chapters of the version that plays.
+                artifact_panel::open_audio_player(app, w, &crate::people_view::rows::shown(id))?;
             }
         }
         AudioPause | AudioResume => audio::pause(app, w, cmd == AudioPause)?,

@@ -26,7 +26,7 @@ pub(crate) struct FormContext {
     schema: Value,
     pub(crate) interactive: bool,
     /// Somebody else wrote it: `sealed::page`.
-    pub(super) sealed: bool,
+    pub(crate) sealed: bool,
     pub(super) origins: Vec<String>,
     events: bool,
 }
@@ -323,8 +323,8 @@ pub(crate) fn forget(id: &str) {
 }
 
 /// A sealed page in the app's own panel hands its links to the app.
-pub(crate) fn stands(url: String, embedded: bool, id: &str) -> String {
-    if embedded && clarp_core::chat_key::names_shared(id) { format!("{url}{}", super::sealed::PANEL) } else { url }
+pub(crate) fn stands(url: String, in_panel: bool) -> String {
+    if in_panel { format!("{url}{}", super::sealed::PANEL) } else { url }
 }
 
 pub(crate) fn cached_url(id: &str, source: &str, context: &FormContext) -> Option<String> {

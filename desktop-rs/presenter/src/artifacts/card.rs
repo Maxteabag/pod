@@ -118,6 +118,9 @@ pub(super) fn project_card(
             {
                 // i18n: folder card, button: open the folder in the file manager (imperative)
                 item.action = tr!("Open folder");
+            } else if clarp_core::chat_key::names_shared(&text(artifact, "session")) {
+                // i18n: folder card, note: the folder is on the computer of whoever shared it
+                item.file_info = tr!("On another computer");
             } else {
                 // i18n: folder card, note: the folder is not on this computer
                 item.file_info = tr!("Folder unavailable");
@@ -285,7 +288,9 @@ pub(super) fn project_card(
         }
         "document" | "research" if include_preview => {
             let content = body_text(artifact, "content");
-            if !content.trim().is_empty() {
+            // A list can leave the text out, and says so.
+            let has_text = !content.trim().is_empty() || artifact.get("content_omitted").is_some();
+            if has_text {
                 let html = clarp_core::text::looks_like_html_report(&content);
                 let markdown = if html {
                     std::borrow::Cow::Owned(crate::updates::html_markdown(&content))

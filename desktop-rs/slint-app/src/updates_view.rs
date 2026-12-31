@@ -609,7 +609,7 @@ fn show_report(app: &App, window: &AppWindow) {
     let convert_html = html_flag && !converted;
     let cache_key = report_cache_key(&id, convert_html, &fingerprint.body);
     // Pictures in what an organization shares come from there, one by one.
-    let keeper = app.engine.borrow().shared_keeper(&id).map(|keeper| keeper.org.clone());
+    let keeper = app.engine.borrow().shared_keeper(&id).and_then(|keeper| keeper.org().cloned());
     let cached = REPORT_BLOCKS_CACHE.with(|cache| cache.borrow_mut().get_cloned(&cache_key)).filter(|_| keeper.is_none());
     let (blocks, found) = cached.unwrap_or_else(|| {
             let converted;

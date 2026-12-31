@@ -101,7 +101,7 @@ impl Engine {
             return None;
         }
         if only_here(id) {
-            return self.fetch_transcript_image(id, &self.shared_keeper(id)?.org.origin.clone(), path);
+            return self.fetch_transcript_image(id, &self.shared_keeper(id)?.origin().to_owned(), path);
         }
         let owner = self.form_owner_mut(id)?;
         let host = owner.base_url().to_owned();
@@ -169,7 +169,7 @@ impl Engine {
     /// The endpoint that owns a displayed chat, including a peer's chat.
     pub fn transcript_image_host(&self, session: &str) -> Option<&str> {
         if only_here(session) {
-            return self.shared_keeper(session).map(|keeper| keeper.org.origin.as_str());
+            return self.shared_keeper(session).map(|keeper| keeper.origin());
         }
         match self.peer_ref(session) {
             Some(peer) => peer.map(|(engine, _)| engine.base_url()),

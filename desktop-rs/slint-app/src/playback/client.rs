@@ -2,7 +2,7 @@
 //! resume positions and loads the decoder library, never a media URL.
 
 use super::{checkpoints, mpv, platform};
-use clarp_net::{MediaClient, SharedFiles};
+use clarp_net::{MediaClient, KeptFiles};
 use std::cell::{Cell, RefCell};
 use std::sync::{Arc, Weak};
 
@@ -59,7 +59,7 @@ impl Drop for Pool {
 /// Who keeps what is played.
 pub(super) enum Keeper {
     Host { base: url::Url, token: String },
-    Organization(SharedFiles),
+    Organization(KeptFiles),
 }
 
 impl Keeper {

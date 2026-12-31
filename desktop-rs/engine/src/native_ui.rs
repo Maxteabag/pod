@@ -36,6 +36,9 @@ pub struct NativeCanvas {
     /// A Host event borrowed the canvas's detail read to update the library.
     event_pending: bool,
     reconnecting: bool,
+    /// It is looked at as it was before: no Host is asked about it, and
+    /// nothing in it runs.
+    pub earlier: bool,
 }
 
 fn portable_digest(value: &str) -> bool {
@@ -43,11 +46,36 @@ fn portable_digest(value: &str) -> bool {
 }
 
 impl NativeCanvas {
+    fn of(id: &str, session: &str, scope: String, artifact: Option<NativeArtifact>) -> Self {
+        NativeCanvas {
+            id: id.to_owned(),
+            session: session.to_owned(),
+            scope,
+            artifact,
+            org_connected: false,
+            can_publish: false,
+            saved_type: String::new(),
+            saved_digest: String::new(),
+            requested_type: String::new(),
+            host_name: String::new(),
+            message: String::new(),
+            error: String::new(),
+            read_error: String::new(),
+            read: String::new(),
+            types: String::new(),
+            write: String::new(),
+            again: false,
+            event_pending: false,
+            reconnecting: false,
+            earlier: false,
+        }
+    }
+
     pub fn loading(&self) -> bool {
         self.reconnecting || !self.read.is_empty()
     }
     pub fn busy(&self) -> bool {
-        self.reconnecting || !self.write.is_empty()
+        self.earlier || self.reconnecting || !self.write.is_empty()
     }
 
     fn path(&self) -> String {
@@ -102,6 +130,9 @@ impl Engine {
     /// set_endpoint invalidates every outstanding tag, even on a reconnect
     /// to the same Host. A write with a lost receipt must never be repeated.
     pub(crate) fn suspend_native(&mut self) {
+        if self.native_canvas.as_ref().is_some_and(|c| c.earlier) {
+            return;
+        }
         if self
             .native_canvas
             .as_ref()
@@ -190,12 +221,15 @@ impl Engine {
         let Some(id) = row
             .get("artifact_id")
             .and_then(Value::as_str)
-            .filter(|id| !id.is_empty() && *id != "." && *id != ".." && !only_here(id))
+            .filter(|id| !id.is_empty() && *id != "." && *id != "..")
         else {
             return;
         };
         if row.get("type").and_then(Value::as_str) != Some("native_ui") {
             return;
+        }
+        if only_here(id) {
+            return self.open_earlier_canvas(id);
         }
         let session = row
             .get("session")
@@ -221,38 +255,34 @@ impl Engine {
         owner
             .api
             .get(&types, "/artifact-types", &[("capabilities", "1")]);
-        owner.native_canvas = Some(NativeCanvas {
-            id: id.to_owned(),
-            session: session.to_owned(),
-            scope: owner.native_scope(),
-            // The feed can have the same revision as the detail. Mounting a
-            // sample here would suppress the complete tree on that first read.
-            artifact: if row["preview_only"] == true {
-                None
-            } else {
-                native_artifact(row)
-            },
-            saved_type: String::new(),
-            saved_digest: String::new(),
-            requested_type: String::new(),
-            host_name: if owner.server_name.is_empty() {
-                owner.base_url.clone()
-            } else {
-                owner.server_name.clone()
-            },
-            org_connected: false,
-            can_publish: false,
-            message: String::new(),
-            error: String::new(),
-            read_error: String::new(),
-            types,
-            read: String::new(),
-            write: String::new(),
-            again: false,
-            event_pending: false,
-            reconnecting: false,
-        });
+        // The feed can have the same revision as the detail. Mounting a
+        // sample here would suppress the complete tree on that first read.
+        let artifact = if row["preview_only"] == true {
+            None
+        } else {
+            native_artifact(row)
+        };
+        let mut canvas = NativeCanvas::of(id, session, owner.native_scope(), artifact);
+        canvas.types = types;
+        canvas.host_name = if owner.server_name.is_empty() {
+            owner.base_url.clone()
+        } else {
+            owner.server_name.clone()
+        };
+        owner.native_canvas = Some(canvas);
         owner.read_native();
+    }
+
+    /// What a layout of one's own was. An organization is sent no layouts.
+    fn open_earlier_canvas(&mut self, name: &str) {
+        let Some(keeper) = self.shared_keeper(name).filter(|keeper| keeper.org().is_none()) else {
+            return;
+        };
+        let artifact = self.shared_row(name).and_then(native_artifact);
+        let mut canvas = NativeCanvas::of(name, name, keeper.scope.clone(), artifact);
+        canvas.earlier = true;
+        self.native_canvas = Some(canvas);
+        self.changes.push(Change::Updates);
     }
 
     // A delayed list or generic item fetch must not roll the inline
@@ -302,6 +332,7 @@ impl Engine {
         }
     }
 
+    /// The layout that its computer is asked about.
     fn current_native(&self) -> Option<&NativeCanvas> {
         self.native_canvas
             .as_ref()
@@ -311,7 +342,7 @@ impl Engine {
     fn visible_native(&self) -> Option<&NativeCanvas> {
         self.native_canvas
             .as_ref()
-            .filter(|c| c.reconnecting)
+            .filter(|c| c.reconnecting || c.earlier)
             .or_else(|| self.current_native())
     }
 

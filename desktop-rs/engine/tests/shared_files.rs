@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use clarp_core::org_client::{OrgKey, artifact_row};
 use clarp_engine::people::{Link, People};
-use clarp_engine::{Engine, Keeper, TranscriptImageReply};
+use clarp_engine::{Engine, KeptBy, Keeper, TranscriptImageReply};
 use clarp_net::MediaClient;
 use common::{Driver, Host};
 use desk::{Desk, connection, org};
@@ -72,7 +72,7 @@ impl App {
         let row = artifact_row(NAME, &detail.summary, Some(&detail.content));
         let files = self.desk.people.files(&self.key, id);
         assert!(files.is_some(), "alice is signed in");
-        let keeper = Keeper { org: self.key.clone(), scope: format!("alpha {id}"), files };
+        let keeper = Keeper { by: KeptBy::Organization(self.key.clone()), scope: format!("alpha {id}"), files };
         self.driver.engine.show_shared(NAME, &keeper, row.clone(), None);
         row
     }

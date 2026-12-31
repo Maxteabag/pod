@@ -193,9 +193,10 @@ fn card_action(row: Cow<'_, Value>, embedded: bool) -> CardAction {
         "browser_handoff" if row["status"] == "active" => Handoff,
         // The card already shows all there is, and offers nothing to open.
         "countdown" | "browser_handoff" => Select,
-        "video" if host_path(&text(&row, "url")).is_some() => DownloadVideo(row.into_owned()),
         // The folder of somebody else is on their computer.
-        "directory" if row["session"].as_str().is_none_or(|session| !names_shared(session)) => Directory(row.into_owned()),
+        "directory" if row["session"].as_str().is_some_and(names_shared) => Select,
+        "directory" => Directory(row.into_owned()),
+        "video" if host_path(&text(&row, "url")).is_some() => DownloadVideo(row.into_owned()),
         "workflow_run" if text(&row, "run_url").starts_with("https://github.com/") => Link(text(&row, "run_url")),
         "plan" if clarp_core::artifact_summary::plan_marker(&row).is_some() => Report,
         "plan" | "code_change" | "data" | "release" if clarp_presenter::artifacts::has_artifact_detail(&row) => Report,
@@ -331,7 +332,8 @@ fn page_url(app: &App, id: &str, session: &str, embedded: bool) -> Option<String
             }
             crate::form_server::serve(id, &current, context, false, events)
         } else {
-            crate::form_server::serve(id, &row, context, svg, None).map(|url| crate::form_server::stands(url, embedded, id))
+            let in_panel = embedded && context.sealed;
+            crate::form_server::serve(id, &row, context, svg, None).map(|url| crate::form_server::stands(url, in_panel))
         }
     };
     match result {
@@ -354,6 +356,9 @@ pub fn open_in_browser(app: &App, id: &str) -> bool {
 
 pub(super) fn open_browser_for(app: &App, id: &str, target: Option<(&str, &str)>) -> bool {
     cancel_pending_open(app);
+    if crate::people_view::things::own(id).is_some() {
+        return open_page(app, id, id);
+    }
     if names_shared(id) {
         return crate::people_view::things::open_in_browser(app, id);
     }
@@ -702,6 +707,14 @@ mod chat_open_tests {
     fn a_countdown_offers_nothing_to_open() {
         let row = json!({"artifact_id":"card", "type":"countdown", "target_at":"2027-01-01T00:00:00Z"});
         assert!(artifact_item(&row).action.is_empty());
+        assert!(matches!(card_action(Cow::Borrowed(&row), true), CardAction::Select));
+    }
+
+    #[test]
+    fn only_a_folder_on_this_computer_is_opened() {
+        let mut row = json!({"artifact_id":"card", "session":"rachel", "type":"directory", "root":"workspace", "relative_path":"counts"});
+        assert!(matches!(card_action(Cow::Borrowed(&row), true), CardAction::Directory(_)));
+        row["session"] = "shared:1".into();
         assert!(matches!(card_action(Cow::Borrowed(&row), true), CardAction::Select));
     }
 

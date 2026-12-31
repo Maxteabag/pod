@@ -2,6 +2,9 @@
 //! same ID as a computer's, or as another organization's, so a name says
 //! nothing and is only good here. What somebody reads or plays has another
 //! name than its card: it stays the version it is when a newer one arrives.
+//!
+//! What the person's own artifact was before has a name here too, because its
+//! ID stands for what it is now.
 
 use std::cell::RefCell;
 
@@ -9,8 +12,15 @@ use clarp_core::chat_key::SHARED;
 use clarp_core::org_client::OrgKey;
 
 #[derive(Clone, PartialEq)]
+enum Place {
+    Organization(OrgKey),
+    /// The person's computers.
+    Own,
+}
+
+#[derive(Clone, PartialEq)]
 struct Named {
-    org: OrgKey,
+    place: Place,
     id: String,
     /// None for the artifact as it is now.
     version: Option<u64>,
@@ -20,7 +30,8 @@ thread_local! {
     static NAMES: RefCell<Vec<Named>> = const { RefCell::new(Vec::new()) };
 }
 
-fn give(named: Named) -> String {
+fn give(place: Place, id: &str, version: Option<u64>) -> String {
+    let named = Named { place, id: id.to_owned(), version };
     NAMES.with_borrow_mut(|names| {
         let at = names.iter().position(|known| *known == named).unwrap_or_else(|| {
             names.push(named);
@@ -37,35 +48,50 @@ fn look(text: &str) -> Option<Named> {
 
 /// What the window calls artifact `id` of `org`.
 pub(crate) fn name(org: &OrgKey, id: &str) -> String {
-    give(Named { org: org.clone(), id: id.to_owned(), version: None })
+    give(Place::Organization(org.clone()), id, None)
 }
 
 /// What it calls one version of it.
-pub(super) fn version(org: &OrgKey, id: &str, number: u64) -> String {
-    give(Named { org: org.clone(), id: id.to_owned(), version: Some(number) })
+pub(crate) fn version(org: &OrgKey, id: &str, number: u64) -> String {
+    give(Place::Organization(org.clone()), id, Some(number))
+}
+
+/// What it calls an earlier version of the person's own artifact `id`.
+pub(crate) fn earlier(id: &str, number: u64) -> String {
+    give(Place::Own, id, Some(number))
 }
 
 /// Every name that artifact `id` was ever given, those of its versions too.
 pub(super) fn all(org: &OrgKey, id: &str) -> Vec<String> {
     NAMES.with_borrow(|names| {
-        let its = names.iter().enumerate().filter(|(_, known)| known.org == *org && known.id == id);
-        its.map(|(at, _)| format!("{SHARED}{at}")).collect()
+        let its = |known: &Named| known.id == id && matches!(&known.place, Place::Organization(of) if of == org);
+        names.iter().enumerate().filter(|(_, known)| its(known)).map(|(at, _)| format!("{SHARED}{at}")).collect()
     })
 }
 
-/// The artifact the window means by `text`, whichever version it is.
+/// The artifact of an organization that the window means by `text`, whichever
+/// version it is.
 pub(crate) fn named(text: &str) -> Option<(OrgKey, String)> {
-    look(text).map(|named| (named.org, named.id))
+    let named = look(text)?;
+    match named.place {
+        Place::Organization(org) => Some((org, named.id)),
+        Place::Own => None,
+    }
+}
+
+/// The person's own artifact that `text` is an earlier version of.
+pub(crate) fn own(text: &str) -> Option<String> {
+    look(text).filter(|named| named.place == Place::Own).map(|named| named.id)
 }
 
 /// The version `text` stands for, unless that is the newest one.
-pub(super) fn number(text: &str) -> Option<u64> {
+pub(crate) fn number(text: &str) -> Option<u64> {
     look(text)?.version
 }
 
 /// The card's name for what is read or played as `text`.
 pub(crate) fn of_card(text: &str) -> Option<String> {
-    named(text).map(|(org, id)| name(&org, &id))
+    own(text).or_else(|| named(text).map(|(org, id)| name(&org, &id)))
 }
 
 #[cfg(test)]
@@ -97,5 +123,19 @@ mod tests {
         assert_eq!(of_card("art_plan"), None);
         assert_eq!(all(&org, "art_plan"), [card, second, third]);
         assert!(all(&org, "art_other").is_empty());
+    }
+
+    #[test]
+    fn an_earlier_version_of_ones_own_belongs_to_no_organization() {
+        let org = OrgKey::new("org-delta", "https://delta.example.test");
+        let (theirs, first) = (version(&org, "report", 1), earlier("report", 1));
+        assert_ne!(first, theirs, "one's own artifact can have the ID of a shared one");
+        assert_eq!(earlier("report", 1), first);
+        assert_ne!(earlier("report", 2), first);
+        assert!(clarp_core::chat_key::names_shared(&first), "no computer is asked for it by this name");
+        assert_eq!((named(&first), own(&first), number(&first)), (None, Some("report".into()), Some(1)));
+        assert_eq!(of_card(&first).as_deref(), Some("report"), "its card is that of the artifact");
+        assert_eq!((own(&theirs), own("report"), own(&name(&org, "report"))), (None, None, None));
+        assert_eq!(all(&org, "report"), [theirs, name(&org, "report")]);
     }
 }

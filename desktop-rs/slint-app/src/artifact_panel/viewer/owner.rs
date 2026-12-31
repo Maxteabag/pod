@@ -9,10 +9,14 @@ use super::super::canvas::CanvasKey;
 use crate::artifacts_view::row_owner;
 
 /// Names what an organization shares by who keeps it, and what is one's own
-/// by its computer, chat and agent.
+/// by its computer, chat and agent. What was one's own before ends with the
+/// connection to its computer.
 pub(in crate::artifact_panel) fn artifact_key(engine: &Engine, id: &str, row: &Value) -> Option<CanvasKey> {
     match engine.shared_keeper(id) {
-        Some(keeper) => (row["artifact_id"] == id).then(|| CanvasKey::scoped(&["shared", &keeper.scope], None)),
+        Some(_) if row["artifact_id"] != id => None,
+        Some(keeper) if keeper.org().is_none() =>
+            Some(CanvasKey::scoped(&["earlier", &keeper.scope], Some(engine.media_pairing_for(id)?))),
+        Some(keeper) => Some(CanvasKey::scoped(&["shared", &keeper.scope], None)),
         None => Owner::resolve(engine, id, row)?.key(id, row),
     }
 }

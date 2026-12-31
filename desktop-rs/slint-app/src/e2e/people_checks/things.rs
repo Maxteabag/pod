@@ -21,7 +21,8 @@ enum Opens {
     Elsewhere(&'static str),
     /// The card says all there is.
     Nowhere,
-    /// The agent's is a folder on this computer. Somebody else's is only told of.
+    /// The agent's is a folder on this computer. Of somebody else's the card
+    /// says all there is.
     Folder,
 }
 
@@ -44,7 +45,8 @@ fn things() -> Vec<(Opens, Value)> {
             "diff": "diff --git a/count.rs b/count.rs\n--- a/count.rs\n+++ b/count.rs\n@@ -1,2 +1,3 @@\n fn count() {\n-    0\n+    let seen = 1;\n+    seen\n"})),
         (Nowhere, json!({"type": "countdown", "title": "Low water", "target_at": "2036-05-14T08:00:00Z", "time_zone": "Europe/Oslo"})),
         (Beside, json!({"type": "file", "title": "Counts", "url": "/media/csv1", "mime_type": "text/csv", "file_name": "counts.csv", "size_bytes": 22})),
-        (Beside, json!({"type": "file", "title": "Map", "url": "/media/img-a", "mime_type": "image/png", "file_name": "map.png", "size_bytes": 1119})),
+        (Beside, json!({"type": "file", "title": "Map", "url": "/media/img-a", "mime_type": "image/png", "file_name": "map.png",
+            "size_bytes": std::fs::metadata(file("img-a")).map(|file| file.len()).unwrap_or_default()})),
         (Beside, json!({"type": "release", "title": "Counting 2.4", "version": "2.4.0", "build": "12", "commit": "4560a8ed", "repository": "lakes",
             "content": "## What’s new\n\n- counts at night"})),
         (Folder, json!({"type": "directory", "title": "All counts", "root": "workspace", "relative_path": "counts/2026"})),
@@ -61,20 +63,28 @@ fn title_of(thing: &Value) -> &str {
     thing["title"].as_str().unwrap_or_default()
 }
 
+/// What its card is called: a file has its own name there.
+fn on_its_card(thing: &Value) -> &str {
+    let name = thing["file_name"].as_str().filter(|_| thing["type"] == "file");
+    name.unwrap_or_else(|| title_of(thing))
+}
+
+/// Everything on its card.
 pub(super) fn walk(out: &str) -> Vec<Stage> {
-    let mut steps = vec![everybody(|_, _| {})];
-    for side in Side::BOTH {
-        for part in [made(side), cards(side, out), beside_the_chat(side, out), gallery(side, out)] {
-            steps.extend(part);
-        }
-    }
-    steps
+    let both = Side::BOTH.into_iter().flat_map(|side| [made(side), cards(side, out)]);
+    std::iter::once(everybody(|_, _| {})).chain(both.flatten()).collect()
+}
+
+/// Everything where a chat's artifacts are listed.
+pub(super) fn lists(out: &str) -> Vec<Stage> {
+    let both = Side::BOTH.into_iter().flat_map(|side| [made(side), beside_the_chat(side, out), gallery(side, out)]);
+    std::iter::once(everybody(|_, _| {})).chain(both.flatten()).collect()
 }
 
 // ---- made in both kinds of chat
 
-/// Where the script has put the bytes of the fake Host's file `path`.
-fn file(path: &str) -> String {
+/// Where the script has put a file, or the bytes of the fake Host's `path`.
+pub(super) fn file(path: &str) -> String {
     let folder = std::env::var("CLARP_TEST_FILES").unwrap_or_default();
     format!("{folder}/{}", path.trim_start_matches("/media/"))
 }
@@ -149,11 +159,11 @@ fn made(side: Side) -> Vec<Stage> {
 
 // ---- the cards
 
-fn card(window: &AppWindow, title: &str) -> Option<ArtifactItem> {
+pub(super) fn card(window: &AppWindow, title: &str) -> Option<ArtifactItem> {
     rows(window).iter().flat_map(|row| row.artifacts.iter().collect::<Vec<_>>()).find(|card| card.title == title)
 }
 
-fn drawn_card(card: &ArtifactItem) -> Option<ElementHandle> {
+pub(super) fn drawn_card(card: &ArtifactItem) -> Option<ElementHandle> {
     let label = format!("{} {}", card.label, card.title);
     let root = crate::window()?;
     ElementQuery::from_root(&root)
@@ -161,28 +171,51 @@ fn drawn_card(card: &ArtifactItem) -> Option<ElementHandle> {
         .find_first()
 }
 
-/// How a card is drawn, but for the line with its title: there one's own has
-/// a Delete too.
-fn below_the_title(card: &ElementHandle) -> Vec<String> {
-    let mut drawn = parts_of(card);
-    drawn.retain(|part| part.rsplit(',').next().and_then(|top| top.parse::<f32>().ok()).is_none_or(|top| top >= 26.0));
-    drawn.push(format!("all of it {:.0}x{:.0}", card.size().width, card.size().height));
-    drawn
+/// How a card is drawn, but for the lines where one's own has its Delete:
+/// that of the title, and that of the key hints. The room for that button is
+/// taken from the lines beside it, so how wide a text may be is left out.
+fn drawn_alike(card: &ArtifactItem) -> Vec<String> {
+    let Some(drawn) = drawn_card(card) else { return Vec::new() };
+    let top = |part: &String| part.rsplit(',').next().and_then(|top| top.parse::<f32>().ok());
+    let mut parts = parts_of(&drawn);
+    let hints = parts.iter().find(|part| part.starts_with("HintRow ")).and_then(top);
+    parts.retain(|part| top(part).is_none_or(|top| top >= 26.0 && Some(top) != hints));
+    for part in &mut parts {
+        if let Some((_, rest)) = part.strip_prefix("Text ").and_then(|size| size.split_once('x')) {
+            *part = format!("Text {rest}");
+        }
+    }
+    // With nothing to open there are hints for the Delete alone.
+    if !hints_of(card).is_empty() {
+        parts.push(format!("all of it {:.0}x{:.0}", drawn.size().width, drawn.size().height));
+    }
+    parts
 }
 
-/// Everything a card says.
+/// The keys that a card offers. What an organization keeps has no Delete.
+fn hints_of(card: &ArtifactItem) -> Vec<String> {
+    card.hints.iter().filter(|hint| hint.action != "discard").map(|hint| format!("{} {}", hint.key, hint.label)).collect()
+}
+
+/// Everything a card says. A computer lists the texts themselves, and an
+/// organization what was said about them.
 fn says(card: &ArtifactItem) -> Value {
     let lines = |all: slint::ModelRc<slint::SharedString>| all.iter().map(|line| line.to_string()).collect::<Vec<_>>();
-    let hints: Vec<_> = card.hints.iter().filter(|hint| hint.action != "discard").map(|hint| format!("{} {}", hint.key, hint.label)).collect();
+    let about = if is_text(card) { "" } else { card.summary.as_str() };
+    let preview = if is_text(card) { "" } else { card.preview.as_str() };
     json!([
         [card.kind.as_str(), card.label.as_str(), card.badge.as_str(), card.outcome.as_str(), card.failed],
-        [card.summary.as_str(), card.note.as_str(), card.preview.as_str(), card.sources.as_str(), card.status_text.as_str()],
+        [about, card.note.as_str(), preview, card.sources.as_str(), card.status_text.as_str()],
         [card.countdown_set, card.countdown_line.as_str(), card.countdown_note.as_str(), card.progress.as_str(), card.progress_count.as_str(), card.current.as_str()],
         [lines(card.head.clone()), lines(card.first_row.clone())], [card.rows_count.as_str(), card.data_note.as_str()],
         [card.media_state.as_str(), card.media_text.as_str(), card.media_length.as_str(), card.media_seconds, card.has_poster, card.player_key.is_empty()],
         [card.file_info.as_str(), card.revision.as_str(), card.release_state.as_str(), card.repo.as_str(), card.files.as_str(), card.additions.as_str(), card.deletions.as_str()],
-        [card.action.as_str(), card.browser], hints,
+        [card.action.as_str(), card.browser], hints_of(card),
     ])
+}
+
+fn is_text(card: &ArtifactItem) -> bool {
+    matches!(card.kind.as_str(), "document" | "research")
 }
 
 /// What the side panel shows.
@@ -190,16 +223,18 @@ fn panel(window: &AppWindow) -> Value {
     let panel = window.global::<ArtifactPanelBridge>();
     let text: Vec<_> = panel.get_blocks().iter().map(|block| json!([block.kind.as_str(), block.text.as_str()])).collect();
     let pictures: Vec<_> = panel.get_images().iter().map(|picture| json!([picture.alt.as_str(), picture.loaded, picture.image.size().width, picture.image.size().height])).collect();
+    // The rest of an overview stays from the last one.
+    let overview = panel.get_overview_kind();
+    let overview = if overview.is_empty() { json!([]) } else { json!([overview.as_str(), panel.get_overview_mime().as_str(), panel.get_overview_size().as_str()]) };
     json!([
         [panel.get_open(), panel.get_mode().as_str(), panel.get_kind().as_str(), panel.get_title().as_str(), panel.get_subtitle().as_str()],
-        [panel.get_overview_kind().as_str(), panel.get_overview_mime().as_str(), panel.get_overview_size().as_str()],
-        text, panel.get_code_block().text.as_str(), panel.get_table_body().row_count(), pictures,
+        overview, text, panel.get_code_block().text.as_str(), panel.get_table_body().row_count(), pictures,
         [panel.get_pdf_error().as_str(), panel.get_webview_hint().as_str(), panel.get_plan_outcome().as_str()],
         [panel.get_browser(), panel.get_can_open_external(), panel.get_can_save_file(), panel.get_has_source(), panel.get_read_only()],
     ])
 }
 
-fn is_open(window: &AppWindow) -> bool {
+pub(super) fn is_open(window: &AppWindow) -> bool {
     window.global::<ArtifactPanelBridge>().get_open()
 }
 
@@ -214,76 +249,93 @@ fn still() -> impl FnMut(Value) -> bool {
 }
 
 /// What was opened in another program.
-fn elsewhere() -> Vec<String> {
+pub(super) fn elsewhere() -> Vec<String> {
     let told = std::env::var_os("CLARP_TEST_OPEN_URL").and_then(|path| std::fs::read_to_string(path).ok());
     told.unwrap_or_default().lines().map(str::to_owned).collect()
+}
+
+/// The keyboard is on the card with this title, which the key that goes up
+/// reaches from the messages.
+pub(super) fn reach(title: &'static str) -> impl FnMut(&Rc<App>, &AppWindow) -> bool {
+    move |app, window| {
+        let Some(card) = card(window, title) else { return false };
+        let here = artifacts_view::selected(app);
+        if here.as_deref() == Some(card.id.as_str()) {
+            return drawn_card(&card).is_some();
+        }
+        // One press once the last has landed.
+        if report().transcript_focused && (app.artifact_cursor.borrow().is_empty() || here.is_some()) {
+            headless::type_text("k");
+        }
+        false
+    }
 }
 
 /// From the last card to the first with the key that goes up, and each is
 /// opened with the key that opens it, and closed again.
 fn cards(side: Side, out: &str) -> Vec<Stage> {
-    let mut steps = vec![when(format!("{side:?}: Ctrl+H goes to the messages"), |_, window| things().iter().all(|(_, thing)| card(window, title_of(thing)).is_some()), |_, _| ctrl("h"))];
+    let mut steps = vec![when(format!("{side:?}: Ctrl+H goes to the messages"), |_, window| {
+        let missing: Vec<_> = things().iter().map(|(_, thing)| on_its_card(thing).to_owned()).filter(|title| card(window, title).is_none()).collect();
+        if !missing.is_empty() {
+            println!("     no card yet: {missing:?}");
+        }
+        missing.is_empty()
+    }, |_, _| ctrl("h"))];
     for (opens, thing) in things().into_iter().rev() {
-        let title: &'static str = Box::leak(title_of(&thing).to_owned().into_boxed_str());
+        let title: &'static str = Box::leak(on_its_card(&thing).to_owned().into_boxed_str());
+        let called = [title.to_owned(), title_of(&thing).to_owned()];
         let kind = thing["type"].as_str().unwrap_or_default().to_owned();
-        let on = move |app: &Rc<App>, window: &AppWindow| {
-            let Some(card) = card(window, title) else { return false };
-            let here = artifacts_view::selected(app);
-            if here.as_deref() == Some(card.id.as_str()) {
-                return drawn_card(&card).is_some();
-            }
-            // One press once the last has landed.
-            if report().transcript_focused && (app.artifact_cursor.borrow().is_empty() || here.is_some()) {
-                headless::type_text("k");
-            }
-            false
-        };
-        let (mut picture, out, name) = (still(), out.to_owned(), kind.clone());
+        let mut on = reach(title);
+        let (mut picture, out) = (still(), out.to_owned());
         steps.push(when(format!("{side:?}: K reaches {title}"), move |app, window| {
             on(app, window) && card(window, title).is_some_and(|card| picture(says(&card)))
         }, move |_, window| {
             let card = card(window, title).unwrap_or_default();
             check(card.kept == (side == Side::Person), "only the organization's has no Delete");
-            same(&format!("what the card of a {name} says"), says(&card));
-            same(&format!("how the card of a {name} is drawn"), drawn_card(&card).map(|card| below_the_title(&card)).unwrap_or_default());
-            shot(&out, &format!("things-{side:?}-{name}").to_lowercase());
+            if opens != Opens::Folder {
+                same(&format!("what the card {title} says"), says(&card));
+            } else if side == Side::Person {
+                check(card.file_info == "On another computer" && card.action.is_empty(), &format!("it says where the folder is: {:?} {:?}", card.file_info, card.action));
+            }
+            if !is_text(&card) && opens != Opens::Folder {
+                same(&format!("how the card {title} is drawn"), drawn_alike(&card));
+            } else if is_text(&card) && side == Side::Person {
+                check(!card.summary.is_empty() && card.preview.is_empty(), &format!("it says what was said about it: {:?} {:?}", card.summary, card.preview));
+            }
+            shot(&out, &format!("things-{side:?}-{title}").to_lowercase().replace([' ', '.'], "-"));
             if (opens, side) != (Opens::Folder, Side::Agent) {
                 headless::type_text("o");
             }
         }));
-        steps.extend(opened(side, title, &kind, opens));
+        steps.extend(opened(side, title, called, &kind, opens));
     }
     steps.push(when(format!("{side:?}: back to writing"), |_, _| report().transcript_focused, |app, _| app.focus_composer()));
     steps
 }
 
-fn opened(side: Side, title: &'static str, kind: &str, opens: Opens) -> Vec<Stage> {
+fn opened(side: Side, title: &'static str, called: [String; 2], kind: &str, opens: Opens) -> Vec<Stage> {
     let kind = kind.to_owned();
     match opens {
         Opens::Folder if side == Side::Agent => Vec::new(),
-        Opens::Beside | Opens::Folder => {
+        Opens::Beside => {
             let mut seen = still();
             vec![
                 when(format!("{side:?}: {title} is on the side panel"), move |_, window| {
-                    is_open(window) && window.global::<ArtifactPanelBridge>().get_title() == title && seen(panel(window))
+                    is_open(window) && called.iter().any(|name| window.global::<ArtifactPanelBridge>().get_title() == name) && seen(panel(window))
                 }, move |_, window| {
-                    if opens == Opens::Beside {
-                        same(&format!("what a {kind} shows beside the chat"), panel(window));
-                    } else {
-                        println!("     a folder of somebody else: {}", panel(window));
-                    }
+                    same(&format!("what {title} shows beside the chat"), panel(window));
                     press(Key::Escape);
                 }),
                 when(format!("{side:?}: Escape closes {title}"), |_, window| !is_open(window) && report().transcript_focused, move |app, window| {
                     let card = card(window, title).unwrap_or_default();
-                    check(artifacts_view::selected(app).as_deref() == Some(card.id.as_str()), "the keyboard is on its card again");
+                    same(&format!("whether the keyboard is on the card {title} again"), json!(artifacts_view::selected(app).as_deref() == Some(card.id.as_str())));
                 }),
             ]
         }
         Opens::Plays => vec![
             when(format!("{side:?}: {title} plays on its card"), move |_, window| card(window, title).is_some_and(|card| card.media_state == "playing"), move |_, window| {
                 let card = card(window, title).unwrap_or_default();
-                same(&format!("a {kind} that plays"), json!([card.action.as_str(), card.hints.iter().map(|hint| format!("{} {}", hint.key, hint.label)).collect::<Vec<_>>()]));
+                same(&format!("a {kind} that plays"), json!([card.action.as_str(), hints_of(&card)]));
                 headless::type_text("s");
             }),
             when(format!("{side:?}: S stops {title}"), move |_, window| card(window, title).is_some_and(|card| card.media_state == "idle"), |_, _| {}),
@@ -297,7 +349,7 @@ fn opened(side: Side, title: &'static str, kind: &str, opens: Opens) -> Vec<Stag
                 same(&format!("a {kind} that was opened elsewhere"), json!([card.status_text.as_str(), card.status_tone.as_str()]));
             }),
         ],
-        Opens::Nowhere => vec![when(format!("{side:?}: {title} has nothing to open"), |_, window| !is_open(window), |_, _| {})],
+        Opens::Nowhere | Opens::Folder => vec![when(format!("{side:?}: {title} has nothing to open"), |_, window| !is_open(window), |_, _| {})],
     }
 }
 
@@ -328,7 +380,7 @@ fn beside_the_chat(side: Side, out: &str) -> Vec<Stage> {
             press(Key::Return);
         }),
         when(format!("{side:?}: Return opens the chosen one"), move |_, window| reads(window, "What herons eat"), |_, _| press(Key::RightArrow)),
-        when(format!("{side:?}: Right goes to the next"), move |_, window| reads(window, "Field guide"), |_, _| press(Key::LeftArrow)),
+        when(format!("{side:?}: Right goes to the next"), move |_, window| reads(window, "Count each bird once"), |_, _| press(Key::LeftArrow)),
         when(format!("{side:?}: Left goes back"), move |_, window| reads(window, "What herons eat"), |_, _| press(Key::Backspace)),
         when(format!("{side:?}: Backspace goes to the list"), move |_, window| shows(window).0 && shows(window).1 == "list", |_, _| press(Key::Escape)),
         when(format!("{side:?}: Escape closes the panel"), |_, window| !is_open(window) && window.get_overlay().is_empty(), |app, _| app.focus_composer()),

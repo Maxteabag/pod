@@ -2,6 +2,8 @@
 //! artifacts, and an organization for what is shared there. Whoever shows
 //! them sees no difference.
 
+use serde_json::{Value, json};
+
 use crate::chat_key::UserId;
 use crate::json::{Object, array, boolean, integer, string};
 
@@ -60,6 +62,36 @@ pub struct VersionPage {
 
 fn number(row: &Object, key: &str) -> u64 {
     integer(row, key).try_into().unwrap_or(0)
+}
+
+/// `GET /artifacts/{id}/revisions?revision=N` of one's own computer, as the row
+/// that a window calls `name`: the artifact as it was then, to be looked at.
+/// What it asked its owner is not asked again.
+pub fn row_of_host(name: &str, answer: &Object) -> Option<Value> {
+    let version = answer.get("revision")?.as_object()?;
+    let number = Some(number(version, "revision")).filter(|number| *number > 0)?;
+    // What it holds stands beside who it is, and never in its place.
+    let mut row = version.get("payload").and_then(Value::as_object).cloned().unwrap_or_default();
+    row.remove("org_sync");
+    for field in ["type", "title", "summary", "version_label"] {
+        row.insert(field.into(), json!(string(version, field)));
+    }
+    let at = integer(version, "created_at");
+    let kind = string(version, "type");
+    for (field, value) in [
+        ("artifact_id", json!(name)),
+        ("session", json!(name)),
+        ("history_revision", json!(number)),
+        ("created_at", json!(at)),
+        ("updated_at", json!(at)),
+        ("status", json!("ready")),
+        ("read_only", json!(true)),
+    ] {
+        if field != "read_only" || kind == "html_form" {
+            row.insert(field.into(), value);
+        }
+    }
+    Some(Value::Object(row))
 }
 
 /// The version a version brought back.

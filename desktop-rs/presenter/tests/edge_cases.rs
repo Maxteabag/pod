@@ -161,6 +161,18 @@ fn artifact_card_handles_file_video_audio_directory_and_code_change_edge_cases()
     );
     assert_eq!(dir_bad.file_info, "Folder unavailable");
 
+    let elsewhere = project_artifact_card(
+        &json!({"artifact_id": "shared:3", "session": "shared:3", "type": "directory", "relative_path": "counts/2026"}),
+        |_| false,
+    );
+    assert_eq!((elsewhere.file_info.as_str(), elsewhere.repo.as_str(), elsewhere.action.as_str()), ("On another computer", "counts/2026", ""));
+
+    let listed = project_artifact_card(
+        &json!({"artifact_id": "shared:5", "session": "shared:5", "type": "document", "summary": "Where to count", "content_omitted": {"reason": "summary", "bytes": null}}),
+        |_| false,
+    );
+    assert_eq!((listed.action.as_str(), listed.summary.as_str(), listed.preview.as_str()), ("Open document", "Where to count", ""));
+
     let change = project_artifact_card(
         &json!({"artifact_id": "4", "type": "code_change", "repository": "pod", "branch": "arch/desktop-w1", "files_changed": 3, "additions": 100, "deletions": 20, "diff": "+hi"}),
         |_| false,

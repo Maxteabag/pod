@@ -1,7 +1,10 @@
 //! An artifact of an organization that somebody looks at. It is read again
 //! whenever it changes, for as long as they do.
 
+use std::sync::Arc;
+
 use clarp_core::org_client::{OrgArtifactAccess, OrgArtifactDetail, OrgArtifactSummary, OrgFailure, OrgKey};
+use clarp_net::history::{HistorySource, SharedHistory};
 use clarp_net::org_media::OrgMediaError;
 
 use super::{Link, People, PeopleChange, Reading};
@@ -36,6 +39,15 @@ impl People {
     /// Whether this person may not read it any more.
     pub fn artifact_closed(&self, org: &OrgKey, id: &str) -> bool {
         self.at(org).is_none_or(|at| self.orgs[at].closed.contains(id))
+    }
+
+    /// Where an organization keeps what an artifact was. None while nobody is
+    /// signed in there, where it keeps none, and for one that this person may
+    /// not read any more.
+    pub fn history_of(&self, org: &OrgKey, id: &str) -> Option<Arc<dyn HistorySource>> {
+        let org = &self.orgs[self.at(org)?];
+        let client = org.client.clone().filter(|_| org.abilities.artifact_refs && !org.closed.contains(id))?;
+        Some(Arc::new(SharedHistory::new(client, org.me().clone(), id)))
     }
 
     /// Reads an artifact for somebody who looks at it, until they leave it.

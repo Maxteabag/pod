@@ -3,38 +3,72 @@
 //! viewers show it. No Host has them: whatever looks for the Host of such a
 //! name finds none, and asks nobody ([`only_here`]). Its files come from the
 //! organization, through the reader that is kept with the row.
+//!
+//! What one's own artifact was before is shown in the same way: under a name
+//! of the window's, with the files it had on the computer that keeps it.
 
 use std::collections::HashMap;
 
 use clarp_core::artifact_summary::{complete, sha256_hex};
 use clarp_core::chat_key::names_shared;
 use clarp_core::org_client::OrgKey;
-use clarp_net::{MediaReadError, SharedFiles};
-use serde_json::Value;
+use clarp_net::{KeptFiles, MediaReadError};
+use serde_json::{Value, json};
 
 use crate::{Change, Engine, Hydration, MediaPairing, Message, StatusTone, TranscriptImageReply, TranscriptImageRequest};
 
 pub(crate) use clarp_core::chat_key::only_here;
 
-/// Who keeps a shared artifact, and how its files are read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeptBy {
+    Organization(OrgKey),
+    /// One of the person's own, by its address.
+    Computer(String),
+}
+
+/// Who keeps an artifact that has its name only here, and how its files are
+/// read.
 #[derive(Clone)]
 pub struct Keeper {
-    pub org: OrgKey,
+    pub by: KeptBy,
     /// Names the artifact for good. The name in this window is another one
     /// each time the app runs.
     pub scope: String,
     /// None while nobody is signed in there.
-    pub files: Option<SharedFiles>,
+    pub files: Option<KeptFiles>,
+}
+
+impl Keeper {
+    /// None for what is one's own.
+    pub fn org(&self) -> Option<&OrgKey> {
+        match &self.by {
+            KeptBy::Organization(org) => Some(org),
+            KeptBy::Computer(_) => None,
+        }
+    }
+
+    /// Where it is kept.
+    pub fn origin(&self) -> &str {
+        match &self.by {
+            KeptBy::Organization(org) => &org.origin,
+            KeptBy::Computer(address) => address,
+        }
+    }
+
+    /// Its files can be read there, as far as this computer knows.
+    fn reads(&self) -> Option<&KeptFiles> {
+        self.files.as_ref().filter(|files| files.generation() == 0)
+    }
 }
 
 impl PartialEq for Keeper {
     fn eq(&self, other: &Self) -> bool {
-        let owner = |keeper: &Self| keeper.files.as_ref().map(SharedFiles::owner);
+        let owner = |keeper: &Self| keeper.files.as_ref().map(KeptFiles::owner);
         let same_files = match (owner(self), owner(other)) {
             (Some(one), Some(two)) => one.ptr_eq(&two),
             (one, two) => one.is_none() && two.is_none(),
         };
-        self.org == other.org && self.scope == other.scope && same_files
+        self.by == other.by && self.scope == other.scope && same_files
     }
 }
 
@@ -70,8 +104,7 @@ impl Drop for Request {
 
 impl Shared {
     fn pairing(&self) -> Option<MediaPairing> {
-        let files = self.keeper.files.as_ref().filter(|files| files.generation() == 0)?;
-        Some(MediaPairing::of_shared(files))
+        self.keeper.reads().map(MediaPairing::of_shared)
     }
 }
 
@@ -109,6 +142,22 @@ impl Engine {
         true
     }
 
+    /// Shows what artifact `id` of one's own was before, as `row` says it,
+    /// under `name`. Its files come from the computer that has the artifact.
+    /// False when none has it.
+    pub fn show_earlier(&mut self, name: &str, id: &str, row: Value) -> bool {
+        let Some((_, owner)) = self.artifact_with_owner(id).filter(|_| names_shared(name)) else { return false };
+        let scope = sha256_hex(&json!(["earlier", owner.native_scope(), id]).to_string());
+        let known = self.shared.rows.values().map(|shared| &shared.keeper).find(|keeper| keeper.scope == scope && keeper.reads().is_some());
+        let keeper = known.cloned().unwrap_or_else(|| Keeper {
+            by: KeptBy::Computer(owner.base_url().to_owned()),
+            scope,
+            files: Some(KeptFiles::of_host(&owner.api)),
+        });
+        self.show_shared(name, &keeper, row, None);
+        true
+    }
+
     /// The person may not read it any more, or nothing shows it.
     pub fn forget_shared(&mut self, name: &str) {
         if self.shared.rows.remove(name).is_some() {
@@ -119,7 +168,7 @@ impl Engine {
     /// The organization was left.
     pub fn forget_shared_of(&mut self, keeper: &OrgKey) {
         let before = self.shared.rows.len();
-        self.shared.rows.retain(|_, shared| shared.keeper.org != *keeper);
+        self.shared.rows.retain(|_, shared| shared.keeper.org() != Some(keeper));
         if self.shared.rows.len() != before {
             self.changes.push(Change::Updates);
         }
@@ -218,7 +267,8 @@ impl Engine {
         if !crate::publications::playable_card(row) {
             return None;
         }
-        let made = serde_json::to_string(&(self.shared_scope(name)?, &row["revision"], &row["type"], &row["url"])).ok()?;
+        let number = if row["history_revision"].is_null() { &row["revision"] } else { &row["history_revision"] };
+        let made = serde_json::to_string(&(self.shared_scope(name)?, number, &row["type"], &row["url"])).ok()?;
         Some(format!("card:{}", sha256_hex(&made)))
     }
 }

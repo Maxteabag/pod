@@ -1,7 +1,7 @@
 //! How the files of a shared artifact are read, by whoever shows it.
 
 use clarp_core::org_client::OrgKey;
-use clarp_net::SharedFiles;
+use clarp_net::KeptFiles;
 
 use super::{Organization, People};
 
@@ -10,7 +10,7 @@ impl People {
     /// same one, and it ends when this person may not read it any more. None
     /// while nobody is signed in there, or before the organization has said
     /// how it sends them.
-    pub fn files(&mut self, org: &OrgKey, id: &str) -> Option<SharedFiles> {
+    pub fn files(&mut self, org: &OrgKey, id: &str) -> Option<KeptFiles> {
         let at = self.at(org)?;
         let org = &self.orgs[at];
         if let Some(files) = org.files.get(id) {
@@ -18,7 +18,7 @@ impl People {
         }
         let client = org.client.clone().filter(|_| org.told && !org.waits)?;
         let (back, asked) = (self.back(at), id.to_owned());
-        let files = SharedFiles::new(client, &org.abilities, move || {
+        let files = KeptFiles::new(client, &org.abilities, move || {
             let id = asked.clone();
             back.send(move |people, at| people.file_refused(at, id));
         });
