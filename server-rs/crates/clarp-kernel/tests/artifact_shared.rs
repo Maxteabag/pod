@@ -91,9 +91,8 @@ fn content(says: &Value) -> &str {
 /// The artifact as an agent is given it, and as its owner is.
 fn both(shelf: &Shelf) -> (Value, Value) {
     let artifact = shelf.book.get("doc").unwrap();
-    let shown = |artifact: &clarp_kernel::artifacts::Artifact| {
-        artifact.public("Ada", &GoalBook::new(), 1)
-    };
+    let shown =
+        |artifact: &clarp_kernel::artifacts::Artifact| artifact.public("Ada", &GoalBook::new(), 1);
     (shown(artifact), shown(&artifact.as_shown()))
 }
 
@@ -126,7 +125,10 @@ fn what_others_made_of_it_is_shown_to_the_owner_and_told_to_no_agent() {
     let shelf = changed_by_bob();
     let (agents, owners) = both(&shelf);
     assert_eq!((content(&agents), content(&owners)), (OURS, THEIRS));
-    assert_eq!((&agents["history_revision"], &owners["history_revision"]), (&json!(1), &json!(2)));
+    assert_eq!(
+        (&agents["history_revision"], &owners["history_revision"]),
+        (&json!(1), &json!(2))
+    );
     assert!(!agents.to_string().contains("bob"), "{agents}");
     // When it last changed is the same for both: what is done to it is held against that.
     assert_eq!(owners["updated_at"], agents["updated_at"]);
@@ -137,20 +139,34 @@ fn what_others_made_of_it_is_shown_to_the_owner_and_told_to_no_agent() {
     assert_eq!(rows[0]["org_revision"], 2);
     assert_eq!(rows[0]["updated_by_name"], "bob");
     assert_eq!(rows[0]["updated_by"], "usr_bob");
-    assert_eq!((&rows[1]["org_revision"], &rows[1]["author"]), (&json!(1), &json!("agent:Ada")));
+    assert_eq!(
+        (&rows[1]["org_revision"], &rows[1]["author"]),
+        (&json!(1), &json!("agent:Ada"))
+    );
     // An agent reads that there was something, and when.
     let (rows, current) = listed(&shelf, Side::Agent);
     assert_eq!(current, 1, "what it goes on from");
-    assert_eq!((&rows[0]["revision"], &rows[0]["others"]), (&json!(2), &json!(true)));
+    assert_eq!(
+        (&rows[0]["revision"], &rows[0]["others"]),
+        (&json!(2), &json!(true))
+    );
     assert!(rows[0]["created_at"].is_i64());
-    assert_eq!((&rows[0]["title"], &rows[0]["summary"]), (&json!(""), &json!("")));
+    assert_eq!(
+        (&rows[0]["title"], &rows[0]["summary"]),
+        (&json!(""), &json!(""))
+    );
     assert!(!json!(rows).to_string().contains("bob"), "{rows:?}");
     assert_eq!(rows[1]["title"], "Notes");
     let refused = shelf.book.history("doc", Wanted::Number(2), Side::Agent);
     assert_eq!(refused.unwrap_err().why, Why::Permission);
     let refused = shelf.book.history("doc", Wanted::Version("2"), Side::Agent);
     assert_eq!(refused.unwrap_err().why, Why::Permission);
-    assert!(shelf.book.history("doc", Wanted::Number(1), Side::Agent).is_ok());
+    assert!(
+        shelf
+            .book
+            .history("doc", Wanted::Number(1), Side::Agent)
+            .is_ok()
+    );
     assert_eq!(shelf.one("doc", Wanted::Number(2)).1["content"], THEIRS);
 }
 
@@ -168,18 +184,29 @@ fn a_link_is_told_without_what_is_only_for_this_computer() {
     let (agents, owners) = both(&shelf);
     assert_eq!(agents["org_sync"], link("live").unwrap());
     assert_eq!(owners["org_sync"], agents["org_sync"]);
-    assert_eq!(shelf.numbers("doc"), [1], "a link is nothing the artifact says");
+    assert_eq!(
+        shelf.numbers("doc"),
+        [1],
+        "a link is nothing the artifact says"
+    );
 }
 
 #[test]
 fn an_agent_goes_on_from_its_own_version_and_the_owner_is_shown_both() {
     let mut shelf = changed_by_bob();
     let wrote = published(&mut shelf, "One, again\nTwo", "One, again\nTwo, says bob");
-    assert_eq!(wrote.fresh.len(), 2, "what Ada wrote, and what that and bob's come to");
+    assert_eq!(
+        wrote.fresh.len(),
+        2,
+        "what Ada wrote, and what that and bob's come to"
+    );
     let (agents, owners) = both(&shelf);
     assert_eq!(content(&agents), "One, again\nTwo");
     assert_eq!(content(&owners), "One, again\nTwo, says bob");
-    assert_eq!((&agents["history_revision"], &owners["history_revision"]), (&json!(3), &json!(4)));
+    assert_eq!(
+        (&agents["history_revision"], &owners["history_revision"]),
+        (&json!(3), &json!(4))
+    );
     let (rows, _) = listed(&shelf, Side::Owner);
     let others: Vec<bool> = rows.iter().map(|row| row["others"] == true).collect();
     assert_eq!(others, [true, false, true, false]);
@@ -268,8 +295,14 @@ fn revisions_that_were_made_in_between_are_kept_and_the_last_one_is_shown() {
     assert_eq!(wrote.fresh.len(), 2);
     let (agents, owners) = both(&shelf);
     assert_eq!(content(&agents), "One\nTwo, from another computer");
-    assert_eq!(content(&owners), "One\nTwo, from another computer, says bob");
-    assert_eq!((&agents["history_revision"], &owners["history_revision"]), (&json!(2), &json!(3)));
+    assert_eq!(
+        content(&owners),
+        "One\nTwo, from another computer, says bob"
+    );
+    assert_eq!(
+        (&agents["history_revision"], &owners["history_revision"]),
+        (&json!(2), &json!(3))
+    );
 }
 
 /// Somebody here had changed it as well, and the organization does not have that yet. It goes on
@@ -294,13 +327,26 @@ fn a_change_that_waits_is_put_on_top_of_what_arrived() {
     };
     shelf.linked("doc", &news).unwrap();
     let (agents, owners) = both(&shelf);
-    assert_eq!(content(&agents), "One, says Ada\nTwo", "what the agent wrote is as it was");
+    assert_eq!(
+        content(&agents),
+        "One, says Ada\nTwo",
+        "what the agent wrote is as it was"
+    );
     assert_eq!(content(&owners), "One, says Ada\nTwo, says bob");
     let (rows, current) = listed(&shelf, Side::Owner);
     assert_eq!(current, 4);
-    assert_eq!((&rows[0]["local_only"], &rows[0]["author"]), (&json!(true), &json!("agent:Ada")));
-    assert_eq!((&rows[1]["org_revision"], &rows[1]["updated_by_name"]), (&json!(2), &json!("bob")));
-    assert_eq!((&rows[2]["local_only"], &rows[3]["org_revision"]), (&json!(true), &json!(1)));
+    assert_eq!(
+        (&rows[0]["local_only"], &rows[0]["author"]),
+        (&json!(true), &json!("agent:Ada"))
+    );
+    assert_eq!(
+        (&rows[1]["org_revision"], &rows[1]["updated_by_name"]),
+        (&json!(2), &json!("bob"))
+    );
+    assert_eq!(
+        (&rows[2]["local_only"], &rows[3]["org_revision"]),
+        (&json!(true), &json!(1))
+    );
 }
 
 /// What others put into it is the owner's own once it is not shared any more. Every revision that
@@ -314,9 +360,19 @@ fn a_file_that_is_called_something_else_is_called_so_in_every_revision() {
         at: Some(1),
         link: link("live"),
         arrivals: vec![
-            Arrival { says: shows(there), ..from_bob() },
-            Arrival { org: Some(by(3, "bob")), ..from_bob() },
-            Arrival { says: shows(there), org: Some(by(4, "bob")), ..from_bob() },
+            Arrival {
+                says: shows(there),
+                ..from_bob()
+            },
+            Arrival {
+                org: Some(by(3, "bob")),
+                ..from_bob()
+            },
+            Arrival {
+                says: shows(there),
+                org: Some(by(4, "bob")),
+                ..from_bob()
+            },
         ],
         ..Linked::default()
     };
@@ -329,14 +385,27 @@ fn a_file_that_is_called_something_else_is_called_so_in_every_revision() {
         ..Linked::default()
     };
     let wrote = shelf.linked("doc", &kept).unwrap();
-    let numbers: Vec<_> = wrote.fresh.iter().map(|one| one.record.revision.number).collect();
+    let numbers: Vec<_> = wrote
+        .fresh
+        .iter()
+        .map(|one| one.record.revision.number)
+        .collect();
     assert_eq!(numbers, [2, 4], "no new revision");
     let (agents, owners) = both(&shelf);
-    assert_eq!((content(&agents), content(&owners)), (OURS, "One\nTwo ![a](/media/asset_f1)"));
+    assert_eq!(
+        (content(&agents), content(&owners)),
+        (OURS, "One\nTwo ![a](/media/asset_f1)")
+    );
     assert_eq!(shelf.book.get("doc").unwrap().updated_at, changed_at);
     let after = listed(&shelf, Side::Owner).0;
     for (was, is) in before.iter().zip(&after) {
-        for told in ["revision", "created_at", "updated_by_name", "title", "others"] {
+        for told in [
+            "revision",
+            "created_at",
+            "updated_by_name",
+            "title",
+            "others",
+        ] {
             assert_eq!(was[told], is[told], "{told}");
         }
     }
@@ -345,7 +414,11 @@ fn a_file_that_is_called_something_else_is_called_so_in_every_revision() {
         assert_eq!(said, "One\nTwo ![a](/media/asset_f1)");
     }
     assert_eq!(shelf.one("doc", Wanted::Number(3)).1["content"], THEIRS);
-    assert_eq!(shelf.names("asset_f1").as_deref(), Some("doc"), "and it stays for as long as they do");
+    assert_eq!(
+        shelf.names("asset_f1").as_deref(),
+        Some("doc"),
+        "and it stays for as long as they do"
+    );
 }
 
 /// What it said at a revision can be read by its number, on whichever side of it that stood.
@@ -356,9 +429,15 @@ fn what_it_said_at_a_revision_is_read_whole() {
         let body = |body: &history::Blob| history::payload_of(&shelf.bodies[&body.name()]);
         shelf.book.said_at("doc", number, &body)
     };
-    assert_eq!((said(1), said(2), said(3)), (Some(text(OURS)), Some(text(THEIRS)), None));
+    assert_eq!(
+        (said(1), said(2), said(3)),
+        (Some(text(OURS)), Some(text(THEIRS)), None)
+    );
     let rows = shelf.book.rows("doc");
-    assert_eq!(rows.iter().map(|row| row.others).collect::<Vec<_>>(), [false, true]);
+    assert_eq!(
+        rows.iter().map(|row| row.others).collect::<Vec<_>>(),
+        [false, true]
+    );
 }
 
 /// Shared again it is another artifact there: what a revision was in the one before is no number
@@ -366,7 +445,11 @@ fn what_it_said_at_a_revision_is_read_whole() {
 #[test]
 fn one_that_is_shared_again_begins_anew_there() {
     let mut shelf = changed_by_bob();
-    assert_eq!(shelf.book.own_there("doc", "art_1"), Some(1), "the last one without the others");
+    assert_eq!(
+        shelf.book.own_there("doc", "art_1"),
+        Some(1),
+        "the last one without the others"
+    );
     let again = json!({ "org_id": "org-alpha", "org_artifact_id": "art_2", "state": "live" });
     let first = Linked {
         at: Some(2),
@@ -376,7 +459,11 @@ fn one_that_is_shared_again_begins_anew_there() {
     shelf.linked("doc", &first).unwrap();
     let (rows, _) = listed(&shelf, Side::Owner);
     for row in &rows {
-        assert_eq!((row.get("org_revision"), &row["local_only"]), (None, &json!(true)), "{row}");
+        assert_eq!(
+            (row.get("org_revision"), &row["local_only"]),
+            (None, &json!(true)),
+            "{row}"
+        );
     }
     assert_eq!(rows[0]["updated_by_name"], "bob");
     assert_eq!(shelf.book.own_there("doc", "art_2"), None);
@@ -393,12 +480,16 @@ fn the_owner_changes_what_others_put_files_into() {
                                "url": chapter, "thumbnail_url": there("med_3") }] })
     };
     let mut shelf = Shelf::new();
-    let one = json!({ "url": "/media/asset_a1", "mime_type": "audio/mpeg", "file_name": "one.mp3" });
+    let one =
+        json!({ "url": "/media/asset_a1", "mime_type": "audio/mpeg", "file_name": "one.mp3" });
     shelf.create(&new("audio", "doc", "Notes", one), &ada());
     let says = Says {
         kind: "audio".to_owned(),
         title: "Notes".to_owned(),
-        payload: recording(&there("med_2"), "One").as_object().cloned().unwrap(),
+        payload: recording(&there("med_2"), "One")
+            .as_object()
+            .cloned()
+            .unwrap(),
         ..Says::default()
     };
     let news = Linked {
@@ -409,9 +500,7 @@ fn the_owner_changes_what_others_put_files_into() {
     };
     shelf.linked("doc", &news).unwrap();
     shelf.book = shelf.book.shown_alone("doc").unwrap();
-    let chapters = |chapter: &str| {
-        json!({ "payload_patch": { "chapters": recording(chapter, "Uno")["chapters"] } })
-    };
+    let chapters = |chapter: &str| json!({ "payload_patch": { "chapters": recording(chapter, "Uno")["chapters"] } });
     let changed = shelf.with(|book, ctx| book.update("doc", &chapters(&there("med_2")), ctx));
     let changed = changed.unwrap().artifact;
     assert_eq!(changed.payload["chapters"][0]["title"], "Uno");
@@ -449,7 +538,8 @@ fn a_file_of_the_organization_is_not_looked_for_among_the_agents_own() {
     let mut shelf = shared();
     let mut says = text("See /media/asset_f3 and /orgs/org-alpha/artifacts/art_1/media/med_9.");
     let picture = "/orgs/org-alpha/artifacts/art_1/media/asset_f1";
-    says.payload.insert("thumbnail_url".to_owned(), json!(picture));
+    says.payload
+        .insert("thumbnail_url".to_owned(), json!(picture));
     let news = Linked {
         at: Some(1),
         link: link("live"),
@@ -489,7 +579,10 @@ fn what_arrives_is_shown_as_its_kind_only_where_it_is_one() {
         says("data", json!({ "columns": ["one"], "rows": [[1]] })),
         says("audio", recording(&there("med_1"), &there("med_2"))),
         says("audio", recording("/media/asset_a1", &there("med_2"))),
-        says("video", json!({ "url": there("med_1"), "mime_type": "video/mp4", "file_name": "" })),
+        says(
+            "video",
+            json!({ "url": there("med_1"), "mime_type": "video/mp4", "file_name": "" }),
+        ),
         page(json!({ "read_only": true, "version": "1" })),
     ] {
         let kind = fits.kind.clone();
@@ -505,7 +598,10 @@ fn what_arrives_is_shown_as_its_kind_only_where_it_is_one() {
         says("widget", json!({ "widget_id": "w1", "widget": {} })),
         says("call_transcript", json!({ "content": "Hello" })),
         says("document", json!({ "content": 7 })),
-        says("document", json!({ "content": "Hello", "progress": "much" })),
+        says(
+            "document",
+            json!({ "content": "Hello", "progress": "much" }),
+        ),
         says("research", json!({ "content": "Found", "sources": "many" })),
         says("audio", recording(elsewhere, &there("med_2"))),
         says("audio", recording(&there("../../secrets"), &there("med_2"))),
@@ -513,25 +609,38 @@ fn what_arrives_is_shown_as_its_kind_only_where_it_is_one() {
         says("html_form", json!({ "read_only": true, "version": "1" })),
         page(json!({ "read_only": "yes", "version": "1" })),
     ] {
-        assert!(shared::fits(&unfit).is_err(), "{} {:?}", unfit.kind, unfit.payload);
+        assert!(
+            shared::fits(&unfit).is_err(),
+            "{} {:?}",
+            unfit.kind,
+            unfit.payload
+        );
     }
     // Its chapters play from the organization. One that would play anything else is not shown.
     for (chapter, shown) in [(there("med_2"), true), (elsewhere.to_owned(), false)] {
         let mut shelf = Shelf::new();
-        let one = json!({ "url": "/media/asset_a1", "mime_type": "audio/mpeg", "file_name": "one.mp3" });
+        let one =
+            json!({ "url": "/media/asset_a1", "mime_type": "audio/mpeg", "file_name": "one.mp3" });
         shelf.create(&new("audio", "doc", "Notes", one), &ada());
         let arrives = says("audio", recording(&there("med_1"), &chapter));
         let news = Linked {
             at: Some(1),
             link: link("live"),
-            arrivals: vec![Arrival { says: arrives, ..from_bob() }],
+            arrivals: vec![Arrival {
+                says: arrives,
+                ..from_bob()
+            }],
             ..Linked::default()
         };
         shelf.linked("doc", &news).unwrap();
         let (agents, owners) = both(&shelf);
         assert_eq!(owners["payload"]["url"], there("med_1"));
         assert_eq!(owners["chapters"][0]["url"] == chapter, shown, "{owners}");
-        assert_eq!(owners["payload"].get("chapters").is_some(), shown, "{owners}");
+        assert_eq!(
+            owners["payload"].get("chapters").is_some(),
+            shown,
+            "{owners}"
+        );
         assert_eq!(agents["payload"]["url"], "/media/asset_a1");
     }
 }

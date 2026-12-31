@@ -9,7 +9,7 @@ use super::super::shared::{Says, There};
 use super::super::{Artifact, ArtifactBook, Ctx, Made, Refused, chapters, refuse, render_spec};
 use super::{
     Author, Change, Fresh, NOT_RESTORABLE, Page, Past, REVISION_NOT_FOUND, REVISION_NOT_KEPT,
-    Revision, RevisionRecord, changed_since, files_in, files_of, files_named, keeps_history,
+    Revision, RevisionRecord, changed_since, files_in, files_named, files_of, keeps_history,
     refusal, written,
 };
 use crate::media::MediaBook;
@@ -32,8 +32,8 @@ impl ArtifactBook {
         let before = self.any(&after.artifact_id);
         let publishes = change.published || change.restored_from.is_some();
         let itself = before.is_none_or(|before| !before.says(after, publishes));
-        let shown = before
-            .is_none_or(|before| !before.as_shown().says(&after.as_shown(), publishes));
+        let shown =
+            before.is_none_or(|before| !before.as_shown().says(&after.as_shown(), publishes));
         if !itself && !shown {
             return Vec::new();
         }
@@ -114,7 +114,9 @@ impl ArtifactBook {
         }
         // What it said since then is lost when a change replaces it, so it is kept too.
         let shown = before.as_shown();
-        let told = past.last().is_some_and(|last| shown.is_told_by(&last.revision));
+        let told = past
+            .last()
+            .is_some_and(|last| shown.is_told_by(&last.revision));
         if !told && !lasts {
             last += 1;
             let nobody = Change {
@@ -162,7 +164,10 @@ impl ArtifactBook {
         if !keeps_history(&current.kind) {
             return no(
                 NOT_RESTORABLE,
-                format!("a {} has a life of its own and cannot be restored", current.kind),
+                format!(
+                    "a {} has a life of its own and cannot be restored",
+                    current.kind
+                ),
             );
         }
         if current.kind == render_spec::KIND && current.status == "completed" {
@@ -230,7 +235,11 @@ impl ArtifactBook {
             Some(here) => here.clone(),
             None => (ctx.body)(&revision.body).ok_or_else(|| lost("the content"))?,
         };
-        if revision.page.as_ref().is_some_and(|page| (ctx.page)(page).is_none()) {
+        if revision
+            .page
+            .as_ref()
+            .is_some_and(|page| (ctx.page)(page).is_none())
+        {
             return Err(lost("the page"));
         }
         if let Some(file) = lost_file(&payload, ctx.published) {
@@ -248,9 +257,13 @@ impl ArtifactBook {
         page: &dyn Fn(&Page) -> Option<String>,
     ) -> BTreeMap<String, &Artifact> {
         let mut named = BTreeMap::new();
-        for artifact in self.artifacts().filter(|artifact| artifact.deleted_at.is_none()) {
+        for artifact in self
+            .artifacts()
+            .filter(|artifact| artifact.deleted_at.is_none())
+        {
             let rows = self.rows(&artifact.artifact_id);
-            let mut found: BTreeSet<String> = rows.iter().flat_map(|row| row.files.clone()).collect();
+            let mut found: BTreeSet<String> =
+                rows.iter().flat_map(|row| row.files.clone()).collect();
             let older = artifact.revisions.iter().map(|old| &old.payload);
             for value in older.chain([&artifact.payload]).flat_map(Map::values) {
                 files_named(value, &|id| files.contains(id), &mut found);

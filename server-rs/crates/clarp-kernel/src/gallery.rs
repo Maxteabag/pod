@@ -299,7 +299,10 @@ impl Index {
 
     /// The pictures that left the gallery and whose bytes stay for an artifact.
     pub fn still_shown(&self) -> Vec<String> {
-        let images = self.deleted.iter().filter_map(|(_, id)| self.images.get(id));
+        let images = self
+            .deleted
+            .iter()
+            .filter_map(|(_, id)| self.images.get(id));
         images
             .filter(|image| image.still_shown)
             .map(|image| image.asset.asset_id.clone())

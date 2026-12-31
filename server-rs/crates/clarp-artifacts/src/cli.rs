@@ -131,14 +131,13 @@ pub fn json_object(given: &str, what: &str) -> Result<Map<String, Value>, String
 
 /// Takes an option that may be given more than once (`NAME VALUE` or `NAME=VALUE`) out of a
 /// command line. Answers its values and what is left.
-pub fn extract_repeated(
-    rest: &[String],
-    name: &str,
-) -> Result<(Vec<String>, Vec<String>), String> {
+pub fn extract_repeated(rest: &[String], name: &str) -> Result<(Vec<String>, Vec<String>), String> {
     let (mut given, mut others) = (Vec::new(), Vec::new());
     let mut args = rest.iter();
     while let Some(arg) = args.next() {
-        let attached = arg.strip_prefix(name).and_then(|rest| rest.strip_prefix('='));
+        let attached = arg
+            .strip_prefix(name)
+            .and_then(|rest| rest.strip_prefix('='));
         if arg == name {
             let Some(value) = args.next() else {
                 return Err(format!("argument {name}: expected one argument"));

@@ -444,7 +444,10 @@ pub(crate) fn revised(
         incoming.clone()
     };
     let mut payload = payload_as(Some(&normalized(&Value::Object(value))?), true)?;
-    match (read_only, payload.get("read_only") == Some(&Value::Bool(true))) {
+    match (
+        read_only,
+        payload.get("read_only") == Some(&Value::Bool(true)),
+    ) {
         (true, false) => return refuse("a report revision must remain read-only"),
         (false, true) => {
             return refuse("a form revision must keep taking answers; publish a report as its own");

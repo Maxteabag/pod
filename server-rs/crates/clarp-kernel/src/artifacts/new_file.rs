@@ -141,7 +141,11 @@ fn fit(payload: &Map<String, Value>) -> Result<(), Refused> {
             let at = |key: &str| row.get(key).and_then(Value::as_i64).unwrap_or(0);
             at("start_ms") >= length || at("end_ms") > length
         })
-        .map(|row| row.get("title").and_then(Value::as_str).unwrap_or("untitled"))
+        .map(|row| {
+            row.get("title")
+                .and_then(Value::as_str)
+                .unwrap_or("untitled")
+        })
         .collect();
     if past.is_empty() {
         return Ok(());
@@ -245,8 +249,14 @@ mod tests {
             ..book
         };
         let next = after(&story, &published, json!({ "url": "/media/film" }));
-        assert_eq!(next["metadata"], json!({"media_kind": "video", "part_index": 1}));
-        assert_eq!((&next["asset_id"], &next["mime_type"]), (&json!("film"), &json!("video/mp4")));
+        assert_eq!(
+            next["metadata"],
+            json!({"media_kind": "video", "part_index": 1})
+        );
+        assert_eq!(
+            (&next["asset_id"], &next["mime_type"]),
+            (&json!("film"), &json!("video/mp4"))
+        );
     }
 
     fn after(book: &Artifact, published: &MediaBook, given: Value) -> Map<String, Value> {
@@ -260,18 +270,37 @@ mod tests {
     #[test]
     fn a_book_goes_on_naming_the_file_of_its_first_chapter() {
         let (book, published) = book();
-        let part = |id: &str| json!({"title": id, "start_ms": 0, "duration_ms": 9_000,
-                                     "url": format!("/media/{id}")});
-        let next = after(&book, &published, json!({ "chapters": [part("b1"), part("b2")] }));
+        let part = |id: &str| {
+            json!({"title": id, "start_ms": 0, "duration_ms": 9_000,
+                                     "url": format!("/media/{id}")})
+        };
+        let next = after(
+            &book,
+            &published,
+            json!({ "chapters": [part("b1"), part("b2")] }),
+        );
         assert_eq!(next["url"], "/media/b1");
-        assert_eq!((&next["file_name"], &next["mime_type"]), (&json!("b1.mp3"), &json!("audio/mpeg")));
+        assert_eq!(
+            (&next["file_name"], &next["mime_type"]),
+            (&json!("b1.mp3"), &json!("audio/mpeg"))
+        );
         assert_eq!(next.get("duration_ms"), None, "its length is counted anew");
         // In a tree the first one that plays is the first.
         let act = json!([{ "title": "Act I", "children": [part("b2"), part("a2")] }]);
-        assert_eq!(after(&book, &published, json!({ "chapters": act }))["url"], "/media/b2");
+        assert_eq!(
+            after(&book, &published, json!({ "chapters": act }))["url"],
+            "/media/b2"
+        );
         // Only a later chapter is new: the book's own file stays, its length does not.
-        let next = after(&book, &published, json!({ "chapters": [part("a1"), part("b2")] }));
-        assert_eq!((&next["url"], next.get("duration_ms")), (&json!("/media/a1"), None));
+        let next = after(
+            &book,
+            &published,
+            json!({ "chapters": [part("a1"), part("b2")] }),
+        );
+        assert_eq!(
+            (&next["url"], next.get("duration_ms")),
+            (&json!("/media/a1"), None)
+        );
         // Another title is no new file.
         let mut named = book.payload["chapters"].clone();
         named[0]["title"] = json!("First");
@@ -280,19 +309,29 @@ mod tests {
         // What the change says itself is kept.
         let given = json!({ "chapters": [part("b1")], "url": "/media/b2", "duration_ms": 7 });
         let next = after(&book, &published, given);
-        assert_eq!((&next["url"], &next["duration_ms"]), (&json!("/media/b2"), &json!(7)));
+        assert_eq!(
+            (&next["url"], &next["duration_ms"]),
+            (&json!("/media/b2"), &json!(7))
+        );
     }
 
     #[test]
     fn what_was_said_in_the_old_recording_is_not_said_in_the_new_one() {
         let (mut book, published) = book();
-        book.payload.insert(TRANSCRIPT.to_owned(), json!("We meet on Friday."));
-        let part = |id: &str| json!({"title": id, "start_ms": 0, "duration_ms": 9_000,
-                                     "url": format!("/media/{id}")});
+        book.payload
+            .insert(TRANSCRIPT.to_owned(), json!("We meet on Friday."));
+        let part = |id: &str| {
+            json!({"title": id, "start_ms": 0, "duration_ms": 9_000,
+                                     "url": format!("/media/{id}")})
+        };
         let said = |given: Value| after(&book, &published, given).get(TRANSCRIPT).cloned();
         assert_eq!(said(json!({ "chapters": [part("a1"), part("b2")] })), None);
-        assert_eq!(said(json!({ "url": "/media/b1", "chapters": [part("a1"), part("a2")] })), None);
-        let new = json!({ "url": "/media/b1", "chapters": [part("b1")], "transcript": "On Monday." });
+        assert_eq!(
+            said(json!({ "url": "/media/b1", "chapters": [part("a1"), part("a2")] })),
+            None
+        );
+        let new =
+            json!({ "url": "/media/b1", "chapters": [part("b1")], "transcript": "On Monday." });
         assert_eq!(said(new), Some(json!("On Monday.")));
         // Its cover and its author are no other recording.
         let same = json!({ "thumbnail_url": "/media/a2", "author": "Ada" });

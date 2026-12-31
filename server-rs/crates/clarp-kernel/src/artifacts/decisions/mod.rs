@@ -732,17 +732,24 @@ mod tests {
     fn what_the_host_does_itself_is_told_without_what_stood_beside_the_question() {
         let card = |by_host: bool, choice: &str| {
             let mut card = a_rooms_card(false, Some(json!(choice)));
-            card.payload.insert("name".into(), json!("bob from the payload"));
+            card.payload
+                .insert("name".into(), json!("bob from the payload"));
             let decision = card.decision.as_mut().unwrap();
             decision.context = "usr-bob is called bob.".into();
             decision.by_host = by_host;
             delivery_prompt(&card).unwrap()
         };
         let yes = card(true, "accepted");
-        assert!(yes.contains(FROM_THE_ROOM) && yes.contains("The Host does it"), "{yes}");
+        assert!(
+            yes.contains(FROM_THE_ROOM) && yes.contains("The Host does it"),
+            "{yes}"
+        );
         assert!(!yes.contains("Proceed with exactly"), "{yes}");
         for told in [yes, card(true, "rejected")] {
-            assert!(!told.contains("called bob") && !told.contains("from the payload"), "{told}");
+            assert!(
+                !told.contains("called bob") && !told.contains("from the payload"),
+                "{told}"
+            );
         }
         assert!(card(false, "accepted").contains("called bob"));
     }

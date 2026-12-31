@@ -136,7 +136,10 @@ fn in_org(shown: &Value) -> Option<InOrg> {
     // The link it had there does not come along, so neither does which artifact it was.
     let org = InOrg {
         artifact_id: String::new(),
-        revision: shown.get("org_revision").and_then(Value::as_u64).unwrap_or(0),
+        revision: shown
+            .get("org_revision")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
         user_id: text(shown, "updated_by"),
         name: text(shown, "updated_by_name"),
         agent: text(shown, "updated_by_agent"),
@@ -292,7 +295,10 @@ impl ArtifactBook {
         let mut pages: Vec<String> = content.into_iter().collect();
         // What others made of an artifact may be shown as another kind than it has itself.
         let itself = |row: &&Value| !truth(row, "others");
-        let own = revisions.iter().filter(itself).max_by_key(|row| number(row));
+        let own = revisions
+            .iter()
+            .filter(itself)
+            .max_by_key(|row| number(row));
         let own_kind = own
             .map(|row| text(row, "type"))
             .filter(|kind| TYPES.contains(&kind.as_str()))
@@ -349,7 +355,9 @@ impl ArtifactBook {
             org_sync: None,
             there: None,
         };
-        let last = revisions.iter().rfind(|one| one.record.revision.number <= artifact.revision);
+        let last = revisions
+            .iter()
+            .rfind(|one| one.record.revision.number <= artifact.revision);
         let artifact = match last {
             Some(last) if last.record.revision.others => apart(artifact, &own_kind, &revisions),
             _ => artifact,

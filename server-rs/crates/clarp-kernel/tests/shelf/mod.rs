@@ -73,7 +73,11 @@ impl Shelf {
             published: &self.media,
             elsewhere: &|_| false,
             page: &|page| pages.get(&page.blob()).cloned(),
-            body: &|blob| bodies.get(&blob.name()).and_then(|b| history::payload_of(b)),
+            body: &|blob| {
+                bodies
+                    .get(&blob.name())
+                    .and_then(|b| history::payload_of(b))
+            },
         };
         call(book, &mut ctx)
     }
@@ -136,7 +140,12 @@ impl Shelf {
         Ok(self.keep(made, by, false, None))
     }
 
-    pub fn restore(&mut self, id: &str, number: u64, expected: Option<u64>) -> Result<Wrote, Refused> {
+    pub fn restore(
+        &mut self,
+        id: &str,
+        number: u64,
+        expected: Option<u64>,
+    ) -> Result<Wrote, Refused> {
         let (artifact, changed) =
             self.with(|book, ctx| book.restored(id, number, expected, ctx))?;
         let made = Made {
@@ -147,7 +156,13 @@ impl Shelf {
         Ok(self.keep(made, &Author::Human, false, Some(number)))
     }
 
-    pub fn spec(&mut self, id: &str, payload: &Value, expected: Option<&str>, title: &str) -> Wrote {
+    pub fn spec(
+        &mut self,
+        id: &str,
+        payload: &Value,
+        expected: Option<&str>,
+        title: &str,
+    ) -> Wrote {
         let catalog = Catalog::embedded().unwrap();
         let stored = spec::stored(&catalog, &J::of(payload)).unwrap();
         let asked = Publish {
@@ -181,9 +196,7 @@ impl Shelf {
         self.now += 1_000;
         let pages = &self.pages;
         let read = |page: &Page| pages.get(&page.blob()).cloned();
-        let written = self
-            .book
-            .linked(id, linked, self.now, &self.media, &read)?;
+        let written = self.book.linked(id, linked, self.now, &self.media, &read)?;
         for one in &written.fresh {
             assert_eq!(one.record.revision.body, Blob::of(&one.body));
             let name = one.record.revision.body.name();
@@ -222,7 +235,11 @@ impl Shelf {
         };
         let payload = one.here.clone().unwrap_or_else(|| {
             let bytes = &self.bodies[&one.body.name()];
-            assert_eq!(Blob::of(bytes), one.body, "the bytes are what they are named");
+            assert_eq!(
+                Blob::of(bytes),
+                one.body,
+                "the bytes are what they are named"
+            );
             history::payload_of(bytes).unwrap()
         });
         let page = one.page.map(|page| self.pages[&page.blob()].clone());

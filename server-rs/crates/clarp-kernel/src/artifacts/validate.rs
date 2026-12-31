@@ -266,13 +266,22 @@ pub(super) fn is_named(url: &str) -> bool {
 /// Refuses a recording, a film or a file of an organization that is not named as one, or is not
 /// what its kind plays. What the file is, whoever fetches it finds out.
 fn require_named(kind: &str, payload: &Map<String, Value>) -> Result<(), Refused> {
-    let field = |name: &str| payload.get(name).and_then(Value::as_str).unwrap_or_default();
+    let field = |name: &str| {
+        payload
+            .get(name)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+    };
     if !is_named(field("url")) {
-        return refuse(format!("{kind} artifact url must be a file of its organization"));
+        return refuse(format!(
+            "{kind} artifact url must be a file of its organization"
+        ));
     }
     let begins = format!("{kind}/");
     if kind != "file" && !field("mime_type").to_lowercase().starts_with(&begins) {
-        return refuse(format!("{kind} artifact mime_type must start with {begins}"));
+        return refuse(format!(
+            "{kind} artifact mime_type must start with {begins}"
+        ));
     }
     Ok(())
 }
@@ -338,7 +347,10 @@ pub(super) fn require_payload(
         Some(Value::Array(items)) => items.is_empty() && !(kind == "data" && key == "rows"),
         Some(_) => false,
     };
-    let url = payload.get("url").and_then(Value::as_str).unwrap_or_default();
+    let url = payload
+        .get("url")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     let missing: Vec<&str> = required_fields(kind)
         .iter()
         .copied()

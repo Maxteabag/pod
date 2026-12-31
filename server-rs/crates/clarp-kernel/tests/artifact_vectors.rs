@@ -269,8 +269,12 @@ impl Fleet {
             panic!("one revision for a list");
         };
         let first = |row: &&Value| {
-            let older = rows.iter().filter(|other| other["version"] == row["version"]);
-            older.last().is_some_and(|oldest| oldest["revision"] == row["revision"])
+            let older = rows
+                .iter()
+                .filter(|other| other["version"] == row["version"]);
+            older
+                .last()
+                .is_some_and(|oldest| oldest["revision"] == row["revision"])
         };
         let Some(version) = version else {
             let skip = usize::try_from(offset.max(0)).unwrap();
@@ -278,7 +282,10 @@ impl Fleet {
             let rows: Vec<&Value> = rows.iter().filter(first).skip(skip).take(most).collect();
             return Ok(json!(rows));
         };
-        let named = rows.iter().filter(first).find(|row| row["version"] == version);
+        let named = rows
+            .iter()
+            .filter(first)
+            .find(|row| row["version"] == version);
         let wanted = named.and_then(|row| row["revision"].as_u64());
         let wanted = wanted.map_or(Wanted::Version(version), Wanted::Number);
         let History::One(one) = book.history(id, wanted, Side::Owner)? else {
@@ -319,7 +326,11 @@ impl Fleet {
                 published: &agents[at].media,
                 elsewhere: &others,
                 page: &|page| pages.get(&page.blob()).cloned(),
-                body: &|body| bodies.get(&body.name()).and_then(|b| history::payload_of(b)),
+                body: &|body| {
+                    bodies
+                        .get(&body.name())
+                        .and_then(|b| history::payload_of(b))
+                },
             };
             make(&agents[at].artifacts, agents[at].maker(), &mut ctx)?
         };
@@ -612,7 +623,9 @@ impl Fleet {
                         elsewhere: &|_| false,
                         page: &|page| pages.get(&page.blob()).cloned(),
                         body: &|body| {
-                            bodies.get(&body.name()).and_then(|b| history::payload_of(b))
+                            bodies
+                                .get(&body.name())
+                                .and_then(|b| history::payload_of(b))
                         },
                     };
                     agents[at].artifacts.update(&id, &args["data"], &mut ctx)?
@@ -988,7 +1001,9 @@ fn artifacts_and_decisions_answer_as_the_python_hosts_do() {
                     continue;
                 }
                 (Some(_), said) => {
-                    wrong.push(format!("{context}:\n    not what it does instead: {said:?}"));
+                    wrong.push(format!(
+                        "{context}:\n    not what it does instead: {said:?}"
+                    ));
                     continue;
                 }
                 (None, _) => {}

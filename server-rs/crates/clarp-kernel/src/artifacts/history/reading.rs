@@ -74,7 +74,9 @@ impl ArtifactBook {
                 continue;
             }
             let rows = self.histories.get(artifact_id);
-            let last = rows.and_then(|rows| rows.last()).map_or(0, |row| row.number);
+            let last = rows
+                .and_then(|rows| rows.last())
+                .map_or(0, |row| row.number);
             let number = last + (artifact.revisions.len() as u64).max(1);
             std::sync::Arc::make_mut(artifact).revision = number;
         }
@@ -173,12 +175,7 @@ impl ArtifactBook {
 
     /// Whether an artifact plays other files now than it did at one of its revisions. A picture or
     /// a title that is new is no other recording. `false` where that revision is not known.
-    pub fn plays_another(
-        &self,
-        artifact: &Artifact,
-        number: u64,
-        published: &MediaBook,
-    ) -> bool {
+    pub fn plays_another(&self, artifact: &Artifact, number: u64, published: &MediaBook) -> bool {
         let rows = self.rows(&artifact.artifact_id);
         let Ok(at) = rows.binary_search_by_key(&number, |row| row.number) else {
             return false;
@@ -201,7 +198,10 @@ impl ArtifactBook {
     pub fn earlier_files(&self, published: &MediaBook) -> BTreeMap<String, u64> {
         let known = |id: &str| published.get(id).is_some();
         let (mut now, mut then) = (BTreeSet::new(), BTreeSet::new());
-        for artifact in self.artifacts().filter(|artifact| artifact.deleted_at.is_none()) {
+        for artifact in self
+            .artifacts()
+            .filter(|artifact| artifact.deleted_at.is_none())
+        {
             for value in artifact.payload.values() {
                 files_named(value, &known, &mut now);
             }
@@ -237,7 +237,10 @@ impl ArtifactBook {
                 let most = usize::try_from(limit.clamp(1, 100)).unwrap_or(100);
                 let newest = past.iter().rev().skip(skip);
                 return Ok(History::Listed {
-                    rows: newest.take(most).map(|past| past.row(side, artifact)).collect(),
+                    rows: newest
+                        .take(most)
+                        .map(|past| past.row(side, artifact))
+                        .collect(),
                     current,
                     has_more: past.len() > skip.saturating_add(most),
                 });

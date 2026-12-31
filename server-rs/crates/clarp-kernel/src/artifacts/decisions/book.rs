@@ -694,7 +694,10 @@ pub fn delivery_prompt(artifact: &Artifact) -> Option<String> {
     // What stands beside a question of the Host's own is for the user alone.
     let (context, payload) = match decision.by_host {
         true => ("", Value::Object(Map::new())),
-        false => (decision.context.as_str(), Value::Object(artifact.payload.clone())),
+        false => (
+            decision.context.as_str(),
+            Value::Object(artifact.payload.clone()),
+        ),
     };
     Some(format!(
         "[Clarp decision resolved]\nDecision ID: {}\nArtifact ID: {}\nResolved by: {resolved_by}\n\

@@ -141,8 +141,7 @@ impl PlaybackReport {
     /// has the one that is shown (`shown`), unless that has no such place: then it still plays
     /// what was there before, and nobody knows which.
     pub fn of(self, shown: u64, payload: &Map<String, Value>) -> Self {
-        let elsewhere =
-            shown > 1 && past_the_end(payload, self.chapter_index, self.position_sec);
+        let elsewhere = shown > 1 && past_the_end(payload, self.chapter_index, self.position_sec);
         Self {
             revision: self.revision.or((!elsewhere).then_some(shown)),
             ..self
@@ -294,6 +293,9 @@ mod tests {
             .unwrap();
         let begins = place.from_the_beginning();
         assert_eq!((begins.position_sec, begins.chapter_index), (0.0, None));
-        assert_eq!((begins.finished, begins.revision, begins.updated_at_ms), (false, Some(1), 7));
+        assert_eq!(
+            (begins.finished, begins.revision, begins.updated_at_ms),
+            (false, Some(1), 7)
+        );
     }
 }

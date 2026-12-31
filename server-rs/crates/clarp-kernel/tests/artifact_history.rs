@@ -56,9 +56,7 @@ fn samples(kind: &str) -> [Value; 3] {
             json!({ "provider": "github", "run_id": at.to_string(), "workflow_name": "Build",
                     "run_url": format!("https://github.com/example/one/actions/runs/{at}") })
         }),
-        "native_ui" => three(&|at| {
-            json!({ "definition": layout(at), "data": { "ready": 4 } })
-        }),
+        "native_ui" => three(&|at| json!({ "definition": layout(at), "data": { "ready": 4 } })),
         spec::KIND => three(&|at| {
             json!({
                 "version": format!("build-{at}"), "catalog": "clarp.form", "catalog_version": 1,
@@ -147,7 +145,10 @@ fn every_kind_keeps_each_revision_and_brings_the_first_one_back() {
         // Each is read with its bytes: what it said then, under its own name.
         for (at, title) in [(1, "One"), (2, "Two"), (3, "Three")] {
             let (row, payload, page) = shelf.one(id, Wanted::Number(at));
-            assert_eq!((&row["title"], &row["artifact_id"]), (&json!(title), &json!(id)));
+            assert_eq!(
+                (&row["title"], &row["artifact_id"]),
+                (&json!(title), &json!(id))
+            );
             assert!(row["size"].as_u64().unwrap() > 0, "{kind}");
             assert!(row["version_label"].is_string(), "{kind}: {row}");
             let sample = &samples(kind)[usize::try_from(at).unwrap() - 1];
@@ -162,7 +163,10 @@ fn every_kind_keeps_each_revision_and_brings_the_first_one_back() {
             }
         }
         let (newest, _, _) = shelf.one(id, Wanted::Version(rows[1]["version"].as_str().unwrap()));
-        assert_eq!(newest["revision"], 2, "{kind}: a version names its revision");
+        assert_eq!(
+            newest["revision"], 2,
+            "{kind}: a version names its revision"
+        );
 
         // The first one is brought back: a fourth that says what the first said.
         let first = {
@@ -184,7 +188,11 @@ fn every_kind_keeps_each_revision_and_brings_the_first_one_back() {
         assert!(back.changed);
         assert_eq!(says(&back.artifact), says(&first), "{kind}");
         let after = shelf.rows(id);
-        assert_eq!(after[1..], before[..], "{kind}: what it was stays as it was");
+        assert_eq!(
+            after[1..],
+            before[..],
+            "{kind}: what it was stays as it was"
+        );
         assert_eq!(after[0]["revision"], 4);
         assert_eq!(after[0]["restored_from"], 1);
         assert_eq!(after[0]["author"], "human");
@@ -233,7 +241,11 @@ fn what_has_a_life_of_its_own_is_never_brought_back() {
             offset: 0,
         };
         assert!(shelf.book.history(id, page, Side::Owner).is_err());
-        let shown = shelf.book.get(id).unwrap().public("Ada", &GoalBook::new(), 1);
+        let shown = shelf
+            .book
+            .get(id)
+            .unwrap()
+            .public("Ada", &GoalBook::new(), 1);
         assert_eq!(shown.get("history_revision"), None);
     }
 }
@@ -290,7 +302,10 @@ fn only_what_an_artifact_says_makes_a_revision() {
         assert_eq!((again.changed, again.artifact), (false, stands), "{same}");
     }
     let done = shelf.with(|book, ctx| book.update("doc", &json!({ "status": "completed" }), ctx));
-    assert!(shelf.book.unless_said(done.unwrap()).changed, "a state is no version, but it moves on");
+    assert!(
+        shelf.book.unless_said(done.unwrap()).changed,
+        "a state is no version, but it moves on"
+    );
     assert_eq!(shelf.numbers("doc"), [1]);
     // And each thing it says makes one.
     for (at, change) in [
@@ -323,7 +338,10 @@ fn a_restore_says_what_stands_in_its_way() {
     let mut shelf = Shelf::new();
     three_revisions(&mut shelf, "audio", "pod");
     let gone = shelf.restore("nobody", 1, None).err().unwrap();
-    assert_eq!((gone.why, gone.message.as_str()), (Why::Value, "artifact not found"));
+    assert_eq!(
+        (gone.why, gone.message.as_str()),
+        (Why::Value, "artifact not found")
+    );
     let refused = shelf.restore("pod", 9, None).err().unwrap();
     assert_eq!(code(&refused), (history::REVISION_NOT_FOUND, Some(3)));
     let refused = shelf.restore("pod", 1, Some(2)).err().unwrap();
@@ -333,7 +351,11 @@ fn a_restore_says_what_stands_in_its_way() {
     assert!(!same.changed && same.fresh.is_empty());
     assert_eq!(shelf.numbers("pod"), [3, 2, 1]);
     // Bytes that are gone are named, never answered as empty ones.
-    let History::One(first) = shelf.book.history("pod", Wanted::Number(1), Side::Owner).unwrap() else {
+    let History::One(first) = shelf
+        .book
+        .history("pod", Wanted::Number(1), Side::Owner)
+        .unwrap()
+    else {
         panic!("a list for one revision");
     };
     let kept = shelf.bodies.remove(&first.body.name()).unwrap();
@@ -397,7 +419,14 @@ fn a_report_of_an_older_host_is_read_as_it_is_and_written_down_when_it_changes()
     let rows = shelf.rows("old");
     let shown: Vec<_> = rows
         .iter()
-        .map(|row| json!([row["revision"], row["version"], row["title"], row["created_at"]]))
+        .map(|row| {
+            json!([
+                row["revision"],
+                row["version"],
+                row["title"],
+                row["created_at"]
+            ])
+        })
         .collect();
     assert_eq!(
         shown,
@@ -408,9 +437,16 @@ fn a_report_of_an_older_host_is_read_as_it_is_and_written_down_when_it_changes()
     );
     assert_eq!(rows[0]["author"], "unknown");
     let (row, payload, page) = shelf.one("old", Wanted::Version("v1"));
-    assert_eq!((&row["revision"], &payload["version"]), (&json!(1), &json!("v1")));
+    assert_eq!(
+        (&row["revision"], &payload["version"]),
+        (&json!(1), &json!("v1"))
+    );
     assert_eq!(page.as_deref(), Some("<img src='/media/asset_f3'>"));
-    assert_eq!(shelf.names("asset_f3").as_deref(), Some("old"), "its page is asked");
+    assert_eq!(
+        shelf.names("asset_f3").as_deref(),
+        Some("old"),
+        "its page is asked"
+    );
     // A pin leaves the row as it is.
     let (pinned, _) = shelf.book.pin("old", true, 400).unwrap();
     let made = Made {
@@ -447,10 +483,17 @@ fn a_report_of_an_older_host_is_read_as_it_is_and_written_down_when_it_changes()
     assert_eq!(shelf.numbers("old"), [4, 3, 2, 1]);
     let (_, _, page) = shelf.one("old", Wanted::Number(1));
     assert_eq!(page.as_deref(), Some("<img src='/media/asset_f3'>"));
-    assert_eq!(shelf.names("asset_f3").as_deref(), Some("old"), "the row says so now");
+    assert_eq!(
+        shelf.names("asset_f3").as_deref(),
+        Some("old"),
+        "the row says so now"
+    );
     let back = shelf.restore("old", 1, Some(4)).unwrap();
     assert_eq!(back.artifact.title, "Report v1");
-    assert_eq!(back.artifact.page, Some(Page::of("<img src='/media/asset_f3'>")));
+    assert_eq!(
+        back.artifact.page,
+        Some(Page::of("<img src='/media/asset_f3'>"))
+    );
     // The rows are all there is: another reader of the log comes to the same book.
     let again = ArtifactBook::from_parts(
         shelf.book.artifacts().cloned().collect(),
@@ -497,7 +540,11 @@ fn an_earlier_payload_is_shown_by_the_rules_of_its_kind() {
         Value::Object(history::shown_payload(kind, payload, &shelf.media))
     };
     let ui = json!({ "definition": layout(1), "data": { "ready": 1 }, "revision": 1 });
-    assert!(shown("native_ui", &ui)["definition"].get("command").is_none());
+    assert!(
+        shown("native_ui", &ui)["definition"]
+            .get("command")
+            .is_none()
+    );
     let checked = json!({ "url": "/media/asset_a1", "chapters":
         [{ "index": 0, "title": "One", "start_ms": 0, "url": "/media/asset_a1" }] });
     assert_eq!(shown("audio", &checked), checked);
@@ -505,7 +552,11 @@ fn an_earlier_payload_is_shown_by_the_rules_of_its_kind() {
     never["chapters"][0]["url"] = json!("/media/somebody-elses");
     never["chapter_sections"] = json!([]);
     assert_eq!(shown("audio", &never), json!({ "url": "/media/asset_a1" }));
-    assert_eq!(shown("document", &never), never, "only a recording has chapters");
+    assert_eq!(
+        shown("document", &never),
+        never,
+        "only a recording has chapters"
+    );
 }
 
 #[test]
@@ -528,7 +579,11 @@ fn live_data_makes_no_revision_and_is_not_lost() {
     assert_eq!(kept.artifact.payload["data"]["ready"], 7);
     // The first one back replaces the data: what it showed last is written down before.
     shelf
-        .update("panel", &json!({ "data": { "ready": 9 } }), &Author::Unknown)
+        .update(
+            "panel",
+            &json!({ "data": { "ready": 9 } }),
+            &Author::Unknown,
+        )
         .unwrap();
     let live = shelf.book.get("panel").unwrap().payload["revision"].clone();
     let back = shelf.restore("panel", 1, None).unwrap();
@@ -603,7 +658,10 @@ fn answers_are_to_the_form_that_was_seen() {
         )
         .err()
         .unwrap();
-    assert!(refused.message.contains("must keep taking answers"), "{refused}");
+    assert!(
+        refused.message.contains("must keep taking answers"),
+        "{refused}"
+    );
 }
 
 #[test]
@@ -633,7 +691,10 @@ fn a_new_file_brings_its_own_type_name_and_size() {
     assert_eq!(payload["size_bytes"], 2_000);
     assert_eq!(payload["author"], "Kim", "what is said of the work stays");
     assert_eq!(payload["chapters"].as_array().unwrap().len(), 2);
-    assert_eq!(kept.artifact.version_label, "", "it is not the first one any more");
+    assert_eq!(
+        kept.artifact.version_label, "",
+        "it is not the first one any more"
+    );
     assert_eq!(kept.fresh.len(), 1, "all of it is one revision");
     let back = shelf.restore("pod", 1, Some(2)).unwrap();
     assert_eq!(back.artifact.version_label, "v1");
@@ -660,7 +721,10 @@ fn a_book_of_files_never_loses_the_file_of_a_chapter() {
     second.as_object_mut().unwrap().remove("url");
     let bare = json!({ "payload_patch": { "chapters": [chapter(1, "asset_a3"), second] } });
     let refused = shelf.update("book", &bare, &ada).err().unwrap();
-    assert!(refused.message.contains("chapters[1] has no url"), "{refused}");
+    assert!(
+        refused.message.contains("chapters[1] has no url"),
+        "{refused}"
+    );
     assert_eq!(shelf.numbers("book"), [1]);
     // One recording for all of it is another matter.
     let one = json!({ "payload_patch": { "url": "/media/asset_a3", "duration_ms": 9_000,
@@ -688,11 +752,21 @@ fn a_new_title_or_picture_is_no_other_recording() {
     };
     assert_eq!(shelf.numbers("talk"), [3, 2, 1]);
     let earlier = shelf.book.earlier_files(&shelf.media);
-    assert_eq!(earlier.values().copied().collect::<Vec<_>>(), [1_000], "the first recording");
-    assert_eq!([1, 2, 3, 9].map(|number| another(&shelf, number)), [true, true, false, false]);
+    assert_eq!(
+        earlier.values().copied().collect::<Vec<_>>(),
+        [1_000],
+        "the first recording"
+    );
+    assert_eq!(
+        [1, 2, 3, 9].map(|number| another(&shelf, number)),
+        [true, true, false, false]
+    );
     // Brought back it plays what the first two did, and not what the third does.
     shelf.restore("talk", 1, None).unwrap();
-    assert_eq!([1, 2, 3, 4].map(|number| another(&shelf, number)), [false, false, true, false]);
+    assert_eq!(
+        [1, 2, 3, 4].map(|number| another(&shelf, number)),
+        [false, false, true, false]
+    );
 }
 
 #[test]
@@ -709,7 +783,8 @@ fn every_revision_names_the_files_it_needs() {
         &new("document", "doc", "Notes", json!({ "content": content })),
         &ada,
     );
-    let page = json!({ "content": "<img src='/media/asset_v2'>", "version": "v1", "read_only": true });
+    let page =
+        json!({ "content": "<img src='/media/asset_v2'>", "version": "v1", "read_only": true });
     shelf.create(&new("html_form", "page", "Page", page), &ada);
     let story = json!({ "metadata": { "cover": { "asset": "asset_f2" }, "note": "asset_nobody" } });
     shelf.create(&new("story", "story", "Story", story), &ada);
@@ -752,7 +827,10 @@ fn a_change_costs_the_same_however_often_there_was_one() {
         cost.push(serde_json::to_vec(&row).unwrap().len() + rows);
     }
     let (early, late) = (cost[19], cost[199]);
-    assert!(late.abs_diff(early) * 10 < early, "{early} and {late} bytes");
+    assert!(
+        late.abs_diff(early) * 10 < early,
+        "{early} and {late} bytes"
+    );
     assert_eq!(shelf.numbers("doc").len(), 100, "a page has a hundred");
     let History::Listed {
         current, has_more, ..

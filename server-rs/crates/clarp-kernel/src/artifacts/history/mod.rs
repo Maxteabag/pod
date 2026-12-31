@@ -406,7 +406,9 @@ pub enum History {
 pub fn files_named(value: &Value, known: &dyn Fn(&str) -> bool, found: &mut BTreeSet<String>) {
     match value {
         Value::String(text) => files_in(text, known, found),
-        Value::Array(items) => items.iter().for_each(|item| files_named(item, known, found)),
+        Value::Array(items) => items
+            .iter()
+            .for_each(|item| files_named(item, known, found)),
         Value::Object(fields) => fields
             .values()
             .for_each(|item| files_named(item, known, found)),
@@ -456,7 +458,10 @@ fn files_in(text: &str, known: &dyn Fn(&str) -> bool, found: &mut BTreeSet<Strin
 /// artifact (`/orgs/<organization>/artifacts/<artifact>/media/…`): that is none of this Host's.
 fn is_of_an_organization(before: &str) -> bool {
     let plain = |c: char| c.is_ascii_alphanumeric() || "_-:".contains(c);
-    let part = |text: &str| text.rfind('/').filter(|at| text[at + 1..].chars().all(plain));
+    let part = |text: &str| {
+        text.rfind('/')
+            .filter(|at| text[at + 1..].chars().all(plain))
+    };
     part(before)
         .map(|at| &before[..at])
         .and_then(|before| before.strip_suffix("/artifacts"))

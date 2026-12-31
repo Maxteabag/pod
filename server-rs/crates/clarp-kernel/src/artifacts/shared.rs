@@ -14,10 +14,10 @@ use std::borrow::Cow;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::chapters::{self, Files};
 use super::history::{
     Author, Blob, Change, Fresh, InOrg, Revision, RevisionRecord, changed_since, files_of, written,
 };
-use super::chapters::{self, Files};
 use super::reports::{self, Page};
 use super::{Artifact, ArtifactBook, Refused, TYPES, for_others, refuse, validate};
 use crate::media::MediaBook;
@@ -193,7 +193,9 @@ impl Artifact {
     /// shared, whatever this computer still has to do about it there.
     pub fn link(&self) -> Option<Value> {
         let mut link = self.org_sync.clone()?;
-        let internal = link.as_object_mut().and_then(|fields| fields.remove(INTERNAL));
+        let internal = link
+            .as_object_mut()
+            .and_then(|fields| fields.remove(INTERNAL));
         let private = internal.is_some_and(|internal| internal["private"] == true);
         (!private).then_some(link)
     }
@@ -203,7 +205,11 @@ impl ArtifactBook {
     /// The last revision of this artifact there that says what was written on this side alone: what
     /// an agent's own text was made from, as far as the organization has it.
     pub fn own_there(&self, artifact_id: &str, org_artifact_id: &str) -> Option<u64> {
-        let rows = self.rows(artifact_id).iter().rev().filter(|row| !row.others);
+        let rows = self
+            .rows(artifact_id)
+            .iter()
+            .rev()
+            .filter(|row| !row.others);
         let mut known = rows.filter_map(|row| row.org.as_ref());
         known
             .find(|org| org.artifact_id == org_artifact_id)
@@ -309,7 +315,9 @@ impl ArtifactBook {
         files: &dyn Fn(&Map<String, Value>, Option<&Page>) -> Vec<String>,
         fresh: &mut Vec<Fresh>,
     ) -> Artifact {
-        let new = fresh.iter().position(|one| one.record.revision.number == number);
+        let new = fresh
+            .iter()
+            .position(|one| one.record.revision.number == number);
         let row = match new {
             Some(at) => Some(fresh.remove(at).record.revision),
             None => {
@@ -359,7 +367,10 @@ impl ArtifactBook {
             revision.org = Some(org.clone());
             return None;
         }
-        let row = self.rows(artifact_id).iter().find(|row| row.number == number)?;
+        let row = self
+            .rows(artifact_id)
+            .iter()
+            .find(|row| row.number == number)?;
         Some(RevisionRecord {
             artifact_id: artifact_id.to_owned(),
             revision: Revision {

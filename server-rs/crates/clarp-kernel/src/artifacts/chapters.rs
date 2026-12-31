@@ -483,19 +483,19 @@ fn read(payload: &mut Map<String, Value>, files: Files<'_>) -> Result<(), Refuse
 /// Whether chapters that were published once can be shown: they read back as themselves, and
 /// `here` knows every file they play, but for those of an organization. A picture that is gone by
 /// now is no reason to hide them.
-pub(super) fn hold(
-    kind: &str,
-    payload: &Map<String, Value>,
-    here: &dyn Fn(&str) -> bool,
-) -> bool {
+pub(super) fn hold(kind: &str, payload: &Map<String, Value>, here: &dyn Fn(&str) -> bool) -> bool {
     let Some(chapters) = payload.get("chapters").filter(|_| kind == "audio") else {
         return false;
     };
     let mut checked = payload.clone();
-    let mut played = chapters.as_array().into_iter().flatten().filter_map(|chapter| {
-        let url = chapter["url"].as_str()?;
-        (!url.is_empty()).then_some(url)
-    });
+    let mut played = chapters
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|chapter| {
+            let url = chapter["url"].as_str()?;
+            (!url.is_empty()).then_some(url)
+        });
     played.all(|url| is_org_media(url) || media_id(url).is_some_and(here))
         && read(&mut checked, Files::Named).is_ok()
         && &checked == payload
@@ -556,7 +556,12 @@ mod tests {
     }
 
     fn again(mut payload: Map<String, Value>) -> Result<Map<String, Value>, String> {
-        normalize("audio", &mut payload, Files::Published(&MediaBook::default())).map_err(|why| {
+        normalize(
+            "audio",
+            &mut payload,
+            Files::Published(&MediaBook::default()),
+        )
+        .map_err(|why| {
             assert_eq!(why.why, Why::BadRequest);
             why.message
         })?;

@@ -82,7 +82,11 @@ impl Shelf {
             published: &media,
             elsewhere: &|_| false,
             page: &|page| pages.get(&page.blob()).cloned(),
-            body: &|body| bodies.get(&body.name()).and_then(|b| history::payload_of(b)),
+            body: &|body| {
+                bodies
+                    .get(&body.name())
+                    .and_then(|b| history::payload_of(b))
+            },
         };
         call(book, &mut ctx)
     }
@@ -103,13 +107,16 @@ impl Shelf {
             limit: 100,
             offset: 0,
         };
-        let Ok(History::Listed { rows, .. }) = self.book.history(artifact_id, page, Side::Owner) else {
+        let Ok(History::Listed { rows, .. }) = self.book.history(artifact_id, page, Side::Owner)
+        else {
             return Vec::new();
         };
         rows.iter()
             .map(|row| {
                 let number = row["revision"].as_u64().unwrap();
-                let one = self.book.history(artifact_id, Wanted::Number(number), Side::Owner);
+                let one = self
+                    .book
+                    .history(artifact_id, Wanted::Number(number), Side::Owner);
                 let Ok(History::One(one)) = one else {
                     panic!("a listed revision is not there: {number}");
                 };
@@ -248,9 +255,16 @@ fn what_an_agent_made_and_asked_arrives_as_it_was() {
         assert_eq!(here.was(id), there.was(id), "{id}");
     }
     assert_eq!(here.pages.len(), 2, "the report's two pages, each once");
-    assert_eq!(here.was("notes-1").len(), 1, "every kind brings what it was");
+    assert_eq!(
+        here.was("notes-1").len(),
+        1,
+        "every kind brings what it was"
+    );
     let first = &here.was("report-1")[1];
-    assert_eq!((&first["revision"], &first["author"]), (&json!(1), &json!("agent:Vera")));
+    assert_eq!(
+        (&first["revision"], &first["author"]),
+        (&json!(1), &json!("agent:Vera"))
+    );
     // The answer that waited to be told is still to be told here, once.
     assert_eq!(here.book.undelivered(), there.book.undelivered());
     assert_eq!(here.book.undelivered().len(), 1);
@@ -353,7 +367,11 @@ fn a_layout_brings_no_program_in_any_revision() {
     let vera = Author::Agent("Vera".to_string());
     let made = there
         .with(1_000, |book, ctx| {
-            book.create(VERA, &new("native_ui", "Panel", "panel", payload("One")), ctx)
+            book.create(
+                VERA,
+                &new("native_ui", "Panel", "panel", payload("One")),
+                ctx,
+            )
         })
         .unwrap();
     there.keep(&made, &vera);
@@ -373,7 +391,10 @@ fn a_layout_brings_no_program_in_any_revision() {
     assert_eq!(arrived.revisions.len(), 2);
     for one in &arrived.revisions {
         let body = String::from_utf8(one.body.clone()).unwrap();
-        assert!(!body.contains("./read") && !body.contains("./act"), "{body}");
+        assert!(
+            !body.contains("./read") && !body.contains("./act"),
+            "{body}"
+        );
     }
 }
 
@@ -409,7 +430,10 @@ fn a_book_comes_with_its_chapters_and_a_lost_page_stays_lost() {
         arrived.pages
     };
 
-    let was = [revision(2, book("asset_new")), revision(1, book("asset_old"))];
+    let was = [
+        revision(2, book("asset_new")),
+        revision(1, book("asset_old")),
+    ];
     take(&shown("book", "audio", book("asset_new")), &was);
     let page = json!({ "version": "v2", "read_only": true, "content": "" });
     let mut lost = shown("lost", "html_form", page);
@@ -418,19 +442,49 @@ fn a_book_comes_with_its_chapters_and_a_lost_page_stays_lost() {
     assert_eq!(take(&lost, &[revision(1, first)]), ["<p>One.</p>"]);
 
     assert_eq!(here.shown("book", 300)["payload"], book("asset_new"));
-    let told: Vec<Value> = here.was("book").iter().map(|row| row["payload"].clone()).collect();
+    let told: Vec<Value> = here
+        .was("book")
+        .iter()
+        .map(|row| row["payload"].clone())
+        .collect();
     assert_eq!(told, [book("asset_new"), book("asset_old")]);
     let naming = ["asset_old", "asset_picture"].map(str::to_owned).into();
-    assert_eq!(here.book.naming(&naming, &|_| None).len(), 2, "what only an earlier one plays");
+    assert_eq!(
+        here.book.naming(&naming, &|_| None).len(),
+        2,
+        "what only an earlier one plays"
+    );
 
     let kept = here.book.get("lost").unwrap();
-    assert_eq!((kept.revision, &kept.page), (2, &Some(reports::Page::lost())));
-    let listed = here.book.history("lost", Wanted::Page { limit: 9, offset: 0 }, Side::Owner).unwrap();
+    assert_eq!(
+        (kept.revision, &kept.page),
+        (2, &Some(reports::Page::lost()))
+    );
+    let listed = here
+        .book
+        .history(
+            "lost",
+            Wanted::Page {
+                limit: 9,
+                offset: 0,
+            },
+            Side::Owner,
+        )
+        .unwrap();
     let History::Listed { rows, current, .. } = listed else {
         panic!("no list");
     };
-    let told: Vec<_> = rows.iter().map(|row| (&row["revision"], &row["version"])).collect();
-    assert_eq!((current, told), (2, vec![(&json!(2), &json!("v2")), (&json!(1), &json!("v1"))]));
+    let told: Vec<_> = rows
+        .iter()
+        .map(|row| (&row["revision"], &row["version"]))
+        .collect();
+    assert_eq!(
+        (current, told),
+        (
+            2,
+            vec![(&json!(2), &json!("v2")), (&json!(1), &json!("v1"))]
+        )
+    );
 }
 
 /// What others in an organization made of an artifact is shown to its owner on the Host the agent
@@ -450,16 +504,29 @@ fn what_others_made_of_an_artifact_stays_apart_when_its_agent_moves() {
     bobs["others"] = json!(true);
     bobs["updated_by_name"] = json!("bob");
     bobs["org_revision"] = json!(7);
-    let was = [bobs.clone(), revision(2, "Notes", "One\nTwo"), revision(1, "Notes", "One")];
+    let was = [
+        bobs.clone(),
+        revision(2, "Notes", "One\nTwo"),
+        revision(1, "Notes", "One"),
+    ];
     let mut here = Shelf::default();
-    let arrived = here.book.taken_over(VERA, &shown, &was, &|_| false).unwrap();
+    let arrived = here
+        .book
+        .taken_over(VERA, &shown, &was, &|_| false)
+        .unwrap();
     here.put(&arrived.artifact);
     here.record(arrived.revisions);
     let kept = here.book.get("doc").unwrap();
-    assert_eq!((kept.revision, &kept.payload["content"]), (2, &json!("One\nTwo")));
+    assert_eq!(
+        (kept.revision, &kept.payload["content"]),
+        (2, &json!("One\nTwo"))
+    );
     assert_eq!(kept.title, "Notes");
     let owners = kept.as_shown();
-    assert_eq!((owners.revision, &owners.payload["content"]), (3, &json!("One\nTwo, says bob")));
+    assert_eq!(
+        (owners.revision, &owners.payload["content"]),
+        (3, &json!("One\nTwo, says bob"))
+    );
     let refused = here.book.history("doc", Wanted::Number(3), Side::Agent);
     assert!(refused.is_err());
     assert_eq!(here.was("doc")[0]["updated_by_name"], "bob");
@@ -467,7 +534,14 @@ fn what_others_made_of_an_artifact_stays_apart_when_its_agent_moves() {
     // Without a word of its own, it says nothing rather than theirs.
     let mut shown = shown;
     shown["artifact_id"] = json!("alone");
-    let arrived = here.book.taken_over(VERA, &shown, &[bobs], &|_| false).unwrap();
-    assert!(!serde_json::to_string(&arrived.artifact.says_itself()).unwrap().contains("bob"));
+    let arrived = here
+        .book
+        .taken_over(VERA, &shown, &[bobs], &|_| false)
+        .unwrap();
+    assert!(
+        !serde_json::to_string(&arrived.artifact.says_itself())
+            .unwrap()
+            .contains("bob")
+    );
     assert_eq!(arrived.artifact.as_shown().title, "Notes, says bob");
 }

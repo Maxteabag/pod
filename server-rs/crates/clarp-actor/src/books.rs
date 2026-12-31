@@ -564,12 +564,7 @@ impl Actor {
         }
         for revision in kept.revisions {
             let key = revision.key();
-            items.push(record_item(
-                kind::ARTIFACT_REVISION,
-                key,
-                revision,
-                now_ms,
-            )?);
+            items.push(record_item(kind::ARTIFACT_REVISION, key, revision, now_ms)?);
         }
         for asset in kept.media {
             let key = format!("m-{}", asset.asset_id);
