@@ -7,6 +7,9 @@ on:
     paths:
       - "org-rs/**"
       - "contract/org/**"
+      - "contract/pod-ui-v1/**"
+      - "server-rs/Cargo.toml"
+      - "server-rs/crates/clarp-protocol/**"
       - ".github/workflows/pod-org-rust.yml"
 
 jobs:
@@ -59,3 +62,15 @@ jobs:
             dist/pod-org-host-rust
             dist/pod-bridge-mcp-rust
             dist/build-rust.metrics
+
+  # The image copies its sources by name, so a new dependency outside org-rs breaks only this.
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build the image and wait until it is healthy
+        run: |
+          docker build -f org-rs/deploy/Dockerfile -t pod-org-host:ci .
+          docker run -d --name org -p 127.0.0.1:8789:8789 pod-org-host:ci
+          curl -fsS --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8789/healthz
