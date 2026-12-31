@@ -41,6 +41,10 @@ const TAGGED: [&str; 4] = [
     "/artifact-libraries",
 ];
 
+/// A list whose handler tags what it may: the first page, for the owner. This layer only hands
+/// those bytes to [`crate::list_delta`]; every other answer of the route passes untagged.
+const TAGS_ITSELF: &str = "/background-jobs";
+
 /// How a tagged answer may be kept: by the asking client only, and checked with the Host
 /// before each use. An HTTP stack's cache that keeps the answer (not every one does: size
 /// limits, a cache not configured) then sends the tag back by itself and hands its app the kept
@@ -62,13 +66,16 @@ pub struct Caller {
 pub(crate) struct ExactDigest(pub(crate) [u8; 16]);
 
 pub async fn layer(request: Request, next: Next) -> Response {
-    if request.method() != Method::GET || !TAGGED.contains(&request.uri().path()) {
-        return next.run(request).await;
-    }
     let delta = request
         .extensions()
         .get::<crate::list_delta::Requested>()
         .is_some();
+    let tags_itself = request.uri().path() == TAGS_ITSELF;
+    if request.method() != Method::GET
+        || !(TAGGED.contains(&request.uri().path()) || (tags_itself && delta))
+    {
+        return next.run(request).await;
+    }
     let ignore_clock_fields = request.uri().path() == "/artifacts";
     let is_snapshot = request.uri().path() == "/agents/snapshot";
     let held: Option<String> = {
@@ -100,7 +107,7 @@ pub async fn layer(request: Request, next: Next) -> Response {
         && crate::list_delta::eligible(length)
         && !response.headers().contains_key(header::CONTENT_ENCODING)
         && !response.headers().contains_key(header::CONTENT_RANGE);
-    if response.status() != StatusCode::OK || (pretagged && !share) {
+    if response.status() != StatusCode::OK || (pretagged && !share) || (tags_itself && !pretagged) {
         return response;
     }
     let Some(caller) = response.extensions().get::<Caller>().cloned() else {

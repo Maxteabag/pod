@@ -163,12 +163,15 @@ that wants the saving keeps the body and its tag itself and sends `If-None-Match
 ### Changed list transfers
 
 A Host advertising `list_delta` (contract 249) accepts `A-IM: pod-copy` on
-authenticated GETs for `/agents/snapshot` and `/artifacts`. Send it on the
+authenticated GETs for `/agents/snapshot` and `/artifacts`, and later Hosts
+also for `/background-jobs` (below). Send it on the
 first read too. Keep the returned JSON bytes after HTTP decompression and
 their weak ETag together. On the next read of that exact URL and credential
-send the tag in `If-None-Match`. For artifacts also send `X-Pod-Base` with
-the first 16 bytes of SHA-256 of the held JSON as 32 lowercase hex digits.
-Two bodies can have different clock digits under one artifact tag.
+send the tag in `If-None-Match`. For artifacts and background jobs also send
+`X-Pod-Base` with the first 16 bytes of SHA-256 of the held JSON as 32
+lowercase hex digits. Two bodies of these can have different clock digits
+under one tag. Without the header, with a wrong one or with two, the answer is
+the ordinary one.
 
 * A 200 is an ordinary full response. Replace the base after successful decoding.
 * A 304 keeps the held answer. It carries no patch.
@@ -190,6 +193,16 @@ keeps up to 16 recent bases totalling at most 12 MiB per router, separated
 by reader, device class, credentials and request path including query. A
 cache miss or a patch too large to beat the negotiated full body returns the
 normal answer. No write or stream uses this format.
+
+For `/background-jobs` only the first page is patched: the plain list, without
+`after_revision` or `ended_before`. Its tag leaves out `observed_at`,
+`elapsed_ms` and `heartbeat_age_ms`, so while only the clock moves the answer
+is a 304 and the app counts on from the held `observed_at`. Those the Host
+gives no tag (an agent's turn or tool, another Host) get the full answer, and a
+limited device gets 403, as without the header. There is no feature of its own
+for this path: a Host that does not serve it ignores the offer and answers in
+full or with 304, so a client that has seen `list_delta` can always send it. A
+restarted Host knows no base and answers in full once.
 
 ### Mobile event streams
 
@@ -4009,6 +4022,19 @@ before, and for a limited device, both are `403`.
 those. Since Host contract 330 (feature `background_jobs_ended_pages`) `ended_next` says where the rest
 begin, and is `null` when all are listed. `GET /background-jobs?ended_before=<ended_next>` answers
 `{"jobs", "ended_next", "observed_at"}` with the next 100, and so on.
+
+The list has a weak `ETag` for the owner, and a changed one can come as a patch of the list an app
+holds: see [Changed list transfers](#changed-list-transfers). Prefer that to `after_revision`.
+
+`?after_revision=N` (feature `background_jobs_delta`, contract 238) takes the `revision` of an earlier
+answer and gives, with `delta: true`, the rows that changed since in `jobs` and in `removed` the `job_id`s
+that are no longer in the first page (they ended a day ago, or were pushed off it), or, with `full: true`,
+the whole page. It does not say the order: what runs comes first, then the last `updated_at`, then the
+higher `job_id`. A `revision` counts for the list and the Host process that gave it, and begins at a random
+number below 2^52 in each: it is no count, and may be lower after a restart. Any other number, and one more than
+256 changes old, is answered in full. `GET /agents/snapshot?after_revision=N` has numbers of the same
+kind. Hosts without this correction (they number from 1) name every job by an empty id there, and can miss
+rows after a restart.
 
 ### Listing a directory: `GET /agent-files`
 

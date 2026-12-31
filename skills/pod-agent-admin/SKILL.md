@@ -214,8 +214,9 @@ every few seconds, so a 304 is mostly for quiet periods.
 
 Contract 249 offers two optional transfers. Only use `list_delta` with a
 client that implements and verifies the `pod-copy` binary format in
-`docs/protocol.md`. It needs the original bytes, their tag and, for artifacts,
-an exact base hash. An ordinary script should keep using JSON and 304.
+`docs/protocol.md`. It needs the original bytes, their tag and, for artifacts
+and background jobs, an exact base hash. An agent's own read of background jobs
+is always sent whole. An ordinary script should keep using JSON and 304.
 With `mobile_events`, a reader of `GET /events` can request
 `X-Pod-Stream: mobile-v1` if it counts SSE comments as activity. An idle
 connection then gets a comment every 20 seconds. Readers that need the

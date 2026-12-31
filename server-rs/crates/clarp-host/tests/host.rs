@@ -65,6 +65,8 @@ mod audio_playback_progress;
 mod auto_model_discovery;
 #[path = "host/backend_auth.rs"]
 mod backend_auth;
+#[path = "host/background_jobs_delta.rs"]
+mod background_jobs_delta;
 #[path = "host/body_text.rs"]
 mod body_text;
 #[path = "host/bound_privacy.rs"]

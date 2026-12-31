@@ -1,4 +1,4 @@
-//! Optional instance manipulation for the two tagged lists. The normal read, authorization,
+//! Optional instance manipulation for three tagged lists. The normal read, authorization,
 //! privacy filter, conditional check and content negotiation all finish first. Only replace
 //! a full response when the patch beats the actual representation chosen for this request.
 use axum::body::{Body, Bytes, HttpBody};
@@ -39,8 +39,8 @@ struct Scope {
 struct Base {
     scope: Scope,
     tag: HeaderValue,
-    // Artifact tags deliberately ignore clock digits. Never use another
-    // client's different exact bytes just because its weak tag matched.
+    // The tags of artifacts and background jobs deliberately ignore clock digits. Never use
+    // another client's different exact bytes just because its weak tag matched.
     exact: Option<String>,
     bytes: Bytes,
 }
@@ -69,10 +69,15 @@ impl Cache {
     }
 }
 
+/// The lists whose tag ignores clock digits, so that a base must be named by its exact bytes.
+fn weakly_tagged(path: &str) -> bool {
+    matches!(path, "/artifacts" | "/background-jobs")
+}
+
 fn negotiation(request: &Request) -> Option<[u8; 32]> {
     let headers = request.headers();
     if request.method() != Method::GET
-        || !matches!(request.uri().path(), "/agents/snapshot" | "/artifacts")
+        || !(request.uri().path() == "/agents/snapshot" || weakly_tagged(request.uri().path()))
         || headers.contains_key(header::RANGE)
         || (headers.contains_key(header::ACCEPT_ENCODING) && !crate::packed::plain_taken(headers))
         || headers.get("a-im")? != TOKEN
@@ -98,7 +103,7 @@ pub(crate) async fn layer(State(cache): State<Cache>, mut req: Request, next: Ne
         return next.run(req).await;
     };
     let held = req.headers().get(header::IF_NONE_MATCH).cloned();
-    let artifacts = req.uri().path() == "/artifacts";
+    let by_exact_bytes = weakly_tagged(req.uri().path());
     let base_hash = req.headers().get("x-pod-base").cloned();
     req.extensions_mut().insert(Requested);
     let mut reply = next.run(req).await;
@@ -114,7 +119,7 @@ pub(crate) async fn layer(State(cache): State<Cache>, mut req: Request, next: Ne
     if reply.status() != StatusCode::OK {
         return reply;
     }
-    let exact = if artifacts {
+    let exact = if by_exact_bytes {
         let Some(digest) = reply.extensions().get::<ExactDigest>() else {
             return reply;
         };

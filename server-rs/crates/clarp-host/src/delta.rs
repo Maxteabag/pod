@@ -6,6 +6,9 @@
 //! advances a single monotonic revision per list key. Clients passing `after_revision=N` receive
 //! only rows whose digest changed after `N` plus IDs removed after `N`, or a `full: true`
 //! fallback when `N` is outside the retained history window.
+//!
+//! A number counts for one list of one process. Each begins at a random one, so that a number
+//! from before a restart, of another list or of another Host is outside the window.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Mutex;
@@ -13,6 +16,8 @@ use std::sync::Mutex;
 use sha2::{Digest, Sha256};
 
 const MAX_HISTORY: usize = 256;
+/// The revisions begin below this, and so stay exact in every JSON reader.
+const FIRST_BELOW: usize = 1 << 52;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeltaOutcome {
@@ -88,8 +93,9 @@ impl State {
         }
 
         if self.revision == 0 {
-            self.revision = 1;
-            self.base_revision = 1;
+            // The rows just named are marked 1, older than any revision a client is given.
+            self.revision = crate::ids::below(FIRST_BELOW).unwrap_or_default() as u64 + 2;
+            self.base_revision = self.revision;
             return self.revision;
         }
         if !any_changed && removed.is_empty() {
@@ -194,13 +200,13 @@ mod tests {
         let a1 = digest_bytes(b"a-v1");
         let b1 = digest_bytes(b"b-v1");
         let r1 = log.observe("default", &[("a", a1), ("b", b1)]);
-        assert_eq!(r1, 1);
+        assert!((2..1 << 53).contains(&r1));
 
         // No change keeps the same revision and yields an empty delta.
         assert_eq!(
             log.diff("default", &[("a", a1), ("b", b1)], r1),
             DeltaOutcome::Delta {
-                revision: 1,
+                revision: r1,
                 changed: vec![],
                 removed: vec![],
             }
@@ -212,7 +218,7 @@ mod tests {
         assert_eq!(
             log.diff("default", &[("b", b2), ("c", c1)], r1),
             DeltaOutcome::Delta {
-                revision: 2,
+                revision: r1 + 1,
                 changed: vec![0, 1],
                 removed: vec!["a".to_owned()],
             }
@@ -221,11 +227,41 @@ mod tests {
         // Invalid / future / zero revision falls back to Full.
         assert_eq!(
             log.diff("default", &[("b", b2), ("c", c1)], 0),
-            DeltaOutcome::Full { revision: 2 }
+            DeltaOutcome::Full { revision: r1 + 1 }
         );
         assert_eq!(
-            log.diff("default", &[("b", b2), ("c", c1)], 999),
-            DeltaOutcome::Full { revision: 2 }
+            log.diff("default", &[("b", b2), ("c", c1)], r1 + 2),
+            DeltaOutcome::Full { revision: r1 + 1 }
         );
+    }
+
+    #[test]
+    fn a_revision_of_another_list_or_process_is_answered_in_full() {
+        let rows = [("a", digest_bytes(b"a-v1"))];
+        let log = KeyedDeltaLog::default();
+        let own = log.observe("one", &rows);
+        let next_process = KeyedDeltaLog::default();
+        // Both have changed as often as the first: not at all.
+        for (log, list) in [(&log, "other"), (&next_process, "one")] {
+            log.observe(list, &rows);
+            assert!(matches!(
+                log.diff(list, &rows, own),
+                DeltaOutcome::Full { .. }
+            ));
+        }
+    }
+
+    #[test]
+    fn a_revision_older_than_the_kept_history_is_answered_in_full() {
+        let log = KeyedDeltaLog::default();
+        let at = |n: usize| [("a", digest_bytes(&n.to_le_bytes()))];
+        let oldest = log.observe("one", &at(0));
+        for n in 1..=MAX_HISTORY {
+            log.observe("one", &at(n));
+        }
+        let outcome = log.diff("one", &at(MAX_HISTORY), oldest);
+        assert!(matches!(outcome, DeltaOutcome::Delta { .. }));
+        let outcome = log.diff("one", &at(MAX_HISTORY + 1), oldest);
+        assert!(matches!(outcome, DeltaOutcome::Full { .. }));
     }
 }
