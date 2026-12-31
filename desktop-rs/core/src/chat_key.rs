@@ -22,6 +22,7 @@
 //! ```
 
 use std::borrow::Borrow;
+use std::collections::HashMap;
 use std::fmt;
 use std::ops::Deref;
 use std::sync::Arc;
@@ -254,6 +255,7 @@ fn hex(bytes: impl AsRef<[u8]>) -> String {
 #[derive(Debug, Default)]
 pub struct Handles {
     teammates: Vec<ChatKey>,
+    numbers: HashMap<ChatKey, usize>,
 }
 
 impl Handles {
@@ -270,9 +272,9 @@ impl Handles {
         match chat {
             ChatKey::Agent(session) => session.to_string(),
             ChatKey::Teammate { .. } => {
-                let known = self.teammates.iter().position(|held| held == chat);
-                let number = known.unwrap_or_else(|| {
+                let number = self.numbers.get(chat).copied().unwrap_or_else(|| {
                     self.teammates.push(chat.clone());
+                    self.numbers.insert(chat.clone(), self.teammates.len() - 1);
                     self.teammates.len() - 1
                 });
                 format!("{HANDLE}{number}")

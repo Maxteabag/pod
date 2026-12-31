@@ -122,6 +122,8 @@ pub(super) fn save_auth_session(
     let org = STATE.with_borrow_mut(|st| {
         let mut engine = app.engine.borrow_mut();
         st.orgs.sign_in(base_url, &found.org_id, &found.org_name, session, engine.settings_mut());
+        let key = st.orgs.active.key();
+        st.removed.remove(&key);
         st.orgs.active.clone()
     });
     credentials::keep(&app, &org);
@@ -132,8 +134,9 @@ pub(super) fn save_auth_session(
     run_check_health(window);
 }
 
-/// Ends the session on screen. The page stays, to sign in there again.
-fn end_session(window: &AppWindow) {
+/// Ends the session on screen, and at the organization unless it is `known`
+/// there already. The page stays, to sign in there again.
+fn end_session(window: &AppWindow, known: bool) {
     let Some(app) = crate::app() else { return };
     stop_room_stream();
     let left = STATE.with_borrow_mut(|st| {
@@ -141,6 +144,9 @@ fn end_session(window: &AppWindow) {
         st.orgs.sign_out(app.engine.borrow_mut().settings_mut())
     });
     credentials::forget(&app, &left);
+    if !known {
+        super::account::end_there(left);
+    }
     show_connection(window);
     live::sync(window);
 }
@@ -203,7 +209,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                 if generation != console::epoch() { return; }
                 match res {
                     Ok(()) => {
-                        end_session(&window);
+                        end_session(&window, true);
                         set_status(&window, {
                             // i18n: Organization, after revoking this computer
                             clarp_core::tr!("This computer no longer has access.")
@@ -217,7 +223,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_sign_out(|| {
         let Some(window) = crate::window() else { return };
-        end_session(&window);
+        end_session(&window, false);
         set_status(&window, {
             // i18n: Organization, after signing out
             clarp_core::tr!("Signed out.")

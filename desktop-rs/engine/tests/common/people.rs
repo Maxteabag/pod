@@ -55,6 +55,8 @@ pub struct Desk {
     memberships: Vec<OrgConnection>,
     /// Its sign-in is still being looked for.
     pub looking: bool,
+    /// Those the window knows to have taken the person out.
+    pub removed: Vec<OrgKey>,
     streams: HashMap<OrgKey, JoinHandle<()>>,
     signals: (Sender<(OrgKey, OrgEventSignal)>, Receiver<(OrgKey, OrgEventSignal)>),
     woken: Arc<(Mutex<bool>, Condvar)>,
@@ -72,7 +74,7 @@ impl Desk {
             signal.1.notify_all();
         });
         Self {
-            people, changes: Vec::new(), folder: folder.to_owned(), memberships: Vec::new(), looking: false, streams: HashMap::new(),
+            people, changes: Vec::new(), folder: folder.to_owned(), memberships: Vec::new(), looking: false, removed: Vec::new(), streams: HashMap::new(),
             signals: channel(), woken, runtime,
         }
     }
@@ -102,6 +104,7 @@ impl Desk {
         let memberships = self.memberships.iter().map(|org| Membership {
             access: match org.has_session() {
                 _ if self.looking => Access::Soon,
+                _ if self.removed.contains(&org.key()) => Access::Removed,
                 true => Access::Open(OrgHttpClient::from_connection(org)),
                 false => Access::Ended,
             },

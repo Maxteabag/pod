@@ -4,12 +4,20 @@
 //! from different places, [`clarp_engine::people`] and the roster, and meet
 //! here as places in that list, so that neither is ever made into the other.
 
+mod account;
 mod kept;
 mod list;
+mod new_chat;
 mod pane;
+mod profile;
+mod search;
 mod transcript;
 
+pub use account::{Belonging, NewDevice, Outcome, belongs, leaving, new_devices, outcome, profile_note, settles_in, starts_fresh, waiting};
 pub use kept::{Kept, PutOff};
 pub use list::{Count, Line, Place, counts, in_scope, line, matches, merge};
-pub use pane::{Standing, Status, status};
+pub use new_chat::listed;
+pub use search::{hit_line, hit_snippet};
+pub use pane::{Standing, Status, status, team_member};
+pub use profile::{Choice, Seat, device_note, invitation, mute_choices, mute_label, muted_until, readers, seats, stop_label};
 pub use transcript::{Beside, WRITTEN, rows};

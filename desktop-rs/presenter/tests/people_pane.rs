@@ -42,6 +42,7 @@ fn what_the_person_can_do_something_about_is_said_at_once() {
     for (standing, text) in [
         (Standing { link: Link::SignedOut, since: now, ..bob() }, "Sign in to org-alpha again to send messages."),
         (Standing { link: Link::Outdated, since: now, ..bob() }, "org-alpha needs an update before you can write here."),
+        (Standing { link: Link::Removed, since: now, ..bob() }, "You don’t belong to org-alpha any more."),
         (Standing { waits: true, since: now, ..bob() }, "Allow this computer on another of your devices."),
         (Standing { refused: Some("Your role in the organization does not allow this."), ..bob() },
             "Your role in the organization does not allow this."),

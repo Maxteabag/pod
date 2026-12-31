@@ -24,9 +24,12 @@ fn visible_chat(app: &App, window: &AppWindow, session: &str) -> bool {
 
 /// Whether the person has the chats before them, and nothing over them.
 pub(crate) fn shows_chats(app: &App, window: &AppWindow) -> bool {
-    platform::desktop::window_focused()
-        && window.global::<crate::ChatLook>().get_window_shown()
-        && window.get_surface() == "chats"
+    platform::desktop::window_focused() && window.global::<crate::ChatLook>().get_window_shown() && chats_in_front(app, window)
+}
+
+/// Whether nothing in the window lies over the chats.
+pub(crate) fn chats_in_front(app: &App, window: &AppWindow) -> bool {
+    window.get_surface() == "chats"
         && !window.get_switcher_open()
         && app.overlay.borrow().is_empty()
         && !window.global::<crate::ArtifactPanelBridge>().get_fullscreen()
@@ -345,10 +348,7 @@ pub(crate) fn show_chat(app: &Rc<App>, text: &str) {
             app.engine.borrow_mut().select(&session);
             pump_opened(app, &session);
         }
-        Some(teammate) => {
-            app.engine.borrow_mut().with_panes(|panes| panes.set_active_chat(&teammate));
-            pump_pending(app);
-        }
+        Some(teammate) => crate::people_view::put_in_front(app, &teammate),
         None => {}
     }
 }

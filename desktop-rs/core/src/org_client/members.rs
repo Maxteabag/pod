@@ -92,6 +92,12 @@ pub struct ProfileChange {
     pub bio: Option<String>,
 }
 
+impl ProfileChange {
+    pub fn is_empty(&self) -> bool {
+        self.name.is_none() && self.bio.is_none()
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OrgMemberPage {
     pub members: Vec<OrgMember>,

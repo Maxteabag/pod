@@ -14,6 +14,11 @@ impl App {
         self.handles.borrow().read(text)
     }
 
+    /// The teammate whose chat the window means by `text`.
+    pub(crate) fn teammate(&self, text: &str) -> Option<ChatKey> {
+        self.chat_named(text).filter(ChatKey::is_teammate)
+    }
+
     /// What the window calls `content`.
     pub(super) fn text_of(&self, content: &Content) -> SharedString {
         self.handles.borrow_mut().content(content).into()
@@ -34,6 +39,25 @@ impl App {
     /// The chat pane `id` shows.
     pub fn chat_of(&self, id: &str) -> Option<ChatKey> {
         self.content_of(id).and_then(|content| content.chat().cloned())
+    }
+
+    /// The teammate whose chat is in the active pane.
+    pub(crate) fn active_teammate(&self) -> Option<ChatKey> {
+        self.active_chat().filter(ChatKey::is_teammate)
+    }
+
+    /// What the window calls the chat in the active pane: an agent's session,
+    /// or the name a teammate's chat has in this run. Empty without one.
+    pub(crate) fn active_name(&self) -> String {
+        self.active_teammate().map_or_else(|| self.active_session().to_string(), |chat| self.name_for(&chat))
+    }
+
+    /// The same of pane `id`. None when there is no such pane.
+    pub(crate) fn pane_name(&self, id: &str) -> Option<String> {
+        match self.chat_of(id).filter(ChatKey::is_teammate) {
+            Some(chat) => Some(self.name_for(&chat)),
+            None => self.pane_session(id).map(|session| session.to_string()),
+        }
     }
 
     /// The active pane's chat.

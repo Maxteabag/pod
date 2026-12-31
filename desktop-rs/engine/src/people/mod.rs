@@ -16,6 +16,7 @@ mod account;
 mod attached;
 mod chats;
 mod disk;
+mod find;
 mod look_up;
 mod outgoing;
 mod pictures;
@@ -64,6 +65,8 @@ pub enum Access {
     Soon,
     /// The person has to sign in again.
     Ended,
+    /// The organization has taken the person out.
+    Removed,
     Open(OrgHttpClient),
 }
 
@@ -78,6 +81,8 @@ pub enum Link {
     SignedOut,
     /// Its server is from before this app, and has no chats of people.
     Outdated,
+    /// It has taken the person out. Nothing of it is kept here.
+    Removed,
 }
 
 /// What changed, for the UI to refresh.
@@ -166,6 +171,8 @@ pub struct Organization {
     outbox: Outbox,
     out: outgoing::Going,
     attachments: Attachments,
+    /// Goes up when the profile was saved.
+    next_picture: Option<Arc<[u8]>>,
     pictures: RefCell<HashMap<UserId, Shown>>,
     unsaved: Unsaved,
 }
@@ -230,6 +237,7 @@ pub struct People {
     pumping: bool,
     found: look_up::Asking<OrgMember, Found>,
     hits: look_up::Asking<DirectMessage, Hits>,
+    finding: find::Finding,
 }
 
 fn now_ms() -> i64 {
@@ -251,6 +259,7 @@ impl People {
             pumping: false,
             found: Default::default(),
             hits: Default::default(),
+            finding: Default::default(),
         }
     }
 
@@ -283,7 +292,7 @@ impl People {
             org.color = connection.color;
             match access {
                 Access::Open(client) => {
-                    if org.client.replace(client).is_none() || org.link == Link::SignedOut {
+                    if org.client.replace(client).is_none() || matches!(org.link, Link::SignedOut | Link::Removed) {
                         org.set_link(Link::Connecting);
                         begin.push(org.run);
                     }
@@ -291,7 +300,14 @@ impl People {
                 Access::Ended => {
                     org.client = None;
                     org.listening = false;
-                    org.set_link(Link::SignedOut);
+                    if org.link != Link::Removed {
+                        org.set_link(Link::SignedOut);
+                    }
+                }
+                Access::Removed => {
+                    org.client = None;
+                    org.listening = false;
+                    org.set_link(Link::Removed);
                 }
                 // One that is open stays so while it is looked for again.
                 Access::Soon => {
@@ -312,6 +328,8 @@ impl People {
         for at in 0..self.orgs.len() {
             if !self.orgs[at].ready {
                 self.read_saved(at);
+            } else if self.orgs[at].link == Link::Removed {
+                self.forget_chats(at);
             } else if begin.contains(&self.orgs[at].run) {
                 self.greet(at);
             }
@@ -354,6 +372,9 @@ impl People {
         org.attachments = attachments;
         for user in org.talks.keys() {
             self.changes.push(PeopleChange::Attached(org.chat_with(user)));
+        }
+        if org.link == Link::Removed {
+            self.forget_chats(at);
         }
         self.tell(PeopleChange::Chats);
         self.tell(PeopleChange::Account);
@@ -427,7 +448,8 @@ impl People {
     }
 
     fn link(&mut self, at: usize, link: Link) {
-        if !self.orgs[at].set_link(link) {
+        // Only signing in again ends that.
+        if self.orgs[at].link == Link::Removed || !self.orgs[at].set_link(link) {
             return;
         }
         self.tell(PeopleChange::Account);
@@ -436,13 +458,25 @@ impl People {
         }
     }
 
+    /// The organization has taken the person out, so nothing of it stays here.
+    fn removed(&mut self, at: usize) {
+        if self.orgs[at].link != Link::Removed {
+            self.forget_chats(at);
+            self.link(at, Link::Removed);
+        }
+    }
+
+    fn forget_chats(&mut self, at: usize) {
+        for user in self.orgs[at].chats.keys().cloned().collect::<Vec<_>>() {
+            self.forget_chat(at, &user);
+        }
+    }
+
     /// This computer may not read chats of people until it is allowed to, and
     /// keeps none.
     fn must_wait(&mut self, at: usize) {
         if !std::mem::replace(&mut self.orgs[at].waits, true) {
-            for user in self.orgs[at].chats.keys().cloned().collect::<Vec<_>>() {
-                self.forget_chat(at, &user);
-            }
+            self.forget_chats(at);
             self.tell(PeopleChange::Account);
         }
         if !std::mem::replace(&mut self.orgs[at].asks_later, true) {
@@ -532,6 +566,7 @@ impl People {
                 match &answer {
                     Err(OrgFailure::SignedOut) => people.link(at, Link::SignedOut),
                     Err(failure) if failure.is("device_not_approved") => people.must_wait(at),
+                    Err(failure) if failure.removes_member() => people.removed(at),
                     _ => {}
                 }
                 then(people, at, answer);
@@ -594,6 +629,7 @@ impl Organization {
             outbox: Outbox::default(),
             out: Default::default(),
             attachments: Attachments::default(),
+            next_picture: None,
             pictures: RefCell::default(),
             unsaved: Unsaved::default(),
         }

@@ -5,10 +5,12 @@ use std::time::{Duration, Instant};
 use clarp_core::tr;
 use clarp_engine::people::{Link, Person};
 
+use super::account::settles_in;
+
 // i18n-screen: a teammate's chat
 
 /// A connection that comes back within this was no loss.
-const BRIEF: Duration = Duration::from_secs(4);
+pub(super) const BRIEF: Duration = Duration::from_secs(4);
 
 /// How things are between the person and a teammate.
 #[derive(Debug, Clone, Copy)]
@@ -41,7 +43,7 @@ impl<'a> Standing<'a> {
 
     /// How long until [`status`] says something else by itself.
     pub fn settles_in(&self) -> Option<Duration> {
-        matches!(self.link, Link::Connecting | Link::Offline).then(|| BRIEF.checked_sub(self.since)).flatten()
+        settles_in(self.link, self.since)
     }
 }
 
@@ -50,6 +52,12 @@ pub struct Status {
     pub text: String,
     /// Something is wrong, rather than this being who they are.
     pub trouble: bool,
+}
+
+/// What stands with a person's name where it could be an agent's.
+pub fn team_member(organization: &str) -> String {
+    // i18n: under a teammate's name; {} is the organization's
+    tr!("Team member, {}", organization)
 }
 
 pub fn status(standing: &Standing<'_>) -> Status {
@@ -61,6 +69,8 @@ pub fn status(standing: &Standing<'_>) -> Status {
         match standing.link {
             // i18n: under a teammate's name; {} is the organization's name
             Link::SignedOut => Some(tr!("Sign in to {} again to send messages.", organization)),
+            // i18n: under a teammate's name: the organization has taken you out; {} is its name
+            Link::Removed => Some(tr!("You don’t belong to {} any more.", organization)),
             // i18n: under a teammate's name: the organization runs a version without chats between people; {} is its name
             Link::Outdated => Some(tr!("{} needs an update before you can write here.", organization)),
             // i18n: under a teammate's name: this computer was signed in and none of the person's other devices confirmed it yet
@@ -72,7 +82,6 @@ pub fn status(standing: &Standing<'_>) -> Status {
     };
     match trouble {
         Some(text) => Status { text, trouble: true },
-        // i18n: under a teammate's name: who they are; {} is the organization's name
-        None => Status { text: tr!("Team member, {}", organization), trouble: false },
+        None => Status { text: team_member(organization), trouble: false },
     }
 }

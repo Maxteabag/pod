@@ -12,7 +12,7 @@ use crate::control::bindings::*;
 use clarp_engine::Engine;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use crate::{App, AppWindow, ChatChoice, ChatMenu};
+use crate::{App, AppWindow, ChatChoice, ChatMenu, people_view};
 use clarp_core::tr;
 
 // i18n-screen: chat menu
@@ -76,18 +76,25 @@ fn fill(app: &App, window: &AppWindow, session: &str) {
     menu.set_activity_shown(!(offered && engine.chat_view_conversation(session)));
     // Snooze, kept on this device (triage.rs).
     let snooze = engine.roster().find(session).and_then(|agent| crate::triage::snooze_for_message(&engine, &agent.session, &agent.last_message));
-    let snooze_label = match snooze.as_ref() {
-        // i18n: chat menu, Snooze row value: snoozed until a time or event; {} is "14:05" or "next message"
-        Some(s) => tr!("Until {}", crate::triage::label(s)),
-        // i18n: chat menu, Snooze row value: the chat is not snoozed (adjective)
-        None => tr!("snooze" => "Off"),
-    };
-    menu.set_snooze_label(snooze_label.into());
+    menu.set_snooze_label(snooze_words(snooze.as_ref().map(crate::triage::label).as_deref()).into());
     let presets = crate::triage::presets(snooze.is_some());
     let snooze_choices: Vec<(&str, String)> = presets.iter().map(|(v, l)| (v.as_str(), l.clone())).collect();
     menu.set_snooze_choices(choices(snooze_choices, ""));
     menu.set_managed_host(engine.is_managed_session(session));
     menu.set_skills_count(engine.loaded_skills_count_for_session(session) as i32);
+    // Of a teammate's chat only.
+    menu.set_mute_shown(false);
+    menu.set_agents_label(SharedString::new());
+}
+
+/// The words for until when a chat is snoozed.
+pub(crate) fn snooze_words(until: Option<&str>) -> String {
+    match until {
+        // i18n: chat menu, Snooze row value: snoozed until a time or event; {} is "14:05" or "next message"
+        Some(until) => tr!("Until {}", until),
+        // i18n: chat menu, Snooze row value: the chat is not snoozed (adjective)
+        None => tr!("snooze" => "Off"),
+    }
 }
 
 /// The words for the chat's view: its own choice, or "Follow Settings:
@@ -109,12 +116,17 @@ pub fn open(app: &App, window: &AppWindow, pane_id: &str) {
         close(window);
         return;
     }
-    let session = app.session_of(pane_id);
-    if session.is_empty() {
-        return;
+    if let Some(teammate) = people_view::with(app, pane_id) {
+        people_view::menu::fill(app, window, &teammate);
+        menu.set_snooze_target(app.name_for(&teammate).into());
+    } else {
+        let session = app.session_of(pane_id);
+        if session.is_empty() {
+            return;
+        }
+        fill(app, window, &session);
+        menu.set_snooze_target(crate::triage::menu_target(&app.engine.borrow(), &session).into());
     }
-    fill(app, window, &session);
-    menu.set_snooze_target(crate::triage::menu_target(&app.engine.borrow(), &session).into());
     menu.set_submenu(SharedString::new());
     menu.set_open(pane_id.into());
 }
@@ -170,6 +182,10 @@ pub(super) fn sync_owner(app: &App, window: &AppWindow) {
 /// agents. The menu closes; the chat shows the choice at once (Tool
 /// activity) or once its Host has it (messages between agents).
 pub fn pick(app: &App, window: &AppWindow, submenu: &str, value: &str) {
+    if let Some(teammate) = people_view::with(app, &window.global::<ChatMenu>().get_open()) {
+        close(window);
+        return people_view::menu::pick(app, &teammate, submenu, value);
+    }
     let session = app.session_of(&window.global::<ChatMenu>().get_open());
     if submenu == "snooze" {
         let target = window.global::<ChatMenu>().get_snooze_target();
@@ -192,6 +208,10 @@ pub fn pick(app: &App, window: &AppWindow, submenu: &str, value: &str) {
 /// forms, files, decision cards, media), for the chat's agent on its own
 /// Host.
 pub fn artifacts(app: &std::rc::Rc<App>, window: &AppWindow) {
+    if let Some(teammate) = people_view::with(app, &window.global::<ChatMenu>().get_open()) {
+        close(window);
+        return people_view::person::open(app, window, &teammate);
+    }
     let session = app.session_of(&window.global::<ChatMenu>().get_open());
     close(window);
     if session.is_empty() {
@@ -308,6 +328,15 @@ pub fn wire(window: &AppWindow) {
             close(&window);
             crate::find_view::open_in(&app, &window, &pane);
         }
+    });
+    menu.bind_agents_toggled(|| {
+        crate::with_window(|app, window| {
+            let teammate = people_view::with(app, &window.global::<ChatMenu>().get_open());
+            close(window);
+            if let Some(teammate) = teammate {
+                people_view::menu::toggle_agents(app, &teammate);
+            }
+        });
     });
     menu.bind_pick(|submenu, value| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {

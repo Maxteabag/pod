@@ -14,6 +14,8 @@ use super::{AGAIN, Link, News, Organization, People, PeopleChange, now_ms};
 
 /// How many messages are asked for at a time.
 const PAGE: usize = 50;
+/// A page on the way back to a message that was found.
+const FAR: usize = 500;
 /// Characters of a message in the list.
 const PREVIEW: usize = 120;
 
@@ -43,6 +45,8 @@ pub(super) struct Open {
     asking: bool,
     newer: bool,
     older: bool,
+    /// It is read back to this message.
+    back_to: Option<i64>,
     pub shelf: Shelf,
 }
 
@@ -184,7 +188,7 @@ impl Organization {
 
     /// Whether what is written to this person is taken, now or later.
     pub(super) fn takes_messages_to(&self, user: &UserId) -> bool {
-        self.link != Link::Outdated && !self.waits && self.refused.is_none()
+        !matches!(self.link, Link::Outdated | Link::Removed) && !self.waits && self.refused.is_none()
             && self.chats.get(user).is_none_or(|known| known.chat.writable)
             && self.members.get(user).is_none_or(|member| member.active)
     }
@@ -527,6 +531,20 @@ impl People {
         }
     }
 
+    pub(super) fn read_back(&mut self, at: usize, user: &UserId, seq: i64) {
+        if let Some(open) = self.orgs[at].talks.get_mut(user).filter(|open| !open.talk.reaches(seq)) {
+            open.back_to = Some(seq);
+            open.older = true;
+            self.read_next(at, user);
+        }
+    }
+
+    /// Whether the chat is being read back to a message.
+    pub fn reaching(&self, chat: &ChatKey) -> bool {
+        let open = self.find(chat).and_then(|(at, user)| self.orgs[at].talks.get(&user));
+        open.is_some_and(|open| open.back_to.is_some())
+    }
+
     /// One page at a time: each says where the next one begins.
     fn read_next(&mut self, at: usize, user: &UserId) {
         let org = &mut self.orgs[at];
@@ -538,8 +556,11 @@ impl People {
         } else if std::mem::take(&mut open.older) && let Some(from) = open.talk.older() {
             from
         } else {
+            // What was looked for is not above what is here.
+            open.back_to.take_if(|_| open.read);
             return;
         };
+        let limit = if open.back_to.is_some() { FAR } else { PAGE };
         open.asking = true;
         let rows = open.talk.conversation_mut();
         if rows.is_empty() || matches!(from, DirectFrom::Before(_)) {
@@ -547,7 +568,7 @@ impl People {
         }
         let (asked, user) = (room.clone(), user.clone());
         self.talk_changed(at, &user, false);
-        self.ask(at, |client| async move { client.direct_history(&asked, from, PAGE).await }, move |people, at, answer| {
+        self.ask(at, |client| async move { client.direct_history(&asked, from, limit).await }, move |people, at, answer| {
             people.take_page(at, &user, &room, from, answer);
         });
     }
@@ -564,6 +585,8 @@ impl People {
                 known.hear(&page.messages, &org.me);
                 open.newer |= open.talk.take(from, page);
                 open.read = true;
+                open.back_to.take_if(|seq| open.talk.reaches(*seq));
+                open.older |= open.back_to.is_some();
             }
             Err(failure) if failure.closes_chat() => return self.forget_chat(at, user),
             Err(failure) => {
@@ -572,6 +595,7 @@ impl People {
                     DirectFrom::Before(_) => LoadKind::Older,
                     DirectFrom::After(_) => LoadKind::Delta,
                 };
+                open.back_to = None;
                 let rows = open.talk.conversation_mut();
                 rows.set_loading(false);
                 // What is new is asked for again by itself.
@@ -772,7 +796,7 @@ impl Open {
     fn new(me: UserId) -> Self {
         let mut talk = Talk::new(me);
         talk.conversation_mut().set_loading(true);
-        Self { talk, restored: false, read: false, asking: false, newer: false, older: false, shelf: Shelf::default() }
+        Self { talk, restored: false, read: false, asking: false, newer: false, older: false, back_to: None, shelf: Shelf::default() }
     }
 
     /// As it is written down: what was said, and what came with it.

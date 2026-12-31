@@ -172,7 +172,18 @@ impl Talk {
     }
 
     fn row_of<'a>(&'a self, message: &'a DirectMessage) -> &'a str {
-        self.mine.get(&message.id).map_or(&message.id, String::as_str)
+        self.row_named(&message.id)
+    }
+
+    /// The row of message `id`. One written here keeps the row it had before
+    /// it was sent.
+    pub fn row_named<'a>(&'a self, id: &'a str) -> &'a str {
+        self.mine.get(id).map_or(id, String::as_str)
+    }
+
+    /// Whether message `seq` lies in what is held here.
+    pub fn reaches(&self, seq: i64) -> bool {
+        self.messages.keys().chain(self.unclear.keys()).min().is_some_and(|first| *first <= seq)
     }
 
     /// Somebody has another name now, also beside what they wrote before.

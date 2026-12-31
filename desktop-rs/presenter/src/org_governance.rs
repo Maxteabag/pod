@@ -11,6 +11,25 @@ use clarp_core::tr;
 
 use crate::loaded_skills::policy_label;
 
+/// A member's role in words.
+pub fn role_name(role: &str) -> String {
+    match role {
+        // i18n: Organization, role for a regular member
+        "member" => tr!("Member"),
+        // i18n: Organization, role with administration rights in assigned groups
+        "group_admin" => tr!("Group admin"),
+        // i18n: Organization, administrator for the entire organization
+        "org_admin" => tr!("Administrator"),
+        // i18n: Organization, highest privilege role
+        "org_owner" => tr!("Owner"),
+        // i18n: Organization, invited outsider with limited access
+        "external_guest" => tr!("External guest"),
+        "" => String::new(),
+        // i18n: Organization, server returned a role this app cannot assign
+        _ => tr!("Unknown role"),
+    }
+}
+
 /// True when the caller is an organization-level administrator.
 pub fn is_org_admin(role: &str) -> bool {
     matches!(role.trim(), "org_owner" | "org_admin")

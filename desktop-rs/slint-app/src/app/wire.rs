@@ -282,6 +282,10 @@ fn wire_workspace_and_composer(window: &AppWindow) {
     });
     window.bind_stop(|pane| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            if let Some(teammate) = people_view::with(&app, &pane) {
+                people_view::menu::stop_agents(&app, &teammate);
+                return;
+            }
             let session = app.session_of(&pane);
             if session == *app.engine.borrow().selected_session() {
                 commands::run(&app, &window, "stop-agent");
@@ -788,6 +792,8 @@ fn wire_feature_views(state: &Rc<App>, window: &AppWindow) {
     block_view::bind(window);
     form_view::bind(window);
     profile_view::wire(window);
+    people_view::person::wire(window);
+    crate::account_view::wire(window);
     publications_view::wire(window);
     intentions_view::wire(window);
     crate::hubs::wire(window);

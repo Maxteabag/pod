@@ -28,6 +28,12 @@ thread_local! {
     static COMMANDED: Cell<bool> = const { Cell::new(false) };
 }
 
+/// The chat that is written in: the one in the active pane, or beside the
+/// artifact panel while the reader is there.
+pub(crate) fn composer_chat(app: &App) -> Option<clarp_core::chat_key::ChatKey> {
+    composer::chat(app)
+}
+
 /// Whether somebody at this window is the one who acts. Every button and key
 /// is a command too, so without this an agent could speak as its owner.
 pub(crate) fn by_a_person() -> bool {

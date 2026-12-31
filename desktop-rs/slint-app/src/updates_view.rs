@@ -429,6 +429,8 @@ pub fn next_attention(app: &Rc<App>, window: &AppWindow) {
         .unwrap_or_default();
     if !session.is_empty() {
         open_chat(app, window, &session);
+    } else if let Some(teammate) = crate::people_view::list::next_unread(app) {
+        crate::people_view::open(app, window, &teammate);
     }
 }
 

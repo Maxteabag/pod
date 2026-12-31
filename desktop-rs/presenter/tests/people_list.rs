@@ -173,11 +173,46 @@ fn what_is_kept_for_a_chat_says_nobodys_name() {
     assert_eq!(read.put_off_until(&bob, 7, 1), Some(PutOff { until: 0, seq: 7 }));
 
     assert!(!read.wake(&bob, 7, 1), "it still holds");
+    assert!(read.puts_off());
     assert!(read.wake(&bob, 8, 1), "it is over, and is no longer kept");
-    assert!(read.put_off_until(&bob, 7, 1).is_none());
+    assert!(read.put_off_until(&bob, 7, 1).is_none() && !read.puts_off());
     read.pin(&bob, false);
     assert_eq!(read.save(), serde_json::json!({}));
     assert_eq!(Kept::read(None).save(), serde_json::json!({}));
+}
+
+#[test]
+fn what_is_kept_goes_with_the_organization() {
+    let of = |org: &str| ChatKey::Teammate { org: OrgKey::new(org, "http://127.0.0.1:0"), user: UserId::new("bob").unwrap() };
+    let mut kept = Kept::default();
+    kept.pin(&of("org-alpha"), true);
+    kept.pin(&of("org-beta"), true);
+    assert!(kept.forget(&OrgKey::new("org-alpha", "http://127.0.0.1:0")));
+    assert!(!kept.pinned(&of("org-alpha")) && kept.pinned(&of("org-beta")));
+    assert!(!kept.forget(&OrgKey::new("org-alpha", "http://127.0.0.1:0")), "nothing was left");
+}
+
+/// Ctrl+R and the search list the chat one was in last first.
+#[test]
+fn when_a_chat_was_opened_is_kept_without_saying_whose_it_is() {
+    let of = |org: &str| ChatKey::Teammate { org: OrgKey::new(org, "http://127.0.0.1:0"), user: UserId::new("bob").unwrap() };
+    let mut kept = Kept::default();
+    assert_eq!(kept.visited(&of("org-alpha")), 0, "never");
+    kept.visit(&of("org-alpha"), 5_000);
+    kept.visit(&of("org-alpha"), 7_000);
+    assert_eq!(kept.visited(&of("org-alpha")), 7_000);
+    assert_eq!(kept.visited(&of("org-beta")), 0, "somebody else has the same ID there");
+
+    let saved = kept.save();
+    let text = saved.to_string();
+    assert!(!text.contains("bob") && !text.contains("org-alpha"), "{text}");
+    let mut read = Kept::read(Some(&saved));
+    assert_eq!(read.visited(&of("org-alpha")), 7_000);
+    read.pin(&of("org-alpha"), true);
+    read.pin(&of("org-alpha"), false);
+    assert_eq!(read.visited(&of("org-alpha")), 7_000, "a pin that ends takes nothing else with it");
+    assert!(read.forget(&OrgKey::new("org-alpha", "http://127.0.0.1:0")));
+    assert_eq!(read.visited(&of("org-alpha")), 0);
 }
 
 /// An agent's pin and snooze belong to its Host's chat and are kept there.

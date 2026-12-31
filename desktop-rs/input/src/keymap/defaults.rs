@@ -7,6 +7,8 @@ pub enum Guard {
     Attention,
     /// An agent's chat (not a pair room) is open.
     Agent,
+    /// An agent's chat or a teammate's.
+    Chat,
     /// The list has rows.
     Rows,
     /// The composer can send.
@@ -75,7 +77,7 @@ pub(super) fn parent(state: &str) -> Option<&'static str> {
 }
 
 pub(super) fn state(name: &str) -> Vec<Binding> {
-    use Guard::{Agent, Artifact, Artifacts, Attention, Behind, Busy, Folds, LayoutWarning, None as Always, Playing, Queued, Rows, Send, Work};
+    use Guard::{Agent, Artifact, Artifacts, Attention, Behind, Busy, Chat, Folds, LayoutWarning, None as Always, Playing, Queued, Rows, Send, Work};
     let b = binding;
     match name {
         "main" => vec![
@@ -122,15 +124,15 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the chats you snoozed, with when each comes back.
             b("list-snoozed", &[], tr!("Agents: snoozed"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It takes the chat out of Needs you until it gets a new message. Kept on this device.
-            b("snooze-chat", &[], tr!("Snooze chat"), false, Agent, false),
+            b("snooze-chat", &[], tr!("Snooze chat"), false, Chat, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It takes the chat out of Needs you for an hour. Kept on this device.
-            b("snooze-chat-hour", &[], tr!("Snooze chat for an hour"), false, Agent, false),
+            b("snooze-chat-hour", &[], tr!("Snooze chat for an hour"), false, Chat, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It takes the chat out of Needs you until later today. Kept on this device.
-            b("snooze-chat-today", &[], tr!("Snooze chat until later today"), false, Agent, false),
+            b("snooze-chat-today", &[], tr!("Snooze chat until later today"), false, Chat, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It takes the chat out of Needs you until 08:00 tomorrow. Kept on this device.
-            b("snooze-chat-morning", &[], tr!("Snooze chat until morning"), false, Agent, false),
+            b("snooze-chat-morning", &[], tr!("Snooze chat until morning"), false, Chat, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It ends the chat's snooze: it is back in Needs you if it waits for you.
-            b("wake-chat", &[], tr!("Wake chat"), false, Agent, false),
+            b("wake-chat", &[], tr!("Wake chat"), false, Chat, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the rooms where agents talk to each other.
             b("list-rooms", &[], tr!("Agent conversations"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows archived agents so you can restore them.
@@ -138,7 +140,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             // Everything about the open agent, from anywhere, typing
             // included (no text field uses Ctrl+I).
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the open agent's profile: its artifacts and images, files, terminal, voice, plan, prompt history, model and backend.
-            b("agent-profile", &["Ctrl+I"], tr!("Agent profile"), true, Agent, false),
+            b("agent-profile", &["Ctrl+I"], tr!("Agent profile"), true, Chat, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the open chat's queue of waiting messages
             b("manage-queue", &["Ctrl+Alt+Q"], tr!("Message queue"), false, Agent, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It hides the strip of waiting messages above the composer, or shows it again (the setting Show the queue).
@@ -216,7 +218,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("agent-search", &["Ctrl+Shift+E"], tr!("Search chats"), false, Always, false),
             b("model-picker", &["Ctrl+Alt+E"], tr!("Choose model"), false, Agent, false),
             b("workspace-menu", &["Ctrl+Alt+B"], tr!("Workspace menu"), false, Always, false),
-            b("composer-menu", &["Ctrl+Alt+O"], tr!("Add context, files, or modes"), false, Agent, false),
+            b("composer-menu", &["Ctrl+Alt+O"], tr!("Add context, files, or modes"), false, Chat, false),
 
             // i18n: customizable shortcut to show only the active chat transcript
             b("toggle-zen-reading", &["Ctrl+Shift+F11"], tr!("Reading mode"), false, Always, false),
@@ -227,7 +229,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It puts the keyboard on the chat
             b("focus-pane", &["Ctrl+H"], tr!("Chat"), false, Always, false),
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It sends the last message that failed again.
-            b("retry-message", &["Ctrl+Alt+R"], tr!("Retry failed message"), false, Agent, false),
+            b("retry-message", &["Ctrl+Alt+R"], tr!("Retry failed message"), false, Chat, false),
             // i18n: Keys (key context “Chats”): the name of a key's action (noun), in the shortcut bar, Keys help (?) and the key-binding editor. It scrolls the chat to its newest message.
             b("jump-latest", &["Ctrl+End"], tr!("keys" => "Latest"), true, Behind, false),
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It lets Clarp pick the agent for the message
@@ -268,17 +270,17 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It makes every pane the same size.
             b("balance", &["Ctrl+Alt+="], tr!("Balance panes"), false, Always, false),
             b("loaded-skills", &["Ctrl+Alt+I"], tr!("Skills & tools"), false, Agent, false),
-            b("chat-artifacts", &["Ctrl+Alt+A"], tr!("Chat artifacts"), false, Agent, false),
-            b("chat-menu", &["Ctrl+Shift+I"], tr!("Chat menu"), false, Agent, false),
+            b("chat-artifacts", &["Ctrl+Alt+A"], tr!("Chat artifacts"), false, Chat, false),
+            b("chat-menu", &["Ctrl+Shift+I"], tr!("Chat menu"), false, Chat, false),
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the agent's CLI, run by its computer, in a terminal.
             b("agent-terminal", &["Ctrl+Alt+T"], tr!("Terminal"), false, Agent, false),
             // i18n: Keys (key context “Chats”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It ends the open agent's session and frees its agent.
             b("release-agent", &["Ctrl+Shift+R"], tr!("verb" => "Release"), false, Agent, false),
             // Stops the agent from anywhere; the bar names it while it works.
             // i18n: Keys (key context “Chats”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It interrupts what the open agent is doing.
-            b("stop-agent", &["Ctrl+.", "Ctrl+C"], tr!("verb" => "Stop"), false, Agent, false).hinted_while(Busy),
+            b("stop-agent", &["Ctrl+.", "Ctrl+C"], tr!("verb" => "Stop"), false, Chat, false).hinted_while(Busy),
             // i18n: Keys (key context “Chats”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It records your voice and sends it to the open agent.
-            b("talk", &["Ctrl+Shift+Space"], tr!("verb" => "Talk"), false, Agent, false),
+            b("talk", &["Ctrl+Shift+Space"], tr!("verb" => "Talk"), false, Chat, false),
             // Link hints, from the composer too.
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It numbers the links on screen; type a number to open one.
             b("link-hints", &["Ctrl+L"], tr!("Open a link"), false, Always, false),
@@ -295,7 +297,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             // i18n: Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It puts the keyboard on the chat
             b("focus-pane", &["H", "Ctrl+H"], tr!("Chat"), false, Always, false),
             // i18n: Keys (key context “Chat and explorer”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It puts the keyboard in the composer to type
-            b("focus-composer", &["I"], tr!("verb" => "Insert"), false, Agent, false),
+            b("focus-composer", &["I"], tr!("verb" => "Insert"), false, Chat, false),
             // The keys that matter where the keyboard is; never in a text
             // field, where ? types.
             // i18n: Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the keys that matter where the keyboard is, your own bindings included.
@@ -369,7 +371,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("balance", &["Alt+=", "Ctrl+Alt+=", "Ctrl+Shift+="], tr!("Balance panes"), false, Always, false),
             // Slint's rich text cannot be selected: the chat as plain text.
             // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the open chat as plain text to select from with the mouse or Shift+arrows and copy with Ctrl+C; a message's own select icon shows just that message.
-            b("select-text", &["V"], tr!("Select text"), false, Agent, false),
+            b("select-text", &["V"], tr!("Select text"), false, Chat, false),
             // Conversation view (#702): W opens or folds the work of the
             // message the keyboard is on (or the latest turn's), as a click
             // on its wrench or a right-click does; C shows the chat the
@@ -612,6 +614,8 @@ pub const STATES: &[&str] = &["root", "main", "workspace", "navigation", "pane",
 pub struct Facts {
     pub attention: bool,
     pub agent: bool,
+    /// The open chat is with a person.
+    pub teammate: bool,
     pub rows: bool,
     pub can_send: bool,
     pub busy: bool,
@@ -631,6 +635,7 @@ impl Facts {
             Guard::None => true,
             Guard::Attention => self.attention,
             Guard::Agent => self.agent,
+            Guard::Chat => self.agent || self.teammate,
             Guard::Rows => self.rows,
             Guard::Send => self.can_send,
             Guard::Busy => self.busy,

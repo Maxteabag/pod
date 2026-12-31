@@ -131,8 +131,10 @@ export global AccountBridge {
     in property <[AccountResult]> results;
     // Devices signed in as the member that wait for a yes from this one.
     in property <[AccountDevice]> devices;
-    // This computer waits for a yes from another device.
+    // This computer waits for a yes from another device, or there is none
+    // that could give it.
     in property <string> waiting;
+    in property <bool> fresh-offered;
     in property <string> device-problem;
     // The organization a press on Leave asks about ("" none), and what it says.
     in property <string> leaving;

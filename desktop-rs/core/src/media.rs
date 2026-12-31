@@ -176,6 +176,59 @@ pub fn square_portrait(bytes: &[u8]) -> Option<Vec<u8>> {
     png(&square.into_rgba8())
 }
 
+/// The largest photo that is taken apart for a profile, in pixels.
+const PROFILE_SOURCE_PIXELS: u64 = 100_000_000;
+const PROFILE_SIDE: u32 = 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoPicture {
+    /// The file is none, or of a kind that is not read here.
+    Unreadable,
+    TooLarge,
+}
+
+/// The upright square in the middle of a photo, for somebody's profile, and
+/// its type. It is made of the photo's pixels only: where and when it was
+/// taken stays on this computer.
+pub fn profile_picture(file: &[u8]) -> Result<(&'static str, Vec<u8>), NoPicture> {
+    use image::codecs::jpeg::JpegEncoder;
+    use image::metadata::Orientation;
+    use image::{DynamicImage, ImageDecoder, ImageError, ImageReader, Limits};
+
+    let refusal = |error: ImageError| match error {
+        ImageError::Limits(_) => NoPicture::TooLarge,
+        _ => NoPicture::Unreadable,
+    };
+    let format = format_of(file).ok_or(NoPicture::Unreadable)?;
+    let mut reader = ImageReader::with_format(std::io::Cursor::new(file), format);
+    let mut limits = Limits::no_limits();
+    limits.max_alloc = Some(PROFILE_SOURCE_PIXELS * 8);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder().map_err(refusal)?;
+    let (width, height) = decoder.dimensions();
+    if u64::from(width) * u64::from(height) > PROFILE_SOURCE_PIXELS {
+        return Err(NoPicture::TooLarge);
+    }
+    let side = width.min(height);
+    if side == 0 {
+        return Err(NoPicture::Unreadable);
+    }
+    let turned = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let whole = DynamicImage::from_decoder(decoder).map_err(refusal)?;
+    // The middle stays the middle however it is turned.
+    let mut square = whole.crop_imm((width - side) / 2, (height - side) / 2, side, side);
+    if side > PROFILE_SIDE {
+        square = square.resize_exact(PROFILE_SIDE, PROFILE_SIDE, image::imageops::FilterType::Lanczos3);
+    }
+    square.apply_orientation(turned);
+    if square.color().has_alpha() {
+        return png(&square.into_rgba8()).map(|made| ("image/png", made)).ok_or(NoPicture::Unreadable);
+    }
+    let mut made = Vec::new();
+    JpegEncoder::new_with_quality(&mut made, 90).encode_image(&square.into_rgb8()).map_err(refusal)?;
+    Ok(("image/jpeg", made))
+}
+
 /// An image as PNG.
 pub fn png(image: &image::RgbaImage) -> Option<Vec<u8>> {
     let mut png = Vec::new();

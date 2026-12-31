@@ -1,6 +1,9 @@
 //! Who one is in an organization, and the devices one is signed in on.
 
+use clarp_core::attachments;
 use clarp_core::org_client::{OrgDevice, OrgFailure, OrgKey, OrgProfile, ProfileChange, check_bio, check_name};
+
+use clarp_core::tr;
 
 use super::{Link, People, PeopleChange};
 
@@ -13,6 +16,17 @@ pub struct Account {
     pub upload: Option<(u64, u64)>,
     pub picture_problem: Option<String>,
     pub device_problem: Option<String>,
+}
+
+/// Why there is no profile to change in an organization.
+fn nothing_to_change(link: Link) -> String {
+    match link {
+        Link::SignedOut => OrgFailure::SignedOut.sentence(),
+        Link::Removed => OrgFailure::removed().sentence(),
+        // i18n: Account page, why the profile can't be saved in one organization: it runs a version without profiles (sentence)
+        Link::Outdated => tr!("It needs an update before you can have a profile there."),
+        Link::Connecting | Link::Connected | Link::Offline => OrgFailure::Unreachable.sentence(),
+    }
 }
 
 impl People {
@@ -57,22 +71,31 @@ impl People {
         let ready = match (checked, &org.profile) {
             _ if org.account.saving => return,
             (Err(rule), _) => Err(rule),
-            (Ok(_), None) => Err(OrgFailure::Unreachable.sentence()),
-            (Ok(_), _) if org.client.is_none() => Err(OrgFailure::SignedOut.sentence()),
-            (Ok(change), Some(profile)) => Ok((change, profile.member.revision)),
+            (Ok(change), Some(profile)) if org.client.is_some() => Ok((change, profile.member.revision)),
+            _ => Err(nothing_to_change(org.link)),
         };
         org.account.problem = None;
         match ready {
-            Err(problem) => org.account.problem = Some(problem),
+            Err(problem) => {
+                org.next_picture = None;
+                org.account.problem = Some(problem);
+            }
             Ok((change, revision)) => {
                 org.account.saving = true;
                 self.ask(at, |client| async move { client.change_profile(&change, revision).await }, |people, at, answer| {
-                    let account = &mut people.orgs[at].account;
-                    account.saving = false;
+                    let org = &mut people.orgs[at];
+                    org.account.saving = false;
+                    let picture = org.next_picture.take();
                     match answer {
-                        Ok(profile) => people.take_profile(at, profile),
+                        Ok(profile) => {
+                            let key = org.key.clone();
+                            people.take_profile(at, profile);
+                            if let Some(picture) = picture {
+                                people.set_picture(&key, &attachments::content_type("", &picture), picture.to_vec());
+                            }
+                        }
                         Err(failure) => {
-                            account.problem = Some(failure.sentence());
+                            org.account.problem = Some(failure.sentence());
                             if failure.is("stale_revision") {
                                 people.read_profile(at);
                             }
@@ -83,6 +106,30 @@ impl People {
             }
         }
         self.tell(PeopleChange::Account);
+    }
+
+    /// Gives all organizations what the person has in `key`: this name, these
+    /// words and the picture, where there is one. How it went is in the
+    /// account of each. The picture waits for the name, since either is saved
+    /// against the profile as it is then.
+    pub fn save_everywhere(&mut self, key: &OrgKey, change: ProfileChange) {
+        let Some(at) = self.at(key) else { return };
+        let mine = &self.orgs[at];
+        let shown = mine.profile.as_ref().is_some_and(|profile| profile.member.picture.is_some());
+        let picture = self.picture(key, &mine.me).map(|picture| picture.bytes);
+        for other in 0..self.orgs.len() {
+            let org = &mut self.orgs[other];
+            org.account.picture_problem = None;
+            if other != at {
+                org.next_picture.clone_from(&picture);
+                if shown && picture.is_none() {
+                    // i18n: Account page, "Use this in all my organizations" while the picture itself is still being read
+                    org.account.picture_problem = Some(tr!("The picture isn’t here yet. Try again."));
+                }
+            }
+            let there = org.key.clone();
+            self.save_profile(&there, change.clone());
+        }
     }
 
     /// Takes a picture that is square already.

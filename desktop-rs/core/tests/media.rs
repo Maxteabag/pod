@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use clarp_core::media::{
-    PORTRAIT_SOURCE_MAX, avatar_url, device_side, is_sized_portrait, media_asset_id, mime, pair_portrait, portrait_cache_path, resolve_media_markdown,
+    NoPicture, PORTRAIT_SOURCE_MAX, avatar_url, device_side, is_sized_portrait, media_asset_id, mime, pair_portrait, portrait_cache_path, profile_picture, resolve_media_markdown,
     ring_mask, round_portrait, sized_portrait_path, spinner_mask, square_portrait,
 };
 
@@ -102,6 +102,57 @@ fn the_cached_source_is_the_hosts_portrait_cropped_square_at_full_resolution() {
         let square = image::load_from_memory(&square_portrait(&encoded).unwrap_or_else(|| panic!("{format:?} portrait"))).unwrap();
         assert_eq!((square.width(), square.height()), (240, 240), "{format:?}");
     }
+}
+
+/// A photo as a phone takes it: lying on its side, with a note of how it was
+/// held and of the place.
+fn photo(width: u32, height: u32, orientation: u8) -> Vec<u8> {
+    let half = image::RgbImage::from_fn(width, height, |x, _| if x < width / 2 { image::Rgb([220, 20, 20]) } else { image::Rgb([20, 20, 220]) });
+    let mut jpeg = Vec::new();
+    half.write_to(&mut std::io::Cursor::new(&mut jpeg), image::ImageFormat::Jpeg).unwrap();
+    let mut note = b"Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0".to_vec();
+    note.extend([orientation, 0, 0, 0, 0, 0, 0]);
+    note.extend(b"taken at home");
+    let length = u16::try_from(note.len() + 2).unwrap().to_be_bytes();
+    [&jpeg[..2], b"\xff\xe1", &length, &note, &jpeg[2..]].concat()
+}
+
+#[test]
+fn a_photo_for_a_profile_is_an_upright_square_and_tells_no_place() {
+    let taken = photo(600, 400, 6);
+    let (kind, made) = profile_picture(&taken).unwrap();
+    assert_eq!(kind, "image/jpeg");
+    let square = image::load_from_memory(&made).unwrap().to_rgb8();
+    assert_eq!(square.dimensions(), (400, 400));
+    let (top, bottom) = (square.get_pixel(200, 20), square.get_pixel(200, 380));
+    assert!(top[0] > 150 && top[2] < 100, "it was held upright: {top:?}");
+    assert!(bottom[2] > 150 && bottom[0] < 100, "{bottom:?}");
+    let has = |bytes: &[u8]| bytes.windows(13).any(|part| part == b"taken at home");
+    assert!(has(&taken) && !has(&made));
+
+    let (_, small) = profile_picture(&photo(3000, 2000, 1)).unwrap();
+    let small = image::load_from_memory(&small).unwrap();
+    assert_eq!((small.width(), small.height()), (1024, 1024));
+}
+
+#[test]
+fn a_picture_with_holes_keeps_them_and_what_is_no_picture_is_refused() {
+    let clear = image::RgbaImage::from_pixel(60, 40, image::Rgba([10, 120, 200, 0]));
+    let (kind, made) = profile_picture(&png(&clear)).unwrap();
+    assert_eq!(kind, "image/png");
+    assert_eq!(image::load_from_memory(&made).unwrap().to_rgba8().get_pixel(5, 5)[3], 0);
+    assert_eq!(profile_picture(b"notes about bob"), Err(NoPicture::Unreadable));
+    assert_eq!(profile_picture(b"\xff\xd8\xff broken"), Err(NoPicture::Unreadable));
+    // A small file can claim to fill the memory.
+    let mut vast = png(&clear);
+    vast[16..24].copy_from_slice(&[0, 1, 0, 0, 0, 1, 0, 0]);
+    let checksum = crc(&vast[12..29]);
+    vast[29..33].copy_from_slice(&checksum.to_be_bytes());
+    assert_eq!(profile_picture(&vast), Err(NoPicture::TooLarge));
+}
+
+fn crc(bytes: &[u8]) -> u32 {
+    !bytes.iter().fold(u32::MAX, |crc, byte| (0..8).fold(crc ^ u32::from(*byte), |crc, _| (crc >> 1) ^ (0xedb8_8320 & 0u32.wrapping_sub(crc & 1))))
 }
 
 #[test]

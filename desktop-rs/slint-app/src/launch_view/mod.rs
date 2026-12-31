@@ -4,6 +4,7 @@
 //! owns the Slint timers, bridge writes, and engine mutations.
 
 mod instant;
+mod people;
 mod start;
 mod wire;
 
@@ -14,6 +15,7 @@ pub use instant::{
     open_instant, pick_instant_folder, set_instant_backend, set_instant_effort,
     set_instant_model,
 };
+pub(crate) use people::people_changed;
 pub use start::{leave_start, open_start_agent, refresh_start_host};
 
 use instant::{
@@ -37,7 +39,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::commands::{close_overlay, open_overlay};
 use crate::model_sync::sync_strings;
-use crate::{App, AppWindow, ContactCard, DirRow, LaunchHub, ProviderChip, pump_now};
+use crate::{App, AppWindow, DirRow, LaunchHub, ProviderChip, pump_now};
 
 // i18n-screen: new session
 
@@ -80,7 +82,7 @@ fn strings(rows: impl IntoIterator<Item = String>) -> ModelRc<SharedString> {
 }
 
 pub(super) fn select_first(engine: &Engine, state: &mut HubState) {
-    state.selected_key = presenter::hub_rows(engine, &state.query, state.show_all)
+    state.selected_key = presenter::hub_rows(engine, state)
         .first()
         .map(|r| r.key.clone())
         .unwrap_or_default();
@@ -252,6 +254,7 @@ pub fn open_hub(app: &Rc<App>, window: &AppWindow) {
     });
     sync_host_default_directory(app);
     app.engine.borrow_mut().clear_error();
+    people::begin(app);
     hub(|s| select_first(&app.engine.borrow(), s));
     let globals = window.global::<LaunchHub>();
     globals.set_query("".into());
@@ -372,6 +375,10 @@ fn confirm(app: &Rc<App>, window: &AppWindow) {
     let Some(row) = hub(|s| presenter::selected_row(&*app.engine.borrow(), s)) else {
         return;
     };
+    if row.team {
+        people::open(app, window, &row.key);
+        return;
+    }
     if row.in_chat {
         app.engine.borrow_mut().select(&Session::new(&row.session));
         crate::app::events::pump_opened(app, &row.session);
@@ -407,7 +414,7 @@ pub(super) fn step_provider(app: &Rc<App>, window: &AppWindow, index: i64) {
 
 fn move_selection(app: &Rc<App>, window: &AppWindow, delta: i32) {
     hub(|s| {
-        let rows = presenter::hub_rows(&*app.engine.borrow(), &s.query, s.show_all);
+        let rows = presenter::hub_rows(&*app.engine.borrow(), s);
         if rows.is_empty() {
             s.selected_key.clear();
             return;
@@ -488,19 +495,10 @@ pub(super) fn show(app: &App, window: &AppWindow) {
     globals.set_empty_text(vm.empty_text.into());
     globals.set_confirm_label(vm.confirm_label.into());
     globals.set_can_confirm(vm.can_confirm);
-    globals.set_rows(model(
-        vm.rows
-            .into_iter()
-            .map(|r| ContactCard {
-                key: r.key.into(),
-                name: r.name.into(),
-                subtitle: r.subtitle.into(),
-                initial: r.initial.into(),
-                in_chat: r.in_chat,
-                ..ContactCard::default()
-            })
-            .collect(),
-    ));
+    globals.set_people_offered(hub(|s| s.people_offered));
+    globals.set_person_chosen(vm.person_chosen);
+    people::show_note(app, window, vm.people_note);
+    globals.set_rows(model(vm.rows.into_iter().map(|row| people::card(app, row)).collect()));
     globals.set_error(vm.error.into());
 }
 

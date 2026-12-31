@@ -125,8 +125,9 @@ fn facts(app: &App, window: &AppWindow) -> Facts {
     let engine = app.engine.borrow();
     let selected = engine.selected_session();
     Facts {
-        attention: !crate::triage::attention_queue(&engine).is_empty(),
+        attention: !crate::triage::attention_queue(&engine).is_empty() || crate::people_view::list::next_unread(app).is_some(),
         agent: !selected.is_empty() && !selected.starts_with("pair:"),
+        teammate: engine.panes().active_chat().is_some_and(clarp_core::chat_key::ChatKey::is_teammate),
         rows: window.get_chats().row_count() > 0,
         can_send: engine.can_send(selected),
         // The Host's word, or its live items' while they say it works.

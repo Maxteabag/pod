@@ -1,0 +1,133 @@
+//! What the Account page says of the organizations one belongs to.
+
+use std::time::Duration;
+
+use clarp_core::org_client::OrgDevice;
+use clarp_engine::people::{Account, Link};
+use clarp_presenter::people::{Outcome, belongs, leaving, new_devices, outcome, profile_note, starts_fresh, waiting};
+
+const LONG: Duration = Duration::from_secs(60);
+const BRIEF: Duration = Duration::from_secs(1);
+
+fn state(link: Link, since: Duration) -> (String, bool, bool) {
+    let said = belongs(link, since, false);
+    (said.state, said.trouble, said.signed_out)
+}
+
+#[test]
+fn each_organization_says_how_it_stands() {
+    for (link, since, text, trouble, signed_out) in [
+        (Link::Connected, BRIEF, "Connected", false, false),
+        (Link::Connecting, BRIEF, "Connecting…", false, false),
+        (Link::Connecting, LONG, "Offline", true, false),
+        // One that comes back at once was no loss.
+        (Link::Offline, BRIEF, "Connected", false, false),
+        (Link::Offline, LONG, "Offline", true, false),
+        (Link::SignedOut, BRIEF, "Signed out", true, true),
+        (Link::Outdated, BRIEF, "Needs an update", true, false),
+        (Link::Removed, BRIEF, "Removed", true, false),
+    ] {
+        assert_eq!(state(link, since), (text.into(), trouble, signed_out), "{link:?} {since:?}");
+    }
+}
+
+/// Everything but the chats works on a computer that is not allowed yet.
+#[test]
+fn a_computer_that_waits_says_so_where_it_is_connected() {
+    let waiting = belongs(Link::Connected, LONG, true);
+    assert_eq!((waiting.state.as_str(), waiting.trouble), ("Waiting for a yes", true));
+    assert_eq!(belongs(Link::SignedOut, LONG, true).state, "Signed out");
+}
+
+#[test]
+fn a_profile_can_be_changed_where_the_organization_answers() {
+    let note = |link, since| profile_note("org-alpha", link, since);
+    assert_eq!(note(Link::Connected, LONG), None);
+    assert_eq!(note(Link::Offline, BRIEF), None, "one that comes back at once was no loss");
+    for (link, text) in [
+        (Link::Offline, "Can’t reach org-alpha. You can change your profile when it is back."),
+        (Link::Connecting, "Can’t reach org-alpha. You can change your profile when it is back."),
+        (Link::SignedOut, "Sign in to org-alpha again to change your profile."),
+        (Link::Outdated, "org-alpha needs an update before you can have a profile there."),
+        (Link::Removed, "You don’t belong to org-alpha any more."),
+    ] {
+        assert_eq!(note(link, LONG).as_deref(), Some(text), "{link:?}");
+    }
+}
+
+/// Somebody who signs in again is on a new device. Without another one to
+/// allow it, what was said before stays closed.
+#[test]
+fn leaving_says_what_goes_and_what_cannot_come_back() {
+    let (desktop, phone) = (device("desktop", "app", true, true), device("phone", "app", false, true));
+    let host = device("workstation", "host", false, true);
+    let said = |link, devices: &[OrgDevice]| leaving("org-alpha", link, devices);
+    let usual = said(Link::Connected, &[desktop.clone(), phone.clone()]);
+    assert_eq!(usual, "This signs you out of org-alpha on this computer and removes your chats and drafts there from it. You stay a member.");
+    let last = said(Link::Connected, &[desktop.clone(), host.clone()]);
+    assert!(last.starts_with(&usual) && last.ends_with("If you sign in again, you start without them."), "{last}");
+    let waits = device("desktop", "app", true, false);
+    assert_eq!(said(Link::Connected, &[waits, host]), usual, "it never could open them");
+    assert_eq!(said(Link::Offline, &[]), usual, "nobody knows");
+    assert_eq!(said(Link::Removed, &[desktop]), "This takes org-alpha off this computer.");
+}
+
+// ---- one profile in all of them
+
+#[test]
+fn every_organization_has_a_result_of_its_own() {
+    let said = |account: Account| outcome("org-beta", &account);
+    assert_eq!(said(Account::default()), Outcome { text: "Saved in org-beta.".into(), failed: false });
+    assert_eq!(said(Account { saving: true, ..Account::default() }).text, "Saving in org-beta…");
+    assert_eq!(said(Account { upload: Some((1, 2)), ..Account::default() }).text, "Saving in org-beta…");
+    let refused = said(Account { problem: Some("A name has 1 to 80 visible characters.".into()), ..Account::default() });
+    assert_eq!(refused, Outcome { text: "org-beta: A name has 1 to 80 visible characters.".into(), failed: true });
+    let picture = said(Account { picture_problem: Some("Choose a JPEG, PNG or WebP picture.".into()), ..Account::default() });
+    assert_eq!((picture.text.as_str(), picture.failed), ("org-beta: Choose a JPEG, PNG or WebP picture.", true));
+    let half = said(Account { saving: true, picture_problem: Some("No.".into()), ..Account::default() });
+    assert!(!half.failed, "it is not over yet");
+}
+
+// ---- devices
+
+fn device(id: &str, kind: &str, current: bool, approved: bool) -> OrgDevice {
+    OrgDevice {
+        id: id.into(),
+        name: format!("{id} name"),
+        kind: kind.into(),
+        current,
+        approved,
+        private_from_ms: approved.then_some(0),
+        created_at: 1_767_225_600_000,
+    }
+}
+
+#[test]
+fn a_new_device_is_asked_about_on_one_that_is_allowed() {
+    let phone = device("phone", "app", false, false);
+    let host = device("workstation", "host", false, false);
+    let listed = new_devices(&[device("desktop", "app", true, true), phone.clone(), host.clone()]);
+    assert_eq!(listed.len(), 1, "a computer that only runs agents is let into a chat with one of them");
+    assert_eq!((listed[0].id.as_str(), listed[0].name.as_str()), ("phone", "phone name"));
+    assert!(!listed[0].note.is_empty(), "and since when");
+    assert!(new_devices(&[device("desktop", "app", true, false), phone]).is_empty(), "this one has to wait itself");
+}
+
+/// The organization refuses it while there is a device that could say yes.
+#[test]
+fn starting_without_the_older_messages_needs_there_to_be_no_other_device() {
+    let waiting = device("desktop", "app", true, false);
+    assert!(starts_fresh(std::slice::from_ref(&waiting)));
+    assert!(starts_fresh(&[waiting.clone(), device("tablet", "app", false, false), device("workstation", "host", false, true)]));
+    assert!(!starts_fresh(&[waiting.clone(), device("phone", "app", false, true)]));
+    assert!(!starts_fresh(&[device("desktop", "app", true, true)]), "it reads everything already");
+    assert!(!starts_fresh(&[]), "nothing was heard yet");
+}
+
+#[test]
+fn a_computer_that_waits_is_told_what_helps() {
+    let desktop = device("desktop", "app", true, false);
+    assert_eq!(waiting(&[desktop.clone(), device("phone", "app", false, true)]), "Allow this computer on another of your devices to see your direct messages.");
+    let alone = waiting(&[desktop]);
+    assert!(alone.contains("without the older messages"), "{alone}");
+}

@@ -416,6 +416,9 @@ fn rows_for_scope(
 ) -> Vec<SettingRow> {
     let settings = crate::catalogue::settings();
     let mut rows = Vec::new();
+    if scope == SettingScope::Client && matches!(category, "" | "all") {
+        rows.extend(crate::app().and_then(|app| crate::account_view::setting(&app)));
+    }
     if scope == SettingScope::Host && matches!(category, "" | "all")
         && expand_all
     {

@@ -138,6 +138,27 @@ fn a_teammate_in_a_pane_is_no_chat_on_a_host() {
 }
 
 #[test]
+fn an_organization_that_was_left_leaves_no_pane_behind() {
+    let mut panes = PaneTree::new();
+    panes.set_active_chat(&teammate("org-alpha", "usr_bob"));
+    panes.split_active("vertical", &teammate("org-beta", "usr_bob"));
+    panes.split_active("vertical", &agent("agent-alice"));
+    panes.create_workspace("Second");
+    panes.set_active_chat(&teammate("org-alpha", "usr_carol"));
+    let first = panes.workspaces()[0]["id"].as_str().unwrap().to_owned();
+    let beta = OrgKey::new("org-beta", "https://org-beta.example.test");
+    panes.take_signals();
+    panes.leave_organizations(|_| true);
+    assert!(panes.take_signals().is_empty(), "nothing was left");
+    panes.leave_organizations(|org| *org == beta);
+    assert_eq!(panes.active_content(), &Content::Empty);
+    assert!(!panes.take_signals().is_empty());
+    panes.switch_workspace(&first);
+    let shown: Vec<_> = panes.view_layout().into_iter().filter(|pane| pane.shown).map(|pane| pane.content).collect();
+    assert_eq!(shown, [Content::Empty, Content::Chat(teammate("org-beta", "usr_bob")), Content::Chat(agent("agent-alice"))]);
+}
+
+#[test]
 fn a_late_roster_never_takes_a_pane_from_a_teammate() {
     let mut panes = PaneTree::new();
     panes.set_active_chat(&teammate("org-alpha", "usr_bob"));

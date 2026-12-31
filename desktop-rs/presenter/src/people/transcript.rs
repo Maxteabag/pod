@@ -55,15 +55,21 @@ pub fn rows<'a>(talk: &Talk, beside: &Beside<'_>, title: impl Fn(&str) -> Option
         let at = rows.iter().position(|row| row.message.timestamp >= since).unwrap_or(rows.len());
         // Where it belongs is above what is read here.
         if !rows.is_empty() && (at > 0 || !conversation.has_more()) {
-            rows.insert(at, present(at, new_device(beside.name, since)));
+            rows.insert(at, present(at, new_device_line(beside.name, since)));
         }
     }
     rows
 }
 
-fn new_device(name: &str, since: String) -> Message {
+/// Said where somebody signed in as the teammate and none of their devices
+/// confirmed it.
+pub(super) fn new_device(name: &str) -> String {
     // i18n: a line in the chat with a teammate, where they began to write from another device; {} is the person's name
-    let text = tr!("{} is using a new device that no earlier device confirmed.", name);
+    tr!("{} is using a new device that no earlier device confirmed.", name)
+}
+
+fn new_device_line(name: &str, since: String) -> Message {
+    let text = new_device(name);
     Message {
         id: format!("new-device-{since}"),
         role: "system".into(),

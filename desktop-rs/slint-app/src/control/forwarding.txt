@@ -111,7 +111,9 @@ Intentions.close - void sheet.dismiss
 JobRow.cancel string void ui.updates.cancel_job
 JobRow.output string void ui.updates.job_output
 JoinForm.closed - void window.pointer
+KeyButton.clicked - void window.pointer
 KeyHint.clicked - void window.pointer
+KeyToggle.toggled bool void window.pointer
 KeymapEditor.clicked string void ui.keymap.clicked
 KeymapEditor.context_chosen int void ui.keymap.context_chosen
 KeymapEditor.done - void sheet.dismiss
@@ -252,6 +254,7 @@ Switcher.moved int void ui.appwindow.switcher_moved
 Switcher.tab_chosen int void ui.appwindow.switcher_tab_chosen
 TabPill.clicked - void window.pointer
 TextButton.clicked - void window.pointer
+Thing.opened - void window.pointer
 TipButton.clicked - void window.pointer
 TipButton.context - void window.pointer
 ToggleRow.toggled bool void window.pointer

@@ -14,6 +14,7 @@
 #![cfg_attr(all(windows, not(feature = "e2e")), windows_subsystem = "windows")]
 #![cfg_attr(not(feature = "e2e"), allow(dead_code))]
 
+mod account_view;
 mod agent_terminal;
 mod app;
 mod app_update;

@@ -37,7 +37,7 @@ pub(super) fn switcher_check(out: String) {
         })),
         ("matching roster", Box::new(|app, _, _| {
             let engine = app.engine.borrow();
-            if crate::switcher::agents(&engine, "artifact").len() != 3 || engine.matching_contacts("artifact").is_empty() {
+            if crate::switcher::chats(&engine, Vec::new(), "artifact").len() != 3 || engine.matching_contacts("artifact").is_empty() {
                 return false;
             }
             drop(engine);

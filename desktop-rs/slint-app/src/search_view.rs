@@ -21,11 +21,12 @@ use std::time::{Duration, Instant};
 
 use clarp_core::chat_key::ChatKey;
 use clarp_core::chat_key::Session;
-use clarp_core::message_search::Source;
+use clarp_core::message_search::{Segment, Source};
 use clarp_engine::Engine;
 use clarp_engine::search::SearchResults;
 use slint::Model;
 
+use crate::people_view::find as people_find;
 use crate::switcher::Item;
 use crate::{App, pump_now};
 
@@ -117,6 +118,9 @@ fn command(target: &str, label: String) -> Item {
     }
 }
 
+/// When a row was said that stands under all others.
+const LAST: i64 = i64::MIN;
+
 const SEPARATOR: char = '\u{1f}';
 
 /// A single callback target for a message in a specific chat.
@@ -136,24 +140,29 @@ fn escape(text: &str) -> String {
     escaped
 }
 
+/// The words around a match as Markdown, what matches in bold.
+pub(crate) fn marked(snippet: &[Segment]) -> String {
+    snippet.iter().map(|s| if s.mark { format!("**{}**", escape(&s.text)) } else { escape(&s.text) }).collect()
+}
+
 /// The results of `query` as switcher rows (their detail is the snippet,
-/// as Markdown with the matches in bold).
-pub fn items(engine: &mut Engine, query: &str, limit: usize) -> (Vec<Item>, SearchResults) {
+/// as Markdown with the matches in bold), each with when it was said.
+pub fn items(engine: &mut Engine, query: &str, limit: usize) -> (Vec<(i64, Item)>, SearchResults) {
     let results = engine.search_messages(query, limit);
     let now = chrono::Local::now();
     let items = results
         .hits
         .iter()
         .map(|hit| {
-            let snippet: String = hit.snippet.iter().map(|s| if s.mark { format!("**{}**", escape(&s.text)) } else { escape(&s.text) }).collect();
+            let snippet = marked(&hit.snippet);
             let when = clarp_core::time_format::chat_stamp(hit.epoch_ms, &now);
             let who = who(&hit.role);
             // i18n: search page, a found message's line: marks a message found only in this computer's saved copy of the chat (adjective)
             let cached = if hit.source == Source::Cache { format!(", {}", clarp_core::tr!("search.hit_cached" => "cached")) } else { String::new() };
-            Item::message(message_target(&hit.session, &hit.id), format!("{}, {who}, {when}{cached}", engine.chat_name(&hit.session)), snippet)
+            (hit.epoch_ms, Item::message(message_target(&hit.session, &hit.id), format!("{}, {who}, {when}{cached}", engine.chat_name(&hit.session)), snippet))
         })
         .collect();
-    let mut items: Vec<Item> = items;
+    let mut items: Vec<(i64, Item)> = items;
     // The open chat holds older messages than this computer loaded: one
     // row loads them, and the search runs again over them.
     let selected = engine.selected_session().to_owned();
@@ -168,7 +177,7 @@ pub fn items(engine: &mut Engine, query: &str, limit: usize) -> (Vec<Item>, Sear
             // i18n: search page, row (an action) that loads the open chat's older messages to search them too; {} is the chat's name
             clarp_core::tr!("search.load_older_of" => "Load older messages of {}", name)
         };
-        items.push(command(LOAD_OLDER, label));
+        items.push((LAST, command(LOAD_OLDER, label)));
     }
     (items, results)
 }
@@ -199,13 +208,16 @@ thread_local! {
 
 /// The switcher opened: the next words are asked afresh.
 pub fn forget_asked() {
+    people_find::forget_asked();
     ASKED.with(|a| a.borrow_mut().clear());
     ASK_TIMER.with(|t| t.borrow_mut().take());
 }
 
-/// Asks the Hosts for `query` once the typing pauses (`DEBOUNCE`); empty
-/// words clear their results at once. Nothing on Hosts without the feature.
+/// Asks the organizations and the Hosts for `query` once the typing pauses
+/// (`DEBOUNCE`); empty words clear their results at once. Nothing on Hosts
+/// without the feature.
 pub fn ask(app: &App, query: &str) {
+    people_find::ask(app, query, true);
     if !app.engine.borrow().host_search_offered() {
         return;
     }
@@ -235,6 +247,9 @@ pub fn ask(app: &App, query: &str) {
 /// the switcher stays open.
 pub fn load_more(app: &Rc<App>) {
     app.engine.borrow_mut().search_host_more();
+    if let Some(window) = crate::window() {
+        people_find::load_more(app, &window);
+    }
     pump_now(app);
 }
 
@@ -256,45 +271,23 @@ fn who(role: &str) -> String {
     }
 }
 
-/// Message search's rows for `query`: the Hosts' hits where they search,
-/// else (and until they answer) what this computer holds.
-pub fn found(engine: &mut Engine, query: &str) -> Found {
-    if !engine.host_search_offered() {
-        let (items, results) = items(engine, query, LIMIT);
-        let empty = if query.trim().is_empty() { String::new() } else { no_results() };
-        return Found { items, note: note(&results), empty };
-    }
-    let results = engine.host_search_results();
-    let words = query.trim();
-    if words.is_empty() {
-        return Found { items: Vec::new(), note: String::new(), empty: String::new() };
-    }
-    let answered = results.query == words && results.answered;
-    // The primary cannot search but a paired Host can: its chats are
-    // searched as this computer holds them.
-    let primary_local = !engine.host_search_offered_for("");
-    let local = |engine: &mut Engine| -> Vec<Item> { items(engine, query, LIMIT).0.into_iter().filter(|i| i.target != LOAD_OLDER).collect() };
-    if !answered {
-        // Until the Hosts answer the words: what this computer holds.
-        return Found { items: local(engine), note: String::new(), empty: searching() };
-    }
-    let now = chrono::Local::now();
-    let mut items: Vec<Item> = results
-        .hits
-        .iter()
-        .map(|hit| {
-            let snippet: String = hit.snippet.iter().map(|s| if s.mark { format!("**{}**", escape(&s.text)) } else { escape(&s.text) }).collect();
-            let when = clarp_core::time_format::chat_stamp(hit.epoch_ms, &now);
-            let who = who(&hit.role);
-            let known = engine.chat_name(&hit.session);
-            let name = if (known == hit.session || known.is_empty()) && !hit.name.is_empty() { hit.name.clone() } else { known };
-            let badge = if results.hosts > 1 { engine.host_badge(&hit.session) } else { String::new() };
-            let badge = if badge.is_empty() { badge } else { format!(", {badge}") };
-            Item::message(message_target(&hit.session, &hit.message_id), format!("{name}, {who}, {when}{badge}"), snippet)
-        })
-        .collect();
-    if results.more {
-        let label = if results.pending {
+/// What agents' chats have, and whether there is more of it: None for no
+/// more, else whether that is on its way.
+struct Hosts {
+    rows: Vec<(i64, Item)>,
+    more: Option<bool>,
+    note: String,
+    searching: bool,
+}
+
+/// Message search's rows for `query`, from agents' and teammates' chats.
+pub fn found(app: &App, query: &str) -> Found {
+    let hosts = hosts(&mut app.engine.borrow_mut(), query);
+    let people = people_find::messages(app, query);
+    let mut items = newest_first(hosts.rows, people.rows);
+    let loading = hosts.more == Some(true) || people.searching && !items.is_empty();
+    if hosts.more.is_some() || people.more {
+        let label = if loading {
             // i18n: search page, last row while older matches from every chat load
             clarp_core::tr!("search.loading_more" => "Loading more messages…")
         } else {
@@ -303,8 +296,69 @@ pub fn found(engine: &mut Engine, query: &str) -> Found {
         };
         items.push(command(LOAD_MORE, label));
     }
+    let empty = if query.trim().is_empty() {
+        String::new()
+    } else if hosts.searching || people.searching {
+        searching()
+    } else {
+        no_results()
+    };
+    let note = [hosts.note, people.problem.unwrap_or_default()].into_iter().filter(|said| !said.is_empty()).collect::<Vec<_>>().join(" ");
+    Found { items, note, empty }
+}
+
+/// One list of both. Each keeps its own order, which need not be by time.
+fn newest_first(hosts: Vec<(i64, Item)>, people: Vec<(i64, Item)>) -> Vec<Item> {
+    let mut items = Vec::with_capacity(hosts.len() + people.len());
+    let mut people = people.into_iter().peekable();
+    for (at, item) in hosts {
+        while let Some((_, theirs)) = people.next_if(|(theirs, _)| *theirs > at) {
+            items.push(theirs);
+        }
+        items.push(item);
+    }
+    items.extend(people.map(|(_, item)| item));
+    items
+}
+
+/// The Hosts' hits where they search, else (and until they answer) what this
+/// computer holds.
+fn hosts(engine: &mut Engine, query: &str) -> Hosts {
+    if !engine.host_search_offered() {
+        let (rows, results) = items(engine, query, LIMIT);
+        return Hosts { rows, more: None, note: note(&results), searching: false };
+    }
+    let results = engine.host_search_results();
+    let words = query.trim();
+    if words.is_empty() {
+        return Hosts { rows: Vec::new(), more: None, note: String::new(), searching: false };
+    }
+    let answered = results.query == words && results.answered;
+    // The primary cannot search but a paired Host can: its chats are
+    // searched as this computer holds them.
+    let primary_local = !engine.host_search_offered_for("");
+    let local = |engine: &mut Engine| -> Vec<(i64, Item)> { items(engine, query, LIMIT).0.into_iter().filter(|(_, i)| i.target != LOAD_OLDER).collect() };
+    if !answered {
+        // Until the Hosts answer the words: what this computer holds.
+        return Hosts { rows: local(engine), more: None, note: String::new(), searching: true };
+    }
+    let now = chrono::Local::now();
+    let mut rows: Vec<(i64, Item)> = results
+        .hits
+        .iter()
+        .map(|hit| {
+            let snippet = marked(&hit.snippet);
+            let when = clarp_core::time_format::chat_stamp(hit.epoch_ms, &now);
+            let who = who(&hit.role);
+            let known = engine.chat_name(&hit.session);
+            let name = if (known == hit.session || known.is_empty()) && !hit.name.is_empty() { hit.name.clone() } else { known };
+            let badge = if results.hosts > 1 { engine.host_badge(&hit.session) } else { String::new() };
+            let badge = if badge.is_empty() { badge } else { format!(", {badge}") };
+            (hit.epoch_ms, Item::message(message_target(&hit.session, &hit.message_id), format!("{name}, {who}, {when}{badge}"), snippet))
+        })
+        .collect();
     if primary_local {
-        items.extend(local(engine));
+        rows.extend(local(engine));
     }
     // Only what the reader needs: older history still being indexed, and
     // a Host whose search failed.
@@ -316,7 +370,7 @@ pub fn found(engine: &mut Engine, query: &str) -> Found {
         // i18n: search page, note under the results: a computer whose search failed; {0} is "<computer>: why"
         said.push(clarp_core::tr!("search.not_searched" => "Not searched: {0}", error));
     }
-    Found { items, note: said.join(" "), empty: no_results() }
+    Hosts { rows, more: results.more.then_some(results.pending), note: said.join(" "), searching: false }
 }
 
 /// A chosen message, until the chat shows it.
@@ -466,6 +520,12 @@ pub fn open_message(app: &Rc<App>, session: &str, id: &str) {
     }
     let window = crate::window();
     let direct = window.as_ref().is_some_and(|w| w.get_surface() == "intentions");
+    if let Some(window) = &window && people_find::open(app, window, session) {
+        if !id.is_empty() {
+            start_reveal(app, session, id, None, false);
+        }
+        return;
+    }
     app.engine.borrow_mut().select(&Session::new(session));
     if let Some(window) = window.filter(|w| w.get_surface() != "chats") {
         crate::commands::run(app, &window, "chats");
@@ -559,6 +619,9 @@ fn step(app: &Rc<App>) -> bool {
         eprintln!("clarp-slint: message search: {} in {} did not show in time", jump.id, jump.session);
         jump_failed(app, &jump);
         return false;
+    }
+    if let Some(chat) = app.teammate(&jump.session) {
+        return step_teammate(app, &jump, &chat);
     }
     if *app.engine.borrow().selected_session() != jump.session {
         set_jump_state(app, JumpState::Idle);
@@ -686,9 +749,51 @@ fn step(app: &Rc<App>) -> bool {
     }
 }
 
+/// The same in a chat with a teammate, which its organization reads back to
+/// what it found.
+fn step_teammate(app: &Rc<App>, jump: &Jump, chat: &ChatKey) -> bool {
+    if app.active_name() != jump.session {
+        set_jump_state(app, JumpState::Idle);
+        return false;
+    }
+    let (row, reading) = {
+        let mut people = app.people.borrow_mut();
+        people.reach(chat, &jump.id);
+        (people.row_of(chat, &jump.id), people.reaching(chat))
+    };
+    if app.reveal_message(chat, &row, None) {
+        set_jump_state(app, JumpState::Idle);
+        return false;
+    }
+    if reading {
+        set_jump_state(app, JumpState::Loading { pages: 1 });
+        return true;
+    }
+    // It is here and not drawn yet, or it is nowhere.
+    let ticks = JUMP.with_borrow_mut(|held| held.as_mut().map_or(u32::MAX, |held| {
+        held.held_ticks += 1;
+        held.held_ticks
+    }));
+    if ticks > MAX_HELD_TICKS {
+        jump_failed(app, jump);
+        return false;
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_teammates_wrote_stands_where_it_belongs_in_time() {
+        let hit = |at: i64, name: &str| (at, Item::message(name.into(), name.into(), String::new()));
+        let hosts = vec![hit(50, "h50"), hit(20, "h20"), (LAST, command(LOAD_OLDER, "older".into()))];
+        let merged = newest_first(hosts, vec![hit(60, "p60"), hit(30, "p30"), hit(10, "p10")]);
+        let names: Vec<&str> = merged.iter().map(|item| item.target.as_str()).collect();
+        assert_eq!(names, ["p60", "h50", "p30", "h20", "p10", LOAD_OLDER]);
+        assert_eq!(newest_first(Vec::new(), vec![hit(1, "p")]).len(), 1);
+    }
 
     #[test]
     fn a_snippet_shows_markdown_punctuation_as_typed() {

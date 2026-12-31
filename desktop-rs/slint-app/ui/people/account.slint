@@ -330,7 +330,7 @@ export component AccountDialog inherits Modal {
             if AccountBridge.waiting != "": VerticalLayout {
                 spacing: Space.small;
                 Note { text: AccountBridge.waiting; color: Palette.warning; accessible-id: "account-waiting"; }
-                HorizontalLayout {
+                if AccountBridge.fresh-offered: HorizontalLayout {
                     alignment: start;
                     KeyButton {
                         button-id: "account-start-fresh";

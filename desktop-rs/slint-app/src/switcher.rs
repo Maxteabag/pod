@@ -2,6 +2,7 @@
 //! Chat search, recent chats and idle contacts each have their own mode.
 //! The selection survives a refresh by identity.
 
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 use clarp_core::features::DesktopFeatureRegistry;
@@ -11,6 +12,8 @@ use clarp_engine::Engine;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kind {
     Agent,
+    /// A teammate; the target is what the window calls their chat.
+    Person,
     Command,
     /// An idle contact to start (launch dialogs).
     Contact,
@@ -43,6 +46,7 @@ impl Kind {
     fn name(&self) -> &'static str {
         match self {
             Self::Agent => "Agent",
+            Self::Person => "Person",
             Self::Command => "Command",
             Self::Contact => "Contact",
             Self::Message => "Message",
@@ -397,35 +401,84 @@ fn chat_rank(agent: &Agent, needle: &str) -> u8 {
     if needle.is_empty() { 0 } else { clarp_core::roster::switcher_rank(display_name(agent), &agent.session, needle) }
 }
 
-/// Global search includes helpers.
-pub fn agents(engine: &Engine, query: &str) -> Vec<Item> {
+/// A teammate whose name fits what was typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Person {
+    /// What the window calls their chat.
+    pub chat: String,
+    pub name: String,
+    pub detail: String,
+    pub unread: bool,
+    /// When their chat was last opened, 0 for never.
+    pub visited_ms: i64,
+    /// It is the one that is open.
+    pub open: bool,
+}
+
+impl Person {
+    fn rank(&self, needle: &str) -> u8 {
+        if needle.is_empty() { 0 } else { clarp_core::roster::switcher_rank(&self.name, "", needle) }
+    }
+}
+
+fn person_item(person: Person) -> Item {
+    Item {
+        kind: Kind::Person,
+        target: person.chat,
+        label: person.name,
+        detail: person.detail,
+        key: String::new(),
+        group: if person.unread { "unread" } else { "agent" },
+        description: String::new(),
+        aliases: &[],
+        value: String::new(),
+        entry: "",
+    }
+}
+
+/// Global search includes helpers. Teammates stand among the agents, the
+/// better match first.
+pub fn chats(engine: &Engine, people: Vec<Person>, query: &str) -> Vec<Item> {
     let needle = query.trim().to_lowercase();
-    let mut rows: Vec<_> = engine.roster().agents().iter()
-        .filter(|a| matches_chat(a, &needle))
-        .collect();
-    rows.sort_by_cached_key(|a| chat_rank(a, &needle));
-    rows.into_iter().map(|a| chat_item(engine, a)).collect()
+    let agents = engine.roster().agents().iter().filter(|a| matches_chat(a, &needle));
+    let mut rows: Vec<(u8, Item)> = agents.map(|a| (chat_rank(a, &needle), chat_item(engine, a))).collect();
+    rows.extend(people.into_iter().map(|person| (person.rank(&needle), person_item(person))));
+    rows.sort_by_key(|(rank, _)| *rank);
+    rows.into_iter().map(|(_, item)| item).collect()
 }
 
 /// Ctrl+R leaves out the open chat so Enter goes back to the previous one.
-pub fn recent(engine: &Engine, opened: &[String], query: &str) -> Vec<Item> {
-    recent_chats(engine.roster().agents(), engine.selected_session(), opened, query)
-        .into_iter().map(|a| chat_item(engine, a)).collect()
+pub fn recent(engine: &Engine, visits: &[(i64, String)], people: Vec<Person>, query: &str) -> Vec<Item> {
+    let needle = query.trim().to_lowercase();
+    let agents = recent_chats(engine.roster().agents(), engine.selected_session(), visits, &needle);
+    let agents = agents.into_iter().map(|(place, a)| ((place.0, place.1, place.2, place.3.to_owned()), chat_item(engine, a)));
+    let people = people.into_iter().filter(|person| !person.open && (!needle.is_empty() || person.visited_ms > 0));
+    let people = people.map(|person| {
+        let place = (person.visited_ms == 0, person.rank(&needle), Reverse(person.visited_ms), person.name.to_lowercase());
+        (place, person_item(person))
+    });
+    let mut rows: Vec<_> = agents.chain(people).collect();
+    rows.sort_by(|a, b| a.0.cmp(&b.0));
+    rows.into_iter().map(|(_, item)| item).collect()
 }
 
-fn recent_chats<'a>(agents: &'a [Agent], selected: &str, opened: &[String], query: &str) -> Vec<&'a Agent> {
-    let needle = query.trim().to_lowercase();
-    let visits: HashMap<_, _> = opened.iter().enumerate().map(|(i, s)| (s.as_str(), i)).collect();
+/// Whether it was never opened, how well it fits, when it was last opened,
+/// and its name.
+type Recency<'a> = (bool, u8, Reverse<i64>, &'a str);
+
+fn recent_chats<'a>(agents: &'a [Agent], selected: &str, visits: &[(i64, String)], needle: &str) -> Vec<(Recency<'a>, &'a Agent)> {
+    let visits: HashMap<_, _> = visits.iter().map(|(at, session)| (session.as_str(), *at)).collect();
     let mut rows: Vec<_> = agents.iter()
         .filter(|a| a.session != selected && a.is_personal_chat())
-        .filter(|a| if needle.is_empty() { visits.contains_key(a.session.as_str()) } else { matches_chat(a, &needle) })
+        .filter(|a| if needle.is_empty() { visits.contains_key(a.session.as_str()) } else { matches_chat(a, needle) })
+        .map(|a| {
+            // Search expands beyond history. Rank matches within each group and
+            // break ties without relying on the roster's background activity order.
+            let visit = visits.get(a.session.as_str());
+            ((visit.is_none(), chat_rank(a, needle), Reverse(visit.copied().unwrap_or(0)), a.session.as_str()), a)
+        })
         .collect();
-    // Search expands beyond history. Rank matches within each group and
-    // break ties without relying on the roster's background activity order.
-    rows.sort_by_cached_key(|a| {
-        let visit = visits.get(a.session.as_str());
-        (visit.is_none(), chat_rank(a, &needle), visit, a.session.as_str())
-    });
+    rows.sort_by_key(|(place, _)| *place);
     rows
 }
 
@@ -511,6 +564,38 @@ mod tests {
         Agent { session: session.into(), persona: session.into(), ..Agent::default() }
     }
 
+    fn found<'a>(agents: &'a [Agent], selected: &str, visits: &[(i64, String)], needle: &str) -> Vec<&'a Agent> {
+        recent_chats(agents, selected, visits, needle).into_iter().map(|(_, agent)| agent).collect()
+    }
+
+    fn desktop() -> Engine {
+        Engine::new(clarp_engine::Config {
+            base_url: "https://current.invalid".into(),
+            token: "fixture".into(),
+            settings: clarp_core::settings::Settings::in_memory(),
+            workspace_store: None,
+            keyring: false,
+            transcript_cache: None,
+            form_events: None,
+        }, || {}).unwrap()
+    }
+
+    #[test]
+    fn teammates_stand_among_the_chats_one_was_in_last() {
+        let person = |chat: &str, name: &str, visited_ms: i64| Person {
+            chat: chat.into(), name: name.into(), detail: "Team member, org-alpha".into(), unread: false, visited_ms, open: false,
+        };
+        let engine = desktop();
+        let people = vec![person("teammate:0", "bob", 30), person("teammate:1", "carol", 0), Person { open: true, ..person("teammate:2", "dave", 40) }];
+        let names = |items: Vec<Item>| items.into_iter().map(|item| item.label).collect::<Vec<_>>();
+        assert_eq!(names(recent(&engine, &[], people.clone(), "")), ["bob"], "neither the open chat nor one that was never opened");
+        let found = vec![person("teammate:3", "bobby", 0), person("teammate:4", "abbot", 0), person("teammate:0", "my bob", 30)];
+        assert_eq!(names(recent(&engine, &[], found.clone(), "bob")), ["my bob", "bobby", "abbot"], "where one was before comes first");
+        assert_eq!(names(chats(&engine, found, "bob")), ["bobby", "my bob", "abbot"], "the better match");
+        let row = &recent(&engine, &[], people, "")[0];
+        assert_eq!((&row.kind, row.target.as_str(), row.key_of().as_str()), (&Kind::Person, "teammate:0", "Person:teammate:0"));
+    }
+
     #[test]
     fn recent_excludes_helpers_and_non_personal_chats_even_with_stale_visits() {
         let roster = [
@@ -523,9 +608,9 @@ mod tests {
             Agent { janitor: true, ..chat("test-janitor") },
             Agent { archived: true, ..chat("test-archived") },
         ];
-        let visits: Vec<_> = roster.iter().map(|a| a.session.clone()).collect();
+        let visits: Vec<_> = roster.iter().map(|a| (1, a.session.clone())).collect();
         for query in ["", "test"] {
-            assert_eq!(recent_chats(&roster, "test-open", &visits, query), [&roster[1]]);
+            assert_eq!(found(&roster, "test-open", &visits, query), [&roster[1]]);
         }
     }
 
@@ -535,13 +620,13 @@ mod tests {
             Agent { last_activity: i64::MAX, busy: true, ..chat("team") },
             chat("my-team"), chat("team-alpha"), chat("other-team"),
         ];
-        assert!(recent_chats(&roster, "", &[], " ").is_empty());
-        let visits = ["my-team".into(), "team-alpha".into()];
-        assert_eq!(recent_chats(&roster, "", &visits, ""), [&roster[1], &roster[2]]);
-        assert_eq!(recent_chats(&roster, "my-team", &visits, ""), [&roster[2]]);
-        assert_eq!(recent_chats(&roster, "", &visits, " TEAM "),
+        assert!(found(&roster, "", &[], "").is_empty());
+        let visits = [(9, "my-team".into()), (4, "team-alpha".into())];
+        assert_eq!(found(&roster, "", &visits, ""), [&roster[1], &roster[2]]);
+        assert_eq!(found(&roster, "my-team", &visits, ""), [&roster[2]]);
+        assert_eq!(found(&roster, "", &visits, "team"),
             [&roster[2], &roster[1], &roster[0], &roster[3]]);
-        assert_eq!(recent_chats(&roster, "", &visits, "other"), [&roster[3]]);
+        assert_eq!(found(&roster, "", &visits, "other"), [&roster[3]]);
     }
 
     fn row(kind: &str, id: &str, label: &str, detail: &str, on: bool) -> SettingRow {
@@ -706,7 +791,7 @@ mod tests {
     fn selection_distinguishes_kinds_and_preserves_the_whole_target() {
         let mut items = Vec::new();
         let target = "https://example.invalid:8443/team:Ø";
-        for kind in [Kind::Command, Kind::Agent, Kind::Contact, Kind::Message, Kind::Host] {
+        for kind in [Kind::Command, Kind::Agent, Kind::Person, Kind::Contact, Kind::Message, Kind::Host] {
             let row = Item { kind, target: target.into(), ..command("new", "") };
             assert_eq!(row.key_of(), format!("{:?}:{target}", row.kind));
             items.push(row);

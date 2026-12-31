@@ -26,6 +26,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use clarp_engine::Change;
+use clarp_engine::people::PeopleChange;
 use slint::ComponentHandle;
 
 use crate::search_view::JumpState;
@@ -164,7 +165,7 @@ pub fn open_in(app: &Rc<App>, window: &AppWindow, pane: &str) {
 /// Ctrl+F in a chat: the bar in the active pane, its words selected to
 /// type over. False when no chat is open (message search goes instead).
 pub fn open(app: &Rc<App>, window: &AppWindow) -> bool {
-    let session = app.active_session();
+    let session = app.active_name();
     if session.is_empty() {
         return false;
     }
@@ -176,7 +177,7 @@ pub fn open(app: &Rc<App>, window: &AppWindow) -> bool {
     } else {
         close_quietly(app, None);
         set_color(window);
-        FIND.with(|f| *f.borrow_mut() = Some(Find { pane: pane.clone(), session: session.to_string(), seen: true, ..Find::default() }));
+        FIND.with(|f| *f.borrow_mut() = Some(Find { pane: pane.clone(), session, seen: true, ..Find::default() }));
         let bridge = window.global::<FindBridge>();
         bridge.set_text("".into());
         bridge.set_text_set(bridge.get_text_set() + 1);
@@ -202,7 +203,7 @@ pub fn open_at(app: &Rc<App>, window: &AppWindow, query: &str, session: &str, id
     set_color(window);
     let asked = query.trim().to_owned();
     let layout_terms = clarp_core::chat_find::terms(&asked);
-    let seen = app.active_session() == session;
+    let seen = app.active_name() == session;
     FIND.with(|f| {
         *f.borrow_mut() = Some(Find { pane: pane.clone(), session: session.to_owned(), asked: asked.clone(), layout_terms, current: Some(id.to_owned()), seen, ..Find::default() });
     });
@@ -212,15 +213,26 @@ pub fn open_at(app: &Rc<App>, window: &AppWindow, query: &str, session: &str, id
     bridge.set_focus_on_open(false);
     bridge.set_pane(pane.into());
     bridge.set_open(true);
-    app.engine.borrow_mut().find_in_chat(&Session::new(session), &asked);
+    look_for(app, session, &asked);
     pump_now(app);
     rows_again(app, session);
     show(app, window);
 }
 
+/// Who holds the chat that the window calls `session` looks for `words` in it.
+fn look_for(app: &App, session: &str, words: &str) {
+    match app.teammate(session) {
+        Some(chat) => app.people.borrow_mut().find_in(&chat, words),
+        None => app.engine.borrow_mut().find_in_chat(&Session::new(session), words),
+    }
+}
+
 /// The chat's rows are presented again: their marks follow the words.
 fn rows_again(app: &App, session: &str) {
-    app.refresh(&[Change::Conversation(session.to_owned())]);
+    match (app.teammate(session), app.window.upgrade()) {
+        (Some(chat), Some(window)) => app.refresh_teammates(&window, &[PeopleChange::Conversation(chat)]),
+        _ => app.refresh(&[Change::Conversation(session.to_owned())]),
+    }
 }
 
 /// Dismiss without moving the field or stealing the click from the
@@ -275,16 +287,20 @@ fn ask(app: &Rc<App>, window: &AppWindow, words: &str) {
         Some((find.pane.clone(), find.session.clone()))
     }) else { return };
     crate::search_view::dismiss_jump(app, &pane);
-    app.engine.borrow_mut().find_in_chat(&Session::new(&session), words);
+    look_for(app, &session, words);
     pump_now(app);
     rows_again(app, &session);
     after_answer(app);
     show(app, window);
 }
 
-/// What the Host (or the loaded rows) answered for the bar's words.
+/// What the Host or the organization (or the loaded rows) answered for the
+/// bar's words.
 fn results(app: &App, find: &Find) -> clarp_engine::search::ChatFindResults {
-    app.engine.borrow().chat_find_results(&find.session, &find.asked)
+    match app.teammate(&find.session) {
+        Some(chat) => app.people.borrow().found_in(&chat, &find.asked),
+        None => app.engine.borrow().chat_find_results(&find.session, &find.asked),
+    }
 }
 
 /// Typed words answered: the newest match is shown.
@@ -300,7 +316,7 @@ fn after_answer(app: &Rc<App>) {
     // The answer belongs to the initiating pane. Do not start a new
     // jump on a different split, even if it shows the very same chat.
     let newest = results.ids.last()
-        .filter(|_| app.active_id() == find.pane.as_str() && app.active_session() == find.session)
+        .filter(|_| app.active_id() == find.pane.as_str() && app.active_name() == find.session)
         .cloned();
     FIND.with(|f| {
         if let Some(find) = f.borrow_mut().as_mut() {
@@ -395,7 +411,7 @@ fn go(app: &Rc<App>, window: &AppWindow, step: isize) {
         app.engine.borrow_mut().with_panes(|p| p.focus_pane(&find.pane));
         pump_now(app);
     }
-    if app.active_id() != find.pane.as_str() || app.active_session() != find.session {
+    if app.active_id() != find.pane.as_str() || app.active_name() != find.session {
         return;
     }
     quiet(app, false);
@@ -430,7 +446,7 @@ fn close_quietly(app: &App, keep: Option<&str>) {
     if keep != Some(find.pane.as_str()) {
         crate::search_view::dismiss_jump(app, &find.pane);
     }
-    app.engine.borrow_mut().find_in_chat(&Session::new(&find.session), "");
+    look_for(app, &find.session, "");
     rows_again(app, &find.session);
 }
 
@@ -453,8 +469,7 @@ pub fn close(app: &Rc<App>, window: &AppWindow) {
 /// closes when its pane shows another chat.
 pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
     let Some(find) = FIND.with(|f| f.borrow().clone()) else { return };
-    let pane_session = app.pane_session(&find.pane);
-    match pane_session {
+    match app.pane_name(&find.pane) {
         None => return close(app, window),
         Some(s) if s == find.session => {
             if !find.seen {
@@ -465,6 +480,15 @@ pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
         Some(_) => {}
     }
     if changes.iter().any(|c| matches!(c, Change::Search) || matches!(c, Change::Conversation(s) if *s == find.session)) {
+        after_answer(app);
+        show(app, window);
+    }
+}
+
+/// The same for the answer of a teammate's organization.
+pub(crate) fn people_changed(app: &Rc<App>, window: &AppWindow, changes: &[PeopleChange]) {
+    let Some(chat) = shown().and_then(|(_, chat)| app.teammate(&chat)) else { return };
+    if changes.iter().any(|change| matches!(change, PeopleChange::Hits) || *change == PeopleChange::Conversation(chat.clone())) {
         after_answer(app);
         show(app, window);
     }

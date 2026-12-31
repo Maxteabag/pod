@@ -13,7 +13,7 @@ pub use clarp_presenter::triage::{
     snooze_entry, until_for,
 };
 
-use crate::App;
+use crate::{App, people_view};
 
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
@@ -107,6 +107,10 @@ pub fn menu_target(engine: &Engine, session: &str) -> String {
 }
 
 pub fn pick_snooze(app: &App, session: &str, choice: &str, original: &str) {
+    // A teammate's name in the window is never another's.
+    if app.teammate(session).is_some() {
+        return set(app, session, choice);
+    }
     if original.is_empty() || original != menu_target(&app.engine.borrow(), session) {
         // i18n: error when a menu still points to a chat that was replaced
         app.engine.borrow_mut().report_error(&clarp_core::tr!(
@@ -122,18 +126,16 @@ pub fn open_row_menu(app: &App, window: &crate::AppWindow, session: &str) {
     if session.is_empty() || session.starts_with("pair:") {
         return;
     }
+    if let Some(chat) = app.teammate(session) {
+        return people_view::menu::open_row_menu(app, window, &chat);
+    }
     let engine = app.engine.borrow();
     let Some(agent) = engine.roster().find(session) else {
         return;
     };
     let name = clarp_core::protocol::display_name(agent).to_owned();
     let snooze = snooze_for_message(&engine, &agent.session, &agent.last_message);
-    let title = match &snooze {
-        // i18n: chat row right-click menu header when already snoozed; {0} is the agent's name, {1} is when the snooze ends
-        Some(s) => clarp_core::tr!("{0}: snoozed until {1}", name, label(s)),
-        // i18n: chat row right-click menu header; {} is the agent's name
-        None => clarp_core::tr!("Snooze {}", name),
-    };
+    let title = menu_title(&name, snooze.as_ref().map(label).as_deref());
     let choices: Vec<crate::RowChoice> = presets(snooze.is_some())
         .into_iter()
         .map(|(value, label)| crate::RowChoice {
@@ -146,6 +148,16 @@ pub fn open_row_menu(app: &App, window: &crate::AppWindow, session: &str) {
     menu.set_title(title.into());
     menu.set_choices(slint::ModelRc::new(slint::VecModel::from(choices)));
     menu.set_session(session.into());
+}
+
+/// What stands over the choices of a chat's row, and until when it is snoozed.
+pub(crate) fn menu_title(name: &str, until: Option<&str>) -> String {
+    match until {
+        // i18n: chat row right-click menu header when already snoozed; {0} is the agent's name, {1} is when the snooze ends
+        Some(until) => clarp_core::tr!("{0}: snoozed until {1}", name, until),
+        // i18n: chat row right-click menu header; {} is the agent's name
+        None => clarp_core::tr!("Snooze {}", name),
+    }
 }
 
 fn dismiss_row_menu(window: &crate::AppWindow) {
@@ -192,6 +204,9 @@ pub fn set(app: &App, session: &str, how: &str) {
     if session.is_empty() || session.starts_with("pair:") {
         return;
     }
+    if let Some(chat) = app.teammate(session) {
+        return people_view::list::put_off(app, &chat, how);
+    }
     {
         let mut engine = app.engine.borrow_mut();
         let Some(agent) = engine.roster().find(session) else {
@@ -228,6 +243,14 @@ pub fn attention_queue(engine: &Engine) -> Vec<String> {
         .collect()
 }
 
+/// Whether the chat the window calls `name` is snoozed, whoever it is with.
+pub fn snoozed(app: &App, name: &str) -> bool {
+    match app.teammate(name) {
+        Some(chat) => people_view::list::put_off_until(app, &chat).is_some(),
+        None => is_snoozed(&app.engine.borrow(), name),
+    }
+}
+
 pub fn is_snoozed(engine: &Engine, session: &str) -> bool {
     engine
         .roster()
@@ -236,6 +259,9 @@ pub fn is_snoozed(engine: &Engine, session: &str) -> bool {
 }
 
 pub fn tick(app: &App) {
+    if app.engine.try_borrow_mut().is_ok() {
+        people_view::list::wake(app);
+    }
     let due = {
         let Ok(engine) = app.engine.try_borrow() else {
             return;

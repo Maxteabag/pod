@@ -370,6 +370,20 @@ async fn access_that_cannot_be_renewed_is_refused_once() {
     stream.await.unwrap();
 }
 
+/// Signing in again would not help them.
+#[tokio::test]
+async fn a_member_who_was_taken_out_is_told_from_a_session_that_ran_out() {
+    let org = Org::start(|request, _| match request.line.as_str() {
+        "POST /v1/auth/refresh HTTP/1.1" => Reply::new(401, "application/json", r#"{"error":"user_inactive","message":"user is inactive"}"#),
+        "GET /v1/me HTTP/1.1" => Reply::new(403, "application/json", r#"{"error":"user_inactive","message":"Account is inactive"}"#),
+        line => panic!("{line}"),
+    })
+    .await;
+    let client = OrgHttpClient::new(org.base.clone(), "access-alice");
+    assert_eq!(client.renew("refresh-alice").await.unwrap_err(), OrgAccess::Removed);
+    assert_eq!(client.member().await.unwrap_err(), OrgAccess::Removed);
+}
+
 #[tokio::test]
 async fn only_the_members_own_access_is_renewed() {
     let org = Org::start(|_, _| Reply::new(401, "application/json", "{}")).await;

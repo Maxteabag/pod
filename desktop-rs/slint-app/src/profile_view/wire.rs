@@ -8,7 +8,7 @@ use serde_json::Value;
 use slint::ComponentHandle;
 
 use super::{STATE, close, fill, history_pane, open_at, open_file_url, session};
-use crate::{App, AppWindow, ProfileBridge, commands, pump_now};
+use crate::{App, AppWindow, ProfileBridge, commands, people_view, pump_now};
 
 fn with_session(act: impl FnOnce(&Rc<App>, &AppWindow, &str)) {
     let session = session();
@@ -39,6 +39,9 @@ pub fn wire(window: &AppWindow) {
     });
     bridge.bind_open_for_pane(|pane| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            if let Some(teammate) = people_view::with(&app, &pane) {
+                return people_view::person::open(&app, &window, &teammate);
+            }
             let session = app.session_of(&pane);
             open_at(&app, &window, &session, Some(&pane));
         }

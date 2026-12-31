@@ -61,7 +61,7 @@ class Org:
         self.turn = 1
         self.rooms, self.seats, self.media, self.artifacts = {}, {}, {}, {}
         self.events, self.streams, self.ended = [], 0, 0
-        self.faults, self.held, self.away = [], set(), False
+        self.faults, self.held, self.away, self.dismissed = [], set(), False, False
         self.hosts = {"hst_alice": dict(owner=me, managed=False)}
         self.consents, self.calls = {}, {}
         self.last_seq = 0
@@ -191,6 +191,8 @@ class Org:
             card = dict(org_id=self.org_id, org_name=self.name, peer_id="self", public_key="cHVibGlj",
                         protocol_version="1", capabilities=self.capabilities)
             return 200, dict(card, limits=self.limits) if self.limits else card, {}
+        if self.dismissed:
+            raise Refused(401, "user_inactive", "user is inactive")
         if (method, path) == ("POST", "/v1/auth/refresh"):
             if body.get("refresh_token") != self.refresh:
                 raise Refused(401, "invalid_refresh_token")
@@ -347,7 +349,7 @@ class Org:
         me = self.me
         room = self.room_for(room_id, me)
         if (method, rest) == ("GET", ["history"]):
-            limit = min(int(query.get("limit", "50")), 200)
+            limit = min(int(query.get("limit", "50")), 500)
             rows = room["messages"]
             if query.get("tail") == "1":
                 page, more = rows[-limit:], len(rows) > limit
@@ -528,6 +530,8 @@ class Org:
         elif what == "fail":
             # {"method", "path" ending, "status", "error", "times", "after": the server does it, and says so}
             self.faults.append(dict(ask, times=ask.get("times", 1)))
+        elif what == "mend":
+            self.faults.clear()
         elif what == "hold":
             self.held.add(ask["path"])
         elif what == "release":
@@ -542,6 +546,10 @@ class Org:
             self.turn += 1
             if ask.get("refresh", True):
                 self.refresh_kept = self.refresh
+            self.changed.notify_all()
+        elif what == "dismiss":
+            # The organization takes the member out: nothing they hold counts.
+            self.dismissed = True
             self.changed.notify_all()
         elif what == "cut":
             # Open streams end, and the next one may come at once.
@@ -639,8 +647,8 @@ class Handler(BaseHTTPRequestHandler):
     def stream(self):
         org = self.org
         with org.changed:
-            if self.headers.get("Authorization") != f"Bearer {org.access}":
-                return self.reply(401, dict(error="unauthorized"))
+            if org.dismissed or self.headers.get("Authorization") != f"Bearer {org.access}":
+                return self.reply(401, dict(error="user_inactive" if org.dismissed else "unauthorized"))
             if "org_events" not in org.capabilities:
                 return self.reply(404, dict(error="not_found"))
             org.streams += 1
@@ -656,7 +664,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
             while True:
                 with org.changed:
-                    over = lambda: org.away or org.turn != turn or org.ended != ended
+                    over = lambda: org.away or org.dismissed or org.turn != turn or org.ended != ended
                     org.changed.wait_for(lambda: over() or len(org.events) > place, timeout=10)
                     if over():
                         return self.hang_up()

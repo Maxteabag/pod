@@ -53,6 +53,11 @@ impl Engine {
 
     /// Current roster names for the user's history, newest first.
     pub fn recent_sessions(&self) -> Vec<String> {
+        self.recent_visits().into_iter().map(|(_, session)| session).collect()
+    }
+
+    /// The same, each with when it was, in epoch milliseconds.
+    pub fn recent_visits(&self) -> Vec<(i64, String)> {
         let host = self.interaction_host();
         let endpoint = self.endpoint_scope();
         let mut visits: Vec<_> = self
@@ -74,7 +79,7 @@ impl Engine {
         visits.sort_unstable();
         visits
             .into_iter()
-            .map(|(_, session)| session.clone())
+            .map(|(Reverse(at), session)| (at / 1_000, session.clone()))
             .collect()
     }
 }

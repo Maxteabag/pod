@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use clarp_core::panes::Content;
 use clarp_core::tr;
 use clarp_engine::Change;
 use slint::{ComponentHandle, Model};
@@ -177,7 +178,10 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
                 crate::chat_menu::close(window);
             }
         }
-        "agent-profile" => crate::profile_view::open(app, window, &selected),
+        "agent-profile" => match app.active_teammate() {
+            Some(teammate) => crate::people_view::person::open(app, window, &teammate),
+            None => crate::profile_view::open(app, window, &selected),
+        },
         // The profile's and overview's Relaunch: the Start dialog, replacing
         // the agent (Main.qml opens it the same way).
         "relaunch-agent" if !selected.is_empty() => {
@@ -378,7 +382,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         }
         // Snooze: the explorer's row under the keyboard, else the open chat.
         "snooze-chat" | "snooze-chat-hour" | "snooze-chat-today" | "snooze-chat-morning" | "wake-chat" | "snooze-toggle" => {
-            let target = if window.get_sidebar_focused() && !window.get_sidebar_cursor().is_empty() { window.get_sidebar_cursor().to_string() } else { selected.to_string() };
+            let target = if window.get_sidebar_focused() && !window.get_sidebar_cursor().is_empty() { window.get_sidebar_cursor().to_string() } else { app.selected_text() };
             if target.is_empty() || target.starts_with("pair:") {
                 return false;
             }
@@ -387,7 +391,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
                 "snooze-chat-today" => "today",
                 "snooze-chat-morning" => "morning",
                 "wake-chat" => "wake",
-                "snooze-toggle" if crate::triage::is_snoozed(&app.engine.borrow(), &target) => "wake",
+                "snooze-toggle" if crate::triage::snoozed(app, &target) => "wake",
                 _ => "message",
             };
             crate::triage::set(app, &target, how);
@@ -433,7 +437,8 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         }
         "split-right" | "split-down" => {
             let direction = if action == "split-right" { "vertical" } else { "horizontal" };
-            app.engine.borrow_mut().with_panes(|p| p.split_active(direction, &selected));
+            let chat = app.active_chat().as_ref().map_or(Content::Empty, Content::from);
+            app.engine.borrow_mut().with_panes(|p| p.split_active(direction, chat));
             layout_changed = true;
         }
         "toggle-split" => {
@@ -496,7 +501,10 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             layout_changed = true;
         }
         "jump-latest" => app.to_latest(),
-        "stop-agent" => app.stop_session(&selected),
+        "stop-agent" => match app.active_teammate() {
+            Some(teammate) => return crate::people_view::menu::stop_agents(app, &teammate),
+            None => app.stop_session(&selected),
+        },
         "silence" => {
             crate::platform::audio::with(crate::platform::audio::Audio::silence);
         }
@@ -554,7 +562,10 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         "artifacts" | "artifacts-library" => {
             crate::artifacts_library_view::open(app, window);
         }
-        "chat-artifacts" => crate::artifact_panel::open_list(app, window, &selected),
+        "chat-artifacts" => match app.active_teammate() {
+            Some(teammate) => crate::people_view::person::open(app, window, &teammate),
+            None => crate::artifact_panel::open_list(app, window, &selected),
+        },
         "toggle-artifacts" => {
             crate::artifact_panel::toggle(app, window);
         }
@@ -613,7 +624,10 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         "refresh" if window.get_surface() == "intentions" => app.engine.borrow_mut().load_intentions(),
         "refresh" if window.get_surface() == "dashboards" => app.engine.borrow_mut().refresh_active_dashboard(),
         "refresh" if window.get_surface() == "organization" => crate::org_view::refresh_active(window),
-        "refresh" => app.engine.borrow_mut().refresh_session(&selected),
+        "refresh" => match app.active_teammate() {
+            Some(teammate) => app.people.borrow_mut().open(&teammate),
+            None => app.engine.borrow_mut().refresh_session(&selected),
+        },
         "refresh-agents" => app.engine.borrow_mut().refresh_agents(),
         "tools" => {
             let mode = app.engine.borrow().activity_mode();

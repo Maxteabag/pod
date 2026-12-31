@@ -7,6 +7,7 @@ use serde_json::{Map, Value, json};
 
 use crate::chat_key::{ChatKey, Session};
 use crate::json::Object;
+use crate::org_client::OrgKey;
 use crate::tr;
 
 // i18n-screen: window
@@ -630,6 +631,37 @@ impl PaneTree {
         if changed {
             self.emit_tree();
             if self.active_session() != active {
+                self.emit_active();
+            }
+        }
+    }
+
+    /// Empties the panes, also those of hidden workspaces, that show somebody
+    /// of an organization the person has left.
+    pub fn leave_organizations(&mut self, stays: impl Fn(&OrgKey) -> bool) {
+        fn empty(node: &mut Node, stays: &impl Fn(&OrgKey) -> bool) -> bool {
+            match node {
+                Node::Leaf { content, .. } => {
+                    let left = matches!(content, Content::Chat(ChatKey::Teammate { org, .. }) if !stays(org));
+                    if left {
+                        *content = Content::Empty;
+                    }
+                    left
+                }
+                Node::Split { first, second, .. } => {
+                    let (left, right) = (empty(first, stays), empty(second, stays));
+                    left || right
+                }
+            }
+        }
+        let active = self.active_content().clone();
+        let mut changed = empty(&mut self.root, &stays);
+        for (id, hidden) in &mut self.workspace_states {
+            changed |= *id != self.active_workspace && empty(&mut hidden.root, &stays);
+        }
+        if changed {
+            self.emit_tree();
+            if *self.active_content() != active {
                 self.emit_active();
             }
         }

@@ -444,6 +444,25 @@ impl OrgConnections {
         left
     }
 
+    /// Takes an organization off this computer, and returns it with the session
+    /// that is still to be ended there. When it was on screen, the next one is.
+    pub fn forget(&mut self, key: &OrgKey, settings: &mut Settings) -> Option<OrgConnection> {
+        let gone = if self.active.key() == *key {
+            let next = self.others.get(self.place).or(self.others.last()).map(OrgConnection::key);
+            let gone = std::mem::take(&mut self.active);
+            if let Some(next) = next.and_then(|next| self.take(&next)) {
+                self.active = next;
+            }
+            gone
+        } else {
+            let at = self.others.iter().position(|c| c.key() == *key)?;
+            self.place -= usize::from(at < self.place);
+            self.others.remove(at)
+        };
+        self.write(None, Some(key.clone()), settings);
+        Some(gone)
+    }
+
     /// Clears the screen. A membership goes back to its place in the list.
     fn leave(&mut self) -> Option<OrgKey> {
         let left = std::mem::take(&mut self.active);

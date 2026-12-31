@@ -49,13 +49,13 @@ pub(super) fn name(org: &OrgConnection) -> String {
 }
 
 /// Where it is, without the scheme.
-fn address(org: &OrgConnection) -> String {
+pub(super) fn address(org: &OrgConnection) -> String {
     let origin = org.key().origin;
     origin.split_once("://").map(|(_, rest)| rest.to_owned()).unwrap_or(origin)
 }
 
 /// The first letters of the first and the last word.
-fn letters(name: &str) -> String {
+pub(super) fn letters(name: &str) -> String {
     let mut initials = name.split_whitespace().filter_map(|word| word.chars().find(|c| c.is_alphanumeric()));
     let first = initials.next();
     first.into_iter().chain(initials.next_back()).flat_map(char::to_uppercase).collect()

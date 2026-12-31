@@ -1,0 +1,192 @@
+//! What a teammate's profile and the menu of their chat say and offer.
+
+use clarp_core::chat_key::UserId;
+use clarp_core::org_client::{
+    AgentSeat, DirectChat, DirectPeer, DirectSettings, MUTED_FOR_GOOD, RoomId, SeatHistory, SeatState,
+};
+use clarp_presenter::people::{Seat, device_note, invitation, mute_choices, mute_label, muted_until, readers, seats, stop_label};
+
+const HOUR: i64 = 3_600_000;
+const NOW: i64 = 1_798_700_000_000;
+
+fn user(name: &str) -> UserId {
+    UserId::new(&format!("usr_{name}")).unwrap()
+}
+
+fn chat(seats: Vec<AgentSeat>) -> DirectChat {
+    DirectChat {
+        room: RoomId::new("room_alice_bob").unwrap(),
+        peer: DirectPeer { user: user("bob"), name: "bob".into(), active: true, picture: None },
+        last: None,
+        last_read_seq: 0,
+        unread: 0,
+        writable: true,
+        stopped: false,
+        settings: DirectSettings::default(),
+        seats,
+        active_call: None,
+        new_device_ms: None,
+        last_activity_ms: NOW,
+    }
+}
+
+fn seat(id: &str, owner: &str, history: SeatHistory, state: SeatState) -> AgentSeat {
+    AgentSeat {
+        id: id.into(),
+        owner: user(owner),
+        owner_name: owner.into(),
+        host_id: format!("hst_{owner}"),
+        host_managed: false,
+        agent: format!("agent-{owner}"),
+        history,
+        state,
+    }
+}
+
+fn labels(until: Option<i64>) -> Vec<(String, bool)> {
+    mute_choices(until, NOW).into_iter().map(|choice| (choice.label, choice.current)).collect()
+}
+
+// ---- mute
+
+#[test]
+fn a_chat_that_is_not_muted_says_so() {
+    let choices = labels(None);
+    let words: Vec<_> = choices.iter().map(|(label, _)| label.as_str()).collect();
+    assert_eq!(words, ["Off", "For an hour", "For 8 hours", "Until I turn it on"]);
+    assert_eq!(choices.iter().position(|(_, current)| *current), Some(0));
+    assert_eq!(mute_label(None, NOW), "Off");
+}
+
+/// A time that has passed is as good as none.
+#[test]
+fn a_mute_that_is_over_is_off() {
+    assert_eq!(labels(Some(NOW - 1)), labels(None));
+    assert_eq!(mute_label(Some(NOW), NOW), "Off");
+}
+
+#[test]
+fn until_when_it_is_muted_is_the_current_choice() {
+    let until = Some(NOW + HOUR);
+    let choices = mute_choices(until, NOW);
+    let current: Vec<_> = choices.iter().filter(|choice| choice.current).collect();
+    assert_eq!(current.len(), 1);
+    assert!(current[0].label.starts_with("Until "), "{}", current[0].label);
+    assert_eq!(current[0].label, mute_label(until, NOW));
+    assert_eq!(muted_until(current[0].value, NOW), None, "choosing what already holds changes nothing");
+    assert_eq!(choices.len(), 5);
+    assert_eq!(choices[0].value, "off", "turning it off is the first choice still");
+}
+
+#[test]
+fn muted_for_good_is_no_time() {
+    let choices = labels(Some(MUTED_FOR_GOOD));
+    assert_eq!(choices.len(), 4);
+    assert_eq!(choices.last(), Some(&("Until I turn it on".into(), true)));
+    assert_eq!(mute_label(Some(MUTED_FOR_GOOD), NOW), "Until I turn it on");
+}
+
+#[test]
+fn every_choice_says_what_it_does() {
+    for (value, wanted) in [
+        ("off", Some(None)),
+        ("hour", Some(Some(NOW + HOUR))),
+        ("hours", Some(Some(NOW + 8 * HOUR))),
+        ("good", Some(Some(MUTED_FOR_GOOD))),
+        ("", None),
+        ("until", None),
+        ("something", None),
+    ] {
+        assert_eq!(muted_until(value, NOW), wanted, "{value}");
+    }
+    let offered: Vec<_> = mute_choices(None, NOW).into_iter().map(|choice| choice.value).collect();
+    assert_eq!(offered, ["off", "hour", "hours", "good"]);
+}
+
+// ---- agents
+
+/// Either person takes any agent out. An agent is never named as a person.
+#[test]
+fn an_agent_in_the_chat_is_somebodys_agent() {
+    let listed = seats(
+        &chat(vec![
+            seat("seat_1", "alice", SeatHistory::New, SeatState::Active),
+            seat("seat_2", "bob", SeatHistory::All, SeatState::Active),
+        ]),
+        &user("alice"),
+        "org-alpha",
+    );
+    assert_eq!(
+        listed,
+        [
+            Seat { id: "seat_1".into(), name: "alice’s agent “agent-alice”".into(), note: "Reads new messages only.".into(), asks: false, removable: true },
+            Seat { id: "seat_2".into(), name: "bob’s agent “agent-bob”".into(), note: "Reads all messages.".into(), asks: false, removable: true },
+        ]
+    );
+}
+
+/// The other person learns nothing of a request, and cannot answer it.
+#[test]
+fn only_ones_own_agent_asks_for_a_yes() {
+    let asking = |owner| seats(&chat(vec![seat("seat_1", owner, SeatHistory::New, SeatState::Requested)]), &user("alice"), "org-alpha");
+    let own = asking("alice");
+    assert_eq!((own.len(), own[0].asks, own[0].removable), (1, true, false));
+    assert_eq!(own[0].note, "Asks to join this chat.");
+    assert!(asking("bob").is_empty());
+}
+
+#[test]
+fn seats_that_are_over_are_not_listed() {
+    for state in [SeatState::Declined, SeatState::Removed, SeatState::Unknown] {
+        assert!(seats(&chat(vec![seat("seat_1", "alice", SeatHistory::New, state)]), &user("alice"), "org-alpha").is_empty(), "{state:?}");
+    }
+}
+
+/// Whoever runs a computer can see what the agents on it read.
+#[test]
+fn an_agent_on_a_computer_of_the_organization_says_so() {
+    let mut managed = seat("seat_1", "bob", SeatHistory::New, SeatState::Active);
+    managed.host_managed = true;
+    let listed = seats(&chat(vec![managed]), &user("alice"), "org-alpha");
+    assert_eq!(listed[0].note, "Reads new messages only. org-alpha runs its computer and can see what it reads.");
+}
+
+/// Nobody stops a person: without an agent there is nothing to stop.
+#[test]
+fn stopping_is_offered_while_an_agent_is_there() {
+    let mut with = chat(vec![seat("seat_1", "bob", SeatHistory::New, SeatState::Active)]);
+    assert_eq!(stop_label(&with).as_deref(), Some("Stop agents here"));
+    with.stopped = true;
+    assert_eq!(stop_label(&with).as_deref(), Some("Let agents answer again"));
+    for state in [SeatState::Requested, SeatState::Removed, SeatState::Declined] {
+        assert_eq!(stop_label(&chat(vec![seat("seat_1", "alice", SeatHistory::New, state)])), None, "{state:?}");
+    }
+}
+
+#[test]
+fn an_invitation_says_what_the_agent_gets_to_read() {
+    let new = invitation("agent-alice", "bob", "workstation", None, SeatHistory::New);
+    assert_eq!(new, "agent-alice runs on workstation. It reads what you and bob write from now on.");
+    let all = invitation("agent-alice", "bob", "workstation", None, SeatHistory::All);
+    assert_eq!(all, "agent-alice runs on workstation. It reads this whole chat, also what bob wrote before.");
+    let managed = invitation("agent-alice", "bob", "workstation", Some("org-alpha"), SeatHistory::New);
+    assert!(managed.ends_with(" org-alpha runs that computer and can see what it reads."), "{managed}");
+}
+
+// ---- who reads along
+
+#[test]
+fn a_new_device_of_theirs_is_said() {
+    let mut chat = chat(Vec::new());
+    assert_eq!(device_note(&chat), None);
+    chat.new_device_ms = Some(NOW);
+    assert_eq!(device_note(&chat).as_deref(), Some("bob is using a new device that no earlier device confirmed."));
+}
+
+#[test]
+fn it_says_who_can_read_the_chat() {
+    let said = readers();
+    for word in ["Only the two of you", "agents you invite", "Administrators can see that you talk, not what you say."] {
+        assert!(said.contains(word), "{said}");
+    }
+}

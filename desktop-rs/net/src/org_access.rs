@@ -5,7 +5,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use clarp_core::json::Object;
-use clarp_core::org_client::{self, OrgApiRequest, OrgRefreshResult, OrgUserProfile};
+use clarp_core::org_client::{self, OrgApiRequest, OrgFailure, OrgRefreshResult, OrgUserProfile};
 
 use crate::org::{OrgHttpClient, unreadable};
 
@@ -14,6 +14,8 @@ use crate::org::{OrgHttpClient, unreadable};
 pub enum OrgAccess {
     /// The organization does not take this token any more.
     Expired,
+    /// It has taken the member out, so that signing in again does not help.
+    Removed,
     Failed(String),
 }
 
@@ -51,6 +53,9 @@ impl OrgHttpClient {
 
     async fn answer(&self, request: OrgApiRequest) -> Result<Object, OrgAccess> {
         let (status, etag, body) = self.send_raw(request).await.map_err(OrgAccess::Failed)?;
+        if matches!(status, 401 | 403) && OrgFailure::read(status, &body).removes_member() {
+            return Err(OrgAccess::Removed);
+        }
         if status == 401 {
             return Err(OrgAccess::Expired);
         }
@@ -110,7 +115,7 @@ impl OrgHttpClient {
                 *renewal.access.lock().unwrap_or_else(PoisonError::into_inner) = access;
                 send(request).await
             }
-            Err(OrgAccess::Expired) => Ok(answer),
+            Err(OrgAccess::Expired | OrgAccess::Removed) => Ok(answer),
             Err(OrgAccess::Failed(error)) => Err(error),
         }
     }

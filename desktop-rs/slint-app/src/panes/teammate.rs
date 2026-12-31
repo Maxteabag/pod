@@ -2,9 +2,8 @@
 //! agent's chat. What fills them comes from the organization, and everything
 //! that only an agent has is absent.
 
-use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use clarp_core::chat_key::ChatKey;
 use clarp_engine::people::PeopleChange;
@@ -171,7 +170,7 @@ impl App {
                 unsent.insert(id.clone(), first);
                 match view::send_status_due(now.duration_since(first)) {
                     Ok(()) => shown.status_due = true,
-                    Err(left) if since.is_none() => again_in(left, PeopleChange::Conversation(chat.clone())),
+                    Err(left) if since.is_none() => people_view::again_in(left, PeopleChange::Conversation(chat.clone())),
                     Err(_) => {}
                 }
             }
@@ -239,7 +238,7 @@ impl App {
             view.quiet_status = !said.trouble;
             view.can_send = person.writable;
             if let Some(left) = standing.settles_in() {
-                again_in(left, PeopleChange::Chats);
+                people_view::again_in(left, PeopleChange::Chats);
             }
         }
         let name = pane.view.session.clone();
@@ -298,24 +297,6 @@ fn cite(pane: &PaneState, rows: &[Shown]) {
         let bridge = window.global::<crate::BlockBridge>();
         bridge.set_sources_rev(bridge.get_sources_rev().wrapping_add(1));
     }
-}
-
-thread_local! {
-    static WAITING: Cell<usize> = const { Cell::new(0) };
-}
-
-/// Draws the panes again after `wait` as if `change` had happened then: what
-/// they say depends on how long something takes.
-fn again_in(wait: Duration, change: PeopleChange) {
-    // Each message and each connection asks once. More than this is a storm.
-    if WAITING.get() >= 64 {
-        return;
-    }
-    WAITING.set(WAITING.get() + 1);
-    slint::Timer::single_shot(wait + Duration::from_millis(20), move || {
-        WAITING.set(WAITING.get() - 1);
-        crate::with_window(|app, window| app.refresh_teammates(window, &[change]));
-    });
 }
 
 #[cfg(test)]

@@ -2,14 +2,19 @@
 //! the list, the panes and the composer that agents' chats have, and no Host
 //! is told of any of it.
 
-mod list;
+pub(crate) mod find;
+pub(crate) mod list;
+pub(crate) mod menu;
 mod notify;
+pub(crate) mod person;
 mod pictures;
 mod things;
 
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use clarp_core::chat_key::ChatKey;
 use clarp_core::people::Attachment as Waiting;
@@ -20,7 +25,7 @@ use crate::{App, AppWindow, Attachment, org_view, view};
 
 pub(crate) use list::Teammates;
 pub(crate) use notify::clicked as notice_clicked;
-pub(crate) use pictures::{portrait, trim_caches};
+pub(crate) use pictures::{of as picture_of, portrait, trim_caches};
 pub(crate) use things::card;
 
 /// Answers that arrive together are taken in together.
@@ -60,12 +65,37 @@ pub(crate) fn settle(app: &Rc<App>, window: &AppWindow) {
     }
 }
 
+thread_local! {
+    static WAITING: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Draws it again after `wait` as if `change` had happened then: what is said
+/// depends on how long something takes.
+pub(crate) fn again_in(wait: Duration, change: PeopleChange) {
+    // Each message and each connection asks once. More than this is a storm.
+    if WAITING.get() >= 64 {
+        return;
+    }
+    WAITING.set(WAITING.get() + 1);
+    slint::Timer::single_shot(wait + Duration::from_millis(20), move || {
+        WAITING.set(WAITING.get() - 1);
+        crate::with_window(|app, window| show(app, window, &[change]));
+    });
+}
+
 /// Nothing borrows the source while the window changes: what is drawn asks it.
 fn show(app: &Rc<App>, window: &AppWindow, changes: &[PeopleChange]) {
     if changes.iter().any(|change| matches!(change, PeopleChange::Chats | PeopleChange::Account | PeopleChange::Picture(..))) {
         app.refresh_chat_list(window);
     }
     app.refresh_teammates(window, changes);
+    person::refresh(app, window);
+    crate::account_view::refresh(app, window, changes);
+    crate::launch_view::people_changed(app, window, changes);
+    crate::find_view::people_changed(app, window, changes);
+    if changes.iter().any(|change| matches!(change, PeopleChange::Found | PeopleChange::Hits)) {
+        crate::commands::refresh_switcher(app, window);
+    }
     for change in changes {
         if let PeopleChange::Arrived(news) = change {
             notify::arrived(app, window, news);
@@ -74,6 +104,15 @@ fn show(app: &Rc<App>, window: &AppWindow, changes: &[PeopleChange]) {
     if app.active_chat().is_some_and(|chat| chat.is_teammate()) {
         crate::app::events::check_visible_read();
     }
+}
+
+/// The colour of the organization `chat` is in, where there are more of them
+/// to tell apart.
+pub(crate) fn mark_of(app: &App, chat: &ChatKey) -> Option<slint::Color> {
+    let ChatKey::Teammate { org, .. } = chat else { return None };
+    let people = app.people.borrow();
+    let color = people.organization(org)?.color.filter(|_| people.organizations().len() > 1);
+    color.map(|color| org_view::mark(Some(color)))
 }
 
 /// The teammate whose chat pane `pane` shows.
@@ -85,8 +124,14 @@ pub(crate) fn with(app: &App, pane: &str) -> Option<ChatKey> {
 /// too once something was sent.
 pub(crate) fn open(app: &Rc<App>, window: &AppWindow, chat: &ChatKey) {
     crate::app::wire::show_chats(app, window);
+    put_in_front(app, chat);
+}
+
+/// The chat is in the active pane now, because the person wanted it there.
+pub(crate) fn put_in_front(app: &Rc<App>, chat: &ChatKey) {
+    list::visited(app, chat);
     app.engine.borrow_mut().with_panes(|panes| panes.set_active_chat(chat));
-    crate::pump_now(app);
+    crate::app::events::pump_pending(app);
 }
 
 /// Sends what is written in `pane` to the teammate whose chat it shows. None
@@ -98,6 +143,7 @@ pub(crate) fn send(app: &Rc<App>, window: &AppWindow, pane: &str, text: &str) ->
     if !crate::control::by_a_person() || !app.people.borrow_mut().send_draft(&chat, text) {
         return Some(SharedString::new());
     }
+    list::visited(app, &chat);
     app.engine.borrow_mut().set_draft(&chat, "");
     app.replace_draft(&chat, "", None);
     let row = app.people.borrow().conversation(&chat).and_then(|conversation| {
@@ -198,9 +244,14 @@ pub(crate) fn load_older(app: &Rc<App>, window: &AppWindow, pane: &str) -> bool 
 /// teammate's.
 pub(crate) fn read(app: &Rc<App>, window: &AppWindow) -> bool {
     let Some(chat) = app.active_chat().filter(ChatKey::is_teammate) else { return false };
+    let name = app.name_for(&chat);
+    // The end shows for a moment on the way to an older message.
+    if crate::search_view::seeking_message(&name) {
+        return true;
+    }
     if crate::app::events::shows_chats(app, window) && app.displays_teammate(&chat) && app.active_report().reading_the_end() {
         app.people.borrow_mut().seen(&chat);
-        crate::platform::desktop::close_teammate(&app.name_for(&chat));
+        crate::platform::desktop::close_teammate(&name);
         settle(app, window);
     }
     true

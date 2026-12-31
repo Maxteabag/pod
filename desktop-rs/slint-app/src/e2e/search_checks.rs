@@ -800,7 +800,7 @@ pub fn find_in_chat_check(out: String) {
                 let hits: Vec<_> = window.get_switcher_rows().iter().filter(|r| r.kind == "message").collect();
                 check(hits.len() == 4 && hits.iter().all(|r| has_stamp(&r.label)), &format!("the four displayed Host hits use the selected {tag} date {stamp}"));
                 let local = crate::search_view::items(&mut app.engine.borrow_mut(), "heron", 50).0;
-                check(local.iter().any(|r| crate::search_view::split(&r.target) == Some(("oscar", "o-300")) && has_stamp(&r.label)), &format!("the loaded fenced hit uses the selected {tag} date {stamp}"));
+                check(local.iter().any(|(_, r)| crate::search_view::split(&r.target) == Some(("oscar", "o-300")) && has_stamp(&r.label)), &format!("the loaded fenced hit uses the selected {tag} date {stamp}"));
             }
             crate::language::choose(&app, window, &original);
             shot(&out4, "find-in-chat-04-search-page");

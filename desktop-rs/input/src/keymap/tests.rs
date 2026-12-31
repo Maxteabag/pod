@@ -3,7 +3,7 @@ use super::editing::add_unchecked;
 use super::*;
 
 fn all() -> Facts {
-    Facts { attention: true, agent: true, rows: true, can_send: true, busy: true, playing: true, behind: true, folds: true, artifacts: true, artifact: true, layout_warning: true, work: true, queued: true }
+    Facts { attention: true, agent: true, rows: true, can_send: true, busy: true, playing: true, behind: true, folds: true, artifacts: true, artifact: true, layout_warning: true, work: true, queued: true, teammate: false }
 }
 
 #[test]

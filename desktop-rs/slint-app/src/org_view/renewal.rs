@@ -86,7 +86,8 @@ async fn renew(org: &OrgConnection, stored: Option<OrgConnection>) -> Result<Org
             }
             // Somebody else is signed in there. This session is its own.
             Ok(_) => {}
-            Err(OrgAccess::Expired) => spend = found.refresh_token,
+            // The other one may be about an older session.
+            Err(OrgAccess::Expired | OrgAccess::Removed) => spend = found.refresh_token,
             Err(failed) => return Err(failed),
         }
     }
@@ -100,11 +101,18 @@ fn renewed(org: &OrgConnection, result: Result<OrgRefreshResult, OrgAccess>) {
     let key = org.key();
     let answer = match result {
         Err(OrgAccess::Failed(error)) => Err(OrgAccess::Failed(error)),
-        Err(OrgAccess::Expired) => {
-            if STATE.with_borrow_mut(|st| st.orgs.expire(&key, &org.refresh_token)) {
+        Err(refused) => {
+            let ended_here = STATE.with_borrow_mut(|st| {
+                let ended_here = st.orgs.expire(&key, &org.refresh_token);
+                if ended_here && refused == OrgAccess::Removed {
+                    st.removed.insert(key.clone());
+                }
+                ended_here
+            });
+            if ended_here {
                 ended(&key);
             }
-            Err(OrgAccess::Expired)
+            Err(refused)
         }
         Ok(tokens) => {
             // Somebody may have signed in again, or out, in the meantime. Then

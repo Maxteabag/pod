@@ -382,6 +382,13 @@ fn what_may_go_through_later_is_told_from_what_never_will() {
     }
     assert_eq!(OrgFailure::read(401, ""), OrgFailure::SignedOut);
     assert!(!OrgFailure::SignedOut.passes());
+    // Signing in again would not help.
+    for status in [401, 403] {
+        let removed = OrgFailure::read(status, r#"{"error":"user_inactive","message":"user is inactive"}"#);
+        assert!(removed.removes_member() && !removed.passes(), "{status}");
+        assert_eq!(removed.sentence(), "You don’t belong to this organization any more.");
+    }
+    assert!(!OrgFailure::SignedOut.removes_member() && !OrgFailure::Unreachable.removes_member());
     let closed = |name: &str| {
         let response = &example(name)["response"];
         OrgFailure::read(response["status"].as_u64().unwrap() as u16, &response["body"].to_string()).closes_chat()

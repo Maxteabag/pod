@@ -191,11 +191,15 @@ fn a_chat_read_here_or_elsewhere_is_not_new_any_more() {
     // Without a connection it is told later, and the list does not undo it.
     say(&org, "bob", "Three");
     desk.until("one is new", |people| people.chats()[0].unread == 1 && words(people, &bob).len() == 3);
-    org.control("/__control/fail", json!({"method": "PUT", "path": "/read", "status": 503}));
+    org.control("/__control/fail", json!({"method": "PUT", "path": "/read", "status": 503, "times": 1000}));
     desk.people.seen(&bob);
-    desk.until("it was asked", |_| org.requests("PUT", "/v1/rooms/room_alice_bob/read").len() == 2);
+    desk.until("it was asked", |_| org.requests("PUT", "/v1/rooms/room_alice_bob/read").len() > 1);
+    org.control("/__control/mend", json!({}));
     org.control("/__control/cut", json!({}));
-    desk.until("it was asked again", |_| org.requests("PUT", "/v1/rooms/room_alice_bob/read").len() == 3);
+    desk.until("the server knows it after all", |_| {
+        let room = &org.control_json("/__control/state", json!({}))["rooms"]["room_alice_bob"];
+        room["reads"]["alice"] == room["messages"][2]["seq"]
+    });
     desk.settle(Duration::from_millis(200));
     assert_eq!(desk.people.chats()[0].unread, 0);
 

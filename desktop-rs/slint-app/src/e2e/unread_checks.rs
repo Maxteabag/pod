@@ -78,7 +78,7 @@ fn check_local_filter(app: &crate::App, window: &crate::AppWindow, visible: bool
         "the screen reader and the unread marker agree",
     );
     check(
-        crate::switcher::agents(&engine, "Mike")
+        crate::switcher::chats(&engine, Vec::new(), "Mike")
             .iter()
             .any(|item| item.target == "mike" && (item.group == "unread") == visible),
         "the agent result carries the same unread marker",

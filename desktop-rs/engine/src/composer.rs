@@ -81,6 +81,14 @@ impl Engine {
         }
     }
 
+    /// What was written to people of an organization and not sent. The person
+    /// has left it.
+    pub fn forget_drafts_of(&mut self, org: &clarp_core::org_client::OrgKey) {
+        let theirs = format!("composerDrafts/{}", org.local_name());
+        self.pending_drafts.retain(|key, _| !key.starts_with(&theirs));
+        self.settings.forget_drafts_of(org);
+    }
+
     pub(crate) fn drafts_due(&mut self, token: u64) {
         if token != self.draft_flush_token {
             return;
@@ -433,5 +441,28 @@ mod tests {
         engine.flush_drafts();
         assert!(engine.pending_drafts.is_empty());
         assert_eq!(engine.draft(&ChatKey::Agent(Session::new("rachel"))), text);
+    }
+
+    /// The same ID in another organization is another person.
+    #[test]
+    fn drafts_go_with_the_organization_whether_they_were_saved_or_not() {
+        use clarp_core::{chat_key::UserId, org_client::OrgKey};
+        let mut engine = test_engine();
+        let (alpha, beta) = (OrgKey::new("org-alpha", "http://127.0.0.1:0"), OrgKey::new("org-beta", "http://127.0.0.1:0"));
+        let to = |org: &OrgKey, user: &str| ChatKey::Teammate { org: org.clone(), user: UserId::new(user).unwrap() };
+        let agent = ChatKey::Agent(Session::new("rachel"));
+        engine.set_draft(&to(&alpha, "bob"), "saved");
+        engine.flush_drafts();
+        engine.set_draft(&to(&alpha, "carol"), "just typed");
+        engine.set_draft(&to(&beta, "bob"), "stays");
+        engine.set_draft(&agent, "stays too");
+        engine.forget_drafts_of(&alpha);
+        for chat in [to(&alpha, "bob"), to(&alpha, "carol")] {
+            assert_eq!(engine.draft(&chat), "");
+        }
+        engine.flush_drafts();
+        assert_eq!((engine.draft(&to(&beta, "bob")).as_str(), engine.draft(&agent).as_str()), ("stays", "stays too"));
+        engine.set_draft(&to(&alpha, "carol"), "again");
+        assert_eq!(engine.draft(&to(&alpha, "carol")), "again");
     }
 }

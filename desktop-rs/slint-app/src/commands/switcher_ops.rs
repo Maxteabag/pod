@@ -7,7 +7,7 @@ use slint::{ComponentHandle, ModelRc};
 
 use crate::keymap;
 use crate::settings_view::has_preset_picker;
-use crate::{App, AppWindow, SwitcherRow, pump_now, switcher};
+use crate::{App, AppWindow, SwitcherRow, people_view, pump_now, switcher};
 use super::{overrides, run, show_hints};
 
 fn toggles(app: &App) -> switcher::Toggles {
@@ -132,7 +132,7 @@ pub fn roster_note(engine: &clarp_engine::Engine) -> (String, String) {
 /// What a row draws in front of its name.
 fn icon(item: &switcher::Item) -> &'static str {
     match item.kind {
-        switcher::Kind::Agent => "",
+        switcher::Kind::Agent | switcher::Kind::Person => "",
         switcher::Kind::Contact => "agent",
         switcher::Kind::Message => "chats",
         switcher::Kind::Host => "computer",
@@ -172,11 +172,15 @@ pub fn refresh_switcher(app: &App, window: &AppWindow) {
         // Ctrl+F: messages, and what was searched. A Host that searches
         // is asked once the typing pauses.
         crate::search_view::ask(app, &query);
-        let found = crate::search_view::found(&mut app.engine.borrow_mut(), &query);
+        let found = crate::search_view::found(app, &query);
         note = found.note;
         window.set_switcher_empty(found.empty.into());
         // Its tabs: chats whose name matches, and the messages.
-        let chats = if query.trim().is_empty() { Vec::new() } else { switcher::agents(&app.engine.borrow(), &query) };
+        let chats = if query.trim().is_empty() {
+            Vec::new()
+        } else {
+            switcher::chats(&app.engine.borrow(), people_view::find::people(app, &query), &query)
+        };
         let tab = app.switcher.borrow().tab;
         let (items, counts) = crate::search_view::tabbed(tab, chats, found.items);
         window.set_switcher_tabs_more(counts.more);
@@ -186,8 +190,10 @@ pub fn refresh_switcher(app: &App, window: &AppWindow) {
         window.set_switcher_tab(tab as i32);
         items
     } else if recent_only {
+        people_view::find::ask(app, &query, false);
+        let people = people_view::find::people(app, &query);
         let engine = app.engine.borrow();
-        switcher::recent(&engine, &engine.recent_sessions(), &query)
+        switcher::recent(&engine, &engine.recent_visits(), people, &query)
     } else if contacts_only {
         switcher::contacts(&app.engine.borrow(), &query)
     } else {
@@ -236,7 +242,7 @@ pub fn refresh_switcher(app: &App, window: &AppWindow) {
         .iter()
         .map(|item| SwitcherRow {
             kind: match item.kind {
-                switcher::Kind::Agent => "agent".into(),
+                switcher::Kind::Agent | switcher::Kind::Person => "agent".into(),
                 switcher::Kind::Contact => "contact".into(),
                 switcher::Kind::Command => "command".into(),
                 switcher::Kind::Message => "message".into(),
@@ -364,6 +370,13 @@ pub fn switcher_chosen(app: &Rc<App>, window: &AppWindow, index: i32) {
             }
             app.engine.borrow_mut().select(&Session::new(&item.target));
             crate::app::events::pump_opened(app, &item.target);
+            restore = true;
+        }
+        switcher::Kind::Person => {
+            if crate::launch_view::is_instant_open() {
+                crate::launch_view::close_instant(app, window);
+            }
+            people_view::find::open(app, window, &item.target);
             restore = true;
         }
         // ---- launch dialogs: a contact row starts that contact.
@@ -576,6 +589,10 @@ pub fn close_overlay(app: &App, window: &AppWindow) {
         return;
     }
     if closed == crate::processes_view::OVERLAY && crate::processes_view::give_back(app, window) {
+        show_hints(app, window);
+        return;
+    }
+    if closed == crate::people_view::person::OVERLAY && crate::people_view::person::give_back(app, window) {
         show_hints(app, window);
         return;
     }

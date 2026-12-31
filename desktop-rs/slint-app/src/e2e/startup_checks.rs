@@ -160,9 +160,9 @@ pub(super) fn startup_check(out: String) {
         ("recent", Box::new(move |app, _, _| {
             let engine = app.engine.borrow();
             check(engine.recent_sessions().is_empty(), "startup and Host events add no visits");
-            let visits: Vec<_> = engine.roster().agents().iter().map(|a| a.session.clone()).collect();
+            let visits: Vec<_> = engine.roster().agents().iter().enumerate().map(|(at, a)| (at as i64 + 1, a.session.clone())).collect();
             let started = std::time::Instant::now();
-            let recent = crate::switcher::recent(&engine, &visits, "");
+            let recent = crate::switcher::recent(&engine, &visits, Vec::new(), "");
             let took = started.elapsed();
             check(
                 recent.len() > 50 && took <= RECENT,

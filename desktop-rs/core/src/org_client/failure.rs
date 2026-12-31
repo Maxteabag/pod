@@ -5,6 +5,7 @@ use std::fmt;
 use serde_json::Value;
 
 use crate::json::string;
+use crate::media::NoPicture;
 use crate::tr;
 
 use super::{changed_elsewhere, format_api_error};
@@ -20,6 +21,9 @@ pub enum OrgFailure {
     Refused { status: u16, code: String, body: String },
 }
 
+/// Its account is not active any more.
+const REMOVED: &str = "user_inactive";
+
 impl OrgFailure {
     /// A file is gone from this computer, or cannot be read, so nobody was
     /// asked to take it.
@@ -32,18 +36,33 @@ impl OrgFailure {
         Self::here("media_too_large")
     }
 
+    /// The chosen file is no picture for a profile, so nobody was asked to
+    /// take it.
+    pub fn no_picture(why: NoPicture) -> Self {
+        Self::here(match why {
+            NoPicture::Unreadable => "unsupported_image",
+            NoPicture::TooLarge => "image_too_large",
+        })
+    }
+
+    /// The organization took this person out, which is known without asking.
+    pub fn removed() -> Self {
+        Self::here(REMOVED)
+    }
+
     fn here(code: &str) -> Self {
         Self::Refused { status: 0, code: code.into(), body: String::new() }
     }
 
     pub fn read(status: u16, body: &str) -> Self {
-        if status == 401 {
-            return Self::SignedOut;
-        }
         let code = match serde_json::from_str::<Value>(body) {
             Ok(Value::Object(reply)) => string(&reply, "error"),
             _ => String::new(),
         };
+        // Signing in again does not help somebody who was taken out.
+        if status == 401 && code != REMOVED {
+            return Self::SignedOut;
+        }
         Self::Refused { status, code, body: body.to_owned() }
     }
 
@@ -58,6 +77,12 @@ impl OrgFailure {
             Self::SignedOut => false,
             Self::Refused { status, .. } => matches!(status, 408 | 429 | 500..),
         }
+    }
+
+    /// Whether the organization has taken this person out. Nothing of it stays
+    /// on this computer then.
+    pub fn removes_member(&self) -> bool {
+        self.is(REMOVED)
     }
 
     /// Whether the chat itself is closed to this person, so that what this
@@ -107,6 +132,8 @@ fn said(code: &str) -> Option<String> {
         "guest_forbidden" => tr!("Guests can’t write to people in this organization."),
         // i18n: a teammate's chat, somebody tried to open one with themselves
         "invalid_peer" => tr!("A chat needs another person."),
+        // i18n: Account and a teammate's chat, the organization has taken you out
+        REMOVED => tr!("You don’t belong to this organization any more."),
         // i18n: a teammate's profile or chat, the person was removed from the organization
         "member_not_found" => tr!("This person isn’t in the organization any more."),
         // i18n: a teammate's chat, a message could not be sent because the person has left

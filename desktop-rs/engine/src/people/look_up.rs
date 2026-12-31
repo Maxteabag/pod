@@ -26,6 +26,8 @@ pub struct FoundPerson {
 /// Messages in one's own chats, the newest first.
 #[derive(Default)]
 pub struct Hits {
+    /// The words they answer.
+    pub question: String,
     pub messages: Vec<Hit>,
     pub loading: bool,
     pub more: bool,
@@ -52,9 +54,17 @@ pub(super) struct Asking<T, Shown> {
 struct Part<T> {
     run: u64,
     rows: Vec<T>,
+    /// The rows are no answer to this question. They stand until there is one.
+    old: bool,
     next: Option<String>,
     loading: bool,
     problem: Option<String>,
+}
+
+impl<T> Part<T> {
+    fn new(run: u64) -> Self {
+        Self { run, rows: Vec::new(), old: true, next: None, loading: false, problem: None }
+    }
 }
 
 impl<T, Shown: Default> Default for Asking<T, Shown> {
@@ -67,25 +77,34 @@ impl<T, Shown> Asking<T, Shown> {
     fn begin(&mut self, question: &str) {
         self.question = question.trim().to_owned();
         self.number += 1;
-        self.parts.clear();
+        for part in &mut self.parts {
+            *part = Part { rows: std::mem::take(&mut part.rows), ..Part::new(part.run) };
+        }
     }
 
     /// Whether this organization is to be asked for its first or next page.
     fn page(&mut self, run: u64) -> Option<Option<String>> {
-        let Some(part) = self.parts.iter_mut().find(|part| part.run == run) else {
-            self.parts.push(Part { run, rows: Vec::new(), next: None, loading: true, problem: None });
-            return Some(None);
-        };
-        let next = part.next.take().filter(|_| !part.loading)?;
+        let at = self.parts.iter().position(|part| part.run == run).unwrap_or_else(|| {
+            self.parts.push(Part::new(run));
+            self.parts.len() - 1
+        });
+        let part = &mut self.parts[at];
+        if part.loading || !part.old && part.next.is_none() {
+            return None;
+        }
         part.loading = true;
-        Some(Some(next))
+        Some(part.next.take())
     }
 
     fn take(&mut self, number: u64, run: u64, answer: Result<(Vec<T>, Option<String>), OrgFailure>) -> bool {
         let Some(part) = self.parts.iter_mut().find(|part| part.run == run).filter(|_| self.number == number) else { return false };
         part.loading = false;
+        let old = std::mem::take(&mut part.old);
         match answer {
             Ok((rows, next)) => {
+                if old {
+                    part.rows.clear();
+                }
                 part.rows.extend(rows);
                 part.next = next;
             }
@@ -113,7 +132,9 @@ impl<T, Shown> Asking<T, Shown> {
 
 impl People {
     /// Looks for members whose name has `query` in it. Nothing: everybody.
+    /// Who was found before stays until there is an answer.
     pub fn look_up(&mut self, query: &str) {
+        self.found.parts.retain(|part| self.orgs.iter().any(|org| org.run == part.run));
         self.found.begin(query);
         self.look_further();
     }
@@ -161,6 +182,7 @@ impl People {
 
     /// Looks for messages that have `query` in them, in all chats.
     pub fn search(&mut self, query: &str) {
+        self.hits.parts.clear();
         self.hits.begin(query);
         self.search_further();
     }
@@ -201,6 +223,7 @@ impl People {
         }).collect();
         messages.sort_by_key(|hit| std::cmp::Reverse(hit.message.ts_ms));
         self.hits.shown = Hits {
+            question: self.hits.question.clone(),
             messages,
             loading: self.hits.loading(),
             more: self.hits.more(),

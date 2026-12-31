@@ -18,6 +18,8 @@ pub struct HubRow {
     pub session: String,
     pub subtitle: String,
     pub in_chat: bool,
+    /// Somebody from an organization, and no agent.
+    pub team: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -38,6 +40,14 @@ pub struct HubState {
     pub directory_index: usize,
     pub confirm_when_ready: bool,
     pub focus_request: i32,
+    /// Those of the organizations' people whose name fits the query.
+    pub people: Vec<HubRow>,
+    /// There are organizations with people to write to.
+    pub people_offered: bool,
+    /// They are being looked up.
+    pub looking: bool,
+    /// Why an organization gave no answer.
+    pub people_problem: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +69,7 @@ pub struct ContactCardVm {
     pub subtitle: String,
     pub initial: String,
     pub in_chat: bool,
+    pub team: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,8 +93,12 @@ pub struct HubViewModel {
     pub selected_key: String,
     pub current: i32,
     pub empty_text: String,
+    /// What stands under the list.
+    pub people_note: String,
     pub confirm_label: String,
     pub can_confirm: bool,
+    /// Nothing about an agent is to be chosen.
+    pub person_chosen: bool,
     pub rows: Vec<ContactCardVm>,
     pub error: String,
 }
@@ -236,11 +251,13 @@ pub fn provider_index(port: &dyn LaunchDataPort, backend: &str) -> Option<usize>
     providers(port).iter().position(|(id, _)| *id == backend)
 }
 
-/// Idle contacts by name, then (with `show_all`) the active chats.
-pub fn hub_rows(port: &dyn LaunchDataPort, query: &str, show_all: bool) -> Vec<HubRow> {
-    let needle = query.trim().to_lowercase();
-    let mut idle: Vec<HubRow> = port
-        .matching_contacts(query)
+/// Idle contacts and people by name, then (with `show_all`) the active chats.
+pub fn hub_rows(port: &dyn LaunchDataPort, state: &HubState) -> Vec<HubRow> {
+    let needle = state.query.trim().to_lowercase();
+    // No agent starts on a computer that is away.
+    let agents = port.connected() || !state.people_offered;
+    let contacts = if agents { port.matching_contacts(&state.query) } else { Vec::new() };
+    let mut idle: Vec<HubRow> = contacts
         .iter()
         .filter_map(Value::as_object)
         .map(|c| {
@@ -251,11 +268,13 @@ pub fn hub_rows(port: &dyn LaunchDataPort, query: &str, show_all: bool) -> Vec<H
                 name,
                 session: String::new(),
                 in_chat: false,
+                team: false,
             }
         })
+        .chain(state.people.iter().cloned())
         .collect();
     idle.sort_by_key(|r| r.name.to_lowercase());
-    if !show_all {
+    if !state.show_all || !agents {
         return idle;
     }
     let mut chats: Vec<HubRow> = port
@@ -270,6 +289,7 @@ pub fn hub_rows(port: &dyn LaunchDataPort, query: &str, show_all: bool) -> Vec<H
                 antigravity_label(&a.backend).map_or(a.backend.as_str(), |label| label).to_owned()
             }),
             in_chat: true,
+            team: false,
         })
         .collect();
     chats.sort_by_key(|r| r.name.to_lowercase());
@@ -278,7 +298,7 @@ pub fn hub_rows(port: &dyn LaunchDataPort, query: &str, show_all: bool) -> Vec<H
 }
 
 pub fn selected_row(port: &dyn LaunchDataPort, state: &HubState) -> Option<HubRow> {
-    hub_rows(port, &state.query, state.show_all)
+    hub_rows(port, state)
         .into_iter()
         .find(|r| r.key == state.selected_key)
 }
@@ -288,11 +308,13 @@ pub fn starting(port: &dyn LaunchDataPort, state: &HubState) -> bool {
 }
 
 pub fn can_confirm(port: &dyn LaunchDataPort, state: &HubState) -> bool {
-    if !port.connected()
-        || starting(port, state)
-        || state.choosing_directory
-        || state.pending_launch.is_some()
-    {
+    if starting(port, state) || state.choosing_directory || state.pending_launch.is_some() {
+        return false;
+    }
+    if !state.new_contact && selected_row(port, state).is_some_and(|row| row.team) {
+        return true;
+    }
+    if !port.connected() {
         return false;
     }
     let has_backend = provider_index(port, &state.backend).is_some();
@@ -365,6 +387,11 @@ pub fn format_model_summary(
     }
 }
 
+fn looking_for_people() -> String {
+    // i18n: New chat dialog, while colleagues are being looked up
+    tr!("Looking for people…")
+}
+
 pub fn project_hub(
     port: &dyn LaunchDataPort,
     state: &HubState,
@@ -415,14 +442,29 @@ pub fn project_hub(
         .map(|(path, label)| DirRowVm { path, label })
         .collect();
 
-    let rows = hub_rows(port, &state.query, state.show_all);
+    let rows = hub_rows(port, state);
     let selected_key = if rows.iter().any(|r| r.key == state.selected_key) {
         state.selected_key.clone()
     } else {
         rows.first().map(|r| r.key.clone()).unwrap_or_default()
     };
     let current_pos = rows.iter().position(|r| r.key == selected_key);
-    let empty_text = if !state.query.is_empty() {
+    // Said once: where the rows will be, or under those that are there.
+    let looking = state.looking && state.people.is_empty();
+    let people_note = if state.people_problem.is_empty() && looking && !rows.is_empty() {
+        looking_for_people()
+    } else {
+        state.people_problem.clone()
+    };
+    let empty_text = if looking {
+        looking_for_people()
+    } else if !state.query.is_empty() && state.people_offered {
+        // i18n: New chat dialog, list of agents and people: nothing matches what was typed
+        tr!("No agent or person matches")
+    } else if !port.connected() && state.people_offered {
+        // i18n: New chat dialog without a connected computer: you are the only one in your organizations
+        tr!("Nobody else is in your organizations yet")
+    } else if !state.query.is_empty() {
         // i18n: New Session dialog, agent list: nothing matches what was typed
         tr!("No agent matches")
     } else if state.show_all {
@@ -432,7 +474,8 @@ pub fn project_hub(
         // i18n: New Session dialog, agent list: every agent already has a chat; Show all is a toggle in the dialog
         tr!("Every agent is in a chat. Show all to open one")
     };
-    let in_chat = current_pos.is_some_and(|i| rows[i].in_chat);
+    let person_chosen = !state.new_contact && current_pos.is_some_and(|i| rows[i].team);
+    let in_chat = person_chosen || current_pos.is_some_and(|i| rows[i].in_chat);
     let confirm_label = if starting(port, state) {
         // i18n: New Session dialog, confirm button while the agent starts
         tr!("Starting…")
@@ -473,8 +516,10 @@ pub fn project_hub(
         selected_key,
         current: current_pos.map_or(-1, |i| i as i32),
         empty_text,
+        people_note,
         confirm_label,
         can_confirm: can_confirm_now,
+        person_chosen,
         rows: rows
             .into_iter()
             .map(|r| ContactCardVm {
@@ -483,6 +528,7 @@ pub fn project_hub(
                 name: r.name,
                 subtitle: r.subtitle,
                 in_chat: r.in_chat,
+                team: r.team,
             })
             .collect(),
         error: port.error().to_owned(),

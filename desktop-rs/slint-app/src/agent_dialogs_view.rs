@@ -306,6 +306,9 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> Option<bool> {
             pump_now(app);
         }
         "retry-message" => {
+            if let Some(teammate) = app.active_teammate() {
+                return Some(crate::people_view::menu::retry_latest(app, &teammate));
+            }
             app.engine.borrow_mut().retry_latest_failed_message();
             pump_now(app);
         }

@@ -38,6 +38,12 @@ pub fn change(app: &Rc<App>, window: &AppWindow, id: &str, delta: i32) {
         }
         return;
     }
+    if id == crate::account_view::OVERLAY {
+        if delta == 0 {
+            crate::account_view::open(app, window);
+        }
+        return;
+    }
     if id == "host-modules" {
         if delta == 0 {
             scope_chosen(app, window, "host");

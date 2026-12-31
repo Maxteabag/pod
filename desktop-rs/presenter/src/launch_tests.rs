@@ -105,13 +105,74 @@ fn path_label_and_choices_handle_trailing_slashes_and_empty_default() {
 #[test]
 fn hub_rows_sort_idle_contacts_and_append_active_chats_when_show_all() {
     let port = base_port();
-    let idle = hub_rows(&port, "", false);
+    let idle = hub_rows(&port, &HubState::default());
     assert_eq!(idle.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), vec!["Ada", "Zed"]);
 
-    let all = hub_rows(&port, "", true);
+    let all = hub_rows(&port, &HubState { show_all: true, ..Default::default() });
     assert_eq!(all.len(), 3);
     assert_eq!(all[2].name, "LiveBot");
     assert!(all[2].in_chat);
+}
+
+fn person(name: &str, in_chat: bool) -> HubRow {
+    HubRow { key: format!("person:{name}"), name: name.into(), session: String::new(), subtitle: "org-alpha".into(), in_chat, team: true }
+}
+
+#[test]
+fn people_and_agents_stand_in_one_list_by_name() {
+    let port = base_port();
+    let mut state = HubState {
+        backend: "claude".into(),
+        people: vec![person("bob", true), person("Carol", false)],
+        people_offered: true,
+        show_all: true,
+        ..Default::default()
+    };
+    let names: Vec<_> = hub_rows(&port, &state).into_iter().map(|row| row.name).collect();
+    assert_eq!(names, ["Ada", "bob", "Carol", "Zed", "LiveBot"], "the chats with agents come last, as before");
+    for (key, words) in [("person:bob", "Open chat"), ("person:Carol", "Open chat"), ("contact:Ada", "Create chat")] {
+        state.selected_key = key.into();
+        let vm = project_hub(&port, &state, false);
+        assert!(vm.can_confirm);
+        assert_eq!((vm.confirm_label.as_str(), vm.person_chosen), (words, key.starts_with("person:")), "{key}");
+    }
+    state.people.clear();
+    state.query = "nobody".into();
+    let port = FakeLaunchPort { contacts: Vec::new(), agents: Vec::new(), ..base_port() };
+    assert_eq!(project_hub(&port, &state, false).empty_text, "No agent or person matches");
+    state.looking = true;
+    assert_eq!(project_hub(&port, &state, false).empty_text, "Looking for people…", "nobody may still turn up");
+    (state.looking, state.people_offered) = (false, false);
+    assert_eq!(project_hub(&port, &state, false).empty_text, "No agent matches");
+}
+
+#[test]
+fn what_is_said_about_the_look_up_is_said_once() {
+    let port = base_port();
+    let mut state = HubState { people_offered: true, looking: true, ..Default::default() };
+    let vm = project_hub(&port, &state, false);
+    assert!(!vm.rows.is_empty());
+    assert_eq!(vm.people_note, "Looking for people…");
+    state.people = vec![person("bob", false)];
+    assert_eq!(project_hub(&port, &state, false).people_note, "", "the list changes when there is more to show");
+    state.people_problem = "org-alpha is away.".into();
+    assert_eq!(project_hub(&port, &state, false).people_note, "org-alpha is away.");
+}
+
+#[test]
+fn a_person_can_be_written_to_while_no_computer_is_connected() {
+    let port = FakeLaunchPort { connected: false, ..base_port() };
+    let mut state = HubState { people: vec![person("bob", false)], people_offered: true, show_all: true, ..Default::default() };
+    let vm = project_hub(&port, &state, false);
+    assert_eq!(vm.rows.iter().map(|row| (row.name.as_str(), row.team)).collect::<Vec<_>>(), [("bob", true)], "no agent could be started");
+    assert!(vm.can_confirm && vm.person_chosen);
+    state.people.clear();
+    let vm = project_hub(&port, &state, false);
+    assert!(!vm.can_confirm);
+    assert_eq!(vm.empty_text, "Nobody else is in your organizations yet");
+    // Nothing is started twice, whoever is chosen.
+    let state = HubState { people: vec![person("bob", false)], people_offered: true, submitting: true, ..Default::default() };
+    assert!(!project_hub(&base_port(), &state, false).can_confirm);
 }
 
 #[test]

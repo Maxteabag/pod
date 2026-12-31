@@ -87,7 +87,7 @@ export component ChatMenuPopup inherits GlassPopup {
       if ChatMenu.submenu == "" && ChatMenu.agents-label != "": ChatMenuItem {
           id: "chat-menu-agents";
           text: ChatMenu.agents-label;
-          clicked => { ChatMenu.open = ""; ChatMenu.agents-toggled(); }
+          clicked => { ChatMenu.agents-toggled(); }
       }
       if ChatMenu.submenu == "": ChatMenuItem {
           id: "chat-menu-profile";

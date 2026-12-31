@@ -22,10 +22,9 @@ pub fn wire(window: &AppWindow) {
     });
     globals.bind_search_edited(|text| {
         with_window(|app, window| {
-            hub(|s| {
-                s.query = text.to_string();
-                select_first(&app.engine.borrow(), s);
-            });
+            hub(|s| s.query = text.to_string());
+            people::typed(app);
+            hub(|s| select_first(&app.engine.borrow(), s));
             show(app, window);
         })
     });
@@ -40,7 +39,7 @@ pub fn wire(window: &AppWindow) {
         with_window(|app, window| {
             hub(|s| {
                 if let Some(row) =
-                    presenter::hub_rows(&*app.engine.borrow(), &s.query, s.show_all).get(index as usize)
+                    presenter::hub_rows(&*app.engine.borrow(), s).get(index as usize)
                 {
                     s.selected_key = row.key.clone();
                 }
@@ -52,7 +51,7 @@ pub fn wire(window: &AppWindow) {
         with_window(|app, window| {
             hub(|s| {
                 if let Some(row) =
-                    presenter::hub_rows(&*app.engine.borrow(), &s.query, s.show_all).get(index as usize)
+                    presenter::hub_rows(&*app.engine.borrow(), s).get(index as usize)
                 {
                     s.selected_key = row.key.clone();
                 }
@@ -60,6 +59,7 @@ pub fn wire(window: &AppWindow) {
             confirm(app, window);
         })
     });
+    globals.bind_look_further(|| with_window(people::further));
     globals.bind_toggle_show_all(|| {
         with_window(|app, window| {
             hub(|s| s.show_all = !s.show_all);

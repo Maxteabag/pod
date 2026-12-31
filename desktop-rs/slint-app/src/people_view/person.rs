@@ -1,0 +1,200 @@
+//! The profile of a teammate: who they are, what is chosen for the chat with
+//! them, which agents are in it, and what was shared there. An agent's is in
+//! `profile_view`, and this one stands in the same place with the same cards.
+
+use crate::control::bindings::*;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Instant;
+
+use clarp_core::chat_key::ChatKey;
+use clarp_core::org_client::{DirectSetting, OrgArtifactSummary, SeatHistory};
+use clarp_core::tr;
+use clarp_engine::people::Person;
+use clarp_presenter::org_governance::{readable_slug, role_name};
+use clarp_presenter::people::{self as presenter, Standing, status};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+
+use super::{menu, things};
+use crate::{App, AppWindow, PersonAgent, PersonBridge, PersonThing, avatar_view, commands, control, view};
+
+// i18n-screen: Colleague's profile
+
+pub(crate) const OVERLAY: &str = "person";
+
+thread_local! {
+    /// Whose profile is open, and what had the keyboard before.
+    static OPEN: RefCell<Option<(ChatKey, &'static str)>> = const { RefCell::new(None) };
+}
+
+fn shown() -> Option<ChatKey> {
+    OPEN.with_borrow(|open| open.as_ref().map(|(chat, _)| chat.clone()))
+}
+
+/// Opens the profile of the person `chat` is with.
+pub(crate) fn open(app: &Rc<App>, window: &AppWindow, chat: &ChatKey) {
+    if !chat.is_teammate() {
+        return;
+    }
+    let from = if app.overlay.borrow().is_empty() { commands::keyboard_region(app, window) } else { "" };
+    OPEN.set(Some((chat.clone(), from)));
+    {
+        let mut people = app.people.borrow_mut();
+        // It reads who they are, also when nothing was ever said.
+        people.open(chat);
+        people.look_at_shared(chat);
+    }
+    fill(app, window);
+    commands::open_overlay(app, window, OVERLAY);
+    super::settle(app, window);
+}
+
+pub(crate) fn close(app: &App, window: &AppWindow) {
+    if app.overlay.borrow().as_str() == OVERLAY {
+        commands::close_overlay(app, window);
+    }
+}
+
+/// The keyboard goes back to where it was. False when nothing here had it.
+pub(crate) fn give_back(app: &App, window: &AppWindow) -> bool {
+    let Some((_, from)) = OPEN.take() else { return false };
+    if window.get_surface() != "chats" {
+        return false;
+    }
+    match from {
+        "sidebar" => window.invoke_focus_sidebar(),
+        "search" => window.invoke_focus_search(),
+        "pane" => app.focus_transcript(),
+        _ => app.focus_composer(),
+    }
+    true
+}
+
+/// Something about teammates changed.
+pub(super) fn refresh(app: &App, window: &AppWindow) {
+    if app.overlay.borrow().as_str() == OVERLAY {
+        fill(app, window);
+    }
+}
+
+fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(rows))
+}
+
+fn fill(app: &App, window: &AppWindow) {
+    let Some(chat) = shown() else { return };
+    let portrait = super::portrait(app, &chat, avatar_view::sizes(app).card);
+    let people = app.people.borrow();
+    // Their organization can have been left meanwhile.
+    let Some(person) = people.person(&chat) else {
+        drop(people);
+        return close(app, window);
+    };
+    let bridge = window.global::<PersonBridge>();
+    let said = status(&Standing::of(&person, Instant::now()));
+    bridge.set_session(app.name_for(&chat).into());
+    bridge.set_name(person.name.into());
+    bridge.set_initial(view::initial(person.name));
+    bridge.set_portrait(portrait);
+    bridge.set_status(said.text.into());
+    bridge.set_trouble(said.trouble);
+    let member = person.member;
+    bridge.set_bio(member.map(|member| member.bio.as_str()).unwrap_or_default().into());
+    bridge.set_role(member.map(|member| role_name(&member.role)).unwrap_or_default().into());
+    let groups: Vec<_> = member.into_iter().flat_map(|member| &member.groups).map(|group| readable_slug(group)).collect();
+    bridge.set_groups(groups.join(", ").into());
+    bridge.set_organization(person.organization.name.as_str().into());
+    bridge.set_problem(person.problem.unwrap_or_default().into());
+    bridge.set_readers(presenter::readers().into());
+    chosen(&bridge, &person);
+    let shared: Vec<_> = people.shared(&chat).map(|artifact| thing(&chat, artifact)).collect();
+    let nothing = shared.is_empty() && person.chat.is_some();
+    // i18n: colleague's profile, under "Shared in this chat" while there is nothing (sentence)
+    bridge.set_things_note(if nothing { tr!("Nothing yet.") } else { String::new() }.into());
+    bridge.set_things(model(shared));
+}
+
+/// What is chosen for the chat, and the agents in it.
+fn chosen(bridge: &PersonBridge<'_>, person: &Person<'_>) {
+    bridge.set_has_chat(person.chat.is_some());
+    let Some(direct) = person.chat else { return };
+    let mute = presenter::mute_choices(direct.settings.muted_until, chrono::Utc::now().timestamp_millis());
+    let current = mute.iter().position(|choice| choice.current).unwrap_or(0);
+    bridge.set_mute_choices(model(mute.into_iter().map(|choice| SharedString::from(choice.label)).collect()));
+    bridge.set_mute_index(current as i32);
+    bridge.set_notify(direct.settings.notify);
+    bridge.set_device_note(presenter::device_note(direct).unwrap_or_default().into());
+    let organization = person.organization;
+    let agents = presenter::seats(direct, organization.me(), &organization.name).into_iter().map(|seat| PersonAgent {
+        seat: seat.id.into(), name: seat.name.into(), note: seat.note.into(), asks: seat.asks, removable: seat.removable,
+    });
+    bridge.set_agents(model(agents.collect()));
+    bridge.set_stop_label(presenter::stop_label(direct).unwrap_or_default().into());
+}
+
+fn thing(chat: &ChatKey, artifact: &OrgArtifactSummary) -> PersonThing {
+    let ChatKey::Teammate { org, .. } = chat else { return PersonThing::default() };
+    PersonThing {
+        id: things::name(org, &artifact.artifact_id).into(),
+        title: artifact.title.as_str().into(),
+        note: view::stamp(artifact.created_at).into(),
+    }
+}
+
+fn act(run: impl FnOnce(&Rc<App>, &AppWindow, &ChatKey)) {
+    let Some(chat) = shown() else { return };
+    crate::with_window(|app, window| {
+        run(app, window, &chat);
+        super::settle(app, window);
+    });
+}
+
+/// What an agent is let into is for the person to say, and for nobody who
+/// drives this window for them.
+fn seats(run: impl FnOnce(&mut clarp_engine::people::People, &ChatKey)) {
+    act(|app, _, chat| {
+        if control::by_a_person() {
+            run(&mut app.people.borrow_mut(), chat);
+        }
+    });
+}
+
+fn history(all: bool) -> SeatHistory {
+    if all { SeatHistory::All } else { SeatHistory::New }
+}
+
+pub(crate) fn wire(window: &AppWindow) {
+    let bridge = window.global::<PersonBridge>();
+    bridge.bind_open_for(|text| {
+        crate::with_window(|app, window| {
+            if let Some(chat) = app.teammate(&text) {
+                open(app, window, &chat);
+            }
+        });
+    });
+    bridge.bind_close(|| crate::with_window(|app, window| close(app, window)));
+    bridge.bind_write(|| act(|app, window, chat| {
+        OPEN.take();
+        close(app, window);
+        super::open(app, window, chat);
+        app.focus_composer();
+    }));
+    bridge.bind_set_mute(|index| act(|app, _, chat| {
+        let until = menu::settings(app, chat).and_then(|settings| settings.muted_until);
+        let choices = presenter::mute_choices(until, chrono::Utc::now().timestamp_millis());
+        if let Some(choice) = usize::try_from(index).ok().and_then(|index| choices.get(index)) {
+            menu::mute(app, chat, choice.value);
+        }
+    }));
+    bridge.bind_set_notify(|on| act(|app, _, chat| menu::set(app, chat, DirectSetting::Notify(on))));
+    bridge.bind_set_ring(|on| act(|app, _, chat| menu::set(app, chat, DirectSetting::Ring(on))));
+    bridge.bind_stop_agents(|| act(|app, _, chat| {
+        menu::toggle_agents(app, chat);
+    }));
+    bridge.bind_allow(|seat, all| seats(|people, chat| people.answer_agent(chat, seat.into(), Some(history(all)))));
+    bridge.bind_decline(|seat| seats(|people, chat| people.answer_agent(chat, seat.into(), None)));
+    bridge.bind_take_out(|seat| seats(|people, chat| people.remove_agent(chat, seat.into())));
+    bridge.bind_open_thing(|id| act(|app, window, _| {
+        crate::artifacts_view::open(app, window, &id);
+    }));
+}

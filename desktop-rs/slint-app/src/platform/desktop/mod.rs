@@ -15,6 +15,7 @@
 
 
 mod caret;
+mod drop;
 mod login;
 mod notifications;
 mod scale;
@@ -244,6 +245,7 @@ fn watch_window() {
             crate::control::soon();
         }
         caret.observe(native, event);
+        drop::observe(event);
         match event {
             // The monitor changed: keep the reader's scale on top of it.
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {

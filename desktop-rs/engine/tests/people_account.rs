@@ -90,6 +90,48 @@ fn the_same_profile_for_every_organization_says_for_each_how_it_went() {
     assert_eq!(there.profile.as_ref().unwrap().member.bio, "");
 }
 
+/// A new picture is a new revision of the profile, so it waits for the name.
+#[test]
+fn what_one_organization_has_of_the_person_is_given_to_all() {
+    let (alpha, beta) = (org("account-all-alpha", &[]), org("account-all-beta", &["--org", "org-beta"]));
+    let mut desk = Desk::new(&alpha.dir.join("people"));
+    let (here, there) = (desk.join(connection(&alpha, "org-alpha")), desk.join(connection(&beta, "org-beta")));
+    desk.until("both profiles", |people| people.organizations().iter().all(|org| org.profile.is_some()));
+    beta.control("/__control/picture", json!({"user": "alice", "color": [58, 149, 205]}));
+    let member = |people: &clarp_engine::people::People, key: &clarp_core::org_client::OrgKey| {
+        people.organization(key).unwrap().profile.as_ref().unwrap().member.clone()
+    };
+    desk.until("a picture in org-beta", |people| member(people, &there).picture.is_some());
+
+    desk.people.save_everywhere(&here, change("alice", "The same everywhere"));
+    desk.until("both have it", |people| [&here, &there].iter().all(|key| member(people, key).bio == "The same everywhere"));
+    desk.settle(Duration::from_millis(200));
+    assert!(beta.requests("PUT", "/v1/me/avatar").is_empty() && member(&desk.people, &there).picture.is_some(), "there was none to give");
+
+    let picture = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../core/tests/fixtures/org/people-v1/avatar.png")).unwrap();
+    desk.people.set_picture(&here, "image/png", picture.clone());
+    let alice = user("alice");
+    desk.until("a picture here", |people| people.picture(&here, &alice).is_some());
+    desk.people.save_everywhere(&here, change("alice a.", "The same everywhere"));
+    desk.until("it is there too", |people| people.picture(&there, &alice).is_some_and(|shown| *shown.bytes == *picture));
+    // The organization tells of the picture before it answers.
+    desk.until("both have answered", |people| people.organizations().iter().all(|org| !org.account.saving && org.account.upload.is_none()));
+    for key in [&here, &there] {
+        let org = desk.people.organization(key).unwrap();
+        assert!(org.account.problem.is_none() && org.account.picture_problem.is_none(), "neither was in the way of the other");
+        assert_eq!(member(&desk.people, key).name, "alice a.");
+    }
+    assert_eq!(alpha.requests("PUT", "/v1/me/avatar").len(), 1, "it was there already");
+    assert_eq!(beta.requests("PUT", "/v1/me/avatar")[0]["type"], "image/png");
+
+    // Where the name was refused, nothing else is tried.
+    beta.control("/__control/fail", json!({"method": "PATCH", "path": "/v1/me", "status": 503}));
+    desk.people.save_everywhere(&here, change("alice", "Once more"));
+    desk.until("it is refused", |people| people.organization(&there).unwrap().account.problem.is_some());
+    desk.settle(Duration::from_millis(200));
+    assert_eq!((beta.requests("PUT", "/v1/me/avatar").len(), member(&desk.people, &here).bio.as_str()), (1, "Once more"));
+}
+
 #[test]
 fn a_new_computer_waits_until_it_is_allowed() {
     let org = org("account-waits", &[]);
@@ -110,6 +152,68 @@ fn a_new_computer_waits_until_it_is_allowed() {
     desk.people.start_fresh(&key);
     desk.until("it may read", |people| !people.organizations()[0].waits && people.organizations()[0].account.device_problem.is_none());
     desk.until("the list", |people| people.chats().len() == 1);
+}
+
+/// Nothing of an organization stays on the computer of somebody it took out,
+/// and what they said in another one does.
+#[test]
+fn an_organization_that_takes_the_person_out_takes_its_chats_along() {
+    let (alpha, beta) = (org("account-removed", &[]), org("account-removed-beta", &["--org", "org-beta"]));
+    say(&alpha, "bob", "The plan for Friday");
+    say(&beta, "bob", "Lunch at noon");
+    let mut desk = Desk::new(&alpha.dir.join("people"));
+    let key = desk.join(connection(&alpha, "org-alpha"));
+    desk.join(connection(&beta, "org-beta"));
+    let (bob, other) = (desk.chat("bob"), desk.chat_in("org-beta", "bob"));
+    desk.until("both chats", |people| people.chats().len() == 2);
+    desk.people.open(&bob);
+    desk.people.open(&other);
+    desk.until("what was said", |people| words(people, &bob).len() == 1 && words(people, &other).len() == 1);
+
+    alpha.control("/__control/dismiss", json!({}));
+    desk.people.save_profile(&key, change("alice", "Still here?"));
+    desk.until("it is known", |people| people.organization(&key).unwrap().link == Link::Removed);
+    assert!(words(&desk.people, &bob).is_empty());
+    assert_eq!(desk.people.chats().iter().map(|row| row.chat.clone()).collect::<Vec<_>>(), [other.clone()]);
+    assert!(!desk.people.send(&bob, "Hello?", Vec::new()), "nobody would get it");
+    // The stream ends too, which is no other matter.
+    desk.settle(Duration::from_millis(300));
+    assert_eq!(desk.people.organization(&key).unwrap().link, Link::Removed);
+    let folder = desk.folder.clone();
+    desk.close();
+    let kept = everything_in(&folder);
+    assert!(!kept.contains("Friday") && kept.contains("Lunch at noon"), "{kept}");
+
+    // The next start only learns it from the window, which has no session.
+    let mut desk = Desk::new(&folder);
+    desk.removed.push(key.clone());
+    desk.join(clarp_core::org_client::OrgConnection { access_token: String::new(), ..connection(&alpha, "org-alpha") });
+    assert_eq!(desk.people.organization(&key).unwrap().link, Link::Removed);
+    desk.removed.clear();
+    desk.join(connection(&beta, "org-beta"));
+    desk.tell();
+    assert_eq!(desk.people.organization(&key).unwrap().link, Link::Removed, "signed out is not news about it");
+}
+
+#[test]
+fn what_was_saved_goes_when_the_window_says_that_the_person_was_taken_out() {
+    let org = org("account-removed-later", &[]);
+    say(&org, "bob", "The plan for Friday");
+    let mut desk = Desk::at(&org);
+    let bob = desk.open("bob");
+    desk.until("what was said", |people| words(people, &bob).len() == 1);
+    let folder = desk.folder.clone();
+    desk.close();
+    assert!(everything_in(&folder).contains("Friday"));
+
+    let mut desk = Desk::new(&folder);
+    let gone = connection(&org, "org-alpha");
+    desk.removed.push(gone.key());
+    desk.join(clarp_core::org_client::OrgConnection { access_token: String::new(), ..gone });
+    desk.settle(Duration::from_millis(300));
+    assert!(desk.people.chats().is_empty());
+    desk.close();
+    assert!(!everything_in(&folder).contains("Friday"));
 }
 
 #[test]
@@ -155,6 +259,32 @@ fn people_are_looked_up_page_by_page_in_every_organization() {
     desk.until("the last question's", |people| !people.found().loading);
     desk.settle(Duration::from_millis(200));
     assert_eq!(names(&desk), ["bob", "bob"]);
+}
+
+/// A list that is filtered while one types would empty itself at every letter.
+#[test]
+fn who_was_found_stays_until_the_next_answer() {
+    let org = org("lookup-stays", &["--members", "60"]);
+    let mut desk = Desk::at(&org);
+    desk.until("connected", |people| people.organizations()[0].link == Link::Connected);
+    desk.people.look_up("");
+    desk.until("the first page", |people| !people.found().loading);
+    let first = desk.people.found().people.len();
+    assert!(first > 40 && desk.people.found().more);
+
+    org.control("/__control/hold", json!({"path": "/v1/members"}));
+    desk.people.look_up("bob");
+    let found = desk.people.found();
+    assert!(found.loading && !found.more, "the pages of the earlier question are over");
+    assert_eq!(found.people.len(), first);
+    org.control("/__control/release", json!({}));
+    desk.until("bob alone", |people| !people.found().loading);
+    assert_eq!(desk.people.found().people.len(), 1);
+
+    // The words of a message search are no names one could filter by.
+    desk.people.search("bob");
+    desk.until("an answer", |people| !people.hits().loading);
+    assert!(desk.people.hits().messages.is_empty());
 }
 
 #[test]

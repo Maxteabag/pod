@@ -82,6 +82,49 @@ fn a_single_saved_organization_becomes_the_first_connection() {
 }
 
 #[test]
+fn an_organization_that_is_left_is_gone_and_the_next_one_shows() {
+    let mut settings = Settings::in_memory();
+    let mut orgs = both(&mut settings);
+    let gone = orgs.forget(&beta(), &mut settings).unwrap();
+    assert_eq!((gone.key(), gone.refresh_token.as_str()), (beta(), "refresh-bob"), "with what ends its session");
+    assert_eq!(keys(&orgs), [alpha()]);
+    assert_eq!((orgs.active.key(), orgs.active.access_token.as_str()), (alpha(), "access-alice"));
+    assert_eq!(keys(&OrgConnections::load(&settings)), [alpha()]);
+    assert_eq!(settings.string(ORG_BASE_URL_KEY, ""), ALPHA);
+
+    assert!(orgs.forget(&beta(), &mut settings).is_none(), "it is gone already");
+    assert!(orgs.forget(&alpha(), &mut settings).is_some());
+    assert_eq!(orgs.all().count(), 0);
+    for key in [ORG_CONNECTIONS_KEY, ORG_BASE_URL_KEY, ORG_ID_KEY, ORG_USER_ID_KEY] {
+        assert_eq!(settings.get(key), None, "{key}");
+    }
+}
+
+/// The page on screen is about the one that stays.
+#[test]
+fn leaving_an_organization_that_is_not_on_screen_changes_nothing_on_it() {
+    let mut settings = Settings::in_memory();
+    let mut orgs = both(&mut settings);
+    let shown = orgs.active.clone();
+    assert_eq!(orgs.forget(&alpha(), &mut settings).map(|gone| gone.scim_token).as_deref(), Some("scim-alice"));
+    assert_eq!(orgs.active, shown);
+    assert_eq!(keys(&orgs), [beta()]);
+    assert_eq!(keys(&OrgConnections::load(&settings)), [beta()]);
+}
+
+/// Another account in the same organization is another matter, and so is the
+/// same organization's name at another address.
+#[test]
+fn only_the_organization_that_is_meant_is_left() {
+    let mut settings = Settings::in_memory();
+    let mut orgs = both(&mut settings);
+    for other in [OrgKey::new("org-alpha", BETA), OrgKey::new("", ALPHA), OrgKey::new("org-gamma", ALPHA)] {
+        assert!(orgs.forget(&other, &mut settings).is_none(), "{other}");
+    }
+    assert_eq!(keys(&orgs), [alpha(), beta()]);
+}
+
+#[test]
 fn an_address_without_an_account_is_carried_over() {
     let mut settings = older(&[(ORG_BASE_URL_KEY, ALPHA)]);
     let mut orgs = OrgConnections::load(&settings);

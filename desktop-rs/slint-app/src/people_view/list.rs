@@ -1,11 +1,12 @@
 //! Teammates' chats in the list of chats.
 
 use clarp_core::chat_key::ChatKey;
+use clarp_core::org_client::OrgKey;
 use clarp_engine::people::PersonRow;
 use clarp_presenter::people::{self as presenter, Count, Kept, Place, PutOff};
 use clarp_presenter::triage::{self, Snooze};
 
-use crate::{App, AppWindow, ChatRow, view};
+use crate::{App, ChatRow, view};
 
 struct Listed {
     row: PersonRow,
@@ -94,38 +95,66 @@ impl Teammates {
     }
 }
 
+/// The teammate who wrote last and was not read yet. Who is quiet for now, or
+/// put off, waits.
+pub(crate) fn next_unread(app: &App) -> Option<ChatKey> {
+    let teammates = Teammates::read(app);
+    let waiting = teammates.rows.into_iter().filter(|listed| listed.row.unread > 0 && !listed.row.muted && listed.put_off.is_none());
+    waiting.max_by_key(|listed| listed.row.at_ms).map(|listed| listed.row.chat)
+}
+
 /// Keeps or lets go of the chat's place at the top.
-pub(super) fn pin(app: &App, window: &AppWindow, chat: &ChatKey, pinned: bool) {
+pub(crate) fn pin(app: &App, chat: &ChatKey, pinned: bool) {
     let mut kept = kept(app);
     kept.pin(chat, pinned);
-    save(app, window, &kept);
+    save(app, &kept);
+}
+
+/// The person opened the chat, or wrote in it.
+pub(super) fn visited(app: &App, chat: &ChatKey) {
+    let mut kept = kept(app);
+    kept.visit(chat, now_ms());
+    app.engine.borrow_mut().settings_mut().set(Kept::SETTING, kept.save());
 }
 
 /// Puts the chat off, or takes it back with "wake".
-pub(super) fn put_off(app: &App, window: &AppWindow, chat: &ChatKey, how: &str) {
+pub(crate) fn put_off(app: &App, chat: &ChatKey, how: &str) {
     let mut kept = kept(app);
     let put_off = (how != "wake").then(|| PutOff { until: triage::until_for(how), seq: last_seq(app, chat) });
     kept.put_off(chat, put_off);
-    save(app, window, &kept);
+    save(app, &kept);
 }
 
 /// Until when the chat is put off, if it is.
-pub(super) fn put_off_until(app: &App, chat: &ChatKey) -> Option<String> {
+pub(crate) fn put_off_until(app: &App, chat: &ChatKey) -> Option<String> {
     kept(app).put_off_until(chat, last_seq(app, chat), now_ms()).map(until)
 }
 
-fn save(app: &App, window: &AppWindow, kept: &Kept) {
+/// An organization was left, and its people with it.
+pub(crate) fn forget(app: &App, org: &OrgKey) {
+    let mut kept = kept(app);
+    if kept.forget(org) {
+        save(app, &kept);
+    }
+}
+
+fn save(app: &App, kept: &Kept) {
     app.engine.borrow_mut().settings_mut().set(Kept::SETTING, kept.save());
-    app.refresh_chat_list(window);
+    if let Some(window) = app.window.upgrade() {
+        app.refresh_chat_list(&window);
+    }
 }
 
 /// Chats whose time has come are in the list again.
-pub(super) fn wake(app: &App, window: &AppWindow) {
+pub(crate) fn wake(app: &App) {
     let mut kept = kept(app);
+    if !kept.puts_off() {
+        return;
+    }
     let now = now_ms();
     let chats: Vec<_> = app.people.borrow().chats().into_iter().map(|row| row.chat).collect();
     let over = chats.iter().fold(false, |over, chat| kept.wake(chat, last_seq(app, chat), now) || over);
     if over {
-        save(app, window, &kept);
+        save(app, &kept);
     }
 }

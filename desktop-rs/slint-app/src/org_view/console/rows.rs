@@ -4,23 +4,7 @@ use clarp_core::i18n::{current, format};
 use clarp_presenter::org_governance::Directory;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) fn role(role: &str) -> String {
-    match role {
-        // i18n: Organization, role for a regular member
-        "member" => tr!("Member"),
-        // i18n: Organization, role with administration rights in assigned groups
-        "group_admin" => tr!("Group admin"),
-        // i18n: Organization, administrator for the entire organization
-        "org_admin" => tr!("Administrator"),
-        // i18n: Organization, highest privilege role
-        "org_owner" => tr!("Owner"),
-        // i18n: Organization, invited outsider with limited access
-        "external_guest" => tr!("External guest"),
-        "" => String::new(),
-        // i18n: Organization, server returned a role this app cannot assign
-        _ => tr!("Unknown role"),
-    }
-}
+pub(super) use clarp_presenter::org_governance::role_name as role;
 
 pub(super) fn manageable(p: &Person, cfg: &OrgConnection) -> bool {
     p.id != cfg.user_id

@@ -6,6 +6,7 @@
 //! Immutable Hash-Chained Audit Log verification.
 
 
+pub(crate) mod account;
 mod agents;
 mod artifacts;
 mod auth;
@@ -74,6 +75,8 @@ struct OrgState {
     /// for which that was done.
     reading: HashSet<OrgKey>,
     looked_up: HashSet<OrgKey>,
+    /// Those that have taken the member out.
+    removed: HashSet<OrgKey>,
     /// A link asked for the sign-in, which starts when the session was read.
     sign_in: bool,
     /// The organization and account that everything below was read for.

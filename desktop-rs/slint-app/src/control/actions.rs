@@ -2,7 +2,7 @@ use super::{
     registry::DesktopCommand::{self, *},
     *,
 };
-use crate::{app_update, artifact_panel, commands, playback::audio, stories_view};
+use crate::{app_update, artifact_panel, commands, people_view, playback::audio, stories_view};
 use clarp_core::reading_theme;
 use clarp_engine::Change;
 
@@ -19,7 +19,7 @@ pub(super) fn apply(
             Err(format!("{action} unavailable"))
         }
     };
-    let active = app.active_session();
+    let active = app.selected_text();
     let session = p["session"].as_str().unwrap_or(&active);
     let id = || field(p, "id");
     match cmd {
@@ -133,6 +133,16 @@ pub(super) fn apply(
             if session.is_empty() {
                 return Err("missing session".into());
             }
+            if let Some(teammate) = app.teammate(session) {
+                match cmd {
+                    Pin | Unpin => people_view::list::pin(app, &teammate, cmd == Pin),
+                    Snooze => people_view::list::put_off(app, &teammate, p["duration"].as_str().unwrap_or("hour")),
+                    Wake => people_view::list::put_off(app, &teammate, "wake"),
+                    Mute | Unmute => people_view::menu::mute_for_good(app, &teammate, cmd == Mute),
+                    _ => return Err("a teammate's chat is not archived".into()),
+                }
+                return Ok(());
+            }
             match cmd {
                 Pin | Unpin => {
                     let mut e = app.engine.borrow_mut();
@@ -198,6 +208,8 @@ pub(super) fn apply(
             let profile = w.global::<crate::ProfileBridge>();
             if w.get_overlay() == "profile" {
                 profile.invoke_close()
+            } else if w.get_overlay() == people_view::person::OVERLAY {
+                people_view::person::close(app, w)
             } else {
                 profile.invoke_open_for_pane(app.active_id())
             }

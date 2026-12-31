@@ -329,15 +329,39 @@ pub(crate) fn choose_attachment(session: String) {
 /// chosen there. `CLARP_TEST_ATTACH_FILE` names the file instead, so checks
 /// never open a chooser.
 pub(crate) fn choose_files(attach: impl FnOnce(Vec<std::path::PathBuf>) + Send + 'static) {
+    // i18n: composer, title of the system file dialog for attaching files (imperative)
+    let title = clarp_core::tr!("Attach files");
+    choose(title, |dialog| dialog.pick_files(), attach);
+}
+
+/// The same dialog, for one picture.
+pub(crate) fn choose_picture(take: impl FnOnce(std::path::PathBuf) + Send + 'static) {
+    // i18n: Account page, title of the system file dialog for your profile picture (imperative)
+    let title = clarp_core::tr!("Choose a picture");
+    // i18n: Account page, the kind of files that dialog shows (noun)
+    let kind = clarp_core::tr!("Pictures");
+    let one = move |dialog: rfd::FileDialog| {
+        dialog.add_filter(kind, &["jpg", "jpeg", "png", "webp", "gif", "bmp"]).pick_file().map(|path| vec![path])
+    };
+    choose(title, one, |chosen| {
+        if let Some(path) = chosen.into_iter().next() {
+            take(path);
+        }
+    });
+}
+
+fn choose(
+    title: String,
+    ask: impl FnOnce(rfd::FileDialog) -> Option<Vec<std::path::PathBuf>> + Send + 'static,
+    attach: impl FnOnce(Vec<std::path::PathBuf>) + Send + 'static,
+) {
     #[cfg(any(debug_assertions, feature = "e2e"))]
     if let Some(path) = std::env::var_os("CLARP_TEST_ATTACH_FILE") {
         attach(vec![path.into()]);
         return;
     }
     let spawned = std::thread::Builder::new().name("attach-dialog".into()).spawn(move || {
-        // i18n: composer, title of the system file dialog for attaching files (imperative)
-        let title = clarp_core::tr!("Attach files");
-        let chosen = rfd::FileDialog::new().set_title(title).pick_files().unwrap_or_default();
+        let chosen = ask(rfd::FileDialog::new().set_title(title)).unwrap_or_default();
         if chosen.is_empty() {
             return;
         }

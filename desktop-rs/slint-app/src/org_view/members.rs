@@ -16,6 +16,8 @@ enum Signed {
     /// The credential store was not asked yet.
     Soon,
     Out,
+    /// The organization has taken the member out.
+    Removed,
     In,
 }
 
@@ -50,16 +52,19 @@ pub(super) fn sync() {
     if TOLD.with_borrow(|before| before.as_ref() == Some(&now)) {
         return;
     }
-    TOLD.set(Some(now));
+    TOLD.set(Some(now.clone()));
     let memberships = members.into_iter().map(|(connection, signed)| {
         let access = match signed {
             Signed::Soon => Access::Soon,
             Signed::Out => Access::Ended,
+            Signed::Removed => Access::Removed,
             Signed::In => Access::Open(renewal::client(&connection)),
         };
         Membership { connection, access }
     });
     app.people.borrow_mut().set_memberships(memberships.collect());
+    app.engine.borrow_mut().with_panes(|panes| panes.leave_organizations(|key| now.iter().any(|told| told.key == *key)));
+    slint::Timer::single_shot(std::time::Duration::ZERO, || crate::with_window(|app, _| crate::pump_now(app)));
 }
 
 fn told(org: &OrgConnection, signed: Signed) -> Told {
@@ -72,6 +77,7 @@ impl OrgState {
     fn members(&self) -> Option<Vec<(OrgConnection, Signed)>> {
         let signed = |org: &OrgConnection| match org.has_session() {
             true => Signed::In,
+            false if self.removed.contains(&org.key()) => Signed::Removed,
             false if self.signed_out(org) => Signed::Out,
             false => Signed::Soon,
         };
@@ -110,6 +116,8 @@ mod tests {
         assert_eq!(signed(&state), Signed::Soon);
         state.looked_up.insert(org("").key());
         assert_eq!(signed(&state), Signed::Out);
+        state.removed.insert(org("").key());
+        assert_eq!(signed(&state), Signed::Removed, "signing in again would not help");
         state.orgs.active = org("access-1");
         assert_eq!(signed(&state), Signed::In);
     }

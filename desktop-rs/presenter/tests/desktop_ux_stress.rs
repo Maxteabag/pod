@@ -719,6 +719,7 @@ fn stress_05_hierarchical_keymap_5000_event_input_storm() {
         layout_warning: false,
         work: true,
         queued: true,
+        teammate: false,
     };
 
     // A mix of scoped bindings, unbound input, and repeated presses.
