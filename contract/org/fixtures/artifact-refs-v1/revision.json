@@ -63,6 +63,7 @@
       "created_by": "usr_alice",
       "updated_at": 1767225600000,
       "updated_by": "usr_alice",
+      "updated_by_name": "alice",
       "updated_by_agent": "agent-alice",
       "content": ""
     }

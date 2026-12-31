@@ -24,29 +24,27 @@
     "body": {
       "error": "sharing_conflict",
       "message": "who can read this was changed; it is at sharing_revision 2 now",
-      "sharing": {
-        "artifact_id": "art_podcast",
-        "owner_user_id": "usr_alice",
-        "scope": "private",
-        "scope_role": "view",
-        "members": [
-          {
-            "user_id": "usr_bob",
-            "display_name": "bob",
-            "role": "edit"
-          },
-          {
-            "user_id": "usr_dave",
-            "display_name": "dave",
-            "role": "view"
-          }
-        ],
-        "sharing_revision": 2,
-        "can_manage": true,
-        "my_role": "owner",
-        "mode": "members",
-        "shared_count": 2
-      }
+      "artifact_id": "art_podcast",
+      "owner_user_id": "usr_alice",
+      "scope": "private",
+      "scope_role": "view",
+      "members": [
+        {
+          "user_id": "usr_bob",
+          "display_name": "bob",
+          "role": "edit"
+        },
+        {
+          "user_id": "usr_dave",
+          "display_name": "dave",
+          "role": "view"
+        }
+      ],
+      "sharing_revision": 2,
+      "can_manage": true,
+      "my_role": "owner",
+      "mode": "members",
+      "shared_count": 2
     }
   }
 }

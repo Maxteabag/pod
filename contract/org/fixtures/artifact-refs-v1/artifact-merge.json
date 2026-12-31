@@ -46,6 +46,7 @@
       "created_by": "usr_alice",
       "updated_at": 1767225600000,
       "updated_by": "usr_alice",
+      "updated_by_name": "alice",
       "updated_by_agent": null,
       "content": "# Release plan\n\nFreeze on Tuesday.\n\nTest on Thursday and Friday morning.\n\nShip on Friday.\n",
       "merged_from": [

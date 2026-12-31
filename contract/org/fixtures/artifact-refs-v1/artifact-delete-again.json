@@ -7,8 +7,8 @@
   "response": {
     "status": 200,
     "body": {
-      "artifact_id": "art_plan",
-      "deleted": true
+      "ok": true,
+      "artifact_id": "art_plan"
     }
   }
 }
