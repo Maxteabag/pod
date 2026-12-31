@@ -302,6 +302,15 @@ def test_a_link_in_a_skill_leads_to_a_file_that_ships_with_it():
     assert lost == []
 
 
+def test_a_skill_named_in_another_ships_too():
+    ships = {item["id"] for item in json.loads((SKILLS / "manifest.json").read_text())["skills"]}
+    assert ships == {path.parent.name for path in SKILLS.glob("*/SKILL.md")}
+    named = re.compile(r"(?:[Ss]ee|skill)\s+`(pod-[a-z-]+)`|`(pod-[a-z-]+)`\s+skill|\.\./(pod-[a-z-]+)/SKILL\.md")
+    lost = {(str(p.relative_to(SKILLS)), name) for p in SKILLS.rglob("*.md")
+            for found in named.findall(p.read_text()) for name in found if name}
+    assert {(where, name) for where, name in lost if name not in ships} == set()
+
+
 def test_no_skill_teaches_a_command_the_installer_ships_as_a_stub():
     installer = (ROOT / "server-rs/tools/install-host").read_text()
     stubs = re.search(r"^stub_suffixes=\(([^)]*)\)", installer, re.M).group(1).split()

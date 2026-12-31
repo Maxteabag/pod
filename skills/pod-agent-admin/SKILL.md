@@ -1,6 +1,6 @@
 ---
 name: pod-agent-admin
-description: Create or refine Pod agent personas, including identity, personality, voice, and avatar direction.
+description: Create or refine Pod agent personas, including identity, personality, voice, and avatar direction, and set or undo an agent's picture.
 ---
 
 # Pod Agent Administration
@@ -29,7 +29,45 @@ not already occupied, and recognizable artwork.
 
 An explicit request to replace an established avatar authorizes that change.
 Proceed without a second confirmation. Keep the existing avatar when the user
-only asks for a preview or has not requested a replacement. See `pod-avatar-generation` for portrait selection and undo.
+only asks for a preview or has not requested a replacement.
+
+## An agent's picture
+
+Record the current portrait ID before switching. To undo, select that portrait
+again with `pod-admin portrait select`. Do not remove the prior portrait.
+
+An agent's picture comes from its own gallery. Do it for yourself or one of your own helpers,
+from your own turn (or a job it started); another agent's picture is the owner's to change:
+
+1. `pod-media-publish FILE --session <agent-session> --caption "..."` returns
+   `clarp-media://asset/<asset_id>`.
+2. `pod-admin portrait add --session <agent-session> --asset <asset_id>` keeps it as an
+   alternate (max 3 kept) and prints the portraits with its `portrait_id`.
+3. `pod-admin portrait select --session <agent-session> --portrait <portrait_id>` makes it
+   the picture worn.
+4. Verify: `GET /agents/snapshot` shows `avatar_url` `/avatars/<agent_id>?v=...`, and fetching it returns the file you published.
+
+With three kept already, `add` replaces the oldest portrait that is not worn (feature
+`agent_portrait_replace_oldest`, contract 328); an older Host answers `409`. To choose which one
+goes, first run `pod-admin portrait remove --session <agent-session> --portrait <portrait_id>`
+(feature `agent_portrait_remove`, contract 328; the ids are in
+`GET /agent-portraits?session=<agent-session>`). The worn one is refused: select another first.
+Published images stay in the gallery.
+
+These need a Rust Host with the feature `tools_owner_free` (contract 193). They do what
+`POST /agent-portraits` does; do not call that route with `[server].auth_token` from
+config.toml, which is the owner's token.
+
+### Thumbnails a list shows
+
+Only the Rust Host has these, from Host contract 160 (feature `avatar_thumbnails` in
+`GET /server-info`); the Python Host has none. There, any picture address an agent or persona
+row gives (`avatar_url`, `model_avatar_url`: `/avatars/<agent>?v=`, `/persona-avatars/<id>?v=`,
+`/static/avatars/...?v=`) takes `&px=64`, `128` or `256` for a square JPEG of that size; any
+other `px`, or a Host without the feature, gives the full picture. No row has a separate field
+for it. Publish the full-size portrait as before: the Host makes the thumbnails itself, once per
+picture and size. An address whose `v` is the picture's current version may be cached for a
+year; a new picture has a new `v`.
 
 ## Creating a personality
 
@@ -53,8 +91,8 @@ it says "not available". Outside a turn it is refused: the Host must know which 
   and does not say so: read the persona back there.
 - A picture is drawn for a persona made without a symbol, unless `--no-picture`. Pass
   `--no-picture` only when the user explicitly wants no picture. An image
-  of your own goes on the agent afterwards, from its gallery (`pod-admin portrait`, see
-  `pod-avatar-generation`).
+  of your own goes on the agent afterwards, from its gallery (see "An agent's
+  picture" above).
 
 Then `pod-admin agent create NAME [--cwd DIR] [--backend B]` starts a session that
 inherits the persona's voice, personality and picture.

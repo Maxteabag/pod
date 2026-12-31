@@ -325,7 +325,6 @@ fn repo_manifest_keeps_ten_core_skills_and_gates_connectors_on_the_cli() {
         "pod-switch-agent-host",
         "pod-transcription",
         "pod-transcription-model-installation",
-        "pod-avatar-generation",
         "pod-goal",
     ] {
         let item = entry(&items, id).unwrap().expect(id);

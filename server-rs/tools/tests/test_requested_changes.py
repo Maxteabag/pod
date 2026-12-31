@@ -12,12 +12,11 @@ def shipped(name):
 
 
 def test_avatar_replacement_is_authorized_by_the_request_and_a_preview_is_not():
-    for name in ("pod-agent-admin", "pod-avatar-generation"):
-        text = shipped(name)
-        assert "explicit request to replace an established avatar authorizes that change" in text
-        assert "Proceed without a second confirmation" in text
-        assert "Keep the existing avatar when the user only asks for a preview" in text
-    assert "To undo, select that portrait again" in shipped("pod-avatar-generation")
+    text = shipped("pod-agent-admin")
+    assert "explicit request to replace an established avatar authorizes that change" in text
+    assert "Proceed without a second confirmation" in text
+    assert "Keep the existing avatar when the user only asks for a preview" in text
+    assert "To undo, select that portrait again" in text
 
 
 def test_install_is_separate_from_changing_the_default():

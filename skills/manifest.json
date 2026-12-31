@@ -38,7 +38,6 @@
     {"id": "pod-team-sharing", "pack": "optional", "default_enabled": false, "description": "Prepare consented workflow proposals, read signed skills and ask a scoped team front desk"},
     {"id": "pod-agent-communication", "pack": "core", "description": "Send agent-to-agent work"},
     {"id": "pod-agent-admin", "pack": "optional", "default_enabled": false, "description": "Create and refine agent personas"},
-    {"id": "pod-avatar-generation", "pack": "optional", "default_enabled": false, "description": "Generate and downsample persona avatars"},
     {"id": "pod-org-compliance", "pack": "optional", "default_enabled": false, "description": "Check Organization settings against selected profiles and export signed control evidence"},
     {"id": "pod-server-admin", "pack": "optional", "default_enabled": false, "description": "Diagnose and maintain Pod"},
     {"id": "pod-ios-crash-diagnostics", "pack": "optional", "default_enabled": false, "description": "Diagnose Pod iOS crashes, slowness and decoding errors from the Host and Linux"},
