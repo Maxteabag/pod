@@ -21,6 +21,8 @@ mod org;
 mod people;
 #[path = "push/phones.rs"]
 mod phones;
+#[path = "wire_fixtures/refs.rs"]
+mod refs;
 #[path = "calls/sfu.rs"]
 mod sfu;
 #[path = "wire_fixtures/wire.rs"]
@@ -47,6 +49,17 @@ async fn the_examples_of_calls() {
     calls::two_people_call(&mut wire).await;
     calls::some_calls_go_another_way(&mut wire).await;
     calls::some_calls_are_not_made(&mut wire).await;
+    wire.is_complete();
+}
+
+#[tokio::test]
+async fn the_examples_of_shared_artifacts() {
+    let mut wire = Wire::new("artifact-refs-v1");
+    refs::alice_shares_a_podcast(&mut wire).await;
+    refs::two_change_it_at_once(&mut wire).await;
+    refs::she_decides_who_it_is_for(&mut wire).await;
+    refs::what_is_said_between_two(&mut wire).await;
+    refs::she_leaves(&mut wire).await;
     wire.is_complete();
 }
 

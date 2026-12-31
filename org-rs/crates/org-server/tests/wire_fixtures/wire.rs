@@ -6,23 +6,24 @@ use super::sfu::{self, Sfu};
 use org_core::calls::Locality;
 use org_core::{now_ms, AppState};
 use regex::{Captures, Regex};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 /// What is made anew each time. Only that there is something is compared.
-const MADE: [&str; 9] = [
+const MADE: [&str; 6] = [
     "access_token",
     "refresh_token",
     "token",
     "org_signature",
     "public_key",
-    "message",
-    "ETag",
     "next_after",
-    "sha256",
 ];
+/// What is only an example of its kind, but for the directories that are exact.
+const EXAMPLES: [&str; 3] = ["message", "ETag", "sha256"];
+/// Where hashes are those of the bytes in the examples, and messages word for word.
+const EXACT: [&str; 1] = ["artifact-refs-v1"];
 /// The first moment of 2026 in the examples. Whatever is this large is a time.
 const TIME: i64 = 1_600_000_000_000;
 /// A push says in seconds until when it is of use.
@@ -34,6 +35,7 @@ pub struct Wire {
     /// The media server, once the organization has calls.
     pub sfu: Arc<Sfu>,
     dir: PathBuf,
+    exact: bool,
     used: BTreeSet<String>,
     people: BTreeMap<String, Person>,
     names: BTreeMap<String, String>,
@@ -77,6 +79,7 @@ impl Wire {
         let ids = "usr|dev|org|room|msg|art|med|call|seat|hst|code|after|pod_rt";
         let mut wire = Self {
             dir: fixtures().join(dir),
+            exact: EXACT.contains(&dir),
             used: BTreeSet::new(),
             people: BTreeMap::new(),
             names: BTreeMap::new(),
@@ -157,6 +160,10 @@ impl Wire {
             Value::String(text) => Value::String(self.filled(text)),
             Value::Array(items) => items.iter().map(|item| self.filled_body(item)).collect(),
             Value::Object(fields) => {
+                if let Some(what) = fields.get("$repeat") {
+                    let times = what[1].as_u64().unwrap();
+                    return json!(what[0].as_str().unwrap().repeat(times as usize));
+                }
                 let filled = fields.iter().map(|(k, v)| (k.clone(), self.filled_body(v)));
                 Value::Object(filled.collect())
             }
@@ -213,6 +220,10 @@ impl Wire {
             let same = size["width"] == image.width() && size["height"] == image.height();
             return same.then_some(()).ok_or("another size".to_string());
         }
+        if let Some(length) = expected["bytes"].as_u64() {
+            let got = reply.body.len() as u64;
+            return (got == length).then_some(()).ok_or(format!("{got} bytes"));
+        }
         if expected["body"].is_null() {
             let empty = reply.body.is_empty();
             return empty.then_some(()).ok_or("expected no body".to_string());
@@ -252,7 +263,7 @@ impl Wire {
                 Ok(())
             }
             (Value::String(text), Value::String(other)) => {
-                if MADE.contains(&key) {
+                if MADE.contains(&key) || (!self.exact && EXAMPLES.contains(&key)) {
                     if self.id.is_match(text) && key == "next_after" {
                         names.insert(text.clone(), other.clone());
                     }
