@@ -1,5 +1,5 @@
 //! What a person does with their app, and what the app does by itself.
-use crate::server::{write_private, Answer, Server};
+use crate::server::{text, write_private, Answer, Server};
 use livekit::prelude::*;
 use livekit::DisconnectReason;
 use pod_org_scribe::peer::{Peer, Tones};
@@ -54,7 +54,6 @@ pub struct Person {
     number: u8,
     tones: Tones,
     speech: Option<PathBuf>,
-    session: Option<PathBuf>,
     media_url: Option<String>,
     talk: Option<Talk>,
     /// The calls that ring on this device.
@@ -73,17 +72,12 @@ pub struct Person {
     new_ways: Option<UnboundedReceiver<Way>>,
 }
 
-fn text(value: &Value) -> String {
-    value.as_str().unwrap_or_default().to_string()
-}
-
 impl Person {
     pub fn new(
         server: Arc<Server>,
         number: u8,
         tones: Tones,
         speech: Option<PathBuf>,
-        session: Option<PathBuf>,
         media_url: Option<String>,
     ) -> Self {
         let (ways, new_ways) = unbounded_channel();
@@ -92,7 +86,6 @@ impl Person {
             number,
             tones,
             speech,
-            session,
             media_url,
             talk: None,
             ringing: HashSet::new(),
@@ -184,11 +177,8 @@ impl Person {
                 if let Some(with) = with.as_object_mut() {
                     with.remove("do");
                 }
-                let answer = self.server.sign_in(&with, self.session.as_deref()).await?;
-                let device = self
-                    .server
-                    .session()
-                    .map(|session| session.device_id.clone());
+                let answer = self.server.sign_in(&with).await?;
+                let device = self.server.session().map(|now| now.device_id);
                 Ok(json!({
                     "status": answer.status,
                     "error": answer.body["error"],

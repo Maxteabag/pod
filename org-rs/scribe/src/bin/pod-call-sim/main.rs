@@ -52,19 +52,14 @@ fn person(mut args: impl Iterator<Item = String>) -> Result<Person, String> {
         }
     }
     let missing = |name: &str| format!("{name} is missing");
-    let server = Server::new(&at.ok_or_else(|| missing("--server"))?)?;
+    let server = Server::new(&at.ok_or_else(|| missing("--server"))?, session)?;
     let tones = Tones {
         own: Some(own.ok_or_else(|| missing("--tone"))?),
         theirs: theirs.ok_or_else(|| missing("--hears"))?,
         noise,
     };
     let number = number.ok_or_else(|| missing("--number"))?;
-    if let Some(file) = session.as_deref().filter(|file| file.exists()) {
-        server.go_on(file)?;
-    }
-    Ok(Person::new(
-        server, number, tones, speech, session, media_url,
-    ))
+    Ok(Person::new(server, number, tones, speech, media_url))
 }
 
 #[tokio::main]

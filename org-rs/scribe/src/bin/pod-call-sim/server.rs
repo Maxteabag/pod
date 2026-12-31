@@ -4,10 +4,11 @@ use reqwest::{Client, Method, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::net::{SocketAddr, UdpSocket};
-use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::{watch, Mutex};
 use tokio::time::{sleep, timeout};
 
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -20,6 +21,7 @@ pub struct Session {
     pub user_id: String,
     pub device_id: String,
     access_token: String,
+    refresh_token: String,
 }
 
 #[derive(Debug)]
@@ -42,12 +44,23 @@ impl Answer {
 pub struct Server {
     http: Client,
     base: Url,
-    session: OnceLock<Session>,
+    /// Nobody's, before somebody has signed in.
+    session: watch::Sender<Option<Session>>,
+    /// The file that keeps the session, if there is to be one.
+    file: Option<PathBuf>,
+    /// Held while it gets another token.
+    renews: Mutex<()>,
 }
 
 impl Server {
-    pub fn new(base: &str) -> Result<Arc<Self>, String> {
+    /// If the file is there, this goes on as the device that signed in before.
+    pub fn new(base: &str, file: Option<PathBuf>) -> Result<Arc<Self>, String> {
         let base = Url::parse(base).map_err(|err| format!("{base}: {err}"))?;
+        let before = file.as_deref().filter(|file| file.exists());
+        let before = before.map(|file| {
+            let session = std::fs::read(file).map_err(|err| err.to_string())?;
+            serde_json::from_slice(&session).map_err(|err| err.to_string())
+        });
         let http = Client::builder().no_proxy().connect_timeout(PATIENCE);
         // A line that was opened in another network is dead, and nobody says so.
         let http = http.pool_max_idle_per_host(0);
@@ -55,31 +68,88 @@ impl Server {
         Ok(Arc::new(Self {
             http,
             base,
-            session: OnceLock::new(),
+            session: watch::Sender::new(before.transpose()?),
+            file,
+            renews: Mutex::default(),
         }))
     }
 
-    pub fn session(&self) -> Option<&Session> {
-        self.session.get()
+    pub fn session(&self) -> Option<Session> {
+        self.session.borrow().clone()
     }
 
     /// Whose device this is. Nobody's, before it has signed in.
-    pub fn me(&self) -> &str {
-        self.session().map_or("", |session| &session.user_id)
+    pub fn me(&self) -> String {
+        self.session().map_or_else(String::new, |now| now.user_id)
     }
 
-    fn request(&self, method: Method, path: &str) -> Result<reqwest::RequestBuilder, String> {
+    fn request(
+        &self,
+        by: Option<&Session>,
+        method: Method,
+        path: &str,
+    ) -> Result<reqwest::RequestBuilder, String> {
         let url = self.base.join(path).map_err(|err| err.to_string())?;
         let request = self.http.request(method, url);
-        Ok(match self.session() {
+        Ok(match by {
             Some(session) => request.bearer_auth(&session.access_token),
             None => request,
         })
     }
 
     pub async fn ask(&self, method: &str, path: &str, body: &Value) -> Result<Answer, String> {
+        let session = self.session();
+        let answer = self.ask_by(session.as_ref(), method, path, body).await?;
+        match session {
+            Some(over) if answer.status == 401 && self.renew(&over).await => {
+                let session = self.session();
+                self.ask_by(session.as_ref(), method, path, body).await
+            }
+            _ => Ok(answer),
+        }
+    }
+
+    /// Gets another token, because this one is not taken any more: it is good for an hour. `false`:
+    /// this device is signed in no longer, or the server does not answer.
+    async fn renew(&self, over: &Session) -> bool {
+        // What it gets one with is good for once.
+        let _alone = self.renews.lock().await;
+        let Some(mut session) = self.session() else {
+            return false;
+        };
+        if session.access_token != over.access_token {
+            return true;
+        }
+        if session.refresh_token.is_empty() {
+            return false;
+        }
+        let body = json!({"refresh_token": session.refresh_token, "device_kind": "app"});
+        let asked = self.ask_by(None, "POST", "/v1/auth/refresh", &body).await;
+        match asked {
+            Ok(answer) if answer.is_ok() => {
+                session.access_token = text(&answer.body["access_token"]);
+                session.refresh_token = text(&answer.body["refresh_token"]);
+                self.keep(session).is_ok()
+            }
+            Ok(answer) if answer.status == 401 => {
+                // It knows now, and does not ask again.
+                session.refresh_token.clear();
+                self.session.send_replace(Some(session));
+                false
+            }
+            _ => false,
+        }
+    }
+
+    async fn ask_by(
+        &self,
+        by: Option<&Session>,
+        method: &str,
+        path: &str,
+        body: &Value,
+    ) -> Result<Answer, String> {
         let method = Method::from_bytes(method.as_bytes()).map_err(|err| err.to_string())?;
-        let mut request = self.request(method, path)?.timeout(PATIENCE);
+        let mut request = self.request(by, method, path)?.timeout(PATIENCE);
         if !body.is_null() {
             request = request.json(body);
         }
@@ -96,36 +166,31 @@ impl Server {
         self.ask("POST", path, &body).await
     }
 
-    /// Signs in with what an administrator gave this person, and keeps the session in a file if
-    /// there is to be one.
-    pub async fn sign_in(&self, with: &Value, keep: Option<&Path>) -> Result<Answer, String> {
+    fn keep(&self, session: Session) -> Result<(), String> {
+        if let Some(file) = &self.file {
+            let session = serde_json::to_vec(&session).map_err(|err| err.to_string())?;
+            write_private(file, &session)?;
+        }
+        self.session.send_replace(Some(session));
+        Ok(())
+    }
+
+    /// Signs in with what an administrator gave this person.
+    pub async fn sign_in(&self, with: &Value) -> Result<Answer, String> {
         let first = with["bootstrap_token"].is_string();
         let path = if first { "bootstrap" } else { "join" };
         let mut body = with.clone();
         body["device_kind"] = json!("app");
         let answer = self.post(&format!("/v1/auth/{path}"), body).await?;
-        let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
         if answer.is_ok() {
-            let session = Session {
+            self.keep(Session {
                 user_id: text(&answer.body["user"]["id"]),
                 device_id: text(&answer.body["device_id"]),
                 access_token: text(&answer.body["access_token"]),
-            };
-            if let Some(file) = keep {
-                let session = serde_json::to_vec(&session).map_err(|err| err.to_string())?;
-                write_private(file, &session)?;
-            }
-            let _ = self.session.set(session);
+                refresh_token: text(&answer.body["refresh_token"]),
+            })?;
         }
         Ok(answer)
-    }
-
-    /// Goes on as the device that signed in before.
-    pub fn go_on(&self, file: &Path) -> Result<(), String> {
-        let session = std::fs::read(file).map_err(|err| err.to_string())?;
-        let session = serde_json::from_slice(&session).map_err(|err| err.to_string())?;
-        let _ = self.session.set(session);
-        Ok(())
     }
 
     /// Passes on what the stream of events tells, for as long as somebody hears it. Whenever it
@@ -133,7 +198,8 @@ impl Server {
     pub async fn listen(self: Arc<Self>, to: UnboundedSender<Option<(String, Value)>>) {
         let mut last_id: Option<String> = None;
         loop {
-            let mut request = match self.request(Method::GET, "/v1/events") {
+            let session = self.session();
+            let mut request = match self.request(session.as_ref(), Method::GET, "/v1/events") {
                 Ok(request) => request,
                 Err(_) => return,
             };
@@ -162,11 +228,17 @@ impl Server {
                             }
                         }
                     }
+                } else if let (401, Some(over)) = (answer.status().as_u16(), &session) {
+                    self.renew(over).await;
                 }
             }
             sleep(Duration::from_millis(500)).await;
         }
     }
+}
+
+pub fn text(value: &Value) -> String {
+    value.as_str().unwrap_or_default().to_string()
 }
 
 /// Returns once this machine has another address towards the server than now. It went to another
@@ -236,6 +308,121 @@ impl Lines {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::extract::State;
+    use axum::http::{HeaderMap, StatusCode};
+    use axum::routing::{get, post};
+    use axum::{Json, Router};
+    use std::sync::Mutex;
+    use tokio::net::TcpListener;
+    use tokio::sync::mpsc::unbounded_channel;
+
+    /// What an organization knows of the one device that it has.
+    #[derive(Default)]
+    struct Known {
+        /// Which of its tokens is good, and whether that one is over.
+        token: usize,
+        is_over: bool,
+        is_out: bool,
+        asked_for_another: usize,
+    }
+
+    type Organization = Arc<Mutex<Known>>;
+
+    async fn organization() -> (String, Organization) {
+        fn tokens(known: &Known) -> Json<Value> {
+            let token = known.token;
+            Json(
+                json!({"user": {"id": "usr_alice"}, "device_id": "dev_phone",
+                "access_token": format!("at-{token}"), "refresh_token": format!("rt-{token}")}),
+            )
+        }
+        async fn hello(State(known): State<Organization>, headers: HeaderMap) -> StatusCode {
+            let known = known.lock().unwrap();
+            let good = format!("Bearer at-{}", known.token);
+            if headers["authorization"] == good.as_str() && !known.is_over {
+                StatusCode::OK
+            } else {
+                StatusCode::UNAUTHORIZED
+            }
+        }
+        async fn refresh(
+            State(known): State<Organization>,
+            Json(with): Json<Value>,
+        ) -> Result<Json<Value>, StatusCode> {
+            let mut known = known.lock().unwrap();
+            known.asked_for_another += 1;
+            if known.is_out || with["refresh_token"] != format!("rt-{}", known.token) {
+                return Err(StatusCode::UNAUTHORIZED);
+            }
+            (known.token, known.is_over) = (known.token + 1, false);
+            Ok(tokens(&known))
+        }
+        let known = Organization::default();
+        let join =
+            |State(known): State<Organization>| async move { tokens(&known.lock().unwrap()) };
+        let routes = Router::new()
+            .route("/v1/auth/join", post(join))
+            .route("/v1/auth/refresh", post(refresh))
+            .route("/v1/me", get(hello))
+            .route("/v1/events", get(hello))
+            .with_state(Arc::clone(&known));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
+        (url, known)
+    }
+
+    /// A token is good for an hour, and people talk for longer than that.
+    #[tokio::test]
+    async fn a_device_stays_signed_in_for_as_long_as_it_may() {
+        let (url, known) = organization().await;
+        let file = std::env::temp_dir().join(format!("pod-call-sim-{}.json", std::process::id()));
+        let server = Server::new(&url, Some(file.clone())).unwrap();
+        let hello = |server: Arc<Server>| async move {
+            server
+                .ask("GET", "/v1/me", &Value::Null)
+                .await
+                .unwrap()
+                .status
+        };
+        assert_eq!(
+            server
+                .sign_in(&json!({"code": "example"}))
+                .await
+                .unwrap()
+                .status,
+            200
+        );
+        assert_eq!(hello(Arc::clone(&server)).await, 200);
+
+        // What it gets another one with is good for once, so two of them do not both ask.
+        known.lock().unwrap().is_over = true;
+        let both = tokio::join!(hello(Arc::clone(&server)), hello(Arc::clone(&server)));
+        assert_eq!(both, (200, 200));
+        assert_eq!(known.lock().unwrap().asked_for_another, 1);
+
+        // Its stream of events begins again as well.
+        known.lock().unwrap().is_over = true;
+        let (to, mut from) = unbounded_channel();
+        let listens = tokio::spawn(Arc::clone(&server).listen(to));
+        let begun = timeout(Duration::from_secs(5), from.recv()).await;
+        assert_eq!(begun.unwrap(), Some(None));
+        listens.abort();
+
+        // It was killed, and goes on with what it has kept.
+        let again = Server::new(&url, Some(file.clone())).unwrap();
+        std::fs::remove_file(file).unwrap();
+        assert_eq!(again.me(), "usr_alice");
+        assert_eq!(hello(Arc::clone(&again)).await, 200);
+        assert_eq!(known.lock().unwrap().asked_for_another, 2);
+
+        // Somebody has signed it out. It asks once, and then knows.
+        known.lock().unwrap().is_over = true;
+        known.lock().unwrap().is_out = true;
+        assert_eq!(hello(Arc::clone(&again)).await, 401);
+        assert_eq!(hello(again).await, 401);
+        assert_eq!(known.lock().unwrap().asked_for_another, 3);
+    }
 
     #[test]
     fn events_are_whole_however_they_come() {

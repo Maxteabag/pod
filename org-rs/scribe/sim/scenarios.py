@@ -1384,7 +1384,8 @@ def traces(case: Case) -> None:
         places[f"events of {one.person}"] = json.dumps(one.heard(("event", "state", "ring"), 0))
     case.same("where words of a call are", {}, {
         name: found for name, text in places.items() if (found := [word for word in MARKS.values() if word in text])})
-    keys = [json.loads(file.read_text())["access_token"] for file in (box.work / "kept").glob("*-*.json")]
+    kept = [json.loads(file.read_text()) for file in (box.work / "kept").glob("*-*.json")]
+    keys = [one[token] for one in kept for token in ("access_token", "refresh_token")]
     signed = re.compile(r"eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}")
     case.same("where a way in is", [], [
         name for name, text in places.items() if signed.search(text) or box.key in text or any(key in text for key in keys)])
