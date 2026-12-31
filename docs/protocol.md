@@ -3998,7 +3998,7 @@ conversation a check read. Turning it off keeps what was written until it is cle
 
 - `track`: `second_thought`, `lingering` or `deep_research` (contract 314).
 - `provider`, `model` and `effort` (effort from contract 360) record the resolved request.
-  An empty effort means the tool chose it or the entry predates this field.
+  An empty effort leaves the choice to the tool. Older entries omit the field.
 - `outcome`: `spoke`, `silent`, `edited_unseen` (contract 314: the answer was corrected in place,
   and nobody was notified), or `held`, `skipped`, `dropped` or `error` followed by a colon and the
   reason (`held: quiet hours`, `held: the agent is answering`, `held: not written`, `held: for another day`, `dropped: turned off`,
