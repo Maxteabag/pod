@@ -56,6 +56,7 @@ pub(crate) struct Entry {
     pub freshness: String,
     pub provider: String,
     pub model: String,
+    pub effort: String,
     pub duration_ms: u64,
     /// What it looked at and thought on the way, in order; empty where no model ran for it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -117,6 +118,7 @@ impl Entry {
             freshness: verdict.freshness.to_owned(),
             provider: settings.provider.clone(),
             model: settings.model.clone(),
+            effort: settings.effort.clone(),
             duration_ms: u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),
             steps: verdict.steps.kept.clone(),
             steps_left_out: verdict.steps.left_out,

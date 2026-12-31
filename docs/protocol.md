@@ -3814,7 +3814,7 @@ ring held live, once the voice was heard after it took the words. A clip that fa
 said anything of for ten minutes, was not heard: the model is told that and chooses again. Its row
 stands, so said again it is a new clip and no second row.
 
-`provider` and `model` are the Deep tier of the
+By default `provider` and `model` are the Deep tier of the
 [Janitor Defaults](#host-janitor-defaults-get-janitorsdefaults-and-patch-janitorsdefaults), which the
 Goal Keeper and the speech vocabulary curator run on too (Rust Host contract 313). `model` is empty where
 the tool's own is used.
@@ -3826,7 +3826,9 @@ the tool's own is used.
   "second_thought_enabled": false,
   "lingering_enabled": false,
   "provider": "claude",
+  "fallback_provider": "claude",
   "model": "claude-opus-5-6",
+  "effort": "",
   "quiet_hours_start": 22,
   "quiet_hours_end": 8,
   "daily_budget": 50,
@@ -3835,10 +3837,19 @@ the tool's own is used.
 }
 ```
 
-- `provider`: `claude`, `codex` or `agy-acp` (a tool that can answer one question with full
-  access, and judge one without acting). `model`: the
-  model it runs on. Use a frontier model: in the eval of 25 Dec 2026 a small model was useful in
-  none of the times it spoke and harmful in most, the frontier model in 13 of 15.
+- Set `provider` to `claude`, `codex` or `agy-acp` to choose a fixed Deep provider. Setting a
+  different tool clears the old model and effort unless the request names new ones.
+- With `proactive_agent_model` (contract 360), set `provider` to `agent` to have Second Thought
+  and deep research each use the chat agent's current model at its highest supported effort.
+  The Host uses the model picker's last list or the bundled catalogue before discovery.
+  Codex limits vary by model. A thinking level in an Antigravity model id changes to the
+  highest offered for that model. If the tool cannot run checks or the model is missing or
+  unknown, the Host uses the Deep provider and model at maximum effort. Shared Lingering sweeps
+  always use the Deep settings. Choosing a fixed provider again ends agent mode.
+- From contract 360, `fallback_provider` shows the Deep provider (read only). `model` and
+  `effort` are the Deep settings in both modes. An empty effort uses the tool's default.
+  Setting either field also changes it for other Deep janitors. Setting only
+  `{"provider":"agent"}` leaves those defaults alone.
 - `quiet_hours_start`, `quiet_hours_end`: local hours 0-23; quiet runs from start up to end, across
   midnight when start is later. The same hour twice: never quiet.
 - `taps_today`: taps delivered today by both tracks, across the fleet (read only).
@@ -3936,16 +3947,16 @@ in its next turn how its answer reads now.
 #### Deep research after a correction
 
 An answer that had to be corrected once has more to it than it seemed. Whenever a correction of Second
-Thought's is in the chat, in place or as a message, the Host runs one more pass on the same model
-(the Deep tier) with the same access and time limit as a check. It is given the question, the first
+Thought's is in the chat, in place or as a message, the Host runs one more pass with the same
+model selection, access and time limit as a check. It is given the question, the first
 answer and the correction, digs into primary sources, the workspace and edge cases, and is told to
 stay silent unless it finds something the correction missed. What it says is a tap of its own
 (`proactive: "deep_research"`): it is pushed, counts in `taps_today`, and is held in quiet hours
 as a Second Thought's is. There is one for each corrected turn at most, also over a restart, and none
-after a silent check or after what deep research itself said. It has no setting: it runs where
-Second Thought is on, and always at `max` effort (`high` on Antigravity, which has no `max`; there a
-thinking level in the model's name comes first). The Deep tier's `effort` is for the checks; deep
-research follows it only where it is set above `max`.
+after a silent check or after what deep research itself said. It runs where Second Thought is on.
+Agent mode uses the highest effort for the resolved model. With a fixed provider, deep research
+asks for `max` (`high` on Antigravity, where a thinking level in the model id takes precedence)
+and preserves a higher or unrecognized Deep effort.
 
 #### The audit trail: `/proactive-audit`
 
@@ -3972,6 +3983,7 @@ conversation a check read. Turning it off keeps what was written until it is cle
       "message_preview": "",
       "provider": "claude",
       "model": "claude-opus-5-6",
+      "effort": "max",
       "duration_ms": 18250,
       "steps": [
         {"kind": "web_search", "tool": "WebSearch", "detail": "example form deadline 2026"},
@@ -3985,6 +3997,8 @@ conversation a check read. Turning it off keeps what was written until it is cle
 ```
 
 - `track`: `second_thought`, `lingering` or `deep_research` (contract 314).
+- `provider`, `model` and `effort` (effort from contract 360) record the resolved request.
+  An empty effort means the tool chose it or the entry predates this field.
 - `outcome`: `spoke`, `silent`, `edited_unseen` (contract 314: the answer was corrected in place,
   and nobody was notified), or `held`, `skipped`, `dropped` or `error` followed by a colon and the
   reason (`held: quiet hours`, `held: the agent is answering`, `held: not written`, `held: for another day`, `dropped: turned off`,
@@ -4995,7 +5009,7 @@ Added in contract 285 (`janitor_defaults`); two tiers since contract 313
   A field that is `null` or `""` is unset. Naming another `backend` without a `model` or an
   `effort` unsets those: they were the old tool's. It answers `200 OK` as the `GET` does, or
   `400 Bad Request` and changes neither tier where any of it is not valid.
-- The Deep tier is one value with `provider` and `model` of
+- The Deep tier shares its provider (shown as `fallback_provider` in agent mode), model and effort with
   [`/proactive-settings`](#proactive-thinking-proactive-settings-and-agent-proactive-feature-proactive_thinking-rust-host-contract-304):
   what was set there before contract 313 is the Deep tier, a change in either place shows in both,
   and either sends `proactive-settings-updated`.
