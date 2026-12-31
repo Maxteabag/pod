@@ -1,0 +1,460 @@
+#. Account, rule for the text a person writes about themselves
+msgid "A bio has up to 280 visible characters."
+msgstr "个人简介最多包含 280 个可见字符。"
+
+#. a teammate's chat, somebody tried to open one with themselves
+msgid "A chat needs another person."
+msgstr "聊天需要另一个人。"
+
+#. Account, rule for a person's name
+msgid "A name has 1 to 80 visible characters."
+msgstr "名称应包含 1 到 80 个可见字符。"
+
+#. Account page, label of the field where you write a few words about yourself (noun phrase)
+#. Account page, accessibility label of the field where you write a few words about yourself (noun phrase)
+msgid "About you"
+msgstr "关于你"
+
+#. Account page, title (noun): your own picture, name and organizations
+#. Settings, the row that opens your own page when your name is not known yet (noun)
+msgid "Account"
+msgstr "账户"
+
+#. composer in a chat with a colleague, accessibility label and tooltip of the "+" button (verb phrase)
+msgid "Add files"
+msgstr "添加文件"
+
+#. colleague's profile, section title: agents that you or the colleague brought into this chat
+msgid "Agents in this chat"
+msgstr "此聊天中的智能体"
+
+#. colleague's profile, option for what an invited agent may read: also everything written before
+msgid "All messages"
+msgstr "所有消息"
+
+#. Account page, button that lets a new device of yours read your direct messages (verb)
+msgid "Allow"
+msgstr "允许"
+
+#. colleague's profile, beside an agent the colleague wants to bring in: it may also read everything written before (verb phrase)
+msgid "Allow all messages"
+msgstr "允许读取所有消息"
+
+#. colleague's profile, beside an agent the colleague wants to bring in: it may read what is written from now on (verb phrase)
+msgid "Allow new messages"
+msgstr "允许读取新消息"
+
+#. a teammate's chat, this computer has not been allowed to read direct messages yet
+msgid "Allow this computer on a device you already use."
+msgstr "请在你已在使用的设备上允许此电脑。"
+
+#. Account page, this computer may not read your direct messages yet
+msgid "Allow this computer on another of your devices to see your direct messages."
+msgstr "请在你的另一台设备上允许此电脑，以查看你的私信。"
+
+#. under a teammate's name: this computer was signed in and none of the person's other devices confirmed it yet
+msgid "Allow this computer on another of your devices."
+msgstr "请在你的另一台设备上允许此电脑。"
+
+#. colleague's profile, under one's own agent that wants to come into the chat
+msgid "Asks to join this chat."
+msgstr "请求加入此聊天。"
+
+#. under a teammate's name; {} is the organization's name. What is written now is sent once it is back
+msgid "Can’t reach {}. Messages are sent later."
+msgstr "无法连接 {}。消息将稍后发送。"
+
+#. Account page, under the fields of your profile; {} is the organization's name
+msgid "Can’t reach {}. You can change your profile when it is back."
+msgstr "无法连接 {}。恢复连接后即可更改个人资料。"
+
+#. Account page, button that picks a file as your profile picture (verb phrase)
+msgid "Change picture…"
+msgstr "更换头像…"
+
+#. Account, the chosen file is no picture the organization takes; JPEG, PNG and WebP are file formats
+msgid "Choose a JPEG, PNG or WebP picture."
+msgstr "请选择 JPEG、PNG 或 WebP 图片。"
+
+#. Account page, title of the system file dialog for your profile picture (imperative)
+msgid "Choose a picture"
+msgstr "选择图片"
+
+#. Account page, button for somebody without another device: use direct messages from now on, without the older ones (verb phrase)
+msgid "Continue without older messages"
+msgstr "继续（不含旧消息）"
+
+#. colleague's profile, beside an agent the colleague wants to bring in: say no (verb)
+msgid "Decline"
+msgstr "拒绝"
+
+#. chat menu and colleague's profile, Mute choice: their messages stay quiet for eight hours
+msgid "For 8 hours"
+msgstr "8 小时"
+
+#. a teammate's chat, the person asking is an external guest of the organization
+msgid "Guests can’t write to people in this organization."
+msgstr "访客不能给此组织中的人发消息。"
+
+#. colleague's profile, menu that picks which of your own agents to bring into the chat (verb phrase)
+#. colleague's profile, menu before an agent was picked: bring one of your own agents into the chat (verb phrase)
+msgid "Invite one of your agents"
+msgstr "邀请你的一个智能体"
+
+#. Account page, why the profile can't be saved in one organization: it runs a version without profiles (sentence)
+msgid "It needs an update before you can have a profile there."
+msgstr "它需要更新后，你才能在那里拥有个人资料。"
+
+#. Account page, instead of a profile while you belong to no organization
+msgid "Join an organization to write to teammates and share with them."
+msgstr "加入组织后，即可与同事聊天和共享内容。"
+
+#. Account page, button below your organizations: opens the form for an invitation (verb phrase)
+msgid "Join an organization…"
+msgstr "加入组织…"
+
+#. Account page, button that answers the question about leaving an organization (verb)
+msgid "Leave"
+msgstr "退出"
+
+#. Account page, button beside an organization: signs out and takes it off this computer, after a question (verb)
+msgid "Leave…"
+msgstr "退出…"
+
+#. chat menu and colleague's profile, button: agents in this chat were stopped and may answer again (verb phrase)
+msgid "Let agents answer again"
+msgstr "让智能体重新回复"
+
+#. New chat dialog, while colleagues are being looked up
+msgid "Looking for people…"
+msgstr "正在查找人员…"
+
+#. chat list, a teammate's row: the person's last message was refused and waits for them to decide
+msgid "Message not sent"
+msgstr "消息未发送"
+
+#. Account page, state of an organization that runs a version without profiles and chats between people
+msgid "Needs an update"
+msgstr "需要更新"
+
+#. Account page, question about a new device that is signed in as you
+msgid "New device signed in as you. Allow it to see your direct messages?"
+msgstr "有新设备以你的身份登录。允许它查看你的私信吗？"
+
+#. colleague's profile, option for what an invited agent may read: only what is written from now on
+msgid "New messages only"
+msgstr "仅新消息"
+
+#. New chat dialog, list of agents and people: nothing matches what was typed
+msgid "No agent or person matches"
+msgstr "没有匹配的智能体或人员"
+
+#. card in a chat between people, in place of an artifact that the person may not see any more
+msgid "No longer shared with you"
+msgstr "不再与你共享"
+
+#. New chat dialog without a connected computer: you are the only one in your organizations
+msgid "Nobody else is in your organizations yet"
+msgstr "你的组织中还没有其他人"
+
+#. Account page, added to the question about leaving an organization when this is your only device that can read your older messages
+msgid ""
+"None of your other devices can open your older direct messages. If you sign in again, you start without them."
+msgstr "你的其他设备都无法打开较早的私信。如果你重新登录，将不再包含这些私信。"
+
+#. colleague's profile, under "Shared in this chat" while there is nothing (sentence)
+msgid "Nothing yet."
+msgstr "暂无内容。"
+
+#. colleague's profile, under "Who can read this chat?"
+msgid ""
+"Only the two of you and agents you invite can read this in Pod. Your organization stores it. Administrators can see that you talk, not what you say."
+msgstr "在 Pod 中，只有你们两人和你们邀请的智能体可以阅读此聊天。组织会存储它。管理员能看到你们在聊天，但看不到内容。"
+
+#. command palette, the line under the command “Profile” of a colleague saying what it does
+msgid "Opens the profile of the person this chat is with."
+msgstr "打开此聊天对象的个人资料。"
+
+#. Account page, section title (noun): the organizations you are a member of
+msgid "Organizations"
+msgstr "组织"
+
+#. Account page, button that uses the copied picture as your profile picture (verb)
+msgid "Paste"
+msgstr "粘贴"
+
+#. a teammate's chat: the name a pasted picture is sent with, without ".png"
+msgid "Picture"
+msgstr "图片"
+
+#. Account page, the kind of files that dialog shows (noun)
+msgid "Pictures"
+msgstr "图片"
+
+#. Organization, a file of a shared artifact came without the checksum that tells whether it is the one that was shared
+msgid "Pod can’t check that this is the file that was shared, so it isn’t opened."
+msgstr "Pod 无法确认这就是当初共享的文件，因此不会打开它。"
+
+#. chat's ⋯ menu, opens the profile of the person this chat is with (noun)
+#. chat header, accessibility label of the name of the person this chat is with, which opens their profile (noun)
+#. command palette, in a chat with a colleague: opens their profile (noun)
+#. shortcut bar in a chat with a colleague, the key that opens their profile (noun)
+msgid "Profile"
+msgstr "个人资料"
+
+#. colleague's profile, under an agent in the chat: it sees everything, also from before it came
+msgid "Reads all messages."
+msgstr "读取所有消息。"
+
+#. colleague's profile, under an agent in the chat: it sees only what was written after it came
+msgid "Reads new messages only."
+msgstr "仅读取新消息。"
+
+#. Account page, state of an organization that has taken you out (participle)
+msgid "Removed"
+msgstr "已被移除"
+
+#. Account page, "Use this in all my organizations": the result in one of them; {} is its name
+msgid "Saved in {}."
+msgstr "已保存到 {}。"
+
+#. Account page, "Use this in all my organizations": still being saved in one of them; {} is its name
+msgid "Saving in {}…"
+msgstr "正在保存到 {}…"
+
+#. Account page, button while your name and words about yourself are being saved
+msgid "Saving…"
+msgstr "正在保存…"
+
+#. New chat dialog, field that filters the list of agents and colleagues (an action: search them)
+msgid "Search agents and people"
+msgstr "搜索智能体和人员"
+
+#. chat with a teammate, button under a message that was refused: sends it once more (imperative)
+msgid "Send again"
+msgstr "重新发送"
+
+#. colleague's profile, section title: files, artifacts and call transcripts from the chat with them (participle)
+msgid "Shared in this chat"
+msgstr "此聊天中的共享内容"
+
+#. New chat dialog, under the list: shows more colleagues that match (an action)
+msgid "Show more people"
+msgstr "显示更多人员"
+
+#. a teammate's chat, the sign-in in use is a computer's and not a person's
+msgid "Sign in as yourself to do this."
+msgstr "请以你本人的身份登录后再执行此操作。"
+
+#. Account page, under the fields of your profile; {} is the organization's name
+msgid "Sign in to {} again to change your profile."
+msgstr "请重新登录 {}，然后更改个人资料。"
+
+#. under a teammate's name; {} is the organization's name
+msgid "Sign in to {} again to send messages."
+msgstr "请重新登录 {}，然后发送消息。"
+
+#. chat menu and colleague's profile, button: the agents in this chat stop working and stay quiet (verb phrase)
+msgid "Stop agents here"
+msgstr "在此停止智能体"
+
+#. New chat dialog, beside a colleague in the list of agents and people (noun: one of the team, not an agent)
+#. chat list, small badge on the row of a chat with a colleague (noun: one of the team, not an agent)
+msgid "Team"
+msgstr "团队"
+
+#. under a teammate's name; {} is the organization's
+msgid "Team member, {}"
+msgstr "团队成员，{}"
+
+#. a teammate's chat, the computer an agent runs on is not connected to the organization
+msgid "The agent’s computer isn’t connected to this organization."
+msgstr "智能体所在的电脑未连接到此组织。"
+
+#. Account page, "Use this in all my organizations" while the picture itself is still being read
+msgid "The picture isn’t here yet. Try again."
+msgstr "头像尚未就绪。请重试。"
+
+#. Account page, this computer may not read your direct messages yet, and you have no other device to allow it on
+msgid ""
+"This computer is new, and you have no other device to allow it on. You can go on without the older messages."
+msgstr "这是一台新电脑，而你没有其他设备可以批准它。你可以在不含旧消息的情况下继续。"
+
+#. a teammate's chat, a file is over the organization's size limit
+msgid "This file is too large for your organization."
+msgstr "此文件超过了组织允许的大小。"
+
+#. a teammate's chat, a file that was to be sent is gone or can't be read
+msgid "This file isn’t on this computer any more."
+msgstr "此文件已不在这台电脑上。"
+
+#. a teammate's chat, the question whether an agent may join was answered already
+msgid "This has been answered already."
+msgstr "此请求已得到答复。"
+
+#. a teammate's chat, a message could not be sent because the person has left
+msgid "This person has left the organization."
+msgstr "此人已离开组织。"
+
+#. a teammate's profile or chat, the person was removed from the organization
+msgid "This person isn’t in the organization any more."
+msgstr "此人已不在组织中。"
+
+#. Account, the chosen picture is over the organization's limit
+msgid "This picture is too large. It can have up to 5 MB and 40 megapixels."
+msgstr "图片过大。最大可为 5 MB、4000 万像素。"
+
+#. Account page, before you leave an organization on this computer; {} is its name
+msgid ""
+"This signs you out of {} on this computer and removes your chats and drafts there from it. You stay a member."
+msgstr "这会让你在此电脑上退出 {}，并移除其中的聊天和草稿。你仍是成员。"
+
+#. Account page, before an organization that has taken you out is removed from the list; {} is its name
+msgid "This takes {} off this computer."
+msgstr "这会将 {} 从此电脑上移除。"
+
+#. chat menu and colleague's profile, Mute choice: their messages stay quiet for good
+msgid "Until I turn it on"
+msgstr "直到我重新开启"
+
+#. chat menu and row menu of a colleague's chat, Snooze choice: quiet until they write again
+msgid "Until the next message"
+msgstr "直到下一条消息"
+
+#. a teammate's chat, the organization needs a newer version of this app
+msgid "Update Pod to read direct messages."
+msgstr "请更新 Pod 以阅读私信。"
+
+#. Account page, accessibility label of the bar while a new profile picture is on its way
+msgid "Uploading the picture"
+msgstr "正在上传头像"
+
+#. Account page, button that gives every organization the same name, words and picture (verb phrase)
+msgid "Use this in all my organizations"
+msgstr "在我的所有组织中使用"
+
+#. voice message: the name of the sound file that a teammate gets
+msgid "Voice message"
+msgstr "语音消息"
+
+#. Account page, state of an organization: this computer may not read direct messages until another device of yours says yes
+msgid "Waiting for a yes"
+msgstr "等待批准"
+
+#. colleague's profile, menu: which messages the invited agent may read (question)
+msgid "What can it read?"
+msgstr "它可以读取什么？"
+
+#. colleague's profile, section title above the explanation of who has access to the messages (question)
+msgid "Who can read this chat?"
+msgstr "谁可以阅读此聊天？"
+
+#. a chat with a colleague where nothing was written yet; {} is the colleague's name
+msgid "Write the first message to {}."
+msgstr "给 {} 写第一条消息。"
+
+#. Account page, says how else a profile picture can be given
+msgid "You can also paste a picture or drop one here."
+msgstr "你也可以粘贴图片，或将图片拖放到这里。"
+
+#. a teammate's chat, a file could not be attached because the sender may not read it
+msgid "You can only send files that you can open yourself."
+msgstr "你只能发送自己可以打开的文件。"
+
+#. a teammate's chat, access to it has ended
+msgid "You can’t open this chat any more."
+msgstr "你无法再打开此聊天。"
+
+#. a teammate's chat, a file of it can no longer be opened
+msgid "You can’t open this file any more."
+msgstr "你无法再打开此文件。"
+
+#. Account and a teammate's chat, the organization has taken you out
+msgid "You don’t belong to this organization any more."
+msgstr "你已不再属于此组织。"
+
+#. under a teammate's name: the organization has taken you out; {} is its name
+msgid "You don’t belong to {} any more."
+msgstr "你已不再属于 {}。"
+
+#. Settings, what the row with your name and picture opens
+msgid "Your picture, name and organizations"
+msgstr "你的头像、名称和组织"
+
+#. Account page, menu that picks which organization's copy of your profile is shown (noun phrase)
+msgid "Your profile in"
+msgstr "你在以下组织的个人资料"
+
+#. chat with a teammate, button under a message that was refused: takes it away (imperative)
+msgctxt "message"
+msgid "Remove"
+msgstr "移除"
+
+#. chat menu and colleague's profile, value of the Mute row: their messages are not quiet (adjective)
+msgctxt "mute"
+msgid "Off"
+msgstr "关闭"
+
+#. Account page, beside a new device of yours; {0} is a date, {1} a clock time
+msgid "signed in {0} at {1}"
+msgstr "{0} {1} 登录"
+
+#. colleague's profile, after inviting an agent; {0} is the name of the computer it runs on, {1} the agent's name, {2} the computer's own explanation (a sentence)
+msgid "{0} couldn’t bring {1} into the chat: {2}"
+msgstr "{0} 无法将 {1} 加入聊天：{2}"
+
+#. colleague's profile, after inviting an agent; {0} is the name of the computer it runs on, {1} the agent's name
+msgid "{0} didn’t answer, so {1} isn’t in the chat. Try again in a while."
+msgstr "{0} 没有响应，因此 {1} 未加入聊天。请稍后再试。"
+
+#. under a teammate's name; {0} is the person's name, {1} the organization's
+msgid "{0} has left {1}."
+msgstr "{0} 已离开 {1}。"
+
+#. colleague's profile, before an agent is invited into the chat; {0} is the agent's name, {1} the name of its computer, {2} the colleague's name
+msgid "{0} runs on {1}. It reads this whole chat, also what {2} wrote before."
+msgstr "{0} 在 {1} 上运行。它会读取整个聊天，包括 {2} 之前写的内容。"
+
+#. colleague's profile, before an agent is invited into the chat; {0} is the agent's name, {1} the name of its computer, {2} the colleague's name
+msgid "{0} runs on {1}. It reads what you and {2} write from now on."
+msgstr "{0} 在 {1} 上运行。它会读取你和 {2} 从现在起写的内容。"
+
+#. chat list, a teammate's row for a screen reader; {0} is the person's name, {1} the organization's
+msgid "{0}, teammate, {1}"
+msgstr "{0}，同事，{1}"
+
+#. a teammate's chat, who wrote a message: {0} is a person's name, {1} the name of their agent
+msgid "{0}’s agent “{1}”"
+msgstr "{0} 的智能体“{1}”"
+
+#. a line in the chat with a teammate, where they began to write from another device; {} is the person's name
+msgid "{} is using a new device that no earlier device confirmed."
+msgstr "{} 正在使用一台未经旧设备确认的新设备。"
+
+#. a line in the chat with a teammate, where somebody brought an agent in; {} is “alice’s agent “Name””
+msgid "{} joined and reads all messages."
+msgstr "{} 已加入，可读取所有消息。"
+
+#. a line in the chat with a teammate, where somebody brought an agent in; {} is “alice’s agent “Name””
+msgid "{} joined and reads new messages only."
+msgstr "{} 已加入，仅读取新消息。"
+
+#. Account page, instead of your profile: the organization runs a version without profiles; {} is its name
+msgid "{} needs an update before you can have a profile there."
+msgstr "{} 需要更新后，你才能在那里拥有个人资料。"
+
+#. under a teammate's name: the organization runs a version without chats between people; {} is its name
+msgid "{} needs an update before you can write here."
+msgstr "{} 需要更新后，你才能在这里发消息。"
+
+#. colleague's profile, under an agent in the chat; {} is the organization's name. "Its" is the agent's
+msgid "{} runs its computer and can see what it reads."
+msgstr "{} 管理运行它的电脑，可以看到它读取的内容。"
+
+#. colleague's profile, before an agent is invited into the chat; {} is the organization's name
+msgid "{} runs that computer and can see what it reads."
+msgstr "{} 管理那台电脑，可以看到智能体读取的内容。"
+
+#. list of the agents a message to a colleague can name, beside the agent's name; {} is the owner's name
+msgid "{}’s agent"
+msgstr "{} 的智能体"

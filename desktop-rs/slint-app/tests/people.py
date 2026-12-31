@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""Teammates in the real window, beside agents: `--check people`.
+
+Starts a fake Host and two fake organizations that use the same member IDs and
+names, walks through the window (slint-app/src/e2e/people_checks), and then
+reads what each of them was asked for: no Host ever hears of a teammate, and no
+organization of what belongs to the other one.
+
+    python3 slint-app/tests/people.py OUT [SIZE] [LANGUAGE] [THEME]
+
+CLARP_CHECK_PROFILE names the build under target/; without it, that is debug.
+"""
+import json
+import math
+import os
+from pathlib import Path
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+from threading import Thread
+import time
+import urllib.request
+import wave
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+from fake_org import Org, Server, png  # noqa: E402
+
+# Words that only people wrote, and what names a person or their chat.
+PRIVATE = ["usr_", "room_alice", "lakes", "heron", "half a", "the survey is done", "one more thing", "three for you",
+           "only for", "hi carol", "after the storm", "Three so far", "Lake plan", "counts herons", "no computer here",
+           "written while away", "alice@example.test"]
+
+
+def tone(path, seconds=1.0):
+    """What the microphone hears."""
+    with wave.open(str(path), "wb") as sound:
+        sound.setnchannels(1)
+        sound.setsampwidth(2)
+        sound.setframerate(16000)
+        sound.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(n / 8))) for n in range(int(16000 * seconds))))
+
+
+def lines(path):
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+class Scene:
+    def __init__(self, scratch, out, size, language, theme):
+        self.scratch, self.out = scratch, out
+        self.failed = []
+        for folder in ("home", "config", "cache", "data", "state", "people"):
+            (scratch / folder).mkdir()
+        (scratch / "run").mkdir(mode=0o700)
+        # Longer than high, so that cutting it to a square shows.
+        (scratch / "photo.png").write_bytes((ROOT / "slint-app/docs/screens/markdown-paper.png").read_bytes())
+        (scratch / "notes.txt").write_text("north shore first\n")
+        tone(scratch / "voice.wav")
+        self.orgs = {word: Server(Org(f"org-{word}", scratch / f"{word}.log")) for word in ("alpha", "beta")}
+        for server in self.orgs.values():
+            Thread(target=server.serve_forever, daemon=True).start()
+        with self.alpha.changed:
+            self.alpha.set_picture("bob", png(8, (40, 120, 200)), "image/png")
+            self.alpha.rename("bob", "bob", "Looks after the lakes")
+            self.alpha.members["bob"]["revision"] = 1
+            self.alpha.control("say", {"from": "bob", "body": "hello from alpha"})
+        with self.beta.changed:
+            self.beta.control("say", {"from": "bob", "body": "hello from beta"})
+        self.host = subprocess.Popen(
+            [sys.executable, "tests/fake_host.py", "--port-file", scratch / "port", "--log", scratch / "host.log"], cwd=ROOT)
+        self.host_url = f"http://127.0.0.1:{self.wait_for(scratch / 'port')}"
+        # The Host works for org-alpha, under the name that organization has for it.
+        self.ask_host("orgs", dict(rows=[dict(
+            org_id="org_alpha", org_name="org-alpha", base_url=self.orgs["alpha"].url, user_id="usr_alice",
+            host_id="hst_alice", status="active", agents=[dict(session="rachel"), dict(session="mike")])]))
+        self.ask_host("message-search", dict(on=True, positions=True))
+        self.settings = scratch / "settings.json"
+        rows = [dict(org_id=server.org.org_id, base_url=server.url, name=server.org.name, user_id="usr_alice", role="member",
+                     device_id="dev_desktop", color=None) for server in self.orgs.values()]
+        first = rows[0]
+        saved = {"org/connections": rows, "org/baseUrl": first["base_url"], "org/orgName": first["name"],
+                 "org/orgId": first["org_id"], "org/userId": "usr_alice", "org/role": "member", "org/deviceId": "dev_desktop"}
+        if theme:
+            saved["appearance/readingTheme"] = theme
+        self.settings.write_text(json.dumps(saved))
+        self.credentials = scratch / "credentials.json"
+        self.credentials.write_text(json.dumps({
+            f"org.{server.org.org_id}.{name}@{server.url}": secret for server in self.orgs.values()
+            for name, secret in (("accessToken", server.org.access), ("refreshToken", server.org.refresh))}))
+        self.credentials.chmod(0o600)
+        self.env = dict(
+            PATH=os.environ["PATH"], HOME=str(scratch / "home"), LANG="C.UTF-8", TZ="UTC",
+            XDG_RUNTIME_DIR=str(scratch / "run"), XDG_CONFIG_HOME=str(scratch / "config"), XDG_CACHE_HOME=str(scratch / "cache"),
+            XDG_DATA_HOME=str(scratch / "data"), XDG_STATE_HOME=str(scratch / "state"),
+            CLARP_BASE_URL=self.host_url, CLARP_TOKEN="probe-token", CLARP_SETTINGS=str(self.settings),
+            CLARP_CREDENTIALS_BACKEND="file", CLARP_CREDENTIALS_FILE=str(self.credentials), CLARP_PEOPLE=str(scratch / "people"),
+            CLARP_AUDIO_OUTPUT="null", CLARP_AUDIO_INPUT=f"file:{scratch / 'voice.wav'}",
+            CLARP_TEST_HOST_LOG=str(scratch / "host.log"), CLARP_TEST_CLIPBOARD=str(scratch / "clipboard"),
+            CLARP_TEST_ATTACH_FILE=str(scratch / "photo.png"), CLARP_TEST_DROP_FILE=str(scratch / "notes.txt"),
+            CLARP_TEST_NOTIFY_LOG=str(scratch / "notify.log"), CLARP_TEST_OPEN_URL=str(scratch / "urls"),
+            CLARP_TEST_TERMINAL_LOG=str(scratch / "terminals"), CLARP_TEST_FOREGROUND="1",
+            CLARP_TEST_ORGS=json.dumps({word: dict(url=server.url, log=str(server.org.log_path)) for word, server in self.orgs.items()}),
+            CLARP_HEADLESS_SIZE=size, CLARP_LANGUAGE=language, CLARP_OUTAGE_GRACE_MS="300")
+        for name in ("CLARP_CHECK_SHOTS", "RUST_BACKTRACE", "SLINT_LIVE_PREVIEW", "CARGO_MANIFEST_DIR"):
+            if name in os.environ:
+                self.env[name] = os.environ[name]
+
+    @property
+    def alpha(self):
+        return self.orgs["alpha"].org
+
+    @property
+    def beta(self):
+        return self.orgs["beta"].org
+
+    def wait_for(self, file):
+        for _ in range(200):
+            if file.exists() and file.read_text():
+                return file.read_text().strip()
+            assert self.host.poll() is None, "the fake Host ended"
+            time.sleep(.05)
+        raise AssertionError(f"{file.name} was never written")
+
+    def ask_host(self, what, body):
+        request = urllib.request.Request(f"{self.host_url}/__control/{what}", json.dumps(body).encode(), {"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=10) as answer:
+            assert answer.status == 200
+
+    def check(self, ok, what):
+        print("ok  " if ok else "FAIL", what)
+        if not ok:
+            self.failed.append(what)
+
+    def run(self, part, **changes):
+        binary = f"target/{os.environ.get('CLARP_CHECK_PROFILE', 'debug')}/clarp-slint"
+        started = time.monotonic()
+        result = subprocess.run(
+            ["dbus-run-session", "--config-file=tests/private-bus.conf", "--", binary, "--check", "people", "--out", str(self.out)],
+            cwd=ROOT, env=dict(self.env, CLARP_CHECK_PASS=part, **changes), capture_output=True, text=True, timeout=400)
+        log = result.stdout + result.stderr
+        (self.out / f"people-{part}.log").write_text(log)
+        for line in result.stdout.splitlines():
+            if line.startswith(("ok", "FAIL", "     ", "stuck")):
+                print(line)
+        self.check(result.returncode == 0 and "E2E_PASS" in result.stdout, f"{part}: the walk ends well ({time.monotonic() - started:.0f} s)")
+        if "E2E_" not in result.stdout:
+            print(log[-3000:])
+        for secret in ("access-alpha", "refresh-alpha", "access-beta", "refresh-beta"):
+            self.check(secret not in log, f"{part}: {secret} is not in what the app wrote out")
+
+    def told_the_host(self):
+        """The Host hears nothing of teammates, but for the agent it is asked to seat."""
+        asked = lines(self.scratch / "host.log")
+        self.check(len(asked) > 20, f"the Host was in use ({len(asked)} requests)")
+        for entry in asked:
+            text = json.dumps(entry)
+            if entry["path"].startswith("/orgs/org_alpha/rooms/room_alice_bob/join"):
+                self.check("usr_" not in text and "bob" not in text.replace("room_alice_bob", ""), f"seating names the chat and the agent alone: {entry['body']}")
+                continue
+            # The words that were looked for in every chat are asked of the Host too, as ever.
+            found = [word for word in PRIVATE if word in text and not (entry["path"] == "/search" and word == "heron")]
+            if entry["path"] in ("/send", "/upload") and entry["body"].get("session", "rachel") == "rachel":
+                continue
+            if found:
+                self.check(False, f"the Host was told {found}: {text[:300]}")
+        self.check(True, "no request to the Host names a teammate, their chat or their words")
+
+    def told_the_organizations(self):
+        for word, server in self.orgs.items():
+            other = "beta" if word == "alpha" else "alpha"
+            asked = lines(server.org.log_path)
+            self.check(asked and not any(entry["token"].startswith((f"access-{other}", "probe")) for entry in asked), f"org-{word} got its own sign-in alone")
+            messages = [entry["body"]["client_message_id"] for entry in asked if entry["method"] == "POST" and entry["path"].endswith("/messages") and not entry["away"]]
+            self.check(all(messages), f"org-{word}: every message can be told from its repetition")
+            streams = [entry for entry in asked if entry["path"] == "/v1/events"]
+            self.check(bool(streams), f"org-{word}: the app listened")
+        self.check(any("Lake plan" not in row["body"] for room in self.alpha.rooms.values() for row in room["messages"]), "org-alpha has the chats")
+
+    def left_behind(self):
+        """What the app keeps on this computer after org-beta was left."""
+        settings = self.settings.read_text()
+        for secret in ("access-", "refresh-", *PRIVATE):
+            self.check(secret not in settings.replace('"usr_alice"', ""), f"the settings hold no {secret}")
+        saved = self.credentials.read_text()
+        self.check("org_beta" not in saved and "org_alpha" in saved, "the sign-in of org-beta is gone, that of org-alpha is there")
+        kept = b"".join(path.read_bytes() for path in (self.scratch / "people").rglob("*") if path.is_file())
+        self.check(b"hello from beta" not in kept and b"only for beta" not in kept, "nothing org-beta sent is left on this computer")
+        self.check(b"after the storm" in kept, "what org-alpha sent is there for the next start")
+        modes = {oct(path.stat().st_mode & 0o777) for path in (self.scratch / "people").rglob("*") if path.is_file()}
+        self.check(modes <= {"0o600"}, f"and only the member can read it: {modes}")
+
+    def picture(self):
+        """The photo was cut to a square, and says nothing of where it was taken."""
+        data = self.alpha.pictures.get("alice") or b""
+        self.check(data[:8] == b"\x89PNG\r\n\x1a\n" or data[:2] == b"\xff\xd8", "a picture arrived")
+        if data[:4] == b"\x89PNG":
+            width, height = struct.unpack(">II", data[16:24])
+            self.check(width == height and width <= 1024, f"it is a square: {width}x{height}")
+        self.check(b"Exif" not in data and b"eXIf" not in data, "without the place and time of the photo")
+
+    def close(self):
+        self.host.terminate()
+        self.host.wait(10)
+        for server in self.orgs.values():
+            with server.org.changed:
+                server.org.away = True
+                server.org.changed.notify_all()
+            server.shutdown()
+            server.server_close()
+
+
+def main(out, size="1280x800", language="en", theme=""):
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="people-check-", dir="/var/tmp") as temp, socket.socket() as closed:
+        closed.bind(("127.0.0.1", 0))
+        scene = Scene(Path(temp), out, size, language, theme)
+        try:
+            scene.run("first")
+            scene.told_the_host()
+            scene.told_the_organizations()
+            scene.left_behind()
+            scene.picture()
+            # The app starts again while the organization is away.
+            for server in scene.orgs.values():
+                server.org.log_path.write_text("")
+            with scene.alpha.changed:
+                scene.alpha.away = True
+                scene.alpha.changed.notify_all()
+            scene.run("again")
+            for server in scene.orgs.values():
+                server.org.log_path.write_text("")
+            scene.run("alone", CLARP_BASE_URL=f"http://127.0.0.1:{closed.getsockname()[1]}")
+            for name in ("host.log", "alpha.log", "beta.log", "notify.log"):
+                if (scene.scratch / name).exists():
+                    (out / f"people-{name}").write_text((scene.scratch / name).read_text())
+        finally:
+            scene.close()
+    print("PEOPLE_PASS" if not scene.failed else f"PEOPLE_FAIL {len(scene.failed)}: {scene.failed}")
+    return 1 if scene.failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(Path(sys.argv[1]).resolve(), *sys.argv[2:]))

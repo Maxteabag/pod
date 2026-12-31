@@ -1,0 +1,74 @@
+//! The app is started again: once while the organization is away, and once
+//! without a Host.
+
+use slint::ComponentHandle;
+
+use super::*;
+use crate::{HostDownBridge, LaunchHub};
+
+const MESSAGES: &str = "/v1/rooms/room_alice_bob/messages";
+
+/// The chats that were saved open at once, and what is written waits. The
+/// first walk left org-beta, so one bob is left.
+pub(super) fn away(out: &str) -> Vec<Stage> {
+    let out = out.to_owned();
+    let bob = || row_of(&person("org-alpha", "bob"));
+    let sent = || posted("alpha", MESSAGES).iter().filter(|entry| entry["body"]["body"] == "written while away").count();
+    vec![
+        when("the saved list is there without the organization", move |app, _| !app.people.borrow().chats().is_empty() && drawn(&bob()).is_some(), move |_, window| {
+            let names: Vec<_> = window.get_chats().iter().filter(|row| row.team).map(|row| row.name.to_string()).collect();
+            check(names.contains(&"carol".to_owned()) && names.iter().filter(|name| *name == "bob").count() == 1, &format!("with everybody one wrote to: {names:?}"));
+            check(!asked("alpha").iter().any(|entry| entry["away"] == false), "and nothing was read from it");
+            click(&bob());
+        }),
+        when("a saved chat opens with what was read", |app, window| app.active_chat() == Some(person("org-alpha", "bob")) && saying(window, "after the storm").is_some(), |_, _| {
+            headless::type_text("written while away");
+            press(Key::Return);
+        }),
+        when("it says why the message waits", |_, window| view().status.contains("org-alpha") && saying(window, "written while away").is_some_and(|row| !row.failed), move |_, _| {
+            println!("     away from the start: {:?}", view().status);
+            shot(&out, "people-away");
+            org_does("alpha", "online", json!({}));
+        }),
+        when("the message goes when the organization is back", move |_, window| sent() == 1 && saying(window, "written while away").is_some_and(|row| !row.pending), |_, _| {
+            check(!asked("beta").iter().any(|entry| entry["path"] != "/v1/peers/self/card"), "org-beta, which was left, is not asked for anything");
+        }),
+    ]
+}
+
+/// Teammates come from their organization: no Host is needed for them. What
+/// is said goes as a recording, since no computer is there to write it down.
+pub(super) fn alone(out: &str) -> Vec<Stage> {
+    let out = out.to_owned();
+    let bob = || row_of(&person("org-alpha", "bob"));
+    let begun = Rc::new(Cell::new(None));
+    let started = begun.clone();
+    let names = |window: &AppWindow| window.global::<LaunchHub>().get_rows().iter().map(|row| row.name.to_string()).collect::<Vec<_>>();
+    vec![
+        when("teammates are there without a Host", move |app, _| {
+            app.people.borrow().organizations().iter().any(|org| org.link == clarp_engine::people::Link::Connected) && drawn(&bob()).is_some()
+        }, move |app, window| {
+            check(app.engine.borrow().connection_state() != "live", "no Host is connected");
+            check(window.get_overlay().is_empty(), &format!("nothing lies over them: {:?}", window.get_overlay()));
+            click(&bob());
+        }),
+        when("the chat opens", |app, _| app.active_chat() == Some(person("org-alpha", "bob")) && report().composer_focused, |_, _| {
+            headless::type_text("no computer here");
+            press(Key::Return);
+        }),
+        when("a message goes", |_, _| posted("alpha", MESSAGES).iter().any(|entry| entry["body"]["body"] == "no computer here"), move |_, window| {
+            check(!window.global::<HostDownBridge>().get_full_page(), "the page about computers does not lie over the chat");
+            check(saying(window, "no computer here").is_some_and(|row| in_view(&row.id)), "the message is on screen");
+            shot(&out, "people-without-a-host");
+            ctrl_shift(" ");
+        }),
+        when("what is said is recorded", |_, _| view().recording, move |_, _| started.set(Some(std::time::Instant::now()))),
+        when("the same keys end it", move |_, _| begun.get().is_some_and(|at: std::time::Instant| at.elapsed() > Duration::from_millis(500)), |_, _| ctrl_shift(" ")),
+        when("the recording itself is sent", |_, _| posted("alpha", "/v1/media").iter().any(|entry| entry["type"].as_str().is_some_and(|kind| kind.starts_with("audio/"))), |_, _| ctrl("n")),
+        when("New chat has people alone", move |_, window| names(window).iter().any(|name| name == "carol"), move |_, window| {
+            check(!names(window).iter().any(|name| name == "Mike" || name == "Rachel"), &format!("no agent of a computer that is not there: {:?}", names(window)));
+            press(Key::Escape);
+        }),
+        when("it closes", |_, window| window.get_overlay().is_empty(), |_, _| {}),
+    ]
+}

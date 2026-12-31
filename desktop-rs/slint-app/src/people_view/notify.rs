@@ -18,7 +18,9 @@ pub(super) fn arrived(app: &Rc<App>, window: &AppWindow, news: &News) {
     }
     let sound = {
         let engine = app.engine.borrow();
-        if !crate::app::events::popups_wanted(&engine) {
+        // Nothing a teammate writes is a decision, which that focus lets through.
+        let only_decisions = engine.settings().boolean(clarp_presenter::fleet_brief::DECISIONS_ONLY, false);
+        if only_decisions || !crate::app::events::popups_wanted(&engine) {
             return;
         }
         prefs::flag(engine.settings(), "notifysound") && !engine.muted()

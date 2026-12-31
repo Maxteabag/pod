@@ -124,12 +124,16 @@ fn toggle_zen_reading(app: &App, window: &AppWindow, origin: ReadingFocus) -> bo
 fn facts(app: &App, window: &AppWindow) -> Facts {
     let engine = app.engine.borrow();
     let selected = engine.selected_session();
+    let teammate = engine.panes().active_chat().filter(|chat| chat.is_teammate());
     Facts {
         attention: !crate::triage::attention_queue(&engine).is_empty() || crate::people_view::list::next_unread(app).is_some(),
         agent: !selected.is_empty() && !selected.starts_with("pair:"),
-        teammate: engine.panes().active_chat().is_some_and(clarp_core::chat_key::ChatKey::is_teammate),
+        teammate: teammate.is_some(),
         rows: window.get_chats().row_count() > 0,
-        can_send: engine.can_send(selected),
+        can_send: match teammate {
+            Some(teammate) => app.people.borrow().person(teammate).is_some_and(|person| person.writable),
+            None => engine.can_send(selected),
+        },
         // The Host's word, or its live items' while they say it works.
         busy: engine.roster().find(selected).is_some_and(|a| matches!(a.latest_state.as_str(), "thinking" | "tool" | "compacting"))
             || crate::live_view::status(&engine, selected).1,

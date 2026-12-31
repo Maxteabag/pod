@@ -98,8 +98,8 @@ export component PersonProfile inherits Modal {
         RowLabel { text: @tr("Role"); }
         // i18n: colleague's profile, row label (noun): the organization you share
         RowLabel { text: @tr("Organization"); }
-        // i18n: colleague's profile, row label (noun): call transcripts in the chat with this colleague
-        RowLabel { text: @tr("Transcription"); }
+        // i18n: colleague's profile, row label (noun): whether their messages raise popups
+        RowLabel { text: @tr("Notifications"); }
     }
     VerticalLayout {
         HorizontalLayout {
@@ -200,19 +200,22 @@ export component PersonProfile inherits Modal {
                 }
             }
             VerticalLayout {
+                // i18n: colleague's profile, row label (noun): what they are in the organization, such as Member or Administrator
                 if PersonBridge.role != "": Fact { label: @tr("Role"); label-width: root.label-width; value: PersonBridge.role; }
                 // i18n: colleague's profile, row label (noun): the groups they belong to in the organization
                 if PersonBridge.groups != "": Fact { label: @tr("Groups"); label-width: root.label-width; value: PersonBridge.groups; }
+                // i18n: colleague's profile, row label (noun): the organization you share with them
                 Fact { label: @tr("Organization"); label-width: root.label-width; value: PersonBridge.organization; }
             }
             if PersonBridge.has-chat: SettingSection {
                 // i18n: colleague's profile, section title (noun): what is chosen for the chat with them
                 title: @tr("This chat");
                 SettingRow {
-                    // i18n: colleague's profile, row label and accessibility label of the menu for how long their messages stay quiet (verb)
+                    // i18n: colleague's profile, row label for how long their messages stay quiet (verb)
                     label: @tr("Mute");
                     label-width: root.label-width;
                     Choice {
+                        // i18n: colleague's profile, accessibility label of the menu for how long their messages stay quiet (verb)
                         accessible-label: @tr("Mute");
                         accessible-id: "person-mute";
                         model: PersonBridge.mute-choices;
@@ -275,6 +278,7 @@ export component PersonProfile inherits Modal {
                                 // i18n: colleague's profile, menu that picks which of your own agents to bring into the chat (verb phrase)
                                 accessible-label: @tr("Invite one of your agents");
                                 accessible-id: "person-invite-agent";
+                                // i18n: colleague's profile, menu before an agent was picked: bring one of your own agents into the chat (verb phrase)
                                 placeholder-text: @tr("Invite one of your agents");
                                 model: PersonBridge.my-agents;
                                 option-ids: PersonBridge.my-agent-ids;

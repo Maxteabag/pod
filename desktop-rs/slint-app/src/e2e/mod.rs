@@ -120,6 +120,8 @@ mod zoom_checks;
 mod codeblock_checks;
 // ---- chats from all paired Hosts
 mod all_hosts_checks;
+// ---- teammates: everything a chat has, with an agent and with a person
+mod people_checks;
 mod keyboard_hints;
 // ---- a send as it is drawn: the grace period and the send animation
 mod send_checks;
@@ -458,9 +460,14 @@ fn shot_to(path: &str) {
 /// Posts a test control to the fake Host (`/__control/...`), which takes
 /// no token. The check never runs against a real Host.
 fn control(path: &str, body: &serde_json::Value) -> Result<(), String> {
-    use std::io::{Read, Write};
     let base = std::env::var("CLARP_BASE_URL").map_err(|e| e.to_string())?;
-    let url = url_host(&base).ok_or_else(|| format!("not a loopback Host: {base}"))?;
+    control_at(&base, path, body).map(drop)
+}
+
+/// The same for any fixture on this computer. Returns what it answered.
+fn control_at(base: &str, path: &str, body: &serde_json::Value) -> Result<String, String> {
+    use std::io::{Read, Write};
+    let url = url_host(base).ok_or_else(|| format!("not a loopback Host: {base}"))?;
     let body = body.to_string();
     let mut stream = std::net::TcpStream::connect(&url).map_err(|e| e.to_string())?;
     let request = format!(
@@ -470,7 +477,8 @@ fn control(path: &str, body: &serde_json::Value) -> Result<(), String> {
     stream.write_all(request.as_bytes()).map_err(|e| e.to_string())?;
     let mut reply = String::new();
     stream.read_to_string(&mut reply).map_err(|e| e.to_string())?;
-    if reply.starts_with("HTTP/1.1 200") { Ok(()) } else { Err(reply.lines().next().unwrap_or_default().to_owned()) }
+    let (head, answer) = reply.split_once("\r\n\r\n").unwrap_or((&reply, ""));
+    if head.starts_with("HTTP/1.1 200") { Ok(answer.to_owned()) } else { Err(head.lines().next().unwrap_or_default().to_owned()) }
 }
 
 /// "127.0.0.1:PORT" from a loopback base URL, else None.
@@ -914,6 +922,7 @@ pub fn start_check(name: &str, out: String) {
         "agent-availability" => availability_checks::agent_availability_check(out),
         "kept-processes" => lanes_checks::kept_processes_check(out),
         "all-hosts" => all_hosts_checks::all_hosts_check(out),
+        "people" => people_checks::run(out),
         "roster-stale" => roster_checks::roster_stale_check(out),
         "roster-rows" => roster_checks::roster_rows_check(out),
         "explorer" => explorer_checks::explorer_check(out),

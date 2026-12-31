@@ -1,0 +1,470 @@
+#. Account, rule for the text a person writes about themselves
+msgid "A bio has up to 280 visible characters."
+msgstr "परिचय में ज़्यादा से ज़्यादा 280 दिखने वाले अक्षर हो सकते हैं।"
+
+#. a teammate's chat, somebody tried to open one with themselves
+msgid "A chat needs another person."
+msgstr "चैट के लिए एक और व्यक्ति चाहिए।"
+
+#. Account, rule for a person's name
+msgid "A name has 1 to 80 visible characters."
+msgstr "नाम में 1 से 80 दिखने वाले अक्षर होते हैं।"
+
+#. Account page, label of the field where you write a few words about yourself (noun phrase)
+#. Account page, accessibility label of the field where you write a few words about yourself (noun phrase)
+msgid "About you"
+msgstr "आपके बारे में"
+
+#. Account page, title (noun): your own picture, name and organizations
+#. Settings, the row that opens your own page when your name is not known yet (noun)
+msgid "Account"
+msgstr "खाता"
+
+#. composer in a chat with a colleague, accessibility label and tooltip of the "+" button (verb phrase)
+msgid "Add files"
+msgstr "फ़ाइलें जोड़ें"
+
+#. colleague's profile, section title: agents that you or the colleague brought into this chat
+msgid "Agents in this chat"
+msgstr "इस चैट के एजेंट"
+
+#. colleague's profile, option for what an invited agent may read: also everything written before
+msgid "All messages"
+msgstr "सभी मैसेज"
+
+#. Account page, button that lets a new device of yours read your direct messages (verb)
+msgid "Allow"
+msgstr "अनुमति दें"
+
+#. colleague's profile, beside an agent the colleague wants to bring in: it may also read everything written before (verb phrase)
+msgid "Allow all messages"
+msgstr "सभी मैसेज की अनुमति दें"
+
+#. colleague's profile, beside an agent the colleague wants to bring in: it may read what is written from now on (verb phrase)
+msgid "Allow new messages"
+msgstr "नए मैसेज की अनुमति दें"
+
+#. a teammate's chat, this computer has not been allowed to read direct messages yet
+msgid "Allow this computer on a device you already use."
+msgstr "जिस डिवाइस का आप पहले से इस्तेमाल करते हैं, उस पर इस कंप्यूटर को अनुमति दें।"
+
+#. Account page, this computer may not read your direct messages yet
+msgid "Allow this computer on another of your devices to see your direct messages."
+msgstr ""
+"अपने डायरेक्ट मैसेज देखने के लिए अपने किसी दूसरे डिवाइस पर इस कंप्यूटर को अनुमति दें।"
+
+#. under a teammate's name: this computer was signed in and none of the person's other devices confirmed it yet
+msgid "Allow this computer on another of your devices."
+msgstr "अपने किसी दूसरे डिवाइस पर इस कंप्यूटर को अनुमति दें।"
+
+#. colleague's profile, under one's own agent that wants to come into the chat
+msgid "Asks to join this chat."
+msgstr "इस चैट में शामिल होने का अनुरोध करता है।"
+
+#. under a teammate's name; {} is the organization's name. What is written now is sent once it is back
+msgid "Can’t reach {}. Messages are sent later."
+msgstr "{} से संपर्क नहीं हो पा रहा है। मैसेज बाद में भेजे जाएँगे।"
+
+#. Account page, under the fields of your profile; {} is the organization's name
+msgid "Can’t reach {}. You can change your profile when it is back."
+msgstr ""
+"{} से संपर्क नहीं हो पा रहा है। कनेक्शन वापस आने पर आप अपनी प्रोफ़ाइल बदल सकते हैं।"
+
+#. Account page, button that picks a file as your profile picture (verb phrase)
+msgid "Change picture…"
+msgstr "तस्वीर बदलें…"
+
+#. Account, the chosen file is no picture the organization takes; JPEG, PNG and WebP are file formats
+msgid "Choose a JPEG, PNG or WebP picture."
+msgstr "JPEG, PNG या WebP तस्वीर चुनें।"
+
+#. Account page, title of the system file dialog for your profile picture (imperative)
+msgid "Choose a picture"
+msgstr "तस्वीर चुनें"
+
+#. Account page, button for somebody without another device: use direct messages from now on, without the older ones (verb phrase)
+msgid "Continue without older messages"
+msgstr "पुराने मैसेज के बिना जारी रखें"
+
+#. colleague's profile, beside an agent the colleague wants to bring in: say no (verb)
+msgid "Decline"
+msgstr "अस्वीकार करें"
+
+#. chat menu and colleague's profile, Mute choice: their messages stay quiet for eight hours
+msgid "For 8 hours"
+msgstr "8 घंटे के लिए"
+
+#. a teammate's chat, the person asking is an external guest of the organization
+msgid "Guests can’t write to people in this organization."
+msgstr "मेहमान इस संगठन के लोगों को मैसेज नहीं लिख सकते।"
+
+#. colleague's profile, menu that picks which of your own agents to bring into the chat (verb phrase)
+#. colleague's profile, menu before an agent was picked: bring one of your own agents into the chat (verb phrase)
+msgid "Invite one of your agents"
+msgstr "अपने किसी एजेंट को आमंत्रित करें"
+
+#. Account page, why the profile can't be saved in one organization: it runs a version without profiles (sentence)
+msgid "It needs an update before you can have a profile there."
+msgstr "वहाँ आपकी प्रोफ़ाइल बनने से पहले उसे अपडेट की ज़रूरत है।"
+
+#. Account page, instead of a profile while you belong to no organization
+msgid "Join an organization to write to teammates and share with them."
+msgstr "साथियों को लिखने और उनके साथ शेयर करने के लिए किसी संगठन में शामिल हों।"
+
+#. Account page, button below your organizations: opens the form for an invitation (verb phrase)
+msgid "Join an organization…"
+msgstr "किसी संगठन में शामिल हों…"
+
+#. Account page, button that answers the question about leaving an organization (verb)
+msgid "Leave"
+msgstr "छोड़ें"
+
+#. Account page, button beside an organization: signs out and takes it off this computer, after a question (verb)
+msgid "Leave…"
+msgstr "छोड़ें…"
+
+#. chat menu and colleague's profile, button: agents in this chat were stopped and may answer again (verb phrase)
+msgid "Let agents answer again"
+msgstr "एजेंट को फिर से जवाब देने दें"
+
+#. New chat dialog, while colleagues are being looked up
+msgid "Looking for people…"
+msgstr "लोगों को खोजा जा रहा है…"
+
+#. chat list, a teammate's row: the person's last message was refused and waits for them to decide
+msgid "Message not sent"
+msgstr "मैसेज नहीं भेजा गया"
+
+#. Account page, state of an organization that runs a version without profiles and chats between people
+msgid "Needs an update"
+msgstr "अपडेट की ज़रूरत है"
+
+#. Account page, question about a new device that is signed in as you
+msgid "New device signed in as you. Allow it to see your direct messages?"
+msgstr ""
+"एक नए डिवाइस पर आपके नाम से साइन इन हुआ है। क्या उसे आपके डायरेक्ट मैसेज देखने दें?"
+
+#. colleague's profile, option for what an invited agent may read: only what is written from now on
+msgid "New messages only"
+msgstr "सिर्फ़ नए मैसेज"
+
+#. New chat dialog, list of agents and people: nothing matches what was typed
+msgid "No agent or person matches"
+msgstr "कोई एजेंट या व्यक्ति मेल नहीं खाता"
+
+#. card in a chat between people, in place of an artifact that the person may not see any more
+msgid "No longer shared with you"
+msgstr "अब आपके साथ शेयर नहीं है"
+
+#. New chat dialog without a connected computer: you are the only one in your organizations
+msgid "Nobody else is in your organizations yet"
+msgstr "आपके संगठनों में अभी कोई और नहीं है"
+
+#. Account page, added to the question about leaving an organization when this is your only device that can read your older messages
+msgid ""
+"None of your other devices can open your older direct messages. If you sign in again, you start without them."
+msgstr ""
+"आपका कोई दूसरा डिवाइस आपके पुराने डायरेक्ट मैसेज नहीं खोल सकता। अगर आप फिर से साइन इन करते हैं, तो आप उनके बिना शुरू करेंगे।"
+
+#. colleague's profile, under "Shared in this chat" while there is nothing (sentence)
+msgid "Nothing yet."
+msgstr "अभी कुछ नहीं है।"
+
+#. colleague's profile, under "Who can read this chat?"
+msgid ""
+"Only the two of you and agents you invite can read this in Pod. Your organization stores it. Administrators can see that you talk, not what you say."
+msgstr ""
+"Pod में इसे सिर्फ़ आप दोनों और आपके आमंत्रित एजेंट पढ़ सकते हैं। आपका संगठन इसे स्टोर करता है। एडमिन देख सकते हैं कि आप बात करते हैं, लेकिन यह नहीं कि क्या कहते हैं।"
+
+#. command palette, the line under the command “Profile” of a colleague saying what it does
+msgid "Opens the profile of the person this chat is with."
+msgstr "जिस व्यक्ति से यह चैट है, उसकी प्रोफ़ाइल खोलता है।"
+
+#. Account page, section title (noun): the organizations you are a member of
+msgid "Organizations"
+msgstr "संगठन"
+
+#. Account page, button that uses the copied picture as your profile picture (verb)
+msgid "Paste"
+msgstr "पेस्ट करें"
+
+#. a teammate's chat: the name a pasted picture is sent with, without ".png"
+msgid "Picture"
+msgstr "तस्वीर"
+
+#. Account page, the kind of files that dialog shows (noun)
+msgid "Pictures"
+msgstr "तस्वीरें"
+
+#. Organization, a file of a shared artifact came without the checksum that tells whether it is the one that was shared
+msgid "Pod can’t check that this is the file that was shared, so it isn’t opened."
+msgstr ""
+"Pod जाँच नहीं सकता कि यह वही फ़ाइल है जो साझा की गई थी, इसलिए इसे नहीं खोला गया।"
+
+#. chat's ⋯ menu, opens the profile of the person this chat is with (noun)
+#. chat header, accessibility label of the name of the person this chat is with, which opens their profile (noun)
+#. command palette, in a chat with a colleague: opens their profile (noun)
+#. shortcut bar in a chat with a colleague, the key that opens their profile (noun)
+msgid "Profile"
+msgstr "प्रोफ़ाइल"
+
+#. colleague's profile, under an agent in the chat: it sees everything, also from before it came
+msgid "Reads all messages."
+msgstr "सभी मैसेज पढ़ता है।"
+
+#. colleague's profile, under an agent in the chat: it sees only what was written after it came
+msgid "Reads new messages only."
+msgstr "सिर्फ़ नए मैसेज पढ़ता है।"
+
+#. Account page, state of an organization that has taken you out (participle)
+msgid "Removed"
+msgstr "हटा दिया गया"
+
+#. Account page, "Use this in all my organizations": the result in one of them; {} is its name
+msgid "Saved in {}."
+msgstr "{} में सेव हो गया।"
+
+#. Account page, "Use this in all my organizations": still being saved in one of them; {} is its name
+msgid "Saving in {}…"
+msgstr "{} में सेव हो रहा है…"
+
+#. Account page, button while your name and words about yourself are being saved
+msgid "Saving…"
+msgstr "सेव हो रहा है…"
+
+#. New chat dialog, field that filters the list of agents and colleagues (an action: search them)
+msgid "Search agents and people"
+msgstr "एजेंट और लोग खोजें"
+
+#. chat with a teammate, button under a message that was refused: sends it once more (imperative)
+msgid "Send again"
+msgstr "फिर से भेजें"
+
+#. colleague's profile, section title: files, artifacts and call transcripts from the chat with them (participle)
+msgid "Shared in this chat"
+msgstr "इस चैट में शेयर किया गया"
+
+#. New chat dialog, under the list: shows more colleagues that match (an action)
+msgid "Show more people"
+msgstr "और लोग दिखाएँ"
+
+#. a teammate's chat, the sign-in in use is a computer's and not a person's
+msgid "Sign in as yourself to do this."
+msgstr "यह करने के लिए अपने नाम से साइन इन करें।"
+
+#. Account page, under the fields of your profile; {} is the organization's name
+msgid "Sign in to {} again to change your profile."
+msgstr "अपनी प्रोफ़ाइल बदलने के लिए {} में फिर से साइन इन करें।"
+
+#. under a teammate's name; {} is the organization's name
+msgid "Sign in to {} again to send messages."
+msgstr "मैसेज भेजने के लिए {} में फिर से साइन इन करें।"
+
+#. chat menu and colleague's profile, button: the agents in this chat stop working and stay quiet (verb phrase)
+msgid "Stop agents here"
+msgstr "यहाँ एजेंट रोकें"
+
+#. New chat dialog, beside a colleague in the list of agents and people (noun: one of the team, not an agent)
+#. chat list, small badge on the row of a chat with a colleague (noun: one of the team, not an agent)
+msgid "Team"
+msgstr "टीम"
+
+#. under a teammate's name; {} is the organization's
+msgid "Team member, {}"
+msgstr "टीम सदस्य, {}"
+
+#. a teammate's chat, the computer an agent runs on is not connected to the organization
+msgid "The agent’s computer isn’t connected to this organization."
+msgstr "एजेंट का कंप्यूटर इस संगठन से कनेक्ट नहीं है।"
+
+#. Account page, "Use this in all my organizations" while the picture itself is still being read
+msgid "The picture isn’t here yet. Try again."
+msgstr "तस्वीर अभी नहीं आई है। फिर से कोशिश करें।"
+
+#. Account page, this computer may not read your direct messages yet, and you have no other device to allow it on
+msgid ""
+"This computer is new, and you have no other device to allow it on. You can go on without the older messages."
+msgstr ""
+"यह कंप्यूटर नया है और इसे अनुमति देने के लिए आपके पास कोई दूसरा डिवाइस नहीं है। आप पुराने मैसेज के बिना आगे बढ़ सकते हैं।"
+
+#. a teammate's chat, a file is over the organization's size limit
+msgid "This file is too large for your organization."
+msgstr "यह फ़ाइल आपके संगठन के लिए बहुत बड़ी है।"
+
+#. a teammate's chat, a file that was to be sent is gone or can't be read
+msgid "This file isn’t on this computer any more."
+msgstr "यह फ़ाइल अब इस कंप्यूटर पर नहीं है।"
+
+#. a teammate's chat, the question whether an agent may join was answered already
+msgid "This has been answered already."
+msgstr "इसका जवाब पहले ही दिया जा चुका है।"
+
+#. a teammate's chat, a message could not be sent because the person has left
+msgid "This person has left the organization."
+msgstr "इस व्यक्ति ने संगठन छोड़ दिया है।"
+
+#. a teammate's profile or chat, the person was removed from the organization
+msgid "This person isn’t in the organization any more."
+msgstr "यह व्यक्ति अब संगठन में नहीं है।"
+
+#. Account, the chosen picture is over the organization's limit
+msgid "This picture is too large. It can have up to 5 MB and 40 megapixels."
+msgstr "यह तस्वीर बहुत बड़ी है। यह 5 MB और 40 मेगापिक्सेल तक की हो सकती है।"
+
+#. Account page, before you leave an organization on this computer; {} is its name
+msgid ""
+"This signs you out of {} on this computer and removes your chats and drafts there from it. You stay a member."
+msgstr ""
+"इससे आप इस कंप्यूटर पर {} से साइन आउट हो जाएँगे और वहाँ की आपकी चैट और ड्राफ़्ट इससे हट जाएँगे। आप सदस्य बने रहेंगे।"
+
+#. Account page, before an organization that has taken you out is removed from the list; {} is its name
+msgid "This takes {} off this computer."
+msgstr "इससे {} इस कंप्यूटर से हट जाएगा।"
+
+#. chat menu and colleague's profile, Mute choice: their messages stay quiet for good
+msgid "Until I turn it on"
+msgstr "जब तक मैं चालू न करूँ"
+
+#. chat menu and row menu of a colleague's chat, Snooze choice: quiet until they write again
+msgid "Until the next message"
+msgstr "अगले मैसेज तक"
+
+#. a teammate's chat, the organization needs a newer version of this app
+msgid "Update Pod to read direct messages."
+msgstr "डायरेक्ट मैसेज पढ़ने के लिए Pod अपडेट करें।"
+
+#. Account page, accessibility label of the bar while a new profile picture is on its way
+msgid "Uploading the picture"
+msgstr "तस्वीर अपलोड हो रही है"
+
+#. Account page, button that gives every organization the same name, words and picture (verb phrase)
+msgid "Use this in all my organizations"
+msgstr "इसे मेरे सभी संगठनों में इस्तेमाल करें"
+
+#. voice message: the name of the sound file that a teammate gets
+msgid "Voice message"
+msgstr "वॉइस मैसेज"
+
+#. Account page, state of an organization: this computer may not read direct messages until another device of yours says yes
+msgid "Waiting for a yes"
+msgstr "मंज़ूरी का इंतज़ार"
+
+#. colleague's profile, menu: which messages the invited agent may read (question)
+msgid "What can it read?"
+msgstr "यह क्या पढ़ सकता है?"
+
+#. colleague's profile, section title above the explanation of who has access to the messages (question)
+msgid "Who can read this chat?"
+msgstr "यह चैट कौन पढ़ सकता है?"
+
+#. a chat with a colleague where nothing was written yet; {} is the colleague's name
+msgid "Write the first message to {}."
+msgstr "{} को पहला मैसेज लिखें।"
+
+#. Account page, says how else a profile picture can be given
+msgid "You can also paste a picture or drop one here."
+msgstr "आप तस्वीर पेस्ट भी कर सकते हैं या यहाँ छोड़ सकते हैं।"
+
+#. a teammate's chat, a file could not be attached because the sender may not read it
+msgid "You can only send files that you can open yourself."
+msgstr "आप सिर्फ़ वही फ़ाइलें भेज सकते हैं जिन्हें आप खुद खोल सकते हैं।"
+
+#. a teammate's chat, access to it has ended
+msgid "You can’t open this chat any more."
+msgstr "आप अब यह चैट नहीं खोल सकते।"
+
+#. a teammate's chat, a file of it can no longer be opened
+msgid "You can’t open this file any more."
+msgstr "आप अब यह फ़ाइल नहीं खोल सकते।"
+
+#. Account and a teammate's chat, the organization has taken you out
+msgid "You don’t belong to this organization any more."
+msgstr "आप अब इस संगठन का हिस्सा नहीं हैं।"
+
+#. under a teammate's name: the organization has taken you out; {} is its name
+msgid "You don’t belong to {} any more."
+msgstr "आप अब {} का हिस्सा नहीं हैं।"
+
+#. Settings, what the row with your name and picture opens
+msgid "Your picture, name and organizations"
+msgstr "आपकी तस्वीर, नाम और संगठन"
+
+#. Account page, menu that picks which organization's copy of your profile is shown (noun phrase)
+msgid "Your profile in"
+msgstr "इस संगठन में आपकी प्रोफ़ाइल"
+
+#. chat with a teammate, button under a message that was refused: takes it away (imperative)
+msgctxt "message"
+msgid "Remove"
+msgstr "हटाएं"
+
+#. chat menu and colleague's profile, value of the Mute row: their messages are not quiet (adjective)
+msgctxt "mute"
+msgid "Off"
+msgstr "बंद"
+
+#. Account page, beside a new device of yours; {0} is a date, {1} a clock time
+msgid "signed in {0} at {1}"
+msgstr "{0} को {1} पर साइन इन हुआ"
+
+#. colleague's profile, after inviting an agent; {0} is the name of the computer it runs on, {1} the agent's name, {2} the computer's own explanation (a sentence)
+msgid "{0} couldn’t bring {1} into the chat: {2}"
+msgstr "{0}, {1} को चैट में नहीं ला सका: {2}"
+
+#. colleague's profile, after inviting an agent; {0} is the name of the computer it runs on, {1} the agent's name
+msgid "{0} didn’t answer, so {1} isn’t in the chat. Try again in a while."
+msgstr ""
+"{0} ने जवाब नहीं दिया, इसलिए {1} चैट में नहीं है। थोड़ी देर बाद फिर से कोशिश करें।"
+
+#. under a teammate's name; {0} is the person's name, {1} the organization's
+msgid "{0} has left {1}."
+msgstr "{0} ने {1} छोड़ दिया है।"
+
+#. colleague's profile, before an agent is invited into the chat; {0} is the agent's name, {1} the name of its computer, {2} the colleague's name
+msgid "{0} runs on {1}. It reads this whole chat, also what {2} wrote before."
+msgstr "{0} {1} पर चलता है। यह पूरी चैट पढ़ेगा, {2} ने पहले जो लिखा है वह भी।"
+
+#. colleague's profile, before an agent is invited into the chat; {0} is the agent's name, {1} the name of its computer, {2} the colleague's name
+msgid "{0} runs on {1}. It reads what you and {2} write from now on."
+msgstr "{0} {1} पर चलता है। अब से आप और {2} जो भी लिखेंगे, यह उसे पढ़ेगा।"
+
+#. chat list, a teammate's row for a screen reader; {0} is the person's name, {1} the organization's
+msgid "{0}, teammate, {1}"
+msgstr "{0}, टीम सदस्य, {1}"
+
+#. a teammate's chat, who wrote a message: {0} is a person's name, {1} the name of their agent
+msgid "{0}’s agent “{1}”"
+msgstr "{0} का एजेंट “{1}”"
+
+#. a line in the chat with a teammate, where they began to write from another device; {} is the person's name
+msgid "{} is using a new device that no earlier device confirmed."
+msgstr ""
+"{} की ओर से एक नया डिवाइस इस्तेमाल हो रहा है, जिसकी पुष्टि किसी पुराने डिवाइस ने नहीं की है।"
+
+#. a line in the chat with a teammate, where somebody brought an agent in; {} is “alice’s agent “Name””
+msgid "{} joined and reads all messages."
+msgstr "{} शामिल हुआ और सभी मैसेज पढ़ता है।"
+
+#. a line in the chat with a teammate, where somebody brought an agent in; {} is “alice’s agent “Name””
+msgid "{} joined and reads new messages only."
+msgstr "{} शामिल हुआ और सिर्फ़ नए मैसेज पढ़ता है।"
+
+#. Account page, instead of your profile: the organization runs a version without profiles; {} is its name
+msgid "{} needs an update before you can have a profile there."
+msgstr "वहाँ आपकी प्रोफ़ाइल बनने से पहले {} को अपडेट की ज़रूरत है।"
+
+#. under a teammate's name: the organization runs a version without chats between people; {} is its name
+msgid "{} needs an update before you can write here."
+msgstr "यहाँ लिखने से पहले {} को अपडेट की ज़रूरत है।"
+
+#. colleague's profile, under an agent in the chat; {} is the organization's name. "Its" is the agent's
+msgid "{} runs its computer and can see what it reads."
+msgstr "{} उसका कंप्यूटर चलाता है और देख सकता है कि वह क्या पढ़ता है।"
+
+#. colleague's profile, before an agent is invited into the chat; {} is the organization's name
+msgid "{} runs that computer and can see what it reads."
+msgstr "{} वह कंप्यूटर चलाता है और देख सकता है कि एजेंट क्या पढ़ता है।"
+
+#. list of the agents a message to a colleague can name, beside the agent's name; {} is the owner's name
+msgid "{}’s agent"
+msgstr "{} का एजेंट"

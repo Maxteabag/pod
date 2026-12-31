@@ -120,6 +120,7 @@ component ProfilePart inherits VerticalLayout {
         Note { text: @tr("Name"); }
         name := Field {
             input-id: "account-name";
+            // i18n: Account page, accessibility label of the field for the name colleagues see (noun)
             accessible-label: @tr("Name");
             enabled: AccountBridge.editable;
             text: AccountBridge.name;
@@ -149,6 +150,7 @@ component ProfilePart inherits VerticalLayout {
                 enabled: AccountBridge.editable;
                 font-size: ChromeText.label;
                 wrap: word-wrap;
+                // i18n: Account page, accessibility label of the field where you write a few words about yourself (noun phrase)
                 accessible-label: @tr("About you");
                 accessible-id: "account-bio";
                 text: AccountBridge.bio;

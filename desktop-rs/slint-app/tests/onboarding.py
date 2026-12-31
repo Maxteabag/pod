@@ -43,7 +43,8 @@ def run(out, lang, size):
                        CLARP_HEADLESS_SIZE=size, CLARP_OUTAGE_GRACE_MS="300", CLARP_LANGUAGE=lang)
             started = time.time()
             run = subprocess.run(["dbus-run-session", "--config-file=tests/private-bus.conf", "--",
-                                  "target/debug/clarp-slint", "--check", "onboarding", "--out", str(out)],
+                                  f"target/{os.environ.get('CLARP_CHECK_PROFILE', 'debug')}/clarp-slint",
+                                  "--check", "onboarding", "--out", str(out)],
                                  env=env, capture_output=True, text=True, timeout=70)
             log = run.stdout + run.stderr
             (out / "app.log").write_text(log)

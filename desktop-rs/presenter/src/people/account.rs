@@ -34,7 +34,7 @@ pub fn belongs(link: Link, since: Duration, waits: bool) -> Belonging {
         // i18n: Account page, state of an organization (adjective)
         Link::Connected | Link::Offline | Link::Connecting => (tr!("Connected"), false),
         // i18n: Account page, state of an organization: your session there has ended (adjective)
-        Link::SignedOut => (tr!("Signed out"), true),
+        Link::SignedOut => (tr!("organization" => "Signed out"), true),
         // i18n: Account page, state of an organization that runs a version without profiles and chats between people
         Link::Outdated => (tr!("Needs an update"), true),
         // i18n: Account page, state of an organization that has taken you out (participle)

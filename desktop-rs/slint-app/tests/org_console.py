@@ -58,6 +58,7 @@ class Fixture:
         self.calls = Counter()
         self.errors = []
         self.writes = []
+        self.ended = []
         self.after_offboard = []
         self.after_invite = []
         self.groups_before_budgets = 0
@@ -197,6 +198,12 @@ class Fixture:
         if (verb, path) == ("GET", "/v1/events"):
             # This organization has no news stream, which the desktop must cope with.
             return 404, {}
+        if (verb, path) == ("GET", "/v1/peers/self/card"):
+            # Nor profiles or direct messages. When it is asked is not counted.
+            return 200, dict(org_id="team", protocol_version="1", capabilities=["org_rooms"])
+        if (verb, path) == ("DELETE", "/v1/devices/fixture"):
+            self.ended.append(token)
+            return 200, dict(ok=True)
         if self.mode in STALE_RECEIPTS and self.calls["POST", "/v1/invites"] and not path.startswith("/v1/org/compliance/"):
             self.after_invite.append((verb, path))
         if self.calls["POST", "/v1/users/sky/offboard"] and not path.startswith("/v1/org/compliance/"):
@@ -392,6 +399,7 @@ class Fixture:
             print("ok  concurrent hard zero retained without a replayed write")
             return
         assert self.calls["POST", "/v1/me/host"] == 1
+        assert self.ended == ["Bearer test-owner"], ("signing out ends the computer's sign-in too", self.ended)
         assert self.calls["DELETE", "/v1/invites/fresh"] == 1
         assert self.calls["PUT", "/v1/usage/budgets"] == 2
         assert [body for verb, path, _, body in self.writes

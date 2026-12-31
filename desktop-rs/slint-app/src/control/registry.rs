@@ -358,8 +358,13 @@ impl DesktopCommandRegistry {
     }
 
     pub(crate) fn named(id: &str, params: Value) -> Result<(), String> {
-        let cmd = DEFINITIONS.iter().find(|(_, key, _)| *key == id).ok_or("unknown command")?.0;
-        Self::tray(cmd, params)
+        Self::tray(Self::find(id)?, params)
+    }
+
+    /// The command with this name: one of the product's own, a button's or a
+    /// shortcut.
+    fn find(id: &str) -> Result<DesktopCommand, String> {
+        COMMANDS.with(|rows| rows.iter().find(|(_, v)| v["id"] == id).map(|r| r.0)).ok_or_else(|| "unknown command".into())
     }
 
     pub(crate) fn tray(cmd: DesktopCommand, params: Value) -> Result<(), String> {
@@ -381,9 +386,7 @@ impl DesktopCommandRegistry {
         generation: u64,
     ) -> Result<(), String> {
         let id = field(c, "action")?;
-        let cmd = COMMANDS
-            .with(|rows| rows.iter().find(|(_, v)| v["id"] == id).map(|r| r.0))
-            .ok_or("unknown command")?;
+        let cmd = Self::find(id)?;
         if let Some(reason) = disabled(cmd, super::composer::chat(app).is_some(), &w.get_overlay()) {
             return Err(reason.into());
         }

@@ -1,0 +1,470 @@
+#. Account, rule for the text a person writes about themselves
+msgid "A bio has up to 280 visible characters."
+msgstr "El texto sobre ti puede tener hasta 280 caracteres visibles."
+
+#. a teammate's chat, somebody tried to open one with themselves
+msgid "A chat needs another person."
+msgstr "Un chat necesita a otra persona."
+
+#. Account, rule for a person's name
+msgid "A name has 1 to 80 visible characters."
+msgstr "Un nombre tiene entre 1 y 80 caracteres visibles."
+
+#. Account page, label of the field where you write a few words about yourself (noun phrase)
+#. Account page, accessibility label of the field where you write a few words about yourself (noun phrase)
+msgid "About you"
+msgstr "Sobre ti"
+
+#. Account page, title (noun): your own picture, name and organizations
+#. Settings, the row that opens your own page when your name is not known yet (noun)
+msgid "Account"
+msgstr "Cuenta"
+
+#. composer in a chat with a colleague, accessibility label and tooltip of the "+" button (verb phrase)
+msgid "Add files"
+msgstr "Añadir archivos"
+
+#. colleague's profile, section title: agents that you or the colleague brought into this chat
+msgid "Agents in this chat"
+msgstr "Agentes en este chat"
+
+#. colleague's profile, option for what an invited agent may read: also everything written before
+msgid "All messages"
+msgstr "Todos los mensajes"
+
+#. Account page, button that lets a new device of yours read your direct messages (verb)
+msgid "Allow"
+msgstr "Permitir"
+
+#. colleague's profile, beside an agent the colleague wants to bring in: it may also read everything written before (verb phrase)
+msgid "Allow all messages"
+msgstr "Permitir todos los mensajes"
+
+#. colleague's profile, beside an agent the colleague wants to bring in: it may read what is written from now on (verb phrase)
+msgid "Allow new messages"
+msgstr "Permitir los mensajes nuevos"
+
+#. a teammate's chat, this computer has not been allowed to read direct messages yet
+msgid "Allow this computer on a device you already use."
+msgstr "Permite este equipo desde un dispositivo que ya uses."
+
+#. Account page, this computer may not read your direct messages yet
+msgid "Allow this computer on another of your devices to see your direct messages."
+msgstr ""
+"Permite este equipo desde otro de tus dispositivos para ver tus mensajes directos."
+
+#. under a teammate's name: this computer was signed in and none of the person's other devices confirmed it yet
+msgid "Allow this computer on another of your devices."
+msgstr "Permite este equipo desde otro de tus dispositivos."
+
+#. colleague's profile, under one's own agent that wants to come into the chat
+msgid "Asks to join this chat."
+msgstr "Pide unirse a este chat."
+
+#. under a teammate's name; {} is the organization's name. What is written now is sent once it is back
+msgid "Can’t reach {}. Messages are sent later."
+msgstr "No se puede conectar con {}. Los mensajes se enviarán más tarde."
+
+#. Account page, under the fields of your profile; {} is the organization's name
+msgid "Can’t reach {}. You can change your profile when it is back."
+msgstr ""
+"No se puede conectar con {}. Podrás cambiar tu perfil cuando vuelva la conexión."
+
+#. Account page, button that picks a file as your profile picture (verb phrase)
+msgid "Change picture…"
+msgstr "Cambiar foto…"
+
+#. Account, the chosen file is no picture the organization takes; JPEG, PNG and WebP are file formats
+msgid "Choose a JPEG, PNG or WebP picture."
+msgstr "Elige una imagen JPEG, PNG o WebP."
+
+#. Account page, title of the system file dialog for your profile picture (imperative)
+msgid "Choose a picture"
+msgstr "Elige una imagen"
+
+#. Account page, button for somebody without another device: use direct messages from now on, without the older ones (verb phrase)
+msgid "Continue without older messages"
+msgstr "Continuar sin los mensajes anteriores"
+
+#. colleague's profile, beside an agent the colleague wants to bring in: say no (verb)
+msgid "Decline"
+msgstr "Rechazar"
+
+#. chat menu and colleague's profile, Mute choice: their messages stay quiet for eight hours
+msgid "For 8 hours"
+msgstr "Durante 8 horas"
+
+#. a teammate's chat, the person asking is an external guest of the organization
+msgid "Guests can’t write to people in this organization."
+msgstr "Los invitados no pueden escribir a personas de esta organización."
+
+#. colleague's profile, menu that picks which of your own agents to bring into the chat (verb phrase)
+#. colleague's profile, menu before an agent was picked: bring one of your own agents into the chat (verb phrase)
+msgid "Invite one of your agents"
+msgstr "Invitar a uno de tus agentes"
+
+#. Account page, why the profile can't be saved in one organization: it runs a version without profiles (sentence)
+msgid "It needs an update before you can have a profile there."
+msgstr "Necesita una actualización para que puedas tener un perfil allí."
+
+#. Account page, instead of a profile while you belong to no organization
+msgid "Join an organization to write to teammates and share with them."
+msgstr "Únete a una organización para escribir a tu equipo y compartir con él."
+
+#. Account page, button below your organizations: opens the form for an invitation (verb phrase)
+msgid "Join an organization…"
+msgstr "Unirse a una organización…"
+
+#. Account page, button that answers the question about leaving an organization (verb)
+msgid "Leave"
+msgstr "Salir"
+
+#. Account page, button beside an organization: signs out and takes it off this computer, after a question (verb)
+msgid "Leave…"
+msgstr "Salir…"
+
+#. chat menu and colleague's profile, button: agents in this chat were stopped and may answer again (verb phrase)
+msgid "Let agents answer again"
+msgstr "Dejar que los agentes respondan de nuevo"
+
+#. New chat dialog, while colleagues are being looked up
+msgid "Looking for people…"
+msgstr "Buscando personas…"
+
+#. chat list, a teammate's row: the person's last message was refused and waits for them to decide
+msgid "Message not sent"
+msgstr "Mensaje no enviado"
+
+#. Account page, state of an organization that runs a version without profiles and chats between people
+msgid "Needs an update"
+msgstr "Necesita una actualización"
+
+#. Account page, question about a new device that is signed in as you
+msgid "New device signed in as you. Allow it to see your direct messages?"
+msgstr ""
+"Un nuevo dispositivo ha iniciado sesión con tu cuenta. ¿Permitir que vea tus mensajes directos?"
+
+#. colleague's profile, option for what an invited agent may read: only what is written from now on
+msgid "New messages only"
+msgstr "Solo los mensajes nuevos"
+
+#. New chat dialog, list of agents and people: nothing matches what was typed
+msgid "No agent or person matches"
+msgstr "No coincide ningún agente ni persona"
+
+#. card in a chat between people, in place of an artifact that the person may not see any more
+msgid "No longer shared with you"
+msgstr "Ya no se comparte contigo"
+
+#. New chat dialog without a connected computer: you are the only one in your organizations
+msgid "Nobody else is in your organizations yet"
+msgstr "Aún no hay nadie más en tus organizaciones"
+
+#. Account page, added to the question about leaving an organization when this is your only device that can read your older messages
+msgid ""
+"None of your other devices can open your older direct messages. If you sign in again, you start without them."
+msgstr ""
+"Ninguno de tus otros dispositivos puede abrir tus mensajes directos anteriores. Si vuelves a iniciar sesión, empezarás sin ellos."
+
+#. colleague's profile, under "Shared in this chat" while there is nothing (sentence)
+msgid "Nothing yet."
+msgstr "Nada todavía."
+
+#. colleague's profile, under "Who can read this chat?"
+msgid ""
+"Only the two of you and agents you invite can read this in Pod. Your organization stores it. Administrators can see that you talk, not what you say."
+msgstr ""
+"En Pod, solo las dos personas de este chat y los agentes que inviten pueden leerlo. Tu organización lo guarda. Los administradores ven que hay conversación, no lo que se dice."
+
+#. command palette, the line under the command “Profile” of a colleague saying what it does
+msgid "Opens the profile of the person this chat is with."
+msgstr "Abre el perfil de la persona con la que chateas."
+
+#. Account page, section title (noun): the organizations you are a member of
+msgid "Organizations"
+msgstr "Organizaciones"
+
+#. Account page, button that uses the copied picture as your profile picture (verb)
+msgid "Paste"
+msgstr "Pegar"
+
+#. a teammate's chat: the name a pasted picture is sent with, without ".png"
+msgid "Picture"
+msgstr "Imagen"
+
+#. Account page, the kind of files that dialog shows (noun)
+msgid "Pictures"
+msgstr "Imágenes"
+
+#. Organization, a file of a shared artifact came without the checksum that tells whether it is the one that was shared
+msgid "Pod can’t check that this is the file that was shared, so it isn’t opened."
+msgstr ""
+"Pod no puede comprobar que este sea el archivo que se compartió, así que no se abre."
+
+#. chat's ⋯ menu, opens the profile of the person this chat is with (noun)
+#. chat header, accessibility label of the name of the person this chat is with, which opens their profile (noun)
+#. command palette, in a chat with a colleague: opens their profile (noun)
+#. shortcut bar in a chat with a colleague, the key that opens their profile (noun)
+msgid "Profile"
+msgstr "Perfil"
+
+#. colleague's profile, under an agent in the chat: it sees everything, also from before it came
+msgid "Reads all messages."
+msgstr "Lee todos los mensajes."
+
+#. colleague's profile, under an agent in the chat: it sees only what was written after it came
+msgid "Reads new messages only."
+msgstr "Solo lee los mensajes nuevos."
+
+#. Account page, state of an organization that has taken you out (participle)
+msgid "Removed"
+msgstr "Acceso retirado"
+
+#. Account page, "Use this in all my organizations": the result in one of them; {} is its name
+msgid "Saved in {}."
+msgstr "Guardado en {}."
+
+#. Account page, "Use this in all my organizations": still being saved in one of them; {} is its name
+msgid "Saving in {}…"
+msgstr "Guardando en {}…"
+
+#. Account page, button while your name and words about yourself are being saved
+msgid "Saving…"
+msgstr "Guardando…"
+
+#. New chat dialog, field that filters the list of agents and colleagues (an action: search them)
+msgid "Search agents and people"
+msgstr "Buscar agentes y personas"
+
+#. chat with a teammate, button under a message that was refused: sends it once more (imperative)
+msgid "Send again"
+msgstr "Volver a enviar"
+
+#. colleague's profile, section title: files, artifacts and call transcripts from the chat with them (participle)
+msgid "Shared in this chat"
+msgstr "Compartido en este chat"
+
+#. New chat dialog, under the list: shows more colleagues that match (an action)
+msgid "Show more people"
+msgstr "Mostrar más personas"
+
+#. a teammate's chat, the sign-in in use is a computer's and not a person's
+msgid "Sign in as yourself to do this."
+msgstr "Inicia sesión con tu propia cuenta para hacer esto."
+
+#. Account page, under the fields of your profile; {} is the organization's name
+msgid "Sign in to {} again to change your profile."
+msgstr "Vuelve a iniciar sesión en {} para cambiar tu perfil."
+
+#. under a teammate's name; {} is the organization's name
+msgid "Sign in to {} again to send messages."
+msgstr "Vuelve a iniciar sesión en {} para enviar mensajes."
+
+#. chat menu and colleague's profile, button: the agents in this chat stop working and stay quiet (verb phrase)
+msgid "Stop agents here"
+msgstr "Detener a los agentes aquí"
+
+#. New chat dialog, beside a colleague in the list of agents and people (noun: one of the team, not an agent)
+#. chat list, small badge on the row of a chat with a colleague (noun: one of the team, not an agent)
+msgid "Team"
+msgstr "Equipo"
+
+#. under a teammate's name; {} is the organization's
+msgid "Team member, {}"
+msgstr "Miembro del equipo, {}"
+
+#. a teammate's chat, the computer an agent runs on is not connected to the organization
+msgid "The agent’s computer isn’t connected to this organization."
+msgstr "El equipo del agente no está conectado a esta organización."
+
+#. Account page, "Use this in all my organizations" while the picture itself is still being read
+msgid "The picture isn’t here yet. Try again."
+msgstr "La foto aún no ha llegado. Inténtalo de nuevo."
+
+#. Account page, this computer may not read your direct messages yet, and you have no other device to allow it on
+msgid ""
+"This computer is new, and you have no other device to allow it on. You can go on without the older messages."
+msgstr ""
+"Este equipo es nuevo y no tienes otro dispositivo desde el que permitirlo. Puedes continuar sin los mensajes anteriores."
+
+#. a teammate's chat, a file is over the organization's size limit
+msgid "This file is too large for your organization."
+msgstr "Este archivo es demasiado grande para tu organización."
+
+#. a teammate's chat, a file that was to be sent is gone or can't be read
+msgid "This file isn’t on this computer any more."
+msgstr "Este archivo ya no está en este equipo."
+
+#. a teammate's chat, the question whether an agent may join was answered already
+msgid "This has been answered already."
+msgstr "Esto ya se ha respondido."
+
+#. a teammate's chat, a message could not be sent because the person has left
+msgid "This person has left the organization."
+msgstr "Esta persona ha dejado la organización."
+
+#. a teammate's profile or chat, the person was removed from the organization
+msgid "This person isn’t in the organization any more."
+msgstr "Esta persona ya no está en la organización."
+
+#. Account, the chosen picture is over the organization's limit
+msgid "This picture is too large. It can have up to 5 MB and 40 megapixels."
+msgstr "La imagen es demasiado grande. Puede tener hasta 5 MB y 40 megapíxeles."
+
+#. Account page, before you leave an organization on this computer; {} is its name
+msgid ""
+"This signs you out of {} on this computer and removes your chats and drafts there from it. You stay a member."
+msgstr ""
+"Esto cierra tu sesión en {} en este equipo y quita de él tus chats y borradores. Sigues siendo miembro."
+
+#. Account page, before an organization that has taken you out is removed from the list; {} is its name
+msgid "This takes {} off this computer."
+msgstr "Esto quita {} de este equipo."
+
+#. chat menu and colleague's profile, Mute choice: their messages stay quiet for good
+msgid "Until I turn it on"
+msgstr "Hasta que lo active"
+
+#. chat menu and row menu of a colleague's chat, Snooze choice: quiet until they write again
+msgid "Until the next message"
+msgstr "Hasta el próximo mensaje"
+
+#. a teammate's chat, the organization needs a newer version of this app
+msgid "Update Pod to read direct messages."
+msgstr "Actualiza Pod para leer los mensajes directos."
+
+#. Account page, accessibility label of the bar while a new profile picture is on its way
+msgid "Uploading the picture"
+msgstr "Subiendo la foto"
+
+#. Account page, button that gives every organization the same name, words and picture (verb phrase)
+msgid "Use this in all my organizations"
+msgstr "Usar esto en todas mis organizaciones"
+
+#. voice message: the name of the sound file that a teammate gets
+msgid "Voice message"
+msgstr "Mensaje de voz"
+
+#. Account page, state of an organization: this computer may not read direct messages until another device of yours says yes
+msgid "Waiting for a yes"
+msgstr "A la espera de un sí"
+
+#. colleague's profile, menu: which messages the invited agent may read (question)
+msgid "What can it read?"
+msgstr "¿Qué puede leer?"
+
+#. colleague's profile, section title above the explanation of who has access to the messages (question)
+msgid "Who can read this chat?"
+msgstr "¿Quién puede leer este chat?"
+
+#. a chat with a colleague where nothing was written yet; {} is the colleague's name
+msgid "Write the first message to {}."
+msgstr "Escribe el primer mensaje a {}."
+
+#. Account page, says how else a profile picture can be given
+msgid "You can also paste a picture or drop one here."
+msgstr "También puedes pegar una imagen o soltarla aquí."
+
+#. a teammate's chat, a file could not be attached because the sender may not read it
+msgid "You can only send files that you can open yourself."
+msgstr "Solo puedes enviar archivos que tú también puedas abrir."
+
+#. a teammate's chat, access to it has ended
+msgid "You can’t open this chat any more."
+msgstr "Ya no puedes abrir este chat."
+
+#. a teammate's chat, a file of it can no longer be opened
+msgid "You can’t open this file any more."
+msgstr "Ya no puedes abrir este archivo."
+
+#. Account and a teammate's chat, the organization has taken you out
+msgid "You don’t belong to this organization any more."
+msgstr "Ya no perteneces a esta organización."
+
+#. under a teammate's name: the organization has taken you out; {} is its name
+msgid "You don’t belong to {} any more."
+msgstr "Ya no perteneces a {}."
+
+#. Settings, what the row with your name and picture opens
+msgid "Your picture, name and organizations"
+msgstr "Tu foto, tu nombre y tus organizaciones"
+
+#. Account page, menu that picks which organization's copy of your profile is shown (noun phrase)
+msgid "Your profile in"
+msgstr "Tu perfil en"
+
+#. chat with a teammate, button under a message that was refused: takes it away (imperative)
+msgctxt "message"
+msgid "Remove"
+msgstr "Quitar"
+
+#. chat menu and colleague's profile, value of the Mute row: their messages are not quiet (adjective)
+msgctxt "mute"
+msgid "Off"
+msgstr "Desactivado"
+
+#. Account page, beside a new device of yours; {0} is a date, {1} a clock time
+msgid "signed in {0} at {1}"
+msgstr "inició sesión el {0} a las {1}"
+
+#. colleague's profile, after inviting an agent; {0} is the name of the computer it runs on, {1} the agent's name, {2} the computer's own explanation (a sentence)
+msgid "{0} couldn’t bring {1} into the chat: {2}"
+msgstr "{0} no pudo incorporar a {1} al chat: {2}"
+
+#. colleague's profile, after inviting an agent; {0} is the name of the computer it runs on, {1} the agent's name
+msgid "{0} didn’t answer, so {1} isn’t in the chat. Try again in a while."
+msgstr ""
+"{0} no respondió, así que {1} no está en el chat. Inténtalo de nuevo en un rato."
+
+#. under a teammate's name; {0} is the person's name, {1} the organization's
+msgid "{0} has left {1}."
+msgstr "{0} ha dejado {1}."
+
+#. colleague's profile, before an agent is invited into the chat; {0} is the agent's name, {1} the name of its computer, {2} the colleague's name
+msgid "{0} runs on {1}. It reads this whole chat, also what {2} wrote before."
+msgstr ""
+"{0} se ejecuta en {1}. Lee todo este chat, también lo que {2} escribió antes."
+
+#. colleague's profile, before an agent is invited into the chat; {0} is the agent's name, {1} the name of its computer, {2} the colleague's name
+msgid "{0} runs on {1}. It reads what you and {2} write from now on."
+msgstr "{0} se ejecuta en {1}. Lee los mensajes entre {2} y tú a partir de ahora."
+
+#. chat list, a teammate's row for a screen reader; {0} is the person's name, {1} the organization's
+msgid "{0}, teammate, {1}"
+msgstr "{0}, del equipo, {1}"
+
+#. a teammate's chat, who wrote a message: {0} is a person's name, {1} the name of their agent
+msgid "{0}’s agent “{1}”"
+msgstr "Agente «{1}» de {0}"
+
+#. a line in the chat with a teammate, where they began to write from another device; {} is the person's name
+msgid "{} is using a new device that no earlier device confirmed."
+msgstr "{} usa un dispositivo nuevo que ningún dispositivo anterior ha confirmado."
+
+#. a line in the chat with a teammate, where somebody brought an agent in; {} is “alice’s agent “Name””
+msgid "{} joined and reads all messages."
+msgstr "{} se unió y lee todos los mensajes."
+
+#. a line in the chat with a teammate, where somebody brought an agent in; {} is “alice’s agent “Name””
+msgid "{} joined and reads new messages only."
+msgstr "{} se unió y solo lee los mensajes nuevos."
+
+#. Account page, instead of your profile: the organization runs a version without profiles; {} is its name
+msgid "{} needs an update before you can have a profile there."
+msgstr "{} necesita una actualización para que puedas tener un perfil allí."
+
+#. under a teammate's name: the organization runs a version without chats between people; {} is its name
+msgid "{} needs an update before you can write here."
+msgstr "{} necesita una actualización para que puedas escribir aquí."
+
+#. colleague's profile, under an agent in the chat; {} is the organization's name. "Its" is the agent's
+msgid "{} runs its computer and can see what it reads."
+msgstr "{} administra su equipo y puede ver lo que lee."
+
+#. colleague's profile, before an agent is invited into the chat; {} is the organization's name
+msgid "{} runs that computer and can see what it reads."
+msgstr "{} administra ese equipo y puede ver lo que lee el agente."
+
+#. list of the agents a message to a colleague can name, beside the agent's name; {} is the owner's name
+msgid "{}’s agent"
+msgstr "Agente de {}"

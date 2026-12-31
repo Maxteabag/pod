@@ -56,6 +56,7 @@ class Org:
         self.invites = {f"invite-{word}"}
         self.published = []
         self.resolved = []
+        self.ended = []
         self.media = {"file-1": ("image/png", png(6, 4, (20, 120, 200) if word == "alpha" else (200, 90, 20))),
                       "file-2": ("image/png", png(9, 4, (30, 160, 90)) if word == "alpha" else png(10, 5, (170, 40, 140)))}
         self.artifacts = {}
@@ -160,6 +161,13 @@ class Org:
     def member_request(self, method, path, query, body):
         if (method, path) == ("GET", "/v1/me"):
             return 200, self.profile()
+        if (method, path) == ("GET", "/v1/peers/self/card"):
+            # From before profiles and direct messages: people.py has those.
+            return 200, dict(org_id=self.org_id, protocol_version="1", capabilities=["org_rooms", "org_events"])
+        if (method, path) == ("DELETE", f"/v1/devices/device-{self.member}"):
+            self.ended.append(path.removeprefix("/v1/devices/"))
+            self.changed.notify_all()
+            return 200, dict(ok=True)
         if (method, path) == ("GET", "/v1/rooms"):
             return 200, dict(rooms=[dict(room_id="room-shared", name=f"{self.name} room", kind="group",
                                          group_slug=None, max_hops=2, stopped=False, created_at=1)])
@@ -376,6 +384,11 @@ def check_requests(alpha, beta):
     assert not alpha.published, "nothing was shared in the wrong organization"
     assert [note["title"] for note in beta.published] == ["Org Beta note"]
     assert alpha.resolved == [{"approved": True, "decision": "approved"}] and not beta.resolved
+    beta.wait(lambda: beta.ended == ["device-bob"], "signing out ends the computer's sign-in there too")
+    assert not alpha.ended, "and only there"
+    for org in (alpha, beta):
+        asked = {path for _, path, _ in org.calls}
+        assert not asked & {"/v1/dms", "/v1/members", "/v1/me/devices"}, "an older organization is not asked for people"
     media = [token for method, path, token in beta.calls if path.startswith("/v1/media/")]
     assert media and all(token.startswith("Bearer access-bob") for token in media)
 
@@ -412,7 +425,8 @@ def run(out, size, lang):
                        CLARP_CREDENTIALS_FILE=str(saved), CLARP_AUDIO_OUTPUT="null", CLARP_HEADLESS_SIZE=size,
                        CLARP_OUTAGE_GRACE_MS="300", CLARP_LANGUAGE=lang)
             result = subprocess.run(["dbus-run-session", "--config-file=tests/private-bus.conf", "--",
-                                     "target/debug/clarp-slint", "--check", "org-multi", "--out", str(out)],
+                                     f"target/{os.environ.get('CLARP_CHECK_PROFILE', 'debug')}/clarp-slint",
+                                     "--check", "org-multi", "--out", str(out)],
                                     env=env, capture_output=True, text=True, timeout=150)
             log = result.stdout + result.stderr
             (out / "app.log").write_text(log)
