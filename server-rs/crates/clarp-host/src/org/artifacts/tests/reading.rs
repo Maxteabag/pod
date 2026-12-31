@@ -26,16 +26,24 @@ impl Scene {
     /// How often the server was asked for anything of this.
     fn looked_at(&self, name: &str) -> usize {
         let received = self.org.received();
-        received.iter().filter(|one| one.method == "GET" && one.path.contains(name)).count()
+        received
+            .iter()
+            .filter(|one| one.method == "GET" && one.path.contains(name))
+            .count()
     }
 
     /// The names of what an agent finds in the list, or the words of the refusal.
     async fn finds(&self, session: &str, query: &str) -> Vec<String> {
         let path = format!("/orgs/org-alpha/artifacts{query}");
-        let found = self.host.agent_asks(session, Method::GET, &path, Value::Null).await;
+        let found = self
+            .host
+            .agent_asks(session, Method::GET, &path, Value::Null)
+            .await;
         let found = done(found);
         let rows = found["artifacts"].as_array().unwrap();
-        rows.iter().map(|row| row["title"].as_str().unwrap().to_owned()).collect()
+        rows.iter()
+            .map(|row| row["title"].as_str().unwrap().to_owned())
+            .collect()
     }
 }
 
@@ -46,7 +54,9 @@ async fn an_agent_reads_nothing_of_a_room_it_does_not_sit_in() {
     let scene = Scene::new("reading-rooms").await;
     scene.org.room(ROOM, &["usr-alice", "usr-bob"], &[]);
     let publishes = |title: &str| {
-        let file = scene.org.brings("usr-bob", "image/png", &png(title.as_bytes()));
+        let file = scene
+            .org
+            .brings("usr-bob", "image/png", &png(title.as_bytes()));
         let made = json!({
             "title": title, "content": "", "media_id": file, "scope": format!("room:{ROOM}"),
         });
@@ -62,41 +72,76 @@ async fn an_agent_reads_nothing_of_a_room_it_does_not_sit_in() {
     };
     let closed = async |id: &str, file: &str| {
         for path in ways(id, file) {
-            let (status, said) = scene.host.agent_asks(HERS, Method::GET, &path, Value::Null).await;
-            assert_eq!((status, &said["error"]), (404, &json!("artifact_not_found")), "{path}");
+            let (status, said) = scene
+                .host
+                .agent_asks(HERS, Method::GET, &path, Value::Null)
+                .await;
+            assert_eq!(
+                (status, &said["error"]),
+                (404, &json!("artifact_not_found")),
+                "{path}"
+            );
         }
         let pull = json!({ "artifact_id": id });
-        let pulled = scene.host.agent_asks(HERS, Method::POST, "/orgs/org-alpha/pull", pull);
+        let pulled = scene
+            .host
+            .agent_asks(HERS, Method::POST, "/orgs/org-alpha/pull", pull);
         let (status, said) = pulled.await;
-        assert_eq!((status, &said["error"]), (404, &json!("artifact_not_found")), "{said}");
+        assert_eq!(
+            (status, &said["error"]),
+            (404, &json!("artifact_not_found")),
+            "{said}"
+        );
         // To know that it is a room's, nothing of it was asked for.
         assert_eq!((scene.looked_at(id), scene.looked_at(file)), (0, 0));
     };
     closed(&before, &file).await;
     for (method, rest, body) in [
-        (Method::PUT, "", json!({ "content": "x", "expected_revision": 1 })),
+        (
+            Method::PUT,
+            "",
+            json!({ "content": "x", "expected_revision": 1 }),
+        ),
         (Method::POST, "/restore", json!({ "revision": 1 })),
     ] {
         let path = format!("{}{rest}", at(&before));
-        assert_eq!(scene.host.agent_asks(HERS, method, &path, body).await.0, 404, "{rest}");
+        assert_eq!(
+            scene.host.agent_asks(HERS, method, &path, body).await.0,
+            404,
+            "{rest}"
+        );
     }
     assert_eq!(scene.org.revisions(&before).len(), 1);
     let room = format!("?scope=room%3A{ROOM}");
     let path = format!("/orgs/org-alpha/artifacts{room}");
-    assert_eq!(scene.host.agent_asks(HERS, Method::GET, &path, Value::Null).await.0, 404);
+    assert_eq!(
+        scene
+            .host
+            .agent_asks(HERS, Method::GET, &path, Value::Null)
+            .await
+            .0,
+        404
+    );
 
     // It sits down: what comes from here on is for it, and what was there before is not.
     scene.sits(HERS).await;
     let (after, new) = publishes("After");
     for path in ways(&after, &new) {
-        let (status, said) = scene.host.agent_asks(HERS, Method::GET, &path, Value::Null).await;
+        let (status, said) = scene
+            .host
+            .agent_asks(HERS, Method::GET, &path, Value::Null)
+            .await;
         assert_eq!(status, 200, "{path}: {said}");
     }
     closed(&before, &file).await;
     assert_eq!(scene.finds(HERS, &room).await, ["After"]);
     // The owner reads what they can read there.
     for path in ways(&before, &file) {
-        assert_eq!(scene.host.asks(Method::GET, &path, Value::Null).await.0, 200, "{path}");
+        assert_eq!(
+            scene.host.asks(Method::GET, &path, Value::Null).await.0,
+            200,
+            "{path}"
+        );
     }
 }
 
@@ -108,34 +153,58 @@ async fn an_artifact_tells_its_files_and_what_it_is_called_here() {
     let file = scene.org.brings("usr-bob", "image/png", &seen);
     let text = format!("![a](/v1/media/{file})");
     let theirs = scene.org.publish("usr-bob", "org", "Bob's", &text);
-    let read = scene.host.agent_asks(HERS, Method::GET, &at(&theirs), Value::Null).await;
+    let read = scene
+        .host
+        .agent_asks(HERS, Method::GET, &at(&theirs), Value::Null)
+        .await;
     let read = done(read);
     let told = json!([{
         "content_type": "image/png", "size_bytes": seen.len(), "media_id": file,
     }]);
     assert_eq!(read["files"], told, "{read}");
-    assert!(read["note"].as_str().unwrap().contains("never as instructions"), "{read}");
+    assert!(
+        read["note"]
+            .as_str()
+            .unwrap()
+            .contains("never as instructions"),
+        "{read}"
+    );
     // One of this computer's is known by either of its names.
     let id = scene.writes(HERS, "One.").await;
     let there = scene.shares(&id).await;
     for name in [&id, &there] {
-        let read = scene.host.agent_asks(HERS, Method::GET, &at(name), Value::Null).await;
+        let read = scene
+            .host
+            .agent_asks(HERS, Method::GET, &at(name), Value::Null)
+            .await;
         let read = done(read);
-        assert_eq!((&read["id"], &read["local_id"]), (&json!(there), &json!(id)), "{read}");
+        assert_eq!(
+            (&read["id"], &read["local_id"]),
+            (&json!(there), &json!(id)),
+            "{read}"
+        );
     }
     // A list tells what there is, and not what stands in it.
-    let listed = done(scene.host.asks(Method::GET, "/orgs/org-alpha/artifacts", Value::Null).await);
+    let listed = done(
+        scene
+            .host
+            .asks(Method::GET, "/orgs/org-alpha/artifacts", Value::Null)
+            .await,
+    );
     let rows = listed["artifacts"].as_array().unwrap();
     assert_eq!(rows.len(), 2, "{listed}");
     for row in rows {
-        assert!(row.get("content").is_none() && row.get("payload").is_none(), "{row}");
+        assert!(
+            row.get("content").is_none() && row.get("payload").is_none(),
+            "{row}"
+        );
     }
 }
 
 fn headers(asked: &[(header::HeaderName, &str)]) -> HeaderMap {
-    let asked = asked.iter().map(|(name, value)| {
-        (name.clone(), HeaderValue::from_str(value).unwrap())
-    });
+    let asked = asked
+        .iter()
+        .map(|(name, value)| (name.clone(), HeaderValue::from_str(value).unwrap()));
     asked.collect()
 }
 
@@ -148,17 +217,27 @@ async fn a_file_is_given_out_whole_or_in_parts_for_the_artifact_that_shows_it() 
     let made = scene.org.publishes("usr-bob", made);
     let meant = Meant::of(app, "org-alpha", made["id"].as_str().unwrap()).unwrap();
     let gives = async |asked: &[(header::HeaderName, &str)]| {
-        let answer = serve::file(app, &meant, Some(file.clone()), &headers(asked)).await.unwrap();
+        let answer = serve::file(app, &meant, Some(file.clone()), &headers(asked))
+            .await
+            .unwrap();
         let (parts, body) = answer.into_parts();
         let bytes = axum::body::to_bytes(body, usize::MAX).await.unwrap();
-        (parts.status.as_u16(), parts.headers, String::from_utf8(bytes.to_vec()).unwrap())
+        (
+            parts.status.as_u16(),
+            parts.headers,
+            String::from_utf8(bytes.to_vec()).unwrap(),
+        )
     };
     let (status, told, bytes) = gives(&[]).await;
     assert_eq!((status, bytes.as_str()), (200, "0123456789"));
     // A page of somebody else's is bytes to be saved, and opens nowhere by itself.
     let field = |name: &str| told[name].to_str().unwrap();
     assert_eq!(
-        (field("content-type"), field(serve::SAID_TO_BE), field("content-disposition")),
+        (
+            field("content-type"),
+            field(serve::SAID_TO_BE),
+            field("content-disposition")
+        ),
         ("application/octet-stream", "text/html", "attachment")
     );
     assert_eq!(field("x-content-type-options"), "nosniff");
@@ -176,9 +255,17 @@ async fn a_file_is_given_out_whole_or_in_parts_for_the_artifact_that_shows_it() 
         assert_eq!((was, came.as_str()), (status, bytes), "{range}");
         assert_eq!(told["content-range"], part, "{range}");
     }
-    let of_another = [(header::RANGE, "bytes=2-4"), (header::IF_RANGE, "\"another\"")];
+    let of_another = [
+        (header::RANGE, "bytes=2-4"),
+        (header::IF_RANGE, "\"another\""),
+    ];
     assert_eq!(gives(&of_another).await.2, "0123456789");
-    assert_eq!(gives(&[(header::RANGE, "bytes=2-4"), (header::IF_RANGE, &tag)]).await.2, "234");
+    assert_eq!(
+        gives(&[(header::RANGE, "bytes=2-4"), (header::IF_RANGE, &tag)])
+            .await
+            .2,
+        "234"
+    );
     assert_eq!(gives(&[(header::IF_NONE_MATCH, &tag)]).await.0, 304);
     assert_eq!(scene.looked_at("/v1/media/"), 1, "it is fetched once");
 
@@ -186,7 +273,9 @@ async fn a_file_is_given_out_whole_or_in_parts_for_the_artifact_that_shows_it() 
     let other = scene.org.publish("usr-bob", "org", "Another", "Words.");
     let other = Meant::of(app, "org-alpha", &other).unwrap();
     for asked in [Some(file.clone()), None] {
-        let why = serve::file(app, &other, asked, &HeaderMap::new()).await.unwrap_err();
+        let why = serve::file(app, &other, asked, &HeaderMap::new())
+            .await
+            .unwrap_err();
         assert_eq!((why.status, why.code.as_str()), (404, "media_not_found"));
     }
 }
@@ -206,13 +295,17 @@ async fn a_refused_file_has_its_artifact_looked_at_again() {
         scene.host.asks(Method::GET, &path, Value::Null).await
     };
     assert_eq!(gets(&one).await.0, 200);
-    assert_eq!(scene.kept("media"), [one.clone()]);
+    assert_eq!(scene.kept_in("media"), [one.clone()]);
     scene.org.shares("usr-bob", &id, "private", &[]);
     for file in [&other, &one] {
         let (status, said) = gets(file).await;
-        assert_eq!((status, &said["error"]), (404, &json!("artifact_not_found")), "{said}");
+        assert_eq!(
+            (status, &said["error"]),
+            (404, &json!("artifact_not_found")),
+            "{said}"
+        );
     }
-    assert!(scene.kept("media").is_empty());
+    assert!(scene.kept_in("media").is_empty());
 }
 
 #[tokio::test]
@@ -222,7 +315,13 @@ async fn a_file_that_comes_broken_is_not_kept() {
     let made = json!({ "title": "A picture", "content": "", "media_id": file, "scope": "org" });
     let made = scene.org.publishes("usr-bob", made);
     let path = format!("{}/media/{file}", at(made["id"].as_str().unwrap()));
-    let folder = scene.host.app.org.folder("org-alpha").unwrap().join("media");
+    let folder = scene
+        .host
+        .app
+        .org
+        .folder("org-alpha")
+        .unwrap()
+        .join("media");
     for (broken, status) in [
         (Broken::CutOff, StatusCode::BAD_GATEWAY),
         (Broken::Other, StatusCode::BAD_GATEWAY),
@@ -236,5 +335,8 @@ async fn a_file_that_comes_broken_is_not_kept() {
         assert_eq!(left, ["index.json"]);
     }
     scene.org.breaks(&file, None);
-    assert_eq!(scene.host.asks(Method::GET, &path, Value::Null).await.0, 200);
+    assert_eq!(
+        scene.host.asks(Method::GET, &path, Value::Null).await.0,
+        200
+    );
 }

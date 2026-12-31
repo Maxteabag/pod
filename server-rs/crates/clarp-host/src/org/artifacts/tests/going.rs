@@ -12,10 +12,18 @@ async fn a_shared_artifact_goes_out_scrubbed_and_follows_each_change() {
         .artifact("", &["share", &id, "--org", "org-alpha"])
         .await;
     assert_eq!(shared.exit, 0, "{shared:?}");
-    assert_eq!(taken_out(&shared.out["taken_out"]), (1, vec!["github_token"]));
+    assert_eq!(
+        taken_out(&shared.out["taken_out"]),
+        (1, vec!["github_token"])
+    );
     let sync = &shared.out["org_sync"];
     assert_eq!(
-        (&sync["org_id"], &sync["auto_push"], &sync["state"], &sync["revision"]),
+        (
+            &sync["org_id"],
+            &sync["auto_push"],
+            &sync["state"],
+            &sync["revision"]
+        ),
         (&json!("org-alpha"), &json!(true), &json!("live"), &json!(1))
     );
     // Apps of before read the revision under this name.
@@ -72,16 +80,26 @@ async fn a_change_is_told_by_the_name_of_the_agent_that_made_it() {
     let scene = Scene::new("artifacts-by").await;
     let id = scene.writes(HERS, "One.").await;
     let there = scene.shares(&id).await;
-    assert_eq!(scene.there(&there, 1).await["updated_by_agent"], Value::Null);
+    assert_eq!(
+        scene.there(&there, 1).await["updated_by_agent"],
+        Value::Null
+    );
     let change = json!({ "payload_patch": { "content": "Two." }, "version_label": "v2" });
     scene.changes(HERS, &id, change).await;
     let copy = scene.there(&there, 2).await;
     assert_eq!(
-        (&copy["updated_by"], &copy["updated_by_agent"], &copy["version_label"]),
+        (
+            &copy["updated_by"],
+            &copy["updated_by_agent"],
+            &copy["version_label"]
+        ),
         (&json!("usr-alice"), &json!(HERS), &json!("v2"))
     );
     scene.rewrites(&id, "Three.").await;
-    assert_eq!(scene.there(&there, 3).await["updated_by_agent"], Value::Null);
+    assert_eq!(
+        scene.there(&there, 3).await["updated_by_agent"],
+        Value::Null
+    );
 }
 
 #[tokio::test]
@@ -125,9 +143,13 @@ async fn files_go_along_once_and_one_of_another_agents_stops_all_of_it() {
     let both = format!("![a](/media/{picture}) ![b](/media/{other})");
     let id = scene.writes(OWN, &both).await;
     let made = scene.org.asked("POST", "/v1/artifacts");
-    let refused = scene.artifact("", &["share", &id, "--org", "org-alpha"]).await;
+    let refused = scene
+        .artifact("", &["share", &id, "--org", "org-alpha"])
+        .await;
     assert!(
-        refused.exit == 1 && refused.err.contains("file_of_another") && refused.err.contains(&other),
+        refused.exit == 1
+            && refused.err.contains("file_of_another")
+            && refused.err.contains(&other),
         "{refused:?}"
     );
     assert_eq!(scene.org.asked("POST", "/v1/artifacts"), made);
@@ -145,12 +167,18 @@ async fn everything_a_podcast_shows_goes_along_by_the_names_it_has_there() {
     let sound = |nth: u8| [b"RIFF\0\0\0\0WAVE".as_slice(), &[nth]].concat();
     let whole = scene.stores(HERS, "talk.wav", "audio/wav", &sound(0)).await;
     payload["url"] = json!(format!("/media/{whole}"));
-    let cover = scene.stores(HERS, "cover.png", "image/png", &png(b"cover")).await;
+    let cover = scene
+        .stores(HERS, "cover.png", "image/png", &png(b"cover"))
+        .await;
     payload["thumbnail_url"] = json!(format!("/media/{cover}"));
     let mut chapters = Vec::new();
     for nth in 1..=3_u8 {
-        let part = scene.stores(HERS, "part.wav", "audio/wav", &sound(nth)).await;
-        let picture = scene.stores(HERS, "part.png", "image/png", &png(&[nth])).await;
+        let part = scene
+            .stores(HERS, "part.wav", "audio/wav", &sound(nth))
+            .await;
+        let picture = scene
+            .stores(HERS, "part.png", "image/png", &png(&[nth]))
+            .await;
         chapters.push(json!({
             "title": format!("Part {nth}"), "start_ms": 0, "duration_ms": 1000,
             "url": format!("/media/{part}"), "thumbnail_url": format!("/media/{picture}"),
@@ -163,7 +191,10 @@ async fn everything_a_podcast_shows_goes_along_by_the_names_it_has_there() {
     assert_eq!(scene.org.files().len(), 8);
     let got = copy.to_string();
     let received = scene.org.received();
-    let sent = received.iter().map(|one| one.body.as_str()).collect::<String>();
+    let sent = received
+        .iter()
+        .map(|one| one.body.as_str())
+        .collect::<String>();
     for name in ["\"/media/", "clarp-media://", "asset_"] {
         assert!(!got.contains(name) && !sent.contains(name), "{name}: {got}");
     }
@@ -173,7 +204,13 @@ async fn everything_a_podcast_shows_goes_along_by_the_names_it_has_there() {
     assert_eq!(copy["payload"]["chapter_sections"][0]["title"], "Act I");
     for chapter in copy["payload"]["chapters"].as_array().unwrap() {
         for name in ["url", "thumbnail_url"] {
-            assert!(chapter[name].as_str().unwrap().starts_with("/v1/media/med_"), "{chapter}");
+            assert!(
+                chapter[name]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("/v1/media/med_"),
+                "{chapter}"
+            );
         }
     }
 }
@@ -223,16 +260,34 @@ async fn contact_details_stay_only_where_both_let_them() {
     let words = format!("Write to alice@example.test or call +1 202 555 0143. The key: {KEY}");
     let shares = async |by: &str| {
         let id = scene.writes(HERS, &words).await;
-        let shared = scene.artifact(by, &["share", &id, "--org", "org-alpha"]).await;
+        let shared = scene
+            .artifact(by, &["share", &id, "--org", "org-alpha"])
+            .await;
         assert_eq!(shared.exit, 0, "{shared:?}");
-        let there = shared.out["org_sync"]["org_artifact_id"].as_str().unwrap().to_owned();
+        let there = shared.out["org_sync"]["org_artifact_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
         // What its owner reads is what was written, whatever was taken out for others.
         assert_eq!(scene.text_of(&id).await, words);
-        let content = scene.org.artifact(&there).unwrap()["content"].as_str().unwrap().to_owned();
-        assert!(!content.contains(KEY) && content.contains(TAKEN_OUT), "{content}");
-        (content.contains("alice@example.test"), content.contains("22 33 44 55"))
+        let content = scene.org.artifact(&there).unwrap()["content"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            !content.contains(KEY) && content.contains(TAKEN_OUT),
+            "{content}"
+        );
+        (
+            content.contains("alice@example.test"),
+            content.contains("+1 202 555 0143"),
+        )
     };
-    assert_eq!(shares("").await, (false, false), "the organization has not left it to her");
+    assert_eq!(
+        shares("").await,
+        (false, false),
+        "the organization has not left it to her"
+    );
     scene
         .host
         .goes_by(&scene.org, |policy| {
@@ -240,9 +295,18 @@ async fn contact_details_stay_only_where_both_let_them() {
         })
         .await;
     assert_eq!(shares("").await, (true, true));
-    assert_eq!(shares(HERS).await, (false, false), "an agent shared it on its own");
+    assert_eq!(
+        shares(HERS).await,
+        (false, false),
+        "an agent shared it on its own"
+    );
     let scrub = json!({ "scrub_contact_info": true });
-    done(scene.host.asks(Method::PATCH, "/orgs/org-alpha/settings", scrub).await);
+    done(
+        scene
+            .host
+            .asks(Method::PATCH, "/orgs/org-alpha/settings", scrub)
+            .await,
+    );
     assert_eq!(shares("").await, (false, false), "she does not want it");
 }
 
@@ -258,7 +322,10 @@ async fn what_did_not_get_through_is_sent_when_the_server_is_back() {
     })
     .await;
     let sync = scene.sync_of(&id).await;
-    assert_eq!((&sync["state"], &sync["pending"]["base_revision"]), (&json!("sending"), &json!(1)));
+    assert_eq!(
+        (&sync["state"], &sync["pending"]["base_revision"]),
+        (&json!("sending"), &json!(1))
+    );
     scene.org.away(false);
     assert_eq!(scene.there(&there, 2).await["content"], "Second.");
     scene.stands(&id, "live", 2).await;
@@ -323,7 +390,9 @@ async fn an_organizations_agent_shares_nothing_that_an_agent_of_the_owners_own_m
     let scene = Scene::new("artifacts-not-theirs").await;
     let own = scene.writes(OWN, "canary-own").await;
     let hers = scene.writes(HERS, "Of the organization's.").await;
-    let refused = scene.artifact(HERS, &["share", &own, "--org", "org-alpha"]).await;
+    let refused = scene
+        .artifact(HERS, &["share", &own, "--org", "org-alpha"])
+        .await;
     assert_ne!(refused.exit, 0, "{refused:?}");
     // The guard at the door refused that. Past the door it is refused too.
     let app = &scene.host.app;
@@ -333,7 +402,10 @@ async fn an_organizations_agent_shares_nothing_that_an_agent_of_the_owners_own_m
         may.map_err(|why| (why.status, why.code))
     };
     let refused = Err((403, OTHER_ORG.to_string()));
-    assert_eq!((may(HERS, &own), may(OWN, &hers)), (refused.clone(), refused));
+    assert_eq!(
+        (may(HERS, &own), may(OWN, &hers)),
+        (refused.clone(), refused)
+    );
     assert_eq!((may(HERS, &hers), may(OWN, &own)), (Ok(()), Ok(())));
     let owner = Shared::find(app, &own).unwrap();
     assert!(owner.may(&Asker(Reader::Owner), "org-alpha").is_ok());
@@ -349,7 +421,10 @@ async fn a_server_that_is_behind_gets_what_it_knows_and_nothing_new_is_asked_of_
     let id = scene.writes(OWN, "First.").await;
     let line = ["share", &id, "--org", "org-alpha", "--with", "usr-bob:edit"];
     let refused = scene.artifact("", &line).await;
-    assert!(refused.exit == 1 && refused.err.contains("org_server_outdated"), "{refused:?}");
+    assert!(
+        refused.exit == 1 && refused.err.contains("org_server_outdated"),
+        "{refused:?}"
+    );
     let there = scene.shares(&id).await;
     scene.rewrites(&id, "Second.").await;
     assert_eq!(scene.there(&there, 2).await["content"], "Second.");
@@ -359,12 +434,20 @@ async fn a_server_that_is_behind_gets_what_it_knows_and_nothing_new_is_asked_of_
         one.path.starts_with("/v1/artifacts") && one.method != "GET"
     };
     for one in received.iter().filter(artifact) {
-        for name in ["artifact_kind", "payload", "on_conflict", "updated_by_agent"] {
+        for name in [
+            "artifact_kind",
+            "payload",
+            "on_conflict",
+            "updated_by_agent",
+        ] {
             assert!(!one.body.contains(name), "{name}: {}", one.body);
         }
     }
     // It could not take it back for good, so it says so and leaves it as it is.
     let refused = scene.artifact("", &["unshare", &id]).await;
-    assert!(refused.exit == 1 && refused.err.contains("org_server_outdated"), "{refused:?}");
+    assert!(
+        refused.exit == 1 && refused.err.contains("org_server_outdated"),
+        "{refused:?}"
+    );
     assert_eq!(scene.sync_of(&id).await["state"], "live");
 }

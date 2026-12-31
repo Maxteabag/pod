@@ -71,7 +71,8 @@ impl Scene {
 
     /// The owner changes what stands in it.
     async fn rewrites(&self, id: &str, content: &str) {
-        self.changes("", id, json!({ "payload_patch": { "content": content } })).await;
+        self.changes("", id, json!({ "payload_patch": { "content": content } }))
+            .await;
     }
 
     /// The same by the owner (`""`) or by this agent, with any fields.
@@ -119,12 +120,18 @@ impl Scene {
     /// The same as this agent reads it.
     async fn read_by(&self, session: &str, id: &str) -> Value {
         let path = format!("/artifacts/{id}");
-        let read = self.host.agent_asks(session, Method::GET, &path, Value::Null).await;
+        let read = self
+            .host
+            .agent_asks(session, Method::GET, &path, Value::Null)
+            .await;
         done(read)["artifact"].clone()
     }
 
     async fn text_of(&self, id: &str) -> String {
-        self.shown(id).await["payload"]["content"].as_str().unwrap().to_owned()
+        self.shown(id).await["payload"]["content"]
+            .as_str()
+            .unwrap()
+            .to_owned()
     }
 
     /// Where it is shared, as the artifact says itself.
@@ -158,7 +165,7 @@ impl Scene {
     }
 
     /// The names of what is kept here of the organization's artifacts in this folder.
-    fn kept(&self, folder: &str) -> Vec<String> {
+    fn kept_in(&self, folder: &str) -> Vec<String> {
         let folder = self.host.app.org.folder("org-alpha").unwrap().join(folder);
         let all = std::fs::read_dir(folder).into_iter().flatten().flatten();
         let names = all.map(|entry| entry.file_name().into_string().unwrap());
@@ -186,7 +193,10 @@ impl Scene {
 /// The names of the kinds of what was taken out, and how many there were.
 fn taken_out(said: &Value) -> (u64, Vec<&str>) {
     let kinds = said["kinds"].as_array().unwrap().iter();
-    (said["count"].as_u64().unwrap(), kinds.map(|kind| kind.as_str().unwrap()).collect())
+    (
+        said["count"].as_u64().unwrap(),
+        kinds.map(|kind| kind.as_str().unwrap()).collect(),
+    )
 }
 
 fn png(tag: &[u8]) -> Vec<u8> {

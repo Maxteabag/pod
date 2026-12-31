@@ -22,7 +22,10 @@ impl Scene {
     /// How far it has heard the stream, as it is written down.
     fn heard_to(&self) -> Option<u64> {
         let folder = self.host.app.org.folder("org-alpha")?;
-        std::fs::read_to_string(folder.join("heard")).ok()?.parse().ok()
+        std::fs::read_to_string(folder.join("heard"))
+            .ok()?
+            .parse()
+            .ok()
     }
 
     async fn comes(&self, id: &str, words: &str) {
@@ -45,14 +48,23 @@ async fn what_others_change_comes_here_by_itself_and_wakes_nobody() {
     scene.comes(&id, "Three, by bob.").await;
     // The server is gone for a while, and something was written on both sides.
     scene.org.away(true);
-    scene.changes("", &id, json!({ "title": "The better plan" })).await;
+    scene
+        .changes("", &id, json!({ "title": "The better plan" }))
+        .await;
     scene.org.revise("usr-bob", &there, "Four, by bob.");
     scene.org.away(false);
     scene.comes(&id, "Four, by bob.").await;
     let copy = scene.there(&there, 5).await;
-    assert_eq!((&copy["title"], &copy["content"]), (&json!("The better plan"), &json!("Four, by bob.")));
+    assert_eq!(
+        (&copy["title"], &copy["content"]),
+        (&json!("The better plan"), &json!("Four, by bob."))
+    );
     assert_eq!(scene.shown(&id).await["title"], "The better plan");
-    assert_eq!(scene.turns(HERS).await, turns, "nobody is asked what to make of it");
+    assert_eq!(
+        scene.turns(HERS).await,
+        turns,
+        "nobody is asked what to make of it"
+    );
 }
 
 #[tokio::test]
@@ -72,7 +84,12 @@ async fn it_goes_on_from_where_it_was_heard_to() {
     assert_eq!(org.listened()[1], Some(all));
 
     // It is over with the membership, and so is what is known of it.
-    done(scene.host.asks(Method::DELETE, "/orgs/org-alpha", Value::Null).await);
+    done(
+        scene
+            .host
+            .asks(Method::DELETE, "/orgs/org-alpha", Value::Null)
+            .await,
+    );
     let opened = scene.opened();
     org.cut();
     tokio::time::sleep(Duration::from_millis(1500)).await;
@@ -86,20 +103,43 @@ async fn nothing_stays_of_what_is_closed_to_this_member() {
     let scene = Scene::new("heard-closed").await;
     let org = &scene.org;
     scene.listens().await;
-    for (way, away) in [("withdrawn", false), ("removed", false), ("withdrawn", true), ("removed", true)] {
+    for (way, away) in [
+        ("withdrawn", false),
+        ("removed", false),
+        ("withdrawn", true),
+        ("removed", true),
+    ] {
         let file = org.brings("usr-bob", "image/png", &png(b"canary-picture"));
         let made = json!({
             "title": "canary-title", "content": format!("canary-text ![a](/v1/media/{file})"),
             "scope": "private", "members": [{ "user_id": "usr-alice", "role": "view" }],
         });
-        let id = org.publishes("usr-bob", made)["id"].as_str().unwrap().to_owned();
+        let id = org.publishes("usr-bob", made)["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
         let path = format!("/orgs/org-alpha/artifacts/{id}");
-        done(scene.host.agent_asks(HERS, Method::GET, &path, Value::Null).await);
+        done(
+            scene
+                .host
+                .agent_asks(HERS, Method::GET, &path, Value::Null)
+                .await,
+        );
         let picture = format!("{path}/media/{file}");
-        assert_eq!(scene.host.agent_asks(HERS, Method::GET, &picture, Value::Null).await.0, 200);
-        let pulled = scene.host.admin(HERS, &["org", "pull", "--artifact", &id]).await;
+        assert_eq!(
+            scene
+                .host
+                .agent_asks(HERS, Method::GET, &picture, Value::Null)
+                .await
+                .0,
+            200
+        );
+        let pulled = scene
+            .host
+            .admin(HERS, &["org", "pull", "--artifact", &id])
+            .await;
         assert_eq!(pulled.exit, 0, "{pulled:?}");
-        assert_eq!(scene.kept("media"), [file], "{way}");
+        assert_eq!(scene.kept_in("media"), [file], "{way}");
 
         org.away(away);
         match way {
@@ -110,13 +150,27 @@ async fn nothing_stays_of_what_is_closed_to_this_member() {
         }
         org.away(false);
         let what = format!("{way}, away: {away}");
-        until(&what, async || scene.kept("media").is_empty()).await;
-        let (status, said) = scene.host.agent_asks(HERS, Method::GET, &path, Value::Null).await;
+        until(&what, async || scene.kept_in("media").is_empty()).await;
+        let (status, said) = scene
+            .host
+            .agent_asks(HERS, Method::GET, &path, Value::Null)
+            .await;
         let why = said["message"].as_str().unwrap_or_default();
-        assert!(status == 404 && why.contains("no longer shared with you"), "{what}: {said}");
+        assert!(
+            status == 404 && why.contains("no longer shared with you"),
+            "{what}: {said}"
+        );
         let told = scene.host.admin(HERS, &["org", "pull"]).await;
-        assert_eq!(told.out["gone"][0]["artifact_id"], json!(id), "{what}: {told:?}");
-        assert_eq!(holding(scene.host.data.path(), "canary"), Vec::<String>::new(), "{what}");
+        assert_eq!(
+            told.out["gone"][0]["artifact_id"],
+            json!(id),
+            "{what}: {told:?}"
+        );
+        assert_eq!(
+            holding(scene.host.data.path(), "canary"),
+            Vec::<String>::new(),
+            "{what}"
+        );
     }
 }
 
@@ -128,7 +182,9 @@ fn holding(folder: &std::path::Path, word: &str) -> Vec<String> {
         if path.is_dir() {
             found.extend(holding(&path, word));
         } else if std::fs::read(&path).is_ok_and(|bytes| {
-            bytes.windows(word.len()).any(|some| some == word.as_bytes())
+            bytes
+                .windows(word.len())
+                .any(|some| some == word.as_bytes())
         }) {
             found.push(path.display().to_string());
         }
