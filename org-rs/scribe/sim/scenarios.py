@@ -34,7 +34,7 @@ MARKS = {
 WRONG = {"en": 15, "no": 25}
 # The same for the models that docs/calls.md names, in all talks together: two more than they did
 # when that was measured.
-MEASURED: dict[tuple[str, str], float] = {}
+MEASURED = {("small-q5_1", "en"): 5.0, ("nb-small-q5_0", "no"): 9.5}
 SCRIBE = re.compile("scribe:").match
 # How far a time in the text may be off.
 OFF_MS = 1_000

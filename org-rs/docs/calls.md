@@ -139,7 +139,7 @@ docker compose -f docker-compose.yml -f docker-compose.calls.yml up -d --build p
 
 A larger model gets more words right and takes longer. Any [model of whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp/tree/main) can be named without `ggml-` and `.bin`, as `base-q5_1` or `large-v3-turbo-q5_0`. It is fetched once, at the first start.
 
-`small-q5_1` is good at English. In simulated calls, with noise and with both speaking at once, it got 5 words of 100 wrong. It is poor at smaller languages: of Norwegian it got 25 of 100 wrong, though it was told the language, and without that it takes some lines for Swedish or German. For such a language name a model that was made for it, where it is, and what everybody speaks. This one is from the National Library of Norway, under the Apache licence, and got 5 of 100 wrong:
+`small-q5_1` is good at English. In [twenty simulated calls](#try-every-way-that-a-call-can-go) it got 3 words of 100 wrong. It is poor at smaller languages: of Norwegian it got 25 of 100 wrong, though it was told the language, and without that it takes some lines for Swedish or German. For such a language name a model that was made for it, where it is, and what everybody speaks. This one is from the National Library of Norway, under the Apache licence, and got 7 or 8 of 100 wrong in twenty calls:
 
 ```bash
 POD_ORG_STT_MODEL=nb-small-q5_0
@@ -149,7 +149,7 @@ POD_ORG_CALLS_STT_LANGUAGE=no
 
 Never leave out the language with a model like this. Left to find it out by itself, this one took Norwegian for English, and wrote down a translation. Where people speak several languages in their calls, take a large model of whisper.cpp and leave the language at `auto`.
 
-The engine takes as long for a single word as for half a minute, and longer with `auto`, because it looks for the language first. On four processors `small-q5_1` takes about ten seconds for everything that somebody says between two pauses, and a large model a minute or more. For a large one, run an engine on a machine with a graphics card and name it with `POD_ORG_STT_URL`. Nobody has to wait for the text: people see that it is being made, and find it when it is done. If several calls end at the same time they take turns, five minutes each, so that a short one is soon done and a long one does not hold up the others.
+The engine takes as long for a single word as for half a minute, and longer with `auto`, because it looks for the language first. On four processors `small-q5_1` takes about 13 seconds for everything that somebody says between two pauses, or 9 if it is told the language, and a large model a minute or more. In a lively talk that adds up to three or four times the length of the call. For a large one, run an engine on a machine with a graphics card and name it with `POD_ORG_STT_URL`. Nobody has to wait for the text: people see that it is being made, and find it when it is done. If several calls end at the same time they take turns, five minutes each, so that a short one is soon done and a long one does not hold up the others.
 
 ### What it says to the organization server
 
@@ -176,4 +176,4 @@ This starts organizations of its own in containers, with the servers of this pag
 
 A stand-in takes the place of the speech engine, so that every word can be compared. `--models DIR` uses the real one, with `ggml-small-q5_1.bin` from that directory or the one that `--model NAME` names, and the report says how many words it got wrong. With `--language no` they speak Norwegian.
 
-One call says little about an engine. `--models DIR --only english_talks`, or `--language no --only norwegian_talks`, has them call each other twenty times, about something else each time, and counts the wrong words of all calls together. It takes about half an hour. [Make the sound of these talks](../../contract/org/fixtures/calls-v1/speech/README.md#twenty-talks) beforehand.
+One call says little about an engine. `--models DIR --only english_talks`, or `--language no --only norwegian_talks`, has them call each other twenty times, about something else each time, and counts the wrong words of all calls together. It takes up to an hour. [Make the sound of these talks](../../contract/org/fixtures/calls-v1/speech/README.md#twenty-talks) beforehand.
