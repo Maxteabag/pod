@@ -596,3 +596,93 @@ fn pod_admin_hands_a_browser_over_and_waits() {
         1
     );
 }
+
+fn agent_made(host: &Host, name: &str, more: Value) -> String {
+    let mut body = json!({ "name": name, "backend": "scripted" });
+    body.as_object_mut()
+        .unwrap()
+        .extend(more.as_object().unwrap().clone());
+    let made = host.post("/agents", body);
+    made["session"].as_str().unwrap().to_owned()
+}
+
+/// What a chat has of a handoff's card: its status, or nothing.
+fn card_in(host: &Host, session: &str, made: &Value) -> Option<String> {
+    let listed = host.get(&format!("/artifacts?session={session}"));
+    let cards = listed["artifacts"].as_array().unwrap();
+    let mut cards = cards
+        .iter()
+        .filter(|card| card["artifact_id"] == made["artifact_id"]);
+    let card = cards.next()?;
+    assert_eq!(card["session"], session);
+    Some(card["status"].as_str().unwrap().to_owned())
+}
+
+#[test]
+fn a_helpers_card_is_in_the_chat_its_user_reads_and_the_helper_is_told() {
+    let place = Place::new("handoff-helper");
+    let host = place.start_with_token(OWNER);
+    let info = host.get("/server-info");
+    assert_eq!(
+        info["contract"]["features"]["browser_handoff_parent_chat"],
+        345
+    );
+    let screen = Screen::new();
+    let lead = agent_made(&host, "Lead", json!({}));
+    let helper = agent_made(&host, "Slice", json!({ "role": "helper", "parent": lead }));
+    let below = agent_made(&host, "Part", json!({ "role": "helper", "parent": helper }));
+    // An agent that another made and that is no helper has a chat of its own with the user.
+    let own = agent_made(&host, "Own", json!({ "parent": lead }));
+
+    for (asks, shown) in [
+        (&helper, &lead),
+        (&below, &lead),
+        (&own, &own),
+        (&lead, &lead),
+    ] {
+        for (word, state) in [("done", "completed"), ("cancel", "cancelled")] {
+            let made = handed(&host, asks, screen.port);
+            assert_eq!(
+                (&made["session"], &made["card_session"]),
+                (&json!(asks), &json!(shown))
+            );
+            for session in [&lead, &helper, &below, &own] {
+                let card = card_in(&host, session, &made);
+                let wanted = (session == shown).then(|| "active".to_owned());
+                assert_eq!(card, wanted, "{asks} in {session}");
+            }
+            let mut look = socket_at(&host, OWNER, made["ws_path"].as_str().unwrap()).unwrap();
+            works(&mut look);
+            let ended = host.post(
+                &format!("/browser-handoffs/{}/{word}", id_of(&made)),
+                json!({}),
+            );
+            assert_eq!(ended["card_session"], *shown);
+            assert_eq!(closed(look), Some(1000));
+            assert_eq!(card_in(&host, shown, &made).as_deref(), Some(state));
+            // Whose browser it is goes on with it; the agent with the card is not woken.
+            wait_for("the helper to be told", || !told(&host, &made).is_empty());
+            for session in [&lead, &helper, &below, &own] {
+                let seen = json!({ "session": session, "handoff_id": made["handoff_id"] });
+                let times = usize::from(session == asks);
+                assert_eq!(told(&host, &seen).len(), times, "{asks} in {session}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_helper_keeps_its_card_where_its_maker_is_put_away() {
+    let place = Place::new("handoff-helper-alone");
+    let host = place.start_with_token(OWNER);
+    let lead = agent_made(&host, "Lead", json!({}));
+    let helper = agent_made(&host, "Slice", json!({ "role": "helper", "parent": lead }));
+    host.post(
+        "/agent-archive",
+        json!({ "session": lead, "archived": true }),
+    );
+    let made = handed(&host, &helper, 5999);
+    assert_eq!(made["card_session"], helper);
+    assert_eq!(card_in(&host, &helper, &made).as_deref(), Some("active"));
+    assert_eq!(card_in(&host, &lead, &made), None);
+}

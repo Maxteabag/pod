@@ -208,6 +208,9 @@ pub enum Want {
         end: browser_handoffs::End,
         /// The agent that cancelled it (`agent:<session>`); `None` where the user did.
         cancelled_by: Option<String>,
+        title: String,
+        /// The card's agent is the one whose browser it is, and is told.
+        tells: bool,
     },
     MoveLibrary {
         artifact_id: String,

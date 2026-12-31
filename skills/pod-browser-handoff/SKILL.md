@@ -9,6 +9,9 @@ Needs a Host with contract 335 (`browser_handoff` in `GET /server-info`). Pod
 Desktop draws the card with **Open live browser**, **Done** and **Cancel**, and
 shows the browser inside the app. An iPhone or iPad needs an app version that
 supports live browsers; an older app shows a plain card and cannot open it.
+Dragging a slider and pressing and holding work on Desktop, and on an iPhone or
+iPad whose live browser says "Drag with one finger" below the page. One that says
+"Pinch to zoom" there can only tap: ask the user to update it, or to use Desktop.
 
 ## What it is for, and what it is not
 
@@ -55,16 +58,26 @@ an older server on the port would show the user another browser.
 ## Ask
 
 ```bash
-pod-admin browser-handoff create --session "$CLARP_SESSION" \
+pod-admin browser-handoff create \
   --title "Pass the human check" \
   --reason "The ticket office wants a person. Tick the box, then press Done." \
   --vnc-port 5911
 ```
 
-It puts the card in your chat and prints JSON with the `handoff_id`. The reason
-is all the user reads before they open it: say what is on the screen, what to
-do, and where to stop. The card stands for an hour unless you give
-`--expires-in` (30 to 3600 seconds).
+It puts the card in the chat your user reads and prints JSON with the
+`handoff_id`. The reason is all the user reads before they open it: say what is on
+the screen, what to do, and where to stop. The card stands for an hour unless you
+give `--expires-in` (30 to 3600 seconds).
+
+**If you are a helper**, your user does not read your chat. On a Host with
+`browser_handoff_parent_chat` (contract 345) the card goes to the agent you work
+for by itself, or to the one above that if it is a helper too. You are still the
+one who is told when the user is done. Leave `--session` out, and check
+`card_session` in the JSON: it names the chat with the card. If it is your own,
+no agent above you can show it, so tell the agent you work for. On an older Host, give
+`--session` the session of the agent your user talks to: the card is then in that
+chat, but that agent is told and not you, so stay with
+`pod-admin browser-handoff wait`.
 
 Then end your turn. You are told in a message when the user is done, cancels, or
 does not come in time. Only when the user is there with you, wait for them:

@@ -4,8 +4,8 @@
 A page on this machine lets through only a person who moves the mouse to a box and clicks it. An
 agent has that page open in Chromium on a private display and cannot get past it. It hands the
 browser over; the owner, who knows nothing but the Host's address and their own token, sees the
-page, finds the box in the picture, moves to it and clicks, and says they are done. Then the agent
-reads VERIFIED and the page's session cookie from the browser it had open all along.
+page, drags its slider to the end, finds the box in the picture, moves to it and clicks, and says
+they are done. Then the agent reads VERIFIED and the page's session cookie from the browser it had open all along.
 
     server-rs/tools/browser-handoff-e2e/run.py --host-binary server-rs/dist/clarp-host --out DIR
 
@@ -48,6 +48,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 WIDTH, HEIGHT = 1280, 800
 MARK = (0xD6, 0x00, 0x6E)  # page.html's #tick
+HANDLE = (0x0A, 0x58, 0xD0)  # and its #handle
 steps = []
 
 
@@ -327,6 +328,15 @@ class Owner:
         time.sleep(0.05)
         self.point(x, y, 0)
 
+    def drag(self, x, y, to):
+        """A finger on a phone: no pointer before it, then the button held in every move."""
+        self.point(x, y)
+        self.point(x, y, 1)
+        for part in range(1, 31):
+            self.point(x + (to - x) * part // 30, y + part % 3, 1)
+            time.sleep(0.01)
+        self.point(to, y, 0)
+
     def picture(self, path):
         rows = b"".join(
             b"\0" + bytes(v for i in range(y * self.width * 4, (y + 1) * self.width * 4, 4) for v in self.pixels[i : i + 3])
@@ -356,6 +366,10 @@ class Agent:
 
     def state(self):
         look = "document.getElementById('state')?.textContent"
+        return self.ask("Runtime.evaluate", expression=look)["result"].get("value")
+
+    def slid(self):
+        look = "document.getElementById('handle').dataset.slid + ' ' + document.getElementById('handle').style.left"
         return self.ask("Runtime.evaluate", expression=look)["result"].get("value")
 
     def cookie(self):
@@ -526,6 +540,16 @@ def run(options, root, started):
     step("which opens it once", refused(address, f"{path}?ticket={ticket['ticket']}") == 401)
     second = Owner(Socket(address, path, bearer(token)))
     owner.picture(options.out / "owner-sees-not-verified.png")
+    x, y = owner.marked(HANDLE)
+    owner.click(x, y)
+    time.sleep(0.3)
+    step("a click does not move the slider", agent.slid() == "no 0px", agent.slid())
+    owner.drag(x, y, x + 200)
+    time.sleep(0.3)
+    step("a slider let go halfway goes back", agent.slid() == "no 0px", agent.slid())
+    owner.drag(x, y, WIDTH - 1)
+    until("the slider to stand at its end", lambda: agent.slid().startswith("yes"))
+    step("the owner drags the slider to its end", True, agent.slid())
     box = owner.marked(MARK)
     step("the owner finds the box in the picture", box, box)
     owner.click(*box)

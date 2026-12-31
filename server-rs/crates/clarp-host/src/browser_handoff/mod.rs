@@ -4,7 +4,7 @@
 //!
 //! ```text
 //!   the agent    POST /browser-handoffs                 names the VNC server its browser is shown on
-//!   the Host     a `browser_handoff` card in its chat   (`library::handoffs::publish_handoff`)
+//!   the Host     a `browser_handoff` card in the chat its user reads ([`shown_to_the_user`])
 //!   the owner    GET  /browser-handoffs/<id>/ws         sees the browser and works it ([`stream`])
 //!   the owner    POST /browser-handoffs/<id>/done       and says so, or /cancel
 //!   the agent    is told, and goes on in the same browser with whatever the owner did in it
@@ -25,6 +25,9 @@
 //! - A handoff has a time. Its end, by the owner's word or by the clock, ends every stream of it at
 //!   once, and tells the agent.
 //!
+//! - A helper's card is in the chat of the agent it works for: the user does not read the
+//!   helper's. What came of it is told to the helper, whose browser it is.
+//!
 //! A record is written before anything is told of it, and says whether its agent was told
 //! ([`Record::told`]): a Host stopped in between tells at its next start ([`recover`]).
 
@@ -33,7 +36,7 @@ mod stream;
 
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use axum::http::StatusCode;
@@ -47,7 +50,9 @@ use tokio::net::TcpStream;
 use tokio::sync::watch;
 
 use crate::edge::{ApiError, App, Principal};
+use crate::fleet::{Directory, Member};
 use crate::ids;
+use crate::library::handoffs::{Ended, end_handoff, tell_opener};
 
 pub use routes::routes;
 
@@ -113,7 +118,15 @@ impl From<End> for Status {
     }
 }
 
-/// A handoff, as the desk keeps it.
+/// The agent whose chat has the card, where it is not the agent whose browser it is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct CardAt {
+    agent_id: String,
+    session: String,
+}
+
+/// A handoff, as the desk keeps it. `agent_id` and `session` are the agent whose browser it is,
+/// which is told what comes of it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Record {
     pub handoff_id: String,
@@ -130,6 +143,8 @@ pub(crate) struct Record {
     /// was not cancelled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cancelled_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    card: Option<CardAt>,
     vnc_host: IpAddr,
     vnc_port: u16,
     /// The card and the agent have been told how it ended.
@@ -162,6 +177,7 @@ impl Record {
             "handoff_id": self.handoff_id,
             "artifact_id": self.artifact_id,
             "session": self.session,
+            "card_session": self.card.as_ref().map_or(&self.session, |card| &card.session),
             "title": self.title,
             "reason": self.reason,
             "status": self.stands(now).word(),
@@ -427,6 +443,47 @@ pub(crate) async fn is_gone(app: &App, record: &Record) -> bool {
     app.handoffs.is_silent(&record.handoff_id) && dialled(app, record).await.is_none()
 }
 
+/// The agents above this one, its maker first.
+fn above<'a>(directory: &'a Directory, member: &'a Member) -> impl Iterator<Item = &'a Member> {
+    let maker = |member: &Member| directory.by_id(member.record.parent_agent_id.as_deref()?);
+    // No line of makers is longer than the roster: one that goes round ends too.
+    std::iter::successors(maker(member), move |member| maker(member)).take(directory.members.len())
+}
+
+/// The agent in whose chat the user sees a card of this one: the nearest agent above a helper that
+/// the user talks to, and any other agent itself. A helper keeps its card where nobody above it is
+/// in the user's list, or where who may read that agent may not read the helper.
+fn shown_to_the_user<'a>(directory: &'a Directory, member: &'a Member) -> &'a Member {
+    if !member.record.is_helper() {
+        return member;
+    }
+    above(directory, member)
+        .find(|above| {
+            let record = &above.record;
+            !record.is_helper() && !record.is_quiet() && record.archived_at_ms.is_none()
+        })
+        .filter(|above| crate::bound_privacy::read_with(&member.record, &above.record))
+        .unwrap_or(member)
+}
+
+/// The agent whose browser is handed over: the one that is named, or the helper whose turn asks
+/// where it names an agent above it. A helper that names its user's chat means where the card
+/// goes; the browser is its own, and so is the word that the user is done.
+async fn opener(app: &App, session: &str, turn: Option<&str>) -> Result<Arc<Member>, ApiError> {
+    let unknown = || ApiError::new(StatusCode::NOT_FOUND, "unknown agent session");
+    let named = app.member(session).ok_or_else(unknown)?;
+    let Some((caller, _)) = crate::coordination::token_of(app, turn).await? else {
+        return Ok(named);
+    };
+    let directory = app.fleet.directory();
+    let helper = directory.members.iter().find(|member| {
+        member.record.agent_id == caller
+            && member.record.is_helper()
+            && above(&directory, member).any(|it| it.record.agent_id == named.record.agent_id)
+    });
+    Ok(helper.cloned().unwrap_or(named))
+}
+
 /// Opens a handoff for an agent: its record, its card, and the clock on it.
 async fn create(
     app: &App,
@@ -434,12 +491,9 @@ async fn create(
     asked: Asked,
     turn: Option<&str>,
 ) -> Result<Record, ApiError> {
-    let Some(member) = app.member(session) else {
-        return Err(ApiError::new(
-            StatusCode::NOT_FOUND,
-            "unknown agent session",
-        ));
-    };
+    let member = opener(app, session, turn).await?;
+    let directory = app.fleet.directory();
+    let shown = shown_to_the_user(&directory, &member);
     let (id, now) = (ids::hex(16), app.clock.now_ms());
     let record = Record {
         handoff_id: format!("bh_{id}"),
@@ -453,6 +507,10 @@ async fn create(
         expires_at_ms: now + i64::try_from(asked.stands_secs * 1000).unwrap_or(i64::MAX - now),
         resolved_at_ms: None,
         cancelled_by: None,
+        card: (shown.record.agent_id != member.record.agent_id).then(|| CardAt {
+            agent_id: shown.record.agent_id.clone(),
+            session: shown.record.session.clone(),
+        }),
         vnc_host: asked.vnc_host,
         vnc_port: asked.vnc_port,
         told: false,
@@ -461,7 +519,7 @@ async fn create(
     let over = app.handoffs.opened(&record.handoff_id);
     let card = crate::library::handoffs::publish_handoff(
         app,
-        &member,
+        shown,
         &record.artifact_id,
         record.payload(),
         turn,
@@ -539,12 +597,23 @@ async fn tell(app: &App, record: &Record) -> Result<(), String> {
         return Ok(());
     };
     let directory = app.fleet.directory();
-    if let Some(member) = directory.by_id(&record.agent_id) {
-        let (card, id) = (&record.artifact_id, &record.handoff_id);
-        let by = record.cancelled_by.as_deref();
-        let told = crate::library::handoffs::end_handoff(member, card, id, end, by).await;
+    let ended = Ended {
+        title: &record.title,
+        handoff_id: &record.handoff_id,
+        end,
+        cancelled_by: record.cancelled_by.as_deref(),
+    };
+    let shown = record.card.as_ref().map(|card| &card.agent_id);
+    if let Some(member) = directory.by_id(shown.unwrap_or(&record.agent_id)) {
+        let (card, tells) = (&record.artifact_id, shown.is_none());
+        let told = end_handoff(member, card, ended, tells).await;
         // A refusal is a card that was never made: the Host stopped before it was shown.
         let _ = told.map_err(|why| why.0)?;
+    }
+    if shown.is_some()
+        && let Some(member) = directory.by_id(&record.agent_id)
+    {
+        tell_opener(member, ended).await.map_err(|why| why.0)?;
     }
     let told = Record {
         told: true,

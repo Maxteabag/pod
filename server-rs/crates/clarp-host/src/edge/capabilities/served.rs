@@ -5,6 +5,9 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // The card of a helper's `/browser-handoffs` is in the chat of the agent it works for, which
+    // `card_session` names; the helper is told how it ended.
+    ("browser_handoff_parent_chat", 345),
     // `POST /client-control/state/delta`: a device's state without the catalog the Host has of it.
     ("client_control_state_delta", 344),
     // `POST /browser-handoffs/{id}/cancel` by an agent in its own name, and `cancelled_by`.

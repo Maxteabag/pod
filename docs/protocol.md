@@ -4961,7 +4961,7 @@ expires_in_secs?}`. `vnc_host` is `127.0.0.1` (the default) or `::1`, and nothin
 else: any other address is `400`. `vnc_port` is 1024 or higher.
 `expires_in_secs` is 30 to 3600, and 3600 when left out: people come to such a card
 half an hour later and more. A handoff is
-`{handoff_id, artifact_id, session, title, reason, status, created_at_ms,
+`{handoff_id, artifact_id, session, card_session, title, reason, status, created_at_ms,
 expires_at_ms, resolved_at_ms, cancelled_by, ws_path}`; it never names the VNC address.
 
 "Owner" is the administrator or a device with full access. An agent's token, and
@@ -4976,8 +4976,17 @@ bound_conversation`). `cancelled_by` is `agent:<session>` then, `user` where the
 cancelled, and `null` while the handoff is open or when it ended otherwise. `status` is
 `cancelled` in both cases, so a client that does not read `cancelled_by` needs no change.
 
+**A helper's browser** (feature `browser_handoff_parent_chat`, Host 345). The user does not
+read a helper's chat, so its card is made in that of the nearest agent above it that is
+no helper, not archived and no janitor. `card_session` names the chat with the card and
+`session` the agent whose browser it is, which is told how it ended; they are the same for
+any other agent. A helper whose turn asks may name an agent above it as `session`: the
+browser is still the helper's. The card stays in the helper's own chat where there is no
+such agent, or where someone who may read that agent may not read the helper. Before Host
+345 the card was in the chat of `session`, and that agent was told.
+
 **The card.** The Host makes an artifact of type `browser_handoff` in the agent's
-chat, with `{handoff_id, title, reason, status, expires_at_ms, ws_path}` as its
+chat (a helper's: see above), with `{handoff_id, title, reason, status, expires_at_ms, ws_path}` as its
 `payload`. The row itself carries `handoff_id`, `reason`, `expires_at_ms` and
 `ws_path` in every representation, `flat-v1` and `summary-v1` included, where
 there is no `payload`. Only the Host makes or changes artifacts of this type

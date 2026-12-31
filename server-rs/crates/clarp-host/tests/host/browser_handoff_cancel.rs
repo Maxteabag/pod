@@ -4,6 +4,7 @@
 
 use super::agent_capabilities::{Scene, scene, scene_with};
 use super::agent_in_charge::{logged, needs_a_turn};
+use super::bound_privacy::{agent_id, first_turn_token, own_home};
 use super::browser_handoff::{Screen, card, closed, id_of, told, wanted, works};
 use super::*;
 
@@ -162,4 +163,68 @@ fn where_an_organization_manages_the_host_only_the_owner_cancels() {
     assert_eq!(refused["error"], "organization_managed");
     assert_eq!(stands(&at, &made)["status"], "active");
     assert_eq!(at.host.post(&cancel, json!({}))["status"], "cancelled");
+}
+
+/// A helper of `at.open` that has had a turn, by its session and the token of that turn.
+fn helper(at: &Scene, place: &Place, name: &str, more: &Value) -> (String, String) {
+    let mut body = json!({
+        "name": name, "backend": "scripted", "role": "helper", "parent": at.open,
+    });
+    let more = more.as_object().unwrap().clone();
+    body.as_object_mut().unwrap().extend(more);
+    let made = at.host.post("/agents", body);
+    let session = made["session"].as_str().unwrap().to_owned();
+    at.host.send(&session, "begin", &format!("{name}-1"));
+    wait_for("the helper's turn", || at.host.state(&session) == "done");
+    let turn = first_turn_token(place, &agent_id(&at.host, &session));
+    (session, turn)
+}
+
+#[test]
+fn a_helper_that_names_its_users_chat_hands_over_its_own_browser() {
+    let place = Place::new("handoff-helper-names");
+    let at = scene(&place);
+    let (slice, turn) = helper(&at, &place, "Slice", &json!({}));
+    let ask = |turn: &str, session: &str| {
+        let (status, made) = at.from(turn, "POST", "/browser-handoffs", &wanted(session, 5999));
+        assert_eq!(status, 201, "{made}");
+        (made["session"].clone(), made["card_session"].clone(), made)
+    };
+    let (open, slice_said) = (json!(at.open), json!(slice));
+    let (session, shown, made) = ask(&turn, &at.open);
+    assert_eq!((&session, &shown), (&slice_said, &open));
+    // The agent that has the card may take it back; the helper is told who did.
+    let ended = at.done("POST", &at_of(&made, "cancel"), &json!({}));
+    assert_eq!(ended["cancelled_by"], format!("agent:{}", at.open));
+    wait_for("the helper to be told", || {
+        !told(&at.host, &made).is_empty()
+    });
+    assert!(told(&at.host, &made)[0].contains(&format!("The agent {} cancelled", at.open)));
+
+    // Its own cancel is not told to it, though the card is elsewhere.
+    let (_, _, own) = ask(&turn, &slice);
+    assert_eq!(own["card_session"], open);
+    let (status, ended) = at.from(&turn, "POST", &at_of(&own, "cancel"), &json!({}));
+    assert_eq!((status, &ended["status"]), (200, &json!("cancelled")));
+    assert_eq!(told(&at.host, &own), Vec::<String>::new());
+
+    // Only an agent above the helper is taken for its user's chat, and only a helper asks so.
+    let other = at.host.new_agent("Other");
+    let (session, shown, _) = ask(&turn, &other);
+    assert_eq!((session, shown), (json!(other), json!(other)));
+    let (session, shown, _) = ask(&at.turn, &other);
+    assert_eq!((session, shown), (json!(other), json!(other)));
+}
+
+#[test]
+fn a_private_helpers_card_is_not_put_where_others_read_it() {
+    let place = Place::new("handoff-helper-private");
+    let at = scene(&place);
+    let bound = json!({
+        "backend": "codex", "model": "a-deployment-name", "codex_home": own_home(&place, "private-home"),
+        "codex_provider": "stand-in",
+    });
+    let (private, turn) = helper(&at, &place, "Private", &bound);
+    let (status, made) = at.from(&turn, "POST", "/browser-handoffs", &wanted(&private, 5999));
+    assert_eq!((status, &made["card_session"]), (201, &json!(private)));
 }

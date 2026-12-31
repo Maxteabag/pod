@@ -11,6 +11,9 @@
   /* The one thing on the page in this colour: who looks at the picture finds the box by it. */
   #tick { width: 32px; height: 32px; box-sizing: border-box; border: 6px solid #d6006e; background: #fff; }
   .verified #tick { border-color: #11884a; background: #11884a; }
+  #track { position: relative; margin-top: 24px; height: 44px; border-radius: 6px; background: #dde3ee; touch-action: none; }
+  /* The slider's handle, which is found by its colour too. */
+  #handle { position: absolute; left: 0; top: 0; width: 44px; height: 44px; background: #0a58d0; cursor: grab; }
   #state { margin-top: 24px; font-weight: 700; color: #a3261b; }
   .verified #state { color: #11884a; }
 </style>
@@ -18,6 +21,7 @@
   <h1>Local Human Verification</h1>
   <p>This test page lets a person through who moves the mouse to the box and clicks it.</p>
   <div id="box" role="checkbox" aria-checked="false"><div id="tick"></div><span>I am a person</span></div>
+  <div id="track"><div id="handle" data-slid="no"></div></div>
   <div id="state">NOT VERIFIED</div>
 </main>
 <script>
@@ -25,6 +29,29 @@
   const path = [];
   addEventListener("mousemove", (event) => {
     if (event.isTrusted) path.push([event.clientX, event.clientY]);
+  });
+  // The slider follows only a button that is held from the handle to the end of the track, in
+  // steps. Let go before that, it goes back.
+  const handle = document.getElementById("handle");
+  const room = document.getElementById("track").clientWidth - handle.clientWidth;
+  let from = null, steps = 0;
+  handle.addEventListener("mousedown", (event) => {
+    if (!event.isTrusted || event.button !== 0) return;
+    // Or the browser selects the page's text and drags that instead.
+    event.preventDefault();
+    [from, steps] = [event.clientX, 0];
+  });
+  addEventListener("mousemove", (event) => {
+    if (from === null || !event.isTrusted || event.buttons !== 1) return;
+    steps += 1;
+    handle.style.left = `${Math.max(0, Math.min(room, event.clientX - from))}px`;
+  });
+  addEventListener("mouseup", (event) => {
+    if (from === null || !event.isTrusted) return;
+    const there = parseFloat(handle.style.left) >= room - 1 && steps >= 5;
+    handle.dataset.slid = there ? "yes" : "no";
+    if (!there) handle.style.left = "0px";
+    from = null;
   });
   document.getElementById("box").addEventListener("click", async (event) => {
     if (!event.isTrusted) return;
