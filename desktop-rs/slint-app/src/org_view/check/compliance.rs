@@ -111,6 +111,9 @@ impl Check {
                 }
                 assert_eq!(ui.get_settings().row_count(), 1);
                 assert_eq!(ui.get_attestations().row_count(), 1);
+                if !scroll_to(&w, "status-passing") {
+                    return false;
+                }
                 assert!(item(&w, "open-routing.managed_mode").is_some());
                 assert!(!ui.get_settings().row_data(0).unwrap().risk.is_empty());
                 self.shot("gdpr");

@@ -60,6 +60,7 @@ class Fixture:
         self.writes = []
         self.after_offboard = []
         self.after_invite = []
+        self.groups_before_budgets = 0
         self.compliance_revision = 1
         self.policy = dict(rules=[dict(id="mail", text="Ask first", enforcement="approval_required")],
                            denied_tools=["shell"], denied_domains=[], data_classification="internal",
@@ -227,7 +228,7 @@ class Fixture:
             return 200, dict(policy_revision=6, policy=self.policy)
         if verb == "PUT" and path == "/v1/policies/org":
             assert (self.scratch / "extended").exists() and if_match == '"revision:6"'
-            added = dict(id="new", text="Added", enforcement="deny")
+            added = dict(id="added", text="Added", enforcement="deny")
             assert body == dict(self.policy, denied_domains=["example.test"], rules=self.policy["rules"] + [added]), body
             (self.scratch / "policy-saving").touch()
             self.wait_for("release-policy")
@@ -258,6 +259,9 @@ class Fixture:
                                            scope="org", policy="approved") for key in ["api.v2", "other"]])
         if verb == "GET" and path in ("/v1/approvals", "/v1/skills", "/v1/bundle"):
             return 200, {}
+        if verb == "GET" and path == "/v1/rooms":
+            # For the room picker of an invitation.
+            return 200, dict(rooms=[dict(room_id="plans", name="Plans", kind="group")])
         if path == "/v1/users" and verb == "GET":
             if self.mode in STALE_RECEIPTS and not self.users["sky"]["active"]:
                 return 503, {}
@@ -315,14 +319,14 @@ class Fixture:
                 return 403, {}
             if self.mode == "legacy":
                 return 405, {}
-            if self.mode == "competing-outage" and self.calls[verb, path] == 3:
+            if self.mode == "competing-outage" and self.calls["PUT", "/v1/usage/budgets"] == 2:
                 (self.scratch / "conflict-reload").touch()
                 end = time.monotonic() + 15
                 while not (self.scratch / "reselected").exists():
                     assert time.monotonic() < end
                     time.sleep(.02)
                 return 503, {}
-            if self.mode == "reload-failure" and self.calls[verb, path] == 1:
+            if self.mode == "reload-failure" and not (self.scratch / "retried-groups").exists():
                 return 503, {}
             # This group has no members, spend or existing cap. Its name is not its slug.
             groups = [dict(slug="design", name="Design"), dict(slug="research", name="Research"),
@@ -340,7 +344,9 @@ class Fixture:
                 for i, service in enumerate(("llm", "live_voice", "tts", "stt"))])
         if path == "/v1/usage/budgets":
             if verb == "GET":
-                assert self.calls["GET", "/v1/groups"] == self.calls[verb, path]
+                # The revision is read before the budgets it guards, every time.
+                read, self.groups_before_budgets = self.groups_before_budgets, self.calls["GET", "/v1/groups"]
+                assert self.groups_before_budgets > read
                 return 200, dict(budgets=list(self.budgets.values()))
             assert verb == "PUT"
             expected = None if self.mode == "legacy" else f'"team-{self.revision}"'
@@ -379,7 +385,8 @@ class Fixture:
             return
         if self.mode in ("competing", "competing-outage"):
             assert self.calls["PUT", "/v1/usage/budgets"] == 2
-            assert self.calls["GET", "/v1/groups"] == 3
+            # One for the group pickers, and one before each of three looks at the budgets.
+            assert self.calls["GET", "/v1/groups"] == 4
             assert self.budgets["upcoming"]["enforcement"] == "hard"
             assert self.budgets["upcoming"]["monthly_usd"] == 0
             print("ok  concurrent hard zero retained without a replayed write")
@@ -391,9 +398,12 @@ class Fixture:
                 if (verb, path) == ("PATCH", "/v1/users/sky")] == [
                     {"role": "group_admin"}, {"active": False}, {"active": True}]
         assert self.calls["POST", "/v1/users/sky/offboard"] == 1
-        assert self.after_offboard[:2] == [("GET", "/v1/users"), ("GET", "/v1/invites")]
+        directory = [("GET", "/v1/users"), ("GET", "/v1/invites")]
+        assert self.after_offboard[:2] == directory
         if self.mode == "reload-failure":
-            assert self.after_offboard[2:4] == self.after_offboard[:2]
+            # Trying again also asks for the group names that did not arrive.
+            again = [call for call in self.after_offboard[2:] if call in directory]
+            assert again[:2] == directory
         assert self.read_revisions[-6:] == [1, 2, 3, 4, 5, 6], self.read_revisions
         assert self.calls["GET", "/v1/org/compliance/posture"] > 6
         assert self.calls["inline-denied"] == int(self.mode in ("legacy", "reload-failure"))
@@ -408,8 +418,10 @@ class Fixture:
         assert len(self.writes) == 13 + 2 * int(extended) and all(w[2] == "owner" for w in self.writes)
         assert not self.users["sky"]["active"] and self.users["sky"]["role"] == "group_admin"
         assert self.budgets["sky"]["monthly_usd"] == 3.5
-        # One of these fills the group pickers, once per session.
-        expected_reads = {"legacy": 3, "settled": 6, "reload-failure": 6}.get(self.mode, 5)
+        # One for the pickers when each of the three administrators signs in and when the page is opened
+        # again, and one before each look at the budgets. While the names are missing, every visit to the
+        # members asks for them again.
+        expected_reads = {"legacy": 5, "settled": 8, "reload-failure": 12}.get(self.mode, 7 + int(extended))
         reads = self.calls["GET", "/v1/groups"]
         assert reads == expected_reads, (reads, expected_reads)
         assert self.budgets[self.cap_group]["monthly_usd"] == 0

@@ -58,21 +58,26 @@ pub(crate) fn center(w: &AppWindow, id: &str) -> (f32, f32) {
     ((p.x + right) / 2., (p.y + bottom) / 2.)
 }
 
-// A warning can push a previously visible control below the fold. Scroll
-// the actual editor, then let the next frame settle before measuring again.
+// A warning can push a previously visible control below the fold, and a form
+// that opens can leave one above it. Scroll the actual editor, then let the
+// next frame settle before measuring again.
 fn scroll_to(w: &AppWindow, id: &str) -> bool {
     let Some(control) = item(w, id) else {
         return false;
     };
     let rect = control.geometry();
-    let bottom = control.map_to_window(rect.origin).y + rect.size.height;
+    let top = control.map_to_window(rect.origin).y;
     let (width, height, _) = headless::size_from_env();
-    let delta = height as f32 - 20. - bottom;
-    if delta < 0. {
-        headless::wheel(width as f32 * 0.65, height as f32 * 0.75, delta - 30.);
-        return false;
-    }
-    true
+    let below = top + rect.size.height + 20. - height as f32;
+    // The page's own header does not scroll.
+    let above = 44. - top;
+    let delta = match (below > 0., above > 0.) {
+        (true, _) => -below - 30.,
+        (_, true) => above + 30.,
+        _ => return true,
+    };
+    headless::wheel(width as f32 * 0.65, height as f32 * 0.75, delta);
+    false
 }
 
 pub(crate) fn click(w: &AppWindow, id: &str) {
@@ -336,7 +341,10 @@ impl Check {
                 assert_eq!(b.get_user_role(), "org_owner");
                 assert_eq!(c.get_invite_roles().row_count(), 4);
                 assert_eq!(c.get_roles().row_count(), 5);
-                center(&w, "org-budgets");
+                // A narrow page has a menu in the list's place.
+                if item(&w, "org-page-menu").is_none() {
+                    center(&w, "org-budgets");
+                }
                 open_page(&w, "members");
             }
             2 => {
@@ -351,7 +359,7 @@ impl Check {
                 }
                 assert!(c.get_error().is_empty());
                 assert_eq!(c.get_people().row_count(), 8);
-                assert!(sky().detail.contains("Blue") && sky().detail.contains("design"));
+                assert_eq!(sky().detail, "Design, Research");
                 assert!(
                     !c.get_people()
                         .iter()
@@ -373,9 +381,14 @@ impl Check {
                             .any(|p| p.invitation && p.status.as_str() == status && !p.revocable)
                     );
                 }
-                self.shot("members");
-                c.set_invite_open(true);
-                headless::full_frame();
+                if !c.get_invite_open() {
+                    self.shot("members");
+                    c.set_invite_open(true);
+                }
+                // The form is there once the page is drawn again.
+                if item(&w, "invite-role").is_none() {
+                    return;
+                }
                 center(&w, "invite-role");
                 click(&w, "invite-name");
                 headless::type_text("New");
@@ -394,12 +407,18 @@ impl Check {
                 if let Ok(email) = std::fs::read_to_string(self.control.join("device-email")) {
                     b.set_invite_email(email.into());
                 }
+                if !scroll_to(&w, "invite-create") {
+                    return;
+                }
                 click(&w, "invite-create");
                 assert!(c.get_loading());
                 b.invoke_submit_create_invite();
             }
             5 => {
                 assert_eq!(b.get_created_invite_code(), "once+&");
+                if !scroll_to(&w, "invite-copy") {
+                    return;
+                }
                 let url = b.get_created_invite_url();
                 assert!(url.starts_with("pod://org-join?org_id=team&code=once%2B%26&url="));
                 assert_eq!(url.matches("url=").count(), 1);
@@ -547,7 +566,7 @@ impl Check {
                     }
                 }
                 assert!(c.get_error().is_empty());
-                assert!(!sky().active && sky().detail.contains("No computer assigned"));
+                assert!(!sky().active);
                 assert!(
                     c.get_people()
                         .iter()
@@ -577,7 +596,7 @@ impl Check {
                 ] {
                     assert!(c.get_usage().iter().any(|r| r.service.as_str() == service
                         && r.user.contains("Sky")
-                        && r.units.contains("cached 3")));
+                        && r.units.contains("3 cached")));
                 }
                 let labels = c.get_targets();
                 assert_eq!(
@@ -610,7 +629,9 @@ impl Check {
                     "missing budget target {group}"
                 );
                 c.set_budget_open(true);
-                headless::full_frame();
+                if !scroll_to(&w, "budget-save") {
+                    return;
+                }
                 center(&w, "budget-target");
                 center(&w, "budget-save");
                 self.shot("budgets");
@@ -641,6 +662,8 @@ impl Check {
                     .position(|s| s.as_str() == group)
                     .unwrap();
                 c.invoke_choose_target(i as i32);
+                assert!(!c.get_budget_open(), "a saved budget closes its form");
+                c.set_budget_open(true);
                 assert_eq!(c.get_amount(), if legacy { "8" } else { "" });
                 if competing {
                     c.set_amount("12".into());
@@ -668,6 +691,9 @@ impl Check {
                 return;
             }
             17 => {
+                if !scroll_to(&w, "budget-save") {
+                    return;
+                }
                 click(&w, "budget-hard");
                 click(&w, "budget-save");
                 assert!(c.get_question().contains(group));

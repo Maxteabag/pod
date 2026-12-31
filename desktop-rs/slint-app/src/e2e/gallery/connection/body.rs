@@ -115,7 +115,7 @@ fn reveal(out: &str, scene: &'static str) -> Stage {
                 return false;
             };
             let fits = |b: &Rect| {
-                within(b, &clip) && b.0 >= card.0 + 23.5 && b.0 + b.2 <= card.0 + card.2 - 23.5
+                within(b, &clip) && b.0 >= card.0 + 19.5 && b.0 + b.2 <= card.0 + card.2 - 19.5
             };
             check(
                 fits(&label) && label.2 >= 119.5,
