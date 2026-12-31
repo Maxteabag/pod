@@ -310,8 +310,11 @@ pub(super) async fn heard(app: &App, org: &Arc<Membership>, news: &News) {
 fn closed(orgs: &Orgs, org: &Membership, id: &str) -> Result<(), OrgRefusal> {
     let org_id = org.org_id();
     media::Files::of(orgs, &org_id)?.forget(id)?;
+    // Its place is the last thing that is forgotten. Whoever asks for one whose place is not known
+    // is told by this mark that it was closed to them, and not that there never was one.
+    Theirs::of(orgs, &org_id)?.is_gone(id, true)?;
     org.shelf.forget(id);
-    Theirs::of(orgs, &org_id)?.is_gone(id, true)
+    Ok(())
 }
 
 async fn keep_up(app: &App, artifact_id: &str, at_once: &Notify) {
