@@ -5,7 +5,10 @@ use super::*;
 
 impl Scene {
     async fn pulls(&self, by: &str, words: &[&str]) -> Value {
-        let said = self.host.admin(by, &[&["org", "pull"], words].concat()).await;
+        let said = self
+            .host
+            .admin(by, &[&["org", "pull"], words].concat())
+            .await;
         assert_eq!(said.exit, 0, "{said:?}");
         // Whatever anybody wrote there is not in it.
         for word in ["canary", "Ignore"] {
@@ -18,7 +21,13 @@ impl Scene {
 /// The ids of what changed, with how.
 fn changes(said: &Value) -> Vec<(&str, &str)> {
     let rows = said["changed"].as_array().unwrap().iter();
-    rows.map(|row| (row["artifact_id"].as_str().unwrap(), row["change"].as_str().unwrap())).collect()
+    rows.map(|row| {
+        (
+            row["artifact_id"].as_str().unwrap(),
+            row["change"].as_str().unwrap(),
+        )
+    })
+    .collect()
 }
 
 #[tokio::test]
@@ -33,13 +42,22 @@ async fn each_is_told_once_what_is_new() {
         "artifact_kind": "audio", "media_id": own, "version_label": "canary-label",
         "payload": { "thumbnail_url": format!("/v1/media/{picture}"), "transcript": "canary-words" },
     });
-    let podcast = org.publishes("usr-bob", made)["id"].as_str().unwrap().to_owned();
+    let podcast = org.publishes("usr-bob", made)["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let private = org.publish("usr-bob", "private", "canary-private", "canary");
     let turns = scene.turns(HERS).await;
     // Nobody follows anything yet, and that is said.
     let said = scene.pulls(HERS, &[]).await;
     assert_eq!((changes(&said), &said["unchanged"]), (vec![], &json!(0)));
-    assert!(said["note"].as_str().unwrap().contains("Nothing is followed"), "{said}");
+    assert!(
+        said["note"]
+            .as_str()
+            .unwrap()
+            .contains("Nothing is followed"),
+        "{said}"
+    );
 
     let said = scene.pulls(HERS, &["--all"]).await;
     assert_eq!(changes(&said), [(podcast.as_str(), "new")], "{said}");
@@ -58,7 +76,11 @@ async fn each_is_told_once_what_is_new() {
     let local = row["local_id"].as_str().unwrap().to_owned();
 
     let said = scene.pulls(HERS, &["--all"]).await;
-    assert_eq!((changes(&said), &said["unchanged"]), (vec![], &json!(1)), "{said}");
+    assert_eq!(
+        (changes(&said), &said["unchanged"]),
+        (vec![], &json!(1)),
+        "{said}"
+    );
     org.changes("usr-bob", &podcast, json!({ "title": "canary-again" }));
     // Something else came too, which nobody asked about.
     let other = org.publish("usr-bob", "org", "canary-other", "canary");
@@ -67,20 +89,32 @@ async fn each_is_told_once_what_is_new() {
     let row = &said["changed"][0];
     assert_eq!((&row["before"], &row["revision"]), (&json!(1), &json!(2)));
     // The owner is somebody else, and is told of it anew.
-    let said = scene.pulls("", &["--artifact", &podcast, "--org", "org-alpha"]).await;
+    let said = scene
+        .pulls("", &["--artifact", &podcast, "--org", "org-alpha"])
+        .await;
     assert_eq!(changes(&said), [(podcast.as_str(), "new")], "{said}");
     // What it is called here names it too.
     let said = scene.pulls(HERS, &["--artifact", &local]).await;
-    assert_eq!((changes(&said), &said["unchanged"]), (vec![], &json!(1)), "{said}");
+    assert_eq!(
+        (changes(&said), &said["unchanged"]),
+        (vec![], &json!(1)),
+        "{said}"
+    );
 
     // What nobody may read any more is told once as well, and only to those who knew it.
     org.shares("usr-bob", &podcast, "private", &[]);
     let said = scene.pulls(HERS, &["--all"]).await;
     assert_eq!(changes(&said), [(other.as_str(), "new")], "{said}");
-    assert_eq!(said["gone"], json!([{ "artifact_id": podcast, "local_id": local }]));
+    assert_eq!(
+        said["gone"],
+        json!([{ "artifact_id": podcast, "local_id": local }])
+    );
     assert_eq!(scene.pulls(HERS, &[]).await["gone"], json!([]));
     for id in [&podcast, &private] {
-        let refused = scene.host.admin(HERS, &["org", "pull", "--artifact", id]).await;
+        let refused = scene
+            .host
+            .admin(HERS, &["org", "pull", "--artifact", id])
+            .await;
         assert_eq!(refused.exit, 1, "{refused:?}");
     }
     assert_eq!(scene.turns(HERS).await, turns, "nobody is woken");
@@ -95,16 +129,26 @@ async fn what_is_shared_from_here_is_brought_up_to_date() {
     assert_eq!(changes(&said), [(there.as_str(), "new")], "{said}");
     assert_eq!(said["changed"][0]["local_id"], json!(id));
     scene.org.revise("usr-bob", &there, "One.\n\nBob's.\n");
-    assert_eq!(scene.text_of(&id).await, "One.\n\nTwo.\n", "nothing was heard of it yet");
+    assert_eq!(
+        scene.text_of(&id).await,
+        "One.\n\nTwo.\n",
+        "nothing was heard of it yet"
+    );
     let said = scene.pulls(HERS, &[]).await;
     let row = &said["changed"][0];
-    assert_eq!((&row["revision"], &row["state"]), (&json!(2), &json!("live")), "{said}");
+    assert_eq!(
+        (&row["revision"], &row["state"]),
+        (&json!(2), &json!("live")),
+        "{said}"
+    );
     assert_eq!(scene.text_of(&id).await, "One.\n\nBob's.\n");
 
     // One change here and one there in the same place: both are kept, and it says so.
     scene.org.away(true);
     scene.rewrites(&id, "One.\n\nHers.\n").await;
-    scene.org.revise("usr-bob", &there, "One.\n\nBob's again.\n");
+    scene
+        .org
+        .revise("usr-bob", &there, "One.\n\nBob's again.\n");
     scene.org.away(false);
     let said = scene.pulls(HERS, &[]).await;
     assert_eq!(said["changed"][0]["state"], "conflict", "{said}");
@@ -118,11 +162,24 @@ async fn a_chats_artifacts_are_told_to_those_who_sit_there() {
     let scope = format!("room:{ROOM}");
     let before = org.publish("usr-bob", &scope, "canary-before", "canary");
     let asked = org.asked("GET", "/v1/artifacts");
-    let refused = scene.host.admin(HERS, &["org", "pull", "--room", ROOM]).await;
-    assert!(refused.exit == 1 && refused.err.contains("no such room"), "{refused:?}");
-    let refused = scene.host.admin(OWN, &["org", "pull", "--all", "--org", "org-alpha"]).await;
+    let refused = scene
+        .host
+        .admin(HERS, &["org", "pull", "--room", ROOM])
+        .await;
+    assert!(
+        refused.exit == 1 && refused.err.contains("no such room"),
+        "{refused:?}"
+    );
+    let refused = scene
+        .host
+        .admin(OWN, &["org", "pull", "--all", "--org", "org-alpha"])
+        .await;
     assert_eq!(refused.exit, 1, "{refused:?}");
-    assert_eq!(org.asked("GET", "/v1/artifacts"), asked, "neither was asked for");
+    assert_eq!(
+        org.asked("GET", "/v1/artifacts"),
+        asked,
+        "neither was asked for"
+    );
 
     scene.sits(HERS).await;
     let since = org.publish("usr-bob", &scope, "canary-since", "canary");
@@ -137,8 +194,17 @@ async fn a_chats_artifacts_are_told_to_those_who_sit_there() {
     assert_eq!(org.asked("GET", &format!("/v1/artifacts/{since}")), one);
 
     let path = format!("/orgs/org-alpha/rooms/{ROOM}/leave");
-    done(scene.host.asks(Method::POST, &path, json!({ "session": HERS })).await);
+    done(
+        scene
+            .host
+            .asks(Method::POST, &path, json!({ "session": HERS }))
+            .await,
+    );
     org.revise("usr-bob", &since, "canary-three");
     let said = scene.pulls(HERS, &[]).await;
-    assert_eq!((changes(&said), &said["gone"][0]["artifact_id"]), (vec![], &json!(since)), "{said}");
+    assert_eq!(
+        (changes(&said), &said["gone"][0]["artifact_id"]),
+        (vec![], &json!(since)),
+        "{said}"
+    );
 }

@@ -26,8 +26,18 @@ async fn what_others_change_is_shown_here_and_wakes_nobody() {
     assert_eq!(scene.text_of(&id).await, plan("Plan", "By Monday.", KEY));
     let last = &scene.history(&id).await[0];
     assert_eq!(
-        (&last["org_revision"], &last["others"], &last["updated_by"], &last["updated_by_agent"]),
-        (&json!(2), &json!(true), &json!("usr-bob"), &json!("agent-bob")),
+        (
+            &last["org_revision"],
+            &last["others"],
+            &last["updated_by"],
+            &last["updated_by_agent"]
+        ),
+        (
+            &json!(2),
+            &json!(true),
+            &json!("usr-bob"),
+            &json!("agent-bob")
+        ),
         "{last}"
     );
     // Its agent reads what it wrote itself, and was told nothing. Nothing went there.
@@ -42,7 +52,10 @@ async fn what_others_change_is_shown_here_and_wakes_nobody() {
     let copy = scene.there(&there, 3).await;
     assert_eq!(copy["content"], plan("The plan", "By Monday.", TAKEN_OUT));
     assert_eq!(copy["updated_by_agent"], HERS);
-    assert_eq!(scene.text_of(&id).await, plan("The plan", "By Monday.", KEY));
+    assert_eq!(
+        scene.text_of(&id).await,
+        plan("The plan", "By Monday.", KEY)
+    );
     assert!(!scene.org.knows(KEY));
 }
 
@@ -52,26 +65,45 @@ async fn changes_in_different_places_are_put_together_whoever_was_first() {
     let id = scene.writes(OWN, &plan("Plan", "By Friday.", KEY)).await;
     let there = scene.shares(&id).await;
     // Bob was first, and this computer has not heard of it.
-    scene.org.revise("usr-bob", &there, &plan("Plan", "By Monday.", TAKEN_OUT));
-    scene.rewrites(&id, &plan("Our plan", "By Friday.", KEY)).await;
+    scene
+        .org
+        .revise("usr-bob", &there, &plan("Plan", "By Monday.", TAKEN_OUT));
+    scene
+        .rewrites(&id, &plan("Our plan", "By Friday.", KEY))
+        .await;
     let copy = scene.there(&there, 3).await;
     assert_eq!(copy["content"], plan("Our plan", "By Monday.", TAKEN_OUT));
     scene.stands(&id, "live", 3).await;
-    assert_eq!(scene.text_of(&id).await, plan("Our plan", "By Monday.", KEY));
+    assert_eq!(
+        scene.text_of(&id).await,
+        plan("Our plan", "By Monday.", KEY)
+    );
 
     // Bob comes in between, while the change is on its way: the server puts them together.
     scene.org.holds(&format!("PUT /v1/artifacts/{there}"));
     let before = scene.sent();
-    scene.rewrites(&id, &plan("My plan", "By Monday.", KEY)).await;
+    scene
+        .rewrites(&id, &plan("My plan", "By Monday.", KEY))
+        .await;
     until("the request", async || scene.sent() == before + 1).await;
-    scene.org.revise("usr-bob", &there, &plan("Our plan", "By Tuesday.", TAKEN_OUT));
+    scene.org.revise(
+        "usr-bob",
+        &there,
+        &plan("Our plan", "By Tuesday.", TAKEN_OUT),
+    );
     scene.org.lets_through();
     let copy = scene.there(&there, 5).await;
     assert_eq!(copy["content"], plan("My plan", "By Tuesday.", TAKEN_OUT));
     scene.stands(&id, "live", 5).await;
-    assert_eq!(scene.text_of(&id).await, plan("My plan", "By Tuesday.", KEY));
+    assert_eq!(
+        scene.text_of(&id).await,
+        plan("My plan", "By Tuesday.", KEY)
+    );
     settled().await;
-    assert_eq!((scene.sent(), scene.org.revisions(&there).len()), (before + 1, 5));
+    assert_eq!(
+        (scene.sent(), scene.org.revisions(&there).len()),
+        (before + 1, 5)
+    );
 }
 
 #[tokio::test]
@@ -81,7 +113,10 @@ async fn an_answer_that_is_lost_makes_one_revision() {
     let there = scene.shares(&id).await;
     scene.org.loses(&format!("PUT /v1/artifacts/{there}"));
     scene.rewrites(&id, "Second.").await;
-    until("the revision there", async || scene.org.revisions(&there).len() == 2).await;
+    until("the revision there", async || {
+        scene.org.revisions(&there).len() == 2
+    })
+    .await;
     // Bob goes on from it before this computer knows that it came.
     scene.org.revise("usr-bob", &there, "Second.\n\nBy bob.");
     scene.stands(&id, "live", 3).await;
@@ -100,7 +135,10 @@ impl Scene {
         let there = self.shares(&id).await;
         self.org.revise("usr-bob", &there, "By bob.\n\nThe end.");
         self.rewrites(&id, "By alice.\n\nThe end.").await;
-        until("the conflict", async || self.sync_of(&id).await["state"] == "conflict").await;
+        until("the conflict", async || {
+            self.sync_of(&id).await["state"] == "conflict"
+        })
+        .await;
         (id, there)
     }
 }
@@ -122,16 +160,31 @@ async fn where_two_do_not_go_together_a_person_decides_and_nothing_is_lost() {
 
     // Hers stands.
     let over = scene.artifact("", &["sync", &id, "--over"]).await;
-    assert_eq!((over.exit, &over.out["org_sync"]["state"]), (0, &json!("live")), "{over:?}");
-    assert_eq!(scene.there(&there, 3).await["content"], "By alice.\n\nThe end.");
+    assert_eq!(
+        (over.exit, &over.out["org_sync"]["state"]),
+        (0, &json!("live")),
+        "{over:?}"
+    );
+    assert_eq!(
+        scene.there(&there, 3).await["content"],
+        "By alice.\n\nThe end."
+    );
     // What bob had made of it is among what it was, here too.
     let rows = scene.history(&id).await;
-    assert!(rows.iter().any(|row| row["org_revision"] == 2 && row["others"] == true), "{rows:?}");
+    assert!(
+        rows.iter()
+            .any(|row| row["org_revision"] == 2 && row["others"] == true),
+        "{rows:?}"
+    );
 
     // Bob's stands, and hers is among what it was.
     let (id, there) = scene.apart().await;
     let theirs = scene.artifact("", &["sync", &id, "--theirs"]).await;
-    assert_eq!((theirs.exit, &theirs.out["org_sync"]["state"]), (0, &json!("live")), "{theirs:?}");
+    assert_eq!(
+        (theirs.exit, &theirs.out["org_sync"]["state"]),
+        (0, &json!("live")),
+        "{theirs:?}"
+    );
     assert_eq!(scene.text_of(&id).await, "By bob.\n\nThe end.");
     assert_eq!(scene.org.revisions(&there).len(), 2);
     let rows = scene.history(&id).await;
@@ -139,12 +192,18 @@ async fn where_two_do_not_go_together_a_person_decides_and_nothing_is_lost() {
     let mine = mine.unwrap_or_else(|| panic!("{rows:?}"))["revision"].clone();
     let path = format!("/artifacts/{id}/revisions?revision={mine}");
     let mine = done(scene.host.asks(Method::GET, &path, Value::Null).await);
-    assert_eq!(mine["revision"]["payload"]["content"], "By alice.\n\nThe end.");
+    assert_eq!(
+        mine["revision"]["payload"]["content"],
+        "By alice.\n\nThe end."
+    );
 
     // She writes something that goes together with bob's, and it goes there by itself.
     let (id, there) = scene.apart().await;
     scene.rewrites(&id, "By bob.\n\nThe end, by alice.").await;
-    assert_eq!(scene.there(&there, 3).await["content"], "By bob.\n\nThe end, by alice.");
+    assert_eq!(
+        scene.there(&there, 3).await["content"],
+        "By bob.\n\nThe end, by alice."
+    );
     scene.stands(&id, "live", 3).await;
 }
 
@@ -170,9 +229,18 @@ async fn an_earlier_version_is_brought_back_for_everybody() {
     // What was never shared is not sent there by a way round.
     refused("", json!({ "revision": 1 }), 409, "revision_local_only").await;
     refused("", json!({ "revision": 9 }), 404, "revision_not_found").await;
-    refused("", json!({ "revision": 2, "expected_revision": 2 }), 409, "revision_conflict").await;
+    refused(
+        "",
+        json!({ "revision": 2, "expected_revision": 2 }),
+        409,
+        "revision_conflict",
+    )
+    .await;
     let made = done(restores("", json!({ "revision": 2, "expected_revision": 3 })).await);
-    assert_eq!((&made["changed"], &made["current_revision"]), (&json!(true), &json!(4)));
+    assert_eq!(
+        (&made["changed"], &made["current_revision"]),
+        (&json!(true), &json!(4))
+    );
     assert_eq!(made["artifact"]["payload"]["content"], "One.");
     let last = scene.org.revisions(&there).pop().unwrap();
     assert_eq!(
@@ -183,12 +251,21 @@ async fn an_earlier_version_is_brought_back_for_everybody() {
 
     // Its agent brings back what it wrote, and nothing it cannot read.
     refused(HERS, json!({ "revision": 3 }), 403, "owner_only").await;
-    scene.changes(HERS, &id, json!({ "payload_patch": { "content": "Three." } })).await;
+    scene
+        .changes(
+            HERS,
+            &id,
+            json!({ "payload_patch": { "content": "Three." } }),
+        )
+        .await;
     scene.there(&there, 4).await;
     scene.stands(&id, "live", 4).await;
     done(restores(HERS, json!({ "revision": 2 })).await);
     let last = scene.org.revisions(&there).pop().unwrap();
-    assert_eq!((&last["content"], &last["updated_by_agent"]), (&json!("One."), &json!(HERS)));
+    assert_eq!(
+        (&last["content"], &last["updated_by_agent"]),
+        (&json!("One."), &json!(HERS))
+    );
 }
 
 /// An older Host wrote only which revision it had sent last. The first look compares the two, and
@@ -225,10 +302,16 @@ async fn a_link_of_an_older_host_goes_on_where_the_two_say_the_same() {
     let apart = scene.org.publish("usr-alice", "org", "The plan", "First.");
     scene.org.revise("usr-bob", &apart, "By bob.");
     links(&other, &apart).await;
-    until("the conflict", async || scene.sync_of(&other).await["state"] == "conflict").await;
+    until("the conflict", async || {
+        scene.sync_of(&other).await["state"] == "conflict"
+    })
+    .await;
     assert_eq!(scene.text_of(&other).await, "By alice.");
     settled().await;
     assert_eq!(scene.sent(), 0);
-    assert_eq!(scene.artifact("", &["sync", &other, "--over"]).await.exit, 0);
+    assert_eq!(
+        scene.artifact("", &["sync", &other, "--over"]).await.exit,
+        0
+    );
     assert_eq!(scene.there(&apart, 3).await["content"], "By alice.");
 }

@@ -21,8 +21,8 @@ use serde_json::{Map, Value, json};
 use tokio::sync::OwnedMutexGuard;
 
 use super::access::{Reads, no_such_artifact};
-use super::media::{Files, valid};
 use super::meant::Meant;
+use super::media::{Files, valid};
 use super::outgoing::over_what_was_read;
 use super::settle::named_as_agent;
 use super::{ANY, held};
@@ -94,7 +94,10 @@ impl Edit {
     }
 
     fn text(&self, name: &str) -> &str {
-        self.fields.get(name).and_then(Value::as_str).unwrap_or_default()
+        self.fields
+            .get(name)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
     }
 
     /// Whose words they are is whose they are to see, to send and to give up, and the owner's.
@@ -114,7 +117,11 @@ pub(super) fn local_id(org_id: &str, id: &str) -> String {
 }
 
 fn not_kept(why: impl std::fmt::Display) -> OrgRefusal {
-    OrgRefusal::new(503, "not_kept", format!("This could not be written down: {why}"))
+    OrgRefusal::new(
+        503,
+        "not_kept",
+        format!("This could not be written down: {why}"),
+    )
 }
 
 /// What is kept of the artifacts of others in one organization: a small file for each.
@@ -128,7 +135,9 @@ pub(super) struct Theirs {
 
 impl Theirs {
     pub(super) fn of(orgs: &Orgs, org_id: &str) -> Result<Self, OrgRefusal> {
-        let folder = orgs.folder(org_id).ok_or_else(|| not_kept("this Host keeps no data"))?;
+        let folder = orgs
+            .folder(org_id)
+            .ok_or_else(|| not_kept("this Host keeps no data"))?;
         Ok(Self {
             org_id: org_id.to_owned(),
             dir: folder.join(FOLDER),
@@ -139,7 +148,10 @@ impl Theirs {
     /// Whether this reader was told of one that is not for this member any more.
     pub(super) fn is_gone_for(&self, id: &str, asker: &Asker) -> bool {
         let known = self.get(id);
-        known.gone && known.told.contains_key(asker.0.agent_id().unwrap_or_default())
+        known.gone
+            && known
+                .told
+                .contains_key(asker.0.agent_id().unwrap_or_default())
     }
 
     /// The ids there of those something is kept of.
@@ -147,7 +159,9 @@ impl Theirs {
         let files = fs::read_dir(&self.dir).into_iter().flatten().flatten();
         let named = files.filter_map(|file| {
             let name = file.file_name().into_string().ok()?;
-            name.strip_suffix(".json").filter(|id| valid(id)).map(str::to_owned)
+            name.strip_suffix(".json")
+                .filter(|id| valid(id))
+                .map(str::to_owned)
         });
         named.collect()
     }
@@ -157,7 +171,9 @@ impl Theirs {
     }
 
     pub(super) fn get(&self, id: &str) -> Known {
-        let bytes = Some(id).filter(|id| valid(id)).and_then(|id| fs::read(self.path(id)).ok());
+        let bytes = Some(id)
+            .filter(|id| valid(id))
+            .and_then(|id| fs::read(self.path(id)).ok());
         let known = bytes.and_then(|bytes| serde_json::from_slice(&bytes).ok());
         known.unwrap_or_default()
     }
@@ -211,13 +227,20 @@ impl Theirs {
     /// The one that goes by this name here.
     pub(super) fn named(&self, local: &str) -> Option<String> {
         let is = |id: &String| local_id(&self.org_id, id) == local;
-        local.starts_with(PREFIX).then(|| self.ids().into_iter().find(is))?
+        local
+            .starts_with(PREFIX)
+            .then(|| self.ids().into_iter().find(is))?
     }
 }
 
 /// What whoever asks is told of one beside what stands in it: what it is called here, and how
 /// what they wrote into it stands. `None`: nothing is kept of it.
-pub(super) fn beside_it(app: &App, asker: &Asker, org_id: &str, id: &str) -> Option<Map<String, Value>> {
+pub(super) fn beside_it(
+    app: &App,
+    asker: &Asker,
+    org_id: &str,
+    id: &str,
+) -> Option<Map<String, Value>> {
     let known = Theirs::of(&app.org, org_id).ok()?.get(id);
     if known == Known::default() {
         return None;
@@ -289,10 +312,16 @@ impl Found {
     }
 
     fn agent(&self, app: &App, edit: &Edit) -> Option<Arc<Member>> {
-        let agent = app.fleet.directory().member_by_id(&edit.agent_id).cloned()?;
+        let agent = app
+            .fleet
+            .directory()
+            .member_by_id(&edit.agent_id)
+            .cloned()?;
         let record = &agent.record;
         let here = record.archived_at_ms.is_none() && record.deleted_at_ms.is_none();
-        let works = app.org.works_for(record.org_id.as_deref(), &self.org.org_id());
+        let works = app
+            .org
+            .works_for(record.org_id.as_deref(), &self.org.org_id());
         (here && works).then_some(agent)
     }
 
@@ -308,7 +337,9 @@ impl Found {
         let opens = reads.opens(app, &self.org, &self.id).await;
         let is_open = matches!(opens, Ok(true));
         let made = match opens {
-            Ok(true) => sent(&self.org, &self.id, &agent, &edit, how).await.map(|_| ()),
+            Ok(true) => sent(&self.org, &self.id, &agent, &edit, how)
+                .await
+                .map(|_| ()),
             // It belongs to a chat that this agent has no part in any more.
             Ok(false) => Err(no_such_artifact()),
             Err(why) => Err(why),
@@ -353,9 +384,17 @@ impl Found {
 /// The same with why it did not get there.
 fn failed(edit: Edit, why: &OrgRefusal) -> Edit {
     let conflict = (why.code == REVISION_CONFLICT).then(|| Conflict {
-        org_revision: why.more.get("current_revision").and_then(Value::as_u64).unwrap_or_default(),
+        org_revision: why
+            .more
+            .get("current_revision")
+            .and_then(Value::as_u64)
+            .unwrap_or_default(),
         places: match why.more.get("conflicts").and_then(Value::as_array) {
-            Some(places) => places.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+            Some(places) => places
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect(),
             None => Vec::new(),
         },
     });
@@ -421,13 +460,12 @@ async fn sent(
 
 /// Whether all that was changed stands there already, by itself or put together with what others
 /// made: then there is nothing left to send.
-fn is_there(
-    server: &Server,
-    path: &str,
-    edit: &Edit,
-    current: &Value,
-) -> Result<bool, OrgRefusal> {
-    if edit.fields.iter().all(|(name, value)| current[name] == *value) {
+fn is_there(server: &Server, path: &str, edit: &Edit, current: &Value) -> Result<bool, OrgRefusal> {
+    if edit
+        .fields
+        .iter()
+        .all(|(name, value)| current[name] == *value)
+    {
         return Ok(true);
     }
     let was = server.get(&format!("{path}/revisions/{}", edit.base_revision))?;
@@ -509,7 +547,9 @@ pub(super) async fn write(
     };
     let before = theirs.get(&meant.id).waits;
     // What another agent wrote is not told under this one's name: it goes by itself.
-    let of_another = before.as_ref().is_some_and(|before| before.agent_id != edit.agent_id);
+    let of_another = before
+        .as_ref()
+        .is_some_and(|before| before.agent_id != edit.agent_id);
     let (edit, how) = match before.filter(|_| !of_another) {
         Some(before) => (before.then(edit), How::Again),
         None => (edit, How::First),
@@ -553,7 +593,11 @@ pub(super) async fn by_itself(
             settled => settled?,
         }
     }
-    if heard == Some(ANY) { found.is_still_there(app).await } else { Ok(()) }
+    if heard == Some(ANY) {
+        found.is_still_there(app).await
+    } else {
+        Ok(())
+    }
 }
 
 /// `POST /artifacts/<id>/org-sync` for one of these: what an agent changed is sent now, over what
@@ -589,10 +633,15 @@ impl Found {
         let sent = match waits {
             None => false,
             Some(_) if theirs => {
-                self.theirs.note(&self.id, |known| known.waits = None).await?;
+                self.theirs
+                    .note(&self.id, |known| known.waits = None)
+                    .await?;
                 false
             }
-            Some(edit) => match self.settle(app, edit, if over { How::Over } else { How::Again }).await {
+            Some(edit) => match self
+                .settle(app, edit, if over { How::Over } else { How::Again })
+                .await
+            {
                 Ok(()) => true,
                 Err(why) if why.passing() => {
                     app.org.desk().changed(local);
@@ -602,7 +651,11 @@ impl Found {
                 Err(why) => return Err(why),
             },
         };
-        let left = self.theirs.get(&self.id).waits.filter(|edit| edit.is_of(asker));
+        let left = self
+            .theirs
+            .get(&self.id)
+            .waits
+            .filter(|edit| edit.is_of(asker));
         let mut said = json!({
             "ok": true, "artifact_id": local, "sent": sent,
             "org_sync": told(app, &org_id, &self.id, left.as_ref()),

@@ -69,9 +69,8 @@ pub(super) async fn ended(
         }
     }
     if was_there {
-        said["note"] = json!(
-            "What somebody has read, saved or quoted before that cannot be taken back."
-        );
+        said["note"] =
+            json!("What somebody has read, saved or quoted before that cannot be taken back.");
     }
     Ok(said)
 }
@@ -172,7 +171,9 @@ impl Work {
             return Ok(Step::Again);
         }
         // What is a chat's has two readers and cannot be closed: it is removed at once.
-        let of_a_room = current["scope"].as_str().is_some_and(|scope| scope.starts_with("room:"));
+        let of_a_room = current["scope"]
+            .as_str()
+            .is_some_and(|scope| scope.starts_with("room:"));
         if !of_a_room {
             if !private {
                 return self.closes(now, &there);
@@ -227,7 +228,8 @@ impl Work {
                 }
             }
         }
-        let why = "Who can read this artifact is being changed by somebody else. It is tried again.";
+        let why =
+            "Who can read this artifact is being changed by somebody else. It is tried again.";
         Err(OrgRefusal::new(503, "sharing_busy", why))
     }
 
@@ -307,7 +309,10 @@ impl Work {
             let own = sides::said(&says, page);
             for (org_id, artifact_id, media_id) in incoming::of_others(&own) {
                 let here = org_id == link.org_id && artifact_id == link.org_artifact_id;
-                let known = link.files.values().any(|upload| upload.media_id == media_id);
+                let known = link
+                    .files
+                    .values()
+                    .any(|upload| upload.media_id == media_id);
                 if here && !known {
                     let taken = self.takes_file(there, &own, &media_id, &mut link);
                     // What is here already is not kept once more when it goes on.
@@ -406,9 +411,7 @@ mod tests {
 
     #[test]
     fn only_a_server_that_says_so_has_closed_it() {
-        let sharing = |scope: &str, members: Value| {
-            json!({ "scope": scope, "owner_user_id": "usr-alice", "members": members })
-        };
+        let sharing = |scope: &str, members: Value| json!({ "scope": scope, "owner_user_id": "usr-alice", "members": members });
         assert!(nobody_else(&sharing("private", json!([]))));
         // Some servers count the owner among those who can.
         let alice = json!([{ "user_id": "usr-alice", "role": "owner" }]);
