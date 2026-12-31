@@ -717,3 +717,88 @@ print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "t
     assert!(gemini.join("oauth_creds.json").exists());
     assert!(gemini.join("config").is_dir());
 }
+
+#[test]
+fn proactive_settings_in_the_admin_tool_round_trip_without_replacing_the_deep_backend() {
+    let place = Place::new("proactive-admin");
+    let at = super::agent_capabilities::scene(&place);
+    let set = |fields: &str| {
+        at.said(
+            &place,
+            &["pod-admin", "proactive", "settings", "--set", fields],
+        )
+    };
+    set(r#"{"provider":"codex","model":"gpt-5.5","effort":"medium"}"#);
+    let deep = at.host.get("/janitors/defaults")["deep"].clone();
+    let answer = set(r#"{"provider":"agent"}"#);
+    assert_eq!(answer["provider"], "agent");
+    assert_eq!(answer["fallback_provider"], "codex");
+    assert_eq!(answer["effort"], "medium");
+    assert_eq!(at.host.get("/janitors/defaults")["deep"], deep);
+    assert_eq!(
+        at.said(&place, &["pod-admin", "proactive", "settings"]),
+        answer
+    );
+    let bad = json!({"provider":"claude","effort":"invalid"});
+    assert_eq!(at.host.ask("PUT", "/proactive-settings", Some(&bad)).0, 400);
+    assert_eq!(at.host.get("/proactive-settings"), answer);
+    assert_eq!(set(r#"{"provider":"codex","effort":""}"#)["effort"], "");
+}
+
+#[test]
+fn the_agents_model_and_effort_reach_both_launches_and_their_audit_entries() {
+    let place = Place::new("proactive-agent-model");
+    let claude = place.root.join("claude");
+    program(&claude, CLAUDE);
+    let world = [("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())];
+    let host = place.start_in("proactive-agent-owner", &[], &world);
+    let made = host.post(
+        "/agents",
+        json!({"name":"Reader","backend":"claude",
+        "model":"claude-sonnet-5-6","effort":"low"}),
+    );
+    let session = made["session"].as_str().unwrap();
+    let explicit = json!({"provider":"codex","model":"gpt-5.5"});
+    assert_eq!(
+        host.ask("PUT", "/proactive-settings", Some(&explicit)).0,
+        200
+    );
+    let settings = json!({"second_thought_enabled":true, "audit_log":true,
+        "quiet_hours_start":0, "quiet_hours_end":0, "provider":"agent", "effort":"medium"});
+    let (status, answer) = host.ask("PUT", "/proactive-settings", Some(&settings));
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["provider"], "agent");
+    assert_eq!(answer["effort"], "medium");
+    assert_eq!(host.get("/proactive-settings"), answer);
+    host.send(session, "What is here?", "proactive-agent-1");
+    let entries = || host.get("/proactive-audit")["entries"].clone();
+    wait_for("both proactive checks", || {
+        entries().as_array().unwrap().len() == 2
+    });
+    for (track, file) in [
+        ("second_thought", "checks.jsonl"),
+        ("deep_research", "research.jsonl"),
+    ] {
+        let entries = entries();
+        let entry = entries
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["track"] == track)
+            .unwrap();
+        assert_eq!(entry["provider"], "claude");
+        assert_eq!(entry["model"], "claude-sonnet-5-6");
+        assert_eq!(entry["effort"], "max");
+        let launches = kept(&place, file);
+        let args = words(&launches[0]["argv"]);
+        assert!(
+            args.windows(2)
+                .any(|a| a == ["--model", "claude-sonnet-5-6"]),
+            "{args:?}"
+        );
+        assert!(
+            args.windows(2).any(|a| a == ["--effort", "max"]),
+            "{args:?}"
+        );
+    }
+}
