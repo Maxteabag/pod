@@ -15,20 +15,17 @@ import shlex
 import shutil
 import subprocess
 import time
-import tomllib
 from pathlib import Path
 from urllib.parse import urlencode
+
+try:
+    import tomllib
+except ImportError:  # Python before 3.11
+    import small_toml as tomllib
 
 
 class HostError(RuntimeError):
     pass
-
-
-def running(unit):
-    return subprocess.run(
-        ["systemctl", "--user", "is-active", "--quiet", unit],
-        capture_output=True, timeout=5,
-    ).returncode == 0
 
 
 # What the Host's token of the agents' tools is made from (clarp_host::tool_token).
@@ -225,6 +222,9 @@ def program_for(backend):
             text=True, stderr=subprocess.DEVNULL, timeout=5,
         )
         unit = dict(word.split("=", 1) for word in shlex.split(raw) if "=" in word)
+    except FileNotFoundError:
+        # No systemd here (macOS): the Host gives its turns the same values it was started with.
+        unit = os.environ
     except (OSError, ValueError, subprocess.SubprocessError):
         raise HostError("cannot read the Rust Host's turn program configuration") from None
     program = unit.get(variable) or backend

@@ -18,8 +18,8 @@ skill that reaches the user's messages, mail or phone.
 
 **Not for passwords or other lasting secrets.** Away from home the stream goes
 through the Pod relay, which ends the encryption and could read what is shown
-and typed. Fill the user name and the password in yourself first, from the vault
-(for example `sol-browser fill --vault`), and hand over at the check that is
+and typed. Fill the user name and the password in yourself first, from
+where they are kept, and hand over at the check that is
 left. The keyboard works, for an e-mail address or a code that is worthless a
 minute later.
 
@@ -35,8 +35,8 @@ minute later.
 - People often come half an hour later or more. The browser and its VNC server
   must outlive your turn (start them detached) and stand for as long as the card.
 
-For a private Wayland compositor, which is what `sol-browser -s NAME start
---human URL` gives you, use that session's own `XDG_RUNTIME_DIR` and
+This needs a Linux Host with `wayvnc` or `x11vnc`. For a browser in a private
+Wayland compositor, use that compositor's own `XDG_RUNTIME_DIR` and
 `WAYLAND_DISPLAY`, never the ones your shell inherited:
 
 ```bash

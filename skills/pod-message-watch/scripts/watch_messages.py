@@ -244,6 +244,13 @@ def is_ignored_whatsapp_message(msg: dict[str, Any]) -> bool:
     return msg.get("chat_jid") == "status@broadcast"
 
 
+def open_private(path: str):
+    """The log of what came in, for its owner alone whatever the umask: it holds every message."""
+    log = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    os.fchmod(log, 0o600)
+    return open(log, "a", encoding="utf-8")
+
+
 class WhatsappHandler(BaseHTTPRequestHandler):
     session: str = DEFAULT_SESSION
     watch_jid: dict[str, str] = {}
@@ -271,7 +278,7 @@ class WhatsappHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
-        with open(self.log_path, "a", encoding="utf-8") as f:
+        with open_private(self.log_path) as f:
             f.write(json.dumps(payload, ensure_ascii=False) + "\n")
 
         msg = normalize_whatsapp_message(payload)

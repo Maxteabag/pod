@@ -80,10 +80,11 @@ Configure recurring autonomous turns for agent sessions:
 # List scheduled jobs for a session
 pod-admin schedule list --session <session>
 
-# Add a scheduled job (standard 5-part cron or @daily, @hourly, @weekly)
+# Add a scheduled job (5-part cron: minute hour day month weekday; or @hourly, @daily, @weekly, @monthly)
+# The times are UTC: for 8:30 in Oslo in winter write "30 7 * * 1-5", and move it when the clocks change
 pod-admin schedule add <session> \
   --name "Morning Briefing" \
-  --cron "0 8:30 * * 1-5" \
+  --cron "30 8 * * 1-5" \
   --prompt "Check Outlook mail & calendar and summarize key tasks."
 
 # Toggle enable/disable

@@ -131,6 +131,19 @@ report() {  # the receipt must not be lost to a busy database
   return 1
 }
 
+bounded() {  # bounded SECONDS COMMAND...: exit 124 when it took longer (macOS has no timeout)
+  python3 -c '
+import subprocess, sys
+try:
+    sys.exit(subprocess.run(sys.argv[2:], timeout=float(sys.argv[1])).returncode)
+except subprocess.TimeoutExpired:
+    sys.exit(124)
+except FileNotFoundError as error:
+    print(error, file=sys.stderr)
+    sys.exit(127)
+' "$@"
+}
+
 decide() {  # decide OUTCOME: true when this side made the launch's one decision
   ( set -C; printf '%s\n' "$1" > "$run.decided" ) 2>/dev/null
 }
@@ -172,7 +185,7 @@ if [ "${1:-}" = "__worker" ]; then
   # Only a try the Host did not answer is made again; a refusal is the answer.
   tries="" handle=""
   for attempt in 1 2; do
-    out=$(timeout "$REGISTER_WAIT" "${BG[@]}" "$session" job-upsert "$job_id" "$kind" "$title" \
+    out=$(bounded "$REGISTER_WAIT" "${BG[@]}" "$session" job-upsert "$job_id" "$kind" "$title" \
       2>"$run.register.err"); status=$?
     said=$(tr '\n' ' ' < "$run.register.err"); rm -f "$run.register.err"
     handle=$(printf '%s\n' "$out" | tail -n 1)
@@ -270,23 +283,14 @@ from urllib.parse import urlparse
 child_pid, target_job, wait_sec = int(sys.argv[1]), sys.argv[2], float(sys.argv[3])
 
 def child_alive():
+    # The shell that started it reaps it as it ends, so its number is gone then.
     try:
-        with open(f"/proc/{child_pid}/stat", "r", encoding="utf-8", errors="replace") as f:
-            data = f.read()
-        idx = data.rfind(")")
-        if idx != -1:
-            fields = data[idx + 2:].split()
-            if fields and fields[0] == "Z":
-                return False
+        os.kill(child_pid, 0)
         return True
-    except FileNotFoundError:
+    except ProcessLookupError:
         return False
-    except OSError:
-        try:
-            os.kill(child_pid, 0)
-            return True
-        except OSError:
-            return False
+    except PermissionError:
+        return True
 
 def watch_child():
     while True:

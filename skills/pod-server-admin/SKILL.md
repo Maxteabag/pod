@@ -243,7 +243,7 @@ desk hear once on open and once on clear, from `experience-watch`. An owner
 may be a list, and a recipient may be `session@host` for an agent of a paired
 Host (delivered as `pod-admin prompt --server host` does). The
 front desk also gets one daily summary. Findings are stored even without
-a configured recipient. See [the watcher configuration](../../server-rs/docs/experience-watch.md).
+a configured recipient. See [the watcher configuration](https://github.com/Maxteabag/pod/blob/main/server-rs/docs/experience-watch.md).
 
 ## Why a turn failed, as the user sees it (Rust Host contract 220)
 
@@ -254,7 +254,7 @@ same way to every app: the `/log` row that tells it, the live turn's
 `connection`, `provider_busy`, `session_locked`, `refused`, ...), one sentence
 in `text.en` and `text.nb`, the `actions` that fit and the tool's raw `detail`.
 Read `code` and `detail`, never the sentence, when you diagnose; the full list
-is in [turn errors](../../docs/turn-errors.md). The iOS, Android and Rust
+is in [turn errors](https://github.com/Maxteabag/pod/blob/main/docs/turn-errors.md). The iOS, Android and Rust
 desktop apps draw it as one card with buttons once their builds that read it
 are installed; older apps show the old text.
 
@@ -434,8 +434,7 @@ cold. Setting the switch to false returns the next turn to cold launch.
 
 ## Claude chat turns on a kept process (Rust Host)
 
-The owner switched the Claude lane on for both of his Rust Hosts on 25 Nov 2026. On a Rust Host
-with `claude_chat_lane = true`, a Claude agent's
+On a Rust Host with `claude_chat_lane = true`, a Claude agent's
 chat turns after the first can run on one kept `claude -p --input-format stream-json` per agent
 instead of a new `claude -p --resume` per message. It is off unless the owner sets it, and
 switching it on for the owner's agents is his decision. A top-level key of the Rust Host's own
@@ -653,9 +652,7 @@ tool's lanes. A Muse lane weighs about 255-300 MB.
   agent's session (the switch turned off, an opening turn), the lane leaves,
   waited for at most 15 s; a lane that does not let go fails that turn in words.
   A terminal on the agent and a move do the same.
-- Muse's reminder agents are off on the lane as on exec, as the owner chose
-  (decision-d4c9cad82138ed99698f3691), until the lane's switch-on card asks him
-  again. Were they on, a lane turn would still end for the user at its answer.
+- Muse's reminder agents are off on the lane as on exec. Were they on, a lane turn would still end for the user at its answer.
 - A lane is `<run>/<agent>-mus.sock`. Its `inspect` shows the session, whether it
   holds it (`loaded`), the claim and the model it gave Muse. A lane turn's Pod
   tools read their turn's identity from `CLARP_PROVIDER_TURN_FILE`.

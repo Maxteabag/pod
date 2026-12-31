@@ -15,11 +15,15 @@ import sqlite3
 import subprocess
 import sys
 import time
-import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+try:
+    import tomllib
+except ImportError:  # Python before 3.11
+    import small_toml as tomllib
 
 BACKENDS = ('claude', 'codex', 'grok', 'opencode', 'agy')
 # Environment variables a running CLI exports for its own conversation.

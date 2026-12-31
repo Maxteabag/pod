@@ -5,6 +5,8 @@ Every tool call outside READ_ONLY_TOOLS is denied, whatever the inherited
 permission rules allow. A hook decides at call time, so the fork keeps the
 agent's tool list and therefore its prompt cache.
 """
+from __future__ import annotations
+
 import json
 import sys
 

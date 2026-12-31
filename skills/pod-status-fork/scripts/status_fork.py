@@ -18,8 +18,12 @@ import shlex
 import subprocess
 import sys
 import time
-import tomllib
 from pathlib import Path
+
+try:
+    import tomllib
+except ImportError:  # Python before 3.11
+    import small_toml as tomllib
 
 GUARD = Path(__file__).resolve().with_name("read_only_guard.py")
 _rust_spec = importlib.util.spec_from_file_location("status_fork_rust_host", GUARD.with_name("rust_host.py"))

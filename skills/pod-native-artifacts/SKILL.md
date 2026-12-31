@@ -77,7 +77,7 @@ Declare string, number, boolean, object or array parameters as needed.
   `dense` booleans. Use `filter_bar` for a search field.
 - `split` and `columns` take `items:[{id,title,blocks}]`. `collapsible`, `diff`,
   and `markdown` remain supported.
-- Validate specs offline in `<50ms` with `python3 server-rs/tools/native-ui-lab.py validate <file.json>`.
+- Check a spec without publishing it: `pod-agent-artifacts create-ui SESSION TITLE @spec.json --validate-only`.
 - List rows and buttons support `refresh`, `open_chat` (session),
   `send_agent` (session, text), `open_url` (HTTP or HTTPS URL) and
   `action` (id, flat payload). Use only user-authorized actions.

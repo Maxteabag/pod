@@ -1,6 +1,6 @@
 ---
 name: pod-recordings
-description: Find Peter's saved Pod recordings, get the exact Host audio path for playback or analysis, and manage titles, notes and tags.
+description: Find the user's saved Pod recordings, get the exact Host audio path for playback or analysis, and manage titles, notes and tags.
 ---
 
 # Pod Recordings
