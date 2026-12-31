@@ -1,6 +1,8 @@
 //! The rooms, with an organization's server beside them: what wakes an agent there, what its
 //! model is given to read, what goes out, and what ends it.
 
+mod calls;
+mod chats;
 mod limits;
 mod shield;
 mod two;
@@ -30,6 +32,11 @@ struct Scene {
     org: OrgServer,
     /// What the model was given to read, the first time first.
     read: Arc<Mutex<Vec<Reading>>>,
+}
+
+/// What a request was refused with.
+fn refused((status, said): &(u16, Value)) -> (u16, &str) {
+    (*status, said["error"].as_str().unwrap_or_default())
 }
 
 fn says(reply: &str) -> RoomAnswer {
