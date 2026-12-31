@@ -603,6 +603,17 @@ impl Place {
         self.start_on(&sealed::runner(), &[], token, more, world, without)
     }
 
+    /// Waits until nobody holds the data folder. A process that a killed Host was just starting
+    /// shares its hold until it runs its own program, which takes a moment on a busy computer.
+    fn is_let_go(&self) {
+        let Ok(lock) = std::fs::File::open(self.root.join("data/host.lock")) else {
+            return;
+        };
+        wait_for("the data folder to be let go", || lock.try_lock().is_ok());
+        // Said outright, for a process that another test starts now shares this hold as well.
+        lock.unlock().unwrap();
+    }
+
     /// The same on a machine whose environment is `runner`, with what of it is `named` on
     /// purpose: what a test of the harness itself starts on a machine of its own making.
     fn start_on(
@@ -614,6 +625,7 @@ impl Place {
         world: &[(&str, &str)],
         without: &[&str],
     ) -> Host {
+        self.is_let_go();
         let host = env!("CARGO_BIN_EXE_clarp-host");
         let mut command = sealed_command_on(runner, &self.root, named, host);
         for name in without {
