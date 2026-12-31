@@ -134,6 +134,7 @@ services:
       # Empty: where apps reach it.
       POD_ORG_SCRIBE_MEDIA_URL: ${POD_ORG_SCRIBE_MEDIA_URL-ws://livekit:7880}
       POD_ORG_STT_KEY_FILE: ${POD_ORG_STT_KEY:+/keys/engine}
+      POD_ORG_STT_AT_ONCE: ${POD_ORG_STT_AT_ONCE:-1}
     volumes:
       - pod_org_calls_scribe_key:/keys:ro
       - pod_org_calls_audio:/audio

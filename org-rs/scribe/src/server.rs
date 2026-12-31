@@ -103,7 +103,7 @@ pub struct Told {
 }
 
 /// What somebody said, by the server's clock.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Segment {
     pub speaker: String,
     pub start_ms: i64,

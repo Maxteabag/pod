@@ -84,6 +84,7 @@ The directory holds `fullchain.pem` and `privkey.pem`. Apps always ask at port 4
 | `POD_ORG_STT_MODEL_FROM` | the makers of the engine | The address of the file, for a model that they do not have |
 | `POD_ORG_STT_LOCALITY` | `local` | `hosted` if somebody else runs it |
 | `POD_ORG_STT_KEY` | none | What it wants to know the transcriber by |
+| `POD_ORG_STT_AT_ONCE` | `1` | How many pieces of speech it gets at a time. More only for one that does several side by side |
 | `POD_ORG_CALLS_STT` | `1` | `0` where the engine is somewhere else |
 | `POD_ORG_CALLS_STT_THREADS` | `4` | How many processors it uses |
 | `POD_ORG_CALLS_STT_LANGUAGE` | `auto` | What everybody speaks, as `no`. `auto` finds it out for every piece of speech |
@@ -118,7 +119,7 @@ In the settings of the project, name `https://<your organization>/v1/calls/webho
 
 A call becomes text only if both people say yes, and both see it all the while. An administrator can forbid it with [`call_transcription`](../../contract/org/SPEC.md#consent-to-transcription) in the policy, and nobody can turn it on for others.
 
-**What is kept.** During the call each person is recorded on their own, under `/audio` in the volume `pod_org_calls_audio`. When the text is written the recording is deleted. If the engine does not answer it is asked again for a day, and then the recording is deleted without a text. The transcript belongs to the direct message, and administrators cannot read it.
+**What is kept.** During the call each person is recorded on their own, under `/audio` in the volume `pod_org_calls_audio`. What the engine has said of it so far lies beside it, so that nothing is asked twice after a restart. When the text is written all of that is deleted. If the engine does not answer it is asked again for a day, and then the recording is deleted without a text. The transcript belongs to the direct message, and administrators cannot read it.
 
 **The engine.** Any server with `POST /v1/audio/transcriptions` will do that takes a WAV file and answers `verbose_json` with segments. The transcriber cuts out the pauses beforehand, for these models make up words where nobody speaks. If you name another, say honestly with `POD_ORG_STT_LOCALITY` whether it is yours: people are told, and their yes to a `local` one does not hold for a `hosted` one. A policy may allow only `local` ones. No other engine is ever asked in place of one that fails.
 
@@ -142,7 +143,7 @@ POD_ORG_CALLS_STT_LANGUAGE=no
 
 Never leave out the language with a model like this. Left to find it out by itself, this one took Norwegian for English, and wrote down a translation. Where people speak several languages in their calls, take a large model of whisper.cpp and leave the language at `auto`.
 
-The engine takes as long for a single word as for half a minute, and longer with `auto`, because it looks for the language first. On four processors `small-q5_1` takes about ten seconds for everything that somebody says between two pauses, and a large model a minute or more. For a large one, run an engine on a machine with a graphics card and name it with `POD_ORG_STT_URL`. Nobody has to wait for the text: people see that it is being made, and find it when it is done.
+The engine takes as long for a single word as for half a minute, and longer with `auto`, because it looks for the language first. On four processors `small-q5_1` takes about ten seconds for everything that somebody says between two pauses, and a large model a minute or more. For a large one, run an engine on a machine with a graphics card and name it with `POD_ORG_STT_URL`. Nobody has to wait for the text: people see that it is being made, and find it when it is done. If several calls end at the same time they take turns, one piece of speech each, so that a long one does not hold up the short ones.
 
 ### What it says to the organization server
 

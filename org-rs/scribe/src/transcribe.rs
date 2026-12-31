@@ -4,9 +4,11 @@ use crate::engine::Engine;
 use crate::recording::{away, dir_of, forget, kept, missing, NOBODY};
 use crate::server::{Away, Failure, Heard, Job, Server, Span, Window};
 use crate::speech::{within, Clip, Cutter};
+use crate::written::{write, written};
 use crate::PER_MS;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use tokio::sync::Semaphore;
 use tokio::time::sleep;
 
 /// A little longer than a file is. One that begins earlier than this holds nothing of a time.
@@ -117,12 +119,14 @@ async fn stay(server: &Server, job: &Job) -> Failure {
     }
 }
 
-/// Makes the text of a call, or says why there is none now.
+/// Makes the text of a call, or says why there is none now. `turns` is what all calls that wait for
+/// the engine have in common.
 pub async fn transcribe(
     server: &Server,
     job: &Job,
     audio: &Path,
     key: Option<&str>,
+    turns: &Semaphore,
 ) -> Result<(), Failure> {
     let other = |why: String| Failure::Other(why);
     let dir = dir_of(audio, &job.call_id).map_err(|err| other(err.to_string()))?;
@@ -130,7 +134,7 @@ pub async fn transcribe(
     let at = at.ok_or_else(|| other("the job names no engine".to_string()))?;
     let engine = Engine::new(at, key).map_err(other)?;
     let heard = tokio::select! {
-        heard = listen(job, &dir, &engine) => heard?,
+        heard = listen(job, &dir, &engine, turns) => heard?,
         lost = stay(server, job) => return Err(lost),
     };
     let heard = match heard {
@@ -160,6 +164,7 @@ async fn listen(
     job: &Job,
     dir: &Path,
     engine: &Engine,
+    turns: &Semaphore,
 ) -> Result<Result<Heard, &'static str>, Failure> {
     let read = |who: &str| read(dir.to_path_buf(), who.to_string(), job.windows.clone());
     let Some(nobody) = read(NOBODY).await? else {
@@ -177,14 +182,27 @@ async fn listen(
             speaker: who.clone(),
             time,
         }));
-        for clip in &spoken.clips {
-            match engine.hear(who, clip).await {
-                Ok(segments) => heard.segments.extend(segments),
+        for clip in spoken.clips {
+            if let Some(said) = written(dir, who, &clip, engine.model()) {
+                heard.segments.extend(said);
+                continue;
+            }
+            // An engine does one thing after the other. Calls wait here for it and not there, where
+            // each would lose patience in the end. With every piece it is the turn of the next one.
+            let turn = turns.acquire().await;
+            let said = engine.hear(who, &clip).await;
+            drop(turn);
+            let said = match said {
+                Ok(said) => said,
                 Err(err) => {
                     eprintln!("{}: {}", job.call_id, err.why());
                     return Ok(Err(err.reason()));
                 }
+            };
+            if let Err(err) = write(dir, who, &clip, engine.model(), &said) {
+                eprintln!("{}: this has to be asked again: {err}", job.call_id);
             }
+            heard.segments.extend(said);
         }
     }
     let holes = holes(&job.windows, kept);

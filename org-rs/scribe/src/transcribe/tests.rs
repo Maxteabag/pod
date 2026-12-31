@@ -50,33 +50,63 @@ impl Audio {
     }
 }
 
+/// What an engine was asked, by all calls together.
+#[derive(Default)]
+struct Asked {
+    so_far: usize,
+    now: usize,
+    most_at_once: usize,
+}
+
 /// Stands for both the organization server and the engine.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Both {
     /// What the transcriber said to the server, by what it is about.
     told: Arc<Mutex<Vec<(String, Value)>>>,
+    asked: Arc<Mutex<Asked>>,
+    turns: Arc<Semaphore>,
+    model: &'static str,
     engine_is_down: bool,
+    /// It is gone when it is asked for this time, and there again for the next one.
+    engine_fails_at: usize,
     /// The server gave the job to somebody else.
     job_is_lost: bool,
     /// It takes the server a while to say that it has the text, and meanwhile the job is over.
     answers_slowly: bool,
 }
 
+impl Default for Both {
+    fn default() -> Self {
+        Self {
+            told: Arc::default(),
+            asked: Arc::default(),
+            turns: Arc::new(Semaphore::new(1)),
+            model: "example",
+            engine_is_down: false,
+            engine_fails_at: 0,
+            job_is_lost: false,
+            answers_slowly: false,
+        }
+    }
+}
+
 impl Both {
     async fn start(&self) -> String {
         let engine = |State(both): State<Self>| async move {
-            if both.engine_is_down {
+            let count = {
+                let mut asked = both.asked.lock().unwrap();
+                asked.so_far += 1;
+                asked.now += 1;
+                asked.most_at_once = asked.most_at_once.max(asked.now);
+                asked.so_far
+            };
+            sleep(Duration::from_millis(50)).await;
+            both.asked.lock().unwrap().now -= 1;
+            if both.engine_is_down || count == both.engine_fails_at {
                 return (StatusCode::BAD_GATEWAY, Json(Value::Null));
             }
-            let count = both.told.lock().unwrap().len();
-            both.told
-                .lock()
-                .unwrap()
-                .push(("engine".into(), Value::Null));
-            (
-                StatusCode::OK,
-                Json(json!({"text": format!("line {count}")})),
-            )
+            let text = json!({"text": format!("line {count}")});
+            (StatusCode::OK, Json(text))
         };
         let server = |State(both): State<Self>, Of(what): Of<String>, body: Json<Value>| async move {
             if both.job_is_lost {
@@ -127,18 +157,19 @@ impl Both {
             windows: windows.iter().map(window).collect(),
             engine: Some(EngineAt {
                 url: url.clone(),
-                model: "example".to_string(),
+                model: self.model.to_string(),
             }),
         };
         let server = Server::new(&url, "scribe-key").unwrap();
-        transcribe(&server, &job, &audio.0 .0, None).await
+        transcribe(&server, &job, &audio.0 .0, None, &self.turns).await
     }
 
     fn told(&self) -> Vec<(String, Value)> {
-        let told = self.told.lock().unwrap().clone();
-        told.into_iter()
-            .filter(|(what, _)| what != "engine")
-            .collect()
+        self.told.lock().unwrap().clone()
+    }
+
+    fn asked(&self) -> usize {
+        self.asked.lock().unwrap().so_far
     }
 }
 
@@ -190,9 +221,7 @@ async fn what_was_said_outside_the_times_of_the_server_goes_nowhere() {
     let both = Both::default();
     let times = [(5_000, 19_000), (25_000, 29_000)];
     both.transcribes(&audio, &times).await.unwrap();
-    let engine = both.told.lock().unwrap().clone();
-    let asked = engine.iter().filter(|(what, _)| what == "engine").count();
-    assert_eq!(asked, 1, "the engine heard more than it may");
+    assert_eq!(both.asked(), 1, "the engine heard more than it may");
     let said = who_and_when(&both.told()[0].1["segments"]);
     assert_eq!(said.len(), 1);
 }
@@ -293,6 +322,66 @@ async fn without_an_engine_the_recording_stays_and_the_server_hears_why() {
     let failed = json!({"run":"run_text","reason":"engine_unreachable"});
     assert_eq!(both.told(), [("failed".to_string(), failed)]);
     assert!(audio.call().exists());
+}
+
+/// It does one thing after the other. If all of them waited there, each would lose patience in the
+/// end, and begin again.
+#[tokio::test]
+async fn calls_that_wait_for_the_engine_take_turns() {
+    let time = (5_000, 40_000);
+    let first = Both::default();
+    let calls: Vec<_> = (0..3)
+        .map(|_| {
+            let both = Both {
+                told: Arc::default(),
+                ..first.clone()
+            };
+            tokio::spawn(async move {
+                let audio = Audio::new();
+                let said = [(10_000, "alice-01"), (30_000, "alice-02")];
+                audio.holds("usr_alice", time, &said);
+                both.transcribes(&audio, &[time]).await.unwrap();
+                who_and_when(&both.told()[0].1["segments"]).len()
+            })
+        })
+        .collect();
+    for call in calls {
+        assert_eq!(call.await.unwrap(), 2);
+    }
+    assert_eq!(first.asked(), 6);
+    assert_eq!(first.asked.lock().unwrap().most_at_once, 1);
+}
+
+/// It may be at a call for hours, and somebody may start it again meanwhile.
+#[tokio::test]
+async fn what_the_engine_has_said_it_is_not_asked_again() {
+    let time = (5_000, 40_000);
+    for (model_then, texts) in [
+        ("example", ["line 1", "line 4", "line 2"]),
+        // What another one made of it is not what this one would.
+        ("another", ["line 4", "line 6", "line 5"]),
+    ] {
+        let audio = Audio::new();
+        let said = [(10_000, "alice-01"), (30_000, "alice-02")];
+        audio.holds("usr_alice", time, &said);
+        audio.holds("usr_bob", time, &[(20_000, "bob-02")]);
+        let both = Both {
+            engine_fails_at: 3,
+            ..Both::default()
+        };
+        both.transcribes(&audio, &[time]).await.unwrap();
+        assert_eq!(both.told()[0].0, "failed");
+        let then = Both {
+            model: model_then,
+            ..both.clone()
+        };
+        then.transcribes(&audio, &[time]).await.unwrap();
+        let (what, handed_in) = &both.told()[1];
+        assert_eq!(what, "transcript");
+        let said = handed_in["segments"].as_array().unwrap().iter();
+        assert_eq!(said.map(|said| &said["text"]).collect::<Vec<_>>(), texts);
+        assert!(!audio.call().exists(), "some of it is still there");
+    }
 }
 
 #[tokio::test]

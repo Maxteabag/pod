@@ -4,12 +4,13 @@ use pod_org_scribe::capture::capture;
 use pod_org_scribe::doctor;
 use pod_org_scribe::server::{Failure, Job, Phase, Server};
 use pod_org_scribe::transcribe::transcribe;
+use std::num::NonZeroU8;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::signal::unix::{signal, SignalKind};
-use tokio::sync::watch;
+use tokio::sync::{watch, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 
@@ -20,7 +21,8 @@ usage: pod-org-scribe [doctor]
   POD_ORG_SCRIBE_KEY_FILE   the file that its scribe_key_file names (0600)
   POD_ORG_CALLS_AUDIO       where recordings are kept until they are text; the server has the same
   POD_ORG_SCRIBE_MEDIA_URL  where this machine reaches the media server, if not where apps do
-  POD_ORG_STT_KEY_FILE      what the engine wants to know this by, if it does (0600)";
+  POD_ORG_STT_KEY_FILE      what the engine wants to know this by, if it does (0600)
+  POD_ORG_STT_AT_ONCE       how many pieces of speech the engine gets at a time, 1 if not set";
 
 /// How long it waits when the server does not answer.
 const LATER: Duration = Duration::from_secs(5);
@@ -32,6 +34,8 @@ pub struct Settings {
     audio: PathBuf,
     media_url: Option<String>,
     engine_key: Option<String>,
+    /// How many of the calls may ask the engine something at the same time.
+    engine_turns: Semaphore,
 }
 
 fn setting(name: &str) -> Option<String> {
@@ -61,11 +65,16 @@ impl Settings {
         let engine_key = engine_key
             .map(|path| secret(Path::new(&path)))
             .transpose()?;
+        let at_once = setting("POD_ORG_STT_AT_ONCE").map_or(Ok(NonZeroU8::MIN), |said| {
+            let wrong = |_| format!("POD_ORG_STT_AT_ONCE is {said}, and has to be from 1 to 255");
+            said.parse().map_err(wrong)
+        })?;
         Ok(Self {
             server: Server::new(&needed("POD_ORG_SCRIBE_SERVER")?, &key)?,
             audio: PathBuf::from(needed("POD_ORG_CALLS_AUDIO")?),
             media_url: setting("POD_ORG_SCRIBE_MEDIA_URL"),
             engine_key,
+            engine_turns: Semaphore::new(at_once.get().into()),
         })
     }
 }
@@ -76,6 +85,7 @@ async fn work(settings: &Settings, job: &Job, closing: watch::Receiver<bool>) {
         audio,
         media_url,
         engine_key,
+        engine_turns,
     } = settings;
     let done = match job.phase {
         Phase::Capture => capture(server, job, audio, media_url.as_deref(), closing)
@@ -87,7 +97,7 @@ async fn work(settings: &Settings, job: &Job, closing: watch::Receiver<bool>) {
                     "was cut off"
                 }
             }),
-        Phase::Transcribe => transcribe(server, job, audio, engine_key.as_deref())
+        Phase::Transcribe => transcribe(server, job, audio, engine_key.as_deref(), engine_turns)
             .await
             .map(|()| "done")
             .map_err(|err| err.to_string()),
@@ -138,7 +148,7 @@ async fn serve(settings: Settings) -> Result<(), String> {
     }
     eprintln!("stopping");
     close.send_replace(true);
-    // What is being made into text is made again by the next run.
+    // What is being made into text the next run goes on with.
     let _ = timeout(GOODBYE, async { while jobs.join_next().await.is_some() {} }).await;
     Ok(())
 }
@@ -166,6 +176,7 @@ async fn main() -> ExitCode {
             audio,
             media_url,
             engine_key,
+            ..
         } = &settings;
         let found = doctor::examine(server, audio, media_url.as_deref(), engine_key.as_deref());
         let found = found.await;

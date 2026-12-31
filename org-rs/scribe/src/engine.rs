@@ -9,9 +9,9 @@ use reqwest::{Client, Url};
 use serde::Deserialize;
 use std::time::Duration;
 
-/// How long it may take to begin with, and for each second of speech. A small machine is slow, and
-/// slow is not broken.
-const PATIENCE_S: u64 = 60;
+/// How long it may take, whatever was said, and for each second of speech. A large model on a small
+/// machine needs minutes for a single word, and slow is not broken.
+const PATIENCE_S: u64 = 600;
 const PATIENCE_PER_S: u64 = 20;
 
 /// Why there is no text. The words of `why` are for the operator.
@@ -78,6 +78,10 @@ impl Engine {
             model: at.model.clone(),
             key: key.map(str::to_string),
         })
+    }
+
+    pub fn model(&self) -> &str {
+        &self.model
     }
 
     /// What `who` said in this clip.

@@ -20,6 +20,8 @@ use tokio::time::{sleep, timeout};
 const HIGH: f32 = 660.0;
 const LOW: f32 = 440.0;
 const PATIENCE: Duration = Duration::from_secs(20);
+/// The engine may be at a call, and slow. Whoever asks the doctor does not wait for hours.
+const ENGINE_PATIENCE: Duration = Duration::from_secs(300);
 
 /// What was found, part by part.
 #[derive(Default)]
@@ -65,10 +67,11 @@ pub async fn examine(
             samples,
         };
         let engine = Engine::new(&probe.engine, engine_key)?;
-        let heard = engine.hear("nobody", &clip).await;
-        heard
-            .map(|_| Value::Null)
-            .map_err(|err| err.why().to_string())
+        match timeout(ENGINE_PATIENCE, engine.hear("nobody", &clip)).await {
+            Ok(Ok(_)) => Ok(Value::Null),
+            Ok(Err(err)) => Err(err.why().to_string()),
+            Err(_) => Err("it has not answered for five minutes".to_string()),
+        }
     };
     found.note("engine", engine.await);
     meet(&mut found, &probe.join, media_url).await;

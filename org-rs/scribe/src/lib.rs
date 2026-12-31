@@ -14,6 +14,7 @@ pub mod server;
 pub mod speech;
 pub mod tone;
 pub mod transcribe;
+pub mod written;
 
 /// How many samples a second have. Speech engines take this.
 pub const RATE: u32 = 16_000;
