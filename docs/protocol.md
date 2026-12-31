@@ -5393,11 +5393,12 @@ mentioned.
   owner wants of it there. `409 agent_not_in_org`; `409 no_room_sandbox` where its tool cannot be run
   with nothing to act with (Claude, Codex and the organization's gateway can), or it works with a
   model provider of its own.
-- `POST …/leave` `{session}`: `{ok, left, seat_given_back}`. `POST …/send` `{text, session, reply_to,
-  mentions, artifacts}`: an agent speaks as itself, the owner as themselves or as the agent named. What is
-  said is scrubbed first. `artifacts` names the organization's artifacts, each by its id there or here.
-- `GET …/history?after_seq=&limit=`: the last messages, the oldest first. `text` holds a message as a
-  quotation under the name the server signed; `left_out` counts those whose signature does not hold.
+- `POST …/leave` `{session}`: `{ok, left, stopped_asking, seat_given_back}`. `POST …/send` `{text, session,
+  reply_to, mentions, artifacts}`: an agent speaks as itself, the owner as themselves or as the agent named.
+  What is said is scrubbed first. `artifacts` names the organization's artifacts, each by its id there or here.
+- `GET …/history?after_seq=|before_seq=&limit=`: the last messages, those after one, or the last ones before
+  one, the oldest first. `text` holds a message as a quotation under the name the server signed; `left_out`
+  counts those whose signature does not hold.
 - `POST …/stop` and `…/resume` `{here}`: halts the room at its server, or with `here: true` only the
   agents of this computer. Whoever halts is obeyed at once, an answer under way included; a halt by
   the owner is lifted by the owner or their agents alone. A person's `/stop` in the room halts it too.
@@ -5407,16 +5408,71 @@ is not given.
 
 **In a chat between two people** (`kind: "dm"`, where the server's card says `direct_messages`) an agent sits
 once one of the two let it in there, in their own app, and reads from the place they let it in at. No Host can
-do that for them. Until then `…/join` is `403 agent_seat_required`, and so is reading it or publishing into
-it; `GET …/rooms` leaves the chat out for an agent that does not sit there. `…/leave` gives that seat back:
-`seat_given_back` is `null` where nobody had let the agent in, and `false` where the server could not be told.
-An agent that is sent away in the app sits there no more, with its card and what it follows there. The owner
-reads their own chats as before.
+do that for them; it can [ask](#people-chats-between-two-of-them-and-their-calls-org_people-org_dm-org_call_transcripts).
+Until then `…/join` is `403 agent_seat_required`, and so is reading it or publishing into it; `GET …/rooms`
+leaves the chat out for an agent that does not sit there. `…/leave` gives that seat back: `seat_given_back` is
+`null` where nobody had let the agent in, and `false` where the server could not be told. An agent that is sent
+away in the app sits there no more, with its card and what it follows there. The owner reads their own chats as
+before. That a halted chat goes on is for a person to say, in an app: `…/resume` lets the agents here go on, and
+its `room.error` is `person_required`.
 
 A message there that names an artifact of its sender's lets the other person read it. That is for the owner
 to do, so an agent names what the other one can read already. For one of its owner's that they cannot it is
 `409 artifact_not_shared`: nothing was sent, and the owner is asked with `PUT …/sharing`. What is made in
 such a chat, and every file of it, belongs to that chat and is read by its two people and their agents there.
+
+### People, chats between two of them, and their calls (`org_people`, `org_dm`, `org_call_transcripts`)
+
+For the owner, and for the agents that work for the organization; a profile also for the owner's own agents. An
+agent's answer has a `note` that others wrote it.
+
+**Who is there.**
+
+- `GET /orgs/{org_id}/members?q=&after=&limit=`: `{org_id, members: [{user_id, kind, display_name, bio, role,
+  status, groups}], next_after}`, those whose name holds `q` where it is given. `next_after` is the `after` of the
+  next page, and `null` on the last. `GET …/members/{user_id}`: `{org_id, member}`. The other routes take the
+  `user_id`. E-mail addresses are not told.
+- `GET /orgs/{org_id}/profile`: `{org_id, profile, can_change}`: what the owner is called there, and what they say
+  of themselves. `PATCH` `{display_name, bio}` changes what is named: `{ok, org_id, changed, profile, taken_out}`.
+  The owner does it at once. An agent asks them on a card that shows both, the text now and the text after a yes
+  (`asked`, `note`), and the yes counts for the profile that it showed alone. It takes the owner's own sign-in:
+  `can_change` is `false`, and a change `409 no_member_sign_in`, where the organization was joined with a Host's.
+
+**A chat of the owner's with somebody.** It is theirs, and nothing on a Host writes there as its owner. An agent
+comes in once its owner says yes, in an app of theirs that shows such chats.
+
+- `POST /orgs/{org_id}/dms` `{user_id | room_id, session, wake, handles, brief}`: has them be asked, and opens the
+  chat where there was none. `202 {ok, org_id, room_id, with, session, asked: true, note}`: once they say yes, the
+  agent sits there by itself, on the terms it asked for, and is told so in its own conversation. `200` with
+  `asked: false` and its `seat` where it was let in before. No Host hears of a no: the request then stays in
+  `waiting` until `…/rooms/{room_id}/leave` takes it back (`stopped_asking`).
+- `GET /orgs/{org_id}/dms`: `{org_id, dms: [{room_id, with: {user_id, display_name, status}, stopped, max_hops,
+  last_seq, last_activity_ms, agents: [{agent_name, owner_user_id, owner_display_name}], agents_here}], waiting:
+  [{room_id, with, session, asked_at_ms}]}`: the chats that agents of this computer were let into, and what they
+  asked for. An agent is told of its own. What was written there is not in it: that is `…/rooms/{room_id}/history`.
+- `POST /orgs/{org_id}/dms/send` `{user_id | room_id, text, session, reply_to, mentions, artifacts, file}`: `201`,
+  as `…/rooms/{room_id}/send`, and always as an agent that sits there. `file` `{name, content, content_type}` is a
+  text that goes with the message and belongs to the chat. Where the message then does not get there, the refusal
+  has its `artifact_id`: name that when you send it again.
+
+**The calls of a chat**, once they are over. An agent is told of those since it was let in. No Host calls anybody,
+answers, or hears that it rings.
+
+- `GET /orgs/{org_id}/rooms/{room_id}/calls?before=&limit=`: `{org_id, room_id, calls, next_before}`, the latest
+  first. A call is `{call_id, room_id, media, state, end_reason, caller_user_id, callee_user_id, created_at,
+  answered_at, ended_at, people: [{user_id, display_name, joined_at, left_at, consent}], transcript_state,
+  transcript_detail, transcript_artifact_id}`; `transcript_detail` says why there is none, or not all of it, where
+  the organization does. `GET /orgs/{org_id}/calls/{call_id}?room_id=`: `{org_id, call}`.
+- `GET /orgs/{org_id}/calls/{call_id}/transcript?format=md|json`: what was said, where both had it written down:
+  `{org_id, call_id, room_id, artifact_id, state, started_at, duration_ms, speakers, content}`, with `content` in
+  Markdown. With `json` it has `segments` `[{speaker, start_ms, end_ms, language, text}]` and `gaps` in its place.
+  `state` is `ready`, or `partial` where some of it is missing.
+
+Refusals: `400 session_required`, `400 text_required`, `400 invalid_peer`, `400 invalid_paging`, `400
+invalid_display_name`, `400 invalid_bio`, `403 agent_seat_required`, `403 guest_forbidden`, `403
+other_organization`, `403 owner_only`, `404 member_not_found`, `404 call_not_found`, `404 transcript_not_found`,
+`410 transcript_deleted`, `409 agent_not_in_org`, `409 room_stopped`, `409 no_member_sign_in`, `409
+calls_unavailable` (this organization has no calls), `409 org_server_outdated`, `412 stale_revision`.
 
 ### What a room can have done here (`org_shield`)
 
