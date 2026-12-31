@@ -1,0 +1,22 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/artifacts/art_notes/sharing"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "artifact_id": "art_notes",
+      "owner_user_id": "usr_alice",
+      "scope": "room:room_alice_bob",
+      "scope_role": "edit",
+      "members": [],
+      "sharing_revision": 1,
+      "can_manage": false,
+      "my_role": "edit",
+      "mode": "room",
+      "shared_count": null
+    }
+  }
+}

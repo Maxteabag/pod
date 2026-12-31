@@ -1,0 +1,28 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/artifacts/art_podcast/sharing",
+    "body": {
+      "scope": "private",
+      "scope_role": "view",
+      "members": [],
+      "expected_sharing_revision": 4
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "artifact_id": "art_podcast",
+      "owner_user_id": "usr_alice",
+      "scope": "private",
+      "scope_role": "view",
+      "members": [],
+      "sharing_revision": 5,
+      "can_manage": true,
+      "my_role": "owner",
+      "mode": "private",
+      "shared_count": 0
+    }
+  }
+}

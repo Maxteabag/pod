@@ -8,7 +8,7 @@
     "status": 403,
     "body": {
       "error": "app_update_required",
-      "message": "update the app to read direct messages"
+      "message": "update the app to do this"
     }
   }
 }

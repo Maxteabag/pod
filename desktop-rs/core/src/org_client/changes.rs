@@ -11,9 +11,6 @@ use super::http::encode_segment;
 use super::parse::{number, parse_artifact_detail, string_vec};
 use super::{OrgApiBuilder, OrgApiRequest, OrgArtifactDetail};
 
-/// How many versions are asked for at once.
-const VERSIONS: &str = "50";
-
 /// A change of an artifact. What is not named stays as it is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ArtifactEdit {
@@ -89,10 +86,12 @@ impl OrgApiBuilder {
         self.send("PUT", &path(id, ""), Some(Value::Object(body)))
     }
 
-    /// The versions older than `before`, or the newest ones.
-    pub fn artifact_versions(&self, id: &str, before: Option<u64>) -> OrgApiRequest {
+    /// The versions older than `before`, or the newest ones, and at most
+    /// `limit` of them. 0 asks for all.
+    pub fn artifact_versions(&self, id: &str, before: Option<u64>, limit: u32) -> OrgApiRequest {
         let before = before.map(|before| before.to_string()).unwrap_or_default();
-        self.get(self.endpoint_with_query(&path(id, "/revisions"), &[("before", before), ("limit", VERSIONS.to_owned())]))
+        let limit = if limit == 0 { String::new() } else { limit.to_string() };
+        self.get(self.endpoint_with_query(&path(id, "/revisions"), &[("before", before), ("limit", limit)]))
     }
 
     /// The whole artifact as it was then.

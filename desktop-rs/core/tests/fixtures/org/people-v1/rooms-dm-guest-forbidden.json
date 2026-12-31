@@ -1,0 +1,21 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms",
+    "body": {
+      "name": "two",
+      "kind": "dm",
+      "guest_user_ids": [
+        "usr_dave"
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "dm_guest_forbidden",
+      "message": "a direct message has no guests"
+    }
+  }
+}

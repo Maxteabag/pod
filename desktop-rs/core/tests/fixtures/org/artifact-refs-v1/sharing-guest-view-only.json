@@ -4,26 +4,22 @@
     "method": "PUT",
     "path": "/v1/artifacts/art_podcast/sharing",
     "body": {
-      "scope": "group:release",
+      "scope": "private",
       "scope_role": "view",
       "members": [
         {
-          "user_id": "usr_bob",
+          "user_id": "usr_dave",
           "role": "edit"
-        },
-        {
-          "user_id": "usr_carol",
-          "role": "view"
         }
       ],
-      "expected_sharing_revision": 4
+      "expected_sharing_revision": 2
     }
   },
   "response": {
     "status": 400,
     "body": {
       "error": "guest_view_only",
-      "message": "Example of guest_view_only."
+      "message": "usr_dave is a guest, and guests can only view"
     }
   }
 }

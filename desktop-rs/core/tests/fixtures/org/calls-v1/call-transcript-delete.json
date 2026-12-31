@@ -30,7 +30,7 @@
             "joined_at": 1767225600000,
             "left_at": 1767225600000,
             "consent": "yes",
-            "consent_source": "tap",
+            "consent_source": "call",
             "sign_shown": true
           },
           {
@@ -40,7 +40,7 @@
             "joined_at": 1767225600000,
             "left_at": 1767225600000,
             "consent": "yes",
-            "consent_source": "tap",
+            "consent_source": "call",
             "sign_shown": true
           }
         ],
@@ -52,7 +52,7 @@
         "transcript_state": "deleted",
         "transcript_detail": null,
         "transcript_artifact_id": null,
-        "revision": 12
+        "revision": 14
       }
     }
   }

@@ -1,6 +1,6 @@
 //! Artifacts an organization keeps for everybody: their versions, who can
-//! read them, and writing on top of one. Against the examples of the wire
-//! (`fixtures/org/artifact-refs-v1`).
+//! read them, and writing on top of one. Against the examples the
+//! organization's server checks itself with (`fixtures/org/artifact-refs-v1`).
 
 use clarp_core::chat_key::UserId;
 use clarp_core::json::Object;
@@ -18,10 +18,12 @@ use url::Url;
 const BASE: &str = "https://alpha.example.test";
 const THEN: i64 = 1_767_225_600_000;
 
+fn directory() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/org/artifact-refs-v1")
+}
+
 fn example(name: &str) -> Value {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/org/artifact-refs-v1")
-        .join(format!("{name}.json"));
+    let path = directory().join(format!("{name}.json"));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     serde_json::from_str(&text).unwrap()
 }
@@ -70,13 +72,10 @@ fn same(name: &str, request: &OrgApiRequest) {
     assert!(request.headers.iter().any(|(name, _)| name == "Authorization"), "{name}: access");
 }
 
-fn wish() -> SharingChange {
-    SharingChange {
-        audience: Audience::Group("release".into()),
-        audience_role: ArtifactRole::View,
-        readers: vec![(user("usr_bob"), ArtifactRole::Edit), (user("usr_carol"), ArtifactRole::View)],
-        expected: 4,
-    }
+/// For those who are named, and for everybody as well.
+fn wish(audience: Audience, audience_role: ArtifactRole, named: &[(&str, ArtifactRole)], expected: u64) -> SharingChange {
+    let readers = named.iter().map(|(name, role)| (user(name), *role)).collect();
+    SharingChange { audience, audience_role, readers, expected }
 }
 
 // ---- requests
@@ -84,43 +83,45 @@ fn wish() -> SharingChange {
 #[test]
 fn every_request_is_one_of_the_wire() {
     let api = api();
-    let (podcast, note) = ("art_podcast", "art_note");
-    let edit = ArtifactEdit { content: Some("# Plan\n\nShip on Friday at noon.\n".into()), ..ArtifactEdit::on(7) };
-    let title = ArtifactEdit { title: Some("Release podcast".into()), ..ArtifactEdit::on(7) };
+    let (podcast, plan) = ("art_podcast", "art_plan");
+    let edit = |days: &str| ArtifactEdit { content: Some(format!("# Release plan\n\n{days}\n\nShip on Friday.\n")), ..ArtifactEdit::on(1) };
+    let everyone = |role, expected| wish(Audience::Everyone, role, &[("usr_bob", ArtifactRole::Edit)], expected);
     for (name, request) in [
-        ("artifact-get", api.get_artifact(podcast)),
-        ("artifacts-list", api.list_artifacts(None, None)),
-        ("artifact-change", api.change_artifact(note, &edit)),
-        ("artifact-change-replaced", api.change_artifact(podcast, &title)),
-        ("artifact-revisions", api.artifact_versions(podcast, None)),
-        ("artifact-revisions-older", api.artifact_versions(podcast, Some(6))),
-        ("artifact-revision", api.artifact_version(podcast, 3)),
-        ("artifact-restore", api.restore_artifact(podcast, 3, 7)),
-        ("artifact-restore-same", api.restore_artifact(podcast, 7, 7)),
-        ("artifact-delete", api.delete_artifact(podcast)),
-        ("sharing-get", api.sharing(podcast)),
-        ("sharing-put", api.set_sharing(podcast, &wish())),
-        (
-            "sharing-put-everyone",
-            api.set_sharing(podcast, &SharingChange {
-                audience: Audience::Everyone,
-                audience_role: ArtifactRole::Edit,
-                readers: Vec::new(),
-                expected: 4,
-            }),
-        ),
+        ("artifact", api.get_artifact(podcast)),
+        ("artifact-update-text", api.change_artifact(plan, &edit("Freeze on Wednesday.\n\nTest on Thursday and Friday morning."))),
+        ("artifact-merge", api.change_artifact(plan, &edit("Freeze on Tuesday.\n\nTest on Thursday."))),
+        ("revisions-page", api.artifact_versions(podcast, None, 1)),
+        ("revisions-next-page", api.artifact_versions(podcast, Some(3), 2)),
+        ("revisions", api.artifact_versions(podcast, None, 0)),
+        ("revision", api.artifact_version(podcast, 2)),
+        ("restore-same", api.restore_artifact(podcast, 1, 3)),
+        ("restore-stale", api.restore_artifact(podcast, 1, 2)),
+        ("artifact-delete", api.delete_artifact(plan)),
+        ("sharing", api.sharing(podcast)),
+        ("sharing-put", api.set_sharing(podcast, &wish(
+            Audience::Named, ArtifactRole::View, &[("usr_bob", ArtifactRole::Edit), ("usr_dave", ArtifactRole::View)], 1,
+        ))),
+        ("sharing-put-org", api.set_sharing(podcast, &everyone(ArtifactRole::View, 2))),
+        ("sharing-put-scope-edit", api.set_sharing(podcast, &everyone(ArtifactRole::Edit, 3))),
+        ("sharing-stop", api.set_sharing(podcast, &wish(Audience::Named, ArtifactRole::View, &[], 4))),
     ] {
         same(name, &request);
     }
     let mut saved = OrgPublishArtifact {
-        title: "Notes from bob".into(),
+        title: "Release plan".into(),
         content_type: "text/markdown".into(),
-        content: "Shall we ship on Friday?".into(),
-        scope: "private".into(),
+        content: "# Release plan\n\nFreeze on Wednesday.\n\nTest on Thursday.\n\nShip on Friday.\n".into(),
+        scope: "group:engineering".into(),
         kind: "document".into(),
         ..Default::default()
     };
-    same("artifact-create", &api.publish_artifact(&saved));
+    let sent = api.publish_artifact(&saved);
+    let wanted = example("artifact-create-for-group");
+    assert_eq!((sent.method, address(&sent.url).0.as_str()), ("POST", wanted["request"]["path"].as_str().unwrap()));
+    // It also says what the example leaves to the server.
+    for (field, value) in wanted["request"]["body"].as_object().unwrap() {
+        assert_eq!(sent.body.as_ref().unwrap()[field], *value, "{field}");
+    }
     // An older server does not know the field, so it is only said where there is something to say.
     saved.kind.clear();
     assert!(api.publish_artifact(&saved).body.unwrap().get("artifact_kind").is_none());
@@ -146,27 +147,42 @@ fn a_name_in_an_address_stays_one_segment() {
 
 #[test]
 fn an_artifact_says_what_it_is_and_what_is_in_it() {
-    let podcast = parse_artifact_summary(&answer("artifact-get"));
-    assert_eq!((podcast.kind.as_str(), podcast.version_label.as_str(), podcast.size_bytes), ("audio", "v2", Some(1_520_640)));
-    assert_eq!(podcast.payload["chapters"][1]["thumbnail_url"], "/v1/media/med_pic2");
-    assert_eq!((podcast.updated_by_agent, podcast.restored_from), (None, None));
-    assert_eq!(podcast.readers.len(), 1);
-    assert_eq!((podcast.readers[0].name.as_str(), podcast.readers[0].role), ("bob", ArtifactRole::Edit));
-    assert_eq!(podcast.audience_role, ArtifactRole::View);
+    let podcast = parse_artifact_summary(&answer("artifact"));
+    assert_eq!((podcast.kind.as_str(), podcast.version_label.as_str(), podcast.size_bytes), ("audio", "v1", Some(4_000)));
+    assert_eq!(podcast.payload["chapters"][0]["thumbnail_url"], "/v1/media/med_picture");
+    assert_eq!((podcast.updated_by_agent.as_deref(), podcast.restored_from), (Some("agent-alice"), None));
 
-    let note = parse_artifact_detail(&answer("artifact-get-by-agent"));
-    assert_eq!(note.content, "# Plan\n\nShip on Friday.\n");
-    assert_eq!(note.summary.updated_by_agent.as_deref(), Some("agent-bob"));
-    assert_eq!((note.summary.restored_from, note.summary.revision), (Some(3), 9));
-    assert_eq!(note.summary.size_bytes, None);
+    let restored = parse_artifact_summary(&answer("restore"));
+    assert_eq!((restored.restored_from, restored.revision, restored.updated_by_agent), (Some(1), 3, None));
 
-    let listed = parse_artifacts_list(&answer("artifacts-list"));
-    assert_eq!(listed.iter().map(|a| a.kind.as_str()).collect::<Vec<_>>(), ["audio", "document"]);
+    let plan = parse_artifact_detail(&answer("artifact-create-for-group"));
+    assert!(plan.content.starts_with("# Release plan"));
+    // What is not there is said as nothing.
+    assert_eq!((plan.summary.size_bytes, plan.summary.media_id, plan.summary.version_label.as_str()), (None, None, ""));
+    assert!(plan.summary.payload.is_empty());
+
+    let listed = parse_artifacts_list(&answer("artifacts"));
+    assert_eq!(listed.iter().map(|a| a.kind.as_str()).collect::<Vec<_>>(), ["audio"]);
+}
+
+/// Whoever may decide who reads it is told of everybody, and anybody else of
+/// themselves.
+#[test]
+fn an_artifact_says_for_whom_it_is_and_what_one_may_do() {
+    let told = |name: &str| parse_artifact_summary(&answer(name));
+    let alices = told("artifact-create");
+    assert_eq!((alices.my_role, alices.can_manage, alices.sharing_revision), (Some(ArtifactRole::Owner), true, 1));
+    assert_eq!(alices.readers.iter().map(|r| (r.name.as_str(), r.role)).collect::<Vec<_>>(), [("bob", ArtifactRole::Edit)]);
+    let as_bob = told("artifact");
+    assert_eq!((as_bob.my_role, as_bob.can_manage), (Some(ArtifactRole::Edit), false));
+    assert_eq!(as_bob.audience_role, ArtifactRole::View, "the others would only read it");
+    let of_the_group = told("artifact-update-text");
+    assert_eq!((of_the_group.scope.as_str(), of_the_group.audience_role), ("group:engineering", ArtifactRole::Edit));
 }
 
 #[test]
 fn a_saved_artifact_is_read_as_it_was() {
-    for name in ["artifact-get", "artifact-get-by-agent", "artifact-revision"] {
+    for name in ["artifact", "artifact-create", "artifact-create-for-group", "artifact-update-text", "revision", "restore"] {
         let read = parse_artifact_summary(&answer(name));
         let saved = artifact_to_json(&read);
         assert_eq!(parse_artifact_summary(saved.as_object().unwrap()), read, "{name}");
@@ -180,28 +196,26 @@ fn an_older_server_says_nothing_of_it() {
     assert_eq!((older.kind.as_str(), older.version_label.as_str(), older.size_bytes), ("", "", None));
     assert!(older.payload.is_empty() && older.readers.is_empty());
     // Everybody it is open to could change it there.
-    assert_eq!(older.audience_role, ArtifactRole::Edit);
+    assert_eq!((older.audience_role, older.my_role, older.can_manage), (ArtifactRole::Edit, None, false));
 }
 
 // ---- versions
 
 #[test]
 fn versions_say_who_made_them_and_what_they_brought_back() {
-    let page = VersionPage::of_organization(&answer("artifact-revisions"), &user("usr_alice"));
-    assert!(page.more);
+    let page = VersionPage::of_organization(&answer("revisions"), &user("usr_alice"));
+    assert!(!page.more);
     let told: Vec<_> = page.versions.iter().map(|v| (v.number, v.label.as_str(), v.author.clone(), v.restored_from)).collect();
-    assert_eq!(told, [
-        (8, "", Author::Me, Some(3)),
-        (7, "v2", Author::Agent { name: "agent-alice".into(), owner: None }, None),
-        (6, "", Author::Member("bob".into()), None),
-    ]);
-    assert_eq!((page.versions[1].summary.as_str(), page.versions[1].at_ms), ("Chapters with pictures", THEN + 7000));
-    let as_bob = VersionPage::of_organization(&answer("artifact-revisions"), &user("usr_bob"));
-    assert_eq!(as_bob.versions[1].author, Author::Agent { name: "agent-alice".into(), owner: Some("alice".into()) });
-    assert_eq!(as_bob.versions[2].author, Author::Me);
-    let older = VersionPage::of_organization(&answer("artifact-revisions-older"), &user("usr_alice"));
-    assert!(!older.more);
-    assert_eq!(older.versions.iter().map(|v| v.number).collect::<Vec<_>>(), [3, 1]);
+    let agent = |owner: Option<&str>| Author::Agent { name: "agent-alice".into(), owner: owner.map(str::to_owned) };
+    assert_eq!(told, [(3, "v1", Author::Member("bob".into()), Some(1)), (2, "v2", agent(None), None), (1, "v1", agent(None), None)]);
+    assert_eq!((page.versions[1].summary.as_str(), page.versions[1].at_ms), ("The release is on Monday now", THEN));
+    let as_bob = VersionPage::of_organization(&answer("revisions"), &user("usr_bob"));
+    assert_eq!((&as_bob.versions[0].author, &as_bob.versions[1].author), (&Author::Me, &agent(Some("alice"))));
+    // Page by page, it is the same.
+    let mut paged = VersionPage::of_organization(&answer("revisions-page"), &user("usr_alice"));
+    assert!(paged.more && paged.versions.len() == 1);
+    paged.join(VersionPage::of_organization(&answer("revisions-next-page"), &user("usr_alice")));
+    assert_eq!(paged, page);
 }
 
 #[test]
@@ -277,22 +291,22 @@ fn pages_of_versions_join_without_doubles_and_in_order() {
 #[test]
 fn a_change_says_whether_it_met_somebody_elses() {
     let outcome = |name: &str| parse_edit_outcome(&answer(name));
-    let EditOutcome { detail, merged_from, replaced } = outcome("artifact-change-merged");
-    assert!(detail.content.contains("noon") && detail.content.contains("cake"));
-    assert_eq!((merged_from, replaced), (vec![7, 8], None));
-    assert_eq!(outcome("artifact-change-replaced").replaced, Some(8));
-    let plain = outcome("artifact-change");
-    assert_eq!((plain.merged_from, plain.replaced, plain.detail.summary.revision), (Vec::new(), None, 8));
+    let EditOutcome { detail, merged_from, replaced } = outcome("artifact-merge");
+    assert!(detail.content.contains("Freeze on Tuesday") && detail.content.contains("Friday morning"));
+    assert_eq!((merged_from, replaced), (vec![1, 2], None));
+    assert_eq!(outcome("artifact-merge-replaced").replaced, Some(3));
+    let plain = outcome("artifact-update-text");
+    assert_eq!((plain.merged_from, plain.replaced, plain.detail.summary.revision), (Vec::new(), None, 2));
 }
 
 #[test]
 fn two_changes_in_the_same_place_are_a_question_and_not_a_loss() {
-    let refused = refusal("artifact-change-conflict");
+    let refused = refusal("artifact-merge-conflict");
     let conflict = refused.conflict().unwrap();
-    assert_eq!((conflict.current, conflict.places), (8, vec!["content".to_owned()]));
-    let outrun = refusal("artifact-restore-conflict").conflict().unwrap();
-    assert_eq!((outrun.current, outrun.places.len()), (8, 0));
-    assert!(refusal("artifact-restore-missing").conflict().is_none());
+    assert_eq!((conflict.current, conflict.places), (3, vec!["content".to_owned()]));
+    let outrun = refusal("restore-stale").conflict().unwrap();
+    assert_eq!((outrun.current, outrun.places.len()), (3, 0));
+    assert!(refusal("restore-unknown").conflict().is_none());
     assert!(OrgFailure::Unreachable.conflict().is_none());
 }
 
@@ -300,27 +314,43 @@ fn two_changes_in_the_same_place_are_a_question_and_not_a_loss() {
 
 #[test]
 fn sharing_names_the_people_and_what_everybody_may_do() {
-    let mine = parse_sharing(&answer("sharing-get")).unwrap();
-    assert_eq!((mine.audience.clone(), mine.audience_role, mine.revision), (Audience::Named, ArtifactRole::View, 4));
-    assert!(mine.can_manage && mine.my_role == ArtifactRole::Owner && mine.owner == Some(user("usr_alice")));
+    let told = |name: &str| parse_sharing(&answer(name)).unwrap();
+    let mine = told("sharing");
+    assert_eq!((mine.audience.clone(), mine.audience_role, mine.revision), (Audience::Named, ArtifactRole::View, 1));
+    assert!(mine.can_manage && mine.my_role == Some(ArtifactRole::Owner) && mine.owner == Some(user("usr_alice")));
     assert_eq!(mine.readers.iter().map(|r| (r.user.clone(), r.name.as_str(), r.role)).collect::<Vec<_>>(), [
         (user("usr_bob"), "bob", ArtifactRole::Edit),
     ]);
-    let as_bob = parse_sharing(&answer("sharing-get-as-reader")).unwrap();
-    assert!(!as_bob.can_manage && as_bob.my_role == ArtifactRole::Edit);
-    let of_a_chat = parse_sharing(&answer("sharing-get-room")).unwrap();
-    assert_eq!(of_a_chat.audience, Audience::Room);
-    let everyone = parse_sharing(&answer("sharing-put-everyone")).unwrap();
-    assert_eq!((everyone.audience, everyone.audience_role), (Audience::Everyone, ArtifactRole::Edit));
-    let group = parse_sharing(&answer("sharing-put")).unwrap();
-    assert_eq!((group.audience, group.readers.len(), group.revision), (Audience::Group("release".into()), 2, 5));
+    let as_bob = told("sharing-member");
+    assert!(!as_bob.can_manage && as_bob.my_role == Some(ArtifactRole::Edit));
+    let of_a_chat = told("sharing-in-room");
+    assert_eq!((of_a_chat.audience, of_a_chat.can_manage), (Audience::Room, false));
+    let everyone = told("sharing-put-scope-edit");
+    assert_eq!((everyone.audience, everyone.audience_role, everyone.revision), (Audience::Everyone, ArtifactRole::Edit, 4));
+    let two = told("sharing-put");
+    assert_eq!((two.audience, two.readers.len(), two.revision), (Audience::Named, 2, 2));
+    let stopped = told("sharing-stop");
+    assert_eq!((stopped.audience, stopped.readers.len()), (Audience::Named, 0));
+}
+
+/// Its owner has left. An administrator who could read it takes access away,
+/// also their own, and then may do nothing with it any more.
+#[test]
+fn an_artifact_without_its_owner_is_in_the_hands_of_an_administrator() {
+    let told = |name: &str| parse_sharing(&answer(name)).unwrap();
+    let before = told("sharing-owner-left");
+    assert_eq!((before.can_manage, before.my_role, before.readers.len()), (true, Some(ArtifactRole::Edit), 1));
+    let after = told("sharing-admin-narrows");
+    assert_eq!((after.can_manage, after.my_role), (false, None));
+    let change = wish(Audience::Named, ArtifactRole::View, &[("usr_bob", ArtifactRole::View)], 1);
+    same("sharing-admin-narrows", &api().set_sharing("art_handbook", &change));
 }
 
 /// The owner is no reader of their own artifact, and a word nobody knows
 /// lets nobody do more than read.
 #[test]
 fn what_is_not_known_gives_no_more_than_reading() {
-    let mut told = answer("sharing-get");
+    let mut told = answer("sharing");
     told["members"] = json!([
         {"user_id": "usr_alice", "display_name": "alice", "role": "owner"},
         {"user_id": "usr_dave", "display_name": "dave", "role": "admin"},
@@ -331,33 +361,31 @@ fn what_is_not_known_gives_no_more_than_reading() {
     told.remove("can_manage");
     let sharing = parse_sharing(&told).unwrap();
     assert_eq!(sharing.readers.iter().map(|r| (r.name.as_str(), r.role)).collect::<Vec<_>>(), [("dave", ArtifactRole::View)]);
-    assert_eq!((sharing.audience_role, sharing.my_role, sharing.can_manage), (ArtifactRole::View, ArtifactRole::View, false));
+    assert_eq!((sharing.audience_role, sharing.my_role, sharing.can_manage), (ArtifactRole::View, Some(ArtifactRole::View), false));
     told["scope"] = json!("galaxy");
     assert!(parse_sharing(&told).is_none(), "nobody could say who can read it");
 }
 
 #[test]
 fn a_change_of_readers_begins_at_what_was_read() {
-    let mine = parse_sharing(&answer("sharing-get")).unwrap();
+    let mine = parse_sharing(&answer("sharing")).unwrap();
     let change = SharingChange::of(&mine);
-    assert_eq!(change, SharingChange {
-        audience: Audience::Named,
-        audience_role: ArtifactRole::View,
-        readers: vec![(user("usr_bob"), ArtifactRole::Edit)],
-        expected: 4,
-    });
+    assert_eq!(change, wish(Audience::Named, ArtifactRole::View, &[("usr_bob", ArtifactRole::Edit)], 1));
     assert!(!change.differs(&mine));
-    assert!(wish().differs(&mine));
+    let two = [("usr_bob", ArtifactRole::Edit), ("usr_dave", ArtifactRole::View)];
+    let more = wish(Audience::Named, ArtifactRole::View, &two, 2);
+    assert!(more.differs(&mine));
     // The order of the names says nothing.
-    let mut group = parse_sharing(&answer("sharing-put")).unwrap();
-    group.readers.reverse();
-    assert!(!SharingChange { expected: 5, ..wish() }.differs(&group));
+    let mut shared = parse_sharing(&answer("sharing-put")).unwrap();
+    shared.readers.reverse();
+    assert!(!more.differs(&shared));
+    assert!(wish(Audience::Everyone, ArtifactRole::View, &two, 2).differs(&shared));
 }
 
 #[test]
 fn somebody_else_changed_the_readers_meanwhile() {
     let now: Sharing = sharing_after_conflict(&refusal("sharing-conflict")).unwrap();
-    assert_eq!((now.audience, now.revision), (Audience::Everyone, 5));
+    assert_eq!((now.audience, now.readers.len(), now.revision), (Audience::Named, 2, 2));
     assert!(sharing_after_conflict(&refusal("sharing-unknown-member")).is_none());
 }
 
@@ -365,7 +393,8 @@ fn somebody_else_changed_the_readers_meanwhile() {
 /// there to the organization.
 #[test]
 fn the_own_computer_is_told_the_same_readers() {
-    assert_eq!(wish().fields(), json!({
+    let named = [("usr_bob", ArtifactRole::Edit), ("usr_carol", ArtifactRole::View)];
+    assert_eq!(wish(Audience::Group("release".into()), ArtifactRole::View, &named, 4).fields(), json!({
         "scope": "group:release", "scope_role": "view",
         "members": [{"user_id": "usr_bob", "role": "edit"}, {"user_id": "usr_carol", "role": "view"}],
     }).as_object().unwrap().clone());
@@ -379,11 +408,19 @@ fn an_event_says_that_access_ended_or_began() {
         Some(OrgEvent::ArtifactAccess(change)) => (change.artifact_id, change.role, change.sharing_revision),
         other => panic!("{other:?}"),
     };
-    assert_eq!(access("event-artifact-access-changed"), ("art_podcast".into(), None, 5));
-    assert_eq!(access("event-artifact-access-given"), ("art_podcast".into(), Some(ArtifactRole::View), 5));
-    assert_eq!(event("event-artifact-deleted"), Some(OrgEvent::ArtifactGone("art_podcast".into())));
-    let Some(OrgEvent::Artifact(change)) = event("event-artifact-updated") else { panic!() };
-    assert_eq!((change.updated_by_agent.as_deref(), change.restored_from, change.revision), (Some("agent-alice"), Some(3), 8));
+    assert_eq!(access("event-access-none"), ("art_podcast".into(), None, 3));
+    assert_eq!(access("event-access-stopped"), ("art_podcast".into(), None, 5));
+    assert_eq!(access("event-access-view"), ("art_podcast".into(), Some(ArtifactRole::View), 2));
+    assert_eq!(access("event-access-edit"), ("art_podcast".into(), Some(ArtifactRole::Edit), 4));
+    assert_eq!(access("event-access-by-message"), ("art_podcast".into(), Some(ArtifactRole::View), 6), "its owner sent it to somebody");
+    assert_eq!(event("event-artifact-deleted"), Some(OrgEvent::ArtifactGone("art_plan".into())));
+    let changed = |name: &str| match event(name) {
+        Some(OrgEvent::Artifact(change)) => (change.updated_by_agent, change.restored_from, change.revision),
+        other => panic!("{name}: {other:?}"),
+    };
+    assert_eq!(changed("event-artifact-created"), (Some("agent-alice".into()), None, 1));
+    assert_eq!(changed("event-artifact-updated"), (Some("agent-alice".into()), None, 2));
+    assert_eq!(changed("event-artifact-restored"), (None, Some(1), 3));
 }
 
 /// A word for access that nobody knows takes it away: what is held of it is
@@ -399,21 +436,28 @@ fn an_unknown_access_is_none() {
 
 #[test]
 fn both_ends_of_access_take_the_saved_copy_away() {
-    for name in ["artifact-forbidden", "artifact-not-found"] {
+    for name in ["artifact-forbidden", "artifact-deleted"] {
         assert!(refusal(name).closes_artifact(), "{name}");
     }
 }
 
 #[test]
 fn every_refusal_is_said_in_words() {
-    let mut said = std::collections::HashSet::new();
-    for name in [
-        "artifact-change-conflict", "artifact-restore-missing", "sharing-conflict", "sharing-not-owner",
-        "sharing-unknown-member", "sharing-guest-view-only", "sharing-room-fixed", "sharing-transcript-fixed",
-        "artifact-not-found",
-    ] {
-        let words = refusal(name).sentence();
-        assert!(is_sentence(&words) && !words.contains("Example of"), "{name}: {words}");
-        assert!(said.insert(words.clone()), "{name}: {words}");
+    let mut said = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(directory()).unwrap() {
+        let name = entry.unwrap().path().file_stem().unwrap().to_str().unwrap().to_owned();
+        let response = example(&name)["response"].clone();
+        if response["status"].as_u64().is_none_or(|status| status < 400) {
+            continue;
+        }
+        let (words, code) = (refusal(&name).sentence(), response["body"]["error"].as_str().unwrap().to_owned());
+        assert!(is_sentence(&words) && !words.contains(&code) && !words.contains("usr_"), "{name}: {words}");
+        said.insert(code, words);
     }
+    // What a person can do something about is told apart.
+    let told: std::collections::HashSet<_> = [
+        "revision_conflict", "revision_not_found", "sharing_conflict", "not_artifact_owner", "unknown_member", "guest_view_only",
+        "dm_scope_fixed", "transcript_fixed", "artifact_not_found", "media_too_large",
+    ].map(|code| said[code].as_str()).into();
+    assert_eq!(told.len(), 10, "{said:?}");
 }

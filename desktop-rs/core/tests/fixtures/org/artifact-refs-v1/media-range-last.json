@@ -1,0 +1,22 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/media/med_episode",
+    "headers": {
+      "Range": "bytes=-1000",
+      "If-Range": "\"fc19b1997119425765295aeab72d76faa6927d4f83985d328c26f20468d6cc76\""
+    }
+  },
+  "response": {
+    "status": 206,
+    "headers": {
+      "Content-Type": "audio/mpeg",
+      "Accept-Ranges": "bytes",
+      "ETag": "\"fc19b1997119425765295aeab72d76faa6927d4f83985d328c26f20468d6cc76\"",
+      "Content-Length": "1000",
+      "Content-Range": "bytes 3000-3999/4000"
+    },
+    "bytes": 1000
+  }
+}

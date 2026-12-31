@@ -2,7 +2,8 @@
   "to": [
     "alice",
     "bob",
-    "bob-desktop"
+    "bob-desktop",
+    "alice-host"
   ],
   "stream": "/v1/events",
   "event": "call_updated",
@@ -15,6 +16,6 @@
     "caller_user_id": "usr_alice",
     "expires_at": 1767225645000,
     "transcript_state": "ready",
-    "revision": 11
+    "revision": 13
   }
 }

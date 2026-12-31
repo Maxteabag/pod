@@ -279,10 +279,17 @@ pub struct OrgArtifactSummary {
     /// Everything else it holds where it was made: chapters, a cover, how
     /// long it is. Files stand in it as `/v1/media/<id>`.
     pub payload: std::sync::Arc<crate::json::Object>,
-    /// Those who are named, without the owner.
+    /// Those who are named, without the owner. Whoever may not say who reads
+    /// it is told of nobody but themselves.
     pub readers: Vec<super::ArtifactReader>,
     /// What everybody it is open to may do.
     pub audience_role: super::ArtifactRole,
+    /// Counts the changes of who can read it. 0: nobody said.
+    pub sharing_revision: u64,
+    /// Whether this person says who can read it.
+    pub can_manage: bool,
+    /// What this person may do with it. None: nobody said.
+    pub my_role: Option<super::ArtifactRole>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

@@ -1,0 +1,18 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/me/transcription-consent",
+    "body": {
+      "answer": "always",
+      "text_version": 0
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": "consent_text_outdated",
+      "message": "another text is current; show that one and ask again"
+    }
+  }
+}

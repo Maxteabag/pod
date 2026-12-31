@@ -1,0 +1,13 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/artifacts?q=release"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "artifacts": []
+    }
+  }
+}

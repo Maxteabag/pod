@@ -115,9 +115,9 @@ fn shown_as(artifact: &OrgArtifactSummary, content: Option<&str>) -> (&'static s
     let told = !artifact.kind.is_empty() && content.is_some_and(|text| !text.trim().is_empty());
     let kind = match plain.split_once('/') {
         _ if plain == "text/html" => "html_form",
+        Some(("audio", _)) if artifact.media_id.is_some() => "audio",
+        Some(("video", _)) if artifact.media_id.is_some() => "video",
         _ if words || told || artifact.media_id.is_none() => "document",
-        Some(("audio", _)) => "audio",
-        Some(("video", _)) => "video",
         _ => "file",
     };
     known(kind).unwrap_or(("document", &[]))
@@ -202,9 +202,18 @@ pub fn artifact_row(name: &str, artifact: &OrgArtifactSummary, content: Option<&
             row.insert("mime_type".to_owned(), json!(artifact.content_type));
         }
     }
+    // A recording is played, so what was said about one stands in its summary,
+    // unless its kind is known: then it only says its fields in words.
+    let recording = matches!(kind, "audio" | "video");
+    if recording && artifact.kind != kind {
+        let mut told: Vec<&str> = [artifact.summary.trim(), content.unwrap_or_default().trim()].into();
+        told.dedup();
+        told.retain(|told| !told.is_empty());
+        row.insert("summary".to_owned(), json!(told.join("\n\n")));
+    }
     // What came as its text is a text, or says in words what the fields of
     // its kind say, for an app that does not know the kind.
-    let text = content.filter(|text| is_text(kind) || (artifact.kind.is_empty() && !text.is_empty()));
+    let text = content.filter(|text| is_text(kind) || (artifact.kind.is_empty() && !recording && !text.is_empty()));
     if let Some(text) = text.map(|text| if text.is_empty() { within(artifact).unwrap_or_default() } else { text }) {
         let mut text = text.to_owned();
         // Without a word of its own, its text is in the file.

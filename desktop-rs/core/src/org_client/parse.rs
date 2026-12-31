@@ -373,6 +373,7 @@ pub fn parse_artifact_summary(obj: &Object) -> OrgArtifactSummary {
         }
     };
     let owner = opt_string(obj, "owner_user_id").unwrap_or_else(|| string(obj, "created_by"));
+    let rights = super::sharing::Rights::of(obj);
     OrgArtifactSummary {
         artifact_id,
         org_id: string(obj, "org_id"),
@@ -383,7 +384,10 @@ pub fn parse_artifact_summary(obj: &Object) -> OrgArtifactSummary {
         scope: string(obj, "scope"),
         readers: super::sharing::readers(obj, crate::chat_key::UserId::new(&owner).as_ref()),
         owner_user_id: owner,
-        audience_role: super::sharing::audience_role(obj),
+        audience_role: rights.audience_role,
+        sharing_revision: rights.revision,
+        can_manage: rights.can_manage,
+        my_role: rights.my_role,
         source_room_id: opt_string(obj, "source_room_id"),
         source_agent: opt_string(obj, "source_agent"),
         created_at: integer(obj, "created_at"),
@@ -403,6 +407,12 @@ pub fn parse_artifact_summary(obj: &Object) -> OrgArtifactSummary {
 /// An artifact as this computer saves it, which [`parse_artifact_summary`]
 /// reads.
 pub fn artifact_to_json(artifact: &OrgArtifactSummary) -> Value {
+    let rights = super::sharing::Rights {
+        audience_role: artifact.audience_role,
+        revision: artifact.sharing_revision,
+        can_manage: artifact.can_manage,
+        my_role: artifact.my_role,
+    };
     serde_json::json!({
         "artifact_id": artifact.artifact_id, "org_id": artifact.org_id, "title": artifact.title,
         "summary": artifact.summary, "content_type": artifact.content_type, "sha256": artifact.sha256,
@@ -411,7 +421,7 @@ pub fn artifact_to_json(artifact: &OrgArtifactSummary) -> Value {
         "revision": artifact.revision, "updated_at": artifact.updated_at, "updated_by": artifact.updated_by,
         "updated_by_agent": artifact.updated_by_agent, "restored_from": artifact.restored_from, "artifact_kind": artifact.kind,
         "version_label": artifact.version_label, "size_bytes": artifact.size_bytes, "payload": *artifact.payload,
-        "scope_role": super::sharing::role_word(artifact.audience_role), "members": super::sharing::readers_to_json(&artifact.readers),
+        "sharing": rights.to_json(), "members": super::sharing::readers_to_json(&artifact.readers),
     })
 }
 

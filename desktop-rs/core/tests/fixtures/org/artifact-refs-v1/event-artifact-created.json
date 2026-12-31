@@ -1,0 +1,26 @@
+{
+  "to": [
+    "alice",
+    "alice-host",
+    "bob",
+    "bob-host"
+  ],
+  "stream": "/v1/events",
+  "event": "artifact_created",
+  "data": {
+    "artifact_id": "art_podcast",
+    "org_id": "org_alpha",
+    "revision": 1,
+    "restored_from": null,
+    "updated_at": 1767225600000,
+    "updated_by": "usr_alice",
+    "updated_by_agent": "agent-alice",
+    "title": "Weekly update",
+    "artifact_kind": "audio",
+    "version_label": "v1",
+    "content_type": "audio/mpeg",
+    "media_id": "med_episode",
+    "sha256": "fc19b1997119425765295aeab72d76faa6927d4f83985d328c26f20468d6cc76",
+    "source_room_id": null
+  }
+}

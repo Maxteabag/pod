@@ -11,6 +11,7 @@
   "response": {
     "status": 200,
     "body": {
+      "device_id": "dev_alice_phone",
       "access_token": "pod_at_example",
       "refresh_token": "pod_rt_example",
       "device_kind": "app",

@@ -64,7 +64,7 @@ class Artifacts:
                 return member["role"]
         scope, person = row["scope"], self.members[user]
         if scope.startswith("room:"):
-            return "edit" if user in self.rooms[scope.removeprefix("room:")]["pair"] else None
+            return "edit" if user in self.rooms[scope.removeprefix("room:")]["people"] else None
         inside = (scope == "org" and person["role"] != "guest"
                   or scope.startswith("group:") and scope.removeprefix("group:") in person["groups"])
         return row["scope_role"] if inside else None
@@ -85,7 +85,7 @@ class Artifacts:
         media = self.media.get(media_id)
         if media is None:
             return False
-        if media["by"] == user or (media["room"] and user in self.rooms[media["room"]]["pair"]):
+        if media["by"] == user or (media["room"] and user in self.rooms[media["room"]]["people"]):
             return True
         shown = (row for row in self.artifacts.values() if self.role_of(row, user))
         return any(media_id == version["media_id"] or media_id in named_media(version["payload"])
@@ -96,33 +96,39 @@ class Artifacts:
     def shown(self, row, version=None, user=None):
         version = version or row["versions"][-1]
         media = self.media.get(version["media_id"] or "", {})
-        own = {key: value for key, value in row.items() if key not in ("versions", "sharing_revision")}
+        own = {key: value for key, value in row.items() if key not in ("versions", "scope_role", "sharing_revision")}
         answer = dict(own, **{key: version[key] for key in (*CONTENT, "revision", "sha256", "updated_at", "updated_by",
                                                             "updated_by_agent", "restored_from")})
-        answer["size_bytes"] = len(media["data"]) if media else None
-        if user and self.role_of(row, user) != "owner":
-            answer["members"] = [member for member in row["members"] if member["user_id"] == self.uid(user)]
+        sharing = self.sharing_of(row, user or self.who(row["owner_user_id"]))
+        answer.update(size_bytes=len(media["data"]) if media else None, payload=version["payload"] or None,
+                      version_label=version["version_label"] or None, members=sharing["members"],
+                      sharing={name: sharing[name] for name in ("mode", "shared_count", "scope_role", "sharing_revision", "can_manage", "my_role")},
+                      updated_by_name=self.members[self.who(version["updated_by"])]["display_name"])
         if not self.by_reference:
-            for name in ("payload", "version_label", "members", "scope_role", "updated_by_agent", "restored_from", "size_bytes"):
+            for name in ("payload", "version_label", "members", "sharing", "updated_by_name", "updated_by_agent", "restored_from", "size_bytes"):
                 del answer[name]
         return answer
 
     def sharing_of(self, row, user):
-        role = self.role_of(row, user)
+        """Whoever decides who can read it is told of everybody named, and anybody else of themselves."""
+        role, scope = self.role_of(row, user), row["scope"]
+        fixed = scope.startswith("room:") or row["artifact_kind"] == "call_transcript"
         members = row["members"] if role == "owner" else [m for m in row["members"] if m["user_id"] == self.uid(user)]
-        fixed = row["scope"].startswith("room:") or row["artifact_kind"] == "call_transcript"
-        return dict(artifact_id=row["artifact_id"], owner_user_id=row["owner_user_id"], scope=row["scope"],
+        mode = "private" if scope == "private" and not row["members"] else "members" if scope == "private" else scope.partition(":")[0]
+        return dict(artifact_id=row["artifact_id"], owner_user_id=row["owner_user_id"], scope=scope,
                     scope_role=row["scope_role"], members=members, sharing_revision=row["sharing_revision"],
-                    can_manage=role == "owner" and not fixed, my_role=role)
+                    can_manage=role == "owner" and not fixed, my_role=role, mode=mode,
+                    shared_count=len(members) if role == "owner" and not fixed else None)
 
     def told_of(self, row, created=False):
         version, room = row["versions"][-1], row["scope"].startswith("room:")
         hidden = (lambda value: None) if room else (lambda value: value)
-        self.tell("artifact_updated", dict(
+        self.tell("artifact_created" if created else "artifact_updated", dict(
             artifact_id=row["artifact_id"], revision=version["revision"], updated_at=version["updated_at"],
             updated_by=version["updated_by"], updated_by_agent=version["updated_by_agent"], restored_from=version["restored_from"],
-            title=hidden(version["title"]), content_type=hidden(version["content_type"]), sha256=hidden(version["sha256"]),
-            media_id=hidden(version["media_id"]), source_room_id=row["source_room_id"], created=created), self.readers(row))
+            source_room_id=row["source_room_id"],
+            **{name: hidden(version[name]) for name in ("title", "artifact_kind", "version_label", "content_type", "sha256", "media_id")}),
+            self.readers(row))
 
     # ---- what changes
 
@@ -147,7 +153,7 @@ class Artifacts:
                 self.refuse(400, "media_not_readable", "the sender cannot read that file")
         artifact_id, scope = f"art_{len(self.artifacts) + 1}", body.get("scope", "org")
         if body.get("artifact_kind") == "call_transcript" and not body.get("transcript"):
-            self.refuse(400, "kind_reserved", "transcripts are made by the server")
+            self.refuse(400, "invalid_artifact_kind", "transcripts are made by the server")
         row = dict(artifact_id=artifact_id, id=artifact_id, org_id=self.org_id, scope=scope,
                    scope_role=body.get("scope_role") or KEPT_BACK.get(scope, "edit"),
                    members=self.checked_members(body.get("members") or []), source_room_id=body.get("source_room_id"),
@@ -232,6 +238,16 @@ class Artifacts:
         for user, role in before.items():
             self.access_told(row, user, role)
 
+    def sent_to(self, row, by, room):
+        """A person who sends somebody what they own opens it to them."""
+        if row["owner_user_id"] != self.uid(by) or row["scope"].startswith("room:") or room["name"]:
+            return
+        for user in room["people"]:
+            if self.role_of(row, user) is None:
+                row["members"] = [*row["members"], dict(user_id=self.uid(user), display_name=self.members[user]["display_name"], role="view")]
+                row["sharing_revision"] += 1
+                self.access_told(row, user, None)
+
     def access_told(self, row, user, before):
         now = self.role_of(row, user) if row["artifact_id"] in self.artifacts else None
         if now != before:
@@ -247,7 +263,8 @@ class Artifacts:
         for version in row["versions"]:
             for media_id in {version["media_id"], *named_media(version["payload"])} - kept:
                 self.media.pop(media_id, None)
-        self.tell("artifact_deleted", dict(artifact_id=row["artifact_id"], room_id=None, ts_ms=self.now()), readers)
+        self.tell("artifact_deleted", dict(artifact_id=row["artifact_id"], room_id=None, deleted_by=row["owner_user_id"],
+                                           ts_ms=self.now()), readers)
 
     # ---- the routes
 

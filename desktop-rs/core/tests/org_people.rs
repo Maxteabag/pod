@@ -265,7 +265,7 @@ fn a_direct_chat_has_the_person_the_last_message_and_what_is_unread() {
     assert_eq!(chat.last_activity_ms, THEN);
     assert_eq!(chat.settings.muted_until, None);
     assert!(chat.settings.notify && chat.settings.ring);
-    assert_eq!(chat.settings.transcribe, Transcribe::Ask);
+    assert_eq!(chat.settings.transcribe, Transcribe::Default, "what they chose for all their chats counts");
     assert_eq!(chat.new_device_ms, None);
     assert!(!chat.settings.muted(THEN));
 
@@ -359,13 +359,13 @@ fn direct_messages_are_no_organization_rooms() {
 fn a_server_says_what_it_can_do() {
     let card = parse_peer_card(&answer("peer-card"));
     let can = card.abilities();
-    assert!(can.profiles && can.direct_messages);
-    assert!(!can.calls && !can.transcripts && !can.artifact_refs);
-    assert_eq!(can.media_bytes, None);
-    let later = json!({"capabilities": ["calls", "call_transcripts", "artifact_refs"], "limits": {"media_bytes": 78_643_200}});
-    let can = parse_peer_card(later.as_object().unwrap()).abilities();
-    assert!(can.calls && can.transcripts && can.artifact_refs && !can.direct_messages);
+    assert!(can.profiles && can.direct_messages && can.artifact_refs);
+    assert!(!can.calls && !can.transcripts);
     assert_eq!(can.media_bytes, Some(75 * 1024 * 1024));
+    let other = json!({"capabilities": ["calls", "call_transcripts"]});
+    let can = parse_peer_card(other.as_object().unwrap()).abilities();
+    assert!(can.calls && can.transcripts && !can.artifact_refs && !can.direct_messages);
+    assert_eq!(can.media_bytes, None);
 }
 
 // ---- refusals

@@ -1,0 +1,14 @@
+{
+  "to": [
+    "carol"
+  ],
+  "stream": "/v1/events",
+  "event": "artifact_access_changed",
+  "data": {
+    "org_id": "org_alpha",
+    "artifact_id": "art_podcast",
+    "access": "edit",
+    "sharing_revision": 4,
+    "ts_ms": 1767225600000
+  }
+}

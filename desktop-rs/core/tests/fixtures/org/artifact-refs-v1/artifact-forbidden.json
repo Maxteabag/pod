@@ -1,5 +1,5 @@
 {
-  "as": "bob",
+  "as": "carol",
   "request": {
     "method": "GET",
     "path": "/v1/artifacts/art_podcast"
@@ -8,7 +8,7 @@
     "status": 403,
     "body": {
       "error": "forbidden",
-      "message": "Example of forbidden."
+      "message": "caller does not have access to this artifact"
     }
   }
 }

@@ -33,8 +33,8 @@
             "joined_at": 1767225600000,
             "left_at": null,
             "consent": "yes",
-            "consent_source": "tap",
-            "sign_shown": true
+            "consent_source": "call",
+            "sign_shown": false
           },
           {
             "user_id": "usr_bob",
@@ -43,8 +43,8 @@
             "joined_at": 1767225600000,
             "left_at": null,
             "consent": "withdrawn",
-            "consent_source": "tap",
-            "sign_shown": true
+            "consent_source": null,
+            "sign_shown": false
           }
         ],
         "transcription": {
@@ -55,7 +55,7 @@
         "transcript_state": "off",
         "transcript_detail": "withdrawn",
         "transcript_artifact_id": null,
-        "revision": 9
+        "revision": 10
       }
     }
   }

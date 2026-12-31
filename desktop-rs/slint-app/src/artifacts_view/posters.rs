@@ -201,17 +201,17 @@ fn finish(key: Key, ticket: uuid::Uuid, image: Option<Image>) {
     });
     // The card reserves the poster's dimensions before it arrives.
     // Preserve the pane, measurement cache, focus and scroll position.
-    for pane in app.pane_state.borrow().iter() {
-        for model in pane.card_models() {
-            for (index, mut item) in model.iter().enumerate() {
-                if item.id.as_str() == job.id && item.player_key.as_str() == key.player {
-                    item.poster = image.clone();
-                    item.has_poster = true;
-                    model.set_row_data(index, item);
-                }
+    let show = |model: &slint::VecModel<crate::ArtifactItem>| {
+        for (index, mut item) in model.iter().enumerate() {
+            if item.id.as_str() == job.id && item.player_key.as_str() == key.player {
+                item.poster = image.clone();
+                item.has_poster = true;
+                model.set_row_data(index, item);
             }
         }
-    }
+    };
+    app.pane_state.borrow().iter().flat_map(|pane| pane.card_models()).for_each(|model| show(model));
+    crate::org_view::cards::models().iter().for_each(|model| show(model));
 }
 
 #[cfg(test)]

@@ -32,7 +32,8 @@
       "group_admin_group_ids": [],
       "avatar_media_id": null,
       "avatar_url": null,
-      "profile_revision": 2
+      "profile_revision": 2,
+      "device_id": "dev_alice_phone"
     }
   }
 }

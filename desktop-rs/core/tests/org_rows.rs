@@ -293,6 +293,32 @@ fn what_nobody_named_is_told_by_its_type() {
     }
 }
 
+/// A recording plays and a film is seen, whatever its maker calls it, and what
+/// was said about it stands under its name.
+#[test]
+fn a_recording_plays_under_any_name() {
+    let shown = |content_type: &str, summary: &str, content: &str| {
+        let chapters = json!([{"title": "North shore", "start_ms": 0, "url": "/v1/media/med_north"}]);
+        let mut it = artifact("podcast", content_type, json!({"thumbnail_url": "/v1/media/med_cover", "chapters": chapters}));
+        (it.media_id, it.summary) = (Some("med_1".into()), summary.to_owned());
+        row(&it, content)
+    };
+    let podcast = shown("audio/mpeg", "", "Two shores in ten minutes.");
+    assert_eq!((&podcast["type"], &podcast["url"]), (&json!("audio"), &json!("/v1/media/med_1")));
+    assert_eq!(podcast["thumbnail_url"], "/v1/media/med_cover");
+    assert_eq!(podcast["chapters"][0]["title"], "North shore");
+    assert_eq!(podcast["summary"], "Two shores in ten minutes.");
+    assert!(podcast.get("content").is_none() && podcast.get("beside").is_none(), "it is no text");
+    assert_eq!(shown("audio/mpeg", "Herons", "Two shores.")["summary"], "Herons\n\nTwo shores.");
+    assert_eq!(shown("audio/mpeg", "Herons", "Herons")["summary"], "Herons");
+    assert_eq!(shown("audio/mpeg", "Herons", "")["summary"], "Herons");
+    assert_eq!(shown("video/mp4", "", "")["type"], "video");
+    // A list has not read what is said about it, and shows the same card.
+    let mut listed = artifact("podcast", "audio/mpeg", json!({}));
+    listed.media_id = Some("med_1".into());
+    assert_eq!(artifact_row("shared:4", &listed, None)["type"], "audio");
+}
+
 /// A list says what there is and not what it says. The viewer waits for the
 /// rest, as it does for a long page of one's own.
 #[test]

@@ -284,7 +284,7 @@ fn shared(out: &str) -> Vec<Stage> {
         }),
         when("it opens beside the chat", move |_, window| panel(window) == (true, "Lake plan".to_owned(), true), move |app, window| {
             shot(&out, "people-shared-plan");
-            check(app.active_chat() == Some(person("org-alpha", "bob")), "the chat stays where it is");
+            check(crate::control::composer_chat(app) == Some(person("org-alpha", "bob")), "the chat stays beside it");
             window.global::<ArtifactPanelBridge>().invoke_close();
         }),
         when("a message opens there too", move |_, window| !panel(window).0, |app, window| {
@@ -307,11 +307,11 @@ fn only_the_person() -> Vec<Stage> {
         when("an agent writes a draft", |app, _| report().composer_focused && app.active_draft().is_empty(), |_, _| {
             check(commanded("composer.set", json!({"text": "written by an agent"})).is_ok(), "it may do that");
         }),
-        when("an agent asks for what only the person may do", |_, _| drawn("composer-send").is_some(), move |app, window| {
+        when("an agent asks for what only the person may do", |_, _| drawn("composer-voice").is_some(), move |app, window| {
             let before = asked("alpha").len();
             told.set(sends().len());
             let pane = app.active_id().to_string();
-            let (x, y, wide, high) = drawn("composer-send").unwrap_or_default();
+            let (x, y, wide, high) = drawn("composer-voice").unwrap_or_default();
             let refused = [
                 ("composer.send", json!({})),
                 ("composer.send", json!({"text": "written by an agent"})),

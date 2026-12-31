@@ -115,23 +115,26 @@ class Org(Artifacts):
     def room_of(self, one, other, make=False):
         pair = tuple(sorted((one, other)))
         for room_id, room in self.rooms.items():
-            if room["pair"] == pair:
+            if room["people"] == pair and not room["name"]:
                 return room_id
         if not make:
             return None
-        room_id = f"room_{pair[0]}_{pair[1]}"
+        return self.make_room(f"room_{pair[0]}_{pair[1]}", pair)
+
+    def make_room(self, room_id, people, name=""):
+        """`name`: a room of the organization. A chat of two people has none."""
         self.rooms[room_id] = dict(
-            pair=pair, messages=[], reads={}, stopped=False, clients={}, notices=[], active_call=None,
+            name=name, people=people, messages=[], reads={}, stopped=False, clients={}, notices=[], active_call=None,
             created=self.now(), settings={user: dict(muted_until=None, notify="all", calls="ring", transcribe="default")
-                                          for user in pair})
-        self.tell("room_notice", dict(room_id=room_id, notice="created", seq=0, ts_ms=self.clock), pair)
+                                          for user in people})
+        self.tell("room_notice", dict(room_id=room_id, notice="created", seq=0, ts_ms=self.clock), people)
         return room_id
 
     def room_for(self, room_id, user):
         if room_id not in self.rooms:
             raise Refused(404, "room_not_found", "room not found")
         room = self.rooms[room_id]
-        if user not in room["pair"] or room.get("closed"):
+        if user not in room["people"] or room.get("closed"):
             raise Refused(403, "room_forbidden", "caller does not have access to this room")
         return room
 
@@ -140,7 +143,7 @@ class Org(Artifacts):
 
     def chat(self, room_id, user):
         room = self.rooms[room_id]
-        peer = next(other for other in room["pair"] if other != user)
+        peer = next(other for other in room["people"] if other != user)
         last = room["messages"][-1] if room["messages"] else None
         read = room["reads"].get(user, 0)
         agents = [row for row in self.seat_rows(room_id) if row["state"] in ("active", "requested")]
@@ -175,7 +178,10 @@ class Org(Artifacts):
         room["messages"].append(row)
         if client_id:
             room["clients"][user, client_id] = row
-        self.tell("room_notice", dict(room_id=room_id, notice="message", seq=row["seq"], ts_ms=ts_ms), room["pair"])
+        for artifact in artifacts if agent is None else ():
+            if artifact in self.artifacts:
+                self.sent_to(self.artifacts[artifact], user, room)
+        self.tell("room_notice", dict(room_id=room_id, notice="message", seq=row["seq"], ts_ms=ts_ms), room["people"])
         return 201, row
 
     @property
@@ -232,8 +238,9 @@ class Org(Artifacts):
         if parts[:2] == ["v1", "rooms"]:
             if len(parts) == 2:
                 # The page about the organization lists every kind of room.
-                rooms = [dict(room_id=room_id, id=room_id, kind="dm", title="", scope="members")
-                         for room_id, room in self.rooms.items() if me in room["pair"]]
+                rooms = [dict(room_id=room_id, name=room["name"], kind="group" if room["name"] else "dm", group_slug=None,
+                              max_hops=2, stopped=room["stopped"], created_at=room["created"])
+                         for room_id, room in self.rooms.items() if me in room["people"]]
                 return 200, dict(rooms=rooms), {}
             self.private(device)
             return self.room_route(method, parts[2], parts[3:], query, body)
@@ -327,7 +334,8 @@ class Org(Artifacts):
 
     def dm_route(self, method, rest, query, body):
         me = self.me
-        mine = [room_id for room_id, room in self.rooms.items() if me in room["pair"] and not room.get("closed")]
+        mine = [room_id for room_id, room in self.rooms.items()
+                if me in room["people"] and not room["name"] and not room.get("closed")]
         if rest == ["search"]:
             words = query.get("q", "").casefold()
             if not words.strip():
@@ -375,12 +383,12 @@ class Org(Artifacts):
                 raise Refused(400, "empty_body", "message body must not be empty")
             if body.get("from_agent"):
                 raise Refused(400, "agent_not_allowed", "a person writes as themselves")
-            peer = next(other for other in room["pair"] if other != me)
-            if self.members[peer]["status"] != "active":
-                raise Refused(409, "peer_inactive", f"{peer} has left the organization")
+            peer = next(other for other in room["people"] if other != me)
+            if not room["name"] and self.members[peer]["status"] != "active":
+                raise Refused(409, "peer_inactive", "the other person has left the organization")
             for artifact in body.get("artifacts", []):
-                if self.artifacts.get(artifact, {}).get("scope") != f"room:{room_id}":
-                    raise Refused(400, "artifact_not_readable", "the other person cannot read this")
+                if artifact not in self.artifacts or self.role_of(self.artifacts[artifact], me) is None:
+                    raise Refused(400, "artifact_not_readable", "you may not read this")
             status, row = self.post(room_id, me, body["body"], None, body.get("artifacts", []),
                                     body.get("client_message_id"), body.get("reply_to"), body.get("mentions", []))
             return status, row, {}
@@ -406,7 +414,7 @@ class Org(Artifacts):
         if method == "POST" and rest in (["stop"], ["resume"]):
             room["stopped"] = rest == ["stop"]
             self.tell("room_notice", dict(room_id=room_id, notice="stopped" if room["stopped"] else "resumed", seq=0,
-                                          ts_ms=self.now()), room["pair"])
+                                          ts_ms=self.now()), room["people"])
             return 200, dict(ok=True), {}
         if rest[:1] == ["agents"]:
             return self.seat_route(method, room_id, room, rest[1:], body)
@@ -430,7 +438,7 @@ class Org(Artifacts):
             row["history"] = body.get("history", row["history"])
         elif method == "DELETE":
             row.update(state="removed", removed_at=self.now(), removed_by=self.uid(me))
-        self.tell("dm_updated", dict(room_id=room_id, change="agents"), room["pair"])
+        self.tell("dm_updated", dict(room_id=room_id, change="agents"), room["people"])
         return 200, row, {}
 
     def seat(self, room_id, owner, agent, history, state, host_id=None):
@@ -442,7 +450,7 @@ class Org(Artifacts):
             host_managed=self.hosts.get(host_id, {}).get("managed", False), agent_name=agent, history=history,
             from_seq=0 if history == "all" else self.last_seq, state=state, created_at=self.now(),
             removed_at=None, removed_by=None)
-        self.tell("dm_updated", dict(room_id=room_id, change="agents"), self.rooms[room_id]["pair"])
+        self.tell("dm_updated", dict(room_id=room_id, change="agents"), self.rooms[room_id]["people"])
         return row
 
     # ---- what the others do, and what goes wrong
@@ -451,11 +459,15 @@ class Org(Artifacts):
         done = self.artifact_control(what, ask)
         if done is not None:
             return done
+        if what == "room":
+            people = tuple(ask.get("people", ("alice", "bob", "carol")))
+            return dict(room_id=self.make_room(f"room_{ask['name']}", people, ask["name"]))
         if what == "say":
             user, to = ask.get("from", "bob"), ask.get("to", self.me)
             if "owner" in ask:
                 user = ask["owner"]
-            room_id = self.room_of(user, to, make=True) if "owner" not in ask else self.room_of(self.me, ask["with"])
+            room_id = ask.get("room") or (
+                self.room_of(user, to, make=True) if "owner" not in ask else self.room_of(self.me, ask["with"]))
             bodies = ask.get("bodies") or [ask.get("body", "hello")]
             # "ts_ms" is the time of the first, and "step_ms" what lies between two.
             times = [ask["ts_ms"] + ask.get("step_ms", 0) * n if "ts_ms" in ask else None for n in range(len(bodies))]
@@ -593,6 +605,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.hang_up()
         if (self.command, path) == ("GET", "/v1/events"):
             return self.stream()
+        parts = path.strip("/").split("/")
+        if self.command == "GET" and parts[:2] == ["v1", "rooms"] and parts[3:] == ["events"]:
+            return self.stream(parts[2])
         with org.changed:
             fault = org.fault(self.command, path)
             if fault and not fault.get("after"):
@@ -613,16 +628,21 @@ class Handler(BaseHTTPRequestHandler):
 
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = handle_request
 
-    def stream(self):
+    def stream(self, room_id=None):
+        """What happens in the organization, or what is said in one of its rooms."""
         org = self.org
         with org.changed:
             if org.dismissed or self.headers.get("Authorization") != f"Bearer {org.access}":
                 return self.reply(401, dict(error="user_inactive" if org.dismissed else "unauthorized"))
-            if "org_events" not in org.capabilities:
+            if "org_events" not in org.capabilities and room_id is None:
                 return self.reply(404, dict(error="not_found"))
-            org.streams += 1
+            try:
+                room = room_id and org.room_for(room_id, org.me)
+            except Refused as refused:
+                return self.reply(refused.status, refused.body)
+            org.streams += room is None
             turn, ended = org.turn, org.ended
-            place = int(self.headers.get("Last-Event-ID") or len(org.events))
+            place = int(self.headers.get("Last-Event-ID") or (0 if room else len(org.events)))
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Connection", "close")
@@ -631,13 +651,18 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.wfile.write(f"id: {place}\n: connected\n\n".encode())
             self.wfile.flush()
+            def coming():
+                if room is None:
+                    return org.events[place:]
+                return [(row["seq"], "message", row, None) for row in room["messages"] if row["seq"] > place]
             while True:
                 with org.changed:
                     over = lambda: org.away or org.dismissed or org.turn != turn or org.ended != ended
-                    org.changed.wait_for(lambda: over() or len(org.events) > place, timeout=10)
+                    org.changed.wait_for(lambda: over() or coming(), timeout=10)
                     if over():
                         return self.hang_up()
-                    news, place = org.events[place:], len(org.events)
+                    news = coming()
+                    place = news[-1][0] if news else place
                 for number, kind, data, to in news:
                     if to is None or org.me in to:
                         self.wfile.write(f"id: {number}\nevent: {kind}\ndata: {json.dumps(data)}\n\n".encode())

@@ -97,14 +97,44 @@ pub(super) fn readers_to_json(readers: &[ArtifactReader]) -> Value {
     readers.iter().map(|reader| json!({"user_id": reader.user.wire(), "display_name": reader.name, "role": reader.role.wire()})).collect()
 }
 
-pub(super) fn role_word(role: ArtifactRole) -> &'static str {
-    role.wire()
-}
-
 /// What everybody the artifact is open to may do. Before servers said so,
 /// they could change it.
-pub(super) fn audience_role(row: &Object) -> ArtifactRole {
+fn audience_role(row: &Object) -> ArtifactRole {
     if row.contains_key("scope_role") { ArtifactRole::read(&string(row, "scope_role")) } else { ArtifactRole::Edit }
+}
+
+/// What the person asking may do. Nothing where nobody says so, and where
+/// they cannot even read it any more.
+fn my_role(row: &Object) -> Option<ArtifactRole> {
+    row.get("my_role").and_then(Value::as_str).map(ArtifactRole::read)
+}
+
+/// What an artifact says of its sharing beside its scope and those named.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct Rights {
+    pub audience_role: ArtifactRole,
+    pub revision: u64,
+    pub can_manage: bool,
+    pub my_role: Option<ArtifactRole>,
+}
+
+impl Rights {
+    pub fn of(artifact: &Object) -> Self {
+        let row = artifact.get("sharing").and_then(Value::as_object).unwrap_or(artifact);
+        Self {
+            audience_role: audience_role(row),
+            revision: number(row, "sharing_revision"),
+            can_manage: boolean(row, "can_manage"),
+            my_role: my_role(row),
+        }
+    }
+
+    pub fn to_json(&self) -> Value {
+        let mine = self.my_role.map(|role| if role == ArtifactRole::Owner { "owner" } else { role.wire() });
+        json!({
+            "scope_role": self.audience_role.wire(), "sharing_revision": self.revision, "can_manage": self.can_manage, "my_role": mine,
+        })
+    }
 }
 
 /// `GET /v1/artifacts/{id}/sharing`.
@@ -119,7 +149,8 @@ pub struct Sharing {
     pub readers: Vec<ArtifactReader>,
     pub revision: u64,
     pub can_manage: bool,
-    pub my_role: ArtifactRole,
+    /// None: the person asking cannot read it any more.
+    pub my_role: Option<ArtifactRole>,
 }
 
 /// Nothing where nobody could say who can read it.
@@ -133,7 +164,7 @@ pub fn parse_sharing(row: &Object) -> Option<Sharing> {
         owner,
         revision: number(row, "sharing_revision"),
         can_manage: boolean(row, "can_manage"),
-        my_role: ArtifactRole::read(&string(row, "my_role")),
+        my_role: my_role(row),
     })
 }
 

@@ -1,0 +1,18 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms/room_alice_bob/messages",
+    "body": {
+      "body": "Hello",
+      "from_agent": "agent-unseated"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "agent_seat_required",
+      "message": "from_agent must be an agent of this Host that sits in the room"
+    }
+  }
+}

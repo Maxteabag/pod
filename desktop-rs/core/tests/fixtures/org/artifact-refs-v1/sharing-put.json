@@ -4,7 +4,7 @@
     "method": "PUT",
     "path": "/v1/artifacts/art_podcast/sharing",
     "body": {
-      "scope": "group:release",
+      "scope": "private",
       "scope_role": "view",
       "members": [
         {
@@ -12,11 +12,11 @@
           "role": "edit"
         },
         {
-          "user_id": "usr_carol",
+          "user_id": "usr_dave",
           "role": "view"
         }
       ],
-      "expected_sharing_revision": 4
+      "expected_sharing_revision": 1
     }
   },
   "response": {
@@ -24,7 +24,7 @@
     "body": {
       "artifact_id": "art_podcast",
       "owner_user_id": "usr_alice",
-      "scope": "group:release",
+      "scope": "private",
       "scope_role": "view",
       "members": [
         {
@@ -33,14 +33,16 @@
           "role": "edit"
         },
         {
-          "user_id": "usr_carol",
-          "display_name": "carol",
+          "user_id": "usr_dave",
+          "display_name": "dave",
           "role": "view"
         }
       ],
-      "sharing_revision": 5,
+      "sharing_revision": 2,
       "can_manage": true,
-      "my_role": "owner"
+      "my_role": "owner",
+      "mode": "members",
+      "shared_count": 2
     }
   }
 }

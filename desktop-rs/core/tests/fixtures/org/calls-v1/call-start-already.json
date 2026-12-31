@@ -1,0 +1,18 @@
+{
+  "as": "bob-desktop",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms/room_bob_dave/calls",
+    "body": {
+      "media": "audio",
+      "client_nonce": "example-6"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": "already_in_call",
+      "message": "you are in another call"
+    }
+  }
+}

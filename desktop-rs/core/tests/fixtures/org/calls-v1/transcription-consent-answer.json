@@ -1,0 +1,23 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/me/transcription-consent",
+    "body": {
+      "answer": "always",
+      "text_version": 1
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "answer": "always",
+      "text_version": 1,
+      "current_text_version": 1,
+      "locality": "local",
+      "answered_at": 1767225600000,
+      "available": true,
+      "reason": null
+    }
+  }
+}

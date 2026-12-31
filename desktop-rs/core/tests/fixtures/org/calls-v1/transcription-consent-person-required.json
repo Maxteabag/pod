@@ -1,0 +1,18 @@
+{
+  "as": "alice-host-session",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/me/transcription-consent",
+    "body": {
+      "answer": "always",
+      "text_version": 1
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "person_required",
+      "message": "only a person's own app can do this"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "to": [
+    "bob",
+    "bob-host",
+    "carol"
+  ],
+  "stream": "/v1/events",
+  "event": "artifact_access_changed",
+  "data": {
+    "org_id": "org_alpha",
+    "artifact_id": "art_podcast",
+    "access": "none",
+    "sharing_revision": 5,
+    "ts_ms": 1767225600000
+  }
+}

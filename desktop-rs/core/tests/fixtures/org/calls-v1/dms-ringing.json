@@ -1,0 +1,52 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/dms"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "dms": [
+        {
+          "room_id": "room_alice_bob",
+          "kind": "dm",
+          "org_id": "org_alpha",
+          "peer": {
+            "user_id": "usr_alice",
+            "kind": "human",
+            "display_name": "alice",
+            "avatar_url": null,
+            "status": "active"
+          },
+          "last_message": null,
+          "last_read_seq": 0,
+          "unread": 0,
+          "writable": true,
+          "stopped": false,
+          "max_hops": 2,
+          "settings": {
+            "muted_until": null,
+            "notify": "all",
+            "calls": "ring",
+            "transcribe": "default"
+          },
+          "agents": [],
+          "active_call": {
+            "org_id": "org_alpha",
+            "room_id": "room_alice_bob",
+            "call_id": "call_first",
+            "state": "ringing",
+            "media": "video",
+            "caller_user_id": "usr_alice",
+            "expires_at": 1767225645000,
+            "transcript_state": "off",
+            "revision": 1
+          },
+          "notices": [],
+          "last_activity_ms": 1767225600000
+        }
+      ]
+    }
+  }
+}
