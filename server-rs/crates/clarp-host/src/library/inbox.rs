@@ -144,6 +144,15 @@ pub(super) struct SelectedInboxPage {
     pub(super) total: usize,
 }
 
+/// An artifact that asks for something, as whoever looks is shown it: whose it is, and how much
+/// that presses.
+type Asking<'a> = (
+    &'a Arc<Member>,
+    &'a Arc<View>,
+    Cow<'a, Artifact>,
+    &'static str,
+);
+
 pub(super) fn select_inbox_page(
     fleet: &Fleet,
     side: Side,
@@ -155,7 +164,7 @@ pub(super) fn select_inbox_page(
     if cursor.chars().count() > 2048 {
         return Err(InboxCursorError::Invalid);
     }
-    let mut shown: Vec<(&Arc<Member>, &Arc<View>, Cow<'_, Artifact>, &'static str)> = fleet
+    let mut shown: Vec<Asking<'_>> = fleet
         .0
         .iter()
         .flat_map(|(member, view)| {

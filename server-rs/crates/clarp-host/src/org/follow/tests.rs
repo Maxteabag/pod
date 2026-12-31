@@ -481,7 +481,7 @@ async fn an_agent_follows_what_it_may_read_and_only_the_owner_has_another_follow
             .await,
     );
     let anns = anns["subscription"].clone();
-    assert_eq!(scene.followed(HERS).await, [hers.clone()]);
+    assert_eq!(scene.followed(HERS).await, std::slice::from_ref(&hers));
     assert_eq!(scene.followed("").await.len(), 2);
     // Told once more it takes the new words, and is the same one.
     let again = scene

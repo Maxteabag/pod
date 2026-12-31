@@ -144,12 +144,12 @@ pub(super) fn to_save(rest: &[String], address: &str, artifact: &Value) -> ToolA
         path: format!("{address}/media/{}", path_segment(media_id)),
     };
     ToolAnswer {
-        save: Some(Save {
+        save: Some(Box::new(Save {
             output: parsed.option("--output").unwrap_or_default().to_owned(),
             folder: all,
             force: parsed.flags.contains("--force"),
             files: files.into_iter().map(file).collect(),
-        }),
+        })),
         ..refused("this tool is older than its Host and cannot save files. Nothing was saved.")
     }
 }

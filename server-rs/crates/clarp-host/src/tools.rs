@@ -73,11 +73,11 @@ pub struct ToolAnswer {
     /// Files the tool is to write where it was called, and to answer with what came of that
     /// instead of all this. A tool that knows nothing of it ends with what stands beside it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub save: Option<Save>,
+    pub save: Option<Box<Save>>,
     /// There may be more to come: the tool prints this at once, and asks again. A tool that knows
     /// nothing of it ends with what stands beside it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub on: Option<On>,
+    pub on: Option<Box<On>>,
 }
 
 /// What a tool prints that goes on, and what it is called with from here on.

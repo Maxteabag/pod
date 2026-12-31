@@ -173,7 +173,7 @@ fn saves(line: &[&str], artifact: &Value) -> Result<Save, String> {
     let answer = to_save(&rest, "/orgs/org-alpha/artifacts/art_1", artifact);
     // A tool that is older than this knows only of these.
     assert!(answer.exit == 1 && !answer.stderr.is_empty() && answer.stdout.is_empty());
-    answer.save.ok_or(answer.stderr)
+    answer.save.map(|save| *save).ok_or(answer.stderr)
 }
 
 #[test]

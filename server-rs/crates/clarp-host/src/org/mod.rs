@@ -544,4 +544,5 @@ fn own_membership(config: &OrgConfig, bundle: &PolicyBundle) -> members::Joined 
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;

@@ -44,9 +44,9 @@ fn an_address_is_told_from_what_only_has_its_sign() {
         ("alice@example.test.Next", "[REDACTED:EMAIL]"),
         // An organization may well be called like a scale or a number.
         ("alice@2x.example.test", "[REDACTED:EMAIL]"),
-        ("alice@10x.team", "[REDACTED:EMAIL]"),
+        ("alice@10x.example", "[REDACTED:EMAIL]"),
         ("alice@163.example", "[REDACTED:EMAIL]"),
-        ("alice@xn--bcher-kva.xn--p1ai", "[REDACTED:EMAIL]"),
+        ("alice@xn--bcher-kva.xn--zckzah", "[REDACTED:EMAIL]"),
         ("åse@blåbær.example", "[REDACTED:EMAIL]"),
     ] {
         let done = scrub_egress(text);

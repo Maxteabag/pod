@@ -227,7 +227,7 @@ mod tests {
 
     #[test]
     fn many_changes_in_turns_are_told_from_the_last_one_back() {
-        let who = |at: u64| if at % 2 == 0 { "Bob" } else { "Carol" };
+        let who = |at: u64| if at.is_multiple_of(2) { "Bob" } else { "Carol" };
         let made: Vec<Step> = (1..=250).map(|at| step(at, who(at), None, None)).collect();
         let told = steps(&made);
         let lines: Vec<&str> = told.lines().collect();

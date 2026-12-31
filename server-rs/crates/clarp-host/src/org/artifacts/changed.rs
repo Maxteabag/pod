@@ -164,7 +164,7 @@ pub(in crate::org) async fn under(
             from_room: row["source_room_id"].as_str(),
         };
         let followed = to.has(&placed, group.as_deref());
-        Some((id.to_owned(), row["revision"].as_u64()?)).filter(|_| followed)
+        followed.then_some((id.to_owned(), row["revision"].as_u64()?))
     };
     Ok(rows.flatten().filter_map(is_followed).collect())
 }

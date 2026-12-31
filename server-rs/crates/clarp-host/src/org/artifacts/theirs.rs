@@ -367,8 +367,8 @@ impl Found {
         made
     }
 
-    /// Whether it is for this member still. Where it is not, nothing of it stays.
-    async fn is_still_there(self, app: &App) -> Result<(), OrgRefusal> {
+    /// Reads it once more. Where it is not for this member any longer, nothing of it stays.
+    async fn read_again(self, app: &App) -> Result<(), OrgRefusal> {
         let meant = Meant {
             org: self.org,
             id: self.id,
@@ -589,12 +589,12 @@ pub(super) async fn by_itself(
             return Ok(());
         }
         match found.settle(app, edit, How::Again).await {
-            Err(why) if why.no_access() => return found.is_still_there(app).await,
+            Err(why) if why.no_access() => return found.read_again(app).await,
             settled => settled?,
         }
     }
     if heard == Some(ANY) {
-        found.is_still_there(app).await
+        found.read_again(app).await
     } else {
         Ok(())
     }

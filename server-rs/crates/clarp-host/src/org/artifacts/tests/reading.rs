@@ -295,7 +295,7 @@ async fn a_refused_file_has_its_artifact_looked_at_again() {
         scene.host.asks(Method::GET, &path, Value::Null).await
     };
     assert_eq!(gets(&one).await.0, 200);
-    assert_eq!(scene.kept_in("media"), [one.clone()]);
+    assert_eq!(scene.kept_in("media"), std::slice::from_ref(&one));
     scene.org.shares("usr-bob", &id, "private", &[]);
     for file in [&other, &one] {
         let (status, said) = gets(file).await;

@@ -176,11 +176,11 @@ pub(super) fn watched(rest: &[String], waited: u64, answer: &Value) -> ToolAnswe
         exit: 1,
         stdout: stdout.clone(),
         stderr: format!("{stderr}{older} {}\n", argv.join(" ")),
-        on: Some(On {
+        on: Some(Box::new(On {
             argv,
             stdout,
             stderr,
-        }),
+        })),
         ..ToolAnswer::default()
     }
 }
