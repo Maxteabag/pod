@@ -1,3 +1,4 @@
+use axum::http::StatusCode;
 use org_core::{ApiError, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -50,4 +51,18 @@ pub(super) fn authorize_room(
         stopped,
         is_guest: principal.is_external_guest() || guest == Some(true),
     })
+}
+
+/// Whether the caller is let into the room. `None` where there is no such room.
+pub fn may_enter(
+    conn: &Connection,
+    principal: &Principal,
+    room_id: &str,
+) -> Result<Option<bool>, ApiError> {
+    match authorize_room(conn, principal, room_id) {
+        Ok(_) => Ok(Some(true)),
+        Err(err) if err.status == StatusCode::FORBIDDEN => Ok(Some(false)),
+        Err(err) if err.status == StatusCode::NOT_FOUND => Ok(None),
+        Err(err) => Err(err),
+    }
 }

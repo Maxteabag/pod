@@ -1,3 +1,4 @@
+pub mod artifacts;
 pub mod audit;
 pub mod auth;
 pub mod control;
@@ -5,8 +6,10 @@ pub mod crypto;
 pub mod db;
 pub mod desk_cards;
 pub mod error;
+pub mod events;
 pub mod group_slug;
 pub mod hub;
+pub mod media;
 pub mod models;
 pub mod net;
 
@@ -75,6 +78,10 @@ pub struct AppState {
     pub http_client: reqwest::Client,
     pub edge_work: Arc<tokio::sync::Notify>,
     pub room_events: Arc<RoomEventHub>,
+    /// Rung after a commit that added to the log of events. It wakes the streams of this process;
+    /// what there is to tell, they read from the log.
+    pub org_events: Arc<tokio::sync::watch::Sender<()>>,
+    pub media: Arc<media::MediaStore>,
     /// Strictly `false` in production; enabled only in explicit local-mock tests.
     pub allow_loopback_outbound: bool,
 }
@@ -175,6 +182,10 @@ impl AppState {
             Ok((org_id, org_name, plain_bootstrap))
         })?;
 
+        let media = match data_dir {
+            Some(dir) => media::MediaStore::open(dir)?,
+            None => media::MediaStore::temporary(),
+        };
         let http_client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(30))
             .redirect(reqwest::redirect::Policy::none())
@@ -192,6 +203,8 @@ impl AppState {
             http_client,
             edge_work: Arc::new(tokio::sync::Notify::new()),
             room_events: Arc::new(RoomEventHub::new()),
+            org_events: Arc::default(),
+            media: Arc::new(media),
             allow_loopback_outbound: false,
         };
 

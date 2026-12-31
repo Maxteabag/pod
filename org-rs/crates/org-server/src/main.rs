@@ -123,6 +123,10 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // With port 0 the system chose one, and whoever started this has to be told which.
+    let listen_addr = listener
+        .local_addr()
+        .map_or(listen_addr, |bound| bound.to_string());
 
     // Keep platform-injected credentials out of process arguments and logs.
     // The CLI flag remains available for existing deployments.

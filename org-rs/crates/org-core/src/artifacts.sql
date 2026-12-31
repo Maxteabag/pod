@@ -1,0 +1,51 @@
+-- What an artifact is, and what it was at each revision before.
+CREATE TABLE IF NOT EXISTS artifact_revisions (
+    artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    content TEXT NOT NULL,
+    media_id TEXT,
+    sha256 TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    updated_by TEXT NOT NULL,
+    PRIMARY KEY (artifact_id, revision)
+);
+
+-- The bytes are kept once, under their SHA-256. Sent as another type they get another ID, so that
+-- nobody decides for others what the same bytes are taken for.
+CREATE TABLE IF NOT EXISTS media_blobs (
+    id TEXT PRIMARY KEY,
+    sha256 TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    content_type TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE (sha256, content_type)
+);
+
+-- Who sent them. A runner is not among the users.
+CREATE TABLE IF NOT EXISTS media_uploads (
+    media_id TEXT NOT NULL REFERENCES media_blobs(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL,
+    PRIMARY KEY (media_id, user_id)
+);
+
+-- The artifacts that show them, or did at an earlier revision.
+CREATE TABLE IF NOT EXISTS artifact_media (
+    media_id TEXT NOT NULL REFERENCES media_blobs(id) ON DELETE CASCADE,
+    artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+    PRIMARY KEY (media_id, artifact_id)
+);
+
+-- What happened, in the order it was committed. A place in it is what a client sends as
+-- Last-Event-ID, so a number is never used again.
+CREATE TABLE IF NOT EXISTS org_events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_type TEXT NOT NULL,
+    artifact_id TEXT REFERENCES artifacts(id) ON DELETE CASCADE,
+    room_id TEXT REFERENCES rooms(id) ON DELETE CASCADE,
+    message_seq INTEGER UNIQUE,
+    data_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS events_by_room ON org_events(room_id, event_type, seq);

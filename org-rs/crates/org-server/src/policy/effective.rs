@@ -22,6 +22,7 @@ pub(super) fn router() -> Router<AppState> {
     Router::new()
         .route("/v1/effective-catalog", get(get_effective_catalog))
         .route("/v1/bundle", get(get_bundle))
+        .route("/v1/policy/bundle", get(get_bundle))
 }
 
 pub(crate) fn scope_applies_to_principal(principal: &Principal, scope: &str) -> bool {
@@ -165,7 +166,7 @@ fn normalize_etag(s: &str) -> &str {
     s.trim_matches('"')
 }
 
-fn etag_matches(if_none_match: &str, etag: &str) -> bool {
+pub(crate) fn etag_matches(if_none_match: &str, etag: &str) -> bool {
     let target = normalize_etag(etag);
     if_none_match
         .split(',')

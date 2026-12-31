@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 use tokio::sync::broadcast;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -21,23 +21,23 @@ impl RoomEventHub {
         Self::default()
     }
 
-    fn sender_for(&self, room_id: &str) -> broadcast::Sender<RoomSseEvent> {
-        let mut guard = self
-            .channels
+    fn channels(&self) -> MutexGuard<'_, HashMap<String, broadcast::Sender<RoomSseEvent>>> {
+        self.channels
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        guard
-            .entry(room_id.to_string())
-            .or_insert_with(|| broadcast::channel(256).0)
-            .clone()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub fn subscribe(&self, room_id: &str) -> broadcast::Receiver<RoomSseEvent> {
-        self.sender_for(room_id).subscribe()
+        self.channels()
+            .entry(room_id.to_string())
+            .or_insert_with(|| broadcast::channel(256).0)
+            .subscribe()
     }
 
+    /// Reaches whoever listens now. A room that nobody ever listened to takes no memory.
     pub fn publish(&self, room_id: &str, event: RoomSseEvent) {
-        let tx = self.sender_for(room_id);
-        let _ = tx.send(event);
+        if let Some(room) = self.channels().get(room_id) {
+            let _ = room.send(event);
+        }
     }
 }

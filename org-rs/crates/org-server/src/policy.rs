@@ -9,7 +9,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-pub(crate) use effective::{resolve_modules, scope_applies_to_principal};
+pub(crate) use effective::{etag_matches, resolve_modules, scope_applies_to_principal};
 use org_core::{
     bump_policy_revision_conn, classification_rank, current_policy_revision_conn, get_meta_conn,
     now_ms, record_audit, set_meta_conn, ApiError, AppState, GroupPolicy, OrgPolicy, Principal,

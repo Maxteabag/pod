@@ -423,6 +423,10 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
         "ALTER TABLE mcp_servers ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE runners ADD COLUMN enrollment_expires_at INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE runners ADD COLUMN revoked INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE artifacts ADD COLUMN revision INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE artifacts ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE artifacts ADD COLUMN updated_by TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE artifacts ADD COLUMN media_id TEXT",
     ];
     for sql in alters {
         match conn.execute(sql, []) {
@@ -498,10 +502,37 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
              WHERE group_slug IS NULL AND user_id IN (SELECT id FROM users WHERE active=0);",
         )?;
     }
+    tx.execute_batch(include_str!("artifacts.sql"))?;
+    first_revisions(&tx)?;
     tx.execute_batch(include_str!("lifecycle.sql"))?;
     tx.execute_batch(include_str!("promotion.sql"))?;
     tx.execute_batch(include_str!("front_desk.sql"))?;
     tx.commit()?;
+    Ok(())
+}
+
+/// An artifact from before there were revisions is at its first, by whoever made it.
+fn first_revisions(conn: &Connection) -> Result<(), ApiError> {
+    let old = conn
+        .prepare("SELECT 1 FROM artifacts WHERE updated_at = 0")?
+        .exists([])?;
+    if old {
+        // A front desk loses what somebody changed. Nobody changes anything here, so the trigger
+        // is taken away for as long as this takes. `front_desk.sql` puts it back.
+        conn.execute_batch(
+            "DROP TRIGGER IF EXISTS withdraw_desk_publication;
+             UPDATE artifacts SET updated_at = created_at, updated_by = owner_user_id
+             WHERE updated_at = 0;",
+        )?;
+    }
+    conn.execute(
+        "INSERT INTO artifact_revisions (artifact_id, revision, title, summary, content_type,
+                                         content, media_id, sha256, updated_at, updated_by)
+         SELECT id, revision, title, summary, content_type, content, media_id, sha256, updated_at,
+                updated_by
+         FROM artifacts WHERE id NOT IN (SELECT artifact_id FROM artifact_revisions)",
+        [],
+    )?;
     Ok(())
 }
 
@@ -610,6 +641,48 @@ mod tests {
             assert_eq!(approver("approved").as_deref(), Some(UNKNOWN_DEVICE));
             assert_eq!(approver("provisioned"), None);
         }
+    }
+
+    #[test]
+    fn artifacts_from_before_get_their_first_revision() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA_SQL).unwrap();
+        conn.execute_batch(include_str!("front_desk.sql")).unwrap();
+        conn.execute_batch(
+            "INSERT INTO users(id,email,display_name,role,created_at)
+                 VALUES ('u','u@example.test','U','member',1);
+             INSERT INTO groups(id,slug,name,created_at) VALUES ('g','team','Team',1);
+             INSERT INTO group_members(group_id,user_id) VALUES ('g','u');
+             INSERT INTO artifacts(id,title,summary,content_type,content,sha256,scope,
+                                   owner_user_id,created_at)
+                 VALUES ('a','Plan','why','text/markdown','one','hash','group:team','u',5);
+             INSERT INTO front_desks(id,group_id,owner_user_id,accepted) VALUES ('d','g','u',1);
+             INSERT INTO desk_publications(desk_id,artifact_id,title,content,sha256)
+                 VALUES ('d','a','Plan','one','hash');",
+        )
+        .unwrap();
+        let row = |sql: &str| -> String { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        let published = "SELECT CAST(COUNT(*) AS TEXT) FROM desk_publications";
+        for _ in 0..2 {
+            run_migrations(&conn).unwrap();
+            assert_eq!(
+                row("SELECT json_array(revision,updated_at,updated_by,media_id) FROM artifacts"),
+                r#"[1,5,"u",null]"#
+            );
+            assert_eq!(
+                row(
+                    "SELECT json_group_array(json_array(artifact_id,revision,title,summary,
+                         content_type,content,media_id,sha256,updated_at,updated_by))
+                     FROM artifact_revisions"
+                ),
+                r#"[["a",1,"Plan","why","text/markdown","one",null,"hash",5,"u"]]"#
+            );
+            // Nobody changed what a front desk was given.
+            assert_eq!(row(published), "1");
+        }
+        conn.execute("UPDATE artifacts SET content = 'two'", [])
+            .unwrap();
+        assert_eq!(row(published), "0");
     }
 
     #[test]

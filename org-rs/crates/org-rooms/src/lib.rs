@@ -1,15 +1,17 @@
 mod access;
 mod events;
 
+pub use access::may_enter;
 use access::{authorize_room, can_access};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+pub use events::artifact_changed;
 use events::stream_events;
 use org_core::{
-    auth::Session, canonical_json_bytes, now_ms, record_audit, ApiError, AppState, Principal,
-    RoomSseEvent,
+    auth::Session, canonical_json_bytes, events::record_room_notice, now_ms, record_audit,
+    ApiError, AppState, Principal, RoomSseEvent,
 };
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -244,8 +246,9 @@ async fn create_room(
                 "max_hops": req.max_hops,
             }),
         )?;
-        Ok(())
+        record_room_notice(conn, &state.org_id, &room_id, "created", None, now)
     })?;
+    state.org_events.send_replace(());
 
     Ok((
         StatusCode::CREATED,
@@ -385,6 +388,7 @@ async fn post_message(
             "UPDATE room_messages SET org_signature = ?1 WHERE seq = ?2",
             params![org_signature, seq],
         )?;
+        record_room_notice(conn, &state.org_id, &room_id, "message", Some(seq), ts_ms)?;
 
         Ok(RoomMessage {
             id,
@@ -413,6 +417,7 @@ async fn post_message(
             data: event_data,
         },
     );
+    state.org_events.send_replace(());
 
     Ok((StatusCode::CREATED, Json(message)))
 }
@@ -462,6 +467,7 @@ async fn stop_room(
             "allowed",
             &json!({ "room_id": room_id, "stopped": true }),
         )?;
+        record_room_notice(conn, &state.org_id, &room_id, "stopped", None, now)?;
         Ok((last_seq, principal.user_id))
     })?;
 
@@ -478,6 +484,7 @@ async fn stop_room(
             }),
         },
     );
+    state.org_events.send_replace(());
 
     Ok(Json(json!({
         "ok": true,
@@ -505,8 +512,9 @@ async fn resume_room(
             "allowed",
             &json!({ "room_id": room_id, "stopped": false }),
         )?;
-        Ok(())
+        record_room_notice(conn, &state.org_id, &room_id, "resumed", None, now_ms())
     })?;
+    state.org_events.send_replace(());
 
     Ok(Json(json!({
         "ok": true,
@@ -535,6 +543,9 @@ async fn get_peer_card(
             "open_room_protocol_v1",
             "mcp_gateway",
             "artifacts",
+            "artifact_revisions",
+            "media",
+            "org_events",
             "signed_bundles"
         ]
     })))

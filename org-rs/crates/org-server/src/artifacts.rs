@@ -1,16 +1,215 @@
+//! Artifacts of the organization. Each change makes a new revision, from the one its writer saw,
+//! and the earlier ones stay readable.
+use crate::media::{self, Media};
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::header::{ETAG, IF_MATCH};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use org_core::{now_ms, record_audit, sha256_hex, ApiError, AppState, Principal};
-use rusqlite::{params, Connection, OptionalExtension};
-use serde::Deserialize;
+use org_core::auth::Session;
+use org_core::events::{record_artifact, ARTIFACT_CREATED, ARTIFACT_UPDATED};
+use org_core::{artifacts, now_ms, record_audit, sha256_hex, ApiError, AppState, Principal};
+use rusqlite::{params, Connection, OptionalExtension, Row};
+use serde::{Deserialize, Deserializer};
 use serde_json::{json, Value};
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/v1/artifacts", get(list_artifacts).post(create_artifact))
-        .route("/v1/artifacts/{id}", get(get_artifact))
+        .route("/v1/artifacts/{id}", get(get_artifact).put(update_artifact))
+        .route("/v1/artifacts/{id}/revisions", get(list_revisions))
+        .route("/v1/artifacts/{id}/revisions/{rev}", get(get_revision))
+}
+
+const TEXT: &str = "text/markdown";
+
+/// An artifact as it is, or as it was at one of its revisions.
+struct Artifact {
+    id: String,
+    scope: String,
+    owner_user_id: String,
+    source_room_id: Option<String>,
+    source_agent: Option<String>,
+    created_at: i64,
+    revision: u64,
+    title: String,
+    summary: String,
+    content_type: String,
+    content: String,
+    media_id: Option<String>,
+    sha256: String,
+    updated_at: i64,
+    updated_by: String,
+}
+
+/// The columns of an [`Artifact`]: `a` is the artifact, and `r` is where to take a revision from.
+fn columns(r: &str) -> String {
+    format!(
+        "a.id, a.scope, a.owner_user_id, a.source_room_id, a.source_agent, a.created_at,
+         {r}.revision, {r}.title, {r}.summary, {r}.content_type, {r}.content, {r}.media_id,
+         {r}.sha256, {r}.updated_at, {r}.updated_by"
+    )
+}
+
+impl Artifact {
+    fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get(0)?,
+            scope: row.get(1)?,
+            owner_user_id: row.get(2)?,
+            source_room_id: row.get(3)?,
+            source_agent: row.get(4)?,
+            created_at: row.get(5)?,
+            revision: row.get(6)?,
+            title: row.get(7)?,
+            summary: row.get(8)?,
+            content_type: row.get(9)?,
+            content: row.get(10)?,
+            media_id: row.get(11)?,
+            sha256: row.get(12)?,
+            updated_at: row.get(13)?,
+            updated_by: row.get(14)?,
+        })
+    }
+
+    /// The artifact as it is, if the caller may read it.
+    fn readable(conn: &Connection, principal: &Principal, id: &str) -> Result<Self, ApiError> {
+        let sql = format!("SELECT {} FROM artifacts a WHERE a.id = ?1", columns("a"));
+        let found = conn
+            .query_row(&sql, [id], Self::from_row)
+            .optional()?
+            .ok_or_else(|| ApiError::not_found("artifact_not_found", "artifact not found"))?;
+        if !found.is_readable(conn, principal)? {
+            return Err(ApiError::forbidden(
+                "forbidden",
+                "caller does not have access to this artifact",
+            ));
+        }
+        Ok(found)
+    }
+
+    fn is_readable(&self, conn: &Connection, principal: &Principal) -> Result<bool, ApiError> {
+        artifacts::may_read(conn, principal, &self.id, &self.scope, &self.owner_user_id)
+    }
+
+    /// Whether a file stands for it, for it has no text of its own.
+    fn is_file(&self) -> bool {
+        self.content.is_empty() && self.media_id.is_some()
+    }
+
+    fn etag(&self) -> String {
+        format!("\"{}\"", self.revision)
+    }
+
+    /// Everything but the content.
+    fn described(&self, org_id: &str) -> Value {
+        json!({
+            "artifact_id": self.id,
+            "id": self.id,
+            "org_id": org_id,
+            "title": self.title,
+            "summary": self.summary,
+            "content_type": self.content_type,
+            "media_id": self.media_id,
+            "sha256": self.sha256,
+            "scope": self.scope,
+            "revision": self.revision,
+            "source_room_id": self.source_room_id,
+            "source_agent": self.source_agent,
+            "owner_user_id": self.owner_user_id,
+            "created_at": self.created_at,
+            "created_by": self.owner_user_id,
+            "updated_at": self.updated_at,
+            "updated_by": self.updated_by,
+        })
+    }
+
+    fn whole(self, org_id: &str) -> Value {
+        let mut whole = self.described(org_id);
+        whole["content"] = Value::String(self.content);
+        whole
+    }
+
+    fn answer(self, status: StatusCode, org_id: &str) -> Response {
+        let etag = [(ETAG, self.etag())];
+        (status, etag, Json(self.whole(org_id))).into_response()
+    }
+
+    /// Keeps this revision among the others, and puts it into the log for those who listen.
+    fn record(&self, conn: &Connection, org_id: &str, event_type: &str) -> Result<(), ApiError> {
+        conn.execute(
+            "INSERT INTO artifact_revisions (artifact_id, revision, title, summary, content_type,
+                                             content, media_id, sha256, updated_at, updated_by)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                self.id,
+                self.revision,
+                self.title,
+                self.summary,
+                self.content_type,
+                self.content,
+                self.media_id,
+                self.sha256,
+                self.updated_at,
+                self.updated_by
+            ],
+        )?;
+        let room = self.source_room_id.as_deref();
+        let event = json!({
+            "artifact_id": self.id,
+            "org_id": org_id,
+            "revision": self.revision,
+            "updated_at": self.updated_at,
+            "updated_by": self.updated_by,
+            "title": self.title,
+            "content_type": self.content_type,
+            "media_id": self.media_id,
+            "sha256": self.sha256,
+            "source_room_id": room,
+        });
+        record_artifact(conn, event_type, &self.id, room, &event)
+    }
+
+    /// Opens the files it shows to its readers: the one beside the text, and those the text
+    /// names. Whoever wrote the text can only show what they may read themselves.
+    fn show_files(&self, conn: &Connection, writer: &Principal) -> Result<(), ApiError> {
+        let mut files = media::named_in(&self.content);
+        files.extend(self.media_id.as_deref());
+        for id in files {
+            if let Some(file) = media::readable(conn, writer, id)? {
+                conn.execute(
+                    "INSERT OR IGNORE INTO artifact_media (media_id, artifact_id) VALUES (?1, ?2)",
+                    [&file.id, &self.id],
+                )?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// An artifact is known by its text or, where it has none, by the file that stands for it.
+fn digest(content: &str, file: Option<&Media>) -> String {
+    match file {
+        Some(file) if content.is_empty() => file.sha256.clone(),
+        _ => sha256_hex(content.as_bytes()),
+    }
+}
+
+fn missing_content() -> ApiError {
+    ApiError::bad_request(
+        "missing_content",
+        "an artifact has content, or a file named by media_id",
+    )
+}
+
+/// The file that somebody wants to show, if they may.
+fn chosen_file(
+    conn: &Connection,
+    principal: &Principal,
+    media_id: &str,
+) -> Result<Media, ApiError> {
+    media::readable(conn, principal, media_id)?.ok_or_else(media::not_found)
 }
 
 #[derive(Debug, Deserialize)]
@@ -18,146 +217,299 @@ struct CreateArtifactRequest {
     title: String,
     #[serde(default)]
     summary: String,
-    #[serde(default = "default_content_type")]
-    content_type: String,
-    content: String,
+    content_type: Option<String>,
+    content: Option<String>,
+    media_id: Option<String>,
     scope: String,
     source_room_id: Option<String>,
     source_agent: Option<String>,
 }
 
-fn default_content_type() -> String {
-    "text/markdown".to_string()
-}
-
-fn can_write_artifact_scope(principal: &Principal, scope: &str) -> Result<(), ApiError> {
-    if scope == "private" {
-        return Ok(());
-    }
-    if scope == "org" {
-        if principal.is_external_guest() {
-            return Err(ApiError::forbidden(
-                "forbidden",
-                "external guests cannot publish org-scoped artifacts",
-            ));
-        }
-        return Ok(());
-    }
-    if let Some(slug) = scope.strip_prefix("group:") {
-        if slug.is_empty() {
-            return Err(ApiError::bad_request(
-                "invalid_scope",
-                "group scope requires a slug",
-            ));
-        }
-        if principal.is_external_guest()
-            || (!principal.is_org_admin() && !principal.is_member_of(slug))
-        {
-            return Err(ApiError::forbidden(
-                "forbidden",
-                "caller is not a member of the target group",
-            ));
-        }
-        return Ok(());
-    }
-    Err(ApiError::bad_request(
-        "invalid_scope",
-        "scope must be private, org, or group:<slug>",
-    ))
-}
-
-fn can_read_artifact(
-    conn: &Connection,
-    principal: &Principal,
-    artifact_id: &str,
-    scope: &str,
-    owner_user_id: &str,
-) -> Result<bool, ApiError> {
-    if scope == "private" {
-        if owner_user_id == principal.user_id {
-            return Ok(true);
-        }
-    } else if scope == "org" {
-        if !principal.is_external_guest() {
-            return Ok(true);
-        }
-    } else if let Some(slug) = scope.strip_prefix("group:") {
-        if !principal.is_external_guest()
-            && (principal.is_org_admin() || principal.is_member_of(slug))
-        {
-            return Ok(true);
-        }
-    }
-
-    // Explicit per-artifact grant (e.g. for external_guest).
-    let granted: i64 = conn.query_row(
-        "SELECT COUNT(1) FROM artifact_grants WHERE artifact_id = ?1 AND user_id = ?2",
-        params![artifact_id, principal.user_id],
-        |r| r.get(0),
-    )?;
-    Ok(granted > 0)
-}
-
 async fn create_artifact(
     State(state): State<AppState>,
-    principal: Principal,
+    session: Session,
     Json(req): Json<CreateArtifactRequest>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
-    can_write_artifact_scope(&principal, &req.scope)?;
-
-    let now = now_ms();
-    let artifact_id = format!("art_{}", uuid::Uuid::new_v4().simple());
-    let sha256 = sha256_hex(req.content.as_bytes());
-
-    state.db.with_conn(|conn| {
+) -> Result<Response, ApiError> {
+    let artifact = session.write(&state.db, |conn, principal| {
+        artifacts::authorize_publish(&principal, &req.scope)?;
         if let Some(slug) = req.scope.strip_prefix("group:") {
-            let exists: i64 = conn.query_row(
-                "SELECT COUNT(1) FROM groups WHERE slug = ?1",
-                params![slug],
-                |r| r.get(0),
-            )?;
-            if exists == 0 {
+            let exists = conn
+                .prepare_cached("SELECT 1 FROM groups WHERE slug = ?1")?
+                .exists([slug])?;
+            if !exists {
                 return Err(ApiError::not_found("group_not_found", "group not found"));
             }
         }
-
+        // Its changes will be told in the room, so only somebody in the room can name it. A room
+        // that is not of this organization says no more than where the artifact came from.
+        if let Some(room) = &req.source_room_id {
+            if org_rooms::may_enter(conn, &principal, room)? == Some(false) {
+                return Err(ApiError::forbidden(
+                    "room_forbidden",
+                    "caller does not have access to the source room",
+                ));
+            }
+        }
+        let file = match &req.media_id {
+            Some(id) => Some(chosen_file(conn, &principal, id)?),
+            None if req.content.is_none() => return Err(missing_content()),
+            None => None,
+        };
+        let content = req.content.unwrap_or_default();
+        let content_type = req.content_type.unwrap_or_else(|| match &file {
+            Some(file) if content.is_empty() => file.content_type.clone(),
+            _ => TEXT.to_string(),
+        });
+        let now = now_ms();
+        let artifact = Artifact {
+            id: format!("art_{}", uuid::Uuid::new_v4().simple()),
+            scope: req.scope,
+            owner_user_id: principal.user_id.clone(),
+            source_room_id: req.source_room_id,
+            source_agent: req.source_agent,
+            created_at: now,
+            revision: 1,
+            title: req.title.trim().to_string(),
+            summary: req.summary,
+            content_type,
+            sha256: digest(&content, file.as_ref()),
+            content,
+            media_id: req.media_id,
+            updated_at: now,
+            updated_by: principal.user_id.clone(),
+        };
         conn.execute(
-            "INSERT INTO artifacts (id, title, summary, content_type, content, sha256, scope, owner_user_id, source_room_id, source_agent, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            "INSERT INTO artifacts (id, title, summary, content_type, content, sha256, scope,
+                                    owner_user_id, source_room_id, source_agent, created_at,
+                                    revision, updated_at, updated_by, media_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
             params![
-                artifact_id,
-                req.title.trim(),
-                req.summary,
-                req.content_type,
-                req.content,
-                sha256,
-                req.scope,
-                principal.user_id,
-                req.source_room_id,
-                req.source_agent,
-                now
+                artifact.id,
+                artifact.title,
+                artifact.summary,
+                artifact.content_type,
+                artifact.content,
+                artifact.sha256,
+                artifact.scope,
+                artifact.owner_user_id,
+                artifact.source_room_id,
+                artifact.source_agent,
+                artifact.created_at,
+                artifact.revision,
+                artifact.updated_at,
+                artifact.updated_by,
+                artifact.media_id
             ],
         )?;
-
+        artifact.show_files(conn, &principal)?;
+        artifact.record(conn, &state.org_id, ARTIFACT_CREATED)?;
         record_audit(
             conn,
             Some(&principal.user_id),
             "artifact.create",
-            &artifact_id,
+            &artifact.id,
             "success",
-            &json!({"scope": req.scope, "sha256": sha256}),
+            &json!({"scope": artifact.scope, "sha256": artifact.sha256}),
         )?;
-        Ok(())
+        Ok(artifact)
     })?;
+    state.org_events.send_replace(());
+    Ok(artifact.answer(StatusCode::CREATED, &state.org_id))
+}
 
-    Ok((
-        StatusCode::CREATED,
-        Json(json!({
-            "artifact_id": artifact_id,
-            "sha256": sha256,
-            "created_at": now,
-        })),
-    ))
+#[derive(Debug, Deserialize)]
+struct UpdateArtifactRequest {
+    title: Option<String>,
+    summary: Option<String>,
+    content_type: Option<String>,
+    content: Option<String>,
+    /// `null` takes the file away. Left out, the file stays.
+    #[serde(default, deserialize_with = "present")]
+    media_id: Option<Option<String>>,
+    /// Cannot be changed. It is read to say so.
+    scope: Option<String>,
+    expected_revision: Option<u64>,
+}
+
+/// Tells `null` from a field that is not there.
+fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(d: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
+
+impl UpdateArtifactRequest {
+    fn changes_nothing(&self) -> bool {
+        self.title.is_none()
+            && self.summary.is_none()
+            && self.content_type.is_none()
+            && self.content.is_none()
+            && self.media_id.is_none()
+    }
+
+    /// The revision that follows `before`.
+    fn applied_to(
+        self,
+        before: Artifact,
+        conn: &Connection,
+        writer: &Principal,
+    ) -> Result<Artifact, ApiError> {
+        let new_file = self.media_id.is_some();
+        let file = match self.media_id {
+            Some(Some(id)) => Some(chosen_file(conn, writer, &id)?),
+            Some(None) => None,
+            None => match &before.media_id {
+                Some(id) => media::load(conn, id)?,
+                None => None,
+            },
+        };
+        if before.is_file() && file.is_none() && self.content.is_none() {
+            return Err(missing_content());
+        }
+        let was_file = before.is_file();
+        let content = self.content.unwrap_or(before.content);
+        let is_file = content.is_empty() && file.is_some();
+        // A text in place of a file is not of the type of the file, nor the other way round.
+        let content_type = self.content_type.unwrap_or_else(|| match &file {
+            Some(file) if is_file && (new_file || !was_file) => file.content_type.clone(),
+            _ if was_file && !is_file => TEXT.to_string(),
+            _ => before.content_type,
+        });
+        Ok(Artifact {
+            revision: before.revision + 1,
+            title: self
+                .title
+                .map_or(before.title, |title| title.trim().to_string()),
+            summary: self.summary.unwrap_or(before.summary),
+            content_type,
+            sha256: digest(&content, file.as_ref()),
+            content,
+            media_id: file.map(|file| file.id),
+            // The clock of the machine may have been set back in the meantime.
+            updated_at: now_ms().max(before.updated_at),
+            updated_by: writer.user_id.clone(),
+            ..before
+        })
+    }
+}
+
+/// The revision a change was made from: the ETag in `If-Match`, or `expected_revision`.
+fn seen_revision(headers: &HeaderMap, in_body: Option<u64>) -> Result<u64, ApiError> {
+    let invalid = |message| ApiError::bad_request("invalid_revision", message);
+    let in_header = match headers.get(IF_MATCH) {
+        Some(value) => {
+            let tag = value.to_str().unwrap_or_default().trim();
+            let tag = tag.strip_prefix("W/").unwrap_or(tag);
+            let quoted = tag.strip_prefix('"').and_then(|tag| tag.strip_suffix('"'));
+            let revision = quoted.unwrap_or(tag).parse::<u64>();
+            Some(revision.map_err(|_| invalid("If-Match takes the ETag of one revision"))?)
+        }
+        None => None,
+    };
+    match (in_header, in_body) {
+        (Some(header), Some(body)) if header != body => {
+            Err(invalid("If-Match and expected_revision differ"))
+        }
+        (Some(seen), _) | (None, Some(seen)) => Ok(seen),
+        (None, None) => Err(ApiError::new(
+            StatusCode::PRECONDITION_REQUIRED,
+            "revision_required",
+            "send If-Match with the ETag of the artifact, or expected_revision",
+        )),
+    }
+}
+
+/// Somebody else was first. The writer reads what they wrote, and tries again from there.
+fn stale(current: &Artifact) -> Response {
+    let refusal = json!({
+        "error": "revision_conflict",
+        "message": format!("the artifact is at revision {} now", current.revision),
+        "current_revision": current.revision,
+    });
+    (
+        StatusCode::CONFLICT,
+        [(ETAG, current.etag())],
+        Json(refusal),
+    )
+        .into_response()
+}
+
+async fn update_artifact(
+    State(state): State<AppState>,
+    session: Session,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(req): Json<UpdateArtifactRequest>,
+) -> Result<Response, ApiError> {
+    let changed = session.write(&state.db, |conn, principal| {
+        let before = Artifact::readable(conn, &principal, &id)?;
+        if !artifacts::may_change(&principal, &before.scope, &before.owner_user_id) {
+            return Err(ApiError::forbidden(
+                "forbidden",
+                "caller may read this artifact but not change it",
+            ));
+        }
+        if req
+            .scope
+            .as_ref()
+            .is_some_and(|scope| *scope != before.scope)
+        {
+            return Err(ApiError::bad_request(
+                "scope_fixed",
+                "an artifact stays in the scope it was made for; publish a new one instead",
+            ));
+        }
+        if req.changes_nothing() {
+            return Err(ApiError::bad_request(
+                "empty_update",
+                "name at least one of title, summary, content, content_type and media_id",
+            ));
+        }
+        if seen_revision(&headers, req.expected_revision)? != before.revision {
+            return Ok(Err(before));
+        }
+
+        let shows_anew = req.content.is_some() || req.media_id.is_some();
+        let artifact = req.applied_to(before, conn, &principal)?;
+        conn.execute(
+            "UPDATE artifacts SET revision = ?2, title = ?3, summary = ?4, content_type = ?5,
+                    content = ?6, media_id = ?7, sha256 = ?8, updated_at = ?9, updated_by = ?10
+             WHERE id = ?1",
+            params![
+                artifact.id,
+                artifact.revision,
+                artifact.title,
+                artifact.summary,
+                artifact.content_type,
+                artifact.content,
+                artifact.media_id,
+                artifact.sha256,
+                artifact.updated_at,
+                artifact.updated_by
+            ],
+        )?;
+        if shows_anew {
+            artifact.show_files(conn, &principal)?;
+        }
+        artifact.record(conn, &state.org_id, ARTIFACT_UPDATED)?;
+        record_audit(
+            conn,
+            Some(&principal.user_id),
+            "artifact.update",
+            &artifact.id,
+            "success",
+            &json!({"revision": artifact.revision, "sha256": artifact.sha256}),
+        )?;
+        Ok(Ok(artifact))
+    })?;
+    match changed {
+        Ok(artifact) => {
+            state.org_events.send_replace(());
+            if let Some(room) = &artifact.source_room_id {
+                org_rooms::artifact_changed(&state, room);
+            }
+            Ok(artifact.answer(StatusCode::OK, &state.org_id))
+        }
+        Err(current) => Ok(stale(&current)),
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -168,70 +520,44 @@ struct ListArtifactsQuery {
 
 async fn list_artifacts(
     State(state): State<AppState>,
-    principal: Principal,
+    session: Session,
     Query(query): Query<ListArtifactsQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    let q_lower = query
-        .q
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_lowercase);
-    let scope_filter = query
-        .scope
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string);
+    let wanted = |field: Option<String>| {
+        let field = field.map(|text| text.trim().to_string());
+        field.filter(|text| !text.is_empty())
+    };
+    let scope = wanted(query.scope);
+    let q = wanted(query.q).map(|q| q.to_lowercase());
 
-    let artifacts = state.db.with_conn(|conn| {
-        let mut stmt = conn.prepare(
-            "SELECT id, title, summary, content_type, content, sha256, scope, owner_user_id, source_room_id, source_agent, created_at
-             FROM artifacts ORDER BY created_at DESC",
-        )?;
+    let artifacts = session.read(&state.db, |conn, principal| {
+        let sql = format!(
+            "SELECT {} FROM artifacts a ORDER BY a.created_at DESC",
+            columns("a")
+        );
+        let mut stmt = conn.prepare(&sql)?;
         let mut rows = stmt.query([])?;
         let mut out = Vec::new();
         while let Some(row) = rows.next()? {
-            let id: String = row.get(0)?;
-            let title: String = row.get(1)?;
-            let summary: String = row.get(2)?;
-            let content_type: String = row.get(3)?;
-            let content: String = row.get(4)?;
-            let sha256: String = row.get(5)?;
-            let scope: String = row.get(6)?;
-            let owner_user_id: String = row.get(7)?;
-            let source_room_id: Option<String> = row.get(8)?;
-            let source_agent: Option<String> = row.get(9)?;
-            let created_at: i64 = row.get(10)?;
-
-            if !can_read_artifact(conn, &principal, &id, &scope, &owner_user_id)? {
+            let artifact = Artifact::from_row(row)?;
+            if !artifact.is_readable(conn, &principal)?
+                || scope.as_ref().is_some_and(|scope| *scope != artifact.scope)
+            {
                 continue;
             }
-            if let Some(ref sf) = scope_filter {
-                if &scope != sf {
+            if let Some(q) = &q {
+                let Artifact {
+                    title,
+                    summary,
+                    content,
+                    ..
+                } = &artifact;
+                let text = format!("{title}\n{summary}\n{content}").to_lowercase();
+                if !text.contains(q) {
                     continue;
                 }
             }
-            if let Some(ref q) = q_lower {
-                let hay = format!("{title}\n{summary}\n{content}").to_lowercase();
-                if !hay.contains(q.as_str()) {
-                    continue;
-                }
-            }
-
-            out.push(json!({
-                "artifact_id": id,
-                "id": id,
-                "title": title,
-                "summary": summary,
-                "content_type": content_type,
-                "sha256": sha256,
-                "scope": scope,
-                "owner_user_id": owner_user_id,
-                "source_room_id": source_room_id,
-                "source_agent": source_agent,
-                "created_at": created_at,
-            }));
+            out.push(artifact.described(&state.org_id));
         }
         Ok(out)
     })?;
@@ -239,91 +565,60 @@ async fn list_artifacts(
     Ok(Json(json!({"artifacts": artifacts})))
 }
 
-struct ArtifactRow {
-    id: String,
-    title: String,
-    summary: String,
-    content_type: String,
-    content: String,
-    sha256: String,
-    scope: String,
-    owner_user_id: String,
-    source_room_id: Option<String>,
-    source_agent: Option<String>,
-    created_at: i64,
-}
-
 async fn get_artifact(
     State(state): State<AppState>,
-    principal: Principal,
+    session: Session,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let artifact = session.read(&state.db, |conn, principal| {
+        Artifact::readable(conn, &principal, &id)
+    })?;
+    Ok(artifact.answer(StatusCode::OK, &state.org_id))
+}
+
+/// The latest first.
+async fn list_revisions(
+    State(state): State<AppState>,
+    session: Session,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let artifact = state.db.with_conn(|conn| {
-        let row: Option<ArtifactRow> = conn
-            .query_row(
-                "SELECT id, title, summary, content_type, content, sha256, scope, owner_user_id, source_room_id, source_agent, created_at
-                 FROM artifacts WHERE id = ?1",
-                params![id],
-                |r| {
-                    Ok(ArtifactRow {
-                        id: r.get(0)?,
-                        title: r.get(1)?,
-                        summary: r.get(2)?,
-                        content_type: r.get(3)?,
-                        content: r.get(4)?,
-                        sha256: r.get(5)?,
-                        scope: r.get(6)?,
-                        owner_user_id: r.get(7)?,
-                        source_room_id: r.get(8)?,
-                        source_agent: r.get(9)?,
-                        created_at: r.get(10)?,
-                    })
-                },
-            )
-            .optional()?;
-
-        let Some(ArtifactRow {
-            id,
-            title,
-            summary,
-            content_type,
-            content,
-            sha256,
-            scope,
-            owner_user_id,
-            source_room_id,
-            source_agent,
-            created_at,
-        }) = row
-        else {
-            return Err(ApiError::not_found(
-                "artifact_not_found",
-                "artifact not found",
-            ));
-        };
-
-        if !can_read_artifact(conn, &principal, &id, &scope, &owner_user_id)? {
-            return Err(ApiError::forbidden(
-                "forbidden",
-                "caller does not have access to this artifact",
-            ));
-        }
-
-        Ok(json!({
-            "artifact_id": id,
-            "id": id,
-            "title": title,
-            "summary": summary,
-            "content_type": content_type,
-            "content": content,
-            "sha256": sha256,
-            "scope": scope,
-            "owner_user_id": owner_user_id,
-            "source_room_id": source_room_id,
-            "source_agent": source_agent,
-            "created_at": created_at,
-        }))
+    let revisions = session.read(&state.db, |conn, principal| {
+        Artifact::readable(conn, &principal, &id)?;
+        let mut stmt = conn.prepare_cached(
+            "SELECT revision, sha256, updated_at, updated_by, summary FROM artifact_revisions
+             WHERE artifact_id = ?1 ORDER BY revision DESC",
+        )?;
+        let revisions = stmt.query_map([&id], |row| {
+            Ok(json!({
+                "revision": row.get::<_, u64>(0)?,
+                "sha256": row.get::<_, String>(1)?,
+                "updated_at": row.get::<_, i64>(2)?,
+                "updated_by": row.get::<_, String>(3)?,
+                "summary": row.get::<_, String>(4)?,
+            }))
+        })?;
+        Ok(revisions.collect::<Result<Vec<_>, _>>()?)
     })?;
+    Ok(Json(json!({"artifact_id": id, "revisions": revisions})))
+}
 
-    Ok(Json(artifact))
+async fn get_revision(
+    State(state): State<AppState>,
+    session: Session,
+    Path((id, revision)): Path<(String, i64)>,
+) -> Result<Json<Value>, ApiError> {
+    let artifact = session.read(&state.db, |conn, principal| {
+        Artifact::readable(conn, &principal, &id)?;
+        let sql = format!(
+            "SELECT {} FROM artifacts a JOIN artifact_revisions r ON r.artifact_id = a.id
+             WHERE a.id = ?1 AND r.revision = ?2",
+            columns("r")
+        );
+        conn.query_row(&sql, params![id, revision], Artifact::from_row)
+            .optional()?
+            .ok_or_else(|| {
+                ApiError::not_found("revision_not_found", "the artifact has no such revision")
+            })
+    })?;
+    Ok(Json(artifact.whole(&state.org_id)))
 }

@@ -1,0 +1,176 @@
+//! A room's own stream. Its `id` stays the place among the room's messages.
+use super::*;
+
+fn stream_of(room: &str) -> String {
+    format!("/v1/rooms/{room}/events")
+}
+
+#[tokio::test]
+async fn a_change_to_what_was_made_in_a_room_is_told_there() {
+    let org = Org::memory();
+    let (alice, bob) = (org.member("alice"), org.member("bob"));
+    let room = org.room(&alice, &[&bob], &[]).await;
+    let mut events = org.listen(&stream_of(&room), &bob, "").await;
+    let linked = org.publish(&alice, json!({"source_room_id":room})).await;
+    let elsewhere = org.publish(&alice, json!({})).await;
+
+    let seq = org.say(&alice, &room, "here is the plan").await;
+    org.change(&alice, &elsewhere, json!({"content":"two"}))
+        .await;
+    let changed = org.change(&alice, &linked, json!({"content":"two"})).await;
+    let later = org.say(&alice, &room, "and now it is better").await;
+
+    assert_eq!(events.next("message").await.id, seq.to_string());
+    let event = events.next("artifact_updated").await;
+    assert_eq!(event.id, seq.to_string());
+    assert_eq!(
+        event.data,
+        json!({
+            "artifact_id": linked["id"], "org_id": org.state.org_id, "revision": 2,
+            "updated_at": changed["updated_at"], "updated_by": alice.id, "title": "Plan",
+            "content_type": "text/markdown", "media_id": null, "sha256": changed["sha256"],
+            "source_room_id": room,
+        })
+    );
+    assert_eq!(events.next("message").await.id, later.to_string());
+}
+
+#[tokio::test]
+async fn a_room_does_not_tell_a_guest_of_what_it_may_not_read() {
+    let org = Org::memory();
+    let alice = org.member("alice");
+    let guest = org.person("guest", Role::ExternalGuest, &[]);
+    let room = org.room(&alice, &[], &[&guest]).await;
+    let mut events = org.listen(&stream_of(&room), &guest, "").await;
+    let linked = org.publish(&alice, json!({"source_room_id":room})).await;
+    org.change(&alice, &linked, json!({"content":"two"})).await;
+    org.say(&alice, &room, "not for you").await;
+    events.next("message").await;
+    org.grant(&linked, &guest);
+    org.change(&alice, &linked, json!({"content":"three"}))
+        .await;
+    let event = events.next("artifact_updated").await;
+    assert_eq!(event.data["revision"], 3);
+}
+
+#[tokio::test]
+async fn a_change_missed_while_away_is_told_in_its_place() {
+    let org = Org::memory();
+    let (alice, bob) = (org.member("alice"), org.member("bob"));
+    let room = org.room(&alice, &[&bob], &[]).await;
+    let linked = org.publish(&alice, json!({"source_room_id":room})).await;
+    org.change(&alice, &linked, json!({"content":"two"})).await;
+    let mut events = org.listen(&stream_of(&room), &bob, "").await;
+    let seen = org.say(&alice, &room, "first").await;
+    events.next("message").await;
+    drop(events);
+
+    org.change(&alice, &linked, json!({"content":"three"}))
+        .await;
+    let next = org.say(&alice, &room, "second").await;
+    org.change(&alice, &linked, json!({"content":"four"})).await;
+
+    let mut events = org.listen(&stream_of(&room), &bob, &seen.to_string()).await;
+    let update = events.next("artifact_updated").await;
+    assert_eq!(
+        (update.data["revision"].as_i64(), update.id),
+        (Some(3), seen.to_string())
+    );
+    assert_eq!(events.next("message").await.id, next.to_string());
+    let update = events.next("artifact_updated").await;
+    assert_eq!(
+        (update.data["revision"].as_i64(), update.id),
+        (Some(4), next.to_string())
+    );
+
+    // From the beginning, what came before the first message is told before it.
+    let mut whole = org.listen(&stream_of(&room), &bob, "0").await;
+    for (event, revision) in [
+        ("artifact_updated", Some(2)),
+        ("message", None),
+        ("artifact_updated", Some(3)),
+        ("message", None),
+        ("artifact_updated", Some(4)),
+    ] {
+        let frame = whole.next(event).await;
+        assert_eq!(frame.data["revision"].as_i64(), revision);
+    }
+}
+
+/// More than the queue of a subscriber holds, and more than one page of the history.
+#[tokio::test]
+async fn a_slow_reader_misses_neither_messages_nor_changes() {
+    let org = Org::memory();
+    let (alice, bob) = (org.member("alice"), org.member("bob"));
+    let room = org.room(&alice, &[&bob], &[]).await;
+    let linked = org.publish(&alice, json!({"source_room_id":room})).await;
+    let mut events = org.listen(&stream_of(&room), &bob, "").await;
+    let mut expected = Vec::new();
+    for n in 0..1300 {
+        if n % 2 == 0 {
+            expected.push(json!(org.say(&alice, &room, "more").await));
+        } else {
+            let revision = expected.len() / 2 + 2;
+            let change = json!({"content":n.to_string(),"expected_revision":revision - 1});
+            org.call("PUT", &path_of(&linked), &alice, change, 200)
+                .await;
+            expected.push(json!({"revision": revision}));
+        }
+    }
+    for next in expected {
+        if next.is_number() {
+            assert_eq!(events.next("message").await.data["seq"], next);
+        } else {
+            let event = events.next("artifact_updated").await;
+            assert_eq!(event.data["revision"], next["revision"]);
+        }
+    }
+}
+
+/// A room from before there was a log of what happened in it.
+#[tokio::test]
+async fn an_older_room_keeps_its_history() {
+    let org = Org::memory();
+    let (alice, bob) = (org.member("alice"), org.member("bob"));
+    let room = org.room(&alice, &[&bob], &[]).await;
+    for body in ["one", "two"] {
+        org.say(&alice, &room, body).await;
+    }
+    org.sql("DELETE FROM org_events");
+    let linked = org.publish(&alice, json!({"source_room_id":room})).await;
+    org.change(&alice, &linked, json!({"content":"two"})).await;
+    org.say(&alice, &room, "three").await;
+    for (place, messages) in [("0", vec!["one", "two"]), ("1", vec!["two"])] {
+        let mut events = org.listen(&stream_of(&room), &bob, place).await;
+        for body in messages {
+            assert_eq!(events.next("message").await.data["body"], body);
+        }
+        events.next("artifact_updated").await;
+        assert_eq!(events.next("message").await.data["body"], "three");
+    }
+}
+
+/// An older server ran on the same data for a while, and logged none of the messages it took.
+#[tokio::test]
+async fn messages_missing_from_the_log_stay_in_their_order() {
+    let org = Org::memory();
+    let (alice, bob) = (org.member("alice"), org.member("bob"));
+    let room = org.room(&alice, &[&bob], &[]).await;
+    let linked = org.publish(&alice, json!({"source_room_id":room})).await;
+    org.say(&alice, &room, "one").await;
+    org.change(&alice, &linked, json!({"content":"two"})).await;
+    for body in ["two", "three", "four"] {
+        org.say(&alice, &room, body).await;
+    }
+    org.sql("DELETE FROM org_events WHERE message_seq IN (3, 4)");
+    org.change(&alice, &linked, json!({"content":"three"}))
+        .await;
+    let mut events = org.listen(&stream_of(&room), &bob, "0").await;
+    assert_eq!(events.next("message").await.id, "1");
+    events.next("artifact_updated").await;
+    for seq in ["2", "3", "4"] {
+        assert_eq!(events.next("message").await.id, seq);
+    }
+    let event = events.next("artifact_updated").await;
+    assert_eq!(event.data["revision"], 3);
+}

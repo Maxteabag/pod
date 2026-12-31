@@ -4,10 +4,12 @@ pub mod artifacts;
 pub mod audit;
 pub mod auth;
 mod connectors;
+mod events;
 mod gateway;
 mod idp_groups;
 mod live;
 pub mod managed_hosts;
+mod media;
 mod members;
 pub mod oidc;
 mod operator_target;
@@ -43,6 +45,8 @@ pub fn try_build_app(state: AppState) -> Result<Router, org_core::ApiError> {
         .merge(usage::router())
         .merge(gateway::router())
         .merge(artifacts::router())
+        .merge(media::router())
+        .merge(events::router())
         .merge(artifact_types::router())
         .merge(audit::router())
         .merge(live::router())
