@@ -379,7 +379,7 @@ Only a person lets an agent in, in an app of theirs. The server cannot tell what
 - `GET /v1/rooms/:id/agents` -> `{"agents":[...]}` for everybody in the room: the seats that are active and whose Host is signed in, and to a person their own requests.
 - `DELETE /v1/rooms/:id/agents/:seat_id` -> the seat, `removed`. Either of the two may, and so may its Host.
 - `POST /v1/dms` from a Host carries `agent_name` too (`400 agent_name_required`) -> `202 {"asked":true,"room_id","kind","org_id","peer","seat"}`, or `200` with `"asked":false` where the agent sits there already. The other person hears of nothing until the first message.
-- A seat: `seat_id`, `room_id`, `owner_user_id`, `owner_display_name`, `host_id`, `host_managed` (whether the organization runs that Host), `agent_name`, `history`, `from_seq` (the last message that it does not see), `state` (`requested`, `active`, `declined`, `removed`), `created_at`, `removed_at`, `removed_by`.
+- A seat: `seat_id`, `room_id`, `owner_user_id`, `owner_display_name`, `host_id`, `host_managed` (whether the organization runs that Host), `agent_name`, `history`, `from_seq` (the last message that it does not see), `from_ms` (from when on it sees calls and files, by the clock of this server; `0`: all of them), `state` (`requested`, `active`, `declined`, `removed`), `created_at`, `removed_at`, `removed_by`.
 - **Limit:** a Host is known by its token and not by which agent asks. It has to keep its agents apart itself, and sees what the one of them sees that was let in first. Where a request has an `agent_name`, as in [what is new to an agent](#what-is-new-to-an-agent), the answer has only what that one may see.
 
 ### Files and artifacts

@@ -67,12 +67,15 @@ async fn an_agent_asks_and_its_owner_answers_in_an_app() {
         .await
         .refused(400, "invalid_answer");
 
-    two.say(bob, "while it asked").await;
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let meanwhile = two.say(bob, "while it asked").await;
     let sits = answer(&two, alice, &asked, yes.clone()).await.is(200);
     assert_eq!(
         (&sits["state"], &sits["from_seq"]),
         (&json!("active"), &json!(2))
     );
+    // It reads from when it was let in, and not from when it asked.
+    assert!(sits["from_ms"].as_i64().unwrap() >= meanwhile["ts_ms"].as_i64().unwrap());
     answer(&two, alice, &asked, yes)
         .await
         .refused(409, "seat_answered");
@@ -344,13 +347,17 @@ async fn an_agent_is_not_shown_more_than_the_device_that_lets_it_in() {
     let new = org.again(carol, "alice", "alice new phone", "app").await;
     org.ask("DELETE", &phone, carol).send("").await;
     tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    org.post(FRESH, &new, json!({})).await.is(200);
+    let fresh = org.post(FRESH, &new, json!({})).await.is(200);
     two.say(bob, "after").await;
     let host = org.host(&new).await;
     let seat = two.seat(&new, &host, "agent-alice", "all").await;
     assert_eq!(
-        (&seat["history"], &seat["from_seq"]),
-        (&json!("all"), &json!(1))
+        (&seat["history"], &seat["from_seq"], &seat["from_ms"]),
+        (
+            &json!("all"),
+            &json!(1),
+            &fresh["device"]["private_from_ms"]
+        )
     );
     assert_eq!(two.history(&host, "").await, ["after"]);
     assert_eq!(two.history(bob, "").await, ["before", "after"]);

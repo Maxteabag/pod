@@ -33,6 +33,7 @@ pub(crate) struct Seat {
     agent_name: String,
     history: String,
     from_seq: i64,
+    from_ms: i64,
     state: String,
     created_at: i64,
     removed_at: Option<i64>,
@@ -43,7 +44,7 @@ pub(crate) struct Seat {
 const COLUMNS: &str = "s.id, s.room_id, s.owner_user_id,
     (SELECT display_name FROM users WHERE id = s.owner_user_id), s.host_id,
     EXISTS (SELECT 1 FROM managed_hosts WHERE id = s.host_id), s.agent_name, s.history,
-    s.from_seq, s.state, s.created_at, s.removed_at, s.removed_by";
+    s.from_seq, s.from_ms, s.state, s.created_at, s.removed_at, s.removed_by";
 
 impl Seat {
     fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
@@ -57,10 +58,11 @@ impl Seat {
             agent_name: row.get(6)?,
             history: row.get(7)?,
             from_seq: row.get(8)?,
-            state: row.get(9)?,
-            created_at: row.get(10)?,
-            removed_at: row.get(11)?,
-            removed_by: row.get(12)?,
+            from_ms: row.get(9)?,
+            state: row.get(10)?,
+            created_at: row.get(11)?,
+            removed_at: row.get(12)?,
+            removed_by: row.get(13)?,
         })
     }
 
@@ -106,6 +108,7 @@ impl Seat {
             "agent_name": self.agent_name,
             "history": self.history,
             "from_seq": self.from_seq,
+            "from_ms": self.from_ms,
             "state": self.state,
             "created_at": self.created_at,
             "removed_at": self.removed_at,

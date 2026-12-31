@@ -19,6 +19,7 @@
       "agent_name": "agent-alice",
       "history": "new",
       "from_seq": 2,
+      "from_ms": 1767225600000,
       "state": "requested",
       "created_at": 1767225600000,
       "removed_at": null,

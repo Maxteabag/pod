@@ -21,6 +21,7 @@
       "agent_name": "agent-alice-2",
       "history": "all",
       "from_seq": 0,
+      "from_ms": 0,
       "state": "active",
       "created_at": 1767225600000,
       "removed_at": null,
