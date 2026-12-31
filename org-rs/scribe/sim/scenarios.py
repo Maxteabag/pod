@@ -165,9 +165,16 @@ class Ear:
             self.sum[name] += new[name]
         return new
 
-    def part(self) -> float:
-        """How much of the time the other one was heard, in percent."""
-        return round(100 * self.sum["theirs"] * 200 / max(1, self.sum["ms"]), 1)
+    def part(self, sounds: int | None = None) -> float:
+        """How much of the time the other one was heard, in percent. A sound is a fifth of a second of it."""
+        sounds = self.sum["theirs"] if sounds is None else sounds
+        return round(100 * sounds * 200 / max(1, self.sum["ms"]), 1)
+
+    def hears(self, case: Case, what: str, least: float, most: float = 110) -> None:
+        """Checks how much it was. One sound more or less at the ends of the time says nothing."""
+        spare = self.part(1)
+        most, least = round(most + spare, 1), round(least - spare, 1)
+        case.within(f"{what}, in percent of the time", most, self.part(), least)
 
 
 def hears_again(case: Case, device: Device, since: int, seconds: float = 15) -> None:
@@ -178,7 +185,7 @@ def hears_again(case: Case, device: Device, since: int, seconds: float = 15) -> 
     ear = Ear(device)
     time.sleep(3)
     ear.look()
-    case.within(f"{device.person} hears the other after that, in percent", 110, ear.part(), 85)
+    ear.hears(case, f"{device.person} hears the other after that", 85)
 
 
 def the_call(device: Device, call_id: str) -> dict:
@@ -345,7 +352,7 @@ def whole_call(case: Case, media: str) -> None:
         case.numbers[f"the way of {one.person}, half a minute later"] = f"{path['kind']} {path['protocol']}"
     for ear, other in zip(ears, (2, 1)):
         new, name = ear.look(), ear.device.person
-        case.within(f"{name} hears the tone of the other, in percent of the time", 103, ear.part(), 98)
+        ear.hears(case, f"{name} hears the tone of the other", 98, 103)
         case.same(f"{name} does not hear their own", 0, ear.sum["own"])
         if media == "video":
             first, last = new["senders"].get(str(other), (0, 0))
@@ -485,7 +492,7 @@ def busy(case: Case) -> None:
     case.same("alice does not hear with whom", False, "dave" in json.dumps(body) or box.dave.user_id in json.dumps(body))
     time.sleep(3)
     ear.look()
-    case.within("bob hears dave all the time, in percent", 110, ear.part(), 90)
+    ear.hears(case, "bob hears dave as before", 90)
     case.same("nothing else rings at bob", [], [line for one in (box.bob, box.desktop) for line in one.heard("ring")
                                                 if line["call_id"] != call_id])
     hang_up(case, box.dave, call_id, box.bob)
@@ -805,7 +812,7 @@ def poor_network(case: Case) -> None:
         time.sleep(10)
         for ear in ears:
             ear.look()
-            case.within(f"{ear.device.person} hears the other, in percent of the time", 110, ear.part(), 85)
+            ear.hears(case, f"{ear.device.person} hears the other", 85)
         said = recite(box, TURNS)
         hang_up(case, box.alice, call_id, box.bob)
         text = text_of(case, call_id)
@@ -841,7 +848,7 @@ def other_ways(case: Case, blocked: tuple[Device, ...], rules: tuple[str, ...], 
         time.sleep(4)
         for ear in ears:
             ear.look()
-            case.within(f"{ear.device.person} hears the other, in percent of the time", 110, ear.part(), 95)
+            ear.hears(case, f"{ear.device.person} hears the other", 95)
         hang_up(case, box.bob, call_id, box.alice)
 
 
@@ -937,7 +944,7 @@ def camera(case: Case) -> None:
         ear.look()
         time.sleep(1)
         case.same(f"bob sees nothing any more ({turn})", 0, ear.look()["pictures"])
-    case.within("bob hears her all the time, in percent", 105, ear.part(), 95)
+    ear.hears(case, "bob hears her as before", 95, 105)
     case.same("it was one call all the time", ["ringing", "connecting", "active"], box.bob.states(call_id))
     hang_up(case, box.alice, call_id, box.bob)
 
@@ -1003,7 +1010,7 @@ def sign_not_shown(case: Case) -> None:
         ear = Ear(box.bob)
         time.sleep(2)
         ear.look()
-        case.within("the call goes on, in percent of the time", 115, ear.part(), 85)
+        ear.hears(case, "bob hears alice as before", 85)
         hang_up(case, box.alice, call_id, box.bob)
     finally:
         box.bob.tell("signs", on=True)
@@ -1078,7 +1085,7 @@ def undisturbed(case: Case, call_id: str) -> None:
     time.sleep(2)
     for ear in ears:
         ear.look()
-        case.within(f"{ear.device.person} hears the other as before, in percent", 115, ear.part(), 85)
+        ear.hears(case, f"{ear.device.person} hears the other as before", 85)
         case.same(f"what {ear.device.name} saw", ["ringing", "connecting", "active"], ear.device.states(call_id))
 
 
