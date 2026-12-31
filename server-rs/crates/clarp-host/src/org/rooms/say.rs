@@ -88,7 +88,7 @@ impl Saying {
             let id = made["artifact_id"].as_str().ok_or_else(unread)?.to_owned();
             shows.push(id.clone());
             brought = Some(id);
-            for kind in of_it.kinds {
+            for kind in of_it.kinds.into_keys() {
                 if !taken_out.contains(&kind) {
                     taken_out.push(kind);
                 }

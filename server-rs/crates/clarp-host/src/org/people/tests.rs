@@ -226,7 +226,7 @@ async fn the_owner_changes_what_they_are_called_at_once() {
     assert_eq!(changed["profile"]["display_name"], "Alice A.");
     assert_eq!(
         changed["taken_out"],
-        json!({ "count": 1, "kinds": ["github_token"] })
+        json!({ "count": 1, "kinds": ["github_token"], "by_kind": { "github_token": 1 } })
     );
     assert_eq!(scene.alice(), ("Alice A.".to_owned(), written.to_owned()));
     assert!(!scene.org.knows(KEY));

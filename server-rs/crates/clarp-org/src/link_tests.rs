@@ -212,7 +212,7 @@ fn what_is_on_its_way_out_or_gone_is_not_waiting_to_be_sent() {
 fn a_link_is_kept_whole_and_told_without_what_is_only_for_this_computer() {
     let taken_out = TakenOut {
         count: 2,
-        kinds: ["email".to_owned()].into(),
+        kinds: [("email".to_owned(), 2)].into(),
     };
     let upload = Upload {
         media_id: "med_1".into(),
@@ -256,7 +256,7 @@ fn a_link_is_kept_whole_and_told_without_what_is_only_for_this_computer() {
     let expected = json!({
         "org_id": "org-alpha", "org_artifact_id": "art_1", "auto_push": true, "revision": 4,
         "last_pushed_revision": 4, "role": "owner", "sharing_revision": 2, "state": "live",
-        "taken_out": { "count": 2, "kinds": ["email"] },
+        "taken_out": { "count": 2, "kinds": ["email"], "by_kind": { "email": 2 } },
     });
     assert_eq!(told, expected);
 }

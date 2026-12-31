@@ -89,11 +89,9 @@ fn it_says_what_the_artifact_shows_and_nothing_of_where_it_was_made() {
         "{sent}"
     );
     assert_eq!(made.said.title, "Plan for [REDACTED:EMAIL]");
-    let kinds: Vec<&str> = made.taken_out.kinds.iter().map(String::as_str).collect();
-    assert_eq!(
-        (made.taken_out.count, kinds),
-        (4, vec!["email_address", "github_token", "local_home_path"])
-    );
+    let by_kind = json!({ "email_address": 2, "github_token": 1, "local_home_path": 1 });
+    let told = made.taken_out.row();
+    assert_eq!((&told["count"], &told["by_kind"]), (&json!(4), &by_kind));
 
     // Contact details stay where the organization and the owner both let them. A key never does.
     let sent = Value::Object(goes(&file, Scrub::AllButContactDetails).whole(NOW)).to_string();

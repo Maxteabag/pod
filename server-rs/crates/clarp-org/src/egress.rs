@@ -4,6 +4,7 @@
 //! password looks like any other word and is not known here, and nothing in a picture, a recording
 //! or a PDF is looked at: whoever tells somebody what was taken out must not promise more.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -15,6 +16,8 @@ pub struct EgressDlpResult {
     pub scrubbed: String,
     pub redactions_count: usize,
     pub redacted_categories: Vec<String>,
+    /// How many of each category.
+    pub by_category: BTreeMap<String, usize>,
 }
 
 /// How much is taken out.
@@ -242,6 +245,7 @@ impl Scrub {
         let mut current = text.to_string();
         let mut redactions_count = 0usize;
         let mut redacted_categories: Vec<String> = Vec::new();
+        let mut by_category: BTreeMap<String, usize> = BTreeMap::new();
         for rule in RULES.iter() {
             if rule.contact && self == Self::AllButContactDetails {
                 continue;
@@ -265,6 +269,7 @@ impl Scrub {
             left.push_str(&current[done..]);
             current = left;
             redactions_count += count;
+            *by_category.entry(rule.category.to_string()).or_default() += count;
             if !redacted_categories
                 .iter()
                 .any(|known| known == rule.category)
@@ -276,6 +281,7 @@ impl Scrub {
             scrubbed: current,
             redactions_count,
             redacted_categories,
+            by_category,
         }
     }
 }

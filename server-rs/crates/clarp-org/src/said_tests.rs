@@ -3,7 +3,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::egress::Scrub;
-use crate::said::{Named, Said, files_in, renamed};
+use crate::said::{Named, Said, TakenOut, files_in, renamed};
 
 const MAIL: &str = "alice@example.test";
 
@@ -335,6 +335,37 @@ fn a_file_of_an_organization_is_known_by_its_address_on_a_host() {
     assert!(files_in("/orgs/org-alpha/artifacts/art_1").is_empty());
 }
 
+/// "2 e-mail addresses and 1 key were left out" is told of what is known, and not worked out from
+/// how many there were in all.
+#[test]
+fn how_many_of_each_kind_were_taken_out_is_told_where_it_is_known() {
+    let mut taken_out = TakenOut::default();
+    let nothing = json!({ "count": 0, "kinds": [], "by_kind": {} });
+    assert_eq!(taken_out.row(), nothing);
+    taken_out.scrub(&format!("{MAIL}, carol@example.test and {}", key()));
+    let some = json!({
+        "count": 3, "kinds": ["email_address", "github_token"],
+        "by_kind": { "email_address": 2, "github_token": 1 },
+    });
+    assert_eq!(taken_out.row(), some);
+    assert_eq!(TakenOut::read(&some), taken_out);
+    let mut more = taken_out.clone();
+    more.and(&taken_out);
+    assert_eq!(
+        more.row()["by_kind"],
+        json!({ "email_address": 4, "github_token": 2 })
+    );
+    // A Host from before that wrote down how many there were, and of which kinds.
+    let before = json!({ "count": 2, "kinds": ["email_address"] });
+    let read = TakenOut::read(&before);
+    assert_eq!(read.row(), before);
+    taken_out.and(&read);
+    assert_eq!(
+        taken_out.row(),
+        json!({ "count": 5, "kinds": ["email_address", "github_token"] })
+    );
+}
+
 #[test]
 fn every_text_is_scrubbed_at_any_depth_and_no_address_of_a_file_is() {
     let (shared, taken_out) = podcast().scrubbed(Scrub::Everything, &|_| false);
@@ -346,7 +377,10 @@ fn every_text_is_scrubbed_at_any_depth_and_no_address_of_a_file_is() {
     assert_eq!(taken_out.count, 5);
     assert_eq!(
         taken_out.row(),
-        json!({ "count": 5, "kinds": ["email_address", "github_token"] })
+        json!({
+            "count": 5, "kinds": ["email_address", "github_token"],
+            "by_kind": { "email_address": 4, "github_token": 1 },
+        })
     );
     let (shared, taken_out) = podcast().scrubbed(Scrub::AllButContactDetails, &|_| false);
     assert_eq!(

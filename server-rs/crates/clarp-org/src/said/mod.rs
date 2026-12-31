@@ -19,7 +19,7 @@ mod told;
 mod wire;
 mod words;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde_json::{Map, Value, json};
 
@@ -82,7 +82,9 @@ pub struct Incoming {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TakenOut {
     pub count: usize,
-    pub kinds: BTreeSet<String>,
+    /// Of which kinds, and how many of each. What was written down before that was counted names
+    /// a kind without a number.
+    pub kinds: BTreeMap<String, usize>,
 }
 
 impl TakenOut {
@@ -93,27 +95,43 @@ impl TakenOut {
 
     pub fn note(&mut self, done: EgressDlpResult) -> String {
         self.count += done.redactions_count;
-        self.kinds.extend(done.redacted_categories);
+        self.adds(&done.by_category);
         done.scrubbed
+    }
+
+    fn adds(&mut self, kinds: &BTreeMap<String, usize>) {
+        for (kind, count) in kinds {
+            *self.kinds.entry(kind.clone()).or_default() += count;
+        }
     }
 
     /// What was taken out of something else that goes with it.
     pub fn and(&mut self, other: &Self) {
         self.count += other.count;
-        self.kinds.extend(other.kinds.iter().cloned());
+        self.adds(&other.kinds);
     }
 
-    /// As it is told: how many, and of which kinds.
+    /// As it is told: how many, of which kinds, and how many of each where that is known of all.
     pub fn row(&self) -> Value {
-        json!({ "count": self.count, "kinds": self.kinds })
+        let kinds: Vec<&String> = self.kinds.keys().collect();
+        let mut row = json!({ "count": self.count, "kinds": kinds });
+        if self.kinds.values().sum::<usize>() == self.count {
+            row["by_kind"] = json!(self.kinds);
+        }
+        row
     }
 
     /// What [`TakenOut::row`] told.
     pub fn read(row: &Value) -> Self {
+        let number =
+            |told: &Value| usize::try_from(told.as_u64().unwrap_or_default()).unwrap_or(usize::MAX);
         let kinds = row["kinds"].as_array().into_iter().flatten();
+        let kinds = kinds.filter_map(Value::as_str);
         Self {
-            count: usize::try_from(row["count"].as_u64().unwrap_or_default()).unwrap_or(usize::MAX),
-            kinds: kinds.filter_map(Value::as_str).map(str::to_owned).collect(),
+            count: number(&row["count"]),
+            kinds: kinds
+                .map(|kind| (kind.to_owned(), number(&row["by_kind"][kind])))
+                .collect(),
         }
     }
 }

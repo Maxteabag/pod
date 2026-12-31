@@ -296,7 +296,7 @@ fn without(taken_out: &TakenOut) -> String {
     if taken_out.count == 0 {
         return String::new();
     }
-    let kinds: Vec<&str> = taken_out.kinds.iter().map(String::as_str).collect();
+    let kinds: Vec<&str> = taken_out.kinds.keys().map(String::as_str).collect();
     format!(
         " Not all of it left this computer. This was taken out: {}.",
         kinds.join(", ")
