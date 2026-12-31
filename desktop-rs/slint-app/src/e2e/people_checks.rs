@@ -7,8 +7,9 @@
 //! There are two organizations with the same member IDs and names, so whatever
 //! lands in the wrong one shows. The script reads the request logs afterwards.
 //!
-//! `CLARP_CHECK_PASS` names the part of the walk: `first` as above, `again`
-//! for a start while an organization is away, `alone` without a Host.
+//! `CLARP_CHECK_PASS` names the part of the walk: `both` for the two chats,
+//! `person` and `account` for the rest, `again` for a start while an
+//! organization is away, `alone` without a Host.
 
 mod account;
 mod again;
@@ -44,6 +45,8 @@ pub(super) fn run(out: String) {
     OUT.set(out.clone());
     let pass = std::env::var("CLARP_CHECK_PASS").unwrap_or_default();
     let steps = match pass.as_str() {
+        "person" => person::walk(&out),
+        "account" => account::walk(&out),
         "again" => again::away(&out),
         "alone" => again::alone(&out),
         _ => {
@@ -52,12 +55,19 @@ pub(super) fn run(out: String) {
                 steps.extend(both::walk(side, &out));
             }
             steps.extend(both::side_by_side(&out));
-            steps.extend(person::walk(&out));
-            steps.extend(account::walk(&out));
             steps
         }
     };
     run_with_timeout(steps, STEP);
+}
+
+/// The Host and both organizations have answered.
+fn everybody(act: impl FnMut(&Rc<App>, &AppWindow) + 'static) -> Stage {
+    when("everybody is there", |app, _| {
+        let people = app.people.borrow();
+        let connected = people.organizations().iter().filter(|org| org.link == clarp_engine::people::Link::Connected).count();
+        app.engine.borrow().connection_state() == "live" && connected == 2 && people.chats().len() >= 2
+    }, act)
 }
 
 /// A step waits until `ready`, then goes on with `act`.
@@ -135,6 +145,10 @@ impl Side {
                 "session": "rachel", "agent_id": "a1", "persona": "Rachel", "preview": text, "order_epoch": "people", "event_at_ms": now, "event_seq": now,
             }));
             check(told.is_ok(), &format!("the Host tells of it: {told:?}"));
+            // Its Host says so in the list too, as its turn ends.
+            let row = json!({"busy": false, "latest_state": "idle", "latest_state_ts": now, "turn_started_at": null, "last_message": text, "last_activity": now});
+            let ended = control("/__control/agent", &json!({"session": "rachel", "set": row}));
+            check(ended.is_ok(), &format!("the turn ends: {ended:?}"));
         }
     }
 
@@ -151,6 +165,13 @@ impl Side {
     fn row(self) -> String {
         row_of(&self.chat())
     }
+}
+
+/// Clicks a chat in the list and takes the pointer away: the list keeps its
+/// order for as long as the pointer rests on it.
+fn click_row(row: &str) {
+    check(click(row), &format!("{row} takes the click"));
+    headless::pointer_exit();
 }
 
 fn row_of(chat: &ChatKey) -> String {
@@ -279,7 +300,12 @@ fn short(seen: &Value) -> String {
 
 // ---- what a person does
 
+/// As the window does for every key: one that nobody would get goes to what
+/// had the keyboard, or to the dialog that is open.
 fn press(key: Key) {
+    if let Some(window) = crate::window() {
+        crate::commands::regain_keyboard(&app_now(), &window);
+    }
     headless::press(key);
 }
 
@@ -296,20 +322,33 @@ fn ctrl_alt(key: impl Into<slint::SharedString>) {
 }
 
 /// Goes to a chat by keyboard: its name is typed into the list of chats, and
-/// its row, which says `about`, is chosen with the arrow keys.
+/// its row, which says `about`, is chosen with the arrow keys. The list leaves
+/// out the chat that is open, and there is no need to go there.
 fn go(name: &'static str, about: &'static str, chat: impl Fn() -> ChatKey + 'static) -> Vec<Stage> {
+    let there = Rc::new(move || app_now().active_chat() == Some(chat()));
+    let (opens, types, picks, ends) = (there.clone(), there.clone(), there.clone(), there);
+    let (typed, picked) = (types.clone(), picks.clone());
     let at = move |window: &AppWindow| window.get_switcher_rows().iter().position(|row| row.label == name && row.detail.contains(about));
     vec![
-        when(format!("Ctrl+R for {name} {about}"), |_, window| window.get_overlay().is_empty() && !window.get_switcher_open(), |_, _| ctrl("r")),
-        when(format!("{name} {about} is typed"), |_, window| window.get_switcher_open(), move |_, _| headless::type_text(name)),
-        when(format!("{name} {about} is chosen"), move |_, window| at(window).is_some(), move |_, window| {
+        when(format!("Ctrl+R for {name} {about}"), |_, window| window.get_overlay().is_empty() && !window.get_switcher_open(), move |app, _| {
+            if opens() { app.focus_composer() } else { ctrl("r") }
+        }),
+        when(format!("{name} {about} is typed"), move |_, window| typed() || window.get_switcher_open(), move |_, _| {
+            if !types() {
+                headless::type_text(name);
+            }
+        }),
+        when(format!("{name} {about} is chosen"), move |_, window| picked() || at(window).is_some(), move |_, window| {
+            if picks() {
+                return;
+            }
             for _ in 0..at(window).unwrap_or_default() {
                 press(Key::DownArrow);
             }
             press(Key::Return);
         }),
-        when(format!("{name} {about} is open"), move |app, window| {
-            !window.get_switcher_open() && app.active_chat() == Some(chat()) && !view().loading_messages && report().composer_focused
+        when(format!("{name} {about} is open"), move |_, window| {
+            !window.get_switcher_open() && ends() && !view().loading_messages && report().composer_focused
         }, |_, _| {}),
     ]
 }

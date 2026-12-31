@@ -63,6 +63,7 @@ export component AppOverlays inherits Rectangle {
     public function focus-block-view() { block-viewer.focus-keys(); }
     public function focus-artifact-panel-full() { artifact-panel-full.focus-body(); }
     public function focus-processes() { processes.take-focus(); }
+    public function focus-dialog() { dialog-keys.focus(); }
     public function open-preview() { preview-panel.open(); }
     public function open-font-picker() { font-picker.open(); }
     public function focus-skills-inspector() { skills-inspector.focus-search(); }
@@ -289,6 +290,9 @@ export component AppOverlays inherits Rectangle {
         width: parent.width;
         height: parent.height;
     }
+    // Has the keyboard when the button it was on is gone: Tab goes on into
+    // the dialog from here.
+    dialog-keys := FocusScope { width: 0; height: 0; }
     if root.overlay == "person": PersonProfile {
         width: parent.width;
         height: parent.height;

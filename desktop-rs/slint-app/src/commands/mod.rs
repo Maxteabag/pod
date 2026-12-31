@@ -74,7 +74,7 @@ fn zen_available(app: &App, window: &AppWindow) -> bool {
     window.get_surface() == "chats" && (window.get_zen_reading()
         || (app.overlay.borrow().is_empty()
             && !crate::launch_view::is_instant_open()
-            && !app.active_session().is_empty()
+            && app.active_chat().is_some()
             && !app.engine.borrow().panes().active_is_artifact()))
 }
 
@@ -87,7 +87,7 @@ fn toggle_zen_reading(app: &App, window: &AppWindow, origin: ReadingFocus) -> bo
         let previous = app.zen_origin.borrow_mut().take();
         if !crate::find_view::focused(window) {
             let focus = previous.map_or(ReadingFocus::Transcript, |origin| {
-                origin.restore(app.active_id().as_str(), &app.active_session(), window.get_sidebar_visible())
+                origin.restore(app.active_id().as_str(), &app.active_name(), window.get_sidebar_visible())
             });
             match focus {
                 ReadingFocus::Composer => app.focus_composer(),
@@ -110,7 +110,7 @@ fn toggle_zen_reading(app: &App, window: &AppWindow, origin: ReadingFocus) -> bo
         app.zen_origin.replace(Some(ReadingOrigin {
             focus: origin,
             pane: app.active_id(),
-            session: app.active_session().to_string(),
+            session: app.active_name(),
         }));
         window.set_zen_reading(true);
         if !crate::find_view::focused(window) {

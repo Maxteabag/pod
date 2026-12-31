@@ -19,7 +19,7 @@ const DELAY: Duration = Duration::from_millis(120);
 /// A person's row is called this, and what the window calls their chat.
 const PERSON: &str = "person:";
 /// The size of the picture in a row.
-const PICTURE: f32 = 32.0;
+const PICTURE: f32 = 36.0;
 
 thread_local! {
     static TIMER: slint::Timer = slint::Timer::default();

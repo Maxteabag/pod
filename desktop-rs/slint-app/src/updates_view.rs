@@ -431,6 +431,8 @@ pub fn next_attention(app: &Rc<App>, window: &AppWindow) {
         open_chat(app, window, &session);
     } else if let Some(teammate) = crate::people_view::list::next_unread(app) {
         crate::people_view::open(app, window, &teammate);
+        app.focus_composer();
+        commands::show_hints(app, window);
     }
 }
 

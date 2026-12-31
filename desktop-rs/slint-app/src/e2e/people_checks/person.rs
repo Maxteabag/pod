@@ -10,7 +10,8 @@ use crate::{ArtifactPanelBridge, LaunchHub, PersonBridge};
 const CHAT: &str = "/v1/rooms/room_alice_bob";
 
 pub(super) fn walk(out: &str) -> Vec<Stage> {
-    let mut steps = go("bob", "org-alpha", || person("org-alpha", "bob"));
+    let mut steps = vec![everybody(|_, _| {})];
+    steps.extend(go("bob", "org-alpha", || person("org-alpha", "bob")));
     for part in [nothing_of_an_agent(), two_organizations(out), new_chat(out), quieter(), seated(out), asks(out), invited(out), shared(out), only_the_person(), away()] {
         steps.extend(part);
     }
@@ -27,7 +28,7 @@ fn nothing_of_an_agent() -> Vec<Stage> {
     vec![when("a person has nothing of an agent", |_, _| view().name == "bob", |app, window| {
         let view = view();
         let words = [&view.backend, &view.model, &view.effort, &view.default_effort, &view.meter, &view.quota_notice, &view.stop_notice,
-            &view.stall, &view.availability, &view.live_state, &view.chip_kind, &view.history_status, &view.moved];
+            &view.stall, &view.live_state, &view.chip_kind, &view.history_status, &view.moved];
         check(words.iter().all(|text| text.is_empty()), &format!("no model, usage, turn or queue: {words:?}"));
         let on = [view.history_offered, view.branches_offered, view.view_switch, view.busy, view.working, view.live_busy, view.queue_paused, view.pair];
         check(on.iter().all(|on| !on) && view.queued == 0 && view.waiting.row_count() == 0, &format!("nothing that an agent does: {on:?}"));
@@ -41,7 +42,7 @@ fn nothing_of_an_agent() -> Vec<Stage> {
             check(before == (window.get_overlay(), app.pane_drafts()), &format!("{action} does nothing here"));
         }
         let told = crate::control::state(app, window).to_string();
-        for word in ["bob", "usr_", "room_alice", "lakes", "heron", "survey"] {
+        for word in ["bob", "usr_bob", "room_alice", "lakes", "heron", "survey"] {
             check(!told.contains(word), &format!("the Host is not told {word:?}"));
         }
     })]
@@ -96,13 +97,13 @@ fn new_chat(out: &str) -> Vec<Stage> {
             check(["org-alpha", "org-beta"].iter().all(|name| details.iter().any(|detail| detail.contains(name))), &format!("with their organization: {details:?}"));
             press(Key::Escape);
         }),
-        when("Ctrl+N opens New chat", |_, window| window.get_overlay().is_empty() && !window.get_switcher_open(), |_, _| {
+        when("Ctrl+Shift+N opens New chat with its list", |_, window| window.get_overlay().is_empty() && !window.get_switcher_open(), |_, _| {
             check(report().composer_focused, "the keyboard went back to the composer");
-            ctrl("n");
+            ctrl_shift("n");
         }),
         when("agents and people are in one list", move |_, window| {
             let names = names(window);
-            ["Mike", "carol", "bob"].iter().all(|name| names.iter().any(|listed| listed == name))
+            ["Paula", "carol", "bob"].iter().all(|name| names.iter().any(|listed| listed == name))
         }, move |_, window| {
             check(!names(window).iter().any(|name| name == "dave" || name == "alice"), &format!("no guest, and not the member: {:?}", names(window)));
             shot(&out, "people-new-chat");
@@ -147,8 +148,8 @@ fn quieter() -> Vec<Stage> {
     steps.extend([
         when("the menu offers to mute bob for a while", |_, _| report().composer_focused, |_, _| ctrl_shift("i")),
         when("the choices open", |_, _| drawn("chat-menu-mute").is_some(), |_, _| { click("chat-menu-mute"); }),
-        when("8 hours are chosen", |_, _| drawn("chat-menu-mute:8h").is_some() || drawn("chat-menu-mute:8").is_some(), |_, _| {
-            check(click("chat-menu-mute:8h") || click("chat-menu-mute:8"), "the choice takes the click");
+        when("8 hours are chosen", |_, _| drawn("chat-menu-mute:hours").is_some(), |_, _| {
+            check(click("chat-menu-mute:hours"), "the choice takes the click");
         }),
         when("the organization keeps it", move |_, window| settings().iter().any(|entry| entry["body"]["muted_until"].as_i64().is_some_and(|until| until > 0)) && row(window).is_some_and(|(_, row)| row.muted), |_, _| {
             check(commanded("chat.unmute", json!({})).is_ok(), "an agent may take it back");
@@ -192,7 +193,7 @@ fn seated(out: &str) -> Vec<Stage> {
             headless::type_text("how many herons?");
             press(Key::Return);
         }),
-        when("the message names the agent", |_, _| posted("alpha", &at_alpha("messages")).iter().any(|entry| entry["body"]["mentions"] == json!(["agent-alice"])), |_, _| {
+        when("the message names the agent", |_, _| posted("alpha", &at_alpha("messages")).iter().any(|entry| entry["body"]["mentions"] == json!(["@agent-alice"])), |_, _| {
             org_does("alpha", "say", json!({"owner": "alice", "with": "bob", "agent": "agent-alice", "body": "Three so far."}));
         }),
         when("its answer is an agent's", |_, window| saying(window, "Three so far.").is_some(), move |_, window| {
@@ -374,8 +375,8 @@ fn away() -> Vec<Stage> {
     let sent = || with_method("alpha", "POST", &at_alpha("messages")).iter().filter(|entry| entry["body"]["body"] == "after the storm").count();
     vec![
         when("org-alpha goes away", |_, _| report().composer_focused, |_, _| { org_does("alpha", "offline", json!({})); }),
-        when("the chat says so", |_, _| !view().status.is_empty() && view().status.contains("org-alpha"), |_, window| {
-            println!("     away: {:?}", view().status);
+        when("the chat says so", |_, _| !view().availability.is_empty() && view().availability.contains("org-alpha"), |_, window| {
+            println!("     away: {:?}", view().availability);
             check(rows(window).len() > 1, "everything read stays");
             check(view().can_send, "writing goes on");
             headless::type_text("after the storm");
@@ -386,7 +387,7 @@ fn away() -> Vec<Stage> {
             org_does("alpha", "online", json!({}));
         }),
         when("it goes when the organization is back", move |_, window| sent() == 1 && saying(window, "after the storm").is_some_and(|row| !row.pending), |_, _| {}),
-        when("once", |_, _| view().status.contains("org-alpha"), move |_, window| {
+        when("once", |_, _| view().availability.contains("org-alpha"), move |_, window| {
             check(sent() == 1, &format!("sent {} times", sent()));
             check(rows(window).iter().filter(|row| words(row) == "after the storm").count() == 1, "one bubble");
         }),

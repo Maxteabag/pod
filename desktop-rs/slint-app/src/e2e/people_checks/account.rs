@@ -24,7 +24,7 @@ fn opened(out: &str) -> Vec<Stage> {
     let out = out.to_owned();
     let settings = |window: &AppWindow| window.get_surface() == "settings";
     vec![
-        when("Ctrl+, opens Settings", |_, window| window.get_overlay().is_empty(), |_, _| ctrl(",")),
+        everybody(|_, _| ctrl(",")),
         when("the member's own row is at the top", move |_, window| settings(window) && window.get_setting_rows().iter().any(|row| row.id == "account"), |_, window| {
             let first = window.get_setting_rows().iter().find(|row| row.kind == "action").map(|row| row.id.to_string());
             check(first.as_deref() == Some("account"), &format!("the first that can be opened: {first:?}"));
@@ -54,13 +54,12 @@ fn written() -> Vec<Stage> {
             ctrl("a");
             headless::type_text("counts herons");
         }),
-        when("there is something to save", |_, window| {
-            let bridge = window.global::<AccountBridge>();
-            bridge.get_changed() && bridge.get_name() == "alice a." && bridge.get_bio() == "counts herons"
-        }, |_, _| check(click("account-save"), "Save takes the click")),
+        when("there is something to save", |_, window| window.global::<AccountBridge>().get_changed(), |_, _| {
+            check(click("account-save"), "Save takes the click");
+        }),
         when("it is saved in this organization", |_, window| !profile_changes("alpha").is_empty() && !window.global::<AccountBridge>().get_saving() && !window.global::<AccountBridge>().get_changed(), |_, window| {
             let change = profile_changes("alpha").pop().unwrap_or_default();
-            check(change["body"] == json!({"display_name": "alice a.", "bio": "counts herons"}) && change["if_match"] == "\"1\"", &format!("against what was read: {change}"));
+            check(change["body"] == json!({"display_name": "alice a.", "bio": "counts herons"}) && change["if_match"] == "\"1\"", &format!("against what was read: {} with {}", change["body"], change["if_match"]));
             check(profile_changes("beta").is_empty(), "and nowhere else");
             check(window.global::<AccountBridge>().get_problem().is_empty(), "without a problem");
             let asked = commanded("org.profile.set", json!({"org_id": "org_alpha", "bio": "counts herons and swans"}));
@@ -102,7 +101,7 @@ fn picture(out: &str) -> Vec<Stage> {
             ctrl("v");
         }),
         when("it becomes the picture", move |_, window| !sent().is_empty() && window.global::<AccountBridge>().get_has_picture() && window.global::<AccountBridge>().get_upload() < 0.0, move |_, window| {
-            check(sent()[0]["type"].as_str().is_some_and(|kind| kind.starts_with("image/")), &format!("as a picture: {}", sent()[0]));
+            check(sent()[0]["type"].as_str().is_some_and(|kind| kind.starts_with("image/")), &format!("as a picture: {}", sent()[0]["type"]));
             check(window.global::<AccountBridge>().get_picture_problem().is_empty(), "without a problem");
             shot(&out, "people-account-picture");
             org_does("alpha", "fail", json!({"method": "PUT", "path": "/v1/me/avatar", "status": 413, "error": "image_too_large", "message": "too large"}));

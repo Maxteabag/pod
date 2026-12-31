@@ -250,6 +250,13 @@ pub fn regain_keyboard(app: &App, window: &AppWindow) {
             && crate::artifact_panel::is_open(window)
             && !crate::artifact_panel::is_fullscreen(window));
     if blocking_overlay {
+        // What the keyboard was on goes with what it was for: an organization
+        // that was left, a device that was let in.
+        if matches!(overlay.as_str(), crate::account_view::OVERLAY | crate::people_view::person::OVERLAY)
+            && !has_live_visible_focus(window)
+        {
+            window.invoke_focus_dialog();
+        }
         return;
     }
     // What has the keyboard must be shown along its full parent chain: a key

@@ -22,10 +22,7 @@ fn line(number: usize) -> String {
 /// Both computers are there, and both chats have the same long history.
 pub(super) fn start() -> Vec<Stage> {
     vec![
-        when("everybody is there", |app, _| {
-            let connected = app.people.borrow().organizations().iter().filter(|org| org.link == clarp_engine::people::Link::Connected).count();
-            app.engine.borrow().connection_state() == "live" && connected == 2 && app.people.borrow().chats().len() == 2
-        }, |_, window| {
+        everybody(|_, window| {
             let turns: Vec<_> = (0..HISTORY).map(|number| {
                 let at = chrono::DateTime::from_timestamp_millis(FIRST_MS + 1000 * number as i64).unwrap_or_default();
                 json!({"id": format!("r-{number}"), "role": "assistant", "text": line(number), "timestamp": at.to_rfc3339()})
@@ -49,16 +46,16 @@ pub(super) fn start() -> Vec<Stage> {
 }
 
 pub(super) fn walk(side: Side, out: &str) -> Vec<Stage> {
-    [opened(side), history(side), looks(side, out), draft(side), sent(side), refused(side, out), files(side), spoken(side), words_of(side), found(side, out), menu(side, out), away(side), popup(side), profile(side)]
+    [opened(side), history(side), looks(side, out), reading(side), draft(side), sent(side), refused(side, out), files(side), spoken(side), words_of(side), found(side, out), menu(side, out), away(side), popup(side), profile(side)]
         .into_iter().flatten().collect()
 }
 
 fn opened(side: Side) -> Vec<Stage> {
     vec![
         // Something else is open, so that this is a change for both.
-        when(format!("{side:?}: Mike's chat is open"), |_, _| drawn("sidebar-row:mike").is_some(), |_, _| { click("sidebar-row:mike"); }),
+        when(format!("{side:?}: Mike's chat is open"), |_, _| drawn("sidebar-row:mike").is_some(), |_, _| click_row("sidebar-row:mike")),
         when(format!("{side:?}: the row is clicked"), |app, _| app.active_chat() == Some(ChatKey::Agent(Session::new("mike"))), move |_, _| {
-            check(click(&side.row()), "the row takes the click");
+            click_row(&side.row());
         }),
         when(format!("{side:?}: the chat opens at its end"), move |app, window| {
             app.active_chat() == Some(side.chat()) && saying(window, &line(HISTORY - 1)).is_some_and(|row| in_view(&row.id)) && report().reading_the_end()
@@ -122,6 +119,19 @@ fn looks(side: Side, out: &str) -> Vec<Stage> {
             same("how Markdown is drawn", parts(&format!("row:{}", row.id)));
             shot(&out, &format!("people-{side:?}-markdown").to_lowercase());
         }),
+    ]
+}
+
+/// Reading mode leaves the messages alone on screen.
+fn reading(side: Side) -> Vec<Stage> {
+    let keys = || headless::press_with(&[Key::Control, Key::Shift], Key::F11);
+    vec![
+        when(format!("{side:?}: Ctrl+Shift+F11 leaves the messages alone"), |_, _| report().composer_focused, move |_, _| keys()),
+        when(format!("{side:?}: they are"), |_, window| window.get_zen_active() && report().transcript_focused, |_, _| {
+            same("what is left in reading mode", json!([drawn("composer-editor").is_some(), drawn("sidebar-row:mike").is_some()]));
+            press(Key::Escape);
+        }),
+        when(format!("{side:?}: Escape brings the rest back"), |_, window| !window.get_zen_active() && report().composer_focused, |_, _| {}),
     ]
 }
 
@@ -195,8 +205,26 @@ fn files(side: Side) -> Vec<Stage> {
     let uploads = || posted("alpha", "/v1/media").len();
     let before = Rc::new(Cell::new(0));
     let (first, then) = (before.clone(), before);
+    let error = |window: &AppWindow| window.get_error().to_string();
     vec![
-        when(format!("{side:?}: a file is attached by shortcut"), |_, _| report().composer_focused, move |_, _| {
+        when(format!("{side:?}: Escape takes the last error away"), |_, _| report().composer_focused, move |_, window| {
+            if !error(window).is_empty() {
+                press(Key::Escape);
+            }
+        }),
+        when(format!("{side:?}: a file that is not there is dropped"), move |_, window| error(window).is_empty(), |_, _| {
+            crate::platform::desktop::dropped(vec!["/var/tmp/not-there.txt".into()]);
+        }),
+        when(format!("{side:?}: it is said why that cannot be"), move |_, window| !error(window).is_empty(), move |app, window| {
+            same("a file that cannot be read", json!(error(window)));
+            // It stays with a teammate's draft, so that nothing goes without it unseen.
+            for chip in view().attachments.iter() {
+                check(chip.status == "failed", &format!("it is marked: {:?}", chip.status));
+                window.invoke_remove_attachment(app.active_id(), chip.id);
+            }
+            press(Key::Escape);
+        }),
+        when(format!("{side:?}: a file is attached by shortcut"), move |_, window| report().composer_focused && error(window).is_empty() && view().attachments.row_count() == 0, move |_, _| {
             first.set(uploads());
             ctrl_shift("o");
         }),
@@ -209,9 +237,12 @@ fn files(side: Side) -> Vec<Stage> {
         when(format!("{side:?}: a file is dropped"), |_, _| view().attachments.row_count() == 2, |_, _| {
             crate::platform::desktop::dropped(vec![std::env::var("CLARP_TEST_DROP_FILE").unwrap_or_default().into()]);
         }),
-        when(format!("{side:?}: three files wait"), |_, _| view().attachments.row_count() == 3, |_, _| {
-            let chips: Vec<_> = view().attachments.iter().map(|chip| json!([chip.name.as_str(), chip.status.as_str(), chip.thumbnail.size().width > 0])).collect();
+        when(format!("{side:?}: three files wait"), |_, _| view().attachments.row_count() == 3 && view().attachments.iter().all(|chip| chip.status == "ready"), move |_, window| {
+            // An agent finds the picture under the name it has on this computer, a person is told what it is.
+            let name = |at: usize, name: &str| if at == 1 { name.ends_with(".png").to_string() } else { name.to_owned() };
+            let chips: Vec<_> = view().attachments.iter().enumerate().map(|(at, chip)| json!([name(at, &chip.name), chip.thumbnail.size().width > 0])).collect();
             same("files that wait", json!(chips));
+            check(error(window).is_empty(), &format!("nothing is wrong with them: {:?}", error(window)));
             headless::type_text("three for you");
             press(Key::Return);
         }),
@@ -277,8 +308,7 @@ fn found(side: Side, out: &str) -> Vec<Stage> {
             ctrl("f");
         }),
         when(format!("{side:?}: a word is looked for"), move |_, window| bar(window).0, |_, _| headless::type_text("heron")),
-        when(format!("{side:?}: the newest is shown"), move |app, window| bar(window) == (true, 3, 3) && app.marked_row().as_str() == saying(window, &line(HERONS[2])).unwrap_or_default().id.as_str(), move |app, _| {
-            check(in_view(&app.marked_row()), "it is in view");
+        when(format!("{side:?}: the newest is shown"), move |app, window| bar(window) == (true, 3, 3) && app.marked_row().as_str() == saying(window, &line(HERONS[2])).unwrap_or_default().id.as_str() && in_view(&app.marked_row()), move |_, _| {
             shot(&out, &format!("people-{side:?}-find").to_lowercase());
             press(Key::Return);
             press(Key::Return);
@@ -334,17 +364,25 @@ fn menu(side: Side, out: &str) -> Vec<Stage> {
 /// While another chat is open, the list counts what is new, a shortcut goes
 /// there, and what was read is told.
 fn away(side: Side) -> Vec<Stage> {
+    let first = move |window: &AppWindow| window.get_chats().iter().next().is_some_and(|row| format!("sidebar-row:{}", row.session) == side.row());
     let count = move || app_now().window.upgrade().and_then(|window| window.get_chats().iter().find(|row| format!("sidebar-row:{}", row.session) == side.row()).map(|row| (row.unread, row.preview.to_string())));
     vec![
-        when(format!("{side:?}: Mike's chat is open again"), |_, _| drawn("sidebar-row:mike").is_some(), |_, _| { click("sidebar-row:mike"); }),
-        when(format!("{side:?}: something new is written"), |app, _| app.active_chat() == Some(ChatKey::Agent(Session::new("mike"))), move |_, _| side.writes("news", "are you there?", chrono::Utc::now().timestamp_millis())),
-        when(format!("{side:?}: the list says so"), move |_, _| count().is_some_and(|(unread, preview)| unread && preview.contains("are you there?")), move |_, window| {
-            let first = window.get_chats().iter().next().map(|row| format!("sidebar-row:{}", row.session));
-            check(first == Some(side.row()), &format!("the newest chat is on top: {first:?}"));
-            same("the row of an unread chat", parts(&side.row()).len());
+        when(format!("{side:?}: Mike's chat is open again"), |_, _| drawn("sidebar-row:mike").is_some(), |_, _| click_row("sidebar-row:mike")),
+        when(format!("{side:?}: something new is written"), |app, _| app.active_chat() == Some(ChatKey::Agent(Session::new("mike"))), move |_, _| side.tells("news", "are you there?")),
+        when(format!("{side:?}: the list says so, with the newest chat on top"), move |_, window| count().is_some_and(|(unread, preview)| unread && preview.contains("are you there?")) && first(window), move |_, _| {
+            // The line with the name has the badge of a teammate, and a dot
+            // where nobody counts: only its time and its height are alike.
+            let (named, rest): (Vec<_>, Vec<_>) = parts(&side.row()).into_iter().partition(|part| {
+                part.rsplit(',').next().and_then(|top| top.parse::<f32>().ok()).is_some_and(|top| (16.0..30.0).contains(&top))
+            });
+            same("the row of an unread chat", rest);
+            same("the time in the row", json!(named.iter().find(|part| part.starts_with("Text ")).and_then(|part| part.split(" at ").next())));
+            check(named.iter().any(|part| part.starts_with("UnreadDot") || part.starts_with("RoomUnreadValue")), &format!("it is marked as unread: {named:?}"));
             ctrl("j");
         }),
-        when(format!("{side:?}: Ctrl+J goes there"), move |app, window| app.active_chat() == Some(side.chat()) && saying(window, "are you there?").is_some(), |_, _| {}),
+        when(format!("{side:?}: Ctrl+J goes there, and an answer can be typed at once"), move |app, window| {
+            app.active_chat() == Some(side.chat()) && saying(window, "are you there?").is_some() && report().composer_focused
+        }, |_, _| {}),
         when(format!("{side:?}: and it is read"), move |_, _| count().is_some_and(|(unread, _)| !unread), |_, _| {}),
     ]
 }
@@ -360,7 +398,7 @@ fn popup(side: Side) -> Vec<Stage> {
         crate::platform::desktop::act_on(&app_now().name_for(&side.chat()), popup["message_id"].as_str().unwrap_or_default(), "", "", button);
     };
     vec![
-        when(format!("{side:?}: one goes to Mike"), |_, _| drawn("sidebar-row:mike").is_some(), |_, _| { click("sidebar-row:mike"); }),
+        when(format!("{side:?}: one goes to Mike"), |_, _| drawn("sidebar-row:mike").is_some(), |_, _| click_row("sidebar-row:mike")),
         when(format!("{side:?}: a message comes meanwhile"), move |app, _| elsewhere(app), move |_, _| side.tells("popup-1", CLICKED)),
         when(format!("{side:?}: a popup says so"), move |_, _| popup_of(side, CLICKED).is_some(), move |_, _| {
             let popup = popup_of(side, CLICKED).unwrap_or_default();
@@ -370,7 +408,7 @@ fn popup(side: Side) -> Vec<Stage> {
         }),
         when(format!("{side:?}: a click opens the chat at the message"), move |app, window| {
             app.active_chat() == Some(side.chat()) && saying(window, CLICKED).is_some_and(|row| in_view(&row.id))
-        }, |_, _| { click("sidebar-row:mike"); }),
+        }, |_, _| click_row("sidebar-row:mike")),
         when(format!("{side:?}: another one comes"), move |app, _| elsewhere(app), move |_, _| side.tells("popup-2", MARKED)),
         when(format!("{side:?}: with a popup of its own"), move |_, _| popup_of(side, MARKED).is_some(), move |_, _| press(MARKED, "mark-read")),
         when(format!("{side:?}: Mark read reads it from here"), move |app, window| {
@@ -379,7 +417,7 @@ fn popup(side: Side) -> Vec<Stage> {
                 Side::Person => window.get_chats().iter().any(|row| format!("sidebar-row:{}", row.session) == side.row() && !row.unread && row.preview.contains(MARKED)),
             };
             read && elsewhere(app)
-        }, move |_, _| { click(&side.row()); }),
+        }, move |_, _| click_row(&side.row())),
         when(format!("{side:?}: back in the chat"), move |app, window| app.active_chat() == Some(side.chat()) && saying(window, MARKED).is_some(), |_, _| {}),
     ]
 }
@@ -400,7 +438,7 @@ pub(super) fn side_by_side(out: &str) -> Vec<Stage> {
     let out = out.to_owned();
     vec![
         when("Ctrl+Alt+V splits the pane", |_, _| report().composer_focused, |_, _| ctrl_alt("v")),
-        when("the agent's chat opens in the new one", |app, _| app.pane_drafts().len() == 2, |_, _| { click(&Side::Agent.row()); }),
+        when("the agent's chat opens in the new one", |app, _| app.pane_drafts().len() == 2, |_, _| click_row(&Side::Agent.row())),
         when("both are drawn", |app, window| {
             app.active_chat() == Some(Side::Agent.chat()) && saying(window, "Row ").is_some() && window.get_panes().iter().filter(|pane| pane.shown && pane.messages.row_count() > 0).count() == 2
         }, move |_, window| {

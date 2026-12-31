@@ -45,7 +45,7 @@ export component Transcript inherits TranscriptClock {
     in property <string> marked;
     changed marked => {
         if (root.marked == "" && root.revealing) { root.follow = root.at-end; root.revealing = false; }
-        if (root.marked == "") { root.marked-drawn = false; }
+        if (root.marked == "") { root.drawn-mark = ""; }
     }
     property <int> row-count: root.rows.length;
     changed row-count => { root.rows-counted(); }
@@ -179,18 +179,14 @@ export component Transcript inherits TranscriptClock {
                 if (self.reply || self.on-top || self.on-bottom) {
                     self.mark();
                 }
-                if (self.marked || root.marked-drawn) { self.report-marked(); }
+                if (self.marked) { self.report-marked(); }
             }
-            changed marked => { self.report-marked(); }
+            changed marked => { if (self.marked) { self.report-marked(); } }
             // The marked row tells a reveal where it is drawn.
             function report-marked() {
-                if (self.marked) {
-                    root.marked-y = self.on-screen;
-                    root.marked-height = self.height;
-                    root.marked-drawn = true;
-                } else if (root.marked-drawn && root.marked-y == self.on-screen) {
-                    root.marked-drawn = false;
-                }
+                root.marked-y = self.on-screen;
+                root.marked-height = self.height;
+                root.drawn-mark = row.id;
             }
             changed on-top => { if (self.on-top) { self.mark(); } }
             changed on-bottom => { if (self.on-bottom) { self.mark(); } }
@@ -704,10 +700,8 @@ export component Transcript inherits TranscriptClock {
         root.reveal-index = index;
         root.reveal-ticks = 0;
         root.reveal-still = 0;
-        root.reveal-idle = 0;
-        if (!root.marked-drawn) {
-            root.move-to(Math.clamp(-(index + 0.5) * list.content-height / Math.max(1, root.rows.length) + list.visible-height / 5, root.reveal-min, 0px), "reveal");
-        }
+        // Looked for at the next tick: a row on screen has said by then where it is.
+        root.reveal-idle = 2;
         root.revealing = true;
     }
     property <bool> revealing;
@@ -718,7 +712,9 @@ export component Transcript inherits TranscriptClock {
     property <int> reveal-idle;
     property <length> marked-y;
     property <length> marked-height;
-    property <bool> marked-drawn;
+    // The row that said last where it is, as the marked one. Another may be marked since.
+    property <string> drawn-mark;
+    property <bool> marked-drawn: root.marked != "" && root.drawn-mark == root.marked;
     Timer {
         interval: 32ms;
         running: root.revealing;
@@ -742,15 +738,21 @@ export component Transcript inherits TranscriptClock {
                     return;
                 }
                 root.reveal-still = 0;
+                // Where the list still draws it, it says so again.
+                root.drawn-mark = "";
                 root.move-to(target, "reveal");
                 return;
             }
-            // Not drawn: a page towards it once the list has settled a moment.
+            // Not drawn, once the list has settled a moment: a page towards it, or where the list expects it.
             root.reveal-idle += 1;
             if (root.reveal-idle < 3) {
                 return;
             }
             root.reveal-idle = 0;
+            if (Math.abs(root.reveal-index - root.top-index) > 12) {
+                root.move-to(Math.clamp(-(root.reveal-index + 0.5) * list.content-height / Math.max(1, root.rows.length) + list.visible-height / 5, root.reveal-min, 0px), "reveal");
+                return;
+            }
             let page = root.reveal-index < root.top-index ? -list.visible-height * 0.8 : list.visible-height * 0.8;
             root.move-to(Math.clamp(list.content-y - page, root.reveal-min, 0px), "reveal");
         }

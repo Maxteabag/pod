@@ -6,10 +6,15 @@ names, walks through the window (slint-app/src/e2e/people_checks), and then
 reads what each of them was asked for: no Host ever hears of a teammate, and no
 organization of what belongs to the other one.
 
+There are two such scenes, side by side: one where everything is done in both
+kinds of chat, and one for what only people have, for the member's own page,
+and for two more starts of the app.
+
     python3 slint-app/tests/people.py OUT [SIZE] [LANGUAGE] [THEME]
 
 CLARP_CHECK_PROFILE names the build under target/; without it, that is debug.
 """
+from concurrent.futures import ThreadPoolExecutor
 import json
 import math
 import os
@@ -21,12 +26,13 @@ import sys
 import tempfile
 from threading import Thread
 import time
+import traceback
 import urllib.request
 import wave
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
-from fake_org import Org, Server, png  # noqa: E402
+from fake_org import START, Org, Server, png  # noqa: E402
 
 # Words that only people wrote, and what names a person or their chat.
 PRIVATE = ["usr_", "room_alice", "lakes", "heron", "half a", "the survey is done", "one more thing", "three for you",
@@ -58,16 +64,16 @@ class Scene:
         (scratch / "photo.png").write_bytes((ROOT / "slint-app/docs/screens/markdown-paper.png").read_bytes())
         (scratch / "notes.txt").write_text("north shore first\n")
         tone(scratch / "voice.wav")
-        self.orgs = {word: Server(Org(f"org-{word}", scratch / f"{word}.log")) for word in ("alpha", "beta")}
+        self.orgs = {word: Server(Org(f"org-{word}", scratch / f"{word}.log", today=True)) for word in ("alpha", "beta")}
         for server in self.orgs.values():
             Thread(target=server.serve_forever, daemon=True).start()
         with self.alpha.changed:
             self.alpha.set_picture("bob", png(8, (40, 120, 200)), "image/png")
             self.alpha.rename("bob", "bob", "Looks after the lakes")
             self.alpha.members["bob"]["revision"] = 1
-            self.alpha.control("say", {"from": "bob", "body": "hello from alpha"})
+            self.alpha.control("say", {"from": "bob", "body": "hello from alpha", "ts_ms": START})
         with self.beta.changed:
-            self.beta.control("say", {"from": "bob", "body": "hello from beta"})
+            self.beta.control("say", {"from": "bob", "body": "hello from beta", "ts_ms": START})
         self.host = subprocess.Popen(
             [sys.executable, "tests/fake_host.py", "--port-file", scratch / "port", "--log", scratch / "host.log"], cwd=ROOT)
         self.host_url = f"http://127.0.0.1:{self.wait_for(scratch / 'port')}"
@@ -129,7 +135,7 @@ class Scene:
             assert answer.status == 200
 
     def check(self, ok, what):
-        print("ok  " if ok else "FAIL", what)
+        print(f"{'ok  ' if ok else 'FAIL'} {what}\n", end="")
         if not ok:
             self.failed.append(what)
 
@@ -141,9 +147,8 @@ class Scene:
             cwd=ROOT, env=dict(self.env, CLARP_CHECK_PASS=part, **changes), capture_output=True, text=True, timeout=400)
         log = result.stdout + result.stderr
         (self.out / f"people-{part}.log").write_text(log)
-        for line in result.stdout.splitlines():
-            if line.startswith(("ok", "FAIL", "     ", "stuck")):
-                print(line)
+        told = [f"== {part}"] + [line for line in result.stdout.splitlines() if line.startswith(("ok", "FAIL", "     ", "stuck"))]
+        print("\n".join(told) + "\n", end="")
         self.check(result.returncode == 0 and "E2E_PASS" in result.stdout, f"{part}: the walk ends well ({time.monotonic() - started:.0f} s)")
         if "E2E_" not in result.stdout:
             print(log[-3000:])
@@ -211,34 +216,68 @@ class Scene:
             server.server_close()
 
 
-def main(out, size="1280x800", language="en", theme=""):
-    out.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="people-check-", dir="/var/tmp") as temp, socket.socket() as closed:
+    def forget_requests(self):
+        for server in self.orgs.values():
+            server.org.log_path.write_text("")
+
+
+def side_by_side(scene):
+    """The same in a chat with an agent and in one with a teammate."""
+    scene.run("both")
+    scene.told_the_host()
+    scene.told_the_organizations()
+
+
+def people_alone(scene):
+    """What only people have, the member's own page, and two more starts."""
+    scene.run("person")
+    scene.run("account")
+    scene.told_the_host()
+    scene.told_the_organizations()
+    scene.left_behind()
+    scene.picture()
+    # The app starts again while the organization is away.
+    scene.forget_requests()
+    with scene.alpha.changed:
+        scene.alpha.away = True
+        scene.alpha.changed.notify_all()
+    scene.run("again")
+    # And once more without a Host. A walk that ended early left it away.
+    with scene.alpha.changed:
+        scene.alpha.away = False
+    scene.forget_requests()
+    with socket.socket() as closed:
         closed.bind(("127.0.0.1", 0))
-        scene = Scene(Path(temp), out, size, language, theme)
+        scene.run("alone", CLARP_BASE_URL=f"http://127.0.0.1:{closed.getsockname()[1]}")
+
+
+def play(part, out, *look):
+    """One scene from its start to its end. Answers what failed."""
+    with tempfile.TemporaryDirectory(prefix="people-check-", dir="/var/tmp") as temp:
+        scene = None
         try:
-            scene.run("first")
-            scene.told_the_host()
-            scene.told_the_organizations()
-            scene.left_behind()
-            scene.picture()
-            # The app starts again while the organization is away.
-            for server in scene.orgs.values():
-                server.org.log_path.write_text("")
-            with scene.alpha.changed:
-                scene.alpha.away = True
-                scene.alpha.changed.notify_all()
-            scene.run("again")
-            for server in scene.orgs.values():
-                server.org.log_path.write_text("")
-            scene.run("alone", CLARP_BASE_URL=f"http://127.0.0.1:{closed.getsockname()[1]}")
+            scene = Scene(Path(temp), out, *look)
+            part(scene)
             for name in ("host.log", "alpha.log", "beta.log", "notify.log"):
                 if (scene.scratch / name).exists():
-                    (out / f"people-{name}").write_text((scene.scratch / name).read_text())
+                    (out / f"people-{part.__name__}-{name}").write_text((scene.scratch / name).read_text())
+        except Exception:
+            print(traceback.format_exc())
+            return [f"{part.__name__} came to an end", *(scene.failed if scene else [])]
         finally:
-            scene.close()
-    print("PEOPLE_PASS" if not scene.failed else f"PEOPLE_FAIL {len(scene.failed)}: {scene.failed}")
-    return 1 if scene.failed else 0
+            if scene:
+                scene.close()
+        return scene.failed
+
+
+def main(out, size="1280x800", language="en", theme=""):
+    out.mkdir(parents=True, exist_ok=True)
+    only = os.environ.get("PEOPLE_ONLY", "")
+    parts = [part for part in (side_by_side, people_alone) if only in ("", part.__name__)]
+    with ThreadPoolExecutor() as pool:
+        failed = [what for one in pool.map(lambda part: play(part, out, size, language, theme), parts) for what in one]
+    print("PEOPLE_PASS" if not failed else f"PEOPLE_FAIL {len(failed)}: {failed}")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
