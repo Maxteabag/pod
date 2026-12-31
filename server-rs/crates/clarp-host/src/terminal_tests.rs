@@ -9,7 +9,8 @@ async fn a_terminal_pings_and_reaps_its_pty_after_the_client_goes_silent() {
 
     let heartbeat = Heartbeat {
         ping_every: Duration::from_millis(50),
-        idle: Duration::from_millis(600),
+        // Longer than a computer that runs many tests at once leaves one of them waiting.
+        idle: Duration::from_secs(3),
     };
     let ended = std::sync::Arc::new(tokio::sync::Notify::new());
     let serving = ended.clone();
@@ -69,7 +70,7 @@ async fn a_terminal_pings_and_reaps_its_pty_after_the_client_goes_silent() {
     assert!(crate::process::is_alive(pid, &stamp));
 
     // Leave the TCP connection open without polling messages or answering pings.
-    tokio::time::timeout(Duration::from_secs(4), ended.notified())
+    tokio::time::timeout(Duration::from_secs(30), ended.notified())
         .await
         .unwrap();
     assert!(
@@ -112,15 +113,20 @@ async fn a_resumable_terminal_survives_unexpected_disconnect_and_replays_buffere
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message;
 
-    let registry = Arc::new(Registry::with_grace(Duration::from_secs(5)));
+    let registry = Arc::new(Registry::with_grace(Duration::from_secs(60)));
     let reg = registry.clone();
+    let folder = crate::org::testing::Scratch::new("terminal");
+    let go = folder.path().join("go");
+    let told_by = go.to_str().unwrap().to_owned();
+    let detached = Arc::new(tokio::sync::Notify::new());
+    let noticed = detached.clone();
     let router = Router::new().route(
         "/terminal",
         get(
             move |Query(query): Query<HashMap<String, String>>,
                   headers: HeaderMap,
                   socket: Socket| {
-                let reg = reg.clone();
+                let (reg, noticed, told_by) = (reg.clone(), noticed.clone(), told_by.clone());
                 async move {
                     let token = reconnect_token(&query, &headers).unwrap();
                     let key = ("test".to_string(), token);
@@ -135,7 +141,8 @@ async fn a_resumable_terminal_survives_unexpected_disconnect_and_replays_buffere
                             "printf 'PID=%s\\n' \"$$\"; \
                                  while IFS= read -r line; do \
                                    case \"$line\" in \
-                                     delay) (sleep 0.2; printf 'WHILE_DETACHED\\n') & ;; \
+                                     delay) (while [ ! -e \"$GO\" ]; do sleep 0.05; done; \
+                                             printf 'WHILE_DETACHED\\n') & ;; \
                                      ping) printf 'PONG_PID=%s\\n' \"$$\" ;; \
                                      bye) exit 0 ;; \
                                    esac; \
@@ -144,10 +151,13 @@ async fn a_resumable_terminal_survives_unexpected_disconnect_and_replays_buffere
                         ],
                         cwd: std::env::temp_dir(),
                         env_remove: Vec::new(),
-                        env: Vec::new(),
+                        env: vec![("GO".into(), told_by)],
                         _agent: None,
                     };
-                    socket.open(move |line| serve_resumable(reg, key, line, program))
+                    socket.open(move |line| async move {
+                        serve_resumable(reg, key, line, program).await;
+                        noticed.notify_one();
+                    })
                 }
             },
         ),
@@ -164,7 +174,7 @@ async fn a_resumable_terminal_survives_unexpected_disconnect_and_replays_buffere
         needle: &str,
     ) -> String {
         let mut buf = String::new();
-        tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::time::timeout(Duration::from_secs(30), async {
             while !buf.contains(needle) {
                 match client.next().await.unwrap().unwrap() {
                     Message::Binary(b) => buf.push_str(&String::from_utf8_lossy(&b)),
@@ -192,15 +202,20 @@ async fn a_resumable_terminal_survives_unexpected_disconnect_and_replays_buffere
     let stamp = crate::process::start_token(pid);
     assert!(crate::process::is_alive(pid, &stamp));
 
-    // Ask the shell to print something after 200ms, then drop the TCP socket abruptly.
+    // Ask the shell to print something once it may, then drop the TCP socket abruptly.
     first
         .send(Message::Binary(b"delay\n".to_vec().into()))
         .await
         .unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    read_until(&mut first, "delay").await;
     drop(first);
 
-    // Wait until the delayed output was produced while detached; PTY must still be alive.
+    // It may once the disconnect was noticed: what is printed before that goes to the client that
+    // is gone. PTY must still be alive.
+    tokio::time::timeout(Duration::from_secs(30), detached.notified())
+        .await
+        .expect("the disconnect was not noticed");
+    std::fs::write(&go, "").unwrap();
     tokio::time::sleep(Duration::from_millis(350)).await;
     assert!(
         crate::process::is_alive(pid, &stamp),
@@ -220,7 +235,7 @@ async fn a_resumable_terminal_survives_unexpected_disconnect_and_replays_buffere
 
     // Explicit clean close terminates the PTY immediately instead of waiting for grace.
     second.close(None).await.unwrap();
-    let dead = tokio::time::timeout(Duration::from_secs(2), async {
+    let dead = tokio::time::timeout(Duration::from_secs(30), async {
         while crate::process::is_alive(pid, &stamp) {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -235,7 +250,7 @@ async fn a_resumable_terminal_reaps_its_pty_when_grace_expires() {
     use futures_util::StreamExt;
     use tokio_tungstenite::tungstenite::Message;
 
-    let registry = Arc::new(Registry::with_grace(Duration::from_millis(250)));
+    let registry = Arc::new(Registry::with_grace(Duration::from_secs(1)));
     let reg = registry.clone();
     let router = Router::new().route(
         "/terminal",
@@ -286,7 +301,7 @@ async fn a_resumable_terminal_reaps_its_pty_when_grace_expires() {
     // Alive briefly during grace, then reaped once grace expires.
     tokio::time::sleep(Duration::from_millis(80)).await;
     assert!(crate::process::is_alive(pid, &stamp));
-    let reaped = tokio::time::timeout(Duration::from_secs(3), async {
+    let reaped = tokio::time::timeout(Duration::from_secs(30), async {
         while crate::process::is_alive(pid, &stamp) {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
