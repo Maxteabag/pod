@@ -382,6 +382,12 @@ Rules:
 - The snapshot is read-only: calling it never changes server state, so it is
   safe to call as often as needed (the server reconciles stale state on the
   way out).
+- `avatar_url` is the agent's own portrait (`/avatars/...`) when it has one,
+  empty when it has a symbol instead, else a picture the Host ships: the face
+  of its name, or the robot it was given when it was made
+  (`/static/avatars/robots/<tool>/<file>`, feature `robot_pre_avatars`, Host
+  contract 348), or its tool's default. A robot stays the same for that agent
+  until it has a portrait or a symbol, and is not listed by `/agent-portraits`.
 - `model_avatar_url` is the bundled portrait drawn for the model this agent
   runs on, empty when none is bundled for that persona and family. It is
   offered whether or not the user wants it; `model_avatars` is the Computer's

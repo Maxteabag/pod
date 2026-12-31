@@ -10,7 +10,24 @@ fn portraits_come_from_the_agent_or_the_bundled_set() {
     assert_eq!(avatar_url("/media/x.png", "Rachel"), "/media/x.png");
     assert_eq!(avatar_url("", "Rachel"), "/static/avatars/rachel.png");
     assert_eq!(avatar_url("", "Nobody"), "");
+    let robot = "/static/avatars/robots/claude/claude-01-1.jpg?v=0123456789abcdef";
+    assert_eq!(avatar_url(robot, "Rachel"), robot, "the robot a new agent starts with, as the Host says it");
     assert_eq!(mime("Image/PNG; charset=binary"), "image/png");
+}
+
+#[test]
+fn every_robot_the_host_ships_is_a_portrait() {
+    let robots = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../static/avatars/robots");
+    let mut read = 0;
+    for folder in std::fs::read_dir(robots).unwrap().map(|entry| entry.unwrap().path()).filter(|path| path.is_dir()) {
+        for file in std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()) {
+            let bytes = std::fs::read(&file).unwrap();
+            let square = square_portrait(&bytes).unwrap_or_else(|| panic!("{}", file.display()));
+            assert_eq!(image::load_from_memory(&square).unwrap().width(), 512, "{}", file.display());
+            read += 1;
+        }
+    }
+    assert!(read > 0);
 }
 
 #[test]

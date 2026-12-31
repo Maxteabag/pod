@@ -488,7 +488,8 @@ pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value
     // A change of its backend that runs now (feature `agent_backend_transit`), else null.
     row["transit"] = crate::agent_transit::running_of(&member.record.agent_id);
     // The face it is shown with: the picture it has of its own; else, unless it has a
-    // symbol, the picture this Host ships for its name, or the one for its tool. And the
+    // symbol, the picture this Host ships for its name, the robot it was given when it was
+    // made, or the picture for its tool. And the
     // picture drawn for its name on its model, where there is one and the agent wears no
     // picture of its own: that one is the owner's choice and is never changed under him.
     let record = &member.record;
@@ -506,7 +507,9 @@ pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value
     });
     row["avatar_url"] = json!(match own {
         Some(own) => own,
-        None if record.avatar_symbol.is_empty() => faces.of(&record.persona, view.backend),
+        None if record.avatar_symbol.is_empty() => {
+            faces.of(&record.persona, record.robot.as_deref(), view.backend)
+        }
         None => String::new(),
     });
     row["helper_state"] = json!(families.helper_state(member));

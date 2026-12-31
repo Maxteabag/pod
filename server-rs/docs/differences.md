@@ -674,6 +674,18 @@ the daily schedule.
   `no-cache` with an ETag). No row gains a field: an app adds `px` to the address it has. The
   Python Host has none of it: it ignores `px`, and its own pictures stay `no-store`.
 
+- **A robot until there is a picture (Rust contract 348, feature `robot_pre_avatars`).** A new
+  agent with no picture, no symbol and no face shipped for its name is given one of the robots
+  shipped for its tool (`static/avatars/robots/<tool>/`, `gemini` for Antigravity), any one of
+  them, and wears it as its `avatar_url`. The folder is read when the agent is made, so robots
+  added to it need no change of code. The choice is on the agent's record (`robot`), apart from
+  its picture (`avatar`), which stays empty: a restart, another device, a rename or a new start
+  shows the same robot, and everything that looks for an agent without a picture still finds
+  it. A change of tool keeps the robot too: it is the face the user knows the agent by, until it
+  has a picture. An agent made before has none and is shown as it was. One that moves here from
+  another Host brings its robot by the file's name. The Python Host shows the tool's default
+  picture.
+
 - **The user's waiting messages are one turn (Rust contract 169, feature
   `queued_read_together`).** The owner, on 23 Nov 2026, of an agent that answered his waiting
   messages one turn at a time: it should see the whole picture at once. When a turn starts for

@@ -220,7 +220,8 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
     let agent_id = about.map_or("", |record| record.agent_id.as_str());
     let shipped = match about {
         Some(record) if !persona.trim().is_empty() => {
-            works.faces.of(&record.persona, &record.backend)
+            let robot = record.robot.as_deref();
+            works.faces.of(&record.persona, robot, &record.backend)
         }
         _ => String::new(),
     };

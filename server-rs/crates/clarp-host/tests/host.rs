@@ -351,6 +351,8 @@ mod remote_action;
 mod render_spec_export;
 #[path = "host/report_recovery.rs"]
 mod report_recovery;
+#[path = "host/robot_pre_avatars.rs"]
+mod robot_pre_avatars;
 #[path = "host/roster_fields.rs"]
 mod roster_fields;
 #[path = "host/send_while_busy.rs"]

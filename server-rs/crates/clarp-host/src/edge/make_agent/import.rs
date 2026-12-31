@@ -181,6 +181,8 @@ pub(in crate::edge) async fn import_agent(
         avatar_symbol: field("avatar_symbol"),
         personality: field("personality").trim().to_string(),
         avatar,
+        // The robot it wore there, where it had no picture.
+        robot: clarp_kernel::portraits::robot_at(&field("avatar_url")),
         ..AgentRecord::default()
     };
     // Its portfolio pictures are kept before the agent that names them.

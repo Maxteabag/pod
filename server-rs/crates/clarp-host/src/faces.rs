@@ -7,6 +7,10 @@
 //! that fetched it keeps it until it is another picture; asked for under that address it
 //! may be kept for a year, asked for without it is checked each time.
 //!
+//! A new agent that has neither a picture nor a face of its name is given a robot of its tool to
+//! wear until it has ([`robot_for`]). Which one is written down with the agent, so it is the
+//! same on every device and after a restart; an agent without one is shown as before.
+//!
 //! The pictures are files beside the Host (`--static`, the directory that holds `avatars/`).
 //! A Host that was given none shows its agents without a face.
 
@@ -32,6 +36,8 @@ pub struct Faces {
 const AVATARS: &str = "avatars";
 const ON_MODELS: &str = "avatars/models";
 const OF_JANITORS: &str = "janitor-avatars";
+/// The robots, in a folder for each kind of tool; a robot is named `<folder>/<file>`.
+const ROBOTS: &str = "avatars/robots";
 
 /// Every picture that is there at one moment, each directory listed once: a list of agents
 /// asks for a few pictures of each, most of which are not there, and a look on the disk for
@@ -47,8 +53,14 @@ pub(crate) struct Shelf {
 impl Shelf {
     fn listed(root: PathBuf) -> Self {
         let mut pictures = HashMap::new();
-        for under in [AVATARS, ON_MODELS, OF_JANITORS] {
-            for entry in std::fs::read_dir(root.join(under)).into_iter().flatten() {
+        let folders = std::fs::read_dir(root.join(ROBOTS)).into_iter().flatten();
+        let robots = folders
+            .filter_map(|folder| folder.ok()?.file_name().into_string().ok())
+            .map(|folder| (ROBOTS, format!("{folder}/")));
+        let flat = [AVATARS, ON_MODELS, OF_JANITORS].map(|under| (under, String::new()));
+        for (under, folder) in flat.into_iter().chain(robots) {
+            let directory = root.join(under).join(&folder);
+            for entry in std::fs::read_dir(directory).into_iter().flatten() {
                 // By its path, not by the entry: a link counts as the file it leads to.
                 let Ok(entry) = entry else { continue };
                 let Ok(found) = std::fs::metadata(entry.path()) else {
@@ -60,7 +72,7 @@ impl Shelf {
                     entry.file_name().into_string(),
                 ) {
                     let picture = (written, found.len(), OnceLock::new());
-                    pictures.insert((under, name), picture);
+                    pictures.insert((under, format!("{folder}{name}")), picture);
                 }
             }
         }
@@ -118,9 +130,20 @@ impl Lookup<'_> {
         }
     }
 
-    /// Where the picture of an agent that chose none is fetched: the one of its name, else
-    /// the one of its tool. Empty: there is neither.
-    pub(crate) fn of(&self, persona: &str, backend: &str) -> String {
+    /// Where the picture of an agent that chose none is fetched: the one of its name, else the
+    /// robot it was given when it was made, else the one of its tool. Empty: there is none.
+    pub(crate) fn of(&self, persona: &str, robot: Option<&str>, backend: &str) -> String {
+        if let Some(robot) = robot.filter(|robot| portraits::is_robot(robot))
+            && self
+                .first(
+                    AVATARS,
+                    portraits::named_file(persona).into_iter().collect(),
+                )
+                .is_none()
+            && let Some((robot, version)) = self.first(ROBOTS, vec![robot.to_string()])
+        {
+            return format!("{}/{robot}?v={version}", portraits::ROBOTS);
+        }
         match self.first(AVATARS, portraits::files(persona, backend)) {
             Some((file, version)) => portraits::address(portraits::AVATARS, &file, &version),
             None => String::new(),
@@ -152,6 +175,28 @@ impl Lookup<'_> {
             None => String::new(),
         }
     }
+}
+
+/// The robot a new agent is given to wear until it has a picture: any one of those shipped for
+/// its tool, as `<folder>/<file>`. `None`: a face is shipped for its name, or no robot for its
+/// tool. The folder is read each time, so robots added to it are found with no change here.
+pub(crate) fn robot_for(root: Option<&FilePath>, persona: &str, backend: &str) -> Option<String> {
+    let root = root?;
+    let named = portraits::named_file(persona);
+    if named.is_some_and(|file| root.join(AVATARS).join(file).is_file()) {
+        return None;
+    }
+    let folder = portraits::filed_under(backend);
+    let mut robots: Vec<String> = std::fs::read_dir(root.join(ROBOTS).join(&folder))
+        .ok()?
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let robot = format!("{folder}/{}", entry.file_name().to_str()?);
+            (portraits::is_robot(&robot) && entry.path().is_file()).then_some(robot)
+        })
+        .collect();
+    let any = crate::ids::below(robots.len())?;
+    Some(robots.swap_remove(any))
 }
 
 impl Faces {
@@ -223,8 +268,8 @@ impl Faces {
     }
 
     /// [`Lookup::of`].
-    pub fn of(&self, persona: &str, backend: &str) -> String {
-        self.alone().of(persona, backend)
+    pub fn of(&self, persona: &str, robot: Option<&str>, backend: &str) -> String {
+        self.alone().of(persona, robot, backend)
     }
 
     /// [`Lookup::janitor`].
@@ -252,24 +297,24 @@ mod tests {
         .unwrap();
         let faces = Faces::new(Some(root.clone()));
         // sha256("claire") begins 0bb5...: what is in the file is in its address.
-        let claire = faces.of("Claire", "claude");
+        let claire = faces.of("Claire", None, "claude");
         assert!(
             claire.starts_with("/static/avatars/claire.png?v="),
             "{claire}"
         );
         assert_eq!(claire.len(), "/static/avatars/claire.png?v=".len() + 16);
         assert_eq!(
-            faces.of("Claire", "claude"),
+            faces.of("Claire", None, "claude"),
             claire,
             "read once, said the same"
         );
         assert!(
             faces
-                .of("Nobody", "codex")
+                .of("Nobody", None, "codex")
                 .starts_with("/static/avatars/default-codex.png?v=")
         );
         assert_eq!(
-            faces.of("Nobody", "claude"),
+            faces.of("Nobody", None, "claude"),
             "",
             "no picture of the name, none of the tool"
         );
@@ -298,8 +343,8 @@ mod tests {
             ("Nobody", "claude"),
         ] {
             assert_eq!(
-                listed.of(name, tool),
-                faces.of(name, tool),
+                listed.of(name, None, tool),
+                faces.of(name, None, tool),
                 "{name} on {tool}"
             );
         }
@@ -309,19 +354,92 @@ mod tests {
         assert!(same(&faces.listed(), &listed), "no picture changed");
         // Another picture under the same name has another address.
         std::fs::write(root.join("avatars/claire.png"), b"claire, drawn again").unwrap();
-        assert_ne!(faces.of("Claire", "claude"), claire);
+        assert_ne!(faces.of("Claire", None, "claude"), claire);
         let again = faces.listed();
         assert!(!same(&again, &listed));
-        assert_eq!(again.of("Claire", "claude"), faces.of("Claire", "claude"));
+        assert_eq!(
+            again.of("Claire", None, "claude"),
+            faces.of("Claire", None, "claude")
+        );
         // A Host that ships none shows no face.
         let none = Faces::new(None);
         assert_eq!(
             (
-                none.of("Claire", "claude"),
+                none.of("Claire", None, "claude"),
                 none.listed().on_model("Claire", "claude", "opus", "")
             ),
             (String::new(), String::new())
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_robot_is_drawn_from_what_is_shipped_for_the_tool_and_worn_after_a_face_of_the_name() {
+        let root = std::env::temp_dir().join(format!("clarp-robots-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let put = |file: &str| {
+            let path = root.join("avatars").join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, file).unwrap();
+        };
+        for file in [
+            "claire.png",
+            "default-claude.png",
+            "robots/claude/claude-01-1.jpg",
+            "robots/claude/claude-01-2.jpg",
+            "robots/claude/README.md",
+            "robots/gemini/gemini-01-1.jpg",
+        ] {
+            put(file);
+        }
+        std::fs::create_dir_all(root.join("avatars/robots/grok")).unwrap();
+        let drawn = |persona: &str, backend: &str| robot_for(Some(&root), persona, backend);
+        let all: std::collections::BTreeSet<String> =
+            (0..200).filter_map(|_| drawn("Nobody", "claude")).collect();
+        assert_eq!(
+            all.into_iter().collect::<Vec<_>>(),
+            ["claude/claude-01-1.jpg", "claude/claude-01-2.jpg"],
+            "each of them, and nothing else that lies there"
+        );
+        for agy in ["agy", "agy-acp"] {
+            assert_eq!(
+                drawn("Nobody", agy).as_deref(),
+                Some("gemini/gemini-01-1.jpg")
+            );
+        }
+        assert_eq!(drawn("Claire", "claude"), None, "she has a face");
+        assert_eq!(drawn("Nobody", "grok"), None, "an empty folder");
+        assert_eq!(drawn("Nobody", "muse"), None, "no folder");
+        assert_eq!(robot_for(None, "Nobody", "claude"), None);
+
+        let faces = Faces::new(Some(root.clone()));
+        let robot = Some("claude/claude-01-2.jpg");
+        for lookup in [faces.alone(), faces.listed()] {
+            let shown = |persona: &str, robot| lookup.of(persona, robot, "claude");
+            assert!(
+                shown("Nobody", robot)
+                    .starts_with("/static/avatars/robots/claude/claude-01-2.jpg?v=")
+            );
+            assert!(shown("Claire", robot).starts_with("/static/avatars/claire.png?v="));
+            for gone in [None, Some("claude/gone.jpg"), Some("../claire.png")] {
+                assert!(
+                    shown("Nobody", gone).starts_with("/static/avatars/default-claude.png?v="),
+                    "{gone:?}"
+                );
+            }
+        }
+        // A robot drawn again is another shelf, so a list says its new address.
+        let before = faces.listed();
+        std::fs::write(
+            root.join("avatars/robots/claude/claude-01-2.jpg"),
+            b"drawn again",
+        )
+        .unwrap();
+        let after = faces.listed();
+        assert!(!Arc::ptr_eq(
+            before.shelf().unwrap(),
+            after.shelf().unwrap()
+        ));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

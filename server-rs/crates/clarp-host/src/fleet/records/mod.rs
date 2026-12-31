@@ -137,6 +137,13 @@ pub struct AgentRecord {
     /// the beginning of it is what the picture's address carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar: Option<String>,
+    /// The robot it was given when it was made with no face at all, as `<folder>/<file>` among
+    /// those this Host ships: worn until it has a picture, a symbol or the face of a name, and
+    /// kept when its tool changes. It is no picture of its own: `avatar` stays empty, so whoever
+    /// looks for an agent that needs one finds it. `None`: made before there were robots, or
+    /// with a face ([`crate::faces::robot_for`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub robot: Option<String>,
     /// The portraits it keeps: the picture it wears, once a change has recorded it, and
     /// the ones chosen beside it from what it published (`clarp_kernel::kept_portraits`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
