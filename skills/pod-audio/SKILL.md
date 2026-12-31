@@ -5,6 +5,30 @@ description: Publish an existing playable audio file or audiobook as a durable d
 
 # Audio
 
+## A new version of something you have published
+
+It goes into the **same** artifact (feature `artifact_history`, Host contract 347):
+
+```sh
+pod-agent-artifacts publish-version ARTIFACT_ID --file FILE --version-label "v2"
+```
+
+Links, shares and the user's place in the chat then stay right, and the user can go back to any
+earlier version. Use `create` only for something new. Do not put "v2" or "final" into the title. If
+you do not know the ID, list the artifacts and look: `pod-agent-artifacts list "$CLAUDE_PWA_SESSION"`.
+
+- `--file` is a file on this computer; it needs no upload first. `--cover FILE`, `--title`, `--summary`
+  and `--chapters chapters.json` go into the same version. What you do not name stays as it was.
+- The chapters of the version before are kept only where they fit the new recording; the answer then says
+  `chapters_kept`. Give the new ones with `--chapters` when they moved. Where each chapter has a file of
+  its own, upload the new files (below) and name them in `--chapters`.
+- A `transcript` in the payload goes with its recording (`transcript_dropped`). Give the new one with
+  `pod-agent-artifacts update ARTIFACT_ID ready '{"transcript": "..."}'`.
+- `pod-agent-artifacts history ARTIFACT_ID` lists the versions, and `restore ARTIFACT_ID --revision N`
+  brings one back with its files, as the next one.
+
+## Something new
+
 Upload with `pod-media-publish --session "$CLAUDE_PWA_SESSION" --json FILE`.
 Set the audio payload's `url`, `mime_type`, and `file_name` from the returned asset.
 You can also set `duration_ms`.
@@ -107,8 +131,8 @@ playable chapters in another order moves the user's saved place to another chapt
 
 On a Host advertising `audio_playback_progress` (contract 300) the Host keeps the user's
 place in every `audio` artifact, podcasts included, and Desktop goes on from it. The place
-belongs to the artifact's id: correct a published audiobook by updating that artifact,
-not by publishing a new one, and keep the order of its `chapters` (grouping them under headings is fine). To see how far the user
+belongs to the artifact's id: correct a published audiobook by publishing a new version of that artifact
+(above), and keep the order of its `chapters` (grouping them under headings is fine). To see how far the user
 has come, read `playback_progress` on the artifact (`position_sec` into the file that was playing,
 `chapter_index` from zero, `finished`); it is absent when they have not started.
 Only the user's own devices write it.

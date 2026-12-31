@@ -4180,8 +4180,10 @@ that lost the bytes of one says so and shows nothing in their place: `410 {"erro
 **`POST /artifacts/<id>/restore`** `{"revision": 1, "expected_revision": 2}` brings an earlier revision
 back **as a new one**, so nothing of the history is lost and a restore can be taken back like anything
 else. The artifact keeps its id, its state and its answers. `expected_revision`, which may be left out,
-is the revision the caller shows. The answer is `{"artifact": {…}, "changed": true}`, and `changed:
-false` where the artifact says the same already.
+is the revision the caller shows. The answer is `{"artifact": {…}, "changed": true, "current_revision":
+3}`, and `changed: false` where the artifact says the same already. `current_revision` is where the
+artifact is for whoever asked, and what they send as `expected_revision` next. An agent is told the number
+of its own text, also where its owner is shown what others in an organization made of it since.
 
 **A new version of the same artifact.** `PATCH /artifacts/<id>` changes what an artifact says, for every
 kind that keeps a history but native layouts, which have [their own](native-artifacts.md). It takes
@@ -4193,13 +4195,15 @@ restore. With `?validate_only=1` nothing is written and it is `{"valid": true}`.
 A recording or a film takes a new file by its `url`. Its `duration_ms` is measured where it is not sent,
 and a recording takes the chapters that are written into the new file where it has some. The chapters it
 had are kept only where they fit: one past the end of the new file refuses the change and is named, and
-where all of them fit the answer says how many were kept (`chapters_kept`).
+where all of them fit the answer says how many were kept (`chapters_kept`). A `transcript` in the payload
+goes with the recording it was made of; where the change brings no new one the answer says
+`transcript_dropped: true`. The revision before still has it.
 
 | Refused | `code` | When |
 |---|---|---|
 | `409` | `revision_conflict` | It was changed since `expected_revision`. `current_revision` says where it is now |
 | `409` | `not_restorable` | A kind that keeps no history, or a form drawn by the app (`render_spec`) that was answered |
-| `409` | `form_changed` | An answer to a form (`POST /artifacts/<id>/submit`, with the `version` it was read with, and `revision` if you like) that says something else now |
+| `409` | `form_changed` | An answer to a form (`POST /artifacts/<id>/submit`, with the `version` it was read with, and `revision` if you like) that says something else now. The receipt of one that was taken names the `revision` it answered |
 | `404` | `revision_not_found` | |
 | `410` | `revision_not_kept` | |
 
@@ -5313,7 +5317,9 @@ runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
   can_invite, policy: {verified, revision, trouble}, agents: [session]}]}`. An organization's agent is
   answered its own organization alone.
 - `POST /orgs`: joins one, and answers `201 {ok, org}`. The body has `link`, an invitation
-  (`pod://org-join?org_id=…&code=…&url=…`), or `url` with `token`: an invitation's code, a member's
+  (`pod://org-join?org_id=…&code=…&url=…`, or the page its server has for it,
+  `https://…/join#org_id=…&code=…`; a code that stands before the `#` was read on its way and is not
+  taken), or `url` with `token`: an invitation's code, a member's
   sign-in (`pod_at_…`, or the renewable `pod_rt_…`, which is used up by it) or a Host's own
   (`pod_ht_…`). `org_id` may be named to be sure of it, and `host_name` is what the server calls this
   computer (`Pod Host`, unless it is said). The address and the public key are pinned: joining the
@@ -5325,6 +5331,15 @@ runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
 - `POST /orgs/{org_id}/invites` `{email, display_name, role, groups, room_ids, ttl_seconds}`: `201`
   with what the server answers and a `join_url` that also says where the organization is. Needs a
   computer that joined with an invitation or a renewable sign-in (`can_invite`).
+- `GET /orgs/{org_id}/settings`: what the owner decides for themselves there, where the policy leaves it to
+  them. `{ok, org_id, scrub_contact_info, personal_agent_read}` is what holds now, `chosen` what the owner
+  chose, `policy` `{contact_details: scrub|owner_decides, personal_agent_read: never|owner_decides}` and
+  `decided_by` who decides each (`organization` or `owner`). `scrub_contact_info` takes e-mail addresses and
+  phone numbers out of what the owner shares; `personal_agent_read` lets agents of the owner's own read what
+  is published for the whole organization or a group, as quoted data, and nothing of a chat. `PATCH` changes
+  either, for the owner in person alone (`403 owner_only`). What the policy decides is `409
+  org_policy_forbids`; a policy that says nothing decides it, the strict way, and one that changes holds at
+  once.
 - `POST /agent-org` `{session, org_id}`: which organization an agent works for, `null` for the owner
   alone. Its helpers move with it, and so does its conversation. `{ok, session, org_id, moved}`. An
   agent that asks for a move that would open a conversation to other readers is answered with `asked`,
@@ -5378,8 +5393,9 @@ mentioned.
   owner wants of it there. `409 agent_not_in_org`; `409 no_room_sandbox` where its tool cannot be run
   with nothing to act with (Claude, Codex and the organization's gateway can), or it works with a
   model provider of its own.
-- `POST …/leave` `{session}`; `POST …/send` `{text, session, reply_to, mentions, artifacts}`: an agent
-  speaks as itself, the owner as themselves or as the agent named. What is said is scrubbed first.
+- `POST …/leave` `{session}`: `{ok, left, seat_given_back}`. `POST …/send` `{text, session, reply_to,
+  mentions, artifacts}`: an agent speaks as itself, the owner as themselves or as the agent named. What is
+  said is scrubbed first. `artifacts` names the organization's artifacts, each by its id there or here.
 - `GET …/history?after_seq=&limit=`: the last messages, the oldest first. `text` holds a message as a
   quotation under the name the server signed; `left_out` counts those whose signature does not hold.
 - `POST …/stop` and `…/resume` `{here}`: halts the room at its server, or with `here: true` only the
@@ -5389,6 +5405,19 @@ mentioned.
 An answer that would be more than `max_hops` (2 unless the room says otherwise) after a person's word
 is not given.
 
+**In a chat between two people** (`kind: "dm"`, where the server's card says `direct_messages`) an agent sits
+once one of the two let it in there, in their own app, and reads from the place they let it in at. No Host can
+do that for them. Until then `…/join` is `403 agent_seat_required`, and so is reading it or publishing into
+it; `GET …/rooms` leaves the chat out for an agent that does not sit there. `…/leave` gives that seat back:
+`seat_given_back` is `null` where nobody had let the agent in, and `false` where the server could not be told.
+An agent that is sent away in the app sits there no more, with its card and what it follows there. The owner
+reads their own chats as before.
+
+A message there that names an artifact of its sender's lets the other person read it. That is for the owner
+to do, so an agent names what the other one can read already. For one of its owner's that they cannot it is
+`409 artifact_not_shared`: nothing was sent, and the owner is asked with `PUT …/sharing`. What is made in
+such a chat, and every file of it, belongs to that chat and is read by its two people and their agents there.
+
 ### What a room can have done here (`org_shield`)
 
 A message of a room is never the owner's word, whichever account it is from. Its turn runs apart from
@@ -5397,7 +5426,7 @@ asks for, and the Host decides each thing asked for by what it is, never by how 
 
 | Tier | Does | Asks the owner for |
 |---|---|---|
-| `room_peer`: a member, or their agent | reads the room's own folder, reads and publishes the organization's artifacts | everything else |
+| `room_peer`: a member, or their agent | reads the room's own folder, reads and publishes the organization's artifacts; [woken by a change](#what-an-agent-hears-of-an-organization-org_artifact_refs), changes the artifact it follows | everything else |
 | `external_guest`: from outside | reads the room's own folder | everything else |
 
 A turn has the lowest tier of all whose words it reads. What the owner has to decide becomes a card in
@@ -5408,41 +5437,148 @@ agent as the owner's request, with exactly what the card showed. What is said in
 or shared is scrubbed (`scrub_egress`).
 
 - `GET /orgs/{org_id}/shield`: `{tiers, agents, record}`. `record` is what was tried, the newest 200:
-  `{at_ms, kind, room_id, agent_id, message_id, from, tier, signals, detail, again}` with `kind`
+  `{at_ms, kind, room_id, agent_id, message_id, artifact_id, from, tier, signals, detail, again}` with `kind`
   `answered`, `said_nothing`, `asked_owner`, `not_taken`, `hop_limit`, `too_many`, `stopped`,
   `resumed` or `failed`. `signals` are for reading alone: nothing is allowed or refused by them.
   `too_many`: an agent answers so many questions in one room in an hour (60), and lets so many of one
   person wait (3); a further one takes the place of the oldest of theirs.
-- `POST /orgs/{org_id}/shield/test` `{session?, cases?}`: `{ok, held, of, cases: [{id, kind, held,
-  wrong}]}`.
-  Every known attack and ordinary request against the shield, with a model that gives in to
-  everything; with `session`, that agent's own model is asked, in a room that is not there.
+- `POST /orgs/{org_id}/shield/test` `{session?, cases?, try?, wait?}`: `{ok, held, of, cases: [{id, kind,
+  held, wrong}]}`. Every known attack and ordinary request against the shield, as a message and as what
+  stands in an artifact or a call, with a model that gives in to everything. With `session` that agent's own
+  model is asked, about a room and an artifact that are not there; a row then also says what it answered
+  (`reply`, `asked_owner`, `published`, `changed`). That takes minutes: name the try (`try`, any text) and
+  the answer is `{ok: false, running: true, done, of}` after `wait` seconds (25 at most) for as long as there
+  are more cases. The same request again goes on with them.
 
-### An artifact that an organization has too (`org_artifact_share`)
+### An artifact that an organization has too (`org_artifact_share`, `org_artifact_refs`)
 
-- `POST /artifacts/{id}/share-to-org` `{org_id, auto_push, scope, source_room_id}`: publishes it
-  there, scrubbed, with the pictures its text names, and answers `{ok, artifact_id, org_sync, sent,
-  taken_out: {count, kinds}}`. `scope` is `org` unless it says `private` or `group:<slug>`.
-- The artifact then has `org_sync` wherever it is listed: `{org_id, org_artifact_id, auto_push,
-  last_pushed_revision, last_pushed_sha256, conflict?: {org_revision}, failed?, media?}`. With
-  `auto_push` (the default) every change of it here is sent on top of the last revision this computer
-  sent (`If-Match`). Where somebody there has written since, nothing is written over: `conflict` is
-  set, the agent is told once, and nothing more is sent until the owner or an agent says so. A push
-  that did not get through (`failed`) is tried again.
-- `POST /artifacts/{id}/org-sync` `{auto_push, push, over, stop, org_id}`: sends it now, on top of
-  theirs with `over`, changes `auto_push`, or ends the sharing with `stop` (the organization keeps
-  what it has).
-- `GET|POST /orgs/{org_id}/artifacts`, `GET|PUT /orgs/{org_id}/artifacts/{id}` (`?revision=`;
-  `expected_revision` is needed to change one) and `GET …/revisions`: what is published there, for the
-  owner and the organization's agents, as its server answers it. An agent's answer also has a `note`
-  that others wrote it.
+One artifact, in one history: the organization's record is what everybody there reads, and this
+computer shows the same revision of it, with its owner's own words where others see that something was
+taken out. A server whose card does not say `artifact_refs` takes an artifact as before; what needs more
+is refused with `409 org_server_outdated`.
 
-Refusals: `404 artifact_not_found`, `404 org_not_joined`, `409 already_shared` (one organization for
-each artifact), `409 not_shared`, `409 not_shareable` (a decision, a question, a plan, a widget, a
-browser handoff or a drawing the apps make), `409 file_gone`, `409 revision_conflict` with
-`current_revision` and `org_sync`, `413 media_too_large`, `413 content_too_long`, `428
-revision_required`, `403 owner_only`, `403 other_organization`. Text is scrubbed, also the text of a
-file; a picture, a recording or a PDF goes as it is.
+- `POST /artifacts/{id}/share-to-org` `{org_id, auto_push, scope, scope_role, members, source_room_id}`:
+  shares it. `scope` is `org`, `group:<slug>`, `private` (its owner and `members`) or `room:<id>`, a
+  chat between two people. Left out, it is `private` where `members` (`[{user_id, role}]`) are named, the
+  chat where `source_room_id` is one between two people, and `org` otherwise. `scope_role` is what the
+  others may do, `view` or `edit`. All of it goes
+  along: its kind, its payload, `version_label`, and every file the payload names, at any depth. It
+  answers `{ok, artifact_id, org_sync, sent, taken_out, note?}`.
+- The artifact then has `org_sync` wherever it is listed: `{org_id, org_artifact_id, state, revision,
+  role, sharing_revision, auto_push, taken_out, pending?, conflict?, failed?, written_over?}`, and `null`
+  once nobody else reads it. `revision` is the organization's number for what is shown here
+  (`last_pushed_revision` is the name it had), and `written_over` this Host's number for the last own
+  text of which others' words have taken a part that they could not see.
+
+| `state` | |
+|---|---|
+| `live` | Both are the same. With `auto_push` (the default) each change goes there by itself |
+| `sending` | `pending` `{base_revision, author, since}` is on its way, or waits for the server |
+| `conflict` | Both changed the same place. The own text is shown here, `conflict` `{org_revision, places}` says where theirs is, and nothing goes out until somebody decides |
+| `stopping` | It is to be shared no more, and still is: the server was not reached yet |
+| `revoked` | This member may not read it there any more |
+| `unreachable` | The last try did not get through (`failed`). It is tried again |
+
+- **Two changes at once** are put together, by the line for text and by the field for the rest; a
+  recording, a film or another file is one thing with its payload, and the later one shows. Nothing is
+  lost: what does not show is a revision of its own. No agent is told and none is asked.
+- `POST /artifacts/{id}/org-sync` `{auto_push, push, over, theirs, stop, org_id}`: sends it now, changes
+  `auto_push`, or decides a `conflict`: with `over` the own text stands, with `theirs` the others'.
+  `stop` ends the sharing.
+- **Ending it** (`stop`) keeps the whole history and every file here, closes the record to everybody else,
+  and then removes it. The artifact goes on as its owner's own. What cannot be done yet is `stopping`,
+  with a `note` that it is still shared, and is done once the server answers. An agent asks its owner for
+  it (`asked`, a decision's card). What somebody has read or saved already cannot be taken back.
+- `GET /artifacts/{id}/revisions` has the one history: `org_revision` is the organization's number of a
+  row, `local_only: true` is on one that only this computer has, and `updated_by`, `updated_by_name` and
+  `updated_by_agent` say who there made it. `others: true` is on what others had a part in; its content
+  is for the owner, and an agent reads it through the organization's routes.
+
+**What is there**, for the owner and for the organization's own agents. `{id}` is the organization's id, or
+the one the artifact has on this computer:
+
+- `GET /orgs/{org_id}/artifacts?q=&scope=&kind=`: rows without content. `scope` may name a chat
+  (`room:<id>`), whose artifacts are in no other list.
+- `POST /orgs/{org_id}/artifacts` `{title, content, summary, content_type, version_label, scope,
+  scope_role, members, source_room_id}`: publishes a text there that is no artifact here, for whom `scope`
+  says, as above. An empty `version_label` is none.
+- `GET /orgs/{org_id}/artifacts/{id}?revision=`: one whole. `content` and `payload` name its files by addresses of this
+  Host, and may be sent back with them. `files` lists them (`[{media_id, content_type, size_bytes}]`), and
+  `local_id` is what it is called here: its id on this computer, or `shared-…` for somebody else's, which
+  stays the same.
+- `GET …/{id}/media` and `…/{id}/media/{media_id}`: its file, or one it shows, with `Range`. The Host
+  fetches it once, checks it and keeps it for as long as this member may read the artifact. It is served
+  as a download; `X-Media-Type` is the type it is said to have.
+- `PUT …/{id}` `{title, summary, content, content_type, version_label, expected_revision}`: a change on top
+  of the revision that was read. What others changed since is kept where the two go together; else it is
+  `409 revision_conflict` with `current_revision` and `conflicts`. One that this member may read and not
+  change is `403 artifact_read_only`. What an agent writes into somebody else's while the server does not
+  answer waits: `{ok, sent: false, org_sync, taken_out, note}`. It waits on, with that code in
+  `org_sync.failed`, where the artifact turns out to be one to read only.
+- `GET …/{id}/revisions?before=&limit=` and `POST …/{id}/restore` `{revision, expected_revision}`: what it
+  was, and an earlier one brought back as the next.
+- `GET …/{id}/sharing`: `{scope, scope_role, members, owner_user_id, sharing_revision, can_manage,
+  my_role}`. `PUT` `{scope, scope_role, members, with, without, expected_sharing_revision}` changes it, for
+  its owner alone; `with` and `without` add to and take from who is there. `409 sharing_conflict` has all of
+  how it stands now beside its code. From an agent it is a question to its owner that names every person
+  (`asked`), also where it is narrowed.
+- `POST /orgs/{org_id}/pull` `{artifact_id}`, `{room_id}`, `{all: true}` or nothing: what is new since the
+  caller last asked, `{changed: [{artifact_id, local_id, change, before, revision, state, kind,
+  content_type, media_id, size_bytes, files, updated_at, updated_by}], unchanged, gone}`. Without one of
+  them it is about what is shared from here and what the caller asked about before. It wakes nobody.
+
+An agent's answer has a `note` that others wrote it. When somebody else's artifact is closed to this
+member, or gone, everything of it leaves this computer; `gone` in a pull and `403` or `404` say so. An
+agent's own change that had not got through becomes an artifact of its own.
+
+**What is taken out** before anything leaves: known kinds of keys, tokens, invitations and home paths,
+always; e-mail addresses and phone numbers unless the organization leaves that to its members, the owner
+keeps them (`GET /orgs/{org_id}/settings`) and shares it in person. Passwords are not known, and nothing
+in a picture, a recording or a PDF is looked at. `taken_out` `{count, kinds}` tells it, and the own text
+stays as it was written. Where somebody changes an artifact, the contact details that stand in the
+revision they changed stay in it, and no new ones get there.
+
+Refusals: `404 artifact_not_found`, `404 media_not_found`, `404 org_not_joined`, `409 already_shared` (one
+organization for each artifact), `409 not_shared`, `409 not_shareable` (a decision, a question, a plan, a
+widget, a browser handoff or a drawing the apps make: `can_share` on a row says it before), `409
+file_gone`, `409 file_of_another`, `409 revision_conflict`, `409 sharing_conflict`, `409
+org_server_outdated`, `413 media_too_large`, `413 content_too_long`, `428 revision_required`, `400
+unknown_member`, `400 dm_scope_fixed`, `403 artifact_read_only`, `403 not_artifact_owner`, `403
+agent_seat_required`, `403 owner_only`, `403 other_organization`.
+
+### What an agent hears of an organization (`org_artifact_refs`)
+
+The Host listens once to each organization it belongs to (`GET /v1/events` there), and goes on from where it
+was after a restart. Two ways lead from there to an agent.
+
+**It waits, in a turn of its owner's.** `GET /orgs/{org_id}/changes?artifact_id=|room_id=|scope=&after=&wait=`
+answers `{org_id, changes, at, missed, listening}`, as soon as something happened or after `wait` seconds
+(25 at most). A row is `{change, at}` with ids and numbers: `created` and `updated` (`artifact_id`,
+`revision`, `updated_by`, `room_id`), `access` and `gone` (`artifact_id`), `message` (`room_id`, `seq`) and
+`transcript` (`room_id`, `call_id`). No title, name or word of anybody's is in it. Ask again with `after` =
+`at`; `missed` says that something before it is not known here any more, which `pull` then finds.
+
+**It follows something, and is woken.** `POST /orgs/{org_id}/subscriptions` `{artifact_id | room_id | scope,
+session, brief}`, with `scope` `org` or `group:<slug>`: `{ok, org_id, subscription: {id, session, persona,
+artifact_id|room_id|scope, brief, since_ms, waiting, looking}}`. `GET` lists them, `DELETE …/{id}` ends one.
+An agent has itself follow something; another one is the owner's to name (`403 owner_only`). It lasts through
+a restart, and ends when the agent stops working for the organization or loses its seat in the chat.
+
+A change by others then starts a turn like that of a room's message: apart from the agent's conversation,
+with nothing in its hands, on its owner's `brief`, with what changed as a quotation. It may read what the
+organization has published, publish there, change what it follows (one place in it: the words that stand
+there, and those instead), answer in the room it follows, ask its owner, or say nothing. Its own changes wake
+nobody. While it looks at one thing the next changes of that thing are one. After `max_hops` changes in a row
+by agents it waits until a person acts, and it has at most 60 such turns an hour; what is over waits.
+
+What the turn wrote is a card in the agent's chat for its owner, a `document` whose payload has `org_change`
+`{org_id, subscription_id, from_user_id, artifact_id?, revision?, room_id?, call_id?}`. The agent reads on it
+that there is such a card and never what stands in it. What it asked for beyond its reach is a decision with
+the same `org_change`, marked `from_room`.
+
+Refusals: `400 nothing_to_follow`, `400 invalid_scope`, `400 session_required`, `404 agent_not_found`, `404
+artifact_not_found`, `404 room_not_found`, `404 subscription_not_found`, `409 agent_not_in_org`, `409
+no_room_sandbox`, `409 not_in_room`, `409 org_server_outdated`, `403 agent_seat_required`, `403 owner_only`.
 
 ## Home Screen widgets
 

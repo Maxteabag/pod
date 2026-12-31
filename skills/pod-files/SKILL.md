@@ -3,6 +3,26 @@ name: pod-files
 description: Publish a previewable and downloadable file, or deliver a report, findings, audit or write-up as a read-only HTML report.
 ---
 # Files
+
+## A new version of something you have published
+
+It goes into the **same** artifact (feature `artifact_history`, Host contract 347):
+
+```sh
+pod-agent-artifacts publish-version ARTIFACT_ID --file FILE --version-label "v2"
+```
+
+Links, shares and the user's place in the chat then stay right, and the user can go back to any
+earlier version. Use `create` only for something new. Do not put "v2" or "final" into the title. If
+you do not know the ID, list the artifacts and look: `pod-agent-artifacts list "$CLAUDE_PWA_SESSION"`.
+
+This is the same for a report, a document or a picture. `--file` is a file on this computer; it needs no
+upload first. `--title` and `--summary` go into the same version, and what you do not name stays as it was.
+`history ARTIFACT_ID` lists the versions, and `restore ARTIFACT_ID --revision N` brings one back, as the
+next one.
+
+## Something new
+
 Publish with `pod-agent-artifacts create "$CLAUDE_PWA_SESSION" file TITLE SUMMARY JSON_PAYLOAD`.
 For a report, findings, audit or write-up, publish self-contained HTML with
 `pod-agent-artifacts create-report "$CLAUDE_PWA_SESSION" TITLE report.html --summary S`
