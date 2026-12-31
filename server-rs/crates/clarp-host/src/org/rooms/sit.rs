@@ -1,0 +1,359 @@
+//! Sitting down in a room, and asking to.
+//!
+//! Into a chat between two people an agent comes once its owner says so, in an app of theirs. What
+//! was asked for here is written down until then, and the agent sits down on the terms it asked
+//! for as soon as it was let in. One that was let in and that nobody here asked for sits there once
+//! somebody here has it sit down: what an organization's server says alone wakes no agent.
+
+use std::sync::Arc;
+
+use clarp_org::{StoppedBy, Wake};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use tokio::sync::MutexGuard;
+
+use super::two::{self, LetIn, NOT_LET_IN};
+use super::{
+    AGAIN_LATEST, AGAIN_SOONEST, SEATS, Seat, files, held_seat, history, mind, no_such_room,
+    seat_key, stream, works_there,
+};
+use crate::agent::Unavailable;
+use crate::edge::App;
+use crate::fleet::AgentRecord;
+use crate::kept::{Key, Kind, fits};
+use crate::org::ask;
+use crate::org::members::{Joined, Membership};
+use crate::org::routes::{beside, text};
+use crate::org::server::OrgRefusal;
+
+/// The kind that requests are kept under, one record for each seat that is asked for.
+const ASKED: &str = "org-room-asked";
+pub(super) const KEPT: Kind = Kind::book(ASKED, Key::Plain, fits::<Wish>).when_read();
+
+/// What an agent sits in a room on. What is not named stays as it was.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Terms {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    wake: Option<Wake>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    handles: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    brief: Option<String>,
+}
+
+impl Terms {
+    pub(super) fn read(asked: &Map<String, Value>) -> Result<Self, OrgRefusal> {
+        let given = |key: &str| asked.get(key).filter(|given| !given.is_null());
+        let wake = given("wake").map(|wake| {
+            serde_json::from_value(wake.clone()).map_err(|_| {
+                let why =
+                    "wake is \"mention\" (when it is mentioned) or \"every\" (every message).";
+                OrgRefusal::new(400, "invalid_wake", why)
+            })
+        });
+        let handles = given("handles").map(|handles| {
+            serde_json::from_value(handles.clone()).map_err(|_| {
+                let why = "handles is a list of names.";
+                OrgRefusal::new(400, "invalid_handles", why)
+            })
+        });
+        Ok(Self {
+            wake: wake.transpose()?,
+            handles: handles.transpose()?,
+            brief: given("brief").map(|_| text(asked, "brief")),
+        })
+    }
+
+    /// These, and what was asked for before where they do not name it.
+    fn over(self, before: Self) -> Self {
+        Self {
+            wake: self.wake.or(before.wake),
+            handles: self.handles.or(before.handles),
+            brief: self.brief.or(before.brief),
+        }
+    }
+}
+
+/// Whether an agent can sit in a room of this organization: it works for it, and with a tool that
+/// can be asked with nothing to act with.
+pub(crate) fn may_sit(app: &App, record: &AgentRecord, org_id: &str) -> Result<(), OrgRefusal> {
+    if !app.org.works_for(record.org_id.as_deref(), org_id) {
+        let why = format!(
+            "{} does not work for the organization {org_id}. Have it work there first: \
+             pod-admin org bind --session {} --org {org_id}.",
+            record.persona, record.session
+        );
+        return Err(OrgRefusal::new(409, "agent_not_in_org", why));
+    }
+    mind::can_sit(record)
+}
+
+/// A room that an agent is about to sit down in.
+pub(super) struct Entered {
+    room: Value,
+    /// Its last message, where there is one.
+    last: Option<Value>,
+    let_in: Option<LetIn>,
+}
+
+/// Nothing of a chat between two people is asked for before it is known that one of the two let
+/// this agent in. Blocks.
+pub(super) fn entered(
+    org: &Membership,
+    room_id: &str,
+    agent: &AgentRecord,
+) -> Result<Entered, OrgRefusal> {
+    let server = org.server();
+    let room = stream::room(&server, room_id)?;
+    // A chat that no agent of this computer is in is not listed to it.
+    let places = match room.as_ref().is_none_or(two::is_chat) {
+        true => two::let_in(org, room_id)?,
+        false => None,
+    };
+    let let_in = match &places {
+        Some(places) => Some(places.of(agent).ok_or_else(two::not_let_in)?.clone()),
+        None => None,
+    };
+    let room = room.ok_or_else(no_such_room)?;
+    let last = history::last(&server, room_id, None, 1)?.pop();
+    Ok(Entered { room, last, let_in })
+}
+
+impl Entered {
+    fn room_id(&self) -> &str {
+        self.room["room_id"].as_str().unwrap_or_default()
+    }
+
+    /// The seat an agent gets here. One who sits here already keeps what it remembers, and every
+    /// term that is not named anew.
+    fn seat(
+        &self,
+        joined: &Joined,
+        agent: &AgentRecord,
+        known: Option<Seat>,
+        terms: Terms,
+        now_ms: i64,
+    ) -> Seat {
+        let (room, last) = (&self.room, self.last.as_ref());
+        let mut seat = known.unwrap_or_else(|| {
+            let mut seat = Seat {
+                org_id: joined.org_id.clone(),
+                room_id: self.room_id().to_owned(),
+                room_name: self.room_id().to_owned(),
+                group_slug: None,
+                dm: false,
+                max_hops: super::most_hops(),
+                agent_id: agent.agent_id.clone(),
+                wake: Wake::default(),
+                handles: Vec::new(),
+                brief: String::new(),
+                seated_at_ms: now_ms,
+                let_in: None,
+                memory: clarp_org::RoomMemory::default(),
+            };
+            // It hears what is said from here on.
+            seat.memory.after_seq = last.and_then(|last| last["seq"].as_u64()).unwrap_or(0);
+            if room["stopped"] == true {
+                let at = last.and_then(|last| last["ts_ms"].as_i64()).unwrap_or(0);
+                seat.memory.stop(StoppedBy::Room, at);
+            }
+            seat
+        });
+        seat.takes(room, joined, self.let_in.clone());
+        seat.wake = terms.wake.unwrap_or(seat.wake);
+        seat.handles = terms.handles.unwrap_or(seat.handles);
+        seat.brief = terms.brief.unwrap_or(seat.brief);
+        seat
+    }
+}
+
+/// Has an agent sit down in a room that it may enter, on these terms and on those it asked for
+/// before, or has it sit there on other terms. The room is followed from then on.
+pub(super) async fn sit(
+    app: &App,
+    org: &Membership,
+    found: &Entered,
+    agent: &AgentRecord,
+    terms: Terms,
+) -> Result<Seat, OrgRefusal> {
+    let one = app.org.rooms().changing.lock().await;
+    let asked = wish_for(
+        app,
+        &seat_key(&org.org_id(), found.room_id(), &agent.agent_id),
+    )
+    .await?;
+    sits_down(app, org, found, agent, (terms, asked), one).await
+}
+
+/// `one` is the lock on every seat and every request: between what is read here and what is
+/// written nobody else sits down, or stops asking to.
+async fn sits_down(
+    app: &App,
+    org: &Membership,
+    found: &Entered,
+    agent: &AgentRecord,
+    (terms, asked): (Terms, Option<Wish>),
+    one: MutexGuard<'_, ()>,
+) -> Result<Seat, OrgRefusal> {
+    let joined = org.joined();
+    let key = seat_key(&joined.org_id, found.room_id(), &agent.agent_id);
+    let before = asked
+        .as_ref()
+        .map(|wish| wish.terms.clone())
+        .unwrap_or_default();
+    let known = held_seat(app, &key).await?;
+    let seat = found.seat(
+        &joined,
+        agent,
+        known,
+        terms.over(before),
+        app.clock.now_ms(),
+    );
+    if let Some(folder) = files::folder(&app.org, &seat.org_id, &seat.room_id) {
+        let made = beside(move || {
+            files::make(&folder).map_err(|why| OrgRefusal::new(503, "not_kept", why.to_string()))
+        });
+        made.await?;
+    }
+    let bytes = serde_json::to_vec(&seat).map_err(|why| Unavailable::new(why.to_string()))?;
+    let no_longer = asked.iter().map(|_| (ASKED, key.clone())).collect();
+    app.fleet
+        .change_together(vec![(SEATS, key.clone(), bytes)], no_longer)
+        .await?;
+    drop(one);
+    stream::follow(app, &seat.org_id, &seat.room_id);
+    if let Some(wish) = asked {
+        ask::was_let_in(app, &wish).await;
+    }
+    Ok(seat)
+}
+
+// ---- asking to come in ---------------------------------------------------------------------------
+
+/// An agent that asked to come into a chat, and waits for its owner to say so.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Wish {
+    pub org_id: String,
+    pub room_id: String,
+    pub agent_id: String,
+    /// Who the chat is with, by their id, where the agent asked for it by that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub with: Option<String>,
+    #[serde(default)]
+    pub terms: Terms,
+    pub asked_at_ms: i64,
+}
+
+impl Wish {
+    pub(super) fn key(&self) -> String {
+        seat_key(&self.org_id, &self.room_id, &self.agent_id)
+    }
+}
+
+/// What the agents of this computer wait for.
+async fn wishes(app: &App) -> Result<Vec<Wish>, Unavailable> {
+    let kept = app.fleet.kept_listed(ASKED).await?;
+    Ok(kept
+        .into_iter()
+        .filter_map(|(_, bytes)| serde_json::from_slice(&bytes).ok())
+        .collect())
+}
+
+/// What they wait for in an organization.
+pub(super) async fn wishes_in(app: &App, org_id: &str) -> Result<Vec<Wish>, Unavailable> {
+    let mut wishes = wishes(app).await?;
+    wishes.retain(|wish| wish.org_id == org_id);
+    Ok(wishes)
+}
+
+/// Whether an agent has asked to come into this chat, and was not let in yet.
+pub(super) async fn is_waiting(
+    app: &App,
+    (org_id, room_id): (&str, &str),
+    agent_id: &str,
+) -> Result<bool, Unavailable> {
+    Ok(wish_for(app, &seat_key(org_id, room_id, agent_id))
+        .await?
+        .is_some())
+}
+
+async fn wish_for(app: &App, key: &str) -> Result<Option<Wish>, Unavailable> {
+    let kept = app.fleet.kept_book(ASKED, key.to_owned()).await?;
+    Ok(kept.and_then(|kept| serde_json::from_slice(&kept).ok()))
+}
+
+/// Writes down what an agent asked for. Its owner may have said yes before that was done.
+pub(super) async fn wait(app: &App, org: &Arc<Membership>, wish: &Wish) -> Result<(), Unavailable> {
+    let bytes = serde_json::to_vec(wish).map_err(|why| Unavailable::new(why.to_string()))?;
+    {
+        let _one = app.org.rooms().changing.lock().await;
+        app.fleet.keep(ASKED, wish.key(), Some(bytes)).await?;
+    }
+    let_in_meanwhile(app, org, Some(wish.room_id.clone()));
+    Ok(())
+}
+
+/// Has these wait no more, and answers whether any did. The question may stand on in their owner's
+/// app: a yes to it seats nobody here.
+pub(super) async fn stop_asking(
+    app: &App,
+    which: impl Fn(&Wish) -> bool,
+) -> Result<bool, Unavailable> {
+    let _one = app.org.rooms().changing.lock().await;
+    let mut gone = wishes(app).await?;
+    gone.retain(which);
+    let keys = gone.iter().map(|wish| (ASKED, wish.key())).collect();
+    app.fleet.change_together(Vec::new(), keys).await?;
+    Ok(!gone.is_empty())
+}
+
+/// Has those sit down that asked to come into a chat and were let in since: into this one, or into
+/// whichever they asked for.
+pub(super) fn let_in_meanwhile(app: &App, org: &Arc<Membership>, room_id: Option<String>) {
+    let (app, org) = (app.clone(), org.clone());
+    tokio::spawn(async move {
+        let mut waits = AGAIN_SOONEST;
+        while let Err(why) = look(&app, &org, room_id.as_deref()).await {
+            if !why.passing() || org.has_left() {
+                eprintln!(
+                    "clarp-host: who was let into a chat of {}: {why}",
+                    org.org_id()
+                );
+                return;
+            }
+            tokio::time::sleep(waits).await;
+            waits = (waits * 2).min(AGAIN_LATEST);
+        }
+    });
+}
+
+async fn look(app: &App, org: &Arc<Membership>, room_id: Option<&str>) -> Result<(), OrgRefusal> {
+    let org_id = org.org_id();
+    for wish in wishes_in(app, &org_id).await? {
+        if room_id.is_some_and(|room_id| room_id != wish.room_id) {
+            continue;
+        }
+        let Some(agent) = works_there(app, &wish.agent_id, &org_id) else {
+            continue;
+        };
+        let (of, id, record) = (org.clone(), wish.room_id.clone(), agent.record.clone());
+        let found = match beside(move || entered(&of, &id, &record)).await {
+            Ok(found) => found,
+            // Its owner has not said yes, or has said no: of that its server tells nobody here.
+            Err(why) if why.code == NOT_LET_IN => continue,
+            Err(why) if why.passing() => return Err(why),
+            Err(why) => {
+                eprintln!("clarp-host: an agent waits for a chat of {org_id}: {why}");
+                continue;
+            }
+        };
+        let one = app.org.rooms().changing.lock().await;
+        // It may sit there by now, or ask for it no more.
+        let Some(wish) = wish_for(app, &wish.key()).await? else {
+            continue;
+        };
+        let as_asked = (Terms::default(), Some(wish));
+        sits_down(app, org, &found, &agent.record, as_asked, one).await?;
+    }
+    Ok(())
+}

@@ -1,0 +1,319 @@
+//! What an agent does about a chat of its owner's with somebody else: it asks to come in, sees
+//! which chats it sits in, and writes there.
+//!
+//! Who comes into a chat between two people is for the two to say, in an app of theirs. The one
+//! whose agent it is answers for it. A computer signs in as they do and is no person: it asks for
+//! its agents, and nothing on it writes there as its owner.
+
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde_json::{Map, Value, json};
+
+use super::routes::{about, shown};
+use super::say::Saying;
+use super::sit::{self, Terms, Wish, entered, may_sit, sit};
+use super::two::{self, listed};
+use super::{Seat, no_such_room, seat_in, told_to, valid_room_id};
+use crate::edge::{ApiError, App};
+use crate::fleet::AgentRecord;
+use crate::org::members::Membership;
+use crate::org::routes::{beside, by_others, fields, org_of, text};
+use crate::org::server::OrgRefusal;
+use crate::org::who::{Asker, Wants};
+
+/// What is said of a request that waits.
+const WAITS: &str = "The owner of this agent is asked in their Pod app whether it may come into \
+                     that chat. Once they say yes it sits there by itself, on these terms, and is \
+                     told so: there is nothing to do until then.";
+
+pub(super) fn routes() -> Router<App> {
+    Router::new()
+        .route("/orgs/{org_id}/dms", get(list).post(open))
+        .route("/orgs/{org_id}/dms/send", post(send))
+}
+
+/// Which chat somebody means: the one with this person, or this one.
+enum Whom {
+    Person(String),
+    Room(String),
+}
+
+impl Whom {
+    fn read(asked: &Map<String, Value>) -> Result<Self, OrgRefusal> {
+        let (person, room) = (text(asked, "user_id"), text(asked, "room_id"));
+        match (person.is_empty(), room.is_empty()) {
+            (false, true) => Ok(Self::Person(person)),
+            (true, false) if valid_room_id(&room) => Ok(Self::Room(room)),
+            (true, false) => Err(no_such_room()),
+            _ => {
+                let why = "Say with whom the chat is (user_id), or which one it is (room_id).";
+                Err(OrgRefusal::new(400, "invalid_request", why))
+            }
+        }
+    }
+}
+
+// ---- which there are -----------------------------------------------------------------------------
+
+/// `GET /orgs/{org_id}/dms`: the chats between two people that agents of this computer were let
+/// into, and what its agents wait for. An agent is told of those it sits in, and of what it asked
+/// for itself. What was written there is read in the chat.
+async fn list(
+    State(app): State<App>,
+    Path(org_id): Path<String>,
+    asker: Asker,
+) -> Result<Json<Value>, ApiError> {
+    asker.may(&app, Wants::Out(&org_id))?;
+    let org = org_of(&app, &org_id)?;
+    let agent_id = asker.0.agent_id();
+    let chats = beside(move || listed(&org)?.ok_or_else(OrgRefusal::outdated)).await?;
+    let seats = told_to(&app, &org_id, agent_id)
+        .await
+        .map_err(OrgRefusal::from)?;
+    let mut rows = Vec::new();
+    for chat in &chats {
+        let here = seats.iter().filter(|seat| chat["room_id"] == seat.room_id);
+        let here: Vec<&Seat> = here.collect();
+        let own = here
+            .iter()
+            .find(|seat| Some(seat.agent_id.as_str()) == agent_id);
+        match (agent_id, own) {
+            (None, _) => rows.push(row(&app, chat, &here, 0)),
+            (Some(_), Some(seat)) => rows.push(row(&app, chat, &here, seat.reads_after())),
+            (Some(_), None) => {}
+        }
+    }
+    let waiting = waiting(&app, &org_id, agent_id).await?;
+    let said = json!({ "org_id": org_id, "dms": rows, "waiting": waiting });
+    Ok(Json(by_others(&asker, said)))
+}
+
+/// A chat, as somebody is told of it who reads it after this message.
+fn row(app: &App, chat: &Value, here: &[&Seat], after: u64) -> Value {
+    let with = &chat["peer"];
+    let last = chat["last_message"]["seq"]
+        .as_u64()
+        .filter(|seq| *seq > after);
+    let agents = chat["agents"].as_array().into_iter().flatten();
+    let agents = agents.map(|agent| {
+        json!({
+            "agent_name": agent["agent_name"],
+            "owner_user_id": agent["owner_user_id"],
+            "owner_display_name": agent["owner_display_name"],
+        })
+    });
+    json!({
+        "room_id": chat["room_id"],
+        "with": {
+            "user_id": with["user_id"],
+            "display_name": with["display_name"],
+            "status": with["status"],
+        },
+        "stopped": chat["stopped"] == true,
+        "max_hops": chat["max_hops"],
+        "last_seq": last,
+        "last_activity_ms": last.map(|_| &chat["last_activity_ms"]),
+        "agents": agents.collect::<Vec<_>>(),
+        "agents_here": here.iter().map(|seat| shown(app, seat)).collect::<Vec<_>>(),
+    })
+}
+
+async fn waiting(
+    app: &App,
+    org_id: &str,
+    agent_id: Option<&str>,
+) -> Result<Vec<Value>, OrgRefusal> {
+    let mut wishes = sit::wishes_in(app, org_id).await?;
+    wishes.retain(|wish| agent_id.is_none_or(|agent_id| wish.agent_id == agent_id));
+    let directory = app.fleet.directory();
+    let row = |wish: &Wish| {
+        let agent = directory.member_by_id(&wish.agent_id)?;
+        Some(json!({
+            "room_id": wish.room_id,
+            "with": wish.with,
+            "session": agent.record.session,
+            "asked_at_ms": wish.asked_at_ms,
+        }))
+    };
+    Ok(wishes.iter().filter_map(row).collect())
+}
+
+// ---- coming in -----------------------------------------------------------------------------------
+
+/// `POST /orgs/{org_id}/dms` `{user_id | room_id, session, wake, handles, brief}`: has the owner of
+/// an agent be asked whether it may come into their chat with somebody. It sits there once they
+/// say yes, and at once where it was let in before.
+async fn open(
+    State(app): State<App>,
+    Path(org_id): Path<String>,
+    asker: Asker,
+    body: axum::body::Bytes,
+) -> Result<Response, ApiError> {
+    asker.may(&app, Wants::Into(&org_id))?;
+    let asked = fields(&body)?;
+    let (whom, terms) = (Whom::read(&asked)?, Terms::read(&asked)?);
+    let agent = about(&app, &asker, &asked)?;
+    let record = &agent.record;
+    let org = org_of(&app, &org_id)?;
+    may_sit(&app, record, &org_id)?;
+    let (of, name) = (org.clone(), record.persona.clone());
+    let place = beside(move || asks_in(&of, &whom, &name)).await?;
+    let mut said = json!({
+        "ok": true,
+        "org_id": org_id,
+        "room_id": place.room_id,
+        "with": place.with,
+        "session": record.session,
+        "asked": !place.is_in,
+    });
+    if place.is_in {
+        let (of, id, joining) = (org.clone(), place.room_id, record.clone());
+        let found = beside(move || entered(&of, &id, &joining)).await?;
+        let seat = sit(&app, &org, &found, record, terms).await?;
+        said["seat"] = shown(&app, &seat);
+        return Ok(Json(said).into_response());
+    }
+    let wish = Wish {
+        org_id,
+        room_id: place.room_id,
+        agent_id: record.agent_id.clone(),
+        with: place.with,
+        terms,
+        asked_at_ms: app.clock.now_ms(),
+    };
+    sit::wait(&app, &org, &wish)
+        .await
+        .map_err(OrgRefusal::from)?;
+    said["note"] = json!(WAITS);
+    Ok((StatusCode::ACCEPTED, Json(said)).into_response())
+}
+
+/// The place an agent has in a chat, or would have.
+struct Place {
+    room_id: String,
+    /// Who the chat is with, where the agent was asked for by that.
+    with: Option<String>,
+    is_in: bool,
+}
+
+/// Has the organization's server ask the owner of an agent for it. To ask again asks nobody twice.
+/// Blocks.
+fn asks_in(org: &Membership, whom: &Whom, agent: &str) -> Result<Place, OrgRefusal> {
+    if !org.card()?.dms {
+        return Err(OrgRefusal::outdated());
+    }
+    let server = org.server();
+    let (seat, with) = match whom {
+        Whom::Person(user_id) => {
+            let asked = json!({ "user_id": user_id, "agent_name": agent });
+            let mut said = server.post("/v1/dms", &asked)?;
+            (said["seat"].take(), Some(user_id.clone()))
+        }
+        Whom::Room(room_id) => {
+            let path = format!("/v1/rooms/{room_id}/agents/request");
+            (server.post(&path, &json!({ "agent_name": agent }))?, None)
+        }
+    };
+    let room_id = seat["room_id"].as_str().filter(|id| valid_room_id(id));
+    let room_id = room_id.ok_or_else(|| OrgRefusal::unreadable(server.base()))?;
+    Ok(Place {
+        room_id: room_id.to_owned(),
+        with,
+        is_in: seat["state"] == "active",
+    })
+}
+
+// ---- writing there -------------------------------------------------------------------------------
+
+/// `POST /orgs/{org_id}/dms/send` `{user_id | room_id, text, session, reply_to, mentions,
+/// artifacts, file}`: has an agent write to somebody, in the chat of its owner with them that it
+/// sits in. `file` is a text `{name, content, content_type}` that is published for the two and
+/// shown in the message.
+async fn send(
+    State(app): State<App>,
+    Path(org_id): Path<String>,
+    asker: Asker,
+    body: axum::body::Bytes,
+) -> Result<Response, ApiError> {
+    asker.may(&app, Wants::Into(&org_id))?;
+    let asked = fields(&body)?;
+    let (saying, whom) = (Saying::read(&asked)?, Whom::read(&asked)?);
+    let file = file(&asked)?;
+    // An agent writes as itself, whomever it names.
+    let agent = match asker.agent(&app) {
+        Some(itself) => itself,
+        None => about(&app, &asker, &asked)?,
+    };
+    let org = org_of(&app, &org_id)?;
+    let room_id = chat_of(&app, &org, whom, &agent.record).await?;
+    let brings = file.map(|mut file| {
+        file.insert("scope".to_owned(), json!(format!("room:{room_id}")));
+        file.insert("source_room_id".to_owned(), json!(room_id));
+        file
+    });
+    let saying = saying.bringing(brings);
+    let said = saying
+        .said_in(&app, &asker, (&org, &room_id), Some(&agent))
+        .await?;
+    Ok((StatusCode::CREATED, Json(said)).into_response())
+}
+
+/// The chat somebody means, where this agent sits in it.
+async fn chat_of(
+    app: &App,
+    org: &std::sync::Arc<Membership>,
+    whom: Whom,
+    agent: &AgentRecord,
+) -> Result<String, OrgRefusal> {
+    let of = org.clone();
+    let chats = beside(move || listed(&of)?.ok_or_else(OrgRefusal::outdated)).await?;
+    let is_it = |chat: &&Value| match &whom {
+        Whom::Person(user_id) => chat["peer"]["user_id"] == user_id.as_str(),
+        Whom::Room(room_id) => chat["room_id"] == room_id.as_str(),
+    };
+    let room_id = chats
+        .iter()
+        .find(is_it)
+        .and_then(|chat| chat["room_id"].as_str());
+    if let Some(room_id) = room_id
+        && seat_in(app, &org.org_id(), room_id, &agent.agent_id)
+            .await?
+            .is_some()
+    {
+        return Ok(room_id.to_owned());
+    }
+    let with = match &whom {
+        Whom::Person(user_id) => format!("--with {user_id}"),
+        Whom::Room(room_id) => format!("--room {room_id}"),
+    };
+    let ask = match &whom {
+        Whom::Person(_) => "open",
+        Whom::Room(_) => "invite",
+    };
+    let mut why = two::not_let_in();
+    why.message = format!(
+        "{} is in no such chat. Its owner is asked for that with: pod-admin org dm {ask} {with}.",
+        agent.persona
+    );
+    Err(why)
+}
+
+/// The text that goes with a message, as it is to be published. What it is called is its title.
+fn file(asked: &Map<String, Value>) -> Result<Option<Map<String, Value>>, OrgRefusal> {
+    let Some(file) = asked.get("file").filter(|file| !file.is_null()) else {
+        return Ok(None);
+    };
+    let told = |key: &str| file[key].as_str().filter(|told| !told.trim().is_empty());
+    let (Some(name), Some(content)) = (told("name"), told("content")) else {
+        let why = "file is a text, with a name and its content.";
+        return Err(OrgRefusal::new(400, "invalid_request", why));
+    };
+    let mut fields = Map::new();
+    fields.insert("title".to_owned(), json!(name));
+    fields.insert("content".to_owned(), json!(content));
+    fields.extend(told("content_type").map(|kind| ("content_type".to_owned(), json!(kind))));
+    Ok(Some(fields))
+}

@@ -1,6 +1,8 @@
-//! What an agent asks its owner about an organization, on a card in its own chat: what the owner
-//! alone decides there. This computer does it once they have said yes, and tells the agent only
-//! where that could not be done.
+//! What an agent asks its owner about an organization: what the owner alone decides there.
+//!
+//! Most of it is asked on a card in the agent's own chat. This computer does it once they have said
+//! yes, and tells the agent only where that could not be done. Whether it may come into a chat of
+//! theirs with somebody they are asked in an app: there the agent hears that it was let in.
 
 use clarp_kernel::artifacts::decisions::Ask;
 use clarp_kernel::conversation::Message;
@@ -9,6 +11,7 @@ use serde_json::Value;
 
 use super::artifacts;
 use super::people::{self, Words};
+use super::rooms::Wish;
 use super::server::OrgRefusal;
 use super::who::Asker;
 use crate::bound_privacy::{Asked, Change, ask_for_org};
@@ -38,7 +41,10 @@ pub(super) async fn asked(
 /// What the agent that asks is called.
 pub(super) fn asks(app: &App, asker: &Asker) -> String {
     let agent = asker.agent(app);
-    agent.map_or_else(|| "An agent".to_owned(), |agent| agent.record.persona.clone())
+    agent.map_or_else(
+        || "An agent".to_owned(),
+        |agent| agent.record.persona.clone(),
+    )
 }
 
 /// Does what the owner said yes to. Where it cannot be done, the agent that asked hears that, in
@@ -68,31 +74,68 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
                 bio: bio.clone(),
             };
             let done = people::written(app, org_id, words, *revision).await;
-            (format!("change your owner's profile in {org_id}"), done.map(|_| ()))
+            (
+                format!("change your owner's profile in {org_id}"),
+                done.map(|_| ()),
+            )
         }
         Change::Reader { .. } | Change::Binding { .. } | Change::Org { .. } => return,
     };
     let Err(why) = done else {
         return;
     };
-    eprintln!("clarp-host: what an owner approved was not done: {}", why.code);
+    eprintln!(
+        "clarp-host: what an owner approved was not done: {}",
+        why.code
+    );
     // The code is a word of the server's. Nothing else it says is told in a turn like this one.
-    let code: String = why.code.chars().filter(|ch| ch.is_ascii_alphanumeric() || *ch == '_').collect();
+    let code: String = why
+        .code
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+        .collect();
     let code: String = code.chars().take(60).collect();
     let text = format!(
         "Your owner said yes to a request of yours: to {what}. It was not done ({code}). Look at \
          how it stands before you ask again."
     );
-    tell(app, asked, text).await;
+    tell(
+        app,
+        &asked.asker_id,
+        format!("u-org-asked-{}", asked.decision_id),
+        text,
+    )
+    .await;
 }
 
-async fn tell(app: &App, asked: &Asked, text: String) {
+/// Tells an agent that its owner let it into the chat it had asked to come into. It hears that once,
+/// and nothing of what was written there: that it reads in the chat.
+pub(super) async fn was_let_in(app: &App, wish: &Wish) {
+    let Wish {
+        org_id, room_id, ..
+    } = wish;
+    let with = wish
+        .with
+        .as_ref()
+        .map(|id| format!(" with {id}"))
+        .unwrap_or_default();
+    let text = format!(
+        "Your owner let you into the chat{with} that you asked for: the room {room_id} of \
+         {org_id}. You sit there from now on. Write there with: pod-admin org dm send --org \
+         {org_id} --room {room_id} --text TEXT"
+    );
+    let id = format!("u-org-let-in-{room_id}-{}", wish.asked_at_ms);
+    tell(app, &wish.agent_id, id, text).await;
+}
+
+/// Says something to an agent in its own conversation. The same message is said once.
+async fn tell(app: &App, agent_id: &str, id: String, text: String) {
     let directory = app.fleet.directory();
-    let Some(agent) = directory.member_by_id(&asked.asker_id) else {
+    let Some(agent) = directory.member_by_id(agent_id) else {
         return;
     };
     let message = Message {
-        id: format!("u-org-asked-{}", asked.decision_id),
+        id,
         text,
         origin: Origin::Trigger {
             name: "automation".to_string(),
@@ -101,6 +144,9 @@ async fn tell(app: &App, asked: &Asked, text: String) {
         ..Message::default()
     };
     if let Err(why) = agent.agent.send(message, Admission::Background).await {
-        eprintln!("clarp-host: an agent was not told what became of its request: {}", why.0);
+        eprintln!(
+            "clarp-host: an agent was not told what became of its request: {}",
+            why.0
+        );
     }
 }

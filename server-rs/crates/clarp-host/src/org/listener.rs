@@ -104,11 +104,18 @@ async fn follow_on(app: &App, org_id: &str, again: &Notify) {
                 stream.hear_on(app).await;
                 // One that ends as soon as it is open is left alone for longer each time.
                 let lasted = began.elapsed() > AGAIN_LATEST;
-                waits = if lasted { AGAIN_SOONEST } else { (waits * 2).min(AGAIN_LATEST) };
+                waits = if lasted {
+                    AGAIN_SOONEST
+                } else {
+                    (waits * 2).min(AGAIN_LATEST)
+                };
             }
             // It is tried again when somebody signs in anew, and not before.
             Err(why) if why.code == SIGN_IN_REFUSED => {
-                eprintln!("clarp-host: {org_id} is not listened to any more: {}", why.message);
+                eprintln!(
+                    "clarp-host: {org_id} is not listened to any more: {}",
+                    why.message
+                );
                 return;
             }
             Err(why) => {
@@ -116,8 +123,16 @@ async fn follow_on(app: &App, org_id: &str, again: &Notify) {
                     eprintln!("clarp-host: {org_id} is not listened to: {}", why.message);
                 }
                 told = true;
-                let most = if why.passing() { AGAIN_LATEST } else { MUCH_LATER };
-                waits = if why.passing() { (waits * 2).min(most) } else { most };
+                let most = if why.passing() {
+                    AGAIN_LATEST
+                } else {
+                    MUCH_LATER
+                };
+                waits = if why.passing() {
+                    (waits * 2).min(most)
+                } else {
+                    most
+                };
             }
         }
         tokio::select! {
@@ -141,7 +156,9 @@ impl Place {
         let Some(path) = &self.0 else {
             return Ok(());
         };
-        let folder = path.parent().map_or(Ok(()), crate::crash_hook::ensure_private_dir);
+        let folder = path
+            .parent()
+            .map_or(Ok(()), crate::crash_hook::ensure_private_dir);
         folder
             .and_then(|()| write_private(path, at.to_string().as_bytes()))
             .map_err(|why| OrgRefusal::new(503, "not_kept", why.to_string()))
@@ -173,7 +190,11 @@ struct Stream {
 
 impl Stream {
     async fn open(app: &App, org: Arc<Membership>) -> Result<Self, OrgRefusal> {
-        let place = Place(app.org.folder(&org.org_id()).map(|folder| folder.join(PLACE)));
+        let place = Place(
+            app.org
+                .folder(&org.org_id())
+                .map(|folder| folder.join(PLACE)),
+        );
         let (of, from) = (org.clone(), place.clone());
         let (stream, listed) = beside(move || {
             let server = of.server();
@@ -189,6 +210,7 @@ impl Stream {
         artifacts::caught_up(app, &stream.org, &listed).await?;
         follow::caught_up(app, &stream.org, &listed).await?;
         people::look_up_owner(app, &stream.org);
+        rooms::agents_changed(app, &stream.org, None);
         Ok(stream)
     }
 
@@ -224,11 +246,13 @@ impl Stream {
                 Line::Alive => {}
                 Line::At(place) => {
                     at = Some(place);
-                    self.org.lately.send_if_modified(|lately| lately.hears(place, told.take()));
+                    self.org
+                        .lately
+                        .send_if_modified(|lately| lately.hears(place, told.take()));
                 }
                 Line::Event(event) => {
                     if let Some(room_id) = agents_changed_in(&event) {
-                        rooms::look_again(app, &self.org.org_id(), &room_id);
+                        rooms::agents_changed(app, &self.org, Some(&room_id));
                     }
                     if is_about(&event, &self.org.joined().user_id) {
                         people::look_up_owner(app, &self.org);
@@ -272,7 +296,11 @@ impl Stream {
         });
         // Where it cannot be written down, some of it is told once more another time.
         if let Err(why) = kept.await {
-            eprintln!("clarp-host: how far {} was heard: {}", self.org.org_id(), why.message);
+            eprintln!(
+                "clarp-host: how far {} was heard: {}",
+                self.org.org_id(),
+                why.message
+            );
         }
     }
 }
@@ -287,7 +315,9 @@ fn read_on_its_own(stream: impl Read + Send + 'static) -> Result<Receiver<Line>,
             Err(_) => ControlFlow::Break(()),
         });
     };
-    let thread = std::thread::Builder::new().name("org-events".into()).spawn(reads);
+    let thread = std::thread::Builder::new()
+        .name("org-events".into())
+        .spawn(reads);
     thread.map_err(|why| OrgRefusal::new(503, "not_followed", why.to_string()))?;
     Ok(lines)
 }
@@ -367,8 +397,8 @@ impl News {
                 seq: number("seq")?,
             },
             // Before that there is nothing to read, and somebody may still say no to it.
-            "call_updated" if data["transcript_state"] == "ready"
-                || data["transcript_state"] == "partial" =>
+            "call_updated"
+                if data["transcript_state"] == "ready" || data["transcript_state"] == "partial" =>
             {
                 Self::Transcript {
                     room_id: plain("room_id")?,
@@ -397,7 +427,9 @@ mod tests {
         let id = || "art_1".to_owned();
         let one = |more: Value| {
             let mut data = json!({ "artifact_id": "art_1", "org_id": "org-alpha" });
-            data.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            data.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
             data
         };
         let now = |new: bool, by: Option<&str>, room: Option<&str>| {
@@ -430,7 +462,10 @@ mod tests {
             let data = one(json!({ "access": access, "sharing_revision": 2 }));
             assert_eq!(news("artifact_access_changed", data), Some(told));
         }
-        assert_eq!(news("artifact_deleted", one(json!({}))), Some(News::Gone { id: id() }));
+        assert_eq!(
+            news("artifact_deleted", one(json!({}))),
+            Some(News::Gone { id: id() })
+        );
         assert_eq!(news("message", one(json!({}))), None);
         for name in ["../art_1", "", "art 1"] {
             let data = json!({ "artifact_id": name, "revision": 3 });
@@ -488,7 +523,12 @@ mod tests {
         for state in ["ready", "partial"] {
             assert_eq!(call(json!(state)), Some(ended()), "{state}");
         }
-        for state in [json!("processing"), json!("failed"), json!("deleted"), Value::Null] {
+        for state in [
+            json!("processing"),
+            json!("failed"),
+            json!("deleted"),
+            Value::Null,
+        ] {
             assert_eq!(call(state.clone()), None, "{state}");
         }
     }

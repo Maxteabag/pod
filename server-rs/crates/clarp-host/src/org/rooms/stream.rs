@@ -40,7 +40,7 @@ pub(super) struct Follower {
 
 /// Who sits in this room may have changed at its server: it is looked at anew, where it is
 /// followed.
-pub(in crate::org) fn look_again(app: &App, org_id: &str, room_id: &str) {
+pub(super) fn look_again(app: &App, org_id: &str, room_id: &str) {
     let at = (org_id.to_string(), room_id.to_string());
     if let Some(follower) = held(&app.org.rooms().followed).get(&at) {
         follower.anew.notify_one();
@@ -135,9 +135,11 @@ async fn heard_once(
     anew: &Notify,
     refused: &mut Refused,
 ) -> Result<Ended, OrgRefusal> {
-    let seats = seats_in(app, &member.org_id(), room_id).await.inspect_err(|why| {
-        app.fleet.unread(super::SEATS, &why.0);
-    })?;
+    let seats = seats_in(app, &member.org_id(), room_id)
+        .await
+        .inspect_err(|why| {
+            app.fleet.unread(super::SEATS, &why.0);
+        })?;
     match Hearing::open(app, member, room_id, seats).await? {
         Some(mut hearing) => Ok(hearing.hear_on(app, anew, refused).await),
         None => Ok(Ended::Empty),
@@ -265,7 +267,9 @@ impl Hearing {
             let key = seat.key();
             let let_in = places.and_then(|places| {
                 let directory = app.fleet.directory();
-                places.of(&directory.member_by_id(&seat.agent_id)?.record).cloned()
+                places
+                    .of(&directory.member_by_id(&seat.agent_id)?.record)
+                    .cloned()
             });
             let changed = change(app, &key, |seat| seat.takes(room, &joined, let_in));
             if let Err(why) = changed.await {

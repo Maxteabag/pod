@@ -9,11 +9,15 @@
 
 pub(super) mod acts;
 pub(crate) mod approval;
+mod calls;
+mod chats;
 mod files;
 mod history;
 pub(super) mod mind;
 pub(crate) mod rehearsal;
 mod routes;
+mod say;
+mod sit;
 mod stream;
 pub(super) mod turn;
 mod turns;
@@ -26,8 +30,10 @@ use clarp_org::{DEFAULT_MAX_HOPS, RoomMemory, Wake};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub(crate) use routes::{may_sit, routes, seated};
-pub(super) use stream::{AGAIN_LATEST, AGAIN_SOONEST, SILENT_MOST, look_again};
+pub(crate) use routes::{routes, seated};
+pub(super) use sit::Wish;
+pub(crate) use sit::may_sit;
+pub(super) use stream::{AGAIN_LATEST, AGAIN_SOONEST, SILENT_MOST};
 pub(super) use turns::Pace;
 use turns::{ToAnswer, Turns};
 pub(crate) use two::LetIn;
@@ -35,7 +41,7 @@ pub(super) use two::{is_between_two, may_put_into, other_of};
 
 use super::audit::{self, Entry};
 use super::follow;
-use super::members::Joined;
+use super::members::{Joined, Membership};
 use super::server::{OrgRefusal, Server};
 use crate::agent::Unavailable;
 use crate::edge::App;
@@ -45,11 +51,10 @@ use crate::fleet::{AgentRecord, Member};
 const SEATS: &str = "org-room-seats";
 
 /// What the rooms keep, declared once (`kept.rs`).
-pub(crate) const KEPT: &[crate::kept::Kind] =
-    &[
-        crate::kept::Kind::book(SEATS, crate::kept::Key::Plain, crate::kept::fits::<Seat>)
-            .when_read(),
-    ];
+pub(crate) const KEPT: &[crate::kept::Kind] = &[
+    crate::kept::Kind::book(SEATS, crate::kept::Key::Plain, crate::kept::fits::<Seat>).when_read(),
+    sit::KEPT,
+];
 
 /// An agent's place in a room, with what it remembers of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,7 +122,9 @@ impl Seat {
 
     /// From when on its agent reads what is put into the room.
     pub(super) fn reads_since(&self) -> i64 {
-        self.let_in.as_ref().map_or(self.seated_at_ms, |let_in| let_in.since_ms)
+        self.let_in
+            .as_ref()
+            .map_or(self.seated_at_ms, |let_in| let_in.since_ms)
     }
 
     /// What the agent is mentioned by: its name, its name as one word, its session, and what it
@@ -238,14 +245,13 @@ async fn keep(app: &App, seat: &Seat) -> Result<(), Unavailable> {
     app.fleet.keep(SEATS, seat.key(), Some(bytes)).await
 }
 
-/// Has an agent sit in a room, or sit there on other terms, and follows the room.
-pub(super) async fn seat(app: &App, seat: Seat) -> Result<(), Unavailable> {
-    {
-        let _one = app.org.rooms().changing.lock().await;
-        keep(app, &seat).await?;
+/// Who is let into this chat between two people is another than before, or, where none is named, of
+/// any: that is looked at anew. Who asked to come in and was let in sits down there.
+pub(super) fn agents_changed(app: &App, org: &Arc<Membership>, room_id: Option<&str>) {
+    if let Some(room_id) = room_id {
+        stream::look_again(app, &org.org_id(), room_id);
     }
-    stream::follow(app, &seat.org_id, &seat.room_id);
-    Ok(())
+    sit::let_in_meanwhile(app, org, room_id.map(str::to_owned));
 }
 
 /// Takes seats away, and ends what their agents were answering and what the room still wanted
@@ -272,20 +278,28 @@ async fn unseat(app: &App, gone: impl Fn(&Seat) -> bool) -> Result<Vec<Seat>, Un
     Ok(gone)
 }
 
-/// This computer left the organization: nobody sits in its rooms any more, or follows anything
-/// there.
+/// This computer left the organization: nobody sits in its rooms any more, waits to come into one,
+/// or follows anything there.
 pub(super) async fn left(app: &App, org_id: &str) -> Result<(), OrgRefusal> {
+    sit::stop_asking(app, |wish| wish.org_id == org_id).await?;
     unseat(app, |seat| seat.org_id == org_id).await?;
     follow::left(app, org_id).await?;
     audit::forget(app, org_id).await?;
     Ok(())
 }
 
-/// An agent works for `now` from here on: it sits in no other organization's rooms.
+/// An agent works for `now` from here on: it sits in no other organization's rooms, and waits to
+/// come into none.
 pub(super) async fn moved(app: &App, agent_id: &str, now: Option<&str>) -> Result<(), Unavailable> {
-    let elsewhere =
-        |seat: &Seat| seat.agent_id == agent_id && !app.org.works_for(now, &seat.org_id);
-    let gone = unseat(app, elsewhere).await?;
+    let elsewhere = |org_id: &str| !app.org.works_for(now, org_id);
+    sit::stop_asking(app, |wish| {
+        wish.agent_id == agent_id && elsewhere(&wish.org_id)
+    })
+    .await?;
+    let gone = unseat(app, |seat| {
+        seat.agent_id == agent_id && elsewhere(&seat.org_id)
+    })
+    .await?;
     // Nobody waits for an organization's server to have an agent moved.
     let app = app.clone();
     tokio::spawn(async move {
@@ -298,7 +312,10 @@ pub(super) async fn moved(app: &App, agent_id: &str, now: Option<&str>) -> Resul
 
 /// These are not let into their chat any more, as its server says: they sit there no longer.
 async fn sent_away(app: &App, seats: Vec<Seat>) -> Result<(), Unavailable> {
-    let gone = unseat(app, |seat| seats.iter().any(|gone| gone.key() == seat.key())).await?;
+    let gone = unseat(app, |seat| {
+        seats.iter().any(|gone| gone.key() == seat.key())
+    })
+    .await?;
     for seat in &gone {
         let entry = Entry::by_hand("stopped", &seat.room_id, "it was sent away from the chat");
         audit::note(app, &seat.org_id, entry.agent(&seat.agent_id)).await;
