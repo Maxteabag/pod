@@ -74,7 +74,8 @@ async fn a_transcript_says_who_said_what_and_when() {
     s.org.sql(&format!(
         "UPDATE call_windows SET end_ms = {NEW_YEAR} + 250000, reason = 'paused';
          INSERT INTO call_windows (call_id, start_ms, end_ms, reason, locality)
-         VALUES ('{id}', {NEW_YEAR} + 272000, {NEW_YEAR} + 720000, 'ended', 'local');
+         VALUES ('{id}', {NEW_YEAR} + 272000, {NEW_YEAR} + 400000, 'paused', 'local'),
+                ('{id}', {NEW_YEAR} + 400150, {NEW_YEAR} + 720000, 'ended', 'local');
          INSERT INTO call_absences (call_id, user_id, start_ms, end_ms)
          VALUES ('{id}', '{}', {NEW_YEAR} + 301000, {NEW_YEAR} + 309000);",
         s.bob.id
@@ -102,6 +103,7 @@ async fn a_transcript_says_who_said_what_and_when() {
             {"start_ms": 250_000, "end_ms": 272_000, "reason": "paused", "speaker": null},
             {"start_ms": 301_000, "end_ms": 309_000, "reason": "connection_lost",
              "speaker": s.bob.id},
+            {"start_ms": 400_000, "end_ms": 400_150, "reason": "paused", "speaker": null},
         ],
         "engine": {"model": "example", "locality": "local"},
     });
@@ -115,6 +117,7 @@ async fn a_transcript_says_who_said_what_and_when() {
     assert_eq!(artifact["source_room_id"], s.room.as_str());
     assert_eq!(artifact["owner_user_id"], s.alice.id.as_str());
     assert_eq!(artifact["created_at"], NEW_YEAR);
+    // A pause that is shorter than what the clock tells apart says nothing to those who read it.
     let lines = [
         "# Call between alice and bob",
         "2026-01-01 00:00 UTC · 12 min · transcribed with consent from both",

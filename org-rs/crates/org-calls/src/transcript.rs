@@ -238,6 +238,10 @@ fn page(
         speaker,
     } in gaps
     {
+        // An app that came back has to show the sign again. Nobody has to read of that.
+        if *reason == PAUSED && end_ms - start_ms < 1_000 {
+            continue;
+        }
         let span = format!("{}–{}", clock(*start_ms), clock(*end_ms));
         all.push((
             *start_ms,
