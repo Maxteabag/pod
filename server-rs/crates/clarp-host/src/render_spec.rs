@@ -412,6 +412,13 @@ pub(crate) async fn update(
     Ok(json!({ "artifact": row.unwrap_or(Value::Null) }))
 }
 
+/// Whether an artifact shows this payload already.
+pub(crate) fn shows(artifact: &Artifact, payload: &J) -> bool {
+    let catalog = catalog_for(payload).ok();
+    let kept = catalog.and_then(|catalog| spec::stored(&catalog, payload).ok());
+    kept.as_ref() == Some(&artifact.payload)
+}
+
 /// A render spec published or checked: the row as this client is shown it, or `None` when
 /// it was only checked (`artifacts._create` and `render_spec_store.publish`). `turn`: the one it is
 /// published in, where the trace of that is to be kept.

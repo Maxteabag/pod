@@ -202,18 +202,37 @@ async fn form(
     };
     let text = text_of(call, file, "the payload")?;
     let payload = spec::json::read(text.as_bytes()).ok_or("the payload is not JSON")?;
+    let said = said(parsed);
+    // Sent once more, as after an answer that was lost: it is there already.
+    if crate::render_spec::shows(current, &payload) && is_called(current, &said) {
+        let row = library::find(app, &current.artifact_id).unwrap_or(Value::Null);
+        return Ok(json!({
+            "artifact": library::shown(app, row, "", Access::default()).await,
+            "changed": false,
+            "current_revision": current.revision,
+        }));
+    }
     let follows = current.payload.get("version").unwrap_or(&Value::Null);
     let mut data = Obj::new();
     data.insert("payload".into(), payload);
     data.insert("expected_version".into(), J::of(follows));
-    for (key, value) in &said(parsed) {
+    for (key, value) in &said {
         data.insert(key.as_str().into(), J::of(value));
     }
     let answer = crate::render_spec::update(app, current, &data, Access::default(), writer).await;
     let mut answer = answer.map_err(told)?;
     let shown = answer["artifact"]["history_revision"].as_u64();
     answer["changed"] = json!(shown != Some(current.revision));
+    answer["current_revision"] = json!(shown);
     Ok(answer)
+}
+
+/// Whether an artifact goes by what is said of it already. A form that is given no label has none.
+fn is_called(current: &Artifact, said: &Map<String, Value>) -> bool {
+    let given = |key: &str| said.get(key).and_then(Value::as_str);
+    given("title").is_none_or(|title| title == current.title)
+        && given("summary").is_none_or(|summary| summary == current.summary)
+        && given("version_label").unwrap_or_default() == current.version_label
 }
 
 /// Where a version is read from: the agent's files, and the artifact as it is.

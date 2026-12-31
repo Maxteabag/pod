@@ -156,6 +156,10 @@ fn storyteller_ignores_posts_once_and_keeps_to_the_owners_ceiling() {
     assert_eq!(made.len(), 1);
     let story = &made[0];
     assert_eq!(story["type"], "story");
+    // It stands in the agent's gallery, and it is not the agent who wrote it.
+    let id = story["artifact_id"].as_str().unwrap();
+    let was = host.get(&format!("/artifacts/{id}/revisions"));
+    assert_eq!(was["revisions"][0]["author"], "agent:Storyteller", "{was}");
     wait_for("Story refresh event", || {
         events.lock().unwrap().iter().any(|e| {
             e["type"] == "artifact-updated"
