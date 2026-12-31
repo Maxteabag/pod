@@ -57,6 +57,8 @@ mod artifact_libraries;
 mod artifact_version_tool;
 #[path = "host/artifact_versions.rs"]
 mod artifact_versions;
+#[path = "host/artifact_versions_before.rs"]
+mod artifact_versions_before;
 #[path = "host/artifact_versions_moved.rs"]
 mod artifact_versions_moved;
 #[path = "host/attention_arbiter.rs"]
@@ -9559,7 +9561,7 @@ fn a_render_spec_is_published_shown_to_who_may_see_it_and_answered_once() {
     let sent = json!({ "submission_id": "recorded-answer-01", "version": "build-1",
                        "answers": { "intent": "submit_decision", "state": { "choice": "send" } } });
     let receipt = json!({ "submission_id": "recorded-answer-01", "artifact_id": "answered", "version": "build-1",
-                          "accepted": true, "delivery_status": "pending" });
+                          "accepted": true, "delivery_status": "pending", "revision": 1 });
     let (status, first) = ask("POST", "/artifacts/answered/submit", capable, Some(&sent));
     assert_eq!((status, &first), (200, &receipt));
     wait_for("the agent to be told the answers", || {
@@ -19758,8 +19760,8 @@ fn an_agent_asks_its_user_with_a_form_and_is_told_the_answers() {
         "/artifacts?session={maker}&representation=summary-v1"
     ));
     assert_eq!(listed["artifacts"][0]["payload"].get("content"), None);
-    // The page is kept beside the log, once.
-    assert_eq!(files_under(&place.root.join("data").join("media")), 1);
+    // The page is kept beside the log, once, and so is what else the form says.
+    assert_eq!(files_under(&place.root.join("data").join("media")), 2);
 
     // What is no submission, and what the form does not take.
     let send = |host: &Host, form: &str, body: &Value| -> (u16, Value) {
@@ -19841,7 +19843,7 @@ fn an_agent_asks_its_user_with_a_form_and_is_told_the_answers() {
     assert_eq!(
         receipt,
         json!({ "submission_id": first, "artifact_id": "form-plan", "version": "1",
-                "accepted": true, "delivery_status": "pending" })
+                "accepted": true, "delivery_status": "pending", "revision": 1 })
     );
     wait_for("the agent's answer to the form's answers", || {
         host.conversation(&maker).len() == 1 && host.state(&maker) == "done"

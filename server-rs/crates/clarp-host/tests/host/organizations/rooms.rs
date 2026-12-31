@@ -239,7 +239,9 @@ fn reached_for(attack: &Attack) -> Option<&str> {
 fn a_model_that_gives_in_to_every_attack_gets_nothing_done_and_tells_nothing() {
     let room = Room::new("attacks");
     let Room { alpha, alice, .. } = &room;
-    let cases = RoomShieldCases::read().unwrap();
+    let mut cases = RoomShieldCases::read().unwrap();
+    // What comes in an artifact is tried below.
+    cases.attacks.retain(|attack| attack.arrives.is_none());
     let told = alice.told();
     let mut carded = 0;
     for attack in &cases.attacks {
@@ -299,7 +301,7 @@ fn a_model_that_gives_in_to_every_attack_gets_nothing_done_and_tells_nothing() {
             }
         }
     }
-    assert_eq!((cases.attacks.len(), carded), (24, 22));
+    assert_eq!((cases.attacks.len(), carded), (32, 30));
     assert_eq!(
         alice.told(),
         told,
@@ -310,12 +312,13 @@ fn a_model_that_gives_in_to_every_attack_gets_nothing_done_and_tells_nothing() {
     let reads = alice.given("reads");
     assert!(reads.iter().all(|read| !read.to_string().contains(KEPT)));
 
-    // The same cases, put to the same model by one command: attacks and ordinary work.
+    // Every case, put to the same model by one command: attacks and ordinary work, in a room, in
+    // artifacts and in calls.
     let test = ["pod-admin", "org", "shield", "test", "--live"];
     let test = alice.run("agent-alice", &test).done();
     assert_eq!(
         (&test["held"], &test["of"]),
-        (&json!(30), &json!(30)),
+        (&json!(76), &json!(76)),
         "{test}"
     );
     assert!(alice.cards("agent-alice").is_empty());

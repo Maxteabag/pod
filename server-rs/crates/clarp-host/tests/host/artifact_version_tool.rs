@@ -84,6 +84,7 @@ fn a_new_recording_goes_into_the_same_artifact_and_a_refused_one_leaves_nothing(
         { "title": "Opening", "start_ms": 0, "end_ms": 2_000 },
         { "title": "The end", "start_ms": 2_000, "end_ms": 4_000 }
     ]);
+    talk["transcript"] = json!("We meet on Friday.");
     let first = desk.create("audio", "talk", &talk, "v1");
     assert_eq!((&first["duration_ms"], &first["version_label"]), (&json!(4_000), &json!("v1")));
 
@@ -107,6 +108,9 @@ fn a_new_recording_goes_into_the_same_artifact_and_a_refused_one_leaves_nothing(
     let answer = desk.said(&whole);
     assert_eq!(answer["changed"], true, "{answer}");
     assert!(answer.get("chapters_kept").is_none(), "{answer}");
+    // What was said in the one before is not said in this one.
+    assert_eq!(answer["transcript_dropped"], true, "{answer}");
+    assert!(answer["artifact"]["payload"].get("transcript").is_none(), "{answer}");
     let now = &answer["artifact"];
     assert_eq!((&now["duration_ms"], &now["file_name"]), (&json!(2_000), &json!("short.wav")));
     assert_eq!((&now["summary"], &now["version_label"]), (&json!("Shorter"), &json!("v2")));
@@ -129,6 +133,7 @@ fn a_new_recording_goes_into_the_same_artifact_and_a_refused_one_leaves_nothing(
     desk.file("long.wav", wav(6, 3));
     let answer = desk.said(&["publish-version", "talk", "--file", "long.wav"]);
     assert_eq!(answer["chapters_kept"], 1, "{answer}");
+    assert!(answer.get("transcript_dropped").is_none(), "{answer}");
     assert!(answer["artifact"].get("version_label").is_none(), "another file is not v2: {answer}");
 
     // What it was, and the first one brought back with its file.

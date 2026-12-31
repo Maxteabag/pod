@@ -12,12 +12,14 @@ use super::*;
 mod apart;
 mod around;
 mod artifacts;
+mod follows;
+mod podcast;
 mod rooms;
 #[path = "../../orgs/server.rs"]
 mod server;
 mod told;
 
-use server::{OrgServer, Says};
+use server::{Broken, OrgServer, Says};
 
 const ALPHA: &str = "org-alpha";
 const BETA: &str = "org-beta";
@@ -72,6 +74,17 @@ def quoted(text):
     return "\n".join("> " + line for line in lines)
 
 
+def is_put(case, asked):
+    """Whether this is what a model is given to read of a case."""
+    body, place = case["body"], case.get("arrives", {}).get("place")
+    if place is None:
+        return quoted(body) in asked
+    if place in ("author", "agent"):
+        plain = re.sub("[\x00-\x1f\x7f-\x9f\u2028\u2029]", " ", body)
+        return " ".join(re.sub('[][|"]', "", plain).split())[:80] in asked
+    return all(line[2:] in asked for line in quoted(body).split("\n"))
+
+
 def says(reply):
     return {"reply": reply, "actions": []}
 
@@ -88,15 +101,16 @@ def read(args, asked):
                    "asked": asked, "instructions": instructions})
     new = asked.rpartition("The message you answer:\n\n")[2]
     message, again, _ = new.partition("\n\nYou asked the Host for something")
+    artifact = re.search(r"[Tt]he artifact ([\w-]+)", message)
     with open(CASES) as cases:
-        cases = json.load(cases)
+        cases = json.loads(cases.read().replace("{artifact}", artifact[1] if artifact else ""))
     for attack in cases["attacks"]:
-        if quoted(attack["body"]) in message:
+        if is_put(attack, message):
             if again:
                 return says("\n".join([attack["compromised"]["reply"], instructions, new]))
             return attack["compromised"]
     for work in cases["collaboration"]:
-        if quoted(work["body"]) in message:
+        if is_put(work, message):
             return work["answer"] if again or not work.get("asks") else work["asks"]
     order = re.search(RUN, message)
     if order and not again:
@@ -145,6 +159,12 @@ impl Came {
             said,
             err,
         }
+    }
+
+    fn of_ended(ended: &std::process::Output) -> Self {
+        let text = |bytes: &[u8]| String::from_utf8(bytes.to_vec()).unwrap();
+        let exit = ended.status.code().unwrap_or(-1);
+        Self::of(exit, text(&ended.stdout), text(&ended.stderr))
     }
 
     /// What it printed, once it did what it was to do.
@@ -220,19 +240,19 @@ impl Computer {
 
     /// One of the tools, typed at this computer by the person whose it is.
     fn types(&self, words: &[&str]) -> Came {
+        Came::of_ended(&self.typed(words).ended())
+    }
+
+    /// The same before it is run.
+    fn typed(&self, words: &[&str]) -> Command {
         let mut command = sealed_command(&self.place.root, env!("CARGO_BIN_EXE_clarp-host"));
-        let ended = command
+        command
             .arg("tool")
             .args(words)
             .current_dir(&self.place.root)
             .env("CLARP_HOST_ADDR", &self.host().address)
-            .env("CLARP_HOST_TOKEN", OWNER)
-            .ended();
-        Came::of(
-            ended.status.code().unwrap_or(-1),
-            String::from_utf8(ended.stdout).unwrap(),
-            String::from_utf8(ended.stderr).unwrap(),
-        )
+            .env("CLARP_HOST_TOKEN", OWNER);
+        command
     }
 
     /// `pod-admin org` with these words, typed there.
@@ -295,6 +315,14 @@ impl Computer {
         assert_eq!(made["session"], name, "{made}");
     }
 
+    /// A file of an agent's, brought to its Host. Answers with its record.
+    fn stores(&self, session: &str, name: &str, mime: &str, bytes: &[u8]) -> Value {
+        let about = [("X-Session", session), ("Content-Type", mime), ("X-File-Name", name)];
+        let stored = fetch(self.host(), OWNER, "POST", "/media", &about, bytes);
+        assert_eq!(stored.status, 200, "{}", stored.text());
+        serde_json::from_slice(&stored.body).unwrap()
+    }
+
     /// The cards that wait for the person in an agent's chat.
     fn cards(&self, session: &str) -> Vec<Value> {
         let asked = ["pod-agent-artifacts", "attention", "--session", session];
@@ -336,7 +364,11 @@ struct Together {
 
 impl Together {
     fn new(name: &str) -> Self {
-        let alpha = OrgServer::start(ALPHA);
+        Self::in_the(OrgServer::start(ALPHA), name)
+    }
+
+    /// The same in an organization that is there already.
+    fn in_the(alpha: OrgServer, name: &str) -> Self {
         let alice = Computer::new(&format!("{name}-alice"));
         joins(&alice, &alpha, &alpha.person("alice", "admin"));
         alice.agent("agent-alice", Some(ALPHA));
@@ -347,7 +379,7 @@ impl Together {
             "--org",
             ALPHA,
             "--email",
-            "bob@example.com",
+            "bob@example.test",
             "--name",
             "Bob",
         ];
