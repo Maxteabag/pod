@@ -1,0 +1,88 @@
+# What the sandbox changes in the two files that an operator uses: no port is open to anybody
+# outside, nothing gets out, and each person is in a network of their own. All that is in it is the
+# machine with the servers behind it.
+services:
+  calls-keys:
+    image: ${SANDBOX_IMAGES}-host
+
+  pod-org-host:
+    image: ${SANDBOX_IMAGES}-host
+    container_name: !reset null
+    ports: !reset []
+    restart: "no"
+    environment:
+      POD_ORG_NAME: org-alpha
+      POD_ORG_BOOTSTRAP_TOKEN: ${SANDBOX_BOOTSTRAP}
+      POD_ORG_PUSH: '{"url":"http://push:8080"}'
+    networks:
+      core: {ipv4_address: "${SANDBOX_NET}.3"}
+
+  livekit:
+    ports: !reset []
+    restart: "no"
+    networks:
+      core: {ipv4_address: "${SANDBOX_NET}.4"}
+
+  # The machine, as an app sees it. Whoever looks for a server finds this one.
+  front:
+    image: ${SANDBOX_IMAGES}-stand-ins
+    command: ["sh", "/front.sh", "${SANDBOX_NET}.3", "${SANDBOX_NET}.4"]
+    init: true
+    cap_add: [NET_ADMIN]
+    sysctls: {net.ipv4.ip_forward: 1}
+    networks:
+      core: {ipv4_address: "${SANDBOX_NET}.7"}
+      alice: {ipv4_address: "${SANDBOX_NET}.23", aliases: &servers [pod-org-host, livekit]}
+      bob: {ipv4_address: "${SANDBOX_NET}.39", aliases: *servers}
+      carol: {ipv4_address: "${SANDBOX_NET}.55", aliases: *servers}
+      dave: {ipv4_address: "${SANDBOX_NET}.71", aliases: *servers}
+
+  scribe:
+    image: ${SANDBOX_IMAGES}-scribe
+    restart: "no"
+    networks: [core]
+
+  stt-model:
+    networks: [core]
+
+  stt:
+    networks: [core]
+
+  engine:
+    image: ${SANDBOX_IMAGES}-stand-ins
+    build: ../scribe/sim
+    command: ["python3", "/engine.py", "/speech"]
+    volumes:
+      - ../../contract/org/fixtures/calls-v1/speech:/speech:ro
+    networks:
+      core: {ipv4_address: "${SANDBOX_NET}.5"}
+
+  push:
+    image: ${SANDBOX_IMAGES}-stand-ins
+    command: ["python3", "/push.py"]
+    networks:
+      core: {ipv4_address: "${SANDBOX_NET}.6"}
+
+# Whoever is given an address gets one of the upper half, so that none of those above is taken.
+networks:
+  core:
+    internal: true
+    ipam: {config: [{subnet: "${SANDBOX_NET}.0/28", ip_range: "${SANDBOX_NET}.8/29"}]}
+  alice:
+    internal: true
+    ipam: {config: [{subnet: "${SANDBOX_NET}.16/28", ip_range: "${SANDBOX_NET}.24/29"}]}
+  bob:
+    internal: true
+    ipam: {config: [{subnet: "${SANDBOX_NET}.32/28", ip_range: "${SANDBOX_NET}.40/29"}]}
+  carol:
+    internal: true
+    ipam: {config: [{subnet: "${SANDBOX_NET}.48/28", ip_range: "${SANDBOX_NET}.56/29"}]}
+  dave:
+    internal: true
+    ipam: {config: [{subnet: "${SANDBOX_NET}.64/28", ip_range: "${SANDBOX_NET}.72/29"}]}
+
+volumes:
+  # A model that was fetched beforehand, for the runs with a real engine.
+  pod_org_calls_models:
+    driver: local
+    driver_opts: {type: none, o: bind, device: "${SANDBOX_MODELS}"}
