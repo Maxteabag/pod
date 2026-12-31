@@ -66,6 +66,7 @@ pub use {backend_sign_in::SignInState, host_update::HostUpdateState, notificatio
 pub use {artifact_summary::{Hydration, EVENT_ITEM_BYTES}, avatars::PortraitFiles, form_events::{FormEventStore, FormEvents}, native_ui::{NativeCanvas, NativeCommand}, pump::agent_name, render_spec::{FormState, FormView}, voice::{DictationAgent, MediaPairing}};
 pub mod search;
 mod panels;
+pub mod people;
 pub mod profile;
 mod pump;
 pub mod publications;

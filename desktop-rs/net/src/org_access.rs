@@ -26,6 +26,8 @@ pub(crate) struct Renewal {
     renew: Renew,
     /// What counts now, in place of the access the client was made with.
     access: Arc<Mutex<String>>,
+    /// The access that was got to say what kind of device this is.
+    said_with: Arc<Mutex<String>>,
 }
 
 fn bearer(access: &str) -> String {
@@ -60,8 +62,25 @@ impl OrgHttpClient {
     /// for it is sent once more, and a stream goes on.
     pub fn renewing(mut self, renew: Renew) -> Self {
         let access = Arc::new(Mutex::new(self.api.access_token().to_owned()));
-        self.renewal = Some(Renewal { renew, access });
+        self.renewal = Some(Renewal { renew, access, said_with: Arc::default() });
         self
+    }
+
+    /// Gets new access though the old one counts: a session from before this
+    /// app said what kind of device it is on says so with a renewal. False
+    /// when that has been done, or cannot be.
+    pub(crate) async fn say_what_this_is(&self) -> bool {
+        let Some(renewal) = &self.renewal else { return false };
+        let read = |held: &Mutex<String>| held.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let access = read(&renewal.access);
+        if access == read(&renewal.said_with) {
+            return false;
+        }
+        let Ok(access) = (renewal.renew)(access).await else { return false };
+        for held in [&renewal.access, &renewal.said_with] {
+            access.clone_into(&mut held.lock().unwrap_or_else(PoisonError::into_inner));
+        }
+        true
     }
 
     /// Sends a request with the access that counts now, and once more with new

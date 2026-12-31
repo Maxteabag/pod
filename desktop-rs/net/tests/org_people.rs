@@ -254,6 +254,34 @@ async fn a_server_that_is_away_is_told_from_one_that_says_no() {
     assert!(refused.is("device_not_approved") && !refused.passes());
 }
 
+/// A session from before this app said what kind of device it is on says it
+/// with its next renewal, and that need not wait until the access runs out.
+#[tokio::test]
+async fn a_session_that_never_said_what_it_is_on_is_renewed_at_once() {
+    let ask = |knows_after: bool| async move {
+        let org = Org::start(move |asked| match asked.access.as_str() {
+            "Bearer access-new" if knows_after => Reply(200, "application/json", br#"{"dms": []}"#.to_vec()),
+            _ => Reply(403, "application/json", br#"{"error": "app_update_required"}"#.to_vec()),
+        })
+        .await;
+        let renewals = Arc::new(Mutex::new(Vec::new()));
+        let record = renewals.clone();
+        let client = org.client().renewing(Arc::new(move |refused| {
+            record.lock().unwrap().push(refused);
+            Box::pin(async { Ok("access-new".to_owned()) })
+        }));
+        let answers = [client.direct_chats().await, client.direct_chats().await];
+        let asked = org.asked().len();
+        let renewals = renewals.lock().unwrap().clone();
+        (answers.map(|answer| answer.map(|chats| chats.len())), asked, renewals)
+    };
+    let (answers, asked, renewals) = ask(true).await;
+    assert_eq!((answers, asked, renewals), ([Ok(0), Ok(0)], 3, vec!["access-alice".to_owned()]));
+    let (answers, asked, renewals) = ask(false).await;
+    assert!(answers.iter().all(|answer| answer.as_ref().is_err_and(|failure| failure.is("app_update_required"))));
+    assert_eq!((asked, renewals.len()), (3, 1), "asked again, it would say the same");
+}
+
 #[tokio::test]
 async fn an_older_server_can_do_none_of_it() {
     let card = |status, body: Value| async move {

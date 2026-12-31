@@ -253,8 +253,8 @@ fn a_file_the_organization_does_not_take_is_refused_before_it_is_sent() {
 fn messages_are_found_in_every_organization_newest_first() {
     let (alpha, beta) = (org("search-alpha", &[]), org("search-beta", &["--org", "org-beta"]));
     say(&alpha, "bob", "Ship on friday?");
+    say(&beta, "carol", "Monday then?");
     say(&beta, "carol", "Friday it is");
-    say(&beta, "carol", "Monday then");
     let mut desk = Desk::new(&alpha.dir.join("people"));
     desk.join(connection(&alpha, "org-alpha"));
     desk.join(connection(&beta, "org-beta"));

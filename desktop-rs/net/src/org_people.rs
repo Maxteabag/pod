@@ -42,9 +42,15 @@ fn read<T>(found: Option<T>) -> Answer<T> {
 
 impl OrgHttpClient {
     async fn asked(&self, request: OrgApiRequest) -> Answer<Object> {
-        // The reason went to the log, without the address: that names people.
-        let (status, _, body) = self.send_raw(request).await.map_err(|_| OrgFailure::Unreachable)?;
-        answer(status, &body)
+        let ask = |request| async move {
+            // The reason went to the log, without the address: that names people.
+            let (status, _, body) = self.send_raw(request).await.map_err(|_| OrgFailure::Unreachable)?;
+            answer(status, &body)
+        };
+        match ask(request.clone()).await {
+            Err(failure) if failure.is("app_update_required") && self.say_what_this_is().await => ask(request).await,
+            answer => answer,
+        }
     }
 
     // ---- profiles

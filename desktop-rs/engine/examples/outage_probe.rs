@@ -12,6 +12,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use clarp_core::availability::{Clock, line};
+use clarp_core::chat_key::Session;
 use clarp_core::settings::Settings;
 use clarp_engine::{Config, Engine};
 use serde_json::{Value, json};
@@ -65,7 +66,7 @@ fn main() {
     while started.elapsed() < Duration::from_secs(seconds) {
         engine.pump();
         if !selected && engine.roster().find(&session).is_some() {
-            engine.select(&session);
+            engine.select(&Session::new(&session));
             selected = true;
         }
         let now = seen(&engine, &session);

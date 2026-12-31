@@ -126,6 +126,19 @@ impl DirectSettings {
     pub fn muted(&self, now_ms: i64) -> bool {
         self.muted_until.is_some_and(|until| until > now_ms)
     }
+
+    /// As they are once these changes are saved.
+    pub fn with(mut self, changes: &[DirectSetting]) -> Self {
+        for change in changes {
+            match *change {
+                DirectSetting::MutedUntil(until) => self.muted_until = until,
+                DirectSetting::Notify(on) => self.notify = on,
+                DirectSetting::Ring(on) => self.ring = on,
+                DirectSetting::Transcribe(choice) => self.transcribe = choice,
+            }
+        }
+        self
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -7,4 +7,4 @@ mod talk;
 
 pub use outbox::{Outbox, Outgoing, OutgoingFile};
 pub use store::{Place, Saved};
-pub use talk::{SAVED_MESSAGES, Talk};
+pub use talk::{SAVED_MESSAGES, Talk, agents_name};

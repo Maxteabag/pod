@@ -49,7 +49,7 @@ fn iso(ms: i64) -> String {
 }
 
 /// How an agent in a chat of people is named, and never as a person.
-pub(crate) fn agents_name(owner: &str, agent: &str) -> String {
+pub fn agents_name(owner: &str, agent: &str) -> String {
     // i18n: a teammate's chat, who wrote a message: {0} is a person's name, {1} the name of their agent
     tr!("{0}’s agent “{1}”", owner, agent)
 }

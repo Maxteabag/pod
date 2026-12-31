@@ -47,6 +47,17 @@ impl Outbox {
         self.waiting.iter().filter(move |(to, _)| to == user).map(|(_, message)| message)
     }
 
+    /// Everybody something waits for.
+    pub fn people(&self) -> impl Iterator<Item = &UserId> {
+        let first = |at: usize, user: &UserId| !self.waiting[..at].iter().any(|(earlier, _)| earlier == user);
+        self.waiting.iter().enumerate().filter(move |(at, (user, _))| first(*at, user)).map(|(_, (user, _))| user)
+    }
+
+    /// Puts what was written since after what was saved before.
+    pub fn join(&mut self, later: Self) {
+        self.waiting.extend(later.waiting);
+    }
+
     pub fn is_empty(&self) -> bool {
         self.waiting.is_empty()
     }
@@ -73,9 +84,10 @@ impl Outbox {
         Some(self.waiting.remove(at).1)
     }
 
-    /// Everything to somebody whose chat is closed.
-    pub fn forget(&mut self, user: &UserId) {
-        self.waiting.retain(|(to, _)| to != user);
+    /// Everything to somebody whose chat is closed. What it was, so that its
+    /// files can go too.
+    pub fn forget(&mut self, user: &UserId) -> Vec<Outgoing> {
+        self.waiting.extract_if(.., |(to, _)| to == user).map(|(_, message)| message).collect()
     }
 
     pub fn saved(&self) -> Value {

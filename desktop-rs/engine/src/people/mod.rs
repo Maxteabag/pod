@@ -1,0 +1,591 @@
+//! Teammates: who is in one's organizations, and one's chats with them.
+//!
+//! It stands beside the [`Engine`](crate::Engine), which reads Hosts. What is
+//! here belongs to an organization, and no Host is asked for it or told of it.
+//!
+//! Threading is the engine's: [`People`] lives on the UI thread. An answer
+//! arrives on another thread, calls the UI's `wake`, and is taken in by the
+//! next [`People::pump`].
+//!
+//! Every organization is a world of its own, with its own chats, names,
+//! pictures and folder on this computer. What an answer of one of them does
+//! goes through that one's number ([`Organization::run`]), and nothing is
+//! ever looked up by a person's ID alone.
+
+mod account;
+mod chats;
+mod disk;
+mod look_up;
+mod outgoing;
+mod pictures;
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
+
+use clarp_core::chat_key::{ChatKey, UserId};
+use clarp_core::org_client::{
+    DirectMessage, OrgAbilities, OrgConnection, OrgDevice, OrgEvent, OrgFailure, OrgKey, OrgMember, OrgProfile, RoomId,
+};
+use clarp_core::people::{Outbox, Place, Saved};
+use clarp_net::org::{OrgEventSignal, OrgHttpClient};
+use tokio::runtime::Handle;
+
+pub use account::Account;
+pub use chats::{Person, PersonRow};
+pub use look_up::{Found, FoundPerson, Hit, Hits};
+pub use outgoing::NewFile;
+pub use pictures::Picture;
+
+use chats::{Known, Open};
+use disk::Disk;
+use pictures::Shown;
+
+/// Before something that failed for a passing reason is asked for again.
+const AGAIN: Duration = Duration::from_secs(2);
+/// A computer that waits to be allowed is not told when it is, so it asks.
+const ALLOWED_YET: Duration = Duration::from_secs(20);
+
+/// One organization the person belongs to.
+pub struct Membership {
+    pub connection: OrgConnection,
+    /// None while the person has to sign in again there.
+    pub client: Option<OrgHttpClient>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Link {
+    /// Nothing was heard yet.
+    Connecting,
+    Connected,
+    /// Its server is away. What was saved is shown, and what is written waits.
+    Offline,
+    /// The person signs in again.
+    SignedOut,
+    /// Its server is from before this app, and has no chats of people.
+    Outdated,
+}
+
+/// What changed, for the UI to refresh.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PeopleChange {
+    /// The list of chats, or a name, a mark or a line in it.
+    Chats,
+    /// The rows of a chat, or whether they are being read.
+    Conversation(ChatKey),
+    /// Who somebody is, or what is chosen for the chat with them.
+    Person(ChatKey),
+    /// An organization, one's account in it, or its connection.
+    Account,
+    Picture(OrgKey, UserId),
+    Found,
+    Hits,
+    /// Something new was said by somebody else.
+    Arrived(News),
+}
+
+/// A message to tell the person about. Whether they are looking at the chat
+/// already is for the UI to know.
+#[derive(Clone, PartialEq, Eq)]
+pub struct News {
+    pub chat: ChatKey,
+    pub title: String,
+    pub text: String,
+    pub seq: i64,
+}
+
+/// Without who said it and what: this ends up in messages.
+impl std::fmt::Debug for News {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("News").field("chat", &self.chat).field("seq", &self.seq).finish_non_exhaustive()
+    }
+}
+
+pub struct Organization {
+    pub key: OrgKey,
+    pub name: String,
+    pub color: Option<usize>,
+    pub link: Link,
+    /// Since when it is so. A connection that comes back at once was no loss.
+    pub since: Instant,
+    pub abilities: OrgAbilities,
+    pub profile: Option<OrgProfile>,
+    pub account: Account,
+    /// Another device of this person has to allow this computer first.
+    pub waits: bool,
+    /// Why its people cannot be written to, when it is none of these.
+    pub refused: Option<String>,
+    pub devices: Vec<OrgDevice>,
+
+    me: UserId,
+    place: Place,
+    client: Option<OrgHttpClient>,
+    /// Tells its answers from those of an account that was here before it.
+    run: u64,
+    /// Its stream of events is open.
+    listening: bool,
+    /// What was saved is read.
+    ready: bool,
+    /// What it can do was heard, and nothing was asked of it since.
+    carded: bool,
+    card: Once,
+    list: Once,
+    /// How many times the list was asked for.
+    lists: u64,
+    /// The list was read since the app began.
+    listed: bool,
+    /// What was saved is being read.
+    reading: bool,
+    /// It asks again in a while whether this computer is allowed.
+    asks_later: bool,
+    chats: HashMap<UserId, Known>,
+    members: HashMap<UserId, OrgMember>,
+    asked_for: HashMap<UserId, Once>,
+    talks: HashMap<UserId, Open>,
+    /// Rooms something was said in that the list does not have, by how many
+    /// times it had been asked for then.
+    unknown_rooms: HashMap<RoomId, u64>,
+    /// Those that are no chats of two people.
+    other_rooms: HashSet<RoomId>,
+    outbox: Outbox,
+    out: outgoing::Going,
+    pictures: RefCell<HashMap<UserId, Shown>>,
+    unsaved: Unsaved,
+}
+
+#[derive(Default)]
+struct Unsaved {
+    list: bool,
+    outbox: bool,
+    talks: HashSet<UserId>,
+    /// The list as it was written last.
+    written: String,
+}
+
+/// One request at a time, and one more when it was asked for meanwhile.
+#[derive(Default)]
+struct Once {
+    running: bool,
+    again: bool,
+}
+
+impl Once {
+    fn begin(&mut self) -> bool {
+        self.again = self.running;
+        !std::mem::replace(&mut self.running, true)
+    }
+
+    fn end(&mut self) -> bool {
+        self.running = false;
+        std::mem::take(&mut self.again)
+    }
+}
+
+type Then = Box<dyn FnOnce(&mut People, usize) + Send>;
+
+/// Brings an answer to the UI thread, for the organization it belongs to.
+#[derive(Clone)]
+struct Back {
+    run: u64,
+    tell: Sender<(u64, Then)>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Back {
+    fn send(&self, then: impl FnOnce(&mut People, usize) + Send + 'static) {
+        if self.tell.send((self.run, Box::new(then))).is_ok() {
+            (self.wake)();
+        }
+    }
+}
+
+pub struct People {
+    runtime: Handle,
+    root: PathBuf,
+    wake: Arc<dyn Fn() + Send + Sync>,
+    disk: Disk,
+    answers: (Sender<(u64, Then)>, Receiver<(u64, Then)>),
+    orgs: Vec<Organization>,
+    runs: u64,
+    changes: Vec<PeopleChange>,
+    /// What it tells now is handed over by the pump that is running.
+    pumping: bool,
+    found: look_up::Asking<OrgMember, Found>,
+    hits: look_up::Asking<DirectMessage, Hits>,
+}
+
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+impl People {
+    /// `root` is a folder of this app for what it knows of teammates.
+    pub fn new(runtime: Handle, root: PathBuf, wake: impl Fn() + Send + Sync + 'static) -> Self {
+        Self {
+            runtime,
+            root,
+            wake: Arc::new(wake),
+            disk: Disk::new(),
+            answers: channel(),
+            orgs: Vec::new(),
+            runs: 0,
+            changes: Vec::new(),
+            pumping: false,
+            found: Default::default(),
+            hits: Default::default(),
+        }
+    }
+
+    pub fn organizations(&self) -> &[Organization] {
+        &self.orgs
+    }
+
+    pub fn organization(&self, key: &OrgKey) -> Option<&Organization> {
+        self.orgs.iter().find(|org| org.key == *key)
+    }
+
+    // ---- which organizations there are
+
+    /// All organizations the person belongs to now. One that is not among
+    /// them any more takes along what was saved of it.
+    pub fn set_memberships(&mut self, memberships: Vec<Membership>) {
+        let mut before = std::mem::take(&mut self.orgs);
+        let mut begin = Vec::new();
+        for Membership { connection, client } in memberships {
+            let key = connection.key();
+            let Some(me) = UserId::new(&connection.user_id) else { continue };
+            let mut org = match before.iter().position(|org| org.key == key && org.me == me) {
+                Some(at) => before.remove(at),
+                None => {
+                    self.runs += 1;
+                    Organization::new(key, me, self.runs, &self.root)
+                }
+            };
+            org.name = connection.org_name;
+            org.color = connection.color;
+            let signed_in = client.is_some();
+            org.client = client;
+            if !signed_in {
+                org.set_link(Link::SignedOut);
+                org.listening = false;
+            } else if org.link == Link::SignedOut || !org.ready {
+                org.set_link(Link::Connecting);
+                begin.push(org.run);
+            }
+            self.orgs.push(org);
+        }
+        for org in before {
+            self.disk.remove(org.place.folder().to_owned());
+        }
+        if !self.orgs.is_empty() {
+            let (root, keep) = (self.root.clone(), self.orgs.iter().map(|org| org.place.folder().to_owned()).collect::<Vec<_>>());
+            self.disk.run(move || disk::sweep(&root, &keep));
+        }
+        for at in 0..self.orgs.len() {
+            if !self.orgs[at].ready {
+                self.read_saved(at);
+            } else if begin.contains(&self.orgs[at].run) {
+                self.greet(at);
+            }
+        }
+        self.tell(PeopleChange::Account);
+        self.tell(PeopleChange::Chats);
+    }
+
+    fn read_saved(&mut self, at: usize) {
+        let org = &mut self.orgs[at];
+        if std::mem::replace(&mut org.reading, true) {
+            return;
+        }
+        let (list, outbox, back) = (org.place.list(), org.place.outbox(), self.back(at));
+        self.disk.run(move || {
+            let read = |path| std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
+            let (saved, outbox) = (read(list).as_ref().map(Saved::from_json), read(outbox).as_ref().map(Outbox::restore));
+            back.send(move |people, at| people.take_saved(at, saved.unwrap_or_default(), outbox.unwrap_or_default()));
+        });
+    }
+
+    fn take_saved(&mut self, at: usize, saved: Saved, mut outbox: Outbox) {
+        let org = &mut self.orgs[at];
+        org.reading = false;
+        org.ready = true;
+        org.profile = org.profile.take().or(saved.me);
+        org.members.extend(saved.members.into_iter().map(|member| (member.user.clone(), member)));
+        for chat in saved.chats {
+            org.chats.insert(chat.peer.user.clone(), Known::saved(chat));
+        }
+        outbox.join(std::mem::take(&mut org.outbox));
+        org.outbox = outbox;
+        self.tell(PeopleChange::Chats);
+        self.tell(PeopleChange::Account);
+        self.greet(at);
+    }
+
+    // ---- what the organization says by itself
+
+    pub fn heard(&mut self, key: &OrgKey, signal: OrgEventSignal) {
+        let Some(at) = self.orgs.iter().position(|org| org.key == *key) else { return };
+        match signal {
+            OrgEventSignal::Connected(true) => {
+                self.orgs[at].listening = true;
+                if std::mem::take(&mut self.orgs[at].carded) {
+                    self.can_do(at, self.orgs[at].abilities);
+                } else {
+                    self.greet(at);
+                }
+            }
+            OrgEventSignal::Connected(false) => {
+                self.orgs[at].listening = false;
+                self.link(at, Link::Offline);
+            }
+            OrgEventSignal::SignedOut => self.link(at, Link::SignedOut),
+            OrgEventSignal::Unsupported => self.link(at, Link::Outdated),
+            OrgEventSignal::Event(OrgEvent::Room(notice)) => self.said_in(at, &notice),
+            OrgEventSignal::Event(OrgEvent::Direct(_)) => self.read_list(at),
+            OrgEventSignal::Event(OrgEvent::Member(change)) => self.member_changed(at, &change),
+            OrgEventSignal::Event(OrgEvent::Artifact(_)) => {}
+        }
+    }
+
+    /// Asks what the organization can do. The rest follows from that.
+    fn greet(&mut self, at: usize) {
+        let org = &mut self.orgs[at];
+        if !org.ready || org.client.is_none() || !org.card.begin() {
+            return;
+        }
+        self.ask(at, |client| async move { client.abilities().await }, |people, at, answer| {
+            let org = &mut people.orgs[at];
+            org.card.end();
+            match answer {
+                Ok(abilities) => people.can_do(at, abilities),
+                Err(OrgFailure::SignedOut) => {}
+                Err(_) if org.listening => people.after(at, AGAIN, Self::greet),
+                Err(_) => people.link(at, Link::Offline),
+            }
+        });
+    }
+
+    fn can_do(&mut self, at: usize, abilities: OrgAbilities) {
+        let org = &mut self.orgs[at];
+        org.abilities = abilities;
+        if !org.listening {
+            // Its stream brings the rest, and nothing is missed before that.
+            org.carded = true;
+            return;
+        }
+        self.link(at, if abilities.direct_messages { Link::Connected } else { Link::Outdated });
+        if abilities.profiles {
+            self.read_profile(at);
+            self.read_my_devices(at);
+        }
+        self.read_list(at);
+        self.send_at_once(at);
+        for user in self.orgs[at].talks.keys().cloned().collect::<Vec<_>>() {
+            self.read_member(at, &user);
+        }
+        self.try_pictures_again(at);
+    }
+
+    fn link(&mut self, at: usize, link: Link) {
+        if !self.orgs[at].set_link(link) {
+            return;
+        }
+        self.tell(PeopleChange::Account);
+        for user in self.orgs[at].talks.keys().cloned().collect::<Vec<_>>() {
+            self.read_on(at, &user);
+        }
+    }
+
+    /// This computer may not read chats of people until it is allowed to, and
+    /// keeps none.
+    fn must_wait(&mut self, at: usize) {
+        if !std::mem::replace(&mut self.orgs[at].waits, true) {
+            for user in self.orgs[at].chats.keys().cloned().collect::<Vec<_>>() {
+                self.forget_chat(at, &user);
+            }
+            self.tell(PeopleChange::Account);
+        }
+        if !std::mem::replace(&mut self.orgs[at].asks_later, true) {
+            self.after(at, ALLOWED_YET, |people, at| {
+                people.orgs[at].asks_later = false;
+                if people.orgs[at].waits {
+                    people.read_my_devices(at);
+                    people.read_list(at);
+                }
+            });
+        }
+    }
+
+    // ---- answers
+
+    /// Takes in what arrived, writes down what changed, and says what the
+    /// window has to show again.
+    pub fn pump(&mut self) -> Vec<PeopleChange> {
+        self.pumping = true;
+        while let Ok((run, then)) = self.answers.1.try_recv() {
+            if let Some(at) = self.orgs.iter().position(|org| org.run == run) {
+                then(self, at);
+            }
+        }
+        self.save();
+        self.pumping = false;
+        std::mem::take(&mut self.changes)
+    }
+
+    /// Before the app closes: everything is taken in and written.
+    pub fn flush(&mut self) {
+        self.disk.flush();
+        let changes = self.pump();
+        self.changes = changes;
+        self.disk.flush();
+    }
+
+    fn save(&mut self) {
+        for org in &mut self.orgs {
+            if std::mem::take(&mut org.unsaved.list) && org.ready {
+                let text = org.to_save().to_json().to_string();
+                if text != org.unsaved.written {
+                    self.disk.write(org.place.list(), text.clone(), false);
+                    org.unsaved.written = text;
+                }
+            }
+            if org.ready && std::mem::take(&mut org.unsaved.outbox) {
+                self.disk.write(org.place.outbox(), org.outbox.saved().to_string(), true);
+            }
+            for user in std::mem::take(&mut org.unsaved.talks) {
+                if let Some(open) = org.talks.get(&user) {
+                    self.disk.write(org.place.talk(&user), open.talk.saved().to_string(), false);
+                }
+            }
+        }
+    }
+
+    fn tell(&mut self, change: PeopleChange) {
+        if matches!(change, PeopleChange::Arrived(_)) || !self.changes.contains(&change) {
+            self.changes.push(change);
+        }
+        if !self.pumping {
+            (self.wake)();
+        }
+    }
+
+    fn back(&self, at: usize) -> Back {
+        Back { run: self.orgs[at].run, tell: self.answers.0.clone(), wake: self.wake.clone() }
+    }
+
+    /// Asks the organization, and takes in its answer. False when nobody is
+    /// signed in there.
+    fn ask<T: Send + 'static, F: Future<Output = Result<T, OrgFailure>> + Send + 'static>(
+        &self,
+        at: usize,
+        request: impl FnOnce(OrgHttpClient) -> F,
+        then: impl FnOnce(&mut Self, usize, Result<T, OrgFailure>) + Send + 'static,
+    ) -> bool {
+        let Some(client) = self.orgs[at].client.clone() else { return false };
+        let (back, request) = (self.back(at), request(client));
+        self.runtime.spawn(async move {
+            let answer = request.await;
+            back.send(move |people, at| {
+                match &answer {
+                    Err(OrgFailure::SignedOut) => people.link(at, Link::SignedOut),
+                    Err(failure) if failure.is("device_not_approved") => people.must_wait(at),
+                    _ => {}
+                }
+                then(people, at, answer);
+            });
+        });
+        true
+    }
+
+    fn after(&self, at: usize, wait: Duration, then: impl FnOnce(&mut Self, usize) + Send + 'static) {
+        let back = self.back(at);
+        self.runtime.spawn(async move {
+            tokio::time::sleep(wait).await;
+            back.send(then);
+        });
+    }
+
+    fn find(&self, chat: &ChatKey) -> Option<(usize, UserId)> {
+        let ChatKey::Teammate { org, user } = chat else { return None };
+        Some((self.orgs.iter().position(|known| known.key == *org)?, user.clone()))
+    }
+
+    fn at(&self, key: &OrgKey) -> Option<usize> {
+        self.orgs.iter().position(|org| org.key == *key)
+    }
+}
+
+impl Organization {
+    fn new(key: OrgKey, me: UserId, run: u64, root: &std::path::Path) -> Self {
+        Self {
+            place: Place::new(root, &key, &me),
+            key,
+            name: String::new(),
+            color: None,
+            link: Link::Connecting,
+            since: Instant::now(),
+            abilities: OrgAbilities::default(),
+            profile: None,
+            account: Account::default(),
+            waits: false,
+            refused: None,
+            devices: Vec::new(),
+            me,
+            client: None,
+            run,
+            listening: false,
+            ready: false,
+            carded: false,
+            card: Once::default(),
+            list: Once::default(),
+            lists: 0,
+            listed: false,
+            reading: false,
+            asks_later: false,
+            chats: HashMap::new(),
+            members: HashMap::new(),
+            asked_for: HashMap::new(),
+            talks: HashMap::new(),
+            unknown_rooms: HashMap::new(),
+            other_rooms: HashSet::new(),
+            outbox: Outbox::default(),
+            out: Default::default(),
+            pictures: RefCell::default(),
+            unsaved: Unsaved::default(),
+        }
+    }
+
+    pub fn me(&self) -> &UserId {
+        &self.me
+    }
+
+    fn set_link(&mut self, link: Link) -> bool {
+        let changed = self.link != link;
+        if changed {
+            self.link = link;
+            self.since = Instant::now();
+        }
+        changed
+    }
+
+    /// Whether chats of people can be asked for now.
+    fn answers(&self) -> bool {
+        self.client.is_some() && self.link == Link::Connected && !self.waits
+    }
+
+    fn chat_with(&self, user: &UserId) -> ChatKey {
+        ChatKey::Teammate { org: self.key.clone(), user: user.clone() }
+    }
+
+    fn to_save(&self) -> Saved {
+        let kept = |user: &UserId| self.chats.contains_key(user) || self.talks.contains_key(user) || self.outbox.to(user).next().is_some();
+        let mut chats: Vec<_> = self.chats.values().map(|known| known.chat.clone()).collect();
+        chats.sort_by(|a, b| a.peer.user.cmp(&b.peer.user));
+        let mut members: Vec<_> = self.members.values().filter(|member| kept(&member.user)).cloned().collect();
+        members.sort_by(|a, b| a.user.cmp(&b.user));
+        Saved { me: self.profile.clone(), chats, members }
+    }
+}

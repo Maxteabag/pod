@@ -52,6 +52,16 @@ impl Place {
         self.0.join(format!("{}{}", self.pictures_of(of), digest(&[version])))
     }
 
+    /// A file that waits with the message it belongs to, by the message's name
+    /// and the file's place in it. It goes with [`Place::files_of`].
+    pub fn file(&self, client_id: &str, number: usize) -> PathBuf {
+        self.0.join(format!("{}{number}", self.files_of(client_id)))
+    }
+
+    pub fn files_of(&self, client_id: &str) -> String {
+        format!("file-{}-", digest(&[client_id]))
+    }
+
     pub fn pictures_of(&self, of: &UserId) -> String {
         format!("picture-{}-", digest(&[of.wire()]))
     }

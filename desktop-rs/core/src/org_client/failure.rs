@@ -21,6 +21,21 @@ pub enum OrgFailure {
 }
 
 impl OrgFailure {
+    /// A file is gone from this computer, or cannot be read, so nobody was
+    /// asked to take it.
+    pub fn no_file() -> Self {
+        Self::here("file_missing")
+    }
+
+    /// A file is over the organization's limit, so nobody was asked to take it.
+    pub fn too_large() -> Self {
+        Self::here("media_too_large")
+    }
+
+    fn here(code: &str) -> Self {
+        Self::Refused { status: 0, code: code.into(), body: String::new() }
+    }
+
     pub fn read(status: u16, body: &str) -> Self {
         if status == 401 {
             return Self::SignedOut;
@@ -102,6 +117,8 @@ fn said(code: &str) -> Option<String> {
         "media_forbidden" => tr!("You can’t open this file any more."),
         // i18n: a teammate's chat, a file could not be attached because the sender may not read it
         "artifact_not_readable" => tr!("You can only send files that you can open yourself."),
+        // i18n: a teammate's chat, a file that was to be sent is gone or can't be read
+        "file_missing" => tr!("This file isn’t on this computer any more."),
         // i18n: a teammate's chat, a file is over the organization's size limit
         "media_too_large" => tr!("This file is too large for your organization."),
         // i18n: a teammate's chat, the computer an agent runs on is not connected to the organization

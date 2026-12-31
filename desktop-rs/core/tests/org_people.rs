@@ -301,6 +301,9 @@ fn marks_and_settings_come_back_as_they_count_now() {
     assert_eq!(parse_read_mark(&answer("read")), Some((1, 0)));
     let settings = parse_direct_settings(&answer("settings")).unwrap();
     assert_eq!(settings.muted_until, Some(1_767_229_200_000));
+    // As they are shown before the server has answered.
+    let chosen = settings.with(&[DirectSetting::MutedUntil(None), DirectSetting::Ring(!settings.ring), DirectSetting::Transcribe(Transcribe::Never)]);
+    assert_eq!((chosen.muted_until, chosen.ring, chosen.notify, chosen.transcribe), (None, !settings.ring, settings.notify, Transcribe::Never));
 }
 
 #[test]

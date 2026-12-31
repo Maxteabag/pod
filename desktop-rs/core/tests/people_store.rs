@@ -55,7 +55,7 @@ fn every_account_has_a_folder_of_its_own_and_no_name_in_it() {
         Place::new(root, &alpha, &user("carol")),
     ];
     assert!(others.iter().all(|other| *other != place));
-    let paths = [place.list(), place.outbox(), place.talk(&user("bob")), place.picture(&user("bob"), "3f9a1c20")];
+    let paths = [place.list(), place.outbox(), place.talk(&user("bob")), place.picture(&user("bob"), "3f9a1c20"), place.file("example-1", 0)];
     for path in &paths {
         assert!(path.starts_with(place.folder()) && path.parent() == Some(place.folder()), "{}", path.display());
         for private in ["alice", "bob", "alpha", "3f9a1c20"] {
@@ -82,8 +82,14 @@ fn a_message_goes_in_turn_and_a_refused_one_holds_nobody_back() {
     outbox.remove("b2");
     outbox.find("b1").unwrap().failure = None;
     assert_eq!(due(&outbox), ["b1", "c1"], "it was asked for again");
-    outbox.forget(&user("bob"));
+    assert_eq!(outbox.people().collect::<Vec<_>>(), [&user("bob"), &user("carol")]);
+    assert_eq!(outbox.forget(&user("bob")).len(), 1);
     assert_eq!(due(&outbox), ["c1"]);
+    // Written while the saved ones were still being read.
+    let mut later = Outbox::default();
+    later.push(user("carol"), message("c2", "again"));
+    outbox.join(later);
+    assert_eq!(outbox.to(&user("carol")).map(|message| message.client_id.as_str()).collect::<Vec<_>>(), ["c1", "c2"]);
 }
 
 #[test]
