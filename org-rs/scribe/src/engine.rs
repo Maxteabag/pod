@@ -128,7 +128,7 @@ impl Answer {
             text: self.text,
         };
         let pieces = self.segments.filter(|pieces| !pieces.is_empty());
-        let pieces = pieces.unwrap_or_else(|| vec![whole]);
+        let pieces = whole_words(pieces.unwrap_or_else(|| vec![whole]));
         let place = |seconds: f64| {
             let ms = clip.start_ms as f64 + seconds.max(0.0) * 1000.0;
             // It may be a little past the end, and nobody spoke there.
@@ -143,6 +143,25 @@ impl Answer {
         });
         said.filter(|said| !said.text.is_empty()).collect()
     }
+}
+
+/// Puts pieces together that are one word. A model may set a mark of time in the middle of it, and
+/// what comes after that has no space before it. An engine that sends no such spaces at all does
+/// not say so, and each of its pieces stays alone.
+fn whole_words(pieces: Vec<Piece>) -> Vec<Piece> {
+    let is_new = |piece: &Piece| piece.text.starts_with(char::is_whitespace);
+    let has_spaces = pieces.iter().any(is_new);
+    let mut whole: Vec<Piece> = Vec::with_capacity(pieces.len());
+    for piece in pieces {
+        match whole.last_mut() {
+            Some(last) if has_spaces && !is_new(&piece) => {
+                last.text.push_str(&piece.text);
+                last.end = piece.end;
+            }
+            _ => whole.push(piece),
+        }
+    }
+    whole
 }
 
 /// The samples as a file that every engine reads.

@@ -16,9 +16,9 @@ struct Asked {
 }
 
 /// An engine that answers everything with this. Says where it is, and what it was asked last.
-async fn engine(status: StatusCode, answer: &'static str) -> (String, Arc<Mutex<Asked>>) {
+async fn engine(status: StatusCode, answer: impl Into<String>) -> (String, Arc<Mutex<Asked>>) {
     let last = Arc::new(Mutex::new(Asked::default()));
-    let kept = Arc::clone(&last);
+    let (kept, answer) = (Arc::clone(&last), answer.into());
     let hear = move |headers: HeaderMap, mut form: Multipart| async move {
         let mut asked = Asked {
             who: headers
@@ -99,6 +99,52 @@ async fn it_is_asked_as_whisper_is_and_what_it_hears_has_the_time_of_the_call() 
     assert_eq!(&asked.file[..4], b"RIFF");
     assert_eq!(asked.file.len(), 44 + 4 * RATE as usize);
     assert!(asked.file[44..].iter().all(|byte| *byte == 1 || *byte == 2));
+}
+
+/// A model may set a mark of time in the middle of a word. What comes after it has no space before it.
+#[tokio::test]
+async fn a_word_that_comes_in_two_pieces_is_one_word() {
+    let answer = |pieces: [&str; 4]| {
+        let pieces = pieces.iter().zip([0.0, 0.5, 1.0, 1.5]);
+        let pieces: Vec<_> = pieces
+            .map(|(text, start)| serde_json::json!({"start":start,"end":start + 0.5,"text":text}))
+            .collect();
+        serde_json::json!({"text":"","segments":pieces}).to_string()
+    };
+    for (pieces, expected) in [
+        (
+            [" Where is the c", "ab", "le?", " It is here."],
+            vec![
+                (60_000, 61_500, "Where is the cable?"),
+                (61_500, 62_000, "It is here."),
+            ],
+        ),
+        (
+            ["No", " cable", " ", "here."],
+            vec![
+                (60_000, 60_500, "No"),
+                (60_500, 61_000, "cable"),
+                (61_000, 62_000, "here."),
+            ],
+        ),
+        // This engine sends no such spaces at all.
+        (
+            ["Where?", "Here.", "", "Oh."],
+            vec![
+                (60_000, 60_500, "Where?"),
+                (60_500, 61_000, "Here."),
+                (61_500, 62_000, "Oh."),
+            ],
+        ),
+    ] {
+        let (url, _) = engine(StatusCode::OK, answer(pieces)).await;
+        let said = heard(&url, None).await.unwrap();
+        let said: Vec<_> = said
+            .iter()
+            .map(|one| (one.start_ms, one.end_ms, &one.text[..]))
+            .collect();
+        assert_eq!(said, expected, "{pieces:?}");
+    }
 }
 
 #[tokio::test]
