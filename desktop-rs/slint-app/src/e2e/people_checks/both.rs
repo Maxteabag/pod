@@ -154,6 +154,7 @@ fn draft(side: Side) -> Vec<Stage> {
 
 /// A message is there as soon as it is sent, and reaches the other end once.
 fn sent(side: Side) -> Vec<Stage> {
+    let mut landed = things::still();
     vec![
         when(format!("{side:?}: a message is sent"), |app, _| app.active_draft().is_empty(), move |app, window| {
             headless::type_text("the survey is done");
@@ -162,7 +163,10 @@ fn sent(side: Side) -> Vec<Stage> {
             check(saying(window, "the survey is done").is_some_and(|row| row.author == "user"), "one's own words are there at once");
         }),
         when(format!("{side:?}: it arrives"), move |_, window| {
-            side.received().iter().any(|text| text == "the survey is done") && saying(window, "the survey is done").is_some_and(|row| !row.pending && !row.id.is_empty())
+            let there = side.received().iter().any(|text| text == "the survey is done");
+            // A new bubble flies in, and is not drawn before it does.
+            let row = saying(window, "the survey is done").filter(|row| there && !row.pending && !row.id.is_empty());
+            row.is_some_and(|row| bubble(&row.id).is_some() && landed(parts(&format!("row:{}", row.id)).into()))
         }, move |_, window| {
             let own: Vec<_> = rows(window).into_iter().filter(|row| row.author == "user" && words(row) == "the survey is done").collect();
             check(own.len() == 1, &format!("one bubble: {}", own.len()));
@@ -390,7 +394,7 @@ fn away(side: Side) -> Vec<Stage> {
             });
             same("the row of an unread chat", rest);
             // Not every minute is as wide as another.
-            let high = |part: &String| part.split(" at ").next().and_then(|size| size.split('x').nth(1)).map(str::to_owned);
+            let high = |part: &String| part.split(" at ").next().and_then(|size| size.rsplit('x').next()).map(str::to_owned);
             same("how high the time in the row is", json!(named.iter().find(|part| part.starts_with("Text ")).and_then(high)));
             check(named.iter().any(|part| part.starts_with("UnreadDot") || part.starts_with("RoomUnreadValue")), &format!("it is marked as unread: {named:?}"));
             ctrl("j");

@@ -11,7 +11,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use clarp_core::org_client::ArtifactEdit;
 use clarp_core::versions::VersionPage;
-use clarp_net::history::{HistoryProblem, HistorySource, OwnHistory, Restored, Saved};
+use clarp_net::history::{OwnHistory, Restored, Saved};
+pub use clarp_net::history::{HistoryProblem, HistorySource};
 use serde_json::Value;
 use tokio::runtime::Handle;
 
@@ -37,6 +38,8 @@ pub struct Versions {
     pub problem: Option<HistoryProblem>,
     /// The earlier version that is looked at.
     pub shown: Option<Shown>,
+    /// The one that is read beside it, for the differences.
+    pub beside: Option<Shown>,
     /// A version is being made.
     pub busy: bool,
     /// What there is to tell the person.
@@ -45,9 +48,11 @@ pub struct Versions {
     again: bool,
 }
 
-/// An earlier version that is looked at.
+/// A version that is looked at, or read for its differences.
 pub struct Shown {
     pub number: u64,
+    /// Which request it waits for.
+    turn: u64,
     /// The artifact as it was, once it is here.
     pub row: Option<Value>,
     pub problem: Option<HistoryProblem>,
@@ -79,14 +84,14 @@ pub struct History {
     answers: Receiver<Answer>,
     /// Which artifact an answer is about, and which version of it.
     turn: u64,
-    look: u64,
+    looks: u64,
     open: Option<Versions>,
 }
 
 impl History {
     pub fn new(runtime: Handle, wake: impl Fn() + Send + Sync + 'static) -> Self {
         let (sender, answers) = channel();
-        Self { runtime, wake: Arc::new(wake), sender, answers, turn: 0, look: 0, open: None }
+        Self { runtime, wake: Arc::new(wake), sender, answers, turn: 0, looks: 0, open: None }
     }
 
     /// Reads the newest versions of what `source` keeps.
@@ -98,6 +103,7 @@ impl History {
             reading: false,
             problem: None,
             shown: None,
+            beside: None,
             busy: false,
             outcome: None,
             again: false,
@@ -177,34 +183,41 @@ impl History {
 
     /// Reads version `number`, which the window will call `name`.
     pub fn look_at(&mut self, number: u64, name: &str) {
-        self.look += 1;
-        let look = self.look;
-        let Some(open) = &mut self.open else { return };
-        open.shown = Some(Shown { number, row: None, problem: None });
-        let (source, name) = (open.source.clone(), name.to_owned());
-        self.ask(async move { source.version(number, &name).await }, move |history, answer| {
-            if history.look != look {
-                return;
-            }
-            let answer = match answer {
-                Err(HistoryProblem::Closed) => return history.trouble(HistoryProblem::Closed),
-                answer => answer,
-            };
-            if let Some(shown) = history.open.as_mut().and_then(|open| open.shown.as_mut()) {
-                match answer {
-                    Ok(row) => shown.row = Some(row),
-                    Err(why) => shown.problem = Some(why),
-                }
-            }
-        });
+        self.read_version(number, name, |open| &mut open.shown);
     }
 
     /// Goes back to what counts now.
     pub fn look_at_current(&mut self) {
-        self.look += 1;
         if let Some(open) = &mut self.open {
             open.shown = None;
         }
+    }
+
+    /// Reads version `number` beside the one that is looked at, for the
+    /// differences between the two.
+    pub fn compare_with(&mut self, number: u64, name: &str) {
+        let beside = self.open.as_ref().and_then(|open| open.beside.as_ref());
+        if !beside.is_some_and(|beside| beside.number == number && beside.problem.is_none()) {
+            self.read_version(number, name, |open| &mut open.beside);
+        }
+    }
+
+    fn read_version(&mut self, number: u64, name: &str, place: fn(&mut Versions) -> &mut Option<Shown>) {
+        self.looks += 1;
+        let turn = self.looks;
+        let Some(open) = &mut self.open else { return };
+        *place(open) = Some(Shown { number, turn, row: None, problem: None });
+        let (source, name) = (open.source.clone(), name.to_owned());
+        self.ask(async move { source.version(number, &name).await }, move |history, answer| {
+            // Another may have been asked for since.
+            let shown = history.open.as_mut().and_then(|open| place(open).as_mut()).filter(|shown| shown.turn == turn);
+            let Some(shown) = shown else { return };
+            match answer {
+                Ok(row) => shown.row = Some(row),
+                Err(HistoryProblem::Closed) => history.trouble(HistoryProblem::Closed),
+                Err(why) => shown.problem = Some(why),
+            }
+        });
     }
 
     /// Makes version `number` the next one, over the one that the person saw
@@ -280,7 +293,8 @@ impl History {
         let Some(open) = &mut self.open else { return };
         if why == HistoryProblem::Closed {
             // Nothing stays of what the person may not read.
-            (open.page, open.shown, open.busy, open.outcome) = (VersionPage::default(), None, false, None);
+            (open.page, open.shown, open.beside) = (VersionPage::default(), None, None);
+            (open.busy, open.outcome) = (false, None);
         }
         open.problem = Some(why);
     }

@@ -133,6 +133,7 @@ fn made(side: Side) -> Vec<Stage> {
                     thing
                 }).collect();
                 let base = std::env::var("CLARP_BASE_URL").unwrap_or_default();
+                check(control("/__control/stream", &json!({})).is_ok(), "the computer lists what changed last first");
                 let chat = control_at(&base, "/__control/artifact-chat", &json!({"session": "rachel", "made": made}));
                 let chat: Value = serde_json::from_str(&chat.unwrap_or_default()).unwrap_or_default();
                 // Now they have the times of the replies they belong to.
@@ -239,7 +240,7 @@ pub(super) fn is_open(window: &AppWindow) -> bool {
 }
 
 /// True once `seen` has been the same for a moment.
-fn still() -> impl FnMut(Value) -> bool {
+pub(super) fn still() -> impl FnMut(Value) -> bool {
     let (mut last, mut times) = (Value::Null, 0);
     move |seen| {
         times = if last == seen { times + 1 } else { 0 };
@@ -254,18 +255,19 @@ pub(super) fn elsewhere() -> Vec<String> {
     told.unwrap_or_default().lines().map(str::to_owned).collect()
 }
 
-/// The keyboard is on the card with this title, which the key that goes up
-/// reaches from the messages.
+/// The keyboard is on the card with this title, which the keys that go up and
+/// down reach from the messages.
 pub(super) fn reach(title: &'static str) -> impl FnMut(&Rc<App>, &AppWindow) -> bool {
     move |app, window| {
-        let Some(card) = card(window, title) else { return false };
-        let here = artifacts_view::selected(app);
-        if here.as_deref() == Some(card.id.as_str()) {
-            return drawn_card(&card).is_some();
+        let all: Vec<_> = rows(window).iter().flat_map(|row| row.artifacts.iter().collect::<Vec<_>>()).collect();
+        let Some(at) = all.iter().position(|card| card.title == title) else { return false };
+        let here = artifacts_view::selected(app).and_then(|here| all.iter().position(|card| card.id == here));
+        if here == Some(at) {
+            return drawn_card(&all[at]).is_some();
         }
         // One press once the last has landed.
         if report().transcript_focused && (app.artifact_cursor.borrow().is_empty() || here.is_some()) {
-            headless::type_text("k");
+            headless::type_text(if here.is_some_and(|here| here < at) { "j" } else { "k" });
         }
         false
     }
@@ -372,15 +374,15 @@ fn beside_the_chat(side: Side, out: &str) -> Vec<Stage> {
         when(format!("{side:?}: the list is beside the chat"), move |_, window| shows(window).0 && shows(window).1 == "list" && items(window).len() == all, move |_, window| {
             same("the list beside the chat", items(window));
             shot(&out, &format!("things-{side:?}-list").to_lowercase());
+            check(window.global::<ArtifactPanelBridge>().get_selected_index() == 0, "it begins at its top, whatever was read in another chat");
             let at = items(window).iter().position(|item| item[1] == "What herons eat").unwrap_or_default();
-            let now = window.global::<ArtifactPanelBridge>().get_selected_index();
-            for _ in now..at as i32 {
+            for _ in 0..at {
                 press(Key::DownArrow);
             }
             press(Key::Return);
         }),
         when(format!("{side:?}: Return opens the chosen one"), move |_, window| reads(window, "What herons eat"), |_, _| press(Key::RightArrow)),
-        when(format!("{side:?}: Right goes to the next"), move |_, window| reads(window, "Count each bird once"), |_, _| press(Key::LeftArrow)),
+        when(format!("{side:?}: Right goes to the next"), move |_, window| reads(window, "Field guide"), |_, _| press(Key::LeftArrow)),
         when(format!("{side:?}: Left goes back"), move |_, window| reads(window, "What herons eat"), |_, _| press(Key::Backspace)),
         when(format!("{side:?}: Backspace goes to the list"), move |_, window| shows(window).0 && shows(window).1 == "list", |_, _| press(Key::Escape)),
         when(format!("{side:?}: Escape closes the panel"), |_, window| !is_open(window) && window.get_overlay().is_empty(), |app, _| app.focus_composer()),

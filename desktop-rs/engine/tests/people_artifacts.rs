@@ -249,6 +249,22 @@ fn what_was_deleted_is_gone_from_the_chat_it_came_with() {
     assert!(desk.people.artifact(&bob, &id).is_none() && desk.people.shared(&bob).next().is_none());
 }
 
+/// A computer lists what an agent made in this order, too.
+#[test]
+fn what_was_shared_in_a_chat_is_listed_with_the_latest_change_first() {
+    let org = org("artifact-order", &[]);
+    say(&org, "bob", "Hi");
+    let ids = ["one", "two", "three"].map(|content| shared(&org, content));
+    org.control("/__control/say", json!({"from": "bob", "body": "All three", "artifacts": ids}));
+    let mut desk = Desk::at(&org);
+    let bob = desk.open("bob");
+    let listed = |people: &People| people.shared(&bob).map(|artifact| artifact.artifact_id.clone()).collect::<Vec<_>>();
+    let [one, two, three] = ids.clone();
+    desk.until("the last one first", |people| listed(people) == [three.clone(), two.clone(), one.clone()]);
+    org.control("/__control/rename_artifact", json!({"id": one, "title": "Plan for Friday"}));
+    desk.until("the one that changed first", |people| listed(people) == [one.clone(), three.clone(), two.clone()]);
+}
+
 /// What was asked for while it could be read arrives after it cannot.
 #[test]
 fn an_answer_that_was_under_way_brings_nothing_back() {

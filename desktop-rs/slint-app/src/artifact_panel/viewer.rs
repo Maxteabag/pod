@@ -683,7 +683,7 @@ fn reset_closed_panel(window: &AppWindow) {
     PINNED_SOURCES.with(|s| *s.borrow_mut() = None);
     LIST_PAIRING.with_borrow_mut(Option::take);
     LIST_IDS.with_borrow_mut(Vec::clear);
-    LIST_SESSION.with_borrow_mut(String::clear);
+    navigation::leave_list();
     LIST_FINGERPRINT.with(|fp| fp.borrow_mut().clear());
     let bridge = window.global::<ArtifactPanelBridge>();
     bridge.set_focused(false);

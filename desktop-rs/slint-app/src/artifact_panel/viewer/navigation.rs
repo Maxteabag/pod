@@ -2,6 +2,19 @@ use super::*;
 use crate::people_view::shelf;
 use clarp_core::chat_key::names_shared;
 
+thread_local! {
+    /// The chat in which something was read before the panel was closed.
+    static READ_IN: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// The panel is closed, and lists nothing any more.
+pub(super) fn leave_list() {
+    let left = LIST_SESSION.take();
+    if !left.is_empty() {
+        READ_IN.set(left);
+    }
+}
+
 /// Toggles the right-hand Artifacts panel from the NavRail button.
 pub fn toggle(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
@@ -27,7 +40,7 @@ pub fn open_list(app: &App, window: &AppWindow, session: &str) {
 
 pub(in crate::artifact_panel) fn show_list(app: &App, window: &AppWindow, session: &str) {
     begin_direct_view(app);
-    LIST_SESSION.with_borrow_mut(|s| *s = session.to_owned());
+    let before = LIST_SESSION.with_borrow_mut(|s| std::mem::replace(s, session.to_owned()));
     CURRENT_ID.with(|c| c.borrow_mut().clear());
     CURRENT_IS_HTML.with(|h| h.set(false));
     CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
@@ -39,8 +52,10 @@ pub(in crate::artifact_panel) fn show_list(app: &App, window: &AppWindow, sessio
     } else {
         app.engine.borrow().chat_name(session)
     };
-    let prior_index = window.global::<ArtifactPanelBridge>().get_current_index();
     let bridge = window.global::<ArtifactPanelBridge>();
+    // The list of another chat begins at its top.
+    let before = if before.is_empty() { READ_IN.take() } else { before };
+    let prior_index = if before == session { bridge.get_current_index() } else { 0 };
     super::super::reader::reset(&bridge);
     bridge.set_aux_tab("canvas".into());
     bridge.set_mode("list".into());

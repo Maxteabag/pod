@@ -151,7 +151,7 @@ class Artifacts:
         for media_id in [*named_media(payload), *([body["media_id"]] if body.get("media_id") else [])]:
             if not self.media_readable(media_id, by):
                 self.refuse(400, "media_not_readable", "the sender cannot read that file")
-        artifact_id, scope = f"art_{len(self.artifacts) + 1}", body.get("scope", "org")
+        artifact_id, scope = self.next_id("art"), body.get("scope", "org")
         if body.get("artifact_kind") == "call_transcript" and not body.get("transcript"):
             self.refuse(400, "invalid_artifact_kind", "transcripts are made by the server")
         row = dict(artifact_id=artifact_id, id=artifact_id, org_id=self.org_id, scope=scope,
@@ -372,8 +372,13 @@ class Artifacts:
             return 416, b"", {"Content-Range": f"bytes */{len(data)}"}
         return 206, data[start:end + 1], dict(answer, **{"Content-Range": f"bytes {start}-{end}/{len(data)}"})
 
+    def next_id(self, kind):
+        """No ID is given twice, also not that of something deleted."""
+        self.given[kind] = self.given.get(kind, 0) + 1
+        return f"{kind}_{self.given[kind]}"
+
     def keep_media(self, by, kind, data, room=None):
-        media_id = f"med_{len(self.media) + 1}"
+        media_id = self.next_id("med")
         self.media[media_id] = dict(room=room, kind=kind, data=data, by=by)
         return media_id
 

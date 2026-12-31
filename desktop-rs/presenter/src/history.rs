@@ -1,0 +1,284 @@
+//! What is said of the versions an artifact had: the rows of the list, the
+//! line over the one that is looked at, and what came of bringing one back.
+//! It is the same for what one's own computer keeps and for what an
+//! organization does.
+
+use chrono::{DateTime, TimeZone};
+use clarp_core::org_client::OrgFailure;
+use clarp_core::versions::{Author, Version, VersionPage};
+use clarp_core::{time_format, tr};
+use clarp_engine::history::{HistoryProblem, Outcome};
+
+// i18n-screen: artifact versions
+
+/// What a version's picture stands for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Kind {
+    #[default]
+    Unknown,
+    Person,
+    Agent,
+}
+
+/// Who made a version.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Maker {
+    pub name: String,
+    /// Whose agent it is.
+    pub whose: String,
+    pub kind: Kind,
+}
+
+pub fn maker(author: &Author) -> Maker {
+    match author {
+        // i18n: list of an artifact's versions: the person at this computer made it
+        Author::Me => Maker { name: tr!("version" => "You"), kind: Kind::Person, ..Maker::default() },
+        Author::Member(name) => Maker { name: name.clone(), kind: Kind::Person, ..Maker::default() },
+        Author::Agent { name, owner } => {
+            let whose = match owner.as_deref().map(str::trim) {
+                // i18n: list of an artifact's versions, under the name of an agent of yours that made it
+                None => tr!("Your agent"),
+                Some("") => String::new(),
+                // i18n: under an agent's name; {} is the person it works for
+                Some(owner) => tr!("{}’s agent", owner),
+            };
+            Maker { name: name.clone(), whose, kind: Kind::Agent }
+        }
+        // i18n: list of an artifact's versions: nobody wrote down who made it (adjective for a person)
+        Author::Unknown => Maker { name: tr!("version" => "Unknown"), ..Maker::default() },
+    }
+}
+
+/// What a version is called: "v2, version 5", or its number alone where its
+/// maker called it nothing.
+pub fn name(label: &str, number: u64) -> String {
+    if label.is_empty() {
+        // i18n: an artifact's version; {} is its number
+        tr!("Version {}", number)
+    } else {
+        // i18n: an artifact's version; {0} is what its maker called it (as “v2”), {1} its number
+        tr!("{0}, version {1}", label, number)
+    }
+}
+
+/// One line of the list.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Row {
+    pub number: u64,
+    pub name: String,
+    pub maker: Maker,
+    pub summary: String,
+    /// What else there is to know, a sentence on each line.
+    pub note: String,
+    pub when: String,
+    /// It is what counts now.
+    pub current: bool,
+    /// It is what the viewer shows.
+    pub shown: bool,
+    pub can_restore: bool,
+    /// All of it, for whoever is read to.
+    pub spoken: String,
+}
+
+/// The versions that are known, the newest first. `shown` is the one that is
+/// looked at, and 0 for the one that counts now.
+pub fn rows<Tz: TimeZone>(page: &VersionPage, shown: u64, may_change: bool, now: &DateTime<Tz>) -> Vec<Row>
+where
+    Tz::Offset: std::fmt::Display,
+{
+    let current = page.current.max(page.versions.first().map_or(0, |newest| newest.number));
+    let shown = if shown == 0 { current } else { shown };
+    page.versions.iter().map(|version| row(version, version.number == current, version.number == shown, may_change, now)).collect()
+}
+
+fn row<Tz: TimeZone>(version: &Version, current: bool, shown: bool, may_change: bool, now: &DateTime<Tz>) -> Row
+where
+    Tz::Offset: std::fmt::Display,
+{
+    // i18n: list of an artifact's versions: where one came from; {} is a version's number
+    let restored = version.restored_from.map(|number| tr!("Restored from version {}", number));
+    // i18n: list of a shared artifact's versions: one that the others were never given
+    let private = version.only_here.then(|| tr!("Only you can see this version"));
+    let note = restored.into_iter().chain(private).collect::<Vec<_>>().join("\n");
+    let (name, maker, when) = (name(&version.label, version.number), maker(&version.author), when(version.at_ms, now));
+    // i18n: list of an artifact's versions, on the one that counts now (adjective)
+    let mark = if current { tr!("version" => "Current") } else { String::new() };
+    let said = [&name, &maker.name, &maker.whose, &when, &mark, &version.summary].into_iter().map(String::as_str).chain(note.lines());
+    let spoken = said.filter(|said| !said.is_empty()).collect::<Vec<_>>().join(", ");
+    let summary = version.summary.clone();
+    Row { number: version.number, name, maker, summary, note, when, current, shown, can_restore: may_change && !current, spoken }
+}
+
+/// The clock today, else with its day: one day has many versions.
+fn when<Tz: TimeZone>(at_ms: i64, now: &DateTime<Tz>) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    let today = time_format::day_of(now.timestamp_millis(), now) == time_format::day_of(at_ms, now);
+    if today { time_format::time_of(at_ms, now) } else { time_format::day_and_time(at_ms, now) }
+}
+
+/// The line over a version that is looked at.
+pub fn bar<Tz: TimeZone>(version: &Version, now: &DateTime<Tz>) -> String {
+    let parts = [name(&version.label, version.number), maker(&version.author).name, time_format::day_of(version.at_ms, now)];
+    parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", ")
+}
+
+/// Who changed it last, beside its title.
+pub fn edited(author: &Author) -> String {
+    match author {
+        // i18n: beside a shared artifact's title: the person at this computer changed it last
+        Author::Me => tr!("Edited by you"),
+        // i18n: beside a shared artifact's title; {} is the person or agent that changed it last
+        Author::Member(name) | Author::Agent { name, .. } => tr!("Edited by {}", name),
+        // i18n: beside a shared artifact's title: it was changed, and nobody knows by whom (participle)
+        Author::Unknown => tr!("version" => "Edited"),
+    }
+}
+
+/// Where the artifact is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kept {
+    /// On one of the person's computers.
+    Own,
+    /// With an organization.
+    Shared,
+}
+
+/// Why something could not be read or done.
+pub fn why(problem: &HistoryProblem, kept: Kept) -> String {
+    match (problem, kept) {
+        (HistoryProblem::Unreachable, Kept::Shared) => OrgFailure::Unreachable.sentence(),
+        // i18n: something of a computer of yours can't be opened, because the app isn't connected to it
+        (HistoryProblem::Unreachable, Kept::Own) => tr!("Not connected to its computer"),
+        // i18n: an earlier version of an artifact can't be shown: nobody has it any more
+        (HistoryProblem::Lost, _) => tr!("This version isn’t there any more."),
+        // i18n: card in a chat between people, in place of an artifact that the person may not see any more
+        (HistoryProblem::Closed, Kept::Shared) => tr!("No longer shared with you"),
+        // i18n: an artifact whose versions were asked for was deleted
+        (HistoryProblem::Closed, Kept::Own) => tr!("This isn’t there any more."),
+        // i18n: a change to an artifact was not saved, because somebody else changed it first
+        (HistoryProblem::Outrun { .. }, _) => tr!("This was changed in the meantime."),
+        (HistoryProblem::Said(why), _) => why.clone(),
+    }
+}
+
+/// What the person can answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Choice {
+    /// Brings back the version that is looked at.
+    Restore(u64),
+    /// Shows the one that counts again.
+    Current,
+    /// Brings back the version that counted before.
+    Undo(u64),
+    /// Shows what somebody else made meanwhile.
+    Look,
+    /// Brings the version back over that.
+    Anyway(u64),
+}
+
+impl Choice {
+    pub fn label(&self) -> String {
+        match self {
+            // i18n: button over an earlier version of an artifact: makes it the one that counts (verb)
+            Self::Restore(_) => tr!("Restore"),
+            // i18n: button over an earlier version of an artifact: goes back to the one that counts (noun)
+            Self::Current => tr!("version" => "Current version"),
+            // i18n: button after something was brought back: takes that back (verb)
+            Self::Undo(_) => tr!("Undo"),
+            // i18n: button when somebody else saved a version first: shows theirs (verb phrase)
+            Self::Look => tr!("Look first"),
+            // i18n: button when somebody else saved a version first: brings the older one back all the same (verb phrase)
+            Self::Anyway(_) => tr!("Restore anyway"),
+        }
+    }
+}
+
+/// The line over the artifact: what is told once something was done, or which
+/// earlier version is looked at.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Notice {
+    pub text: String,
+    /// It was not done.
+    pub trouble: bool,
+    pub choices: Vec<Choice>,
+    /// It can't be put away: it says what is on screen.
+    pub stays: bool,
+}
+
+/// The line over an earlier version. Whoever may not change the artifact is
+/// offered no way to bring it back.
+pub fn looked<Tz: TimeZone>(version: &Version, may_change: bool, now: &DateTime<Tz>) -> Notice {
+    let restore = may_change.then_some(Choice::Restore(version.number));
+    Notice { text: bar(version, now), trouble: false, choices: restore.into_iter().chain([Choice::Current]).collect(), stays: true }
+}
+
+pub fn notice(outcome: &Outcome, page: &VersionPage, kept: Kept) -> Notice {
+    let told = |text: String, choices: Vec<Choice>| Notice { text, choices, ..Notice::default() };
+    let failed = |text: String| Notice { text, trouble: true, ..Notice::default() };
+    match outcome {
+        // i18n: after an earlier version of an artifact was brought back; {} is its number
+        Outcome::Restored { number, before } => told(tr!("Version {} restored", number), if *before > 0 { vec![Choice::Undo(*before)] } else { Vec::new() }),
+        // i18n: a version was to be brought back that is no different from the newest one
+        Outcome::Same { .. } => told(tr!("The newest version says the same already."), Vec::new()),
+        Outcome::Outrun { number, current } => told(first(page, *current), vec![Choice::Look, Choice::Anyway(*number)]),
+        // i18n: a change to an artifact was saved; {} is the number of the new version
+        Outcome::Saved { current, with: None } => told(tr!("Saved as version {}", current), Vec::new()),
+        Outcome::Saved { with: Some(with), .. } => told(merged(page, *with), Vec::new()),
+        Outcome::Clash { current, .. } => failed(first(page, *current)),
+        Outcome::Failed(problem) => failed(why(problem, kept)),
+    }
+}
+
+/// Which two texts are held against each other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Compared {
+    Versions { from: u64, to: u64 },
+    /// What the person wrote and did not save yet, and the version they
+    /// began with: 0 where there are none.
+    Draft { from: u64 },
+}
+
+/// What was compared, and how many lines came and went. No numbers where
+/// both are the same.
+pub fn compared(what: Compared, added: usize, removed: usize) -> (String, String) {
+    let same = added == 0 && removed == 0;
+    let text = match what {
+        // i18n: over the differences between two versions of an artifact, where there are none; {0} is the number of the later one
+        Compared::Versions { from, to } if same => tr!("Version {0} says the same as version {1}", to, from),
+        // i18n: over the differences between two versions of an artifact; both are numbers
+        Compared::Versions { from, to } => tr!("From version {0} to version {1}", from, to),
+        // i18n: over the differences between a text and what the person wrote in it, where there are none
+        Compared::Draft { .. } if same => tr!("Nothing was changed"),
+        // i18n: over the differences between a text and what the person wrote in it: it is not saved yet
+        Compared::Draft { from: 0 } => tr!("Not saved"),
+        // i18n: over the differences between a version and what the person wrote since, which is not saved yet; {} is the version's number
+        Compared::Draft { from } => tr!("Not saved, compared with version {}", from),
+    };
+    (text, if same { String::new() } else { format!("+{added} −{removed}") })
+}
+
+/// Somebody else was first.
+fn first(page: &VersionPage, number: u64) -> String {
+    match page.version(number).map(|version| &version.author) {
+        // i18n: a version could not be brought back or saved, because you saved another one first (from another device); {} is its number
+        Some(Author::Me) => tr!("You saved version {} just now.", number),
+        // i18n: a version could not be brought back or saved, because somebody else saved one first; {0} is a person or an agent, {1} the version's number
+        Some(Author::Member(name) | Author::Agent { name, .. }) => tr!("{0} saved version {1} just now.", name, number),
+        // i18n: a version could not be brought back or saved, because somebody saved one first and nobody knows who; {} is its number
+        _ => tr!("Version {} was saved just now.", number),
+    }
+}
+
+/// A change was put together with version `number`.
+fn merged(page: &VersionPage, number: u64) -> String {
+    match page.version(number).map(|version| &version.author) {
+        // i18n: your change was saved together with one that you made elsewhere at the same time
+        Some(Author::Me) => tr!("Merged with your changes from another place"),
+        // i18n: your change was saved together with somebody else's; {} is a person or an agent
+        Some(Author::Member(name) | Author::Agent { name, .. }) => tr!("Merged with {}’s changes", name),
+        // i18n: your change was saved together with somebody else's, and nobody knows whose
+        _ => tr!("Merged with newer changes"),
+    }
+}

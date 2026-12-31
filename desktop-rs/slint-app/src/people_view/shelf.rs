@@ -14,16 +14,16 @@ use serde_json::Value;
 use super::{names, rows};
 use crate::{App, control, publications_view};
 
-/// The artifacts of the chat that the window calls `list`, in the order of the
-/// chat, or the one of that name. None when `list` is an agent's.
+/// The artifacts of the chat that the window calls `list`, or the one of that
+/// name. None when `list` is an agent's.
 pub(crate) fn listed(app: &App, list: &str) -> Option<Vec<Value>> {
     if let Some((org, id)) = names::named(list) {
         return Some(rows::card(app, &org, &id).into_iter().collect());
     }
     let chat = app.teammate(list)?;
     let ChatKey::Teammate { org, .. } = &chat else { return None };
-    let newest_first: Vec<_> = app.people.borrow().shared(&chat).map(|artifact| artifact.artifact_id.clone()).collect();
-    Some(newest_first.iter().rev().filter_map(|id| rows::card(app, org, id)).collect())
+    let ids: Vec<_> = app.people.borrow().shared(&chat).map(|artifact| artifact.artifact_id.clone()).collect();
+    Some(ids.iter().filter_map(|id| rows::card(app, org, id)).collect())
 }
 
 /// The newest of it is asked for, for a list that opens. False when `list` is

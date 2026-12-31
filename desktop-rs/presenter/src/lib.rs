@@ -21,6 +21,7 @@ pub mod edit_history;
 pub mod engine_adapters;
 pub mod explorer_nav;
 pub mod forms;
+pub mod history;
 pub mod hubs;
 pub mod intentions;
 pub mod launch;

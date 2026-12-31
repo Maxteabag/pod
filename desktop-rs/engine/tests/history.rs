@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use clarp_core::org_client::ArtifactEdit;
 use clarp_core::versions::{Author, Version, VersionPage};
-use clarp_engine::history::Outcome;
+use clarp_engine::history::{Outcome, Shown};
 use clarp_net::history::{HistoryProblem, HistorySource, Restored, Saved, Soon};
 use panel::Panel;
 use serde_json::{Value, json};
@@ -191,6 +191,43 @@ fn one_version_at_a_time_is_looked_at() {
     panel.history.look_at(2, "shared:9:2");
     panel.until("why not", |open| open.shown.as_ref().is_some_and(|shown| shown.problem.is_some()));
     assert_eq!(panel.shown().unwrap().problem, Some(HistoryProblem::Lost));
+}
+
+/// The differences with what is shown need another version beside it.
+#[test]
+fn another_version_is_read_beside_the_one_that_is_looked_at() {
+    let kept = Kept::of("plan", 4);
+    let mut panel = opens(&kept);
+    let here = |open: &Option<Shown>| open.as_ref().filter(|shown| shown.row.is_some()).map(|shown| shown.number);
+    panel.history.look_at(3, "shared:9:3");
+    panel.history.compare_with(2, "shared:9:2");
+    panel.until("both", |open| here(&open.shown).is_some() && here(&open.beside).is_some());
+    assert_eq!((here(&panel.versions().shown), here(&panel.versions().beside)), (Some(3), Some(2)));
+    // It is here, so it is not read again.
+    kept.asked();
+    panel.history.compare_with(2, "shared:9:2");
+    assert_eq!(kept.asked(), [] as [String; 0]);
+    // A late answer does not take the place of what was asked for since.
+    kept.hold();
+    panel.history.compare_with(1, "shared:9:1");
+    panel.history.compare_with(2, "shared:9:2");
+    kept.let_go();
+    panel.until("the second version", |open| here(&open.beside).is_some());
+    std::thread::sleep(Duration::from_millis(50));
+    panel.history.pump();
+    assert_eq!(here(&panel.versions().beside), Some(2));
+    // One that is lost takes nothing else with it, and is asked for again.
+    kept.refuses(HistoryProblem::Lost);
+    panel.history.compare_with(1, "shared:9:1");
+    panel.until("why not", |open| open.beside.as_ref().is_some_and(|beside| beside.problem.is_some()));
+    assert_eq!(here(&panel.versions().shown), Some(3));
+    panel.history.compare_with(1, "shared:9:1");
+    panel.until("the first version", |open| here(&open.beside).is_some());
+    // Nothing of an artifact stays that was taken back.
+    kept.refuses(HistoryProblem::Closed);
+    panel.history.compare_with(2, "shared:9:2");
+    panel.until("it is over", |open| open.problem == Some(HistoryProblem::Closed));
+    assert!(panel.versions().shown.is_none() && panel.versions().beside.is_none());
 }
 
 #[test]

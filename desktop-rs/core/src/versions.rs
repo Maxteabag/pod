@@ -44,6 +44,8 @@ pub struct Version {
     pub summary: String,
     pub at_ms: i64,
     pub author: Author,
+    /// The member of the organization who made it, or whose agent did.
+    pub by: Option<UserId>,
     /// The version it brought back.
     pub restored_from: Option<u64>,
     /// An organization has the artifact, and does not have this version.
@@ -135,6 +137,7 @@ impl VersionPage {
             summary: string(row, "summary"),
             at_ms: integer(row, if row.contains_key("updated_at") { "updated_at" } else { "created_at" }),
             author: author(row),
+            by: UserId::new(&string(row, "updated_by")),
             restored_from: restored_from(row),
             only_here: boolean(row, "local_only"),
         };

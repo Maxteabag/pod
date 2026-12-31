@@ -66,6 +66,7 @@ class Org(Artifacts):
             "dev_phone": dict(name="alice phone", kind="app", approved=True, private_from_ms=0, user=me)}
         self.turn = 1
         self.rooms, self.seats, self.media, self.artifacts = {}, {}, {}, {}
+        self.given = {}
         self.events, self.streams, self.ended = [], 0, 0
         self.faults, self.held, self.away, self.dismissed = [], set(), False, False
         self.hosts = {"hst_alice": dict(owner=me, managed=False)}

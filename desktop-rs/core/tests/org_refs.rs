@@ -211,6 +211,10 @@ fn versions_say_who_made_them_and_what_they_brought_back() {
     assert_eq!((page.versions[1].summary.as_str(), page.versions[1].at_ms), ("The release is on Monday now", THEN));
     let as_bob = VersionPage::of_organization(&answer("revisions"), &user("usr_bob"));
     assert_eq!((&as_bob.versions[0].author, &as_bob.versions[1].author), (&Author::Me, &agent(Some("alice"))));
+    // Behind an agent stands the person it works for: it is their picture.
+    let behind = |page: &VersionPage| page.versions.iter().map(|v| v.by.clone()).collect::<Vec<_>>();
+    let (alice, bob) = (Some(user("usr_alice")), Some(user("usr_bob")));
+    assert_eq!((behind(&page), behind(&as_bob)), (vec![bob.clone(), alice.clone(), alice.clone()], vec![bob, alice.clone(), alice]));
     // Page by page, it is the same.
     let mut paged = VersionPage::of_organization(&answer("revisions-page"), &user("usr_alice"));
     assert!(paged.more && paged.versions.len() == 1);
@@ -266,6 +270,8 @@ fn ones_own_computer_tells_the_same_of_its_artifacts() {
     ]);
     assert_eq!((page.versions[2].restored_from, page.versions[2].label.as_str()), (Some(1), "v2"));
     assert_eq!(page.versions.iter().map(|v| v.only_here).collect::<Vec<_>>(), [false, false, false, true, false]);
+    // Of what was made on this computer, nobody in an organization is told.
+    assert!(page.versions.iter().all(|v| v.by.is_none() || !matches!(v.author, Author::Me)));
 }
 
 #[test]

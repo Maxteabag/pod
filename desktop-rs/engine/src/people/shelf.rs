@@ -56,11 +56,12 @@ impl People {
         self.find(chat).and_then(|(at, user)| self.orgs[at].talks.get(&user)).is_some_and(|open| open.shelf.gone.contains(id))
     }
 
-    /// Everything that was shared in this chat, the latest first.
+    /// Everything that was shared in this chat, as a computer lists what an
+    /// agent made: the one that changed last comes first.
     pub fn shared(&self, chat: &ChatKey) -> impl Iterator<Item = &OrgArtifactSummary> {
         let open = self.find(chat).and_then(|(at, user)| self.orgs[at].talks.get(&user));
         let mut all: Vec<_> = open.map(|open| open.shelf.known.values().collect()).unwrap_or_default();
-        all.sort_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| a.artifact_id.cmp(&b.artifact_id)));
+        all.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| b.artifact_id.cmp(&a.artifact_id)));
         all.into_iter()
     }
 
