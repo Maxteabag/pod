@@ -1,0 +1,51 @@
+//! The composer that commands write in: the active pane's, or that of the chat
+//! beside the artifact panel while the reader is in the panel, which has none.
+
+use clarp_core::chat_key::ChatKey;
+use slint::SharedString;
+
+use crate::{App, AppWindow};
+
+/// The pane written in.
+pub(super) fn pane(app: &App) -> SharedString {
+    let beside = app.engine.borrow().panes().chat_beside_artifact();
+    beside.map_or_else(|| app.active_id(), SharedString::from)
+}
+
+/// The chat written to; None when the pane shows none.
+pub(super) fn chat(app: &App) -> Option<ChatKey> {
+    app.chat_of(&pane(app))
+}
+
+/// What is written there.
+pub(super) fn text(app: &App) -> String {
+    let pane = pane(app);
+    app.pane_drafts().into_iter().find(|(id, ..)| *id == pane.as_str()).map(|(.., text)| text).unwrap_or_default()
+}
+
+/// The text as the Host is told of it: nothing of what is written to a
+/// teammate.
+pub(super) fn told(app: &App) -> String {
+    if chat(app).is_some_and(|chat| chat.is_teammate()) { String::new() } else { text(app) }
+}
+
+pub(super) fn write(app: &App, text: &str) {
+    app.set_draft_at(&pane(app), text, text.len());
+}
+
+/// Sends `text`, or what is written when it is None.
+pub(super) fn send(app: &App, w: &AppWindow, text: Option<&str>) -> Result<(), String> {
+    let words = text.map_or_else(|| self::text(app), str::to_owned);
+    if words.trim().is_empty() {
+        return Err("empty draft".into());
+    }
+    // An agent may write a draft, and never speaks as its owner.
+    if chat(app).is_some_and(|chat| chat.is_teammate()) {
+        return Err("only the person at this computer can send to a teammate".into());
+    }
+    w.invoke_send(pane(app), words.into(), false);
+    if !self::text(app).is_empty() {
+        return Err("draft not sent".into());
+    }
+    Ok(())
+}

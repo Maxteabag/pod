@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use crate::chat_key::UserId;
-use crate::json::{Object, array, integer, string};
+use crate::json::{Object, array, boolean, integer, string};
 
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Outgoing {
@@ -13,6 +13,8 @@ pub struct Outgoing {
     pub text: String,
     pub files: Vec<OutgoingFile>,
     pub at_ms: i64,
+    /// It was on its way once, and may have arrived.
+    pub tried: bool,
     /// Why the organization did not take it. It is sent again when the person
     /// says so. Without it, the message goes as soon as it can.
     pub failure: Option<String>,
@@ -83,7 +85,7 @@ impl Outbox {
             .map(|(to, message)| {
                 json!({
                     "to": to.wire(), "client_id": message.client_id, "text": message.text, "at_ms": message.at_ms,
-                    "failure": message.failure,
+                    "tried": message.tried, "failure": message.failure,
                     "files": message.files.iter().map(|file| json!({
                         "path": file.path, "name": file.name, "content_type": file.content_type,
                         "media_id": file.media_id, "artifact_id": file.artifact_id,
@@ -110,6 +112,7 @@ impl Outbox {
                 text: string(row, "text"),
                 files: array(row, "files").iter().filter_map(Value::as_object).map(file).collect(),
                 at_ms: integer(row, "at_ms"),
+                tried: boolean(row, "tried"),
                 failure: text(row, "failure"),
             };
             Some((UserId::new(&string(row, "to"))?, message))

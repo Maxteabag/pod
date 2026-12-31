@@ -376,7 +376,7 @@ impl DesktopCommandRegistry {
         let cmd = COMMANDS
             .with(|rows| rows.iter().find(|(_, v)| v["id"] == id).map(|r| r.0))
             .ok_or("unknown command")?;
-        if let Some(reason) = disabled(cmd, !app.active_session().is_empty(), &w.get_overlay()) {
+        if let Some(reason) = disabled(cmd, super::composer::chat(app).is_some(), &w.get_overlay()) {
             return Err(reason.into());
         }
         let params = &c["params"];
@@ -447,7 +447,7 @@ mod tests {
     #[test]
     fn actual_upload_contains_every_command_and_component_target() {
         let mut state = json!({"active_chat":"nova","ui":{"dialog":""}});
-        attach_catalog(&mut state);
+        attach_catalog(&mut state, true);
         let mut ids = HashSet::new();
         for entry in state["commands"].as_array().unwrap() {
             let id = entry["id"].as_str().unwrap();

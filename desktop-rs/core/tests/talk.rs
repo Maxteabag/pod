@@ -165,13 +165,29 @@ fn an_answer_that_was_lost_is_found_again_by_sending_once_more() {
     let mut talk = talk();
     talk.write(&wrote("c1", "Hello"));
     talk.sending("c1");
-    talk.take(DirectFrom::Newest, page([said(1, "alice", "Hello"), said(2, "bob", "Hi")], false));
     // The connection broke before the answer: nobody knows whether it arrived.
-    talk.waits("c1");
-    assert!(ids(&talk).contains(&"msg_2"), "bob's words are not held back");
-    talk.sending("c1");
+    // The organization has a message of hers that may be this one.
+    talk.take(DirectFrom::Newest, page([said(1, "alice", "Hello"), said(2, "bob", "Hi")], false));
+    assert_eq!(rows(&talk), [row("msg_2", "Hi", false), row("u-c1", "Hello", true)], "bob's words do not wait for that");
+    assert_eq!(talk.next(), DirectFrom::After(2));
+
+    // The app is closed and opened, and it is still not clear.
+    let mut talk = Talk::restore(user("alice"), &talk.saved()).unwrap();
+    talk.write(&Outgoing { tried: true, ..wrote("c1", "Hello") });
+    assert_eq!(rows(&talk), [row("msg_2", "Hi", false), row("u-c1", "Hello", true)]);
     talk.sent("c1", said(1, "alice", "Hello"));
     assert_eq!(rows(&talk), [row("u-c1", "Hello", false), row("msg_2", "Hi", false)], "one message, in its place");
+}
+
+#[test]
+fn a_message_that_was_not_the_one_on_its_way_is_shown_when_that_is_clear() {
+    let mut talk = talk();
+    talk.write(&wrote("c1", "Hello"));
+    talk.sending("c1");
+    talk.take(DirectFrom::Newest, page([said(1, "alice", "From my phone"), said(2, "bob", "Hi")], false));
+    assert_eq!(ids(&talk), ["msg_2", "u-c1"]);
+    talk.failed("c1", "No.");
+    assert_eq!(ids(&talk), ["msg_1", "msg_2", "u-c1"]);
 }
 
 #[test]
@@ -256,4 +272,38 @@ fn files_of_a_message_belong_to_its_row() {
     talk.sending("c1");
     talk.sent("c1", with_file(3, "alice"));
     assert_eq!(talk.artifacts().collect::<Vec<_>>(), [("msg_1", "art_notes"), ("u-c1", "art_notes")]);
+}
+
+#[test]
+fn numbers_with_holes_lose_nothing_and_show_nothing_twice() {
+    // The organization counts through all of its rooms.
+    let mut talk = talk();
+    talk.take(DirectFrom::Newest, page([said(12, "bob", "One")], false));
+    talk.write(&wrote("a", "Two"));
+    talk.sending("a");
+    talk.sent("a", DirectMessage { id: "msg_40".into(), ..said(40, "alice", "Two") });
+    // bob wrote before that, and it is not read yet.
+    assert_eq!(talk.next(), DirectFrom::After(12));
+    talk.take(DirectFrom::After(12), page([said(33, "bob", "Between"), said(40, "alice", "Two"), said(71, "bob", "Three")], false));
+    assert_eq!(rows(&talk), [
+        row("msg_12", "One", false), row("msg_33", "Between", false), row("u-a", "Two", false), row("msg_71", "Three", false),
+    ]);
+    assert_eq!(talk.next(), DirectFrom::After(71));
+}
+
+#[test]
+fn old_words_stand_beside_the_name_a_person_has_now() {
+    let mut talk = talk();
+    talk.take(DirectFrom::Newest, page([said(1, "bob", "Hi"), said(2, "alice", "Hello")], false));
+    let agent = DirectMessage { agent: Some("agent-bob".into()), ..said(3, "bob", "Done") };
+    talk.take(DirectFrom::After(2), page([agent], false));
+    talk.take_ops();
+    talk.rename(&user("bob"), "bob b.");
+    let names = |talk: &Talk| talk.conversation().rows().iter().map(|row| row.sender_name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&talk), ["bob b.", "", "bob b.’s agent “agent-bob”"]);
+    assert!(!moved(&talk.take_ops()), "the rows stay where they are");
+    talk.take(DirectFrom::After(3), page([said(4, "bob", "Bye")], false));
+    assert_eq!(names(&talk).last().unwrap(), "bob b.", "also for what was signed with the old name");
+    talk.rename(&user("bob"), "bob b.");
+    assert!(talk.take_ops().iter().all(|op| !matches!(op, ListOp::Update { .. })), "nothing to do the second time");
 }

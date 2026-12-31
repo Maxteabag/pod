@@ -171,38 +171,16 @@ pub(super) fn apply(
         },
         Work => run("show-work")?,
         Set | Append | Clear | Send => {
-            let mut text = if matches!(cmd, Append | Send) {
-                app.active_draft()
-            } else {
-                String::new()
-            };
-            if cmd != Clear {
-                if let Some(s) = p["text"].as_str() {
-                    if cmd == Send {
-                        text.clear()
-                    }
-                    text.push_str(s)
-                } else if cmd != Send || p.get("text").is_some() {
-                    return Err("expected text".into());
-                }
-            }
-            if cmd == Send {
-                if text.trim().is_empty() {
-                    return Err("empty draft".into());
-                }
-                // An agent may write a draft, and never speaks as its owner.
-                if app.active_chat().is_some_and(|chat| chat.is_teammate()) {
-                    return Err("only the person at this computer can send to a teammate".into());
-                }
-                w.invoke_send(app.active_id(), text.into(), false);
-                if !app.active_draft().is_empty() {
-                    return Err("draft not sent".into());
-                }
-            } else {
-                app.set_draft_at(&app.active_id(), &text, text.len())
+            let text = p["text"].as_str();
+            match (cmd, text) {
+                (Clear, _) => composer::write(app, ""),
+                (Set, Some(text)) => composer::write(app, text),
+                (Append, Some(text)) => composer::write(app, &(composer::text(app) + text)),
+                (Send, _) if text.is_some() || p.get("text").is_none() => composer::send(app, w, text)?,
+                _ => return Err("expected text".into()),
             }
         }
-        Stop => w.invoke_stop(app.active_id()),
+        Stop => w.invoke_stop(composer::pane(app)),
         Record | Finish => {
             let recording = crate::platform::audio::with(|audio| audio.recording())
                 .ok_or("audio unavailable")?;

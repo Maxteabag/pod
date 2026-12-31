@@ -55,7 +55,7 @@ pub struct DirectChat {
     pub unread: i64,
     /// False once the other person has left. It can still be read.
     pub writable: bool,
-    /// Agents were stopped here, until somebody writes or resumes.
+    /// The agents were stopped here, until a person lets them go on.
     pub stopped: bool,
     pub settings: DirectSettings,
     pub seats: Vec<AgentSeat>,

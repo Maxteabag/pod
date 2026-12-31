@@ -3,6 +3,7 @@
 pub(crate) mod actions;
 pub(crate) mod bindings;
 pub(crate) mod registry;
+mod composer;
 use registry::DesktopCommandRegistry;
 mod hosts;
 pub(crate) mod menu;
@@ -86,7 +87,7 @@ fn snapshot(app: &App, w: &AppWindow, device: &str) -> Value {
         w.global::<crate::ArtifactPanelBridge>().set_audio_index(index);
     }
     let ui = json!({"audio_playback":playback,"route":routes::current(&engine,w),"active_chat":engine.selected_session().as_str(),"active_item":item,
-        "active_sheet":sheet,"dialog":overlay.as_str(),"popover":popover,"composer_text":composer_text(app),"search_query":search.as_str(),
+        "active_sheet":sheet,"dialog":overlay.as_str(),"popover":popover,"composer_text":composer::told(app),"search_query":search.as_str(),
         "theme_studio_open":sheet=="theme-studio","sidebar_open":w.get_sidebar_visible(),"artifacts_panel_open":panel,
         "visible_tabs":actions,"window_focus":crate::platform::desktop::window_focused(),"call":voice::state()});
     let active = hosts.iter().find(|h| h["active"] == true).map(|h| &h["id"]);
@@ -98,13 +99,6 @@ fn snapshot(app: &App, w: &AppWindow, device: &str) -> Value {
         "panes":panes(&engine),"hosts":hosts,"settings":settings::read(app,w),
         "organizations":organizations,"organization_page":organization_page,
         "ui":ui,"supported_actions":registry::legacy_ids()})
-}
-
-/// The text being written, as the Host is told of it: nothing of what is
-/// written to a teammate.
-fn composer_text(app: &App) -> String {
-    let teammate = app.active_chat().is_some_and(|chat| chat.is_teammate());
-    if teammate { String::new() } else { app.active_draft() }
 }
 
 /// The panes as the Host is told of them. Of a teammate's it hears that one
@@ -177,11 +171,9 @@ pub(crate) fn revision_seen(revision: Option<(u64, u64)>) {
 }
 
 // Keep the large, mostly static catalog out of the change detector.
-fn attach_catalog(value: &mut Value) {
-    value["commands"] = DesktopCommandRegistry::catalog(
-        !value["active_chat"].as_str().unwrap_or_default().is_empty(),
-        value["ui"]["dialog"].as_str().unwrap_or_default(),
-    );
+fn attach_catalog(value: &mut Value, chat: bool) {
+    let dialog = value["ui"]["dialog"].as_str().unwrap_or_default();
+    value["commands"] = DesktopCommandRegistry::catalog(chat, dialog);
     value["updated_at_ms"] = json!(now());
 }
 
@@ -279,7 +271,7 @@ impl Sync {
         let net = self.channel.clone()?;
         self.last = value.clone();
         self.scope = Some(scope);
-        attach_catalog(&mut value);
+        attach_catalog(&mut value, composer::chat(app).is_some());
         Some(Batch {
             generation: scope.0,
             net,
@@ -379,7 +371,7 @@ impl Batch {
             };
             crate::pump_now(app);
             let mut updated = snapshot(app, w, &self.device);
-            attach_catalog(&mut updated);
+            attach_catalog(&mut updated, composer::chat(app).is_some());
             let result = if command["action"] == "audio.status" && error.is_null() {
                 updated["ui"]["audio_playback"].clone()
             } else {

@@ -26,8 +26,6 @@ impl Conversation {
             self.has_more = more;
             self.emit(Signal::HasMoreChanged);
         }
-        self.set_loading(false);
-        self.set_error("");
         self.emit(Signal::BatchFinished);
     }
 

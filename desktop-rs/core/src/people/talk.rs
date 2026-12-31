@@ -18,9 +18,9 @@ use super::Outgoing;
 pub const SAVED_MESSAGES: usize = 200;
 
 /// A message written here is shown at once, and keeps its row when the
-/// organization has it. A page that has a message of one's own nobody here
-/// knows may be the one being sent right now: it waits for that answer, which
-/// says which it is.
+/// organization has it. While the answer to one is missing, a message of
+/// one's own that nobody here knows may be that one. It is shown when the
+/// answer says which it is.
 pub struct Talk {
     me: UserId,
     rows: Conversation,
@@ -30,11 +30,14 @@ pub struct Talk {
     more: bool,
     /// The row of a message that was written here, by the message's ID.
     mine: HashMap<String, String>,
-    /// Messages whose answer is on its way.
+    /// Messages that may have arrived: their answer is missing.
     asked: HashSet<String>,
-    held: Vec<(DirectFrom, DirectPage)>,
+    /// One's own that may be one of those.
+    unclear: BTreeMap<i64, DirectMessage>,
     /// There was more news than fits on a page.
     behind: bool,
+    /// What people are called now. A message has the name it was signed with.
+    names: HashMap<UserId, String>,
 }
 
 fn row_id(client_id: &str) -> String {
@@ -60,8 +63,9 @@ impl Talk {
             more: false,
             mine: HashMap::new(),
             asked: HashSet::new(),
-            held: Vec::new(),
+            unclear: BTreeMap::new(),
             behind: false,
+            names: HashMap::new(),
         }
     }
 
@@ -88,7 +92,8 @@ impl Talk {
 
     /// The number of the newest message held here, 0 without one.
     pub fn last_seq(&self) -> i64 {
-        self.messages.keys().next_back().copied().unwrap_or(0)
+        let last = |messages: &BTreeMap<i64, _>| messages.keys().next_back().copied().unwrap_or(0);
+        last(&self.messages).max(last(&self.unclear))
     }
 
     /// Whether the rows need to say who wrote them.
@@ -116,34 +121,22 @@ impl Talk {
 
     /// The page above what is held here, if there is one.
     pub fn older(&self) -> Option<DirectFrom> {
-        let first = self.messages.keys().next()?;
+        let first = self.messages.keys().chain(self.unclear.keys()).min()?;
         self.more.then_some(DirectFrom::Before(*first))
     }
 
     /// Takes a page. True when there is more news than was on it: then the
     /// newest page is next, and what lies between is read by scrolling up.
     pub fn take(&mut self, from: DirectFrom, page: DirectPage) -> bool {
-        let unknown = |message: &DirectMessage| {
-            message.from == self.me && message.agent.is_none() && !self.messages.contains_key(&message.seq)
-                && !self.mine.contains_key(&message.id)
-        };
-        if !self.asked.is_empty() && page.messages.iter().any(unknown) {
-            self.held.push((from, page));
-            return false;
-        }
-        self.apply(from, page)
-    }
-
-    fn apply(&mut self, from: DirectFrom, page: DirectPage) -> bool {
-        let rows: Vec<Message> = page.messages.iter().map(|message| self.row(message)).collect();
+        let empty = self.last_seq() == 0;
         let kind = match from {
             DirectFrom::Newest => {
                 self.behind = false;
                 let first = page.messages.first().map(|message| message.seq);
                 // A page that begins after what is held here leaves a hole.
-                let hole = !self.messages.is_empty() && first.is_some_and(|first| first > self.last_seq() + 1);
-                if self.messages.is_empty() || hole {
+                if empty || first.is_some_and(|first| first > self.last_seq() + 1) {
                     self.messages.clear();
+                    self.unclear.clear();
                     self.more = page.more;
                     LoadKind::Replace
                 } else {
@@ -159,21 +152,49 @@ impl Talk {
                 LoadKind::Delta
             }
         };
-        self.messages.extend(page.messages.into_iter().map(|message| (message.seq, message)));
-        self.rows.apply_messages(rows, kind, self.more);
+        let (unclear, clear): (Vec<_>, Vec<_>) = page.messages.into_iter().partition(|message| self.may_be_asked(message));
+        self.unclear.extend(unclear.into_iter().map(|message| (message.seq, message)));
+        self.show(clear, kind);
+        self.rows.set_loading(false);
+        self.rows.set_error("");
         self.behind
+    }
+
+    fn may_be_asked(&self, message: &DirectMessage) -> bool {
+        !self.asked.is_empty() && message.from == self.me && message.agent.is_none()
+            && !self.messages.contains_key(&message.seq) && !self.mine.contains_key(&message.id)
+    }
+
+    fn show(&mut self, messages: Vec<DirectMessage>, kind: LoadKind) {
+        let rows: Vec<Message> = messages.iter().map(|message| self.row(message)).collect();
+        self.messages.extend(messages.into_iter().map(|message| (message.seq, message)));
+        self.rows.apply_messages(rows, kind, self.more);
     }
 
     fn row_of<'a>(&'a self, message: &'a DirectMessage) -> &'a str {
         self.mine.get(&message.id).map_or(&message.id, String::as_str)
     }
 
+    /// Somebody has another name now, also beside what they wrote before.
+    pub fn rename(&mut self, user: &UserId, name: &str) {
+        if self.names.get(user).is_some_and(|known| known == name) {
+            return;
+        }
+        self.names.insert(user.clone(), name.to_owned());
+        let theirs = self.messages.values().filter(|message| message.from == *user);
+        let rows: Vec<Message> = theirs.map(|message| self.row(message)).collect();
+        if !rows.is_empty() {
+            self.rows.apply_messages(rows, LoadKind::Delta, self.more);
+        }
+    }
+
     fn row(&self, message: &DirectMessage) -> Message {
         let own = message.from == self.me && message.agent.is_none();
+        let name = self.names.get(&message.from).unwrap_or(&message.from_name);
         let sender = match &message.agent {
-            Some(agent) => agents_name(&message.from_name, agent),
+            Some(agent) => agents_name(name, agent),
             None if own => String::new(),
-            None => message.from_name.clone(),
+            None => name.clone(),
         };
         Message {
             id: self.row_of(message).to_owned(),
@@ -196,13 +217,16 @@ impl Talk {
             return;
         }
         self.rows.add_waiting(&message.client_id, &message.text, &iso(message.at_ms));
+        if message.tried {
+            self.asked.insert(message.client_id.clone());
+        }
         if let Some(failure) = &message.failure {
             self.rows.mark_delivery_failed_because(&message.client_id, failure);
         }
     }
 
-    /// It is on its way: until its answer, a message of one's own on a page
-    /// may be this one.
+    /// It is on its way: until its answer, a message of one's own that is
+    /// new here may be this one.
     pub fn sending(&mut self, client_id: &str) {
         self.asked.insert(client_id.to_owned());
     }
@@ -210,7 +234,7 @@ impl Talk {
     pub fn sent(&mut self, client_id: &str, message: DirectMessage) {
         self.asked.remove(client_id);
         let row = row_id(client_id);
-        // Somebody may have read it before this answer came.
+        // It was shown by itself, while nobody knew that it was this one.
         if self.row_of(&message) != row {
             let shown = self.row_of(&message).to_owned();
             self.rows.forget_row(&shown);
@@ -221,29 +245,23 @@ impl Talk {
         self.rows.confirm_delivery(client_id);
         // The next page begins after the newest message held here, and must
         // not skip one that was written before this one and is not read yet.
-        if message.seq <= self.last_seq() + 1 {
+        let read = self.unclear.remove(&message.seq).is_some();
+        if read || message.seq <= self.last_seq() + 1 {
             self.messages.insert(message.seq, message);
         }
-        self.release();
-    }
-
-    /// No answer came. It is sent again later, under the same name.
-    pub fn waits(&mut self, client_id: &str) {
-        self.asked.remove(client_id);
-        self.release();
+        self.clear_up();
     }
 
     pub fn failed(&mut self, client_id: &str, reason: &str) {
         self.asked.remove(client_id);
         self.rows.mark_delivery_failed_because(client_id, reason);
-        self.release();
+        self.clear_up();
     }
 
-    fn release(&mut self) {
-        if self.asked.is_empty() {
-            for (from, page) in std::mem::take(&mut self.held) {
-                self.apply(from, page);
-            }
+    fn clear_up(&mut self) {
+        if self.asked.is_empty() && !self.unclear.is_empty() {
+            let shown = std::mem::take(&mut self.unclear).into_values().collect();
+            self.show(shown, LoadKind::Delta);
         }
     }
 
@@ -271,6 +289,7 @@ impl Talk {
             .collect();
         json!({
             "messages": kept.iter().map(|message| message_to_json(message)).collect::<Vec<_>>(),
+            "unclear": self.unclear.values().map(message_to_json).collect::<Vec<_>>(),
             "more": self.more || skip > 0,
             "mine": mine,
         })
@@ -280,8 +299,10 @@ impl Talk {
         let saved = saved.as_object().filter(|saved| saved.get("messages").is_some_and(Value::is_array))?;
         let mut talk = Self::new(me);
         talk.mine = object(saved, "mine").into_iter().filter_map(|(id, row)| Some((id, row.as_str()?.to_owned()))).collect();
-        let messages = array(saved, "messages").iter().filter_map(|row| parse_direct_message(row.as_object()?)).collect();
-        talk.apply(DirectFrom::Newest, DirectPage { messages, more: boolean(saved, "more") });
+        let read = |key: &str| array(saved, key).iter().filter_map(|row| parse_direct_message(row.as_object()?)).collect::<Vec<_>>();
+        talk.more = boolean(saved, "more");
+        talk.show(read("messages"), LoadKind::Replace);
+        talk.unclear = read("unclear").into_iter().map(|message| (message.seq, message)).collect();
         Some(talk)
     }
 }

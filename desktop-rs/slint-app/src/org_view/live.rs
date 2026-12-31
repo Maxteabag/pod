@@ -77,7 +77,8 @@ impl Line {
                     OrgEvent::Room(notice) if matches!(notice.notice.as_str(), "created" | "message") => {
                         format!("room:{}", notice.room_id)
                     }
-                    OrgEvent::Room(_) => return None,
+                    // A person's chat counts what is new in it by itself.
+                    OrgEvent::Room(_) | OrgEvent::Member(_) | OrgEvent::Direct(_) => return None,
                 };
                 self.unseen.insert(what).then_some(Told::Elsewhere)
             }
