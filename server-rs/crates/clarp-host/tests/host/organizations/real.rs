@@ -363,12 +363,20 @@ fn an_artifact_is_one_for_everybody_who_changes_it() {
     assert_eq!(copy["restored_from"], 1, "{copy}");
     both.alice.stands(&id, "live", 7);
     assert_eq!(both.alice.text_of(&id), plan("One.", "The end."));
-    // What she wrote while nobody reached it is hers alone, and stands where she wrote it.
+    // What she wrote while nobody reached it, and he was there first, is hers alone and stands
+    // where she wrote it. The first time the two were on their way at once: where she was there
+    // first, what she wrote is the third one just as it was.
     let rows = both.alice.history(&id);
+    let third = rows.iter().find(|row| row["org_revision"] == 3).unwrap();
+    let (shown, alone) = if third["updated_by"] == json!(both.alices.user_id) {
+        (json!([7, 6, 5, null, 4, 3, 2, 1]), 1)
+    } else {
+        (json!([7, 6, 5, null, 4, 3, null, 2, 1]), 2)
+    };
     let there: Vec<&Value> = rows.iter().map(|row| &row["org_revision"]).collect();
-    assert_eq!(json!(there), json!([7, 6, 5, null, 4, 3, null, 2, 1]));
-    let alone = rows.iter().filter(|row| row["local_only"] == true);
-    assert_eq!(alone.count(), 2, "{rows:?}");
+    assert_eq!(json!(there), shown, "{third}");
+    let kept = rows.iter().filter(|row| row["local_only"] == true);
+    assert_eq!(kept.count(), alone, "{rows:?}");
     assert_eq!(rows[0]["created_at"], copy["updated_at"], "when he did it");
 }
 
