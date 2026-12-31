@@ -220,22 +220,34 @@ def exercise(root, port, owner, token, grant):
         print("Verified removal on next sync and empty peer list", flush=True)
 
 
-def main():
+@contextlib.contextmanager
+def sandbox():
+    """A scratch place, where there is no network but this container's own loopback."""
     if not __debug__ or {name for _, name in socket.if_nameindex()} != {"lo"}:
         raise SystemExit("requires an isolated loopback-only container")
     assert not Path("/var/run/docker.sock").exists()
     assert all(binary.is_file() for binary in [HOST, ORG, SHIM])
     os.umask(0o077)
     with tempfile.TemporaryDirectory(dir="/tmp") as temp:
-        root = Path(temp)
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
-        secret = secrets.token_hex(32)
-        args = [ORG, "serve", "--data", root / "org", "--listen", f"127.0.0.1:{port}"]
-        with service(root, "org", args, {"POD_ORG_BOOTSTRAP_TOKEN": secret}) as (org, _):
-            until(org, lambda: request(port, "/healthz")["ok"], "Org listener", 30)
-            exercise(root, port, *seed(port, secret))
+        yield Path(temp)
+
+
+@contextlib.contextmanager
+def organization(root, label):
+    """An organization's server that nobody owns yet: its port, and the token to claim it with."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    secret = secrets.token_hex(32)
+    args = [ORG, "serve", "--data", root / label, "--listen", f"127.0.0.1:{port}"]
+    with service(root, label, args, {"POD_ORG_BOOTSTRAP_TOKEN": secret}) as (child, _):
+        until(child, lambda: request(port, "/healthz")["ok"], "Org listener", 30)
+        yield port, secret
+
+
+def main():
+    with sandbox() as root, organization(root, "org") as (port, secret):
+        exercise(root, port, *seed(port, secret))
 
 
 if __name__ == "__main__":

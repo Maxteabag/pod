@@ -283,6 +283,8 @@ mod oracle_muse;
 mod oracle_openai_realtime;
 #[path = "host/oracle_webrtc.rs"]
 mod oracle_webrtc;
+#[path = "host/organizations/mod.rs"]
+mod organizations;
 #[path = "host/outside_signal.rs"]
 mod outside_signal;
 #[path = "host/owner_preempts.rs"]
