@@ -7,9 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 
-use super::members::{
-    DEVICE_KIND, DeviceSession, Joined, Membership, Orgs, now_ms, valid_org_id,
-};
+use super::members::{DEVICE_KIND, DeviceSession, Joined, Membership, Orgs, now_ms, valid_org_id};
 use super::server::{OrgRefusal, Server};
 
 /// What this computer calls itself there unless it is told otherwise: its own name often holds
@@ -134,7 +132,11 @@ impl Link {
     /// everybody on the way there has read it.
     fn of_page(mut page: url::Url) -> Option<Self> {
         let fields = Self::of(page.fragment());
-        let base = page.path().trim_end_matches('/').strip_suffix("/join")?.to_owned();
+        let base = page
+            .path()
+            .trim_end_matches('/')
+            .strip_suffix("/join")?
+            .to_owned();
         page.set_path(&base);
         page.set_query(None);
         page.set_fragment(None);
@@ -403,10 +405,16 @@ mod tests {
             let way = asked(json!({ "link": page })).unwrap();
             assert_eq!(way.url, "https://org.example", "{page}");
             assert_eq!(way.org_id.as_deref(), Some("org-alpha"), "{page}");
-            assert!(matches!(&way.sign_in, SignIn::Invitation(code) if code == "ABC-123"), "{page}");
+            assert!(
+                matches!(&way.sign_in, SignIn::Invitation(code) if code == "ABC-123"),
+                "{page}"
+            );
         }
         let under = "https://example.test/pod/join#code=ABC";
-        assert_eq!(asked(json!({ "link": under })).unwrap().url, "https://example.test/pod");
+        assert_eq!(
+            asked(json!({ "link": under })).unwrap().url,
+            "https://example.test/pod"
+        );
 
         for (token, kind) in [
             ("pod_ht_0123456789", "host"),

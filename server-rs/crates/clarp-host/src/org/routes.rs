@@ -91,7 +91,9 @@ pub(super) fn only(query: Option<&str>, keys: &[&str]) -> String {
 
 /// The way to an organization, where this computer belongs to it.
 pub(super) fn org_of(app: &App, org_id: &str) -> Result<Arc<Membership>, OrgRefusal> {
-    app.org.reach(org_id).ok_or_else(|| OrgRefusal::not_joined(org_id))
+    app.org
+        .reach(org_id)
+        .ok_or_else(|| OrgRefusal::not_joined(org_id))
 }
 
 /// An answer that holds what others there wrote. An agent is told so beside it.

@@ -81,7 +81,10 @@ impl Membership {
     }
 
     fn chosen(&self) -> Settings {
-        *self.settings.read().unwrap_or_else(std::sync::PoisonError::into_inner)
+        *self
+            .settings
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Whether e-mail addresses and phone numbers stay in what the owner shares in person.
@@ -98,9 +101,7 @@ impl Membership {
     fn told(&self) -> Value {
         let (left, chosen) = (self.left_to_owner(), self.chosen());
         let decides = |left: bool| if left { "owner" } else { "organization" };
-        let policy = |left: bool, strict: &str| {
-            json!(if left { "owner_decides" } else { strict })
-        };
+        let policy = |left: bool, strict: &str| json!(if left { "owner_decides" } else { strict });
         json!({
             "ok": true,
             "org_id": self.org_id(),
@@ -122,7 +123,10 @@ impl Membership {
 impl Orgs {
     /// Writes down what the owner chose, and goes by it from then on.
     fn choose(&self, member: &Membership, asked: &Map<String, Value>) -> Result<(), OrgRefusal> {
-        let mut settings = member.settings.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut settings = member
+            .settings
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let next = chosen(*settings, member.left_to_owner(), asked)?;
         let kept = |why: String| OrgRefusal::new(503, "not_kept", why);
         if let Some(folder) = self.folder(&member.org_id()) {

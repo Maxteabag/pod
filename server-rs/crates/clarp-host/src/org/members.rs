@@ -688,7 +688,10 @@ impl Orgs {
             return Ok(());
         }
         let known = (joined.display_name.clone(), joined.role.clone());
-        for (now, key) in [(&mut joined.display_name, "display_name"), (&mut joined.role, "role")] {
+        for (now, key) in [
+            (&mut joined.display_name, "display_name"),
+            (&mut joined.role, "role"),
+        ] {
             if let Some(said) = me[key].as_str() {
                 said.clone_into(now);
             }

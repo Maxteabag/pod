@@ -30,7 +30,11 @@ fn what_the_organization_decides_the_owner_does_not_loosen() {
     );
     for one in ["scrub_contact_info", "personal_agent_read"] {
         let alone = json!({ one: opens[one] });
-        assert_eq!(asked(alone, theirs), Err("org_policy_forbids".to_owned()), "{one}");
+        assert_eq!(
+            asked(alone, theirs),
+            Err("org_policy_forbids".to_owned()),
+            "{one}"
+        );
     }
     // Whoever wants it stricter than it has to be may always have that.
     let closes = json!({ "scrub_contact_info": true, "personal_agent_read": false });
@@ -45,7 +49,11 @@ fn what_the_organization_decides_the_owner_does_not_loosen() {
         json!({ "scrub_contact_info": "yes" }),
         json!({ "contact_details": true }),
     ] {
-        assert_eq!(asked(wrong.clone(), mine), Err("invalid_request".to_owned()), "{wrong}");
+        assert_eq!(
+            asked(wrong.clone(), mine),
+            Err("invalid_request".to_owned()),
+            "{wrong}"
+        );
     }
     assert_eq!(asked(json!({}), mine), Err("empty_update".to_owned()));
 }
@@ -83,7 +91,10 @@ const BETA: &str = "/orgs/org-beta/settings";
 
 /// Has an organization leave both questions to its members, or decide them again.
 async fn leaves(host: &Host, org: &OrgServer, to_owner: bool) {
-    let policy = [("contact_details", "scrub"), ("personal_agent_read", "never")];
+    let policy = [
+        ("contact_details", "scrub"),
+        ("personal_agent_read", "never"),
+    ];
     host.goes_by(org, |now| {
         for (name, strict) in policy {
             let value = if to_owner { "owner_decides" } else { strict };
@@ -105,7 +116,11 @@ async fn the_owner_in_person_decides_and_only_where_it_is_left_to_them() {
     assert_eq!(now["decided_by"]["scrub_contact_info"], "organization");
     let keep = json!({ "scrub_contact_info": false });
     let (status, said) = host.asks(Method::PATCH, ALPHA, keep.clone()).await;
-    assert_eq!((status, &said["error"]), (409, &json!("org_policy_forbids")), "{said}");
+    assert_eq!(
+        (status, &said["error"]),
+        (409, &json!("org_policy_forbids")),
+        "{said}"
+    );
 
     leaves(&host, &alpha, true).await;
     let now = show(ALPHA).await;
@@ -119,10 +134,16 @@ async fn the_owner_in_person_decides_and_only_where_it_is_left_to_them() {
     let on = json!({ "scrub_contact_info": true, "personal_agent_read": true });
     let changed = done(host.asks(Method::PATCH, ALPHA, on).await);
     assert_eq!(
-        (&changed["scrub_contact_info"], &changed["personal_agent_read"]),
+        (
+            &changed["scrub_contact_info"],
+            &changed["personal_agent_read"]
+        ),
         (&json!(true), &json!(true))
     );
-    assert!(changed["note"].as_str().unwrap().contains("shared already"), "{changed}");
+    assert!(
+        changed["note"].as_str().unwrap().contains("shared already"),
+        "{changed}"
+    );
     // What holds in one organization changes nothing in another.
     let other = show(BETA).await;
     assert_eq!(
@@ -143,14 +164,33 @@ async fn no_agent_changes_a_setting_and_no_card_is_shown_for_it() {
     leaves(&host, &alpha, true).await;
     let on = json!({ "personal_agent_read": true });
     for agent in ["agent-alice", "agent-own"] {
-        let (status, said) = host.agent_asks(agent, Method::PATCH, ALPHA, on.clone()).await;
-        assert_eq!((status, &said["error"]), (403, &json!("owner_only")), "{agent}: {said}");
+        let (status, said) = host
+            .agent_asks(agent, Method::PATCH, ALPHA, on.clone())
+            .await;
+        assert_eq!(
+            (status, &said["error"]),
+            (403, &json!("owner_only")),
+            "{agent}: {said}"
+        );
     }
     let (status, _) = host.nobody_asks(Method::PATCH, ALPHA, on).await;
     assert_eq!(status, 403);
-    let asked = done(host.asks(Method::GET, "/artifacts?type=decision", Value::Null).await);
+    let asked = done(
+        host.asks(Method::GET, "/artifacts?type=decision", Value::Null)
+            .await,
+    );
     assert_eq!(asked["artifacts"], json!([]), "{asked}");
     // They may read how it stands, but for what is another organization's.
-    assert_eq!(host.agent_asks("agent-alice", Method::GET, ALPHA, Value::Null).await.0, 200);
-    assert_eq!(host.agent_asks("agent-alice", Method::GET, BETA, Value::Null).await.0, 403);
+    assert_eq!(
+        host.agent_asks("agent-alice", Method::GET, ALPHA, Value::Null)
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        host.agent_asks("agent-alice", Method::GET, BETA, Value::Null)
+            .await
+            .0,
+        403
+    );
 }

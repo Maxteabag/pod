@@ -29,7 +29,15 @@ use crate::bound_privacy::{Change, Reader};
 use crate::edge::{ApiError, App};
 
 /// What is told of somebody. How to reach them outside of the organization is not.
-const TOLD: [&str; 7] = ["user_id", "kind", "display_name", "bio", "role", "status", "groups"];
+const TOLD: [&str; 7] = [
+    "user_id",
+    "kind",
+    "display_name",
+    "bio",
+    "role",
+    "status",
+    "groups",
+];
 
 pub(super) fn routes() -> Router<App> {
     Router::new()
@@ -39,13 +47,19 @@ pub(super) fn routes() -> Router<App> {
 }
 
 fn told(person: &Value) -> Value {
-    let named = TOLD.iter().filter_map(|name| Some(((*name).to_owned(), person.get(*name)?.clone())));
+    let named = TOLD
+        .iter()
+        .filter_map(|name| Some(((*name).to_owned(), person.get(*name)?.clone())));
     Value::Object(named.collect())
 }
 
 /// Refuses what a server does not do that is from before anybody could be looked up. Blocks.
 fn has_people(org: &Membership) -> Result<(), OrgRefusal> {
-    if org.card()?.people { Ok(()) } else { Err(OrgRefusal::outdated()) }
+    if org.card()?.people {
+        Ok(())
+    } else {
+        Err(OrgRefusal::outdated())
+    }
 }
 
 // ---- who is there --------------------------------------------------------------------------------
@@ -152,10 +166,13 @@ impl Words {
 fn name(given: &str, scrub: Scrub) -> Result<String, OrgRefusal> {
     let wrong = |why: &str| OrgRefusal::new(400, "invalid_display_name", why);
     if scrub.done(given).redactions_count > 0 {
-        return Err(wrong("A key, an address or a phone number is no name to be known by there."));
+        return Err(wrong(
+            "A key, an address or a phone number is no name to be known by there.",
+        ));
     }
-    chosen_name(given)
-        .ok_or_else(|| wrong("A name has 1 to 80 characters in one line, all of which can be seen."))
+    chosen_name(given).ok_or_else(|| {
+        wrong("A name has 1 to 80 characters in one line, all of which can be seen.")
+    })
 }
 
 /// `GET /orgs/{org_id}/profile`: what the owner is called there and says of themselves, and
@@ -169,7 +186,9 @@ async fn profile(
     let org = org_of(&app, &org_id)?;
     let can_change = org.joined().device.is_some();
     let me = beside(move || org.server().get("/v1/me")).await?;
-    Ok(Json(json!({ "org_id": org_id, "profile": told(&me), "can_change": can_change })))
+    Ok(Json(
+        json!({ "org_id": org_id, "profile": told(&me), "can_change": can_change }),
+    ))
 }
 
 /// `PATCH /orgs/{org_id}/profile` `{display_name, bio}`: what the owner is called there from now
@@ -216,7 +235,8 @@ async fn change(
         return Ok(Json(said));
     }
     let agent = asker.agent(&app);
-    let agent = agent.ok_or_else(|| OrgRefusal::new(403, "owner_only", "Only the owner does this."))?;
+    let agent =
+        agent.ok_or_else(|| OrgRefusal::new(403, "owner_only", "Only the owner does this."))?;
     let card = card(&ask::asks(&app, &asker), &org_id, &now, &words);
     let change = Change::Profile {
         org_id,
@@ -234,13 +254,31 @@ fn card(persona: &str, org_id: &str, now: &Value, next: &Words) -> Ask {
     let mut beside = String::new();
     let text = |key: &str| now[key].as_str().unwrap_or_default();
     if let Some(name) = &next.display_name {
-        let _ = writeln!(beside, "Your name there now: {}", plain_name(text("display_name")));
+        let _ = writeln!(
+            beside,
+            "Your name there now: {}",
+            plain_name(text("display_name"))
+        );
         let _ = writeln!(beside, "Your name after a yes: {}", plain_name(name));
     }
     if let Some(bio) = &next.bio {
-        let words = |bio: &str| if bio.is_empty() { "> (nothing)".to_owned() } else { quoted(bio) };
-        let _ = writeln!(beside, "What you say of yourself now:\n{}", words(text("bio")));
-        let _ = writeln!(beside, "What you say of yourself after a yes:\n{}", words(bio));
+        let words = |bio: &str| {
+            if bio.is_empty() {
+                "> (nothing)".to_owned()
+            } else {
+                quoted(bio)
+            }
+        };
+        let _ = writeln!(
+            beside,
+            "What you say of yourself now:\n{}",
+            words(text("bio"))
+        );
+        let _ = writeln!(
+            beside,
+            "What you say of yourself after a yes:\n{}",
+            words(bio)
+        );
     }
     beside.push_str("Everybody in the organization sees this.");
     Ask {
@@ -266,10 +304,16 @@ pub(super) async fn written(
 ) -> Result<Value, OrgRefusal> {
     let (orgs, org) = (app.org.clone(), org_of(app, org_id)?);
     beside(move || {
-        let me = orgs.device(&org)?.patch_over("/v1/me", &words.fields(), revision)?;
+        let me = orgs
+            .device(&org)?
+            .patch_over("/v1/me", &words.fields(), revision)?;
         // It is changed there. Where that cannot be written down here it is looked up again.
         if let Err(why) = orgs.is_called(&org, &me) {
-            eprintln!("clarp-host: a new name in {} was not kept: {}", org.org_id(), why.message);
+            eprintln!(
+                "clarp-host: a new name in {} was not kept: {}",
+                org.org_id(),
+                why.message
+            );
         }
         Ok(me)
     })

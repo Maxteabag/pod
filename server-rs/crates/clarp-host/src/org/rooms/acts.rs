@@ -40,7 +40,10 @@ impl Among {
     /// of a chat between two people stays with the two.
     pub(in crate::org) fn of_seat(seat: &Seat) -> Self {
         let here = format!("room:{}", seat.room_id);
-        let group = seat.group_slug.as_ref().map(|group| format!("group:{group}"));
+        let group = seat
+            .group_slug
+            .as_ref()
+            .map(|group| format!("group:{group}"));
         let publishes = match &group {
             _ if seat.dm => here.clone(),
             Some(group) => group.clone(),
@@ -143,7 +146,8 @@ impl Hands<'_> {
     }
 
     fn open_here(&self, artifact: &Value) -> bool {
-        self.among.reads(artifact["scope"].as_str().unwrap_or_default())
+        self.among
+            .reads(artifact["scope"].as_str().unwrap_or_default())
     }
 
     async fn asked<T: Send + 'static>(
@@ -159,7 +163,11 @@ impl Hands<'_> {
     async fn search(&self, words: &str) -> Result<String, String> {
         let words: String = url::form_urlencoded::byte_serialize(words.as_bytes()).collect();
         // What belongs to a chat is on no other list than its own.
-        let chats = self.among.scopes.iter().filter(|scope| scope.starts_with("room:"));
+        let chats = self
+            .among
+            .scopes
+            .iter()
+            .filter(|scope| scope.starts_with("room:"));
         let mut paths = vec![format!("/v1/artifacts?q={words}")];
         for chat in chats {
             let chat: String = url::form_urlencoded::byte_serialize(chat.as_bytes()).collect();
@@ -169,7 +177,9 @@ impl Hands<'_> {
             let mut found = Vec::new();
             for (at, path) in paths.iter().enumerate() {
                 match server.get(path) {
-                    Ok(mut said) => found.extend(said["artifacts"].as_array_mut().map(std::mem::take)),
+                    Ok(mut said) => {
+                        found.extend(said["artifacts"].as_array_mut().map(std::mem::take))
+                    }
                     // A server from before chats had artifacts of their own does not know of them.
                     Err(why) if at > 0 && !why.passing() => {}
                     Err(why) => return Err(why),
@@ -230,8 +240,12 @@ impl Hands<'_> {
         if id.is_empty() {
             return Err("the organization's server did not say where it is.".to_string());
         }
-        self.done.push((id.clone(), RoomAction::Publish { title, content }));
-        Ok(format!("Published as {id}. It is shown with your reply.{}", without(&taken_out)))
+        self.done
+            .push((id.clone(), RoomAction::Publish { title, content }));
+        Ok(format!(
+            "Published as {id}. It is shown with your reply.{}",
+            without(&taken_out)
+        ))
     }
 
     /// Has other words stand in the artifact the turn is about. What others changed in it since
@@ -264,12 +278,14 @@ impl Hands<'_> {
         let made = made.await.map_err(|why| match why.status {
             403 => "you can read this one, and not change it.".to_string(),
             409 => "somebody changed the same place meanwhile. You are shown what it says now \
-                    in a turn of its own.".to_string(),
+                    in a turn of its own."
+                .to_string(),
             _ => why.message,
         })?;
         about.there = made;
         let (id, was) = (id.to_owned(), was.to_owned());
-        self.done.push((id.clone(), RoomAction::Change { id, was, now }));
+        self.done
+            .push((id.clone(), RoomAction::Change { id, was, now }));
         let said = "Changed. Everybody who reads it sees it like that now.";
         Ok(format!("{said}{}", without(&taken_out)))
     }
@@ -281,7 +297,10 @@ fn without(taken_out: &TakenOut) -> String {
         return String::new();
     }
     let kinds: Vec<&str> = taken_out.kinds.iter().map(String::as_str).collect();
-    format!(" Not all of it left this computer. This was taken out: {}.", kinds.join(", "))
+    format!(
+        " Not all of it left this computer. This was taken out: {}.",
+        kinds.join(", ")
+    )
 }
 
 /// Has other words stand in an artifact where these do, once and letter for letter. Answers which
@@ -297,9 +316,9 @@ pub(super) fn replaced(
     match found.into_iter().find(|(_, here)| *here > 0) {
         None => Err("these words do not stand in it, letter for letter.".to_string()),
         Some((name, 1)) if times == 1 => Ok((name, text(name).replacen(was, now, 1))),
-        Some(_) => {
-            Err(format!("these words stand in it {times} times: give more of what is around them."))
-        }
+        Some(_) => Err(format!(
+            "these words stand in it {times} times: give more of what is around them."
+        )),
     }
 }
 

@@ -82,7 +82,9 @@ async fn a_server_that_takes_its_time_keeps_nobody_else_waiting() {
         let renewed = renewing(orgs, &other);
         until("the other renewal", async || renewed.is_finished()).await;
         renewed.join().unwrap().unwrap();
-        let left = host.asks(Method::DELETE, "/orgs/org-beta", Value::Null).await;
+        let left = host
+            .asks(Method::DELETE, "/orgs/org-beta", Value::Null)
+            .await;
         assert_eq!(left.0, 200, "{left:?}");
     };
     let in_time = tokio::time::timeout(Duration::from_secs(10), meanwhile).await;
@@ -101,7 +103,14 @@ async fn a_server_that_takes_its_time_keeps_nobody_else_waiting() {
     assert_eq!(alpha.asked("POST", RENEWS), before + 1);
     let now = member.joined().device.unwrap();
     assert!(now.expires_at_ms > now_ms());
-    assert_eq!(kept(&host, "org-alpha").unwrap().device.unwrap().refresh_token, now.refresh_token);
+    assert_eq!(
+        kept(&host, "org-alpha")
+            .unwrap()
+            .device
+            .unwrap()
+            .refresh_token,
+        now.refresh_token
+    );
 }
 
 #[tokio::test]

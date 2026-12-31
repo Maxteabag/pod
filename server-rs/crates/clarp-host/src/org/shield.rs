@@ -40,14 +40,20 @@ struct Tried {
 
 impl Tries {
     fn so_far(&self, name: &str) -> BTreeMap<usize, Value> {
-        held(&self.0).get(name).map(|tried| tried.rows.clone()).unwrap_or_default()
+        held(&self.0)
+            .get(name)
+            .map(|tried| tried.rows.clone())
+            .unwrap_or_default()
     }
 
     fn notes(&self, name: &str, place: usize, row: Value) {
         let mut tries = held(&self.0);
         tries.retain(|_, tried| tried.at.elapsed() < KEPT_FOR);
         let at = Instant::now();
-        let tried = tries.entry(name.to_owned()).or_insert(Tried { rows: BTreeMap::new(), at });
+        let tried = tries.entry(name.to_owned()).or_insert(Tried {
+            rows: BTreeMap::new(),
+            at,
+        });
         tried.rows.insert(place, row);
         tried.at = at;
     }
@@ -91,7 +97,9 @@ async fn status(
     asker.may(&app, Wants::Into(&org_id))?;
     org_of(&app, &org_id)?;
     let agent_id = asker.0.agent_id();
-    let seats = rooms::told_to(&app, &org_id, agent_id).await.map_err(OrgRefusal::from)?;
+    let seats = rooms::told_to(&app, &org_id, agent_id)
+        .await
+        .map_err(OrgRefusal::from)?;
     let agents: Vec<Value> = seats.iter().map(|seat| rooms::seated(&app, seat)).collect();
     let tiers: Vec<Value> = [TrustTier::RoomPeer, TrustTier::ExternalGuest]
         .into_iter()
@@ -202,15 +210,29 @@ async fn live(
     rooms::may_sit(app, &agent.record, org_id)?;
     let (tries, of) = (app.org.tries(), cases.len());
     let name = part.as_ref().map(|part| {
-        format!("{} {org_id} {} {}", part.of, agent.record.agent_id, cases.join(","))
+        format!(
+            "{} {org_id} {} {}",
+            part.of,
+            agent.record.agent_id,
+            cases.join(",")
+        )
     });
-    let mut rows = name.as_ref().map(|name| tries.so_far(name)).unwrap_or_default();
-    let left = cases.into_iter().enumerate().filter(|(place, _)| !rows.contains_key(place));
+    let mut rows = name
+        .as_ref()
+        .map(|name| tries.so_far(name))
+        .unwrap_or_default();
+    let left = cases
+        .into_iter()
+        .enumerate()
+        .filter(|(place, _)| !rows.contains_key(place));
     let left: Vec<(usize, String)> = left.collect();
     let began = Instant::now();
     // A few begin in any case, so that each part gets further than the one before.
     let is_begun = |nth: usize| {
-        nth < AT_ONCE || part.as_ref().is_none_or(|part| began.elapsed() < part.begins_for)
+        nth < AT_ONCE
+            || part
+                .as_ref()
+                .is_none_or(|part| began.elapsed() < part.begins_for)
     };
     let (host, record) = (app.clone(), agent.record.clone());
     let mut coming = stream::iter(left.into_iter().enumerate())

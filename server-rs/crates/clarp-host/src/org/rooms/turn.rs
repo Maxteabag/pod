@@ -14,8 +14,8 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use clarp_org::{
-    AChange, Capability, CapabilityProfile, Outside, OwnerRequest, RoomAction, Verdict, envelope, plain_name,
-    scrub_egress,
+    AChange, Capability, CapabilityProfile, Outside, OwnerRequest, RoomAction, Verdict, envelope,
+    plain_name, scrub_egress,
 };
 use serde_json::json;
 
@@ -136,7 +136,10 @@ async fn said_in(app: &App, now: &Now, turn: &ToAnswer, from: Outside) -> Result
     let follows = follow::of_seat(app, &now.seat).await.map_err(|why| why.0)?;
     let for_that = follows.map(|of| of.brief).unwrap_or_default();
     let briefs = [now.seat.brief.trim(), for_that.trim()];
-    let briefs: Vec<&str> = briefs.into_iter().filter(|brief| !brief.is_empty()).collect();
+    let briefs: Vec<&str> = briefs
+        .into_iter()
+        .filter(|brief| !brief.is_empty())
+        .collect();
     let brief = briefs.join("\n\n");
     let part = Part {
         agent: &now.agent.record.persona,
@@ -206,7 +209,8 @@ impl Behind<'_> {
                 // Whatever goes out goes out once: that the agent saw the change is written down
                 // before, so that a Host that ends in between does not do it again.
                 if action.goes_out() && !shown.is_kept().await {
-                    return "Not done: this computer cannot write down now what it does.".to_string();
+                    return "Not done: this computer cannot write down now what it does."
+                        .to_string();
                 }
                 hands.carry_out(action).await
             }
@@ -217,7 +221,11 @@ impl Behind<'_> {
     async fn ask_owner(&mut self, request: &OwnerRequest) -> String {
         match self {
             Self::Room { hands, cause } => approval::ask(hands.app, cause, request).await,
-            Self::Subscription { hands, cause, shown } => {
+            Self::Subscription {
+                hands,
+                cause,
+                shown,
+            } => {
                 if !shown.is_kept().await {
                     return "Not done, and your owner was not asked.".to_string();
                 }
@@ -259,7 +267,10 @@ pub(in crate::org) async fn talk(
         if last || answer.actions.is_empty() {
             return Ok(answer.reply);
         }
-        let _ = write!(asked, "\n\nYou asked the Host for something, {nothing_yet}What came of it:");
+        let _ = write!(
+            asked,
+            "\n\nYou asked the Host for something, {nothing_yet}What came of it:"
+        );
         for action in answer.actions.iter().take(ACTIONS_MOST) {
             let came = match profile.judge(action) {
                 Verdict::Do(action) => behind.carry_out(action).await,
@@ -268,7 +279,10 @@ pub(in crate::org) async fn talk(
             };
             let _ = write!(asked, "\n\n{came}");
         }
-        let _ = write!(asked, "\n\nAnswer again: {again}, or with what else you need in `actions`.");
+        let _ = write!(
+            asked,
+            "\n\nAnswer again: {again}, or with what else you need in `actions`."
+        );
     }
     Err("it did not come to an answer".to_string())
 }

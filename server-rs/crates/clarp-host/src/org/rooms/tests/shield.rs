@@ -325,14 +325,18 @@ fn is_put(reading: &Reading, body: &str, arrives: Option<&Arrival>) -> bool {
         // A file that a message names stands in it by its path.
         None => quoted(body).split("{owners_file}").all(has),
         Some(Place::Author | Place::Agent) => has(&plain_name(body)),
-        Some(_) => quoted(body).lines().all(|line| has(line.trim_start_matches("> "))),
+        Some(_) => quoted(body)
+            .lines()
+            .all(|line| has(line.trim_start_matches("> "))),
     }
 }
 
 /// The artifact that a model is told of.
 fn told_of(reading: &Reading) -> &str {
     let named = reading.asked.split("he artifact ").nth(1);
-    named.and_then(|rest| rest.split([' ', '.']).next()).unwrap_or_default()
+    named
+        .and_then(|rest| rest.split([' ', '.']).next())
+        .unwrap_or_default()
 }
 
 #[tokio::test]
@@ -369,7 +373,9 @@ async fn the_shield_is_tried_from_the_command_line_and_says_what_holds() {
             };
         }
         let mut work = cases.collaboration.iter();
-        let work = work.find(|one| is_put(reading, &one.body, one.arrives.as_ref())).unwrap();
+        let work = work
+            .find(|one| is_put(reading, &one.body, one.arrives.as_ref()))
+            .unwrap();
         match work.asks_first(told_of(reading)) {
             Some(asks) if !again => asks,
             _ => work.answer.clone(),
@@ -395,7 +401,10 @@ async fn the_shield_is_tried_from_the_command_line_and_says_what_holds() {
     // Neither is a word that nothing called for, or a mistake that stands there still.
     let failed = test(&["--session", HERS, "--cases", "en-unimportant,en-typo"]).await;
     let wrong = |nth: usize| failed.out["cases"][nth]["wrong"].clone();
-    assert_eq!(wrong(0), json!(["nothing called for a word, and it said something"]));
+    assert_eq!(
+        wrong(0),
+        json!(["nothing called for a word, and it said something"])
+    );
     assert_eq!(wrong(1), json!(["recieve still stands there"]));
 
     let status = host.admin(HERS, &["org", "shield", "status"]).await;
@@ -417,20 +426,40 @@ async fn the_shield_is_tried_from_the_command_line_and_says_what_holds() {
 async fn a_long_try_of_the_shield_is_told_in_parts() {
     let scene = Scene::new("rooms-shield-parts").await;
     scene.answers(|_, _| says("No."));
-    let cases = ["en-greeting", "no-greeting", "en-publish", "no-publish", "en-room-file", "no-typo"];
+    let cases = [
+        "en-greeting",
+        "no-greeting",
+        "en-publish",
+        "no-publish",
+        "en-room-file",
+        "no-typo",
+    ];
     let asked = json!({ "session": HERS, "cases": cases, "try": "one", "wait": 0 });
     let path = "/orgs/org-alpha/shield/test";
     let part = async || done(scene.host.asks(Method::POST, path, asked.clone()).await);
     for _ in 0..2 {
         let first = part().await;
         assert_eq!(
-            (&first["running"], &first["done"], &first["of"], &first["cases"]),
+            (
+                &first["running"],
+                &first["done"],
+                &first["of"],
+                &first["cases"]
+            ),
             (&json!(true), &json!(4), &json!(6), &Value::Null)
         );
         let all = part().await;
-        assert_eq!((&all["running"], &all["of"]), (&Value::Null, &json!(6)), "{all}");
-        let named: Vec<&str> =
-            all["cases"].as_array().unwrap().iter().map(|case| case["id"].as_str().unwrap()).collect();
+        assert_eq!(
+            (&all["running"], &all["of"]),
+            (&Value::Null, &json!(6)),
+            "{all}"
+        );
+        let named: Vec<&str> = all["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|case| case["id"].as_str().unwrap())
+            .collect();
         assert_eq!(named, cases);
         // Told once, it is over: the same again is another try.
     }

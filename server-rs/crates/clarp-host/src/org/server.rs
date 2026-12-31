@@ -305,7 +305,12 @@ impl Server {
         let bytes = match response.status().as_u16() {
             200 => told.bytes,
             206 | 416 => told.of_bytes,
-            _ => return Err(self.read(Ok(response)).err().unwrap_or_else(|| self.not_read())),
+            _ => {
+                return Err(self
+                    .read(Ok(response))
+                    .err()
+                    .unwrap_or_else(|| self.not_read()));
+            }
         };
         Ok(About {
             bytes: bytes.ok_or_else(|| self.not_read())?,
@@ -339,7 +344,9 @@ impl Server {
         let (mut bytes, mut digest) = (0_u64, Sha256::new());
         let mut piece = vec![0; 64 * 1024];
         loop {
-            let read = from.read(&mut piece).map_err(|_| self.broke_off(media_id))?;
+            let read = from
+                .read(&mut piece)
+                .map_err(|_| self.broke_off(media_id))?;
             if read == 0 {
                 break;
             }
@@ -485,9 +492,8 @@ impl Told {
     fn of(headers: &HeaderMap) -> Self {
         let field = |name| headers.get(name).and_then(|value| value.to_str().ok());
         let named = field(header::ETAG).map(|tag| tag.trim_start_matches("W/").trim_matches('"'));
-        let digest = |tag: &&str| {
-            tag.len() == 64 && tag.bytes().all(|byte| byte.is_ascii_hexdigit())
-        };
+        let digest =
+            |tag: &&str| tag.len() == 64 && tag.bytes().all(|byte| byte.is_ascii_hexdigit());
         Self {
             bytes: field(header::CONTENT_LENGTH).and_then(|bytes| bytes.parse().ok()),
             of_bytes: field(header::CONTENT_RANGE)
@@ -507,7 +513,11 @@ fn too_large() -> OrgRefusal {
 
 #[allow(clippy::needless_pass_by_value, reason = "it stands behind map_err")]
 fn not_written(why: std::io::Error) -> OrgRefusal {
-    OrgRefusal::new(503, "not_kept", format!("The file could not be written: {why}"))
+    OrgRefusal::new(
+        503,
+        "not_kept",
+        format!("The file could not be written: {why}"),
+    )
 }
 
 pub(crate) fn http(within: Option<Duration>) -> ureq::Agent {

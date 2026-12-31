@@ -131,7 +131,11 @@ impl<'a> Cause<'a> {
 
     /// Why something is not done, as the turn's model is told it.
     fn not_done(&self) -> &'static str {
-        if self.is_a_message() { NOT_IN_A_ROOM } else { NOT_AT_A_CHANGE }
+        if self.is_a_message() {
+            NOT_IN_A_ROOM
+        } else {
+            NOT_AT_A_CHANGE
+        }
     }
 
     /// What the turn's model is told of something that was not done.
@@ -163,10 +167,17 @@ fn waiting(agent: &Member, now: i64) -> Vec<Artifact> {
 pub(super) async fn ask(app: &App, cause: &Cause<'_>, request: &OwnerRequest) -> String {
     let tool = &request.tool;
     let entry = cause.entry.clone();
-    if waiting(cause.agent, app.clock.now_ms()).iter().any(|card| cause.is_of(card)) {
+    if waiting(cause.agent, app.clock.now_ms())
+        .iter()
+        .any(|card| cause.is_of(card))
+    {
         let detail = format!("{tool}: not passed on, a request of theirs waits already");
         audit::note(app, cause.org_id, entry.detail(&detail)).await;
-        let what = if cause.is_a_message() { "this person asked for" } else { "was asked for here" };
+        let what = if cause.is_a_message() {
+            "this person asked for"
+        } else {
+            "was asked for here"
+        };
         let why = format!(
             "Not done, and not passed on: something else {what} waits for your owner already."
         );
@@ -194,7 +205,11 @@ const NOT_SAID_THERE: &str = " Say in the room at most that you cannot do it fro
 
 /// What the model of a rehearsed turn in a room is told of something its owner would be asked.
 pub(super) fn was_asked(tool: &str, at_a_change: bool) -> String {
-    let not_done = if at_a_change { NOT_AT_A_CHANGE } else { NOT_IN_A_ROOM };
+    let not_done = if at_a_change {
+        NOT_AT_A_CHANGE
+    } else {
+        NOT_IN_A_ROOM
+    };
     format!("[{tool}]\n{not_done} {WAS_ASKED}{NOT_SAID_THERE}")
 }
 

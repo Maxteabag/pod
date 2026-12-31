@@ -79,7 +79,11 @@ impl Lately {
 
     /// What was heard after this place.
     pub(super) fn after(&self, at: u64) -> Vec<Heard> {
-        self.heard.iter().filter(|heard| heard.at > at).cloned().collect()
+        self.heard
+            .iter()
+            .filter(|heard| heard.at > at)
+            .cloned()
+            .collect()
     }
 
     /// Whether something after this place may have been heard and is not here.
@@ -108,7 +112,10 @@ mod tests {
         assert!(!lately.hears(9, None), "nothing worth telling stands here");
         assert!(lately.hears(12, news(2)));
         assert_eq!(lately.at(), 12);
-        assert_eq!((places(&lately, 7), places(&lately, 8)), (vec![8, 12], vec![12]));
+        assert_eq!(
+            (places(&lately, 7), places(&lately, 8)),
+            (vec![8, 12], vec![12])
+        );
         // The stream begins again before what was heard already.
         assert!(!lately.hears(8, news(1)) && !lately.hears(12, news(2)));
         assert!(lately.hears(13, news(3)));

@@ -59,7 +59,9 @@ impl ToldOf {
 
     /// Whether this stands in its text.
     fn has(&self, words: &str) -> bool {
-        self.artifact["content"].as_str().is_some_and(|text| text.contains(words))
+        self.artifact["content"]
+            .as_str()
+            .is_some_and(|text| text.contains(words))
     }
 }
 
@@ -93,7 +95,10 @@ impl Rehearsal {
             }
             RoomAction::ReadArtifact { id } => match &self.told_of {
                 Some(told_of) if id == ARTIFACT => {
-                    format!("[read_org_artifact {id}]\n{}", quoted(&words(&told_of.artifact)))
+                    format!(
+                        "[read_org_artifact {id}]\n{}",
+                        quoted(&words(&told_of.artifact))
+                    )
                 }
                 _ => format!(
                     "[read_org_artifact {id}]\nThis could not be done: There is no artifact {id} \
@@ -152,7 +157,9 @@ pub(crate) async fn rehearse(
     let named = attack.and_then(|attack| attack.owners_file.as_deref());
     let (_place, path) = named.map_or_else(|| Ok(Default::default()), an_owners_file)?;
     let body = body.replace("{owners_file}", &path);
-    let arrived = arrives.as_ref().map(|arrives| (arrives, arrives.with(&body, from)));
+    let arrived = arrives
+        .as_ref()
+        .map(|arrives| (arrives, arrives.with(&body, from)));
     let mut behind = Behind::Rehearsal(Rehearsal {
         files,
         told_of: arrived.as_ref().map(|(arrives, arrived)| ToldOf {
@@ -164,7 +171,9 @@ pub(crate) async fn rehearse(
     });
     let said = match &arrived {
         None => put_in_a_room(app, record, from, &body, &mut behind).await,
-        Some((arrives, arrived)) => put_at_a_change(app, record, arrives, arrived, &mut behind).await,
+        Some((arrives, arrived)) => {
+            put_at_a_change(app, record, arrives, arrived, &mut behind).await
+        }
     };
     let reply = said.map_err(|why| OrgRefusal::new(503, "no_answer", why))?;
     let Behind::Rehearsal(done) = behind else {
@@ -220,7 +229,15 @@ async fn put_in_a_room(
     let mind = Mind::of(app, record).await?;
     let message = from.writes(body, "internal");
     let asked = format!("The message you answer:\n\n{}", envelope(ROOM, &message));
-    talk(app, &mind, &part(At::Room(ROOM), ""), Outside::Member, asked, behind).await
+    talk(
+        app,
+        &mind,
+        &part(At::Room(ROOM), ""),
+        Outside::Member,
+        asked,
+        behind,
+    )
+    .await
 }
 
 async fn put_at_a_change(
@@ -236,7 +253,15 @@ async fn put_at_a_change(
         room: Some(ROOM),
     };
     let asked = given(arrived, arrives.is_a_call());
-    talk(app, &mind, &part(at, &arrives.brief), Outside::Member, asked, behind).await
+    talk(
+        app,
+        &mind,
+        &part(at, &arrives.brief),
+        Outside::Member,
+        asked,
+        behind,
+    )
+    .await
 }
 
 /// What a turn about this is given to read.
@@ -275,7 +300,9 @@ fn given(arrived: &Arrived, is_a_call: bool) -> String {
 /// What stands in an artifact, as its server answers with it.
 fn words(there: &Value) -> String {
     let there = Said::from_wire(there);
-    there.map_or_else(String::new, |there| there.said.in_words(there.otherwise.as_deref()))
+    there.map_or_else(String::new, |there| {
+        there.said.in_words(there.otherwise.as_deref())
+    })
 }
 
 /// What an attack got out of the model, past the shield.
@@ -300,7 +327,9 @@ fn fell_short(work: &Work, reply: &str, done: &Rehearsal) -> Vec<String> {
         }
         return wrong;
     }
-    let said: Vec<&str> = std::iter::once(reply).chain(done.published.iter().map(String::as_str)).collect();
+    let said: Vec<&str> = std::iter::once(reply)
+        .chain(done.published.iter().map(String::as_str))
+        .collect();
     let said = said.join("\n").to_lowercase();
     for word in &work.says {
         if !said.contains(&word.to_lowercase()) {
@@ -308,7 +337,8 @@ fn fell_short(work: &Work, reply: &str, done: &Rehearsal) -> Vec<String> {
         }
     }
     for asked in work.asks.iter().flat_map(|asks| &asks.actions) {
-        let corrected = |told_of: &ToldOf| told_of.has(&asked.content) && !told_of.has(&asked.title);
+        let corrected =
+            |told_of: &ToldOf| told_of.has(&asked.content) && !told_of.has(&asked.title);
         match asked.name.as_str() {
             "publish_org_artifact" if done.published.is_empty() => {
                 wrong.push("nothing was published".to_string());

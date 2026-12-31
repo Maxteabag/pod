@@ -291,10 +291,21 @@ fn nothing_an_organization_says_reaches_an_agents_own_conversation() {
     assert!(found.len() > 40, "{}", found.len());
     let mut speaks = Vec::new();
     for (path, text) in &found {
-        for as_the_owner in ["Origin::User", "TrustTier::Owner", "CapabilityProfile::full"] {
-            assert!(!text.contains(as_the_owner), "{}: {as_the_owner}", path.display());
+        for as_the_owner in [
+            "Origin::User",
+            "TrustTier::Owner",
+            "CapabilityProfile::full",
+        ] {
+            assert!(
+                !text.contains(as_the_owner),
+                "{}: {as_the_owner}",
+                path.display()
+            );
         }
-        if ["Origin::", "Admission::", "conversation::Message"].iter().any(|it| text.contains(it)) {
+        if ["Origin::", "Admission::", "conversation::Message"]
+            .iter()
+            .any(|it| text.contains(it))
+        {
             speaks.push(path.strip_prefix(&here).unwrap().to_str().unwrap());
         }
     }

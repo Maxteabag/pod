@@ -34,7 +34,10 @@ pub(crate) fn records(folder: &str) -> Vec<(String, Value)> {
     let paths = paths.filter(|path| path.extension().is_some_and(|kind| kind == "json"));
     let read = |path: PathBuf| {
         let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
-        (name, serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap())
+        (
+            name,
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap(),
+        )
     };
     let records: Vec<_> = paths.map(read).collect();
     assert!(!records.is_empty(), "{folder}");
@@ -129,7 +132,10 @@ impl Host {
     ) {
         org.policy(change);
         let joined = self.app.org.members().into_iter();
-        let member = joined.into_iter().find(|member| member.joined().url == org.url).unwrap();
+        let member = joined
+            .into_iter()
+            .find(|member| member.joined().url == org.url)
+            .unwrap();
         until("the policy", async || {
             member.look_now();
             member.state.revision() == org.revision()

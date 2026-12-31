@@ -22,7 +22,10 @@ async fn one_person_does_not_have_an_agent_answer_without_end() {
     }
     let left_out = "an older question of theirs gave way to a newer one".to_string();
     until("the last question to be heard", async || {
-        let record = scene.host.asks(Method::GET, "/orgs/org-alpha/shield", Value::Null).await;
+        let record = scene
+            .host
+            .asks(Method::GET, "/orgs/org-alpha/shield", Value::Null)
+            .await;
         let record = done(record)["record"].clone();
         // One entry for all of them: a flood does not wash the rest out of the record.
         record.as_array().unwrap().iter().any(|entry| {
@@ -38,8 +41,13 @@ async fn one_person_does_not_have_an_agent_answer_without_end() {
     scene.stays_at(4).await;
     let read = scene.read();
     assert_eq!(read.len(), 4);
-    assert!(read[3].asked.contains("The message you answer:\n\n[Room: shared | Bob (human)]\n> @agent-alice question 40?"));
-    assert!(read[3].asked.contains("question 30?"), "it is shown what gave way");
+    assert!(read[3].asked.contains(
+        "The message you answer:\n\n[Room: shared | Bob (human)]\n> @agent-alice question 40?"
+    ));
+    assert!(
+        read[3].asked.contains("question 30?"),
+        "it is shown what gave way"
+    );
 }
 
 #[tokio::test]
@@ -70,7 +78,9 @@ async fn a_long_room_is_followed_from_its_end() {
         let messages = said["messages"].as_array().unwrap().iter();
         let text = |message: &Value| message["text"].as_str().unwrap().to_owned();
         let last = |text: String| text.rsplit(' ').next().unwrap().to_owned();
-        messages.map(|message| last(text(message))).collect::<Vec<_>>()
+        messages
+            .map(|message| last(text(message)))
+            .collect::<Vec<_>>()
     };
     let answer_to_the_first = async || {
         let id = first["id"].as_str().unwrap();
