@@ -140,8 +140,14 @@ mod tests {
         };
         // The newest is what is shown, and comes with the artifact.
         assert_eq!(found(&[false, true, false]), [false, false, false]);
-        assert_eq!(found(&[true, true, false, false]), [false, false, true, false]);
+        assert_eq!(
+            found(&[true, true, false, false]),
+            [false, false, true, false]
+        );
         let mut itself = Itself::default();
-        assert!(!itself.is(&json!({})) && !itself.is(&json!({})), "a Host from before");
+        assert!(
+            !itself.is(&json!({})) && !itself.is(&json!({})),
+            "a Host from before"
+        );
     }
 }

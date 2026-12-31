@@ -10,8 +10,11 @@ use crate::org::follow::WAIT_MOST;
 use crate::tools::{On, ToolAnswer};
 
 /// What can be named to wait for or to follow, under the names the routes have for it.
-const NAMED: [(&str, &str); 3] =
-    [("--artifact", "artifact_id"), ("--room", "room_id"), ("--scope", "scope")];
+const NAMED: [(&str, &str); 3] = [
+    ("--artifact", "artifact_id"),
+    ("--room", "room_id"),
+    ("--scope", "scope"),
+];
 /// How long it is until a server that did not answer is asked again.
 const AGAIN_MS: u64 = 5_000;
 
@@ -23,12 +26,17 @@ pub(super) fn pull(rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> 
     if let Some(named) = which.filter(|which| *which != "--all") {
         needed(&parsed, named)?;
     }
-    let mut body: Map<String, Value> =
-        given(&parsed, &[("--artifact", "artifact_id"), ("--room", "room_id")]);
+    let mut body: Map<String, Value> = given(
+        &parsed,
+        &[("--artifact", "artifact_id"), ("--room", "room_id")],
+    );
     if which == Some("--all") {
         body.insert("all".to_owned(), json!(true));
     }
-    Ok(Ask::post(format!("/orgs/{}/pull", org_of(&parsed, caller)?), Value::Object(body)))
+    Ok(Ask::post(
+        format!("/orgs/{}/pull", org_of(&parsed, caller)?),
+        Value::Object(body),
+    ))
 }
 
 /// The option that names something, with what it names.
@@ -57,7 +65,14 @@ struct Watch {
 
 impl Watch {
     fn read(rest: &[String]) -> Result<Self, String> {
-        let valued = ["--org", "--artifact", "--room", "--scope", "--timeout", "--after"];
+        let valued = [
+            "--org",
+            "--artifact",
+            "--room",
+            "--scope",
+            "--timeout",
+            "--after",
+        ];
         let parsed = parse(rest, &valued, &["--once"], &[])?;
         let number = |option: &str| match parsed.whole(option)? {
             None => Ok(None),
@@ -83,7 +98,13 @@ impl Watch {
     fn from(&self, org_id: &str, at: u64) -> Vec<String> {
         let mut words = vec!["org", "watch", "--org", org_id];
         for option in self.named.into_iter().chain(["--timeout"]) {
-            words.extend(self.parsed.option(option).map(|given| [option, given]).into_iter().flatten());
+            words.extend(
+                self.parsed
+                    .option(option)
+                    .map(|given| [option, given])
+                    .into_iter()
+                    .flatten(),
+            );
         }
         if self.once {
             words.push("--once");
@@ -97,11 +118,15 @@ impl Watch {
 /// `org watch`: what happens there, a line for each thing, for as long as it runs.
 pub(super) fn watch(rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
     let watch = Watch::read(rest)?;
-    let wait = watch.left(caller.waited).map_or(WAIT_MOST, |left| left.min(WAIT_MOST));
+    let wait = watch
+        .left(caller.waited)
+        .map_or(WAIT_MOST, |left| left.min(WAIT_MOST));
     let (after, wait) = (watch.after.map(|after| after.to_string()), wait.to_string());
     let path = format!("/orgs/{}/changes", org_of(&watch.parsed, caller)?);
-    let mut asked: Vec<(&str, Option<&str>)> =
-        NAMED.iter().map(|(option, key)| (*key, watch.parsed.option(option))).collect();
+    let mut asked: Vec<(&str, Option<&str>)> = NAMED
+        .iter()
+        .map(|(option, key)| (*key, watch.parsed.option(option)))
+        .collect();
     asked.extend([("after", after.as_deref()), ("wait", Some(wait.as_str()))]);
     Ok(Ask::get(queried(&path, &asked)))
 }
@@ -113,7 +138,10 @@ pub(super) fn watched(rest: &[String], waited: u64, answer: &Value) -> ToolAnswe
         Err(why) => return ToolAnswer::said(2, format!("pod-admin org watch: {why}")),
     };
     let org_id = answer["org_id"].as_str().unwrap_or_default();
-    let changes = answer["changes"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let changes = answer["changes"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     let stdout: String = changes.iter().map(|change| format!("{change}\n")).collect();
     let over = watch.left(waited) == Some(0);
     let missed = answer["missed"] == true;
@@ -170,7 +198,14 @@ pub(super) fn tries_again(rest: &[String], waited: u64, status: u16) -> Option<T
 
 /// `org subscribe`: has an agent follow something there, the caller itself unless it names one.
 pub(super) fn subscribe(rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
-    let valued = ["--org", "--artifact", "--room", "--scope", "--session", "--brief"];
+    let valued = [
+        "--org",
+        "--artifact",
+        "--room",
+        "--scope",
+        "--session",
+        "--brief",
+    ];
     let parsed = parse(rest, &valued, &[], &[])?;
     if named(&parsed)?.is_none() {
         return Err("one of --artifact, --room, --scope is required".to_owned());
@@ -186,12 +221,18 @@ pub(super) fn subscribe(rest: &[String], caller: &Caller<'_>) -> Result<Ask, Str
 /// `org subscriptions`: what the agents of this computer follow there.
 pub(super) fn subscriptions(rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
     let parsed = parse(rest, &["--org"], &[], &[])?;
-    Ok(Ask::get(format!("/orgs/{}/subscriptions", org_of(&parsed, caller)?)))
+    Ok(Ask::get(format!(
+        "/orgs/{}/subscriptions",
+        org_of(&parsed, caller)?
+    )))
 }
 
 /// `org unsubscribe`: it is not followed any more.
 pub(super) fn unsubscribe(rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
     let parsed = parse(rest, &["--org"], &[], &["subscription"])?;
-    let (org_id, id) = (org_of(&parsed, caller)?, path_segment(&parsed.positional[0]));
+    let (org_id, id) = (
+        org_of(&parsed, caller)?,
+        path_segment(&parsed.positional[0]),
+    );
     Ok(Ask::delete(format!("/orgs/{org_id}/subscriptions/{id}")))
 }

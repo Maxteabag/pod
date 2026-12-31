@@ -164,7 +164,10 @@ fn chronicled(
 ) -> Result<Vec<RevisionRecord>, ActorError> {
     let read = |page: &Page| kept_page(blobs, page);
     let book = actor.artifacts();
-    kept_revisions(book.chronicle(artifact, change, actor.media(), &read), blobs)
+    kept_revisions(
+        book.chronicle(artifact, change, actor.media(), &read),
+        blobs,
+    )
 }
 
 /// Keeps what these revisions said, and answers their rows for the log.
@@ -582,8 +585,7 @@ pub fn carry_out(
     if changed && change.restored_from.is_none() {
         let read = |page: &Page| kept_page(pages, page);
         let made = (artifact, texts.pop());
-        (artifact, texts) =
-            sides::both(actor.artifacts(), made.0, made.1, change.by, &read, now);
+        (artifact, texts) = sides::both(actor.artifacts(), made.0, made.1, change.by, &read, now);
     }
     keep_pages(pages, &texts)?;
     let mut revisions = Vec::new();
@@ -618,9 +620,7 @@ pub fn carry_out(
                 Want::Submit { .. }
                 | Want::Update { .. }
                 | Want::Restore { .. }
-                | Want::Discard { .. } => {
-                    book.requests_after(&artifact, now)
-                }
+                | Want::Discard { .. } => book.requests_after(&artifact, now),
                 _ => Vec::new(),
             };
             let all = [vec![artifact.clone()], with].concat();
@@ -670,7 +670,8 @@ fn became_there(
 ) -> Result<Carried, ActorError> {
     let read = |page: &Page| {
         let new = texts.iter().find(|(new, _)| new == page);
-        new.map(|(_, text)| text.clone()).or_else(|| kept_page(blobs, page))
+        new.map(|(_, text)| text.clone())
+            .or_else(|| kept_page(blobs, page))
     };
     let book = actor.artifacts();
     let written = book.linked(artifact_id, linked, now, actor.media(), &read);

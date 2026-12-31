@@ -95,9 +95,8 @@ pub(in crate::library) async fn edited(
     };
     let view = member.agent.view();
     let kind = view.books.artifacts.get(id).map(|found| found.kind.clone());
-    let changed_here = |kind: &String| {
-        history::keeps_history(kind) && *kind != clarp_artifacts::native_ui::KIND
-    };
+    let changed_here =
+        |kind: &String| history::keeps_history(kind) && *kind != clarp_artifacts::native_ui::KIND;
     let Some(kind) = kind.filter(changed_here) else {
         return Ok(None);
     };
@@ -115,5 +114,7 @@ pub(in crate::library) async fn edited(
         return Ok(Some(json!({ "valid": true })));
     }
     let access = render_spec::capable(app, headers);
-    publish(app, &member, id, data, edit, access).await.map(Some)
+    publish(app, &member, id, data, edit, access)
+        .await
+        .map(Some)
 }

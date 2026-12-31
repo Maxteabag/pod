@@ -404,7 +404,11 @@ pub(super) async fn get_artifact(
         libraries::load_owners(&app, &reader, "").await?;
     }
     let owner_reader = crate::edge::is_owner_reader(&principal, &headers);
-    let side = if owner_reader { Side::Owner } else { Side::Agent };
+    let side = if owner_reader {
+        Side::Owner
+    } else {
+        Side::Agent
+    };
     let mut row = match detail::Source::find(&app, rest, side) {
         Some(source) if source.large_static_body() && owner_reader => {
             let format = if flat {
@@ -553,7 +557,11 @@ pub(super) async fn page_for_a_browser(
         ));
     }
     let owner_reader = crate::edge::is_owner_reader(principal, headers);
-    let side = if owner_reader { Side::Owner } else { Side::Agent };
+    let side = if owner_reader {
+        Side::Owner
+    } else {
+        Side::Agent
+    };
     let source = detail::Source::find(app, artifact_id, side)
         .filter(|s| s.artifact.kind == "html_form" && s.artifact.page.is_some())
         .ok_or_else(|| refused(StatusCode::NOT_FOUND, "HTML artifact not found"))?;

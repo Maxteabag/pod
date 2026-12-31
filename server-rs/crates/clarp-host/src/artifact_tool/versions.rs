@@ -61,7 +61,9 @@ impl<'a> Caller<'a> {
 fn revision(parsed: &Parsed, option: &str) -> Result<Option<u64>, String> {
     let given = parsed.option(option);
     let counted = given.map(|given| versions::counted(option, given));
-    counted.transpose().map_err(|error| error.message().to_owned())
+    counted
+        .transpose()
+        .map_err(|error| error.message().to_owned())
 }
 
 /// `history ARTIFACT_ID [--version V] [--revision N] [--limit N] [--offset N]`, also called
@@ -109,7 +111,11 @@ pub(super) async fn restore(
 
 /// What the options say of an artifact besides its payload.
 fn said(parsed: &Parsed) -> Map<String, Value> {
-    let options = [("--title", "title"), ("--summary", "summary"), (LABEL, "version_label")];
+    let options = [
+        ("--title", "title"),
+        ("--summary", "summary"),
+        (LABEL, "version_label"),
+    ];
     let given = |(option, key): (&str, &str)| {
         let said = parsed.option(option)?;
         Some((key.to_owned(), json!(said)))
@@ -129,19 +135,27 @@ pub(super) async fn publish(
     let options: Vec<&str> = SAYS.into_iter().chain([EXPECTED]).collect();
     let parsed = parse(args, &options, &[], &["artifact_id"])?;
     if SAYS.iter().all(|option| parsed.option(option).is_none()) {
-        return Err(format!("nothing to publish: give one of {}", SAYS.join(", ")));
+        return Err(format!(
+            "nothing to publish: give one of {}",
+            SAYS.join(", ")
+        ));
     }
     let expected = revision(&parsed, EXPECTED)?;
     let id = &parsed.positional[0];
     let Caller { reader, writer } = Caller::of(app, call, owner).await?;
-    let member = versions::changeable(app, &reader, writer, id).await.map_err(told)?;
+    let member = versions::changeable(app, &reader, writer, id)
+        .await
+        .map_err(told)?;
     let view = member.agent.view();
     let book = &view.books.artifacts;
     let Some(current) = book.get(id) else {
         return Err("artifact not found".to_owned());
     };
     if !keeps_history(&current.kind) {
-        return Err(format!("a {} has a life of its own and no versions", current.kind));
+        return Err(format!(
+            "a {} has a life of its own and no versions",
+            current.kind
+        ));
     }
     let still = book.still_at(id, expected);
     still.map_err(|why| told(library::conflict(why)))?;
@@ -153,7 +167,12 @@ pub(super) async fn publish(
         expected,
         published: true,
     };
-    let source = Source { app, call, current, media: &view.books.media };
+    let source = Source {
+        app,
+        call,
+        current,
+        media: &view.books.media,
+    };
     let change = if current.kind == native_ui::KIND {
         source.layout(&parsed)?
     } else {
@@ -177,7 +196,8 @@ async fn form(
 ) -> Result<Value, String> {
     let other = ["--file", "--cover", "--chapters"];
     let file = parsed.option("--payload");
-    let Some(file) = file.filter(|_| other.iter().all(|other| parsed.option(other).is_none())) else {
+    let Some(file) = file.filter(|_| other.iter().all(|other| parsed.option(other).is_none()))
+    else {
         return Err("this form is published as a whole: give it with --payload".to_owned());
     };
     let text = text_of(call, file, "the payload")?;
@@ -209,7 +229,10 @@ impl Source<'_> {
     fn layout(&self, parsed: &Parsed) -> Result<Map<String, Value>, String> {
         let other = ["--file", "--cover", "--chapters"];
         if let Some(other) = other.iter().find(|other| parsed.option(other).is_some()) {
-            return Err(format!("a native layout has no {}: give it with --payload", &other[2..]));
+            return Err(format!(
+                "a native layout has no {}: give it with --payload",
+                &other[2..]
+            ));
         }
         let mut change = said(parsed);
         if let Some(file) = parsed.option("--payload") {
@@ -217,7 +240,10 @@ impl Source<'_> {
             let given = library::native_ui::layout(json_object(&text, "the payload")?);
             const PARTS: [&str; 4] = ["data", "spec", "desktop_layout", "desktop_only"];
             if let Some(other) = given.keys().find(|key| !PARTS.contains(&key.as_str())) {
-                return Err(format!("a native layout has no {other}: give {}", PARTS.join(", ")));
+                return Err(format!(
+                    "a native layout has no {other}: give {}",
+                    PARTS.join(", ")
+                ));
             }
             change.extend(given);
         }
@@ -277,7 +303,9 @@ impl Source<'_> {
         let piece = self.read(file, "url").await?;
         let mime = piece.ready.mime();
         if !mime.starts_with(family) {
-            return Err(format!("a new version of this {kind} must be {kind}: '{file}' is {mime}"));
+            return Err(format!(
+                "a new version of this {kind} must be {kind}: '{file}' is {mime}"
+            ));
         }
         if piece.known.is_none() {
             let path = Path::new(&self.call.cwd).join(file);
@@ -295,10 +323,17 @@ impl Source<'_> {
         let size = size.map_err(|error| unread(&error, file))?.len();
         if size > MAX_BYTES as u64 {
             let most = MAX_BYTES >> 20;
-            return Err(format!("'{file}' is larger than the {most} MiB a published file may have"));
+            return Err(format!(
+                "'{file}' is larger than the {most} MiB a published file may have"
+            ));
         }
-        let bytes = tokio::fs::read(&path).await.map_err(|error| unread(&error, file))?;
-        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or(file);
+        let bytes = tokio::fs::read(&path)
+            .await
+            .map_err(|error| unread(&error, file))?;
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or(file);
         let ready = Ready::of(self.app, bytes, name).await;
         let ready = ready.map_err(|error| format!("'{file}': {}", error.message()))?;
         let shown = self.current.payload.get(field).and_then(Value::as_str);
@@ -326,7 +361,11 @@ impl Piece {
     async fn published(self, app: &App, member: &Member) -> Result<Asset, String> {
         match self.known {
             Some(asset) => Ok(asset),
-            None => self.ready.publish(app, member).await.map_err(|why| denied(&why)),
+            None => self
+                .ready
+                .publish(app, member)
+                .await
+                .map_err(|why| denied(&why)),
         }
     }
 }
@@ -346,7 +385,11 @@ impl Version {
     /// What the new file says of itself: how long it is, and the chapters that are written into it
     /// where the version brings none.
     async fn measure(&mut self, kind: &str, path: &Path, file: &Ready) {
-        if !["audio/", "video/"].iter().any(|family| file.mime().starts_with(family)) || kind == "file" {
+        if !["audio/", "video/"]
+            .iter()
+            .any(|family| file.mime().starts_with(family))
+            || kind == "file"
+        {
             return;
         }
         let chapters = self.payload.get("chapters");
@@ -356,7 +399,8 @@ impl Version {
             self.payload.insert("duration_ms".to_owned(), json!(length));
         }
         if embedded && let Some(found) = media::chapters_in(path, file.name(), file.mime()).await {
-            self.payload.insert("chapters".to_owned(), Value::Array(found));
+            self.payload
+                .insert("chapters".to_owned(), Value::Array(found));
         }
     }
 
@@ -378,7 +422,11 @@ impl Version {
         }
         let mut change = self.said.clone();
         if self.whole || !payload.is_empty() {
-            let key = if self.whole { "payload" } else { "payload_patch" };
+            let key = if self.whole {
+                "payload"
+            } else {
+                "payload_patch"
+            };
             change.insert(key.to_owned(), Value::Object(payload));
         }
         change
@@ -393,8 +441,14 @@ impl Version {
         edit: &Edit,
     ) -> Result<(), String> {
         let session = &member.record.session;
-        let file = self.file.as_ref().map(|file| file.shown("new-file", session));
-        let cover = self.cover.as_ref().map(|cover| cover.shown("new-cover", session));
+        let file = self
+            .file
+            .as_ref()
+            .map(|file| file.shown("new-file", session));
+        let cover = self
+            .cover
+            .as_ref()
+            .map(|cover| cover.shown("new-cover", session));
         let mut published = MediaBook::clone(&member.agent.view().books.media);
         for asset in [&file, &cover].into_iter().flatten() {
             published.apply(asset);
@@ -433,7 +487,9 @@ pub(super) async fn create(
     let names = ["session", "type", "title", "[summary]", "[payload]"];
     let args = parse(args, &options, &[], &names)?;
     let given = &args.positional;
-    let payload = given.get(4).map(|given| serde_json::from_str::<Value>(given));
+    let payload = given
+        .get(4)
+        .map(|given| serde_json::from_str::<Value>(given));
     let payload = payload.transpose().map_err(|error| error.to_string())?;
     let id = args.option(ID).map(str::trim).filter(|id| !id.is_empty());
     if let Some(id) = id
@@ -498,8 +554,12 @@ async fn holder<'a>(
     let view = member.agent.view();
     let current = view.books.artifacts.get(id);
     if member.record.session != session.trim() || current.is_none_or(|now| now.kind != kind) {
-        return Err(format!("the artifact ID does not identify this agent's {kind}: '{id}'"));
+        return Err(format!(
+            "the artifact ID does not identify this agent's {kind}: '{id}'"
+        ));
     }
-    let member = versions::changeable(app, &reader, writer, id).await.map_err(told)?;
+    let member = versions::changeable(app, &reader, writer, id)
+        .await
+        .map_err(told)?;
     Ok(Some((member, writer)))
 }

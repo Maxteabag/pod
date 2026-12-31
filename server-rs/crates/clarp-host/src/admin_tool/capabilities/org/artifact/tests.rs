@@ -24,10 +24,20 @@ fn what_is_published_there_is_read_made_and_changed() {
     assert_eq!(get(&show), format!("{all}/art_1"));
     let before = [&show[..], &["--revision", "2"]].concat();
     assert_eq!(get(&before), format!("{all}/art_1?revision=2"));
-    let revisions = ["org", "artifact", "revisions", "art_1", "--org", "org-alpha"];
+    let revisions = [
+        "org",
+        "artifact",
+        "revisions",
+        "art_1",
+        "--org",
+        "org-alpha",
+    ];
     assert_eq!(get(&revisions), format!("{all}/art_1/revisions"));
     let older = [&revisions[..], &["--before", "7", "--limit", "20"]].concat();
-    assert_eq!(get(&older), format!("{all}/art_1/revisions?before=7&limit=20"));
+    assert_eq!(
+        get(&older),
+        format!("{all}/art_1/revisions?before=7&limit=20")
+    );
     let wrong = [&revisions[..], &["--before", "last"]].concat();
     assert!(asks(&wrong).unwrap_err().contains("--before"));
 
@@ -62,8 +72,21 @@ fn what_is_published_there_is_read_made_and_changed() {
     post(
         &[
             &create[..],
-            &["--file", "page.html", "--scope", "group:design", "--role", "edit"],
-            &["--with", "usr-bob:edit", "--with=usr-carol:view", "--version-label", "v1"],
+            &[
+                "--file",
+                "page.html",
+                "--scope",
+                "group:design",
+                "--role",
+                "edit",
+            ],
+            &[
+                "--with",
+                "usr-bob:edit",
+                "--with=usr-carol:view",
+                "--version-label",
+                "v1",
+            ],
         ]
         .concat(),
         all,
@@ -110,8 +133,16 @@ fn who_can_read_it_is_shown_and_changed() {
     let path = "/orgs/org-alpha/artifacts/art_1/sharing";
     assert_eq!(get(&line), path);
     let more = [
-        "--scope", "private", "--role", "view", "--with", "usr-bob:edit", "--with",
-        "usr-carol:view", "--without", "usr-dave",
+        "--scope",
+        "private",
+        "--role",
+        "view",
+        "--with",
+        "usr-bob:edit",
+        "--with",
+        "usr-carol:view",
+        "--without",
+        "usr-dave",
     ];
     assert_eq!(
         asks(&[&line[..], &more].concat()).unwrap(),
@@ -147,7 +178,16 @@ fn saves(line: &[&str], artifact: &Value) -> Result<Save, String> {
 
 #[test]
 fn files_are_saved_where_the_command_is_called() {
-    let line = ["org", "artifact", "download", "art_1", "--org", "org-alpha", "--output", "x"];
+    let line = [
+        "org",
+        "artifact",
+        "download",
+        "art_1",
+        "--org",
+        "org-alpha",
+        "--output",
+        "x",
+    ];
     assert_eq!(get(&line), "/orgs/org-alpha/artifacts/art_1");
     assert!(asks(&line[..6]).unwrap_err().contains("--output"));
     let both = [&line[..], &["--media", "med_1", "--all"]].concat();
@@ -160,11 +200,20 @@ fn files_are_saved_where_the_command_is_called() {
         "files": [{ "media_id": "med_1" }, { "media_id": "med_2" }],
     });
     let ids = |save: &Save| -> Vec<String> {
-        save.files.iter().map(|file| file.media_id.clone()).collect()
+        save.files
+            .iter()
+            .map(|file| file.media_id.clone())
+            .collect()
     };
     let own = saves(&["art_1", "--output", "talk.mp3"], &podcast).unwrap();
-    assert_eq!((own.output.as_str(), own.folder, own.force), ("talk.mp3", false, false));
-    assert_eq!(own.files[0].path, "/orgs/org-alpha/artifacts/art_1/media/med_1");
+    assert_eq!(
+        (own.output.as_str(), own.folder, own.force),
+        ("talk.mp3", false, false)
+    );
+    assert_eq!(
+        own.files[0].path,
+        "/orgs/org-alpha/artifacts/art_1/media/med_1"
+    );
     assert_eq!(ids(&own), ["med_1"]);
     let one = ["art_1", "--output", "a.png", "--media", "med_2", "--force"];
     let one = saves(&one, &podcast).unwrap();
@@ -176,10 +225,18 @@ fn files_are_saved_where_the_command_is_called() {
         let said = saves(line, artifact).unwrap_err();
         assert!(said.contains(why), "{said}");
     };
-    refused(&["art_1", "--output", "x", "--media", "med_9"], &podcast, "no file with this id");
+    refused(
+        &["art_1", "--output", "x", "--media", "med_9"],
+        &podcast,
+        "no file with this id",
+    );
     let text = json!({ "content": "Words.", "files": [{ "media_id": "med_2" }] });
     refused(&["art_1", "--output", "x"], &text, "--all");
-    refused(&["art_1", "--output", "x", "--all"], &json!({ "content": "Words." }), "no files");
+    refused(
+        &["art_1", "--output", "x", "--all"],
+        &json!({ "content": "Words." }),
+        "no files",
+    );
 }
 
 #[test]
@@ -200,7 +257,15 @@ fn an_artifact_of_ones_own_is_shared_and_kept_up_to_date() {
     );
     let once = [
         &share[..],
-        &["--no-auto", "--scope", "private", "--room", "room-shared", "--with", "usr-bob:view"],
+        &[
+            "--no-auto",
+            "--scope",
+            "private",
+            "--room",
+            "room-shared",
+            "--with",
+            "usr-bob:view",
+        ],
     ];
     post(
         &once.concat(),
@@ -236,5 +301,9 @@ fn an_artifact_of_ones_own_is_shared_and_kept_up_to_date() {
     ];
     assert!(asks(&ends).unwrap_err().contains("not allowed"));
     let unshare = ["org", "artifact", "unshare", "artifact-1"];
-    post(&unshare, "/artifacts/artifact-1/org-sync", json!({ "stop": true }));
+    post(
+        &unshare,
+        "/artifacts/artifact-1/org-sync",
+        json!({ "stop": true }),
+    );
 }

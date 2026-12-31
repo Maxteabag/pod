@@ -55,11 +55,17 @@ pub(in crate::library) async fn measured(
 
 /// Whether an artifact has a transcript that this change says nothing of. It goes with its
 /// recording ([`TRANSCRIPT`]), and whoever changes that is told.
-pub(super) fn transcribed(member: &Member, id: &str, data: &Map<String, Value>, by: &Author) -> bool {
+pub(super) fn transcribed(
+    member: &Member,
+    id: &str,
+    data: &Map<String, Value>,
+    by: &Author,
+) -> bool {
     let view = member.agent.view();
     let book = sides::ground(&view.books.artifacts, id, by);
     let part = data.get("payload_patch").and_then(Value::as_object);
-    book.get(id).is_some_and(|current| current.payload.contains_key(TRANSCRIPT))
+    book.get(id)
+        .is_some_and(|current| current.payload.contains_key(TRANSCRIPT))
         && part.is_some_and(|part| !part.contains_key(TRANSCRIPT))
 }
 

@@ -69,7 +69,9 @@ pub(crate) fn ground<'a>(
 ) -> Cow<'a, ArtifactBook> {
     let apart = book.get(artifact_id).is_some_and(|it| it.there.is_some());
     if apart && side_of(by) == Side::Owner {
-        return book.shown_alone(artifact_id).map_or(Cow::Borrowed(book), Cow::Owned);
+        return book
+            .shown_alone(artifact_id)
+            .map_or(Cow::Borrowed(book), Cow::Owned);
     }
     Cow::Borrowed(book)
 }
@@ -87,7 +89,10 @@ impl Texts<'_> {
             None => None,
             Some(page) => {
                 let new = self.new.iter().find(|(new, _)| new == page);
-                Some(new.map(|(_, text)| text.clone()).or_else(|| (self.read)(page))?)
+                Some(
+                    new.map(|(_, text)| text.clone())
+                        .or_else(|| (self.read)(page))?,
+                )
             }
         };
         Some(said(says, page))
@@ -170,7 +175,11 @@ fn of_agent(
         return (made, true);
     }
     let own = made.says_itself();
-    let sides = (texts.of(&before.says_itself()), texts.of(&own), texts.of(&there.says));
+    let sides = (
+        texts.of(&before.says_itself()),
+        texts.of(&own),
+        texts.of(&there.says),
+    );
     let shown = match sides {
         (Some(was), Some(now), Some(theirs)) => {
             Said::merged(&was.for_others(), &now.for_others(), &theirs).ok()

@@ -47,7 +47,9 @@ impl Scene {
     /// A document that bob has changed there since.
     async fn changed_by_bob(name: &str) -> Self {
         let scene = Self::new(name).await;
-        scene.shared("doc", "document", json!({ "content": OURS })).await;
+        scene
+            .shared("doc", "document", json!({ "content": OURS }))
+            .await;
         let says = says("document", json!({ "content": THEIRS }));
         scene.arrives("doc", 2, says, Vec::new()).await;
         scene
@@ -85,7 +87,11 @@ impl Scene {
     }
 
     async fn agent(&self, path: &str) -> Value {
-        done(self.host.agent_asks(AGENT, Method::GET, path, Value::Null).await)
+        done(
+            self.host
+                .agent_asks(AGENT, Method::GET, path, Value::Null)
+                .await,
+        )
     }
 
     /// What the owner is shown of it, and what its agent is given.
@@ -109,7 +115,12 @@ impl Scene {
 
     async fn agent_writes(&self, id: &str, change: Value) -> Value {
         let path = format!("/artifacts/{id}");
-        done(self.host.agent_asks(AGENT, Method::POST, &path, change).await)["artifact"].clone()
+        done(
+            self.host
+                .agent_asks(AGENT, Method::POST, &path, change)
+                .await,
+        )["artifact"]
+            .clone()
     }
 
     fn link(&self, id: &str) -> OrgLink {
@@ -147,7 +158,9 @@ fn says(kind: &str, payload: Value) -> Says {
 
 fn numbers(rows: &Value) -> Vec<u64> {
     let rows = rows["revisions"].as_array().unwrap();
-    rows.iter().map(|row| row["revision"].as_u64().unwrap()).collect()
+    rows.iter()
+        .map(|row| row["revision"].as_u64().unwrap())
+        .collect()
 }
 
 #[test]
@@ -174,15 +187,40 @@ async fn the_owner_is_shown_what_others_made_and_an_agent_what_it_wrote() {
         assert!(row["org_sync"].get(shared::INTERNAL).is_none(), "{row}");
         assert!(row.get("there").is_none(), "{row}");
     }
-    assert_eq!((&owner["history_revision"], &agent["history_revision"]), (&json!(2), &json!(1)));
+    assert_eq!(
+        (&owner["history_revision"], &agent["history_revision"]),
+        (&json!(2), &json!(1))
+    );
 
-    done(scene.host.asks(Method::POST, "/artifacts/doc/pin", json!({ "pinned": true })).await);
-    for list in ["/artifacts?full=1", "/artifacts?full=1&search=by%20bob", "/pinned-artifacts"] {
+    done(
+        scene
+            .host
+            .asks(
+                Method::POST,
+                "/artifacts/doc/pin",
+                json!({ "pinned": true }),
+            )
+            .await,
+    );
+    for list in [
+        "/artifacts?full=1",
+        "/artifacts?full=1&search=by%20bob",
+        "/pinned-artifacts",
+    ] {
         let rows = scene.owner(list).await;
-        assert_eq!(rows["artifacts"][0]["title"], "Notes, by bob too", "{list}: {rows}");
+        assert_eq!(
+            rows["artifacts"][0]["title"], "Notes, by bob too",
+            "{list}: {rows}"
+        );
     }
-    assert_eq!(scene.agent("/artifacts?full=1").await["artifacts"][0]["title"], "Notes");
-    assert_eq!(scene.agent("/pinned-artifacts").await["artifacts"][0]["title"], "Notes");
+    assert_eq!(
+        scene.agent("/artifacts?full=1").await["artifacts"][0]["title"],
+        "Notes"
+    );
+    assert_eq!(
+        scene.agent("/pinned-artifacts").await["artifacts"][0]["title"],
+        "Notes"
+    );
     // It is not even told that something it cannot read has such a name.
     let found = scene.agent("/artifacts?full=1&search=by%20bob").await;
     assert_eq!(found["artifacts"], json!([]));
@@ -208,18 +246,28 @@ async fn an_agent_is_told_that_others_changed_it_and_not_what_they_wrote() {
     let path = "/artifacts/doc/revisions";
     let (owner, agent) = (scene.owner(path).await, scene.agent(path).await);
     assert_eq!((numbers(&owner), numbers(&agent)), (vec![2, 1], vec![2, 1]));
-    assert_eq!((&owner["current_revision"], &agent["current_revision"]), (&json!(2), &json!(1)));
+    assert_eq!(
+        (&owner["current_revision"], &agent["current_revision"]),
+        (&json!(2), &json!(1))
+    );
     assert_eq!(owner["revisions"][0]["title"], "Notes, by bob too");
-    assert!(!agent["revisions"][0].to_string().contains("by bob too"), "{agent}");
+    assert!(
+        !agent["revisions"][0].to_string().contains("by bob too"),
+        "{agent}"
+    );
 
     let one = scene.owner(&format!("{path}?revision=2")).await;
     assert_eq!(one["revision"]["payload"]["content"], THEIRS);
     let one = |number: u64| format!("{path}?revision={number}");
     let host = &scene.host;
-    let (status, said) = host.agent_asks(AGENT, Method::GET, &one(2), Value::Null).await;
+    let (status, said) = host
+        .agent_asks(AGENT, Method::GET, &one(2), Value::Null)
+        .await;
     assert_eq!(status, 403, "{said}");
     assert!(!said.to_string().contains("says bob"), "{said}");
-    let (status, _) = host.agent_asks(AGENT, Method::GET, &one(1), Value::Null).await;
+    let (status, _) = host
+        .agent_asks(AGENT, Method::GET, &one(1), Value::Null)
+        .await;
     assert_eq!(status, 200);
 }
 
@@ -231,12 +279,18 @@ async fn what_the_owner_changes_reaches_the_agents_text_without_what_others_wrot
         "payload_patch": { "content": "One!\n\nTwo, says bob\n\nThree\n" },
     });
     let answered = scene.owner_writes("doc", change).await;
-    assert_eq!(answered["payload"]["content"], "One!\n\nTwo, says bob\n\nThree\n");
+    assert_eq!(
+        answered["payload"]["content"],
+        "One!\n\nTwo, says bob\n\nThree\n"
+    );
     let (owner, agent) = scene.texts("doc").await;
     assert_eq!(owner, "One!\n\nTwo, says bob\n\nThree\n");
     assert_eq!(agent, "One!\n\nTwo\n\nThree\n");
     let (owner, agent) = scene.both("doc").await;
-    assert_eq!((&owner["title"], &agent["title"]), (&json!("Better notes"), &json!("Notes")));
+    assert_eq!(
+        (&owner["title"], &agent["title"]),
+        (&json!("Better notes"), &json!("Notes"))
+    );
 
     // It waits to be sent, made from the revision that was shown.
     let link = scene.link("doc");
@@ -246,7 +300,11 @@ async fn what_the_owner_changes_reaches_the_agents_text_without_what_others_wrot
     // The number the owner is shown is of what is shown, and one that is past is refused.
     let late = json!({ "expected_revision": 2, "title": "Late" });
     let (status, said) = scene.host.asks(Method::POST, "/artifacts/doc", late).await;
-    assert_eq!((status, &said["code"]), (409, &json!("revision_conflict")), "{said}");
+    assert_eq!(
+        (status, &said["code"]),
+        (409, &json!("revision_conflict")),
+        "{said}"
+    );
     assert_eq!(said["current_revision"], owner["history_revision"]);
 }
 
@@ -259,18 +317,27 @@ async fn what_an_agent_changes_is_put_together_with_what_others_made() {
     });
     let answered = scene.agent_writes("doc", change).await;
     // It is answered with what it wrote.
-    assert_eq!(answered["payload"]["content"], "One\n\nTwo\n\nThree, and four\n");
+    assert_eq!(
+        answered["payload"]["content"],
+        "One\n\nTwo\n\nThree, and four\n"
+    );
     let (owner, agent) = scene.texts("doc").await;
     assert_eq!(owner, "One\n\nTwo, says bob\n\nThree, and four\n");
     assert_eq!(agent, "One\n\nTwo\n\nThree, and four\n");
     let link = scene.link("doc");
     let waits = link.pending().unwrap();
-    assert_eq!((waits.base_revision, waits.author.as_str()), (2, "agent:agent-alice"));
+    assert_eq!(
+        (waits.base_revision, waits.author.as_str()),
+        (2, "agent:agent-alice")
+    );
 
     // The same said again is no revision of either.
     let revisions = async || {
         let (owner, agent) = scene.both("doc").await;
-        (owner["history_revision"].clone(), agent["history_revision"].clone())
+        (
+            owner["history_revision"].clone(),
+            agent["history_revision"].clone(),
+        )
     };
     let before = revisions().await;
     let same = json!({ "payload_patch": { "content": "One\n\nTwo\n\nThree, and four\n" } });
@@ -288,7 +355,10 @@ async fn a_change_that_clashes_waits_on_what_its_agent_had_read() {
     scene
         .agent_writes("doc", json!({ "payload_patch": { "content": clash } }))
         .await;
-    assert_eq!(scene.texts("doc").await, (clash.to_owned(), clash.to_owned()));
+    assert_eq!(
+        scene.texts("doc").await,
+        (clash.to_owned(), clash.to_owned())
+    );
     let link = scene.link("doc");
     assert_eq!(link.revision, 2);
     assert_eq!(link.pending().unwrap().base_revision, 1);
@@ -311,14 +381,19 @@ async fn the_page_of_a_report_that_others_changed_is_shown_whole() {
         json!({ "version": "v1", "read_only": true, "answer_schema": reports::read_only_schema() }),
     );
     there.page = Some(kept.clone());
-    scene.arrives("report", 2, there, vec![(kept, theirs.clone())]).await;
+    scene
+        .arrives("report", 2, there, vec![(kept, theirs.clone())])
+        .await;
     assert_eq!(scene.texts("report").await, (theirs, page("Ours")));
 
     let next = "<p>First of all</p>\n\n<p>Ours</p>\n\n<p>Last</p>\n";
     let change = json!({ "payload_patch": { "content": next, "version": "v2" } });
     scene.agent_writes("report", change).await;
     let (owner, agent) = scene.texts("report").await;
-    assert_eq!(owner, "<p>First of all</p>\n\n<p>Theirs</p>\n\n<p>Last</p>\n");
+    assert_eq!(
+        owner,
+        "<p>First of all</p>\n\n<p>Theirs</p>\n\n<p>Last</p>\n"
+    );
     assert_eq!(agent, next);
     let history = scene.owner("/artifacts/report/revisions").await;
     assert_eq!(history["current_revision"], 4, "{history}");
@@ -337,7 +412,13 @@ async fn a_recording_others_changed_is_listened_to_as_it_is_shown() {
     // The beginning of a recording is enough to be one.
     let tone = [b"ID3\x04\0\0\0\0\0\0\xff\xfb\x90\x64".as_slice(), &[0; 64]].concat();
     let stored = crate::media::store_bytes(
-        app, &member, tone.into(), "a.mp3", "audio/mpeg", "", "agent",
+        app,
+        &member,
+        tone.into(),
+        "a.mp3",
+        "audio/mpeg",
+        "",
+        "agent",
     );
     let file = stored.await.ok().unwrap().asset.asset_id;
     let ours = json!({
@@ -351,7 +432,9 @@ async fn a_recording_others_changed_is_listened_to_as_it_is_shown() {
         "file_name": "b.mp3", "mime_type": "audio/mpeg", "duration_ms": 120_000,
         "chapters": [{ "title": "Bob's", "start_ms": 0 }, { "title": "Bob's end", "start_ms": 90_000 }],
     });
-    scene.arrives("talk", 2, says("audio", theirs), Vec::new()).await;
+    scene
+        .arrives("talk", 2, says("audio", theirs), Vec::new())
+        .await;
 
     let place = json!({
         "chapter_index": 1, "position_sec": 100.0, "device_time_ms": 1_000, "revision": 2,
@@ -360,17 +443,31 @@ async fn a_recording_others_changed_is_listened_to_as_it_is_shown() {
     let kept = done(scene.host.asks(Method::PUT, path, place).await);
     assert_eq!(kept["playback_progress"]["position_sec"], 100.0, "{kept}");
     let row = scene.owner("/artifacts/talk").await;
-    assert_eq!(row["artifact"]["playback_progress"]["chapter_index"], 1, "{row}");
+    assert_eq!(
+        row["artifact"]["playback_progress"]["chapter_index"], 1,
+        "{row}"
+    );
 
     let heard = json!({ "sessions": [{
         "session_id": "s1", "chapter_index": 1, "started_at_ms": 1_000, "ended_at_ms": 11_000,
         "position_start_ms": 90_000, "position_end_ms": 100_000, "listened_ms": 10_000,
     }] });
-    done(scene.host.asks(Method::PUT, "/artifacts/talk/playback-history", heard).await);
+    done(
+        scene
+            .host
+            .asks(Method::PUT, "/artifacts/talk/playback-history", heard)
+            .await,
+    );
     let history = scene.owner("/artifacts/playback-history").await;
-    assert_eq!(history["sessions"][0]["artifact_title"], "Notes, by bob too", "{history}");
+    assert_eq!(
+        history["sessions"][0]["artifact_title"], "Notes, by bob too",
+        "{history}"
+    );
     assert_eq!(history["coverage"][0]["duration_ms"], 120_000, "{history}");
     let history = scene.agent("/artifacts/playback-history").await;
-    assert_eq!(history["sessions"][0]["artifact_title"], "Notes", "{history}");
+    assert_eq!(
+        history["sessions"][0]["artifact_title"], "Notes",
+        "{history}"
+    );
     assert!(!history.to_string().contains("ob's"), "{history}");
 }

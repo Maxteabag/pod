@@ -67,7 +67,10 @@ fn saved(host: &Called<'_>, asked: &Save) -> Result<Vec<Value>, String> {
         fs::create_dir_all(output).map_err(|why| at(output, why))?;
     }
     let folder = output.is_dir();
-    let into = match output.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+    let into = match output
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
         _ if folder => output,
         Some(parent) => parent,
         None => Path::new("."),
@@ -79,7 +82,11 @@ fn saved(host: &Called<'_>, asked: &Save) -> Result<Vec<Value>, String> {
     let mut fetched = Vec::new();
     for file in &asked.files {
         let one = fetch(host, file, into)?;
-        let target = if folder { output.join(one.name()) } else { output.to_owned() };
+        let target = if folder {
+            output.join(one.name())
+        } else {
+            output.to_owned()
+        };
         if !asked.force {
             is_free(&target)?;
         }
@@ -87,7 +94,9 @@ fn saved(host: &Called<'_>, asked: &Save) -> Result<Vec<Value>, String> {
     }
     let mut files = Vec::new();
     for (one, target) in fetched {
-        one.part.named(&target, asked.force).map_err(|why| at(&target, why))?;
+        one.part
+            .named(&target, asked.force)
+            .map_err(|why| at(&target, why))?;
         let path = std::path::absolute(&target).unwrap_or(target);
         files.push(json!({
             "path": path.display().to_string(),
@@ -105,14 +114,21 @@ fn is_free(target: &Path) -> Result<(), String> {
     if fs::symlink_metadata(target).is_err() {
         return Ok(());
     }
-    Err(format!("{} is there already. Say --force to replace it.", target.display()))
+    Err(format!(
+        "{} is there already. Say --force to replace it.",
+        target.display()
+    ))
 }
 
 impl Fetched {
     /// The name it gets where the caller gave none: its id, and what its kind is called.
     fn name(&self) -> String {
         let of_kind = media::extension("", &self.content_type);
-        let of_kind = if of_kind == ".img" { ".bin" } else { of_kind.as_str() };
+        let of_kind = if of_kind == ".img" {
+            ".bin"
+        } else {
+            of_kind.as_str()
+        };
         format!("{}{of_kind}", self.media_id)
     }
 }
@@ -124,7 +140,9 @@ fn plain_type(said: &str) -> &str {
         let fits = |ch: char| ch.is_ascii_alphanumeric() || "+.-".contains(ch);
         !word.is_empty() && word.len() <= 80 && word.chars().all(fits)
     };
-    let is_one = plain.split_once('/').is_some_and(|(kind, of)| word(kind) && word(of));
+    let is_one = plain
+        .split_once('/')
+        .is_some_and(|(kind, of)| word(kind) && word(of));
     if is_one { plain } else { BYTES }
 }
 
@@ -134,7 +152,10 @@ fn fetch(host: &Called<'_>, file: &Saved, into: &Path) -> Result<Fetched, String
     if !is_id || !file.path.starts_with('/') {
         return Err("the Host named a file in a way this program does not understand".to_owned());
     }
-    let address = host.address.trim_start_matches("http://").trim_end_matches('/');
+    let address = host
+        .address
+        .trim_start_matches("http://")
+        .trim_end_matches('/');
     let agent = http(Some(PATIENCE));
     // It is compared as it was sent.
     let mut request = agent
@@ -149,8 +170,9 @@ fn fetch(host: &Called<'_>, file: &Saved, into: &Path) -> Result<Fetched, String
     if let Some(turn) = host.turn {
         request = request.header(crate::turn_identity::HEADER, turn);
     }
-    let mut answered =
-        request.call().map_err(|why| format!("the Host at {address} does not answer: {why}"))?;
+    let mut answered = request
+        .call()
+        .map_err(|why| format!("the Host at {address} does not answer: {why}"))?;
     let status = answered.status().as_u16();
     if status != 200 {
         let mut said = String::new();
@@ -165,7 +187,12 @@ fn fetch(host: &Called<'_>, file: &Saved, into: &Path) -> Result<Fetched, String
     let promised = field("etag").map(|tag| tag.trim_matches('"').to_owned());
     let content_type = field(SAID_TO_BE).unwrap_or_default();
     let content_type = plain_type(&content_type).to_owned();
-    let not_whole = || format!("the file {} did not come whole. Nothing was saved", file.media_id);
+    let not_whole = || {
+        format!(
+            "the file {} did not come whole. Nothing was saved",
+            file.media_id
+        )
+    };
     let not_written = |why: io::Error| format!("{}: {why}", into.display());
     let part = Part::new(into).map_err(not_written)?;
     let mut to = part.open().map_err(not_written)?;
@@ -202,7 +229,10 @@ struct Part {
 impl Part {
     fn new(into: &Path) -> io::Result<Self> {
         let path = into.join(format!(".pod-{}.part", crate::ids::hex(8)));
-        OpenOptions::new().write(true).create_new(true).open(&path)?;
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
         Ok(Self { path })
     }
 

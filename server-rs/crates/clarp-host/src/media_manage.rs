@@ -109,7 +109,11 @@ async fn still_shown(
     let mut opened = Vec::new();
     let directory = app.fleet.directory();
     for member in directory.members.iter().chain(&directory.janitors) {
-        let of_theirs = || published.iter().filter(|(_, by)| *by == member.record.agent_id);
+        let of_theirs = || {
+            published
+                .iter()
+                .filter(|(_, by)| *by == member.record.agent_id)
+        };
         let unread = match member.agent.books_if_loaded() {
             Some(books) => books.history_unread,
             None => of_theirs().next().is_some(),
@@ -121,7 +125,10 @@ async fn still_shown(
             continue;
         }
         if let Some(books) = member.agent.books_if_loaded() {
-            opened.push((books, crate::bound_privacy::may_read(reader, &member.record)));
+            opened.push((
+                books,
+                crate::bound_privacy::may_read(reader, &member.record),
+            ));
         }
     }
     let blobs = app.blobs.clone();
@@ -146,7 +153,10 @@ async fn still_shown(
 /// artifact was discarded, or the Host stopped before it could.
 pub(crate) async fn let_go_unshown(app: &App) {
     if let Err(why) = give_up_unshown(app).await {
-        eprintln!("clarp-host: deleted pictures are kept for now: {}", why.words());
+        eprintln!(
+            "clarp-host: deleted pictures are kept for now: {}",
+            why.words()
+        );
     }
 }
 

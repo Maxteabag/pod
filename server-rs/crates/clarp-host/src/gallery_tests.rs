@@ -39,7 +39,12 @@ fn restart_and_both_republish_orders_leave_the_old_id_gone() {
         let name = old.asset.blob();
         store.publish(old.clone(), b"image").unwrap();
         store.favorite(&old.asset.asset_id, true, 15).unwrap();
-        assert!(store.delete(&old.asset.asset_id, "owner", 18, false).unwrap().1);
+        assert!(
+            store
+                .delete(&old.asset.asset_id, "owner", 18, false)
+                .unwrap()
+                .1
+        );
         assert_eq!(blobs.len(&name).unwrap(), Some(5));
         // The store is reopened before the durable removal can be delivered.
         drop(store);
@@ -62,7 +67,9 @@ fn restart_and_both_republish_orders_leave_the_old_id_gone() {
         }
         assert_eq!(store.read(&new.asset.asset_id, 0, 5).unwrap(), b"image");
         check_removed(&store);
-        let (kept, changed) = store.delete(&old.asset.asset_id, "later", 99, false).unwrap();
+        let (kept, changed) = store
+            .delete(&old.asset.asset_id, "later", 99, false)
+            .unwrap();
         assert!(!changed);
         assert_eq!(
             kept.deletion.unwrap(),
@@ -73,7 +80,9 @@ fn restart_and_both_republish_orders_leave_the_old_id_gone() {
         );
         store.release_due();
         assert_eq!(blobs.len(&name).unwrap(), Some(5));
-        store.delete(&new.asset.asset_id, "owner", 100, false).unwrap();
+        store
+            .delete(&new.asset.asset_id, "owner", 100, false)
+            .unwrap();
         store.release_due();
         assert_eq!(blobs.len(&name).unwrap(), None);
     }
@@ -93,7 +102,9 @@ fn a_picture_an_artifact_shows_leaves_the_gallery_and_keeps_its_bytes() {
     store.recover(true);
     assert!(store.delete(id, "owner", 30, true).unwrap().1);
     // Another picture with the same bytes goes; this one's stay, after a restart too.
-    store.delete(&twin.asset.asset_id, "owner", 31, false).unwrap();
+    store
+        .delete(&twin.asset.asset_id, "owner", 31, false)
+        .unwrap();
     store.release_due();
     drop(store);
     let mut store = open();
@@ -259,7 +270,9 @@ fn stream_target_tracks_mid_stream_tombstones_without_revisiting_the_writer() {
             .is_removed(&second.asset.asset_id, target_second.generation)
     );
 
-    store.delete(&first.asset.asset_id, "owner", 30, false).unwrap();
+    store
+        .delete(&first.asset.asset_id, "owner", 30, false)
+        .unwrap();
     assert!(
         target_first
             .tombstones

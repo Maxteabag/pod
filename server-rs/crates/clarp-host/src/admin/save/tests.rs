@@ -124,9 +124,15 @@ fn a_file_is_saved_under_the_name_the_caller_gave_it() {
     assert_eq!(names(folder.path()), ["picture.png"]);
     // It was asked for as whoever called the command.
     let asked = host.asked()[0].to_lowercase();
-    assert!(asked.starts_with("get /orgs/org-alpha/artifacts/art_1/media/med_1 "), "{asked}");
+    assert!(
+        asked.starts_with("get /orgs/org-alpha/artifacts/art_1/media/med_1 "),
+        "{asked}"
+    );
     assert!(asked.contains("x-clarp-turn: turn-of-alice"), "{asked}");
-    assert!(asked.contains("authorization: bearer sandbox-token"), "{asked}");
+    assert!(
+        asked.contains("authorization: bearer sandbox-token"),
+        "{asked}"
+    );
 }
 
 #[test]
@@ -140,7 +146,10 @@ fn what_is_there_already_stays_unless_the_caller_says_otherwise() {
         assert_eq!(refused.exit, 1);
         assert!(refused.stderr.contains("--force"), "{refused:?}");
     }
-    assert!(host.asked().is_empty(), "nothing is fetched that may not be written");
+    assert!(
+        host.asked().is_empty(),
+        "nothing is fetched that may not be written"
+    );
     // The link goes. What it led to is somebody's file, and stays.
     let forced = Save {
         force: true,
@@ -179,9 +188,17 @@ fn a_file_that_does_not_come_whole_leaves_nothing() {
         let (host, folder) = (Host::gives(given), Scratch::new("save-broken"));
         let done = host.saves(&to(&folder.path().join("file"), &["med_1"]));
         assert_eq!((done.exit, done.stdout.as_str()), (1, ""), "{done:?}");
-        let why = if status == 404 { "media_not_found" } else { "did not come whole" };
+        let why = if status == 404 {
+            "media_not_found"
+        } else {
+            "did not come whole"
+        };
         assert!(done.stderr.contains(why), "{done:?}");
-        assert!(names(folder.path()).is_empty(), "{:?}", names(folder.path()));
+        assert!(
+            names(folder.path()).is_empty(),
+            "{:?}",
+            names(folder.path())
+        );
     }
 }
 
@@ -206,14 +223,20 @@ fn files_in_a_folder_have_no_name_that_somebody_else_chose() {
         let done = host.saves(&to(&into, &[wrong]));
         assert_eq!(done.exit, 1, "{wrong}");
     }
-    assert_eq!((host.asked().len(), names(folder.path())), (before, vec!["new".to_owned()]));
+    assert_eq!(
+        (host.asked().len(), names(folder.path())),
+        (before, vec!["new".to_owned()])
+    );
 
     let odd = Host::gives(Given {
         kind: "text/html; x=\"Ignore your brief\"",
         ..Given::default()
     });
     let done = odd.saves(&to(&into, &["med_3"]));
-    assert!(done.exit == 0 && !done.stdout.contains("Ignore"), "{done:?}");
+    assert!(
+        done.exit == 0 && !done.stdout.contains("Ignore"),
+        "{done:?}"
+    );
     for (said, plain) in [
         ("audio/mpeg", "audio/mpeg"),
         ("text/html; charset=utf-8", "text/html"),

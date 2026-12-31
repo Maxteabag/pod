@@ -100,7 +100,11 @@ pub(in crate::library) async fn updates_page(
     } else {
         (Fleet::of(&app), None)
     };
-    let side = if owner_reader { Side::Owner } else { Side::Agent };
+    let side = if owner_reader {
+        Side::Owner
+    } else {
+        Side::Agent
+    };
     let page = select_inbox_page(&fleet, side, limit, cursor, now_ms).map_err(|err| match err {
         InboxCursorError::Stale => refused(StatusCode::CONFLICT, updates::STALE),
         InboxCursorError::Invalid => wrong(),

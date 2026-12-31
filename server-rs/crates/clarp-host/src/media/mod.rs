@@ -163,10 +163,7 @@ pub(crate) async fn store_of_others(
         },
         read => read.map_err(|refused| bad(refused.words()))?,
     };
-    store_asset(
-        app, member, blob, reading, "", created_by, "", "", false,
-    )
-    .await
+    store_asset(app, member, blob, reading, "", created_by, "", "", false).await
 }
 
 /// A file that an agent's tool is about to publish: read, known to be one that is taken, and as it

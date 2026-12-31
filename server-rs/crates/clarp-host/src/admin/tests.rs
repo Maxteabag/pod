@@ -93,8 +93,14 @@ fn a_wait_for_a_card_is_asked_again_through_a_restart_and_nothing_else_is() {
     assert_eq!(wait(&[]), None);
     // Who waits for what happens in an organization does so until somebody ends it.
     let watch = |list: &[&str]| wait_ends("pod-admin", &args(list));
-    assert_eq!(watch(&["org", "watch", "--timeout", "60", "--once"]), minutes(1));
-    assert_eq!(watch(&["org", "watch"]), Some(Duration::from_secs(u64::MAX)));
+    assert_eq!(
+        watch(&["org", "watch", "--timeout", "60", "--once"]),
+        minutes(1)
+    );
+    assert_eq!(
+        watch(&["org", "watch"]),
+        Some(Duration::from_secs(u64::MAX))
+    );
     assert_eq!(watch(&["org", "pull"]), None);
     let ring = args(&["call", "ring", "--wait", "--reason", "x"]);
     assert_eq!(

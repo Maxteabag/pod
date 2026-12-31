@@ -100,10 +100,12 @@ pub(crate) async fn told(
     let view = member.agent.view();
     let book = &view.books.artifacts;
     let side = side_of(reader);
-    let asked = book.history(id, wanted, side).map_err(|why| match why.why {
-        Why::Value => super::refused(StatusCode::NOT_FOUND, why.message),
-        _ => conflict(why),
-    })?;
+    let asked = book
+        .history(id, wanted, side)
+        .map_err(|why| match why.why {
+            Why::Value => super::refused(StatusCode::NOT_FOUND, why.message),
+            _ => conflict(why),
+        })?;
     let one = match asked {
         History::Listed {
             rows,
@@ -166,8 +168,8 @@ pub(super) async fn restore(
     events::full(principal)?;
     let data = object(body)?;
     let number = expected(&data, "revision")?;
-    let number = number
-        .ok_or_else(|| super::refused(StatusCode::BAD_REQUEST, "revision required"))?;
+    let number =
+        number.ok_or_else(|| super::refused(StatusCode::BAD_REQUEST, "revision required"))?;
     let edit = expected(&data, "expected_revision")?;
     let reader = crate::bound_privacy::reader_of(app, Some(principal), headers).await?;
     let writer = Writer::of(principal, headers);
