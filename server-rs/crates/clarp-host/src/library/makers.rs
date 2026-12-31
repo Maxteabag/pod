@@ -2,10 +2,21 @@
 
 use std::sync::Arc;
 
+use clarp_kernel::artifacts::shared::Side;
+
 use super::{Fleet, libraries};
 use crate::bound_privacy::{self, Reader};
 use crate::edge::{ApiError, App};
 use crate::fleet::Member;
+
+/// What of an artifact this reader is given: what others in an organization made of it is for its
+/// owner in person.
+pub(crate) fn side_of(reader: &Reader) -> Side {
+    match reader {
+        Reader::Owner => Side::Owner,
+        _ => Side::Agent,
+    }
+}
 
 /// The session of the agent that made the artifact with this id, a discarded one too; `None`
 /// where no agent of the roster has it. The guard of bound agents' words asks it

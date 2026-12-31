@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use clarp_kernel::artifacts::decisions::{Ask, Given, OnBehalf};
 use clarp_kernel::artifacts::history::{self, Author, Change, Fresh, History, Wanted};
 use clarp_kernel::artifacts::reports;
+use clarp_kernel::artifacts::shared::Side;
 use clarp_kernel::artifacts::{Artifact, ArtifactBook, Ctx, Made, Maker, New};
 use clarp_kernel::goals::GoalBook;
 use clarp_kernel::media::MediaBook;
@@ -102,13 +103,13 @@ impl Shelf {
             limit: 100,
             offset: 0,
         };
-        let Ok(History::Listed { rows, .. }) = self.book.history(artifact_id, page) else {
+        let Ok(History::Listed { rows, .. }) = self.book.history(artifact_id, page, Side::Owner) else {
             return Vec::new();
         };
         rows.iter()
             .map(|row| {
                 let number = row["revision"].as_u64().unwrap();
-                let one = self.book.history(artifact_id, Wanted::Number(number));
+                let one = self.book.history(artifact_id, Wanted::Number(number), Side::Owner);
                 let Ok(History::One(one)) = one else {
                     panic!("a listed revision is not there: {number}");
                 };
@@ -424,10 +425,49 @@ fn a_book_comes_with_its_chapters_and_a_lost_page_stays_lost() {
 
     let kept = here.book.get("lost").unwrap();
     assert_eq!((kept.revision, &kept.page), (2, &Some(reports::Page::lost())));
-    let listed = here.book.history("lost", Wanted::Page { limit: 9, offset: 0 }).unwrap();
+    let listed = here.book.history("lost", Wanted::Page { limit: 9, offset: 0 }, Side::Owner).unwrap();
     let History::Listed { rows, current, .. } = listed else {
         panic!("no list");
     };
     let told: Vec<_> = rows.iter().map(|row| (&row["revision"], &row["version"])).collect();
     assert_eq!((current, told), (2, vec![(&json!(2), &json!("v2")), (&json!(1), &json!("v1"))]));
+}
+
+/// What others in an organization made of an artifact is shown to its owner on the Host the agent
+/// moves to as it was on the one it left, and is not taken for what the agent wrote.
+#[test]
+fn what_others_made_of_an_artifact_stays_apart_when_its_agent_moves() {
+    let shown = json!({ "artifact_id": "doc", "agent_id": "a1", "session": "vera",
+        "type": "document", "title": "Notes, says bob", "summary": "", "status": "ready",
+        "reference_id": "", "created_at": 100, "updated_at": 400, "history_revision": 3,
+        "payload": { "content": "One\nTwo, says bob" } });
+    let revision = |number: i64, title: &str, content: &str| {
+        json!({ "revision": number, "type": "document", "title": title, "summary": "",
+                "version": "", "created_at": 100 * number, "author": "agent:Vera",
+                "payload": { "content": content } })
+    };
+    let mut bobs = revision(3, "Notes, says bob", "One\nTwo, says bob");
+    bobs["others"] = json!(true);
+    bobs["updated_by_name"] = json!("bob");
+    bobs["org_revision"] = json!(7);
+    let was = [bobs.clone(), revision(2, "Notes", "One\nTwo"), revision(1, "Notes", "One")];
+    let mut here = Shelf::default();
+    let arrived = here.book.taken_over(VERA, &shown, &was, &|_| false).unwrap();
+    here.put(&arrived.artifact);
+    here.record(arrived.revisions);
+    let kept = here.book.get("doc").unwrap();
+    assert_eq!((kept.revision, &kept.payload["content"]), (2, &json!("One\nTwo")));
+    assert_eq!(kept.title, "Notes");
+    let owners = kept.as_shown();
+    assert_eq!((owners.revision, &owners.payload["content"]), (3, &json!("One\nTwo, says bob")));
+    let refused = here.book.history("doc", Wanted::Number(3), Side::Agent);
+    assert!(refused.is_err());
+    assert_eq!(here.was("doc")[0]["updated_by_name"], "bob");
+
+    // Without a word of its own, it says nothing rather than theirs.
+    let mut shown = shown;
+    shown["artifact_id"] = json!("alone");
+    let arrived = here.book.taken_over(VERA, &shown, &[bobs], &|_| false).unwrap();
+    assert!(!serde_json::to_string(&arrived.artifact.says_itself()).unwrap().contains("bob"));
+    assert_eq!(arrived.artifact.as_shown().title, "Notes, says bob");
 }

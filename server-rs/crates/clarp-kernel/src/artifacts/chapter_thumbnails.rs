@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 use crate::media::is_image;
 
 use super::chapters::{Files, bad};
-use super::validate::{media_id, safe_url};
+use super::validate::{is_named, media_id, safe_url};
 use super::{Refused, Why};
 
 pub(super) const FIELD: &str = "thumbnail_url";
@@ -31,11 +31,12 @@ pub(super) fn of(
     })?;
     if url.starts_with('/') {
         let image = match files {
+            _ if files.has(url) => true,
             // One that came along with an agent that moved here is shown like its own.
-            Files::Published(published) => media_id(url)
+            Files::Published(published) | Files::Kept(published, _) => media_id(url)
                 .and_then(|id| published.get(id))
                 .is_some_and(|asset| is_image(&asset.mime_type)),
-            Files::Named => media_id(url).is_some(),
+            Files::Named => is_named(url),
         };
         if !image {
             return Err(bad(format!(

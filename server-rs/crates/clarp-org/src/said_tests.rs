@@ -160,9 +160,29 @@ fn the_files_a_text_names_are_found_wherever_they_stand() {
     );
     let text = renamed(text, &mut |named| match named {
         Named::Here(id) => Some(format!("<{id}>")),
-        Named::There(_) => None,
+        Named::There(_) | Named::Through { .. } => None,
     });
     assert!(text.starts_with("![a](<asset_a-1>) <asset_b>, <asset_c>?x=1 /v1/media/med_1"), "{text}");
+}
+
+/// A Host shows a file of an organization at an address of its own, which says whose it is.
+#[test]
+fn a_file_of_an_organization_is_known_by_its_address_on_a_host() {
+    let through = |org_id, artifact_id, media_id| Named::Through {
+        org_id,
+        artifact_id,
+        media_id,
+    };
+    for (text, named) in [
+        ("/orgs/org-alpha/artifacts/art_1/media/med_9", through("org-alpha", "art_1", "med_9")),
+        ("https://studio.example:7799/orgs/org-alpha/artifacts/art_1/media/med_9",
+         through("org-alpha", "art_1", "med_9")),
+        // Whatever it is called, it is none of the Host's own files.
+        ("/orgs/org-beta/artifacts/art_2/media/asset_a", through("org-beta", "art_2", "asset_a")),
+    ] {
+        assert_eq!(files_in(text), [(0..text.len(), named)], "{text}");
+    }
+    assert!(files_in("/orgs/org-alpha/artifacts/art_1").is_empty());
 }
 
 #[test]
@@ -224,6 +244,53 @@ fn texts_are_put_together_and_files_are_one_whole() {
     let titled = Said { title: "Better".into(), ..base.clone() };
     let there = Said::merged(&base, &titled, &theirs).unwrap();
     assert_eq!(there, Said { title: "Better".into(), ..theirs });
+}
+
+/// The owner changes what others had a part in. What of it goes into the text that was written
+/// here alone is what the owner did, and never what the others had written.
+#[test]
+fn what_the_owner_changes_goes_into_their_own_version_and_nothing_else_does() {
+    let own = document("One\n\nTwo\n\nThree\n");
+    let was = document("One\n\nTwo, says bob\n\nThree\n");
+    let mut now = document("One, really\n\nTwo, says bob\n\nThree\n");
+    now.title = "Better work".to_owned();
+    let carried = Said::carried(&own, &was, &now);
+    assert_eq!(carried.text.as_deref(), Some("One, really\n\nTwo\n\nThree\n"));
+    assert_eq!(carried.title, "Better work");
+    // A place that others had written is none of its own, and holds nothing else back.
+    let now = document("One\n\nTwo, says bob, and alice\n\nThree\n");
+    assert_eq!(Said::carried(&own, &was, &now), own);
+    let now = document("One\n\nTwo, says bob, and alice\n\nThree!\n");
+    let carried = Said::carried(&own, &was, &now);
+    assert_eq!(carried.text.as_deref(), Some("One\n\nTwo\n\nThree!\n"));
+
+    // Fields go one by one, and those that belong to a file together or not at all.
+    let sheet = |of: &str, by: &str| said("data", json!({ "columns": [of], "rows": [], "by": by }));
+    let (own, was, now) = (sheet("a", "x"), sheet("a", "bob"), sheet("b", "bob"));
+    assert_eq!(Said::carried(&own, &was, &now), sheet("b", "x"));
+    let talk = |file: &str, title: &str| {
+        said("audio", json!({ "url": format!("/orgs/org-alpha/artifacts/art_1/media/{file}"),
+                              "mime_type": "audio/mpeg", "chapters": [{ "title": title }] }))
+    };
+    let (own, was, now) = (talk("med_1", "Mine"), talk("med_2", "Bob's"), talk("med_2", "Ours"));
+    assert_eq!(Said::carried(&own, &was, &now), own);
+    assert_eq!(Said::carried(&own, &own, &now), now);
+    // One of another kind is another one altogether.
+    assert_eq!(Said::carried(&own, &document("One"), &document("Two")), own);
+}
+
+#[test]
+fn what_only_its_maker_has_comes_back_with_its_file() {
+    let own = said("audio", json!({
+        "url": "/media/asset_a", "asset_id": "asset_a", "mime_type": "audio/mpeg",
+        "metadata": { "session": "agent-alice", "made": "today" },
+    }));
+    let there = own.clone().for_others();
+    assert!(!there.payload.contains_key("asset_id"));
+    assert_eq!(there.clone().with_makers(&own), own);
+    let mut another = there;
+    another.payload.insert("url".to_owned(), json!("/media/asset_b"));
+    assert_eq!(another.clone().with_makers(&own), another);
 }
 
 #[test]
@@ -315,6 +382,93 @@ fn the_owners_chapters_keep_what_was_taken_out_wherever_they_go() {
     );
     assert_eq!(came.said.payload["chapters"][2]["duration_ms"], 2_000);
     assert_eq!(came.said.payload["transcript"], own.payload["transcript"]);
+}
+
+/// The name of a field may have had something taken out as well.
+#[test]
+fn a_field_that_was_called_by_an_address_is_called_so_again() {
+    let own = said("data", json!({
+        "columns": ["a"], "rows": [[1]],
+        "seats": { MAIL: "first", "carol": "second", "bob@example.test": "third" },
+    }));
+    let there = shared(&own);
+    let seats = there.payload["seats"].as_object().unwrap();
+    assert_eq!(seats.keys().collect::<Vec<_>>(), ["[REDACTED:EMAIL]", "carol", "[REDACTED:EMAIL] (2)"]);
+    let mut now = there.clone();
+    now.payload["seats"]["[REDACTED:EMAIL] (2)"] = json!("fourth");
+    now.payload["seats"]["dave"] = json!("fifth");
+    let came = Said::followed(&own, &there, &now).unwrap();
+    assert_eq!(
+        came.said.payload["seats"],
+        json!({ MAIL: "first", "carol": "second", "bob@example.test": "fourth", "dave": "fifth" })
+    );
+    assert!(!came.gave_way);
+}
+
+// ---- back on the computer it was written on ----------------------------------------------------
+
+/// One file can be named in more than one way. Whoever wrote a line finds it as it was.
+#[test]
+fn what_nobody_touched_is_spelled_as_its_owner_spelled_it() {
+    let own = said("document", json!({
+        "content": "![a](clarp-media://asset/asset_a)\n![a](/media/asset_a)\n[b](https://studio.example:7799/media/asset_b)\nEnd\n",
+        "cover": "clarp-media://asset/asset_a",
+    }));
+    let there = own.with_files(&mut |named| match named {
+        Named::Here(id) => Some(format!("/v1/media/med_{}", &id[6..])),
+        _ => None,
+    });
+    assert_eq!(there.text.as_deref(), Some("![a](/v1/media/med_a)\n![a](/v1/media/med_a)\n[b](/v1/media/med_b)\nEnd\n"));
+    let mut name = |named: Named<'_>| match named {
+        Named::There(id) => Some(format!("/media/asset_{}", id.trim_start_matches("med_"))),
+        _ => None,
+    };
+    assert_eq!(there.written_as(&own, &there, &mut name), own);
+
+    // What somebody else wrote names its files the plain way, and so does a line that was changed.
+    let text = there.text.clone().unwrap().replace("End", "![c](/v1/media/med_c), says bob");
+    let now = Said { text: Some(text.replace("[b]", "[B]")), ..there.clone() };
+    let back = now.written_as(&own, &there, &mut name);
+    assert_eq!(
+        back.text.as_deref(),
+        Some("![a](clarp-media://asset/asset_a)\n![a](/media/asset_a)\n[B](/media/asset_b)\n![c](/media/asset_c), says bob\n")
+    );
+    assert_eq!(back.payload, own.payload);
+}
+
+/// A server that keeps no kind and no fields answers with what it does keep.
+#[test]
+fn what_an_older_server_does_not_tell_is_as_it_was_sent() {
+    let older = |said: &Said, revision: u64| {
+        let mut there = said.to_wire();
+        for name in ["artifact_kind", "payload", "version_label"] {
+            there.remove(name);
+        }
+        there.insert("revision".to_owned(), json!(revision));
+        there
+    };
+    for sent in every_kind() {
+        let there = Value::Object(older(&sent, 1));
+        assert_eq!(Said::read_over(&sent, &there).unwrap().said, sent, "{there}");
+    }
+    // Others there changed the text, or the title.
+    let sent = document("One\n");
+    let mut there = older(&sent, 2);
+    there.insert("content".to_owned(), json!("One\nTwo\n"));
+    there.insert("title".to_owned(), json!("Better"));
+    let now = Said::read_over(&sent, &Value::Object(there)).unwrap().said;
+    assert_eq!(now, Said { title: "Better".into(), ..document("One\nTwo\n") });
+    // Or put another file there: nothing that was said of the one before is said of it.
+    let mut there = older(&podcast(), 2);
+    there.insert("media_id".to_owned(), json!("med_other"));
+    let now = Said::read_over(&podcast(), &Value::Object(there)).unwrap().said;
+    assert_eq!(now.payload["url"], "/v1/media/med_other");
+    assert!(!now.payload.contains_key("chapters"), "{now:?}");
+    // One that does keep them is believed.
+    let mut there = document("One\n").to_wire();
+    there.insert("payload".to_owned(), json!({}));
+    let now = Said::read_over(&sent, &Value::Object(there)).unwrap().said;
+    assert!(now.payload.is_empty());
 }
 
 /// Numbers that look like chance and are the same in every run.

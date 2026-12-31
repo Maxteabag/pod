@@ -8,6 +8,7 @@ pub mod cases;
 pub mod crypto;
 pub mod egress;
 pub mod gate;
+pub mod link;
 pub mod merge;
 pub mod model;
 pub mod policy;
@@ -25,8 +26,10 @@ pub use egress::{EgressDlpResult, Scrub, scrub_all_but_contact_details, scrub_eg
 pub use gate::{Asked, OwnerRequest, RoomAction, RoomAnswer, Verdict, artifact_id, room_file_name};
 pub use model::{
     BundleFetchOutcome, ModelProfile, OrgConfig, OrgError, OrgMcpServer, OrgRule, OrgSkill,
+    OwnerDecides,
     PolicyBundle, RoutingPolicy,
 };
+pub use link::{Begun, Conflict as Apart, OrgLink, Pending, Role, State as LinkState, Upload};
 pub use policy::{EffectivePolicy, ToolDecision};
 pub use room::{
     DEFAULT_MAX_HOPS, Heard, NotTaken, Quiet, RoomMemory, RoomMessage, Seat, Stopped, StoppedBy,
@@ -42,6 +45,9 @@ pub use sync::{Asking, Conflict, Held, OrgSync, Push};
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod egress_tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod link_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod merge_tests;

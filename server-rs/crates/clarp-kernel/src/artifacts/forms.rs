@@ -50,6 +50,10 @@ fn has_prefix(id: &str, prefix: &str) -> bool {
 /// request that was wrong (400), the others as one that cannot be now (409).
 pub const READ_ONLY: &str = "read-only report; it does not accept answers";
 
+/// What answers are refused with to a form that others in an organization changed.
+pub const CHANGED_BY_OTHERS: &str =
+    "others in the organization changed this form; it does not accept answers";
+
 /// The most a user's answers may weigh, written out.
 const ANSWERS_MAX: usize = 131_072;
 
@@ -267,6 +271,10 @@ impl ArtifactBook {
         };
         if form.payload.get("read_only") == Some(&Value::Bool(true)) {
             return refuse(READ_ONLY);
+        }
+        // What a page sends is the word of its user, and others wrote this one.
+        if form.there.is_some() {
+            return refuse(CHANGED_BY_OTHERS);
         }
         if self.was_taken_back(&sent.submission_id) {
             return refuse(TAKEN_BACK);

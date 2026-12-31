@@ -1,5 +1,7 @@
 //! Streaming wire serialization, list slimming, and TTL estimation for library rows.
 
+use std::borrow::Cow;
+
 use super::*;
 
 pub(super) const LIBRARY_CACHE_MAX: usize = 8;
@@ -115,8 +117,8 @@ impl Serialize for WireArtifactRow<'_> {
         if !self.artifact.version_label.is_empty() {
             map.serialize_entry("version_label", &self.artifact.version_label)?;
         }
-        if let Some(sync) = &self.artifact.org_sync {
-            map.serialize_entry(clarp_kernel::artifacts::ORG_SYNC, sync)?;
+        if let Some(link) = self.artifact.link() {
+            map.serialize_entry(clarp_kernel::artifacts::ORG_SYNC, &link)?;
         }
         if self.artifact.kind == clarp_artifacts::native_ui::KIND {
             if self.representation.is_empty() {
@@ -282,6 +284,8 @@ pub(super) struct PreparedArtifact {
     pub(super) member: Arc<Member>,
     pub(super) view: Arc<View>,
     pub(super) artifact_id: String,
+    /// What is shown of it, where that is not what the book has: others had a part in it.
+    pub(super) shown: Option<Box<Artifact>>,
     pub(super) page_content: Option<Arc<String>>,
     pub(super) page_lost: bool,
     pub(super) library_name: Option<String>,
@@ -291,8 +295,27 @@ pub(super) struct PreparedArtifact {
 }
 
 impl PreparedArtifact {
+    pub(super) fn of(member: &Arc<Member>, view: &Arc<View>, artifact: Cow<'_, Artifact>) -> Self {
+        Self {
+            member: Arc::clone(member),
+            view: Arc::clone(view),
+            artifact_id: artifact.artifact_id.clone(),
+            shown: match artifact {
+                Cow::Borrowed(_) => None,
+                Cow::Owned(shown) => Some(Box::new(shown)),
+            },
+            page_content: None,
+            page_lost: false,
+            library_name: None,
+            attention_bucket: None,
+            hydrated_plan: None,
+            playback: None,
+        }
+    }
+
     pub(super) fn artifact(&self) -> Option<&Artifact> {
-        self.view.books.artifacts.any(&self.artifact_id)
+        let kept = || self.view.books.artifacts.any(&self.artifact_id);
+        self.shown.as_deref().or_else(kept)
     }
 }
 

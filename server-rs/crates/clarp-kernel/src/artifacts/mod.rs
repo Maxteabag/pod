@@ -40,6 +40,7 @@ pub mod history;
 pub mod moved;
 pub mod render_spec;
 pub mod reports;
+pub mod shared;
 pub mod updates;
 pub mod voice_match;
 
@@ -331,10 +332,14 @@ pub struct Artifact {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source_trace_id: String,
     /// Where it is shared in an organization, and what was last sent there: the Host's to read
-    /// and to write (`clarp_org::OrgSync`). It is nothing the artifact says: when the artifact
+    /// and to write (`clarp_org::OrgLink`). It is nothing the artifact says: when the artifact
     /// last changed stays what it was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub org_sync: Option<Value>,
+    /// What is shown to its owner in place of its own fields, where others in that organization
+    /// had a part in it ([`shared`]). No agent is given it as what the artifact says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub there: Option<Box<shared::There>>,
 }
 
 fn is_nought(number: &u64) -> bool {

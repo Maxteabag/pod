@@ -3,6 +3,7 @@
 
 use axum::http::{HeaderMap, StatusCode};
 use clarp_kernel::artifacts::history::Author;
+use clarp_kernel::artifacts::shared::Side;
 
 use crate::edge::{ApiError, App, Principal, turn_of};
 use crate::tools::ToolCall;
@@ -35,6 +36,14 @@ impl<'a> Writer<'a> {
             turn,
             tools: !owner,
             person: owner && turn.is_none(),
+        }
+    }
+
+    /// What of an artifact it is answered with.
+    pub(crate) fn side(self) -> Side {
+        match self.person {
+            true => Side::Owner,
+            false => Side::Agent,
         }
     }
 

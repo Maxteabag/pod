@@ -7,14 +7,18 @@
 //! revision; a request to the user is as open or as answered as it was, and an answer that still
 //! waited to be told to its agent is told here; pages and earlier payloads are kept beside the
 //! log like any others. The files it names come after it.
+//!
+//! What others in an organization made of one is shown to its owner here as it was there, and
+//! stays apart from what the artifact says itself ([`super::shared`]).
 
 use std::collections::BTreeSet;
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use super::decisions::{Decision, Delivery};
-use super::history::{self, Author, Blob, Fresh, RevisionRecord};
+use super::history::{self, Author, Blob, Fresh, InOrg, RevisionRecord};
 use super::reports::{self, Page};
+use super::shared::{Says, There};
 use super::{Artifact, ArtifactBook, Maker, Refused, STATUSES, TYPES, refuse, valid_id};
 
 /// An artifact that arrived: as it is kept, what it was, and the pages to keep beside the log
@@ -120,16 +124,33 @@ fn brought(
     }
 }
 
-/// What an artifact was on the Host it came from, the oldest first, with its pages. A Host that
-/// numbered its revisions gave their numbers, and they are kept: links and answers name them. An
-/// older one gave them in the order it lists them in, and they are counted in it.
+/// The number another Host gave a revision; 0 where it kept none.
+fn number(shown: &Value) -> u64 {
+    shown.get("revision").and_then(Value::as_u64).unwrap_or(0)
+}
+
+/// Who made a revision in the organization its artifact was shared with, and its number there.
+fn in_org(shown: &Value) -> Option<InOrg> {
+    // The link it had there does not come along, so neither does which artifact it was.
+    let org = InOrg {
+        artifact_id: String::new(),
+        revision: shown.get("org_revision").and_then(Value::as_u64).unwrap_or(0),
+        user_id: text(shown, "updated_by"),
+        name: text(shown, "updated_by_name"),
+        agent: text(shown, "updated_by_agent"),
+    };
+    (org != InOrg::default()).then_some(org)
+}
+
+/// What an artifact of this kind was on the Host it came from, the oldest first, with its pages.
+/// A Host that numbered its revisions gave their numbers, and they are kept: links and answers
+/// name them. An older one gave them in the order it lists them in, and they are counted in it.
 fn was(
     artifact_id: &str,
     kind: &str,
     given: &[Value],
     pages: &mut Vec<String>,
 ) -> Result<Vec<Fresh>, Refused> {
-    let number = |shown: &Value| shown.get("revision").and_then(Value::as_u64).unwrap_or(0);
     let mut given: Vec<&Value> = given.iter().collect();
     given.sort_by_cached_key(|shown| {
         let at = whole(shown, "created_at").unwrap_or(0);
@@ -140,6 +161,8 @@ fn was(
         let Some(payload) = shown.get("payload").and_then(Value::as_object) else {
             continue;
         };
+        let another = Some(text(shown, "type")).filter(|its| !its.is_empty() && its != kind);
+        let kind = another.as_deref().unwrap_or(kind);
         let (payload, content) = brought(kind, Some(payload))?;
         // A page that did not come is not taken for an empty one.
         if kind == "html_form" && content.is_none() {
@@ -166,6 +189,9 @@ fn was(
             body: Blob::of(&body),
             page: content.as_deref().map(Page::of),
             files: files.into_iter().collect(),
+            org: in_org(shown),
+            others: truth(shown, "others"),
+            kind: another,
         };
         pages.extend(content);
         was.push(Fresh {
@@ -177,6 +203,50 @@ fn was(
         });
     }
     Ok(was)
+}
+
+/// An artifact that its Host showed with what others made of it: that is what its owner is shown
+/// here too, and the artifact itself says what it last said without them.
+fn apart(shown: Artifact, kind: &str, revisions: &[Fresh]) -> Artifact {
+    let own = revisions.iter().rfind(|one| !one.record.revision.others);
+    let own = own.and_then(|one| {
+        let payload = history::payload_of(&one.body)?;
+        Some((&one.record.revision, payload))
+    });
+    let (says, number) = match own {
+        Some((revision, payload)) => {
+            let says = Says {
+                kind: kind.to_owned(),
+                title: revision.title.clone(),
+                summary: revision.summary.clone(),
+                version_label: revision.version_label.clone(),
+                payload,
+                page: revision.page.clone(),
+            };
+            (says, revision.number)
+        }
+        // Nobody else's words are taken for the agent's own, also where its own are gone.
+        None => {
+            let gone = "What this artifact said before others changed it did not come along.";
+            let payload = json!({ "content": gone });
+            let says = Says {
+                kind: "document".to_owned(),
+                title: "Shared artifact".to_owned(),
+                payload: payload.as_object().cloned().unwrap_or_default(),
+                ..Says::default()
+            };
+            (says, 1)
+        }
+    };
+    let there = There {
+        says: shown.says_itself(),
+        revision: shown.revision,
+    };
+    Artifact {
+        revision: number,
+        there: Some(Box::new(there)),
+        ..shown.saying(says)
+    }
 }
 
 impl ArtifactBook {
@@ -218,8 +288,15 @@ impl ArtifactBook {
             false => content.as_deref().map(Page::of),
         };
         let mut pages: Vec<String> = content.into_iter().collect();
-        let revisions = if history::keeps_history(&kind) {
-            was(&artifact_id, &kind, revisions, &mut pages)?
+        // What others made of an artifact may be shown as another kind than it has itself.
+        let itself = |row: &&Value| !truth(row, "others");
+        let own = revisions.iter().filter(itself).max_by_key(|row| number(row));
+        let own_kind = own
+            .map(|row| text(row, "type"))
+            .filter(|kind| TYPES.contains(&kind.as_str()))
+            .unwrap_or_else(|| kind.clone());
+        let revisions = if history::keeps_history(&own_kind) {
+            was(&artifact_id, &own_kind, revisions, &mut pages)?
         } else {
             Vec::new()
         };
@@ -268,6 +345,12 @@ impl ArtifactBook {
             // Where it was shared is that Host's to keep up to date: this one may belong to no
             // organization at all.
             org_sync: None,
+            there: None,
+        };
+        let last = revisions.iter().rfind(|one| one.record.revision.number <= artifact.revision);
+        let artifact = match last {
+            Some(last) if last.record.revision.others => apart(artifact, &own_kind, &revisions),
+            _ => artifact,
         };
         Ok(Arrived {
             artifact,

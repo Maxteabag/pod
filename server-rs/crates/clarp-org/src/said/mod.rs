@@ -9,6 +9,7 @@
 //! texts before they leave is [`Said::scrubbed`], and [`Said::followed`] brings what others made
 //! of a scrubbed text to the owner's own, which has everything in it.
 
+mod again;
 mod files;
 mod followed;
 mod html;
@@ -317,6 +318,30 @@ impl Said {
             more.retain(|name, _| !OF_THE_MAKER.contains(&name.as_str()));
         }
         without_bare_names(&mut self.payload);
+        self
+    }
+
+    /// The same with what [`Said::for_others`] left out of it, as `own` has it. What was said of
+    /// another file than the one it is now is left out.
+    #[must_use]
+    pub fn with_makers(mut self, own: &Self) -> Self {
+        if self.payload.get("url") != own.payload.get("url") {
+            return self;
+        }
+        let makers = |fields: &Map<String, Value>| {
+            let known = fields.iter().filter(|(name, _)| OF_THE_MAKER.contains(&name.as_str()));
+            known.map(|(name, value)| (name.clone(), value.clone())).collect::<Vec<_>>()
+        };
+        for (name, value) in makers(&own.payload) {
+            self.payload.entry(name).or_insert(value);
+        }
+        if let (Some(Value::Object(more)), Some(Value::Object(owns))) =
+            (self.payload.get_mut("metadata"), own.payload.get("metadata"))
+        {
+            for (name, value) in makers(owns) {
+                more.entry(name).or_insert(value);
+            }
+        }
         self
     }
 

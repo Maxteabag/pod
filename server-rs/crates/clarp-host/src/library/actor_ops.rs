@@ -235,6 +235,14 @@ pub fn carry_out(
             let word = tells.then(|| ended.word_for(&record.session)).flatten();
             return handoff_ended(actor, record, (artifact_id, ended), word, outs, now);
         }
+        Want::Linked {
+            artifact_id,
+            linked,
+            texts,
+        } => {
+            let told = (artifact_id.as_str(), linked.as_ref(), texts.as_slice());
+            return became_there(actor, record, told, pages, outs, now);
+        }
         _ => {}
     }
     let maker = Maker {
@@ -282,9 +290,9 @@ pub fn carry_out(
             }
             Want::Create {
                 new,
+                by,
                 taken_elsewhere,
                 live_elsewhere,
-                ..
             } => {
                 let mut ctx = Ctx {
                     now_ms: now,
@@ -295,7 +303,8 @@ pub fn carry_out(
                     page: &page,
                     body: &body,
                 };
-                made(book.create(maker, new, &mut ctx))
+                let read = sides::ground(book, new.artifact_id.trim(), by);
+                made(read.create(maker, new, &mut ctx))
             }
             Want::Request(ask, _) | Want::GoalQuestion(ask) => {
                 // Close the gap between the observer's last read and this actor command.
@@ -355,6 +364,7 @@ pub fn carry_out(
                 let said = if valid {
                     Ok(Done {
                         artifact: Value::Null,
+                        shown: None,
                         changed: false,
                         delivery_pending: false,
                         receipt: None,
@@ -403,11 +413,12 @@ pub fn carry_out(
                     page: &page,
                     body: &body,
                 };
-                let next = book
+                let read = sides::ground(book, artifact_id, &edit.by);
+                let next = read
                     .still_at(artifact_id, edit.expected)
-                    .and_then(|()| book.update(artifact_id, data, &mut ctx));
+                    .and_then(|()| read.update(artifact_id, data, &mut ctx));
                 made(next.map(|next| match edit.published {
-                    true => book.unless_said(next),
+                    true => read.unless_said(next),
                     false => next,
                 }))
             }
@@ -464,7 +475,10 @@ pub fn carry_out(
                 expected_revision,
             } => changed(book.dismiss(decision_id, *expected_revision, now)),
             // Carried out above, where the agent's queue can be changed.
-            Want::Undo { .. } | Want::TakeBack { .. } | Want::EndHandoff { .. } => Err(Refused {
+            Want::Undo { .. }
+            | Want::TakeBack { .. }
+            | Want::EndHandoff { .. }
+            | Want::Linked { .. } => Err(Refused {
                 why: Why::Value,
                 message: "this is carried out apart".to_string(),
             }),
@@ -490,9 +504,6 @@ pub fn carry_out(
                 artifact_id,
                 pinned,
             } => changed(book.pin(artifact_id, *pinned, now)),
-            Want::OrgSync { artifact_id, sync } => {
-                changed(book.org_synced(artifact_id, sync.clone()))
-            }
             // Answers that came before under their id are answered as they were: two that
             // were sent at once come here one after the other.
             Want::Submit { artifact_id, sent } => match book.submission(&sent.submission_id) {
@@ -565,18 +576,25 @@ pub fn carry_out(
             });
         }
     };
-    // A report's page is kept before the report is written: what the log says of a report
-    // never names a page that is not there.
-    if let Some((named, content)) = &page {
-        pages
-            .put(&named.blob(), content.as_bytes())
-            .map_err(|error| ActorError::Io(format!("a report's page was not kept: {error}")))?;
+    let change = change_of(want);
+    let mut texts: Vec<(Page, String)> = page.into_iter().collect();
+    // What is restored has both its sides already.
+    if changed && change.restored_from.is_none() {
+        let read = |page: &Page| kept_page(pages, page);
+        let made = (artifact, texts.pop());
+        (artifact, texts) =
+            sides::both(actor.artifacts(), made.0, made.1, change.by, &read, now);
     }
+    keep_pages(pages, &texts)?;
     let mut revisions = Vec::new();
     if changed {
+        let one = match texts.as_slice() {
+            [(page, content)] if artifact.page.as_ref() == Some(page) => Some(content.as_str()),
+            _ => None,
+        };
         let change = Change {
-            page: page.as_ref().map(|(_, content)| content.as_str()),
-            ..change_of(want)
+            page: one,
+            ..change
         };
         revisions = chronicled(actor, &mut artifact, &change, pages)?;
     }
@@ -614,20 +632,73 @@ pub fn carry_out(
         }
     }
     // The artifact is shown as the change left it; then an answer is told to its agent.
-    let shown = artifact.public(&record.persona, actor.goals(), now);
+    let mut done = Done::of(&artifact, record, actor.goals(), now);
     outs.extend(settle(actor, now)?);
     let delivery_pending = actor
         .artifacts()
         .any(&artifact.artifact_id)
         .and_then(|artifact| artifact.decision.as_ref())
         .is_some_and(decisions::Decision::delivery_pending);
+    (done.changed, done.delivery_pending, done.receipt) = (changed, delivery_pending, receipt);
     Ok(Carried {
-        said: Ok(Done {
-            artifact: shown,
-            changed,
-            delivery_pending,
-            receipt,
-        }),
+        said: Ok(done),
+        outs,
+        taken_back: None,
+    })
+}
+
+/// Keeps the pages of reports before anything that names them is written: what the log says of a
+/// report never names a page that is not there.
+fn keep_pages(blobs: &dyn Blobs, texts: &[(Page, String)]) -> Result<(), ActorError> {
+    for (named, content) in texts {
+        blobs
+            .put(&named.blob(), content.as_bytes())
+            .map_err(|error| ActorError::Io(format!("a report's page was not kept: {error}")))?;
+    }
+    Ok(())
+}
+
+/// Writes down what became of an artifact in the organization it is shared with, in one append:
+/// what others made there, the numbers revisions have there, and how the two stand now.
+fn became_there(
+    actor: &mut Actor,
+    record: &AgentRecord,
+    (artifact_id, linked, texts): (&str, &Linked, &[(Page, String)]),
+    blobs: &dyn Blobs,
+    mut outs: Vec<Outputs>,
+    now: i64,
+) -> Result<Carried, ActorError> {
+    let read = |page: &Page| {
+        let new = texts.iter().find(|(new, _)| new == page);
+        new.map(|(_, text)| text.clone()).or_else(|| kept_page(blobs, page))
+    };
+    let book = actor.artifacts();
+    let written = book.linked(artifact_id, linked, now, actor.media(), &read);
+    let written = match written {
+        Ok(written) => written,
+        Err(refused) => {
+            return Ok(Carried {
+                said: Err(refused),
+                outs,
+                taken_back: None,
+            });
+        }
+    };
+    let changed = book.get(artifact_id) != Some(&written.artifact) || written.marked.is_some();
+    if changed {
+        keep_pages(blobs, texts)?;
+        let mut revisions = kept_revisions(written.fresh, blobs)?;
+        revisions.extend(written.marked);
+        let artifacts = [written.artifact.clone()];
+        let news = Kept {
+            revisions: &revisions,
+            ..kept(&artifacts)
+        };
+        outs.push(actor.keep(&news, now)?);
+    }
+    let done = Done::of(&written.artifact, record, actor.goals(), now);
+    Ok(Carried {
+        said: Ok(Done { changed, ..done }),
         outs,
         taken_back: None,
     })
@@ -672,10 +743,8 @@ fn handoff_ended(
     }
     Ok(Carried {
         said: Ok(Done {
-            artifact: card.public(&record.persona, actor.goals(), now),
             changed,
-            delivery_pending: false,
-            receipt: None,
+            ..Done::of(&card, record, actor.goals(), now)
         }),
         outs,
         taken_back: None,
@@ -733,13 +802,10 @@ fn reopened(
     } else if changed {
         outs.push(actor.keep(&records, now)?);
     }
-    let shown = artifact.public(&record.persona, actor.goals(), now);
     Ok(Carried {
         said: Ok(Done {
-            artifact: shown,
             changed,
-            delivery_pending: false,
-            receipt: None,
+            ..Done::of(&artifact, record, actor.goals(), now)
         }),
         outs,
         taken_back,

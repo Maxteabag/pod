@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
+use super::chapters::Files;
 use super::{
     Artifact, ArtifactBook, Ctx, Made, Maker, New, Opening, Refused, answers, applied, payload_as,
     refuse, require_payload, status_asked,
@@ -460,7 +461,7 @@ pub(crate) fn revised(
         let version = format!("revision-{}", (ctx.token_hex)(16));
         payload.insert("version".to_string(), Value::String(version));
     }
-    require_payload("html_form", &payload, ctx.published)?;
+    require_payload("html_form", &payload, Files::Published(ctx.published))?;
     let content = payload
         .get("content")
         .and_then(Value::as_str)

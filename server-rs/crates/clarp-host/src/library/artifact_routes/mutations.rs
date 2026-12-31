@@ -478,8 +478,9 @@ pub(in crate::library) async fn changed_as(
         // The pictures that were kept for its sake.
         crate::media_manage::let_go_unshown(app).await;
     }
-    let artifact = shown(app, done.artifact, "", capable).await;
-    Ok(json!({ "artifact": artifact, "changed": done.changed }))
+    let changed = done.changed;
+    let artifact = shown(app, done.row(writer.side()), "", capable).await;
+    Ok(json!({ "artifact": artifact, "changed": changed }))
 }
 
 fn missing() -> ApiError {

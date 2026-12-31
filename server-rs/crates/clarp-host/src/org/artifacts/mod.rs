@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use clarp_kernel::artifacts::Artifact;
+use clarp_kernel::artifacts::shared::Linked;
 use clarp_kernel::conversation::Message;
 use clarp_kernel::turn::{Admission, Origin};
 use clarp_org::{Asking, Held, OrgSync, Push};
@@ -362,9 +363,13 @@ impl Shared {
     async fn keep(&self, sync: Option<&OrgSync>) -> Result<(), OrgRefusal> {
         let sync = sync.map(serde_json::to_value).transpose();
         let sync = sync.map_err(|why| OrgRefusal::new(500, "not_kept", why.to_string()))?;
-        let want = Want::OrgSync {
+        let want = Want::Linked {
             artifact_id: self.artifact.artifact_id.clone(),
-            sync,
+            linked: Box::new(Linked {
+                link: sync,
+                ..Linked::default()
+            }),
+            texts: Vec::new(),
         };
         let done = self.member.agent.artifact(want).await?;
         done.map_err(|_| no_such_artifact()).map(|_| ())

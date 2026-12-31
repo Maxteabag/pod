@@ -1,27 +1,32 @@
 //! Library selection and per-Host response caches.
 
+use std::borrow::Cow;
+
 use super::*;
 
-type Listed<'a> = (&'a Arc<Member>, &'a Arc<View>, &'a Artifact);
+type Listed<'a> = (&'a Arc<Member>, &'a Arc<View>, Cow<'a, Artifact>);
 
 /// Share GET /artifacts visibility and ordering. In-process searches can
 /// filter before taking a result limit without materializing HTTP pages.
+/// `side`: for whom what others in an organization made is left out.
 fn matching_artifacts<'a>(
     fleet: &'a Fleet,
     listing: &Listing,
     reader: &crate::bound_privacy::Reader,
+    side: Side,
     matches: impl Fn(&Artifact) -> bool,
 ) -> Vec<Listed<'a>> {
     let matches = &matches;
     let needle_owned = listing.search.to_lowercase();
     let needle = needle_owned.as_str();
-    let mut found: Vec<(&Arc<Member>, &Arc<View>, &Artifact)> = fleet
+    let mut found: Vec<Listed<'a>> = fleet
         .0
         .iter()
         .flat_map(|(member, view)| {
             view.books
                 .artifacts
                 .artifacts()
+                .map(move |artifact| artifact.for_side(side))
                 .filter(move |artifact| {
                     artifact_is_listed(artifact)
                         && (if artifact.in_custom_library() {
@@ -60,6 +65,7 @@ fn matching_artifacts<'a>(
     found
 }
 
+/// What a model or an agent's command looks through: never what others in an organization wrote.
 pub(crate) fn search_readable(
     app: &App,
     reader: &crate::bound_privacy::Reader,
@@ -76,10 +82,10 @@ pub(crate) fn search_readable(
         session: session.into(),
         ..Listing::default()
     };
-    matching_artifacts(&fleet, &listing, reader, matches)
+    matching_artifacts(&fleet, &listing, reader, Side::Agent, matches)
         .into_iter()
         .take(limit)
-        .map(|(_, _, artifact)| project(artifact))
+        .map(|(_, _, artifact)| project(&artifact))
         .collect()
 }
 
@@ -88,24 +94,14 @@ pub(super) fn select_artifacts(
     listing: &Listing,
     reader: &crate::bound_privacy::Reader,
 ) -> Vec<PreparedArtifact> {
-    let found = matching_artifacts(fleet, listing, reader, |_| true);
+    let found = matching_artifacts(fleet, listing, reader, side_of(reader), |_| true);
     let limit = usize::try_from(listing.limit.clamp(1, 500)).unwrap_or(1);
     let offset = usize::try_from(listing.offset.max(0)).unwrap_or(0);
     found
         .into_iter()
         .skip(offset)
         .take(limit)
-        .map(|(member, view, artifact)| PreparedArtifact {
-            member: Arc::clone(member),
-            view: Arc::clone(view),
-            artifact_id: artifact.artifact_id.clone(),
-            page_content: None,
-            page_lost: false,
-            library_name: None,
-            attention_bucket: None,
-            hydrated_plan: None,
-            playback: None,
-        })
+        .map(|(member, view, artifact)| PreparedArtifact::of(member, view, artifact))
         .collect()
 }
 
@@ -139,16 +135,8 @@ pub(super) fn select_pinned(
     found
         .into_iter()
         .take(usize::try_from(limit.clamp(1, 500)).unwrap_or(1))
-        .map(|(member, view, artifact, _)| PreparedArtifact {
-            member: Arc::clone(member),
-            view: Arc::clone(view),
-            artifact_id: artifact.artifact_id.clone(),
-            page_content: None,
-            page_lost: false,
-            library_name: None,
-            attention_bucket: None,
-            hydrated_plan: None,
-            playback: None,
+        .map(|(member, view, artifact, _)| {
+            PreparedArtifact::of(member, view, artifact.for_side(side_of(reader)))
         })
         .collect()
 }

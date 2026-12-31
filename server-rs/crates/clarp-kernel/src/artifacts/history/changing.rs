@@ -5,18 +5,20 @@ use std::collections::{BTreeMap, BTreeSet};
 use clarp_artifacts::native_ui;
 use serde_json::{Map, Value, json};
 
+use super::super::shared::{Says, There};
 use super::super::{Artifact, ArtifactBook, Ctx, Made, Refused, chapters, refuse, render_spec};
 use super::{
-    Author, Change, Fresh, NOT_RESTORABLE, Page, REVISION_NOT_FOUND, REVISION_NOT_KEPT, Revision,
-    RevisionRecord, changed_since, files_in, files_named, keeps_history, refusal, written,
+    Author, Change, Fresh, NOT_RESTORABLE, Page, Past, REVISION_NOT_FOUND, REVISION_NOT_KEPT,
+    Revision, RevisionRecord, changed_since, files_in, files_of, files_named, keeps_history,
+    refusal, written,
 };
 use crate::media::MediaBook;
 
 impl ArtifactBook {
-    /// Writes down what a change makes of an artifact's history: gives `after` the number of the
-    /// revision it shows, and answers the revisions that are to be kept with it. None for a change
-    /// that says nothing new. What was not written down before comes first: what an older Host
-    /// kept, and what nobody did.
+    /// Writes down what a change makes of an artifact's history: gives `after` the numbers of the
+    /// revisions it shows, and answers the revisions that are to be kept with it. None for a
+    /// change that says nothing new. What was not written down before comes first: what an older
+    /// Host kept, and what nobody did.
     pub fn chronicle(
         &self,
         after: &mut Artifact,
@@ -29,72 +31,102 @@ impl ArtifactBook {
         }
         let before = self.any(&after.artifact_id);
         let publishes = change.published || change.restored_from.is_some();
-        if before.is_some_and(|before| before.says(after, publishes)) {
+        let itself = before.is_none_or(|before| !before.says(after, publishes));
+        let shown = before
+            .is_none_or(|before| !before.as_shown().says(&after.as_shown(), publishes));
+        if !itself && !shown {
             return Vec::new();
         }
-        let files = |payload: &Map<String, Value>, page: Option<&str>| {
-            let mut found = BTreeSet::new();
-            let known = |id: &str| published.get(id).is_some();
-            for value in payload.values() {
-                files_named(value, &known, &mut found);
-            }
-            if let Some(page) = page {
-                files_in(page, &known, &mut found);
-            }
-            found.into_iter().collect::<Vec<_>>()
+        let files = |payload: &Map<String, Value>, kept: Option<&Page>| {
+            files_of(payload, kept.and_then(page).as_deref(), published)
         };
-        let mut fresh = Vec::new();
-        let mut keep = |revision: Revision, body: Vec<u8>| {
+        let (mut fresh, mut last) = match before {
+            // The live data of a layout is lost only by a change that brings other data.
+            Some(before) => {
+                let live = before.kind == native_ui::KIND
+                    && before.payload.get("data") == after.payload.get("data");
+                self.unwritten(before, live, &files)
+            }
+            None => (Vec::new(), 0),
+        };
+        let kind = after.kind.clone();
+        let mut write = |says: &Artifact, others: bool, files: Vec<String>| {
+            last += 1;
+            let (mut revision, body) = says.as_revision(last, change, files);
+            revision.others = others;
+            revision.kind = (says.kind != kind).then(|| says.kind.clone());
             fresh.push(Fresh {
                 record: RevisionRecord {
-                    artifact_id: after.artifact_id.clone(),
+                    artifact_id: says.artifact_id.clone(),
                     revision,
                 },
                 body,
             });
+            last
         };
-        let mut last = 0;
-        if let Some(before) = before {
-            let past = self.past(before);
-            for past in &past {
-                last = past.revision.number;
-                if let Some(here) = past.here {
-                    let mut revision = past.revision.clone().into_owned();
-                    let kept = revision.page.as_ref().and_then(page);
-                    revision.files = files(here, kept.as_deref());
-                    keep(revision, written(here));
-                }
-            }
-            // What it said since then is lost when this change replaces it, so it is kept too. The
-            // live data of a layout is lost only by a change that brings other data.
-            let told = past.last().is_some_and(|last| before.is_told_by(&last.revision));
-            let live = before.kind == native_ui::KIND
-                && before.payload.get("data") == after.payload.get("data");
-            if !told && !live {
-                last += 1;
-                let nobody = Change {
-                    by: &Author::Unknown,
-                    restored_from: None,
-                    published: false,
-                    page: None,
-                };
-                let kept = before.page.as_ref().and_then(page);
-                let files = files(&before.payload, kept.as_deref());
-                let (revision, body) = before.as_revision(last, &nobody, files);
-                keep(revision, body);
+        // What others had a part in comes last: it is what is shown.
+        if itself || after.there.is_none() {
+            let named = match change.page {
+                Some(content) => files_of(&after.payload, Some(content), published),
+                None => files(&after.payload, after.page.as_ref()),
+            };
+            after.revision = write(after, false, named);
+        }
+        if after.there.is_some() {
+            let shown = after.as_shown().into_owned();
+            let named = files(&shown.payload, shown.page.as_ref());
+            let number = write(&shown, true, named);
+            if let Some(there) = &mut after.there {
+                there.revision = number;
             }
         }
-        let number = last + 1;
-        let kept = match change.page {
-            Some(_) => None,
-            None => after.page.as_ref().and_then(page),
-        };
-        let files = files(&after.payload, change.page.or(kept.as_deref()));
-        let (revision, body) = after.as_revision(number, change, files);
-        keep(revision, body);
-        after.revision = number;
         after.revisions = Vec::new();
         fresh
+    }
+
+    /// The revisions of an artifact that no row tells yet, and the number of the last one it
+    /// has: what an older Host kept, and what the artifact said since the last row. `lasts`: that
+    /// is not lost by what comes now. `files` finds the files a payload and its page name.
+    pub(in crate::artifacts) fn unwritten(
+        &self,
+        before: &Artifact,
+        lasts: bool,
+        files: &dyn Fn(&Map<String, Value>, Option<&Page>) -> Vec<String>,
+    ) -> (Vec<Fresh>, u64) {
+        let mut fresh = Vec::new();
+        let mut last = 0;
+        let mut keep = |mut revision: Revision, payload: &Map<String, Value>| {
+            revision.files = files(payload, revision.page.as_ref());
+            fresh.push(Fresh {
+                record: RevisionRecord {
+                    artifact_id: before.artifact_id.clone(),
+                    revision,
+                },
+                body: written(payload),
+            });
+        };
+        let past = self.past(before);
+        for past in &past {
+            last = past.revision.number;
+            if let Some(here) = past.here {
+                keep(past.revision.clone().into_owned(), here);
+            }
+        }
+        // What it said since then is lost when a change replaces it, so it is kept too.
+        let shown = before.as_shown();
+        let told = past.last().is_some_and(|last| shown.is_told_by(&last.revision));
+        if !told && !lasts {
+            last += 1;
+            let nobody = Change {
+                by: &Author::Unknown,
+                restored_from: None,
+                published: false,
+                page: None,
+            };
+            let (revision, _) = before.as_revision(last, &nobody, Vec::new());
+            keep(revision, &before.payload);
+        }
+        (fresh, last)
     }
 
     /// What publishing a version comes to: one that says what the artifact says already changes
@@ -141,44 +173,31 @@ impl ArtifactBook {
         }
         self.still_at(artifact_id, expected)?;
         let past = self.past(current);
-        let Some(found) = past.iter().find(|past| past.revision.number == number) else {
+        let Some(found) = past.iter().rfind(|past| past.revision.number == number) else {
             return no(
                 REVISION_NOT_FOUND,
                 format!("the artifact has no revision {number}"),
             );
         };
-        let revision = &found.revision;
-        let lost = |what: &str| {
-            no(
-                REVISION_NOT_KEPT,
-                format!("{what} of revision {number} is not kept on this computer"),
-            )
+        // What others had a part in stood beside what the artifact said itself then.
+        let itself = |past: &&Past<'_>| past.revision.number <= number && !past.revision.others;
+        let own = past.iter().rfind(itself).unwrap_or(found);
+        let says = |past: &Past<'_>| self.says_then(current, past, shown, ctx);
+        let there = match found.revision.others {
+            true => Some(Box::new(There {
+                says: says(found)?,
+                revision: found.revision.number,
+            })),
+            false => None,
         };
-        let payload = match found.here {
-            Some(here) => here.clone(),
-            None => match (ctx.body)(&revision.body) {
-                Some(kept) => kept,
-                None => return lost("the content"),
-            },
-        };
-        if revision.page.as_ref().is_some_and(|page| (ctx.page)(page).is_none()) {
-            return lost("the page");
-        }
-        if let Some(file) = lost_file(&payload, ctx.published) {
-            return lost(&format!("the file {file}"));
-        }
         let mut next = Artifact {
-            title: revision.title.clone(),
-            summary: revision.summary.clone(),
-            version_label: revision.version_label.clone(),
-            page: revision.page.clone(),
-            audio_chapters_validated: chapters::hold(&current.kind, &payload, &|id| {
-                ctx.published.get(id).is_some()
-            }),
-            payload,
-            ..current.clone()
+            there,
+            ..current.saying(says(own)?)
         };
-        if next.says(current, true) {
+        next.audio_chapters_validated = chapters::hold(&next.kind, &next.payload, &|id| {
+            ctx.published.get(id).is_some()
+        });
+        if next.says(current, true) && next.as_shown().says(&current.as_shown(), true) {
             return Ok((current.clone(), false));
         }
         if let Some(live) = current.payload.get("revision").and_then(Value::as_u64)
@@ -190,6 +209,41 @@ impl ArtifactBook {
         }
         next.updated_at = ctx.now_ms.max(current.updated_at + 1);
         Ok((next, true))
+    }
+
+    /// What an artifact said at one of its revisions, whole. Refused where this computer does not
+    /// have all of it any more: nothing comes back with a hole in it.
+    fn says_then(
+        &self,
+        artifact: &Artifact,
+        past: &Past<'_>,
+        shown: u64,
+        ctx: &Ctx<'_>,
+    ) -> Result<Says, Refused> {
+        let revision = &past.revision;
+        let lost = |what: &str| {
+            let number = revision.number;
+            let why = format!("{what} of revision {number} is not kept on this computer");
+            refusal(REVISION_NOT_KEPT, Some(shown), why)
+        };
+        let payload = match past.here {
+            Some(here) => here.clone(),
+            None => (ctx.body)(&revision.body).ok_or_else(|| lost("the content"))?,
+        };
+        if revision.page.as_ref().is_some_and(|page| (ctx.page)(page).is_none()) {
+            return Err(lost("the page"));
+        }
+        if let Some(file) = lost_file(&payload, ctx.published) {
+            return Err(lost(&format!("the file {file}")));
+        }
+        Ok(Says {
+            kind: revision.kind.clone().unwrap_or_else(|| artifact.kind.clone()),
+            title: revision.title.clone(),
+            summary: revision.summary.clone(),
+            version_label: revision.version_label.clone(),
+            payload,
+            page: revision.page.clone(),
+        })
     }
 
     /// An artifact for each of these published files that one names, now or in any revision of it.

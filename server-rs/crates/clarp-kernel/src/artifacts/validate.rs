@@ -3,9 +3,10 @@ use serde_json::{Map, Value};
 use crate::media::MediaBook;
 use crate::python;
 
+use super::chapters::{self, Files};
 use super::{
     INTEGER_FIELDS, MAX_STORY_VIDEO_DURATION_MS, MAX_STORY_VIDEO_DURATION_SECS, Refused,
-    SAFE_INTEGER, STRING_FIELDS, chapters, countdown, is_true, refuse, reports, sanitized, whole,
+    SAFE_INTEGER, STRING_FIELDS, countdown, is_true, refuse, reports, sanitized, whole,
 };
 
 /// Checks a payload and makes it what is kept: no hidden blocks, and the fields every kind
@@ -50,6 +51,12 @@ fn checked_payload(
             refuse("artifact payload too large")
         };
     }
+    typed(&payload)?;
+    Ok(payload)
+}
+
+/// Refuses a payload whose fields are not of the type every kind has them in.
+pub(super) fn typed(payload: &Map<String, Value>) -> Result<(), Refused> {
     for key in STRING_FIELDS {
         if payload.get(key).is_some_and(|value| !value.is_string()) {
             return refuse(format!("payload {key} must be a string"));
@@ -83,7 +90,7 @@ fn checked_payload(
     if payload.contains_key("podcast") {
         return refuse("podcast episodes are not available on this Host yet (the Rust Host)");
     }
-    Ok(payload)
+    Ok(())
 }
 
 /// Widget previews keep the validated snapshot as sent by the widget renderer.
@@ -236,6 +243,40 @@ pub(super) fn media_id(url: &str) -> Option<&str> {
         .filter(|id| (1..=180).contains(&id.len()) && id.bytes().all(plain))
 }
 
+/// Whether this is the address this Host serves a file of an organization's artifact at.
+pub(super) fn is_org_media(url: &str) -> bool {
+    let part = |part: &&str| {
+        let plain = |byte: u8| byte.is_ascii_alphanumeric() || b"_-:.".contains(&byte);
+        (1..=180).contains(&part.len()) && part.bytes().all(plain) && !part.starts_with('.')
+    };
+    let parts: Vec<&str> = url.split('/').collect();
+    match parts.as_slice() {
+        ["", "orgs", org, "artifacts", artifact, "media", file] => {
+            [org, artifact, file].into_iter().all(part)
+        }
+        _ => false,
+    }
+}
+
+/// Whether a file that is not held against what an agent published is named as one can be here.
+pub(super) fn is_named(url: &str) -> bool {
+    media_id(url).is_some() || is_org_media(url)
+}
+
+/// Refuses a recording, a film or a file of an organization that is not named as one, or is not
+/// what its kind plays. What the file is, whoever fetches it finds out.
+fn require_named(kind: &str, payload: &Map<String, Value>) -> Result<(), Refused> {
+    let field = |name: &str| payload.get(name).and_then(Value::as_str).unwrap_or_default();
+    if !is_named(field("url")) {
+        return refuse(format!("{kind} artifact url must be a file of its organization"));
+    }
+    let begins = format!("{kind}/");
+    if kind != "file" && !field("mime_type").to_lowercase().starts_with(&begins) {
+        return refuse(format!("{kind} artifact mime_type must start with {begins}"));
+    }
+    Ok(())
+}
+
 /// Refuses a recording, a film or a file that does not name a file its agent published, as
 /// what that file is. A chapter may leave the media's MIME and filename implicit.
 pub(super) fn require_published(
@@ -284,7 +325,7 @@ pub(super) fn require_published(
 pub(super) fn require_payload(
     kind: &str,
     payload: &Map<String, Value>,
-    published: &MediaBook,
+    files: Files<'_>,
 ) -> Result<(), Refused> {
     if matches!(kind, "decision" | "question" | "plan") {
         return Ok(());
@@ -297,10 +338,13 @@ pub(super) fn require_payload(
         Some(Value::Array(items)) => items.is_empty() && !(kind == "data" && key == "rows"),
         Some(_) => false,
     };
+    let url = payload.get("url").and_then(Value::as_str).unwrap_or_default();
     let missing: Vec<&str> = required_fields(kind)
         .iter()
         .copied()
         .filter(|key| empty(key))
+        // Nobody has to say in an organization what a file is called.
+        .filter(|key| *key != "file_name" || !(matches!(files, Files::Named) || files.has(url)))
         .collect();
     if !missing.is_empty() {
         return refuse(format!(
@@ -374,13 +418,18 @@ pub(super) fn require_payload(
             }
             Ok(())
         }
-        "audio" | "video" | "file" => require_published(
-            kind,
-            payload["url"].as_str().unwrap_or_default(),
-            payload["mime_type"].as_str(),
-            payload["file_name"].as_str(),
-            published,
-        ),
+        "audio" | "video" | "file" => match files {
+            Files::Published(published) | Files::Kept(published, _) if !files.has(url) => {
+                require_published(
+                    kind,
+                    url,
+                    payload["mime_type"].as_str(),
+                    payload["file_name"].as_str(),
+                    published,
+                )
+            }
+            _ => require_named(kind, payload),
+        },
         "story" => {
             if let Some(url) = payload.get("url").filter(|url| is_true(url)) {
                 safe_url(&text_of(url), "url", true)?;

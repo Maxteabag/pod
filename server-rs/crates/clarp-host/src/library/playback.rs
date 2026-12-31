@@ -58,16 +58,17 @@ impl Places {
 /// stays as it is: when that revision is brought back, so is the place in it.
 fn standing(books: &Books, artifact_id: &str, place: PlaybackProgress) -> PlaybackProgress {
     let book = &books.artifacts;
-    let Some(artifact) = book.any(artifact_id) else {
+    // It is a place of the user's, in what the user is shown.
+    let Some(artifact) = book.any(artifact_id).map(Artifact::as_shown) else {
         return place;
     };
-    if place.revision.unwrap_or(1) == book.current_revision(artifact) {
+    if place.revision.unwrap_or(1) == book.current_revision(&artifact) {
         return place;
     }
     let behind = past_the_end(&artifact.payload, place.chapter_index, place.position_sec);
     let heard = || {
         let played = place.revision.filter(|_| place.finished);
-        played.is_some_and(|played| book.plays_another(artifact, played, &books.media))
+        played.is_some_and(|played| book.plays_another(&artifact, played, &books.media))
     };
     if behind || heard() {
         return place.from_the_beginning();
@@ -166,7 +167,7 @@ async fn audio_maker(
         .books
         .artifacts
         .get(id)
-        .is_some_and(|artifact| has_playback(&artifact.kind))
+        .is_some_and(|artifact| has_playback(&artifact.as_shown().kind))
     {
         return Err(refused(
             StatusCode::BAD_REQUEST,
@@ -249,8 +250,8 @@ pub(super) async fn write(
         let now = app.clock.now_ms();
         let view = member.agent.view();
         let book = &view.books.artifacts;
-        let report = match book.any(&id) {
-            Some(artifact) => played(report, book.current_revision(artifact), &artifact.payload)?,
+        let report = match book.any(&id).map(Artifact::as_shown) {
+            Some(artifact) => played(report, book.current_revision(&artifact), &artifact.payload)?,
             None => report,
         };
         let stands = |place| standing(&view.books, &id, place);

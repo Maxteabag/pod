@@ -116,6 +116,8 @@ fn sample_bundle(classification: &str, revision: u64) -> PolicyBundle {
             },
         ],
         modules: Default::default(),
+        contact_details: Default::default(),
+        personal_agent_read: Default::default(),
         signature: String::new(),
     }
 }
@@ -323,5 +325,40 @@ fn legacy_bundle_deserializes_with_defaults_and_managed_routing_roundtrips()
     assert_eq!(routing.profiles.len(), 2);
     assert!(routing.profiles[1].local_only);
     assert!(!routing.profiles[0].supports_effort);
+    Ok(())
+}
+
+/// What an organization leaves to the owner of each computer is said by one word. Anything else
+/// leaves nothing, and is no reason to refuse the policy it stands in.
+#[test]
+fn a_rule_is_left_to_the_owner_only_where_the_policy_says_so_in_so_many_words()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (pair, public) = generate_keypair()?;
+    let signed = sign_bundle(sample_bundle("internal", 5), &pair)?;
+    assert!(signed.get("contact_details").is_none() && signed.get("personal_agent_read").is_none());
+    for (said, left) in [
+        (json!("owner_decides"), true),
+        (json!("scrub"), false),
+        (json!("never"), false),
+        (json!("OWNER_DECIDES"), false),
+        (json!(true), false),
+        (json!(null), false),
+        (json!({ "owner_decides": true }), false),
+    ] {
+        for rule in ["contact_details", "personal_agent_read"] {
+            let mut raw = signed.clone();
+            raw[rule] = said.clone();
+            let payload = canonical_bundle_payload(&raw)?;
+            raw["signature"] = json!(encode_base64(pair.sign(&payload).as_ref()));
+            verify_bundle_signature(&raw, &public)?;
+            let bundle: PolicyBundle = serde_json::from_value(raw)?;
+            let read = (bundle.contact_details.0, bundle.personal_agent_read.0);
+            let expected = (left && rule == "contact_details", left && rule == "personal_agent_read");
+            assert_eq!(read, expected, "{rule} {said}");
+        }
+    }
+    // One that never says it is as strict.
+    let bundle: PolicyBundle = serde_json::from_value(signed)?;
+    assert_eq!((bundle.contact_details.0, bundle.personal_agent_read.0), (false, false));
     Ok(())
 }

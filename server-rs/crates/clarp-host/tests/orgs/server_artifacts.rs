@@ -1,0 +1,783 @@
+//! What the stand-in for an organization's server does with artifacts: their revisions, who may read
+//! and change them, their files, and what it tells of them (`artifact_refs`). What two changed at
+//! once it puts together by the arithmetic a Host has.
+
+use clarp_org::Said;
+
+use super::*;
+
+/// What somebody may do with an artifact.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub(super) enum Role {
+    View,
+    Edit,
+    Owner,
+}
+
+impl Role {
+    fn named(name: &str) -> Option<Self> {
+        match name {
+            "view" => Some(Self::View),
+            "edit" => Some(Self::Edit),
+            _ => None,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::View => "view",
+            Self::Edit => "edit",
+            Self::Owner => "owner",
+        }
+    }
+}
+
+/// An artifact, as the organization has it.
+pub(super) struct Kept {
+    /// Every revision whole, the oldest first.
+    pub(super) revisions: Vec<Value>,
+    pub(super) scope: String,
+    scope_role: Role,
+    members: BTreeMap<String, Role>,
+    sharing_revision: u64,
+}
+
+impl Kept {
+    pub(super) fn now(&self) -> &Value {
+        self.revisions.last().unwrap()
+    }
+
+    pub(super) fn owner(&self) -> &str {
+        self.revisions[0]["owner_user_id"].as_str().unwrap()
+    }
+
+    fn room(&self) -> Option<&str> {
+        self.scope.strip_prefix("room:")
+    }
+}
+
+/// A file, and who brought it.
+#[derive(Clone)]
+pub(super) struct File {
+    pub(super) kind: String,
+    pub(super) bytes: Vec<u8>,
+    by: String,
+}
+
+/// How a file is answered that something is wrong with.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Broken {
+    /// It ends before all of it came.
+    CutOff,
+    /// It is other bytes than the ones it is known by.
+    Other,
+    /// It says to be larger than anything the server takes.
+    Endless,
+}
+
+/// What the organization's stream tells, and to whom.
+#[derive(Clone)]
+pub(super) struct OrgTold {
+    pub(super) name: &'static str,
+    pub(super) data: Value,
+    to: To,
+}
+
+#[derive(Clone)]
+enum To {
+    /// Whoever may read this artifact when it is told.
+    Readers(String),
+    These(BTreeSet<String>),
+}
+
+/// Who asks: a person, and whether by a Host of theirs.
+#[derive(Clone, Copy)]
+pub(super) struct By<'a> {
+    pub(super) person: &'a str,
+    pub(super) host: bool,
+}
+
+fn conflict(now: u64, places: &[&str]) -> Refused {
+    let Refused(status, mut why) = refused(409, "revision_conflict");
+    why["current_revision"] = json!(now);
+    if !places.is_empty() {
+        why["conflicts"] = json!(places);
+    }
+    Refused(status, why)
+}
+
+/// Everything an artifact says, and nothing of when and by whom.
+const SAYS: [&str; 8] = [
+    "artifact_kind",
+    "title",
+    "summary",
+    "version_label",
+    "content_type",
+    "content",
+    "media_id",
+    "payload",
+];
+
+fn alike(one: &Value, other: &Value) -> bool {
+    SAYS.iter().all(|name| one[name] == other[name])
+}
+
+/// The files a text or a field names, by the names the organization gives them.
+fn named_files(value: &Value) -> BTreeSet<String> {
+    let text = value.to_string();
+    let after = text.split("/v1/media/").skip(1);
+    let plain = |ch: &char| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-');
+    after
+        .map(|rest| rest.chars().take_while(plain).collect::<String>())
+        .chain(value["media_id"].as_str().map(str::to_owned))
+        .filter(|id| !id.is_empty())
+        .collect()
+}
+
+impl State {
+    fn role(&self, person: &str, kept: &Kept) -> Option<Role> {
+        let who = &self.people[person];
+        if kept.owner() == person {
+            return Some(Role::Owner);
+        }
+        if let Some(room) = kept.room() {
+            return self.enters(person, room).ok().map(|_| Role::Edit);
+        }
+        let admin = matches!(who.role.as_str(), "owner" | "admin");
+        let in_scope = match kept.scope.split_once(':') {
+            Some(("group", group)) => admin || who.groups.iter().any(|known| known == group),
+            _ => kept.scope == "org" && who.role != "guest",
+        };
+        let by_scope = in_scope.then_some(kept.scope_role);
+        by_scope.max(kept.members.get(person).copied())
+    }
+
+    /// An artifact this person may read, and what they may do with it.
+    pub(super) fn readable(&self, person: &str, id: &str) -> Result<(&Kept, Role), Refused> {
+        let found = self.artifacts.get(id);
+        let found = found.ok_or_else(|| refused(404, "artifact_not_found"))?;
+        let role = self.role(person, found);
+        role.map(|role| (found, role))
+            .ok_or_else(|| refused(403, "forbidden"))
+    }
+
+    fn readers(&self, id: &str) -> BTreeMap<String, Role> {
+        let Some(kept) = self.artifacts.get(id) else {
+            return BTreeMap::new();
+        };
+        let people = self.people.keys();
+        people
+            .filter_map(|person| Some((person.clone(), self.role(person, kept)?)))
+            .collect()
+    }
+
+    /// A file this person brought, or that an artifact shows which they may read.
+    fn file(&self, person: &str, media_id: &str) -> Result<&File, Refused> {
+        let file = self.media.get(media_id);
+        let file = file.ok_or_else(|| refused(404, "media_not_found"))?;
+        let shown = |kept: &&Kept| {
+            let mut all = kept.revisions.iter();
+            self.role(person, kept).is_some()
+                && all.any(|revision| named_files(revision).contains(media_id))
+        };
+        if file.by == person || self.artifacts.values().any(|kept| shown(&kept)) {
+            Ok(file)
+        } else {
+            Err(refused(403, "forbidden"))
+        }
+    }
+
+    /// The fields of `asked`, as they are taken into an artifact.
+    fn taken(&self, by: By<'_>, asked: &Value) -> Result<Map<String, Value>, Refused> {
+        let mut fields = Map::new();
+        let known: &[&str] = if self.before_refs {
+            &["title", "summary", "content_type", "content", "media_id"]
+        } else {
+            &SAYS
+        };
+        for name in known {
+            if let Some(value) = asked.get(*name) {
+                fields.insert((*name).to_owned(), value.clone());
+            }
+        }
+        if self.before_refs {
+            return Ok(fields);
+        }
+        let long = |name: &str, most: usize| {
+            let text = asked[name].as_str();
+            text.is_some_and(|text| text.chars().count() > most)
+        };
+        if long("artifact_kind", 64) || asked["artifact_kind"] == "call_transcript" {
+            return Err(refused(400, "invalid_artifact_kind"));
+        }
+        if long("version_label", 40) {
+            return Err(refused(400, "invalid_version_label"));
+        }
+        if asked["payload"].to_string().len() > 1024 * 1024 {
+            return Err(refused(413, "payload_too_large"));
+        }
+        if !asked["updated_by_agent"].is_null() && !by.host || long("updated_by_agent", 80) {
+            return Err(refused(400, "agent_name_not_allowed"));
+        }
+        for media_id in named_files(&Value::Object(fields.clone())) {
+            if self.file(by.person, &media_id).is_err() {
+                let Refused(status, mut why) = refused(400, "media_not_readable");
+                why["media_id"] = json!(media_id);
+                return Err(Refused(status, why));
+            }
+        }
+        Ok(fields)
+    }
+
+    /// What is told of an artifact, with what is counted of it.
+    fn described(&self, mut artifact: Value) -> Value {
+        let file = artifact["media_id"].as_str().and_then(|id| self.media.get(id));
+        let content = artifact["content"].as_str().unwrap_or_default();
+        artifact["sha256"] = match file {
+            Some(file) if content.is_empty() => json!(clarp_org::sha256_hex(&file.bytes)),
+            _ => json!(clarp_org::sha256_hex(content.as_bytes())),
+        };
+        if self.before_refs {
+            for name in ["artifact_kind", "version_label", "payload", "updated_by_agent"] {
+                artifact.as_object_mut().unwrap().remove(name);
+            }
+            return artifact;
+        }
+        artifact["size_bytes"] = json!(file.map(|file| file.bytes.len()));
+        artifact
+    }
+
+    /// The same without its content, as it stands in a list.
+    pub(super) fn row(&self, artifact: &Value) -> Value {
+        let mut row = self.described(artifact.clone());
+        row.as_object_mut().unwrap().remove("content");
+        row
+    }
+
+    fn tells(&mut self, name: &'static str, data: Value, to: To) {
+        self.told.push(OrgTold { name, data, to });
+    }
+
+    /// Whether the stream of this person is told this now.
+    pub(super) fn hears(&self, person: &str, told: &OrgTold) -> bool {
+        match &told.to {
+            To::These(people) => people.contains(person),
+            To::Readers(id) => self.readable(person, id).is_ok(),
+        }
+    }
+
+    fn told_of(&mut self, name: &'static str, id: &str) {
+        let kept = &self.artifacts[id];
+        let now = kept.now();
+        let open = kept.room().is_none();
+        let shown = |name: &str| if open { now[name].clone() } else { Value::Null };
+        let mut data = json!({
+            "artifact_id": id, "org_id": self.org_id, "revision": now["revision"],
+            "updated_at": now["updated_at"], "updated_by": now["updated_by"],
+            "title": shown("title"), "content_type": shown("content_type"),
+            "media_id": shown("media_id"), "source_room_id": now["source_room_id"],
+        });
+        if !self.before_refs {
+            data["updated_by_agent"] = now["updated_by_agent"].clone();
+            data["restored_from"] = now["restored_from"].clone();
+        }
+        let room = now["source_room_id"].as_str().map(str::to_owned);
+        self.tells(name, data.clone(), To::Readers(id.to_owned()));
+        // Those who follow the room it was made in are told of a change there too.
+        if let Some(room) = room.filter(|_| name == "artifact_updated") {
+            let last = self.messages(&room, 0);
+            let last = last.last().and_then(|message| message["seq"].as_u64());
+            self.log.push(Told {
+                room,
+                name: "artifact_updated",
+                id: last.unwrap_or(0),
+                data,
+            });
+        }
+    }
+
+    pub(super) fn publish(&mut self, by: By<'_>, asked: &Value) -> Result<Value, Refused> {
+        let mut fields = self.taken(by, asked)?;
+        let media = asked["media_id"].as_str();
+        if media.is_none() && !asked["content"].is_string() {
+            return Err(refused(400, "missing_content"));
+        }
+        let file = media.map(|id| self.file(by.person, id)).transpose()?;
+        let scope = asked["scope"].as_str().unwrap_or("private").to_owned();
+        if let Some(room) = scope.strip_prefix("room:") {
+            self.enters(by.person, room)?;
+        }
+        let members = match self.before_refs {
+            true => BTreeMap::new(),
+            false => self.asked_members(&asked["members"], by.person)?,
+        };
+        let content = asked["content"].as_str().unwrap_or_default().to_owned();
+        let kind = file.filter(|_| content.is_empty()).map(|file| file.kind.clone());
+        fields.entry("content_type").or_insert_with(|| {
+            json!(kind.unwrap_or_else(|| "text/markdown".to_owned()))
+        });
+        let id = random("art_");
+        let mut artifact = json!({
+            "id": id, "artifact_id": id, "org_id": self.org_id, "scope": scope, "summary": "",
+            "content": content, "media_id": null, "artifact_kind": null, "version_label": "",
+            "payload": null, "revision": 1, "owner_user_id": by.person,
+            "source_room_id": asked["source_room_id"], "source_agent": asked["source_agent"],
+            "created_at": now_ms(), "created_by": by.person, "updated_at": now_ms(),
+            "updated_by": by.person, "updated_by_name": self.people[by.person].name,
+            "updated_by_agent": asked["updated_by_agent"], "restored_from": null,
+        });
+        artifact.as_object_mut().unwrap().extend(fields);
+        let role = Role::named(asked["scope_role"].as_str().unwrap_or_default());
+        let kept = Kept {
+            revisions: vec![artifact.clone()],
+            scope,
+            scope_role: role.unwrap_or(Role::Edit),
+            members,
+            sharing_revision: 1,
+        };
+        self.artifacts.insert(id.clone(), kept);
+        self.told_of("artifact_created", &id);
+        Ok(self.described(artifact))
+    }
+
+    /// Changes an artifact on top of the revision that was seen: `If-Match`, or
+    /// `expected_revision`.
+    pub(super) fn revise(
+        &mut self,
+        by: By<'_>,
+        id: &str,
+        change: &Value,
+        seen: Option<u64>,
+    ) -> Result<Value, Refused> {
+        let (kept, role) = self.readable(by.person, id)?;
+        if kept.now()["artifact_kind"] == "call_transcript" {
+            return Err(refused(403, "transcript_fixed"));
+        }
+        if role < Role::Edit {
+            return Err(refused(403, "artifact_read_only"));
+        }
+        let fields = self.taken(by, change)?;
+        if fields.is_empty() {
+            return Err(refused(400, "empty_update"));
+        }
+        let seen = seen.or(change["expected_revision"].as_u64());
+        let seen = seen.ok_or_else(|| refused(428, "revision_required"))?;
+        let kept = &self.artifacts[id];
+        let current = kept.now().clone();
+        let now = current["revision"].as_u64().unwrap();
+        let base = kept.revisions.iter().find(|one| one["revision"] == seen);
+        let base = base.ok_or_else(|| conflict(now, &[]))?.clone();
+        let mut next = base.clone();
+        next.as_object_mut().unwrap().extend(fields);
+        let mut more = Map::new();
+        if seen != now {
+            if self.before_refs || change["on_conflict"] != "merge" {
+                return Err(conflict(now, &[]));
+            }
+            (next, more) = merged(&base, &next, &current)?;
+        }
+        let made = self.next_revision(by, id, &next, change, Value::Null);
+        let mut answer = self.described(made);
+        answer.as_object_mut().unwrap().extend(more);
+        Ok(answer)
+    }
+
+    /// Writes down what an artifact says now, as its next revision.
+    fn next_revision(
+        &mut self,
+        by: By<'_>,
+        id: &str,
+        says: &Value,
+        asked: &Value,
+        restored_from: Value,
+    ) -> Value {
+        let name = self.people[by.person].name.clone();
+        let kept = self.artifacts.get_mut(id).unwrap();
+        let mut next = kept.now().clone();
+        for name in SAYS {
+            next[name] = says[name].clone();
+        }
+        next["revision"] = json!(next["revision"].as_u64().unwrap() + 1);
+        next["updated_at"] = json!(now_ms());
+        next["updated_by"] = json!(by.person);
+        next["updated_by_name"] = json!(name);
+        next["updated_by_agent"] = asked["updated_by_agent"].clone();
+        next["restored_from"] = restored_from;
+        kept.revisions.push(next.clone());
+        self.told_of("artifact_updated", id);
+        next
+    }
+
+    pub(super) fn restore(
+        &mut self,
+        by: By<'_>,
+        id: &str,
+        asked: &Value,
+    ) -> Result<Value, Refused> {
+        let (kept, role) = self.readable(by.person, id)?;
+        if role < Role::Edit {
+            return Err(refused(403, "artifact_read_only"));
+        }
+        if !asked["updated_by_agent"].is_null() && !by.host {
+            return Err(refused(400, "agent_name_not_allowed"));
+        }
+        let current = kept.now().clone();
+        let now = current["revision"].as_u64().unwrap();
+        let expected = asked["expected_revision"].as_u64();
+        if expected.ok_or_else(|| refused(428, "revision_required"))? != now {
+            return Err(conflict(now, &[]));
+        }
+        let mut all = kept.revisions.iter();
+        let then = all.find(|one| one["revision"] == asked["revision"]);
+        let then = then.ok_or_else(|| refused(404, "revision_not_found"))?.clone();
+        if alike(&then, &current) {
+            return Ok(self.described(current));
+        }
+        let made = self.next_revision(by, id, &then, asked, asked["revision"].clone());
+        Ok(self.described(made))
+    }
+
+    // ---- who may read it ---------------------------------------------------------------------------
+
+    fn asked_members(
+        &self,
+        asked: &Value,
+        owner: &str,
+    ) -> Result<BTreeMap<String, Role>, Refused> {
+        let mut members = BTreeMap::new();
+        for one in asked.as_array().into_iter().flatten() {
+            let id = one["user_id"].as_str().unwrap_or_default();
+            let person = self.people.get(id);
+            let person = person.ok_or_else(|| refused(400, "unknown_member"))?;
+            let role = Role::named(one["role"].as_str().unwrap_or("view"));
+            let role = role.ok_or_else(|| refused(400, "invalid_role"))?;
+            if person.role == "guest" && role > Role::View {
+                return Err(refused(400, "guest_view_only"));
+            }
+            if id != owner {
+                members.insert(id.to_owned(), role);
+            }
+        }
+        Ok(members)
+    }
+
+    pub(super) fn sharing(&self, person: &str, id: &str) -> Result<Value, Refused> {
+        let (kept, role) = self.readable(person, id)?;
+        let member = |(user_id, role): (&String, &Role)| {
+            json!({
+                "user_id": user_id, "display_name": self.people[user_id].name, "role": role.name(),
+            })
+        };
+        let all = kept.members.iter();
+        let members: Vec<Value> = all
+            .filter(|(user_id, _)| role == Role::Owner || user_id.as_str() == person)
+            .map(member)
+            .collect();
+        Ok(json!({
+            "artifact_id": id, "owner_user_id": kept.owner(), "scope": kept.scope,
+            "scope_role": kept.scope_role.name(), "members": members,
+            "sharing_revision": kept.sharing_revision, "can_manage": role == Role::Owner,
+            "my_role": role.name(),
+        }))
+    }
+
+    pub(super) fn share(
+        &mut self,
+        person: &str,
+        id: &str,
+        asked: &Value,
+    ) -> Result<Value, Refused> {
+        let (kept, role) = self.readable(person, id)?;
+        if role != Role::Owner {
+            return Err(refused(403, "not_artifact_owner"));
+        }
+        if kept.now()["artifact_kind"] == "call_transcript" {
+            return Err(refused(403, "transcript_fixed"));
+        }
+        if kept.room().is_some() {
+            return Err(refused(400, "dm_scope_fixed"));
+        }
+        if asked["expected_sharing_revision"] != kept.sharing_revision {
+            let Refused(status, mut why) = refused(409, "sharing_conflict");
+            why["sharing"] = self.sharing(person, id)?;
+            return Err(Refused(status, why));
+        }
+        let members = self.asked_members(&asked["members"], person)?;
+        let scope = asked["scope"].as_str().unwrap_or("private").to_owned();
+        let scope_role = Role::named(asked["scope_role"].as_str().unwrap_or("view"));
+        let scope_role = scope_role.ok_or_else(|| refused(400, "invalid_role"))?;
+        let before = self.readers(id);
+        let kept = self.artifacts.get_mut(id).unwrap();
+        if (&kept.scope, kept.scope_role, &kept.members) == (&scope, scope_role, &members) {
+            return self.sharing(person, id);
+        }
+        kept.sharing_revision += 1;
+        (kept.scope, kept.scope_role, kept.members) = (scope.clone(), scope_role, members);
+        for revision in &mut kept.revisions {
+            revision["scope"] = json!(scope);
+        }
+        let number = kept.sharing_revision;
+        let after = self.readers(id);
+        for person in self.people.keys().cloned().collect::<Vec<_>>() {
+            let now = after.get(&person);
+            if before.get(&person) == now {
+                continue;
+            }
+            let data = json!({
+                "org_id": self.org_id, "artifact_id": id,
+                "access": now.map_or("none", |role| role.name()),
+                "sharing_revision": number, "ts_ms": now_ms(),
+            });
+            self.tells("artifact_access_changed", data, To::These([person].into()));
+        }
+        self.sharing(person, id)
+    }
+
+    pub(super) fn removes(&mut self, person: &str, id: &str) -> Result<Value, Refused> {
+        if self.gone.get(id).is_some_and(|owner| owner == person) {
+            return Ok(json!({ "ok": true, "artifact_id": id }));
+        }
+        let (kept, role) = self.readable(person, id)?;
+        if role != Role::Owner {
+            return Err(refused(403, "not_artifact_owner"));
+        }
+        if kept.now()["artifact_kind"] == "call_transcript" {
+            return Err(refused(403, "transcript_fixed"));
+        }
+        let readers: BTreeSet<String> = self.readers(id).into_keys().collect();
+        let gone = self.artifacts.remove(id).unwrap();
+        let of = |kept: &Kept| kept.revisions.iter().flat_map(named_files).collect::<BTreeSet<_>>();
+        let still: BTreeSet<String> = self.artifacts.values().flat_map(of).collect();
+        for media_id in of(&gone).difference(&still) {
+            self.media.remove(media_id);
+        }
+        self.gone.insert(id.to_owned(), person.to_owned());
+        let data = json!({
+            "org_id": self.org_id, "room_id": null, "artifact_id": id, "deleted_by": person,
+            "ts_ms": now_ms(),
+        });
+        self.tells("artifact_deleted", data, To::These(readers));
+        Ok(json!({ "ok": true, "artifact_id": id }))
+    }
+
+    // ---- files -------------------------------------------------------------------------------------
+
+    /// Keeps a file. The same bytes of the same type are the same file.
+    pub(super) fn brought(&mut self, person: &str, kind: &str, bytes: &[u8]) -> Value {
+        let mut all = self.media.iter();
+        let known = all.find(|(_, file)| file.kind == kind && file.bytes == bytes);
+        let id = known.map_or_else(|| random("med_"), |(id, _)| id.clone());
+        self.media.entry(id.clone()).or_insert_with(|| File {
+            kind: kind.to_owned(),
+            bytes: bytes.to_vec(),
+            by: person.to_owned(),
+        });
+        json!({
+            "media_id": id, "size_bytes": bytes.len(), "content_type": kind,
+            "sha256": clarp_org::sha256_hex(bytes),
+        })
+    }
+
+    pub(super) fn opened_file(
+        &self,
+        person: &str,
+        media_id: &str,
+    ) -> Result<(File, Option<Broken>), Refused> {
+        let file = self.file(person, media_id)?.clone();
+        Ok((file, self.broken.get(media_id).copied()))
+    }
+
+    // ---- calls -------------------------------------------------------------------------------------
+
+    /// Writes down what was said in a call of a room, and tells those who are in it.
+    fn transcribed(&mut self, room_id: &str, by: &str, text: &str, transcript: &str) -> String {
+        let id = random("art_");
+        let artifact = json!({
+            "id": id, "artifact_id": id, "org_id": self.org_id, "scope": format!("room:{room_id}"),
+            "title": "Call", "summary": "", "content": text, "content_type": "text/markdown",
+            "media_id": null, "artifact_kind": "call_transcript", "version_label": "",
+            "payload": null, "revision": 1, "owner_user_id": by, "source_room_id": room_id,
+            "source_agent": null, "created_at": now_ms(), "created_by": by,
+            "updated_at": now_ms(), "updated_by": by, "updated_by_agent": null,
+            "restored_from": null,
+        });
+        let kept = Kept {
+            revisions: vec![artifact],
+            scope: format!("room:{room_id}"),
+            scope_role: Role::View,
+            members: BTreeMap::new(),
+            sharing_revision: 1,
+        };
+        self.artifacts.insert(id.clone(), kept);
+        self.told_of("artifact_created", &id);
+        let data = json!({
+            "org_id": self.org_id, "room_id": room_id, "call_id": random("call_"),
+            "state": "ended", "media": "audio", "caller_user_id": by, "expires_at": now_ms(),
+            "transcript_state": transcript, "revision": 9,
+        });
+        let people = self.people.keys().filter(|who| self.enters(who, room_id).is_ok());
+        let people: BTreeSet<String> = people.cloned().collect();
+        self.tells("call_updated", data, To::These(people));
+        id
+    }
+}
+
+/// What two made of the same revision, put together, and what is said of that beside it.
+fn merged(base: &Value, one: &Value, other: &Value) -> Result<(Value, Map<String, Value>), Refused> {
+    let said = |of: &Value| Said::from_wire(of).unwrap().said;
+    let (was, mine, theirs) = (said(base), said(one), said(other));
+    let now = other["revision"].as_u64().unwrap();
+    let there = Said::merged(&was, &mine, &theirs).map_err(|places| conflict(now, &places))?;
+    let mut next = other.clone();
+    next.as_object_mut().unwrap().extend(there.to_wire());
+    if one["artifact_kind"].is_null() && other["artifact_kind"].is_null() {
+        next["artifact_kind"] = Value::Null;
+        next["payload"] = other["payload"].clone();
+    }
+    // A text that is too long to be sent as one lies in a file, and is one whole like any file.
+    let in_file = |of: &Value| of["content"] == "" && !of["media_id"].is_null();
+    if [base, one, other].into_iter().any(in_file) {
+        let changed = ["content", "media_id"].iter().any(|name| one[name] != base[name]);
+        let stands = if changed { one } else { other };
+        for name in ["content", "content_type", "media_id"] {
+            next[name] = stands[name].clone();
+        }
+    }
+    let unit = |of: &Said| (of.payload.clone(), of.text.is_none());
+    let replaced = unit(&mine) != unit(&was)
+        && unit(&theirs) != unit(&was)
+        && unit(&mine) != unit(&theirs)
+        && !named_files(one).is_empty();
+    let mut more = Map::new();
+    if replaced {
+        more.insert("replaced_revision".to_owned(), json!(now));
+    } else {
+        more.insert("merged_from".to_owned(), json!([base["revision"], now]));
+    }
+    Ok((next, more))
+}
+
+// ---- in the hands of a test ----------------------------------------------------------------------
+
+impl OrgServer {
+    pub fn artifact(&self, id: &str) -> Option<Value> {
+        let state = self.state();
+        let kept = state.artifacts.get(id)?;
+        Some(state.described(kept.now().clone()))
+    }
+
+    pub fn artifacts(&self) -> Vec<Value> {
+        let state = self.state();
+        let all = state.artifacts.values();
+        all.map(|kept| state.described(kept.now().clone())).collect()
+    }
+
+    /// Every revision of an artifact whole, the oldest first.
+    pub fn revisions(&self, id: &str) -> Vec<Value> {
+        let state = self.state();
+        state.artifacts[id].revisions.clone()
+    }
+
+    /// Has somebody publish something.
+    pub fn publish(&self, person: &str, scope: &str, title: &str, content: &str) -> String {
+        let made = json!({ "title": title, "content": content, "scope": scope });
+        let made = self.publishes(person, made);
+        made["id"].as_str().unwrap().to_owned()
+    }
+
+    /// The same with every field an artifact can have.
+    pub fn publishes(&self, person: &str, made: Value) -> Value {
+        let by = By { person, host: true };
+        let made = self.state().publish(by, &made);
+        self.told();
+        made.unwrap_or_else(|why| panic!("{}", why.1))
+    }
+
+    /// Has somebody there change an artifact, on top of the revision it has.
+    pub fn revise(&self, person: &str, id: &str, content: &str) {
+        self.changes(person, id, json!({ "content": content }));
+    }
+
+    /// The same with every field an artifact can have.
+    pub fn changes(&self, person: &str, id: &str, change: Value) -> Value {
+        let done = {
+            let mut state = self.state();
+            let now = state.artifacts[id].now()["revision"].as_u64();
+            let by = By { person, host: true };
+            state.revise(by, id, &change, now)
+        };
+        self.told();
+        done.unwrap_or_else(|why| panic!("{}", why.1))
+    }
+
+    /// Has the owner of an artifact say who may read it.
+    pub fn shares(&self, person: &str, id: &str, scope: &str, members: &[(&str, &str)]) -> Value {
+        let members: Vec<Value> = members
+            .iter()
+            .map(|(user_id, role)| json!({ "user_id": user_id, "role": role }))
+            .collect();
+        let done = {
+            let mut state = self.state();
+            let now = state.artifacts[id].sharing_revision;
+            let asked = json!({
+                "scope": scope, "scope_role": "edit", "members": members,
+                "expected_sharing_revision": now,
+            });
+            state.share(person, id, &asked)
+        };
+        self.told();
+        done.unwrap_or_else(|why| panic!("{}", why.1))
+    }
+
+    /// Who may read it, as its owner is told.
+    pub fn shared(&self, id: &str) -> Value {
+        let state = self.state();
+        let owner = state.artifacts[id].owner().to_owned();
+        state.sharing(&owner, id).unwrap_or_else(|why| panic!("{}", why.1))
+    }
+
+    /// Has an artifact be gone.
+    pub fn removes(&self, person: &str, id: &str) {
+        let done = self.state().removes(person, id);
+        self.told();
+        done.unwrap_or_else(|why| panic!("{}", why.1));
+    }
+
+    /// Has somebody bring a file, and answers what it is called there.
+    pub fn brings(&self, person: &str, kind: &str, bytes: &[u8]) -> String {
+        let made = self.state().brought(person, kind, bytes);
+        made["media_id"].as_str().unwrap().to_owned()
+    }
+
+    pub fn files(&self) -> Vec<(String, Vec<u8>)> {
+        let state = self.state();
+        let all = state.media.values();
+        all.map(|file| (file.kind.clone(), file.bytes.clone())).collect()
+    }
+
+    /// The bytes of a file by its name there.
+    pub fn file(&self, media_id: &str) -> Vec<u8> {
+        self.state().media[media_id].bytes.clone()
+    }
+
+    /// Has the answer with this file go wrong, or be right again.
+    pub fn breaks(&self, media_id: &str, broken: Option<Broken>) {
+        let mut state = self.state();
+        match broken {
+            Some(broken) => state.broken.insert(media_id.to_owned(), broken),
+            None => state.broken.remove(media_id),
+        };
+    }
+
+    /// Has it be a server from before artifacts were shared by reference.
+    pub fn before_refs(&self) {
+        self.state().before_refs = true;
+    }
+
+    /// Has a call in a room be over and written down. `state` is what is told of the text.
+    pub fn transcribed(&self, room_id: &str, by: &str, text: &str, state: &str) -> String {
+        let id = self.state().transcribed(room_id, by, text, state);
+        self.told();
+        id
+    }
+}

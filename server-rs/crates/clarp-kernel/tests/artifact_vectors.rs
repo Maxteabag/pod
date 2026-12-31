@@ -13,6 +13,7 @@ use clarp_kernel::artifacts::decisions::{self, Ask, Given, OnBehalf};
 use clarp_kernel::artifacts::forms;
 use clarp_kernel::artifacts::history::{self, Author, History, Wanted};
 use clarp_kernel::artifacts::reports;
+use clarp_kernel::artifacts::shared::Side;
 use clarp_kernel::artifacts::updates;
 use clarp_kernel::artifacts::{
     self, Artifact, ArtifactBook, Ctx, Listing, Made, Maker, New, Refused, Shelf, Why,
@@ -28,7 +29,7 @@ fn ours_alone(key: &str, of: &serde_json::Map<String, Value>) -> bool {
     match key {
         "can_share" | "history_revision" => of.contains_key("artifact_id"),
         "revision" if of.contains_key("submission_id") => true,
-        "revision" | "version_label" | "author" | "restored_from" | "size" => {
+        "revision" | "version_label" | "author" | "restored_from" | "size" | "type" => {
             of.contains_key("version") && of.contains_key("created_at")
         }
         _ => false,
@@ -264,7 +265,7 @@ impl Fleet {
             limit: 100,
             offset: 0,
         };
-        let History::Listed { rows, .. } = book.history(id, all)? else {
+        let History::Listed { rows, .. } = book.history(id, all, Side::Owner)? else {
             panic!("one revision for a list");
         };
         let first = |row: &&Value| {
@@ -280,7 +281,7 @@ impl Fleet {
         let named = rows.iter().filter(first).find(|row| row["version"] == version);
         let wanted = named.and_then(|row| row["revision"].as_u64());
         let wanted = wanted.map_or(Wanted::Version(version), Wanted::Number);
-        let History::One(one) = book.history(id, wanted)? else {
+        let History::One(one) = book.history(id, wanted, Side::Owner)? else {
             panic!("a list for one revision");
         };
         let mut row = one.row;

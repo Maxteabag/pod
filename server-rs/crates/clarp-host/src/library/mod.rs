@@ -28,6 +28,7 @@ use clarp_kernel::artifacts::history::{
 };
 use clarp_kernel::artifacts::render_spec::{self as spec, Catalog, J, Publish};
 use clarp_kernel::artifacts::reports::{self, Page};
+use clarp_kernel::artifacts::shared::{Linked, Side};
 use clarp_kernel::artifacts::updates;
 use clarp_kernel::artifacts::{
     self, Artifact, ArtifactBook, Ctx, Listing, Made, Maker, New, Refused, Shelf, Why,
@@ -71,6 +72,10 @@ pub(crate) mod native_ui;
 mod pages;
 pub(crate) mod playback;
 mod port;
+pub(crate) mod sides;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod sides_tests;
 mod story_guard;
 mod type_routes;
 mod type_store;
@@ -99,7 +104,7 @@ pub(crate) use decision_routes::{
     DecisionRequest, asked_of, decide, decision_notice, publish_request, request,
 };
 pub use listening::Desk as ListeningDesk;
-pub(crate) use makers::{Makers, holder_of, maker_of, readable};
+pub(crate) use makers::{Makers, holder_of, maker_of, readable, side_of};
 pub(crate) use pages::{page_of, shown};
 pub use port::{ArtifactsPort, routes_for};
 pub use story_guard::StoryGuard;
@@ -324,10 +329,12 @@ pub enum Want {
         artifact_id: String,
         pinned: bool,
     },
-    /// Where an artifact is shared in an organization now ([`crate::org`]); `None`: nowhere.
-    OrgSync {
+    /// What became of an artifact in the organization it is shared with ([`crate::org`]), with
+    /// the pages that came along.
+    Linked {
         artifact_id: String,
-        sync: Option<Value>,
+        linked: Box<Linked>,
+        texts: Vec<(Page, String)>,
     },
     /// A user's answers to a form.
     Submit {
@@ -348,15 +355,37 @@ pub enum Want {
     },
 }
 
-/// What was done: the artifact as it is shown, whether anything changed, and whether how a
+/// What was done: the artifact as it says itself, whether anything changed, and whether how a
 /// request ended still waits to be told to its agent.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Done {
     pub artifact: Value,
+    /// The artifact as its owner is shown it, where others in an organization had a part in it.
+    pub shown: Option<Value>,
     pub changed: bool,
     pub delivery_pending: bool,
     /// What the one who sent answers to a form is answered.
     pub receipt: Option<Value>,
+}
+
+impl Done {
+    /// How an artifact was left, and nothing that was done yet.
+    fn of(artifact: &Artifact, record: &AgentRecord, goals: &GoalBook, now: i64) -> Self {
+        let row = |artifact: &Artifact| artifact.public(&record.persona, goals, now);
+        Self {
+            artifact: row(artifact),
+            shown: artifact.there.is_some().then(|| row(&artifact.as_shown())),
+            ..Self::default()
+        }
+    }
+
+    /// The artifact as this one may read it.
+    pub(crate) fn row(self, side: Side) -> Value {
+        match self.shown {
+            Some(shown) if side == Side::Owner => shown,
+            _ => self.artifact,
+        }
+    }
 }
 
 /// What carrying something out comes to, for the agent's thread: the answer, and what the
@@ -629,9 +658,10 @@ pub(crate) fn badge(app: &App) -> Vec<String> {
     items
 }
 
-/// One artifact by its id, as it is shown.
+/// One artifact by its id, as it says itself: what others in an organization made of it is the
+/// owner's to read, and whoever asks here may be an agent.
 pub(crate) fn find(app: &App, artifact_id: &str) -> Option<Value> {
-    detail::Source::find(app, artifact_id)
+    detail::Source::find(app, artifact_id, Side::Agent)
         .map(|source| source.row(app.clock.now_ms()))
         .or_else(|| find_janitor(app, artifact_id))
 }

@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 
 use crate::media::MediaBook;
 
-use super::validate::{media_id, require_published};
+use super::validate::{is_named, is_org_media, media_id, require_published};
 use super::{Refused, SAFE_INTEGER, Why, chapter_thumbnails};
 
 pub(super) fn bad(message: impl Into<String>) -> Refused {
@@ -34,9 +34,32 @@ fn invalid(path: &str, field: &str) -> Refused {
 pub(super) enum Files<'a> {
     /// Those their agent published: chapters are made of nothing else.
     Published(&'a MediaBook),
+    /// Those too, and the files of an organization that stand in the artifact already: others
+    /// put them there, and who changes something else of it leaves them.
+    Kept(&'a MediaBook, &'a Map<String, Value>),
     /// Nothing: they were held against them when they were published, and only how they are
     /// named is read again.
     Named,
+}
+
+impl Files<'_> {
+    /// Whether this is a file of an organization that is there already.
+    pub(super) fn has(self, url: &str) -> bool {
+        match self {
+            Files::Kept(_, there) => is_org_media(url) && there.values().any(|it| names(it, url)),
+            _ => false,
+        }
+    }
+}
+
+/// Whether a value is this address, or has it somewhere in it.
+fn names(value: &Value, url: &str) -> bool {
+    match value {
+        Value::String(text) => text == url,
+        Value::Array(several) => several.iter().any(|one| names(one, url)),
+        Value::Object(fields) => fields.values().any(|one| names(one, url)),
+        _ => false,
+    }
 }
 
 /// A chapter or a heading as it was sent, in the order of the whole book.
@@ -309,9 +332,12 @@ fn chapter(row: &Row, files: Files<'_>) -> Result<(Map<String, Value>, Option<i6
     }
     if let Some(url) = string("url")?.filter(|url| !url.is_empty()) {
         match files {
-            Files::Published(published) => require_published("audio", url, mime, name, published)
-                .map_err(|why| bad(format!("payload {path}: {}", why.message)))?,
-            Files::Named if media_id(url).is_none() => return Err(invalid(path, "url")),
+            _ if files.has(url) => {}
+            Files::Published(published) | Files::Kept(published, _) => {
+                require_published("audio", url, mime, name, published)
+                    .map_err(|why| bad(format!("payload {path}: {}", why.message)))?;
+            }
+            Files::Named if !is_named(url) => return Err(invalid(path, "url")),
             Files::Named => {}
         }
     }
@@ -340,10 +366,10 @@ fn chapter(row: &Row, files: Files<'_>) -> Result<(Map<String, Value>, Option<i6
 pub(super) fn normalize(
     kind: &str,
     payload: &mut Map<String, Value>,
-    published: &MediaBook,
+    files: Files<'_>,
 ) -> Result<(), Refused> {
     match kind {
-        "audio" => read(payload, Files::Published(published)),
+        "audio" => read(payload, files),
         _ => Ok(()),
     }
 }
@@ -455,7 +481,8 @@ fn read(payload: &mut Map<String, Value>, files: Files<'_>) -> Result<(), Refuse
 }
 
 /// Whether chapters that were published once can be shown: they read back as themselves, and
-/// `here` knows every file they play. A picture that is gone by now is no reason to hide them.
+/// `here` knows every file they play, but for those of an organization. A picture that is gone by
+/// now is no reason to hide them.
 pub(super) fn hold(
     kind: &str,
     payload: &Map<String, Value>,
@@ -469,7 +496,7 @@ pub(super) fn hold(
         let url = chapter["url"].as_str()?;
         (!url.is_empty()).then_some(url)
     });
-    played.all(|url| media_id(url).is_some_and(here))
+    played.all(|url| is_org_media(url) || media_id(url).is_some_and(here))
         && read(&mut checked, Files::Named).is_ok()
         && &checked == payload
 }
@@ -529,7 +556,7 @@ mod tests {
     }
 
     fn again(mut payload: Map<String, Value>) -> Result<Map<String, Value>, String> {
-        normalize("audio", &mut payload, &MediaBook::default()).map_err(|why| {
+        normalize("audio", &mut payload, Files::Published(&MediaBook::default())).map_err(|why| {
             assert_eq!(why.why, Why::BadRequest);
             why.message
         })?;

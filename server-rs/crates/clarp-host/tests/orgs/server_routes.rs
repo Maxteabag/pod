@@ -1,5 +1,8 @@
 //! What the stand-in for an organization's server answers over HTTP.
 
+#[path = "server_artifact_routes.rs"]
+mod artifact_routes;
+
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -13,9 +16,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use futures_util::stream;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
-use super::{Invitation, Received, Refused, SignIn, Told, World, named, random, refused};
+use super::{Invitation, Received, Refused, SignIn, Told, World, artifacts, named, random, refused};
 
 type Answer = Result<Response, Refused>;
 type Asked = HashMap<String, String>;
@@ -44,12 +47,7 @@ pub(super) fn served(world: Arc<World>) -> Router {
         .route("/v1/rooms/{id}/events", get(events))
         .route("/v1/rooms/{id}/stop", post(stop))
         .route("/v1/rooms/{id}/resume", post(resume))
-        .route("/v1/artifacts", get(artifacts).post(publish))
-        .route("/v1/artifacts/{id}", get(artifact).put(revise))
-        .route("/v1/artifacts/{id}/revisions", get(revisions))
-        .route("/v1/artifacts/{id}/revisions/{revision}", get(revision))
-        .route("/v1/media", post(upload))
-        .route("/v1/media/{id}", get(file))
+        .merge(artifact_routes::routes())
         .layer(middleware::from_fn_with_state(world.clone(), kept))
         .layer(DefaultBodyLimit::disable())
         .with_state(world)
@@ -427,123 +425,4 @@ impl Follow {
             }
         }
     }
-}
-
-// ---- artifacts ---------------------------------------------------------------------------------
-
-fn without_content(mut artifact: Value) -> Value {
-    artifact.as_object_mut().unwrap().remove("content");
-    artifact
-}
-
-fn whole(status: u16, artifact: Value) -> Answer {
-    let etag = [(header::ETAG, format!("\"{}\"", artifact["revision"]))];
-    let status = StatusCode::from_u16(status).unwrap();
-    Ok((status, etag, Json(artifact)).into_response())
-}
-
-async fn artifacts(
-    In(world): In<Arc<World>>,
-    Query(asked): Query<Asked>,
-    headers: HeaderMap,
-) -> Answer {
-    let who = person(&world, &headers)?;
-    let state = world.state();
-    let words = asked.get("q").map(|words| words.to_lowercase());
-    let found = state.artifacts.values().filter_map(|revisions| {
-        let artifact = revisions.last()?;
-        let named = words.as_ref().is_none_or(|words| {
-            let said = format!("{} {}", artifact["title"], artifact["content"]);
-            said.to_lowercase().contains(words)
-        });
-        let scope = asked
-            .get("scope")
-            .is_none_or(|scope| artifact["scope"] == *scope);
-        (named && scope && state.may_read(&who, artifact))
-            .then(|| without_content(artifact.clone()))
-    });
-    let found: Vec<Value> = found.collect();
-    done(200, json!({ "artifacts": found }))
-}
-
-async fn publish(
-    In(world): In<Arc<World>>,
-    headers: HeaderMap,
-    Json(asked): Json<Value>,
-) -> Answer {
-    let who = person(&world, &headers)?;
-    let made = world.state().publish(&who, &asked)?;
-    whole(201, made)
-}
-
-async fn artifact(In(world): In<Arc<World>>, Path(id): Path<String>, headers: HeaderMap) -> Answer {
-    let who = person(&world, &headers)?;
-    let found = world.state().readable(&who, &id)?.last().unwrap().clone();
-    whole(200, found)
-}
-
-async fn revise(
-    In(world): In<Arc<World>>,
-    Path(id): Path<String>,
-    headers: HeaderMap,
-    Json(asked): Json<Value>,
-) -> Answer {
-    let who = person(&world, &headers)?;
-    let seen = headers.get(header::IF_MATCH).map(|seen| {
-        let seen = seen.to_str().unwrap().trim_matches('"');
-        seen.parse().map_err(|_| refused(400, "invalid_revision"))
-    });
-    let made = world.state().revise(&who, &id, &asked, seen.transpose()?)?;
-    whole(200, made)
-}
-
-async fn revisions(
-    In(world): In<Arc<World>>,
-    Path(id): Path<String>,
-    headers: HeaderMap,
-) -> Answer {
-    let who = person(&world, &headers)?;
-    let state = world.state();
-    let all = state.readable(&who, &id)?.iter().rev().cloned();
-    let all: Vec<Value> = all.map(without_content).collect();
-    done(200, json!({ "artifact_id": id, "revisions": all }))
-}
-
-async fn revision(
-    In(world): In<Arc<World>>,
-    Path((id, revision)): Path<(String, u64)>,
-    headers: HeaderMap,
-) -> Answer {
-    let who = person(&world, &headers)?;
-    let state = world.state();
-    let mut all = state.readable(&who, &id)?.iter();
-    let found = all.find(|artifact| artifact["revision"] == revision);
-    whole(
-        200,
-        found
-            .cloned()
-            .ok_or_else(|| refused(404, "revision_not_found"))?,
-    )
-}
-
-async fn upload(In(world): In<Arc<World>>, headers: HeaderMap, bytes: Bytes) -> Answer {
-    person(&world, &headers)?;
-    if bytes.is_empty() {
-        return Err(refused(400, "empty_media"));
-    }
-    let kind = headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|kind| kind.to_str().ok());
-    let kind = kind.unwrap_or("application/octet-stream").to_owned();
-    let id = random("med_");
-    let answer = json!({ "media_id": id, "size_bytes": bytes.len(), "content_type": kind });
-    world.state().media.insert(id, (kind, bytes.to_vec()));
-    done(201, answer)
-}
-
-async fn file(In(world): In<Arc<World>>, Path(id): Path<String>, headers: HeaderMap) -> Answer {
-    person(&world, &headers)?;
-    let found = world.state().media.get(&id).cloned();
-    let (kind, bytes) = found.ok_or_else(|| refused(404, "media_not_found"))?;
-    Ok(([(header::CONTENT_TYPE, kind)], bytes).into_response())
 }

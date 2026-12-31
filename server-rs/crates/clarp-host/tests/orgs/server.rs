@@ -3,6 +3,8 @@
 //! can see what left a computer.
 #![allow(dead_code)]
 
+#[path = "server_artifacts.rs"]
+mod artifacts;
 #[path = "server_routes.rs"]
 mod routes;
 
@@ -14,6 +16,8 @@ use ring::rand::{SecureRandom as _, SystemRandom};
 use ring::signature::{Ed25519KeyPair, KeyPair as _};
 use serde_json::{Map, Value, json};
 use tokio::sync::watch;
+
+pub use artifacts::Broken;
 
 pub struct OrgServer {
     pub org_id: String,
@@ -86,15 +90,24 @@ struct State {
     rooms: BTreeMap<String, Room>,
     log: Vec<Told>,
     seq: u64,
-    /// Every revision of each artifact, the oldest first.
-    artifacts: BTreeMap<String, Vec<Value>>,
-    media: BTreeMap<String, (String, Vec<u8>)>,
+    artifacts: BTreeMap<String, artifacts::Kept>,
+    /// Those that were removed, with whose they were.
+    gone: BTreeMap<String, String>,
+    media: BTreeMap<String, artifacts::File>,
+    /// Files whose answers go wrong.
+    broken: BTreeMap<String, Broken>,
+    /// The largest file it takes, in bytes.
+    media_most: u64,
+    /// What the organization's own stream tells.
+    told: Vec<artifacts::OrgTold>,
     received: Vec<Received>,
     away: bool,
     /// The address whose requests wait until they are let through.
     held: Option<String>,
     /// It is from before a room could be read from its end.
     older: bool,
+    /// It is from before artifacts were shared by reference.
+    before_refs: bool,
     /// Grows when every open stream is to end.
     cut: u64,
 }
@@ -183,11 +196,16 @@ impl OrgServer {
             log: Vec::new(),
             seq: 0,
             artifacts: BTreeMap::new(),
+            gone: BTreeMap::new(),
             media: BTreeMap::new(),
+            broken: BTreeMap::new(),
+            media_most: 75 * 1024 * 1024,
+            told: Vec::new(),
             received: Vec::new(),
             away: false,
             held: None,
             older: false,
+            before_refs: false,
             cut: 0,
         };
         let world = Arc::new(World {
@@ -376,40 +394,6 @@ impl OrgServer {
 
     pub fn go_on(&self, room_id: &str) {
         self.state().rooms.get_mut(room_id).unwrap().stopped = false;
-    }
-
-    // ---- what is published there ---------------------------------------------------------------------
-
-    pub fn artifact(&self, id: &str) -> Option<Value> {
-        self.state().artifacts.get(id)?.last().cloned()
-    }
-
-    pub fn artifacts(&self) -> Vec<Value> {
-        let state = self.state();
-        let all = state.artifacts.values();
-        all.filter_map(|revisions| revisions.last().cloned())
-            .collect()
-    }
-
-    /// Has somebody publish something.
-    pub fn publish(&self, person: &str, scope: &str, title: &str, content: &str) -> String {
-        let made = json!({ "title": title, "content": content, "scope": scope });
-        let made = self.state().publish(person, &made);
-        let made = made.unwrap_or_else(|why| panic!("{}", why.1));
-        made["id"].as_str().unwrap().to_owned()
-    }
-
-    /// Has somebody there change an artifact, on top of the revision it has.
-    pub fn revise(&self, person: &str, id: &str, content: &str) {
-        let mut state = self.state();
-        let now = state.artifacts[id].last().unwrap()["revision"].as_u64();
-        let change = json!({ "content": content, "expected_revision": now });
-        let done = state.revise(person, id, &change, None);
-        done.unwrap_or_else(|why| panic!("{}", why.1));
-    }
-
-    pub fn files(&self) -> Vec<(String, Vec<u8>)> {
-        self.state().media.values().cloned().collect()
     }
 
     // ---- how it behaves ------------------------------------------------------------------------------
@@ -692,85 +676,5 @@ impl State {
                 "room_id": room_id, "stopped": true, "stopped_by": by, "ts_ms": now_ms(),
             }),
         });
-    }
-
-    // ---- artifacts -------------------------------------------------------------------------------------
-
-    fn may_read(&self, person: &str, artifact: &Value) -> bool {
-        let who = &self.people[person];
-        let owner = artifact["owner_user_id"] == person;
-        let scope = artifact["scope"].as_str().unwrap_or_default();
-        let admin = matches!(who.role.as_str(), "owner" | "admin");
-        owner
-            || scope == "org" && who.role != "guest"
-            || scope
-                .strip_prefix("group:")
-                .is_some_and(|group| admin || who.groups.iter().any(|known| known == group))
-    }
-
-    fn readable(&self, person: &str, id: &str) -> Result<&Vec<Value>, Refused> {
-        let found = self.artifacts.get(id);
-        let found = found.ok_or_else(|| refused(404, "artifact_not_found"))?;
-        if self.may_read(person, &found[0]) {
-            Ok(found)
-        } else {
-            Err(refused(403, "forbidden"))
-        }
-    }
-
-    fn publish(&mut self, person: &str, asked: &Value) -> Result<Value, Refused> {
-        let media = asked["media_id"].as_str();
-        if media.is_none() && !asked["content"].is_string() {
-            return Err(refused(400, "missing_content"));
-        }
-        let file = media.map(|id| self.media.get(id));
-        let file = file.map(|file| file.ok_or_else(|| refused(404, "media_not_found")));
-        let file = file.transpose()?.map(|(kind, _)| kind.clone());
-        let id = random("art_");
-        let content = asked["content"].as_str().unwrap_or_default();
-        let kind = asked["content_type"].as_str().map(str::to_owned);
-        let kind = kind.or(file.filter(|_| content.is_empty()));
-        let artifact = json!({
-            "id": id, "artifact_id": id, "org_id": self.org_id,
-            "scope": asked["scope"], "title": asked["title"],
-            "summary": asked["summary"].as_str().unwrap_or_default(),
-            "content_type": kind.unwrap_or_else(|| "text/markdown".to_owned()),
-            "content": content, "media_id": media, "revision": 1,
-            "owner_user_id": person, "source_room_id": asked["source_room_id"],
-            "source_agent": asked["source_agent"], "created_at": now_ms(), "created_by": person,
-            "updated_at": now_ms(), "updated_by": person,
-        });
-        self.artifacts.insert(id, vec![artifact.clone()]);
-        Ok(artifact)
-    }
-
-    /// Changes an artifact on top of the revision that was seen: `If-Match`, or
-    /// `expected_revision`.
-    fn revise(
-        &mut self,
-        person: &str,
-        id: &str,
-        change: &Value,
-        seen: Option<u64>,
-    ) -> Result<Value, Refused> {
-        let mut next = self.readable(person, id)?.last().unwrap().clone();
-        let seen = seen.or(change["expected_revision"].as_u64());
-        let seen = seen.ok_or_else(|| refused(428, "revision_required"))?;
-        let now = next["revision"].as_u64().unwrap();
-        if seen != now {
-            let Refused(status, mut why) = refused(409, "revision_conflict");
-            why["current_revision"] = json!(now);
-            return Err(Refused(status, why));
-        }
-        for key in ["title", "summary", "content_type", "content", "media_id"] {
-            if let Some(value) = change.get(key) {
-                next[key] = value.clone();
-            }
-        }
-        next["revision"] = json!(now + 1);
-        next["updated_at"] = json!(now_ms());
-        next["updated_by"] = json!(person);
-        self.artifacts.get_mut(id).unwrap().push(next.clone());
-        Ok(next)
     }
 }

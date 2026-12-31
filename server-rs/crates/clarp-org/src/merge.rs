@@ -16,6 +16,16 @@ const TAKEN_OUT: [&str; 2] = ["[REDACTED:", "Bearer [REDACTED:"];
 
 /// Merges by line. `None` where both changed the same lines.
 pub fn lines(base: &str, one: &str, other: &str) -> Option<String> {
+    together(base, one, other, false)
+}
+
+/// Merges by line, and where both changed the same lines those of `one` stand. `None` where the
+/// texts have too little in common to be compared.
+pub(crate) fn lines_over(base: &str, one: &str, other: &str) -> Option<String> {
+    together(base, one, other, true)
+}
+
+fn together(base: &str, one: &str, other: &str, one_stands: bool) -> Option<String> {
     if one == other || other == base {
         return Some(one.to_owned());
     }
@@ -46,7 +56,7 @@ pub fn lines(base: &str, one: &str, other: &str) -> Option<String> {
         }
         let was = base.span(at, to);
         let (a, b) = (one.span(at_one, to_one), other.span(at_other, to_other));
-        if a == b || b == was {
+        if a == b || b == was || (one_stands && a != was) {
             text.push_str(a);
         } else if a == was {
             text.push_str(b);

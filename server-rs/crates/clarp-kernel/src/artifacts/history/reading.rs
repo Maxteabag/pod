@@ -7,7 +7,8 @@ use clarp_artifacts::model::AUDIO_SECTIONS;
 use clarp_artifacts::native_ui;
 use serde_json::{Map, Value, json};
 
-use super::super::{Artifact, ArtifactBook, Refused, chapters, refuse, reports};
+use super::super::shared::Side;
+use super::super::{Artifact, ArtifactBook, Refused, chapters, forbid, refuse, reports};
 use super::{
     Author, Blob, Change, History, One, Page, Past, REVISION_NOT_FOUND, Revision, RevisionRecord,
     Wanted, files_named, keeps_history, of_older, refusal, written,
@@ -38,7 +39,7 @@ pub fn shown_payload(
 
 impl ArtifactBook {
     /// The revisions that are rows of the log, the oldest first.
-    pub(super) fn rows(&self, artifact_id: &str) -> &[Revision] {
+    pub(in crate::artifacts) fn rows(&self, artifact_id: &str) -> &[Revision] {
         self.histories
             .get(artifact_id)
             .map_or(&[], |rows| rows.as_slice())
@@ -140,8 +141,12 @@ impl ArtifactBook {
         Some(same && revision.page.as_ref() == Some(page))
     }
 
-    /// The number of the revision an artifact shows now.
+    /// The number of the revision that says what stands in an artifact's own fields. One as its
+    /// owner is shown it ([`Artifact::as_shown`]) says what the last revision of all says.
     pub fn current_revision(&self, artifact: &Artifact) -> u64 {
+        if artifact.there.is_some() {
+            return artifact.revision;
+        }
         let known = self.rows(&artifact.artifact_id).last();
         let last = known.map_or(0, |row| row.number) + artifact.revisions.len() as u64;
         last.max(artifact.revision).max(1)
@@ -191,14 +196,21 @@ impl ArtifactBook {
         assets.map(|asset| (asset.blob(), asset.bytes)).collect()
     }
 
-    /// What of the history of an artifact is asked for.
-    pub fn history(&self, artifact_id: &str, wanted: Wanted<'_>) -> Result<History, Refused> {
+    /// What of the history of an artifact is asked for, for its owner or for an agent. An agent
+    /// is told of a revision that others had a part in, and is not given it.
+    pub fn history(
+        &self,
+        artifact_id: &str,
+        wanted: Wanted<'_>,
+        side: Side,
+    ) -> Result<History, Refused> {
         let Some(artifact) = self.get(artifact_id) else {
             return refuse("artifact not found");
         };
         if !keeps_history(&artifact.kind) {
             return refuse(format!("a {} keeps no history", artifact.kind));
         }
+        let current = self.current_revision(&artifact.for_side(side));
         let past = self.past(artifact);
         let found = match wanted {
             Wanted::Page { limit, offset } => {
@@ -206,29 +218,30 @@ impl ArtifactBook {
                 let most = usize::try_from(limit.clamp(1, 100)).unwrap_or(100);
                 let newest = past.iter().rev().skip(skip);
                 return Ok(History::Listed {
-                    rows: newest
-                        .take(most)
-                        .map(|past| past.revision.row())
-                        .collect(),
-                    current: self.current_revision(artifact),
+                    rows: newest.take(most).map(|past| past.row(side, artifact)).collect(),
+                    current,
                     has_more: past.len() > skip.saturating_add(most),
                 });
             }
-            Wanted::Version(version) => past
-                .iter()
-                .rev()
-                .find(|past| past.revision.shown_version() == version),
+            Wanted::Version(version) => {
+                past.iter().rev().find(|past| past.is_called(version, side))
+            }
             Wanted::Number(number) => past.iter().find(|past| past.revision.number == number),
         };
         let Some(found) = found else {
-            let current = Some(self.current_revision(artifact));
             return Err(refusal(
                 REVISION_NOT_FOUND,
-                current,
+                Some(current),
                 "report revision not found",
             ));
         };
-        let mut row = found.revision.row();
+        if found.is_closed_to(side) {
+            return forbid(
+                "others in the organization had a part in this revision: \
+                 read it there, with `pod-admin org artifact show`",
+            );
+        }
+        let mut row = found.row(side, artifact);
         row["artifact_id"] = json!(artifact_id);
         Ok(History::One(Box::new(One {
             row,

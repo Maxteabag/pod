@@ -20,6 +20,10 @@
 //! A native layout has two kinds of change. What is published (its layout, its title) makes a
 //! revision. Its live data changes many times an hour and makes none; it is written down only
 //! before something replaces it, so that it can be brought back.
+//!
+//! An artifact that an organization has too has the revisions made there among its own
+//! ([`InOrg`]). One that others had a part in ([`Revision::others`]) is for the owner to read:
+//! an agent is told that there is one, and when it was made.
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
@@ -31,7 +35,9 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use super::reports::{self, Page};
+use super::shared::Side;
 use super::{Artifact, Refused, Why, browser_handoffs};
+use crate::media::MediaBook;
 
 mod changing;
 mod reading;
@@ -65,7 +71,7 @@ pub(super) fn refusal(
 }
 
 /// What a caller that read another revision than the one that is shown is refused with.
-fn changed_since(shown: u64) -> Refused {
+pub(super) fn changed_since(shown: u64) -> Refused {
     refusal(
         REVISION_CONFLICT,
         Some(shown),
@@ -174,11 +180,32 @@ pub fn payload_of(bytes: &[u8]) -> Option<Map<String, Value>> {
     serde_json::from_slice(bytes).ok()
 }
 
+/// What a revision is in the organization its artifact is shared with.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InOrg {
+    /// The artifact there that it is a revision of. One that is shared again is another one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub artifact_id: String,
+    /// Its number there.
+    pub revision: u64,
+    /// Who made it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub user_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// The agent that made it for them, by the name it had there.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub agent: String,
+}
+
 /// What an artifact was at one point, without the bytes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Revision {
     /// 1, 2, 3… of this artifact.
     pub number: u64,
+    /// What it was shown as, where that is another kind than the artifact's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     /// The version the payload named itself by, as reports, forms and releases do.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub version: String,
@@ -200,6 +227,12 @@ pub struct Revision {
     /// The published files it names anywhere, by id: they stay for as long as it does.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
+    /// What it is in the organization, where it is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org: Option<InOrg>,
+    /// Others in the organization had a part in it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub others: bool,
 }
 
 impl Revision {
@@ -212,9 +245,11 @@ impl Revision {
             .unwrap_or_else(|| self.number.to_string())
     }
 
-    /// What a list shows of it.
-    fn row(&self) -> Value {
-        json!({
+    /// What a list shows of it, among the revisions of this artifact.
+    fn row(&self, of: &Artifact) -> Value {
+        let shared = of.org_sync.as_ref().map(|link| &link["org_artifact_id"]);
+        let mut row = json!({
+            "type": self.kind.as_ref().unwrap_or(&of.kind),
             "version": self.shown_version(),
             "title": self.title,
             "summary": self.summary,
@@ -224,6 +259,36 @@ impl Revision {
             "author": self.author,
             "restored_from": self.restored_from,
             "size": self.body.size + self.page.as_ref().map_or(0, |page| page.bytes),
+        });
+        if let Some(org) = &self.org {
+            row["updated_by"] = json!(org.user_id);
+            row["updated_by_name"] = json!(org.name);
+            row["updated_by_agent"] = json!(org.agent);
+        }
+        if let Some(shared) = shared {
+            match self.org.as_ref().filter(|org| *shared == org.artifact_id) {
+                Some(org) => row["org_revision"] = json!(org.revision),
+                None => row["local_only"] = json!(true),
+            }
+        }
+        if self.others {
+            row["others"] = json!(true);
+        }
+        row
+    }
+
+    /// What an agent is told of one that others had a part in: that it is there.
+    fn closed(&self) -> Value {
+        json!({
+            "version": self.number.to_string(),
+            "title": "",
+            "summary": "",
+            "created_at": self.created_at,
+            "revision": self.number,
+            "version_label": null,
+            "author": Author::Unknown,
+            "restored_from": null,
+            "others": true,
         })
     }
 }
@@ -266,6 +331,28 @@ pub struct Change<'a> {
 struct Past<'a> {
     revision: Cow<'a, Revision>,
     here: Option<&'a Map<String, Value>>,
+}
+
+impl Past<'_> {
+    /// Whether it is told to an agent, and no more than that.
+    fn is_closed_to(&self, side: Side) -> bool {
+        self.revision.others && side == Side::Agent
+    }
+
+    /// What a client that knows no numbers names it by.
+    fn is_called(&self, version: &str, side: Side) -> bool {
+        match self.is_closed_to(side) {
+            true => self.revision.number.to_string() == version,
+            false => self.revision.shown_version() == version,
+        }
+    }
+
+    fn row(&self, side: Side, of: &Artifact) -> Value {
+        match self.is_closed_to(side) {
+            true => self.revision.closed(),
+            false => self.revision.row(of),
+        }
+    }
 }
 
 /// What is asked of the history of an artifact.
@@ -315,11 +402,31 @@ pub fn files_named(value: &Value, known: &dyn Fn(&str) -> bool, found: &mut BTre
     }
 }
 
+/// The published files a payload and its page name, by id.
+pub(super) fn files_of(
+    payload: &Map<String, Value>,
+    page: Option<&str>,
+    published: &MediaBook,
+) -> Vec<String> {
+    let known = |id: &str| published.get(id).is_some();
+    let mut found = BTreeSet::new();
+    for value in payload.values() {
+        files_named(value, &known, &mut found);
+    }
+    if let Some(page) = page {
+        files_in(page, &known, &mut found);
+    }
+    found.into_iter().collect()
+}
+
 fn files_in(text: &str, known: &dyn Fn(&str) -> bool, found: &mut BTreeSet<String>) {
     const LONGEST: usize = 180;
     let plain = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-';
     for lead in ["/media/", "clarp-media://asset/"] {
         for (at, _) in text.match_indices(lead) {
+            if is_of_an_organization(&text[..at]) {
+                continue;
+            }
             let rest = &text[at + lead.len()..];
             let end = rest.bytes().position(|byte| !plain(byte));
             let id = &rest[..end.unwrap_or(rest.len())];
@@ -331,6 +438,18 @@ fn files_in(text: &str, known: &dyn Fn(&str) -> bool, found: &mut BTreeSet<Strin
     if (1..=LONGEST).contains(&text.len()) && text.bytes().all(plain) && known(text) {
         found.insert(text.to_owned());
     }
+}
+
+/// Whether what stands before `/media/…` makes it the address of a file of an organization's
+/// artifact (`/orgs/<organization>/artifacts/<artifact>/media/…`): that is none of this Host's.
+fn is_of_an_organization(before: &str) -> bool {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_-:".contains(c);
+    let part = |text: &str| text.rfind('/').filter(|at| text[at + 1..].chars().all(plain));
+    part(before)
+        .map(|at| &before[..at])
+        .and_then(|before| before.strip_suffix("/artifacts"))
+        .and_then(|before| part(before).map(|at| &before[..at]))
+        .is_some_and(|before| before.ends_with("/orgs"))
 }
 
 /// The name of a version as it is kept: one short line, or none.
@@ -383,8 +502,9 @@ fn same_payload(
 
 impl Artifact {
     /// Whether it says what `other` says. `data`: the live data of a native layout counts.
-    fn says(&self, other: &Self, data: bool) -> bool {
-        self.title == other.title
+    pub fn says(&self, other: &Self, data: bool) -> bool {
+        self.kind == other.kind
+            && self.title == other.title
             && self.summary == other.summary
             && self.version_label == other.version_label
             && self.page == other.page
@@ -401,10 +521,16 @@ impl Artifact {
     }
 
     /// The revision that says what the artifact says now.
-    fn as_revision(&self, number: u64, made: &Change<'_>, files: Vec<String>) -> (Revision, Vec<u8>) {
+    pub(super) fn as_revision(
+        &self,
+        number: u64,
+        made: &Change<'_>,
+        files: Vec<String>,
+    ) -> (Revision, Vec<u8>) {
         let body = written(&self.payload);
         let revision = Revision {
             number,
+            kind: None,
             version: reports::version_of(&self.payload),
             version_label: self.version_label.clone(),
             title: self.title.clone(),
@@ -415,6 +541,8 @@ impl Artifact {
             body: Blob::of(&body),
             page: self.page.clone(),
             files,
+            org: None,
+            others: false,
         };
         (revision, body)
     }
@@ -424,6 +552,7 @@ impl Artifact {
 fn of_older(number: u64, kept: &reports::Revision) -> Revision {
     Revision {
         number,
+        kind: None,
         version: kept.version.clone(),
         version_label: String::new(),
         title: kept.title.clone(),
@@ -434,5 +563,7 @@ fn of_older(number: u64, kept: &reports::Revision) -> Revision {
         body: Blob::of(&written(&kept.payload)),
         page: Some(kept.page.clone()),
         files: Vec::new(),
+        org: None,
+        others: false,
     }
 }

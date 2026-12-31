@@ -97,7 +97,8 @@ pub(crate) async fn told(
     }
     let view = member.agent.view();
     let book = &view.books.artifacts;
-    let asked = book.history(id, wanted).map_err(|why| match why.why {
+    let side = side_of(reader);
+    let asked = book.history(id, wanted, side).map_err(|why| match why.why {
         Why::Value => super::refused(StatusCode::NOT_FOUND, why.message),
         _ => conflict(why),
     })?;
@@ -113,13 +114,13 @@ pub(crate) async fn told(
         }
         History::One(one) => *one,
     };
-    let artifact = book.get(id).ok_or_else(missing)?;
+    let artifact = book.get(id).ok_or_else(missing)?.for_side(side);
     let not_kept = |what: &str| {
         let why = format!(
             "{what} of revision {} is not kept on this computer",
             one.row["revision"]
         );
-        let current = book.current_revision(artifact);
+        let current = book.current_revision(&artifact);
         refused(history::REVISION_NOT_KEPT, Some(current), why)
     };
     let payload = match one.here.clone() {
@@ -133,7 +134,9 @@ pub(crate) async fn told(
     if artifact.kind == spec::KIND && access.is_some_and(|access| !access.draws(&payload)) {
         return Ok(json!({ "revision": row }));
     }
-    let mut payload = history::shown_payload(&artifact.kind, payload, &view.books.media);
+    // What others in an organization made of it may be of another kind than it is here.
+    let kind = row["type"].as_str().unwrap_or(&artifact.kind);
+    let mut payload = history::shown_payload(kind, payload, &view.books.media);
     if let Some(page) = &one.page {
         let content = page_of(app, page).await;
         let content = content.ok_or_else(|| not_kept("the page"))?;
@@ -204,8 +207,9 @@ pub(crate) async fn restored(
     };
     let done = change_form(app, &member, id, want).await?;
     let done = done.map_err(conflict)?;
-    let artifact = shown(app, done.artifact, "", access).await;
-    Ok(json!({ "artifact": artifact, "changed": done.changed }))
+    let changed = done.changed;
+    let artifact = shown(app, done.row(writer.side()), "", access).await;
+    Ok(json!({ "artifact": artifact, "changed": changed }))
 }
 
 /// Changes what an artifact says: one revision, or none where it is refused or says nothing new.
@@ -221,6 +225,7 @@ pub(crate) async fn publish(
     access: render_spec::Access,
 ) -> Result<Value, ApiError> {
     let keeps_chapters = measured::fill(app, member, id, &mut data).await;
+    let side = sides::side_of(&edit.by);
     let want = Want::Update {
         artifact_id: id.to_owned(),
         data: Value::Object(data),
@@ -228,10 +233,11 @@ pub(crate) async fn publish(
     };
     let done = change_form(app, member, id, want).await?;
     let done = done.map_err(conflict)?;
-    let artifact = shown(app, done.artifact, "", access).await;
+    let changed = done.changed;
+    let artifact = shown(app, done.row(side), "", access).await;
     // Chapters written for another recording are kept where they fit it, and never in silence.
     let kept = artifact["chapters"].as_array().map_or(0, Vec::len);
-    let mut answer = json!({ "artifact": artifact, "changed": done.changed });
+    let mut answer = json!({ "artifact": artifact, "changed": changed });
     if keeps_chapters && kept > 0 {
         answer["chapters_kept"] = json!(kept);
     }

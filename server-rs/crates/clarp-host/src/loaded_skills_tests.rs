@@ -148,6 +148,8 @@ fn make_signed_managed_bundle(allow_raw_models: bool) -> (Value, String, PolicyB
             },
         ],
         modules: Default::default(),
+        contact_details: Default::default(),
+        personal_agent_read: Default::default(),
         signature: String::new(),
     };
 

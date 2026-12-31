@@ -17,6 +17,12 @@ pub enum Named<'a> {
     Here(&'a str),
     /// A file of the organization.
     There(&'a str),
+    /// A file of an organization's artifact, by the address a Host fetches it at.
+    Through {
+        org_id: &'a str,
+        artifact_id: &'a str,
+        media_id: &'a str,
+    },
 }
 
 /// A file by its name, wherever that was read.
@@ -24,6 +30,11 @@ pub enum Named<'a> {
 pub enum File {
     Here(String),
     There(String),
+    Through {
+        org_id: String,
+        artifact_id: String,
+        media_id: String,
+    },
 }
 
 impl Named<'_> {
@@ -31,6 +42,15 @@ impl Named<'_> {
         match self {
             Self::Here(id) => File::Here(id.to_owned()),
             Self::There(id) => File::There(id.to_owned()),
+            Self::Through {
+                org_id,
+                artifact_id,
+                media_id,
+            } => File::Through {
+                org_id: org_id.to_owned(),
+                artifact_id: artifact_id.to_owned(),
+                media_id: media_id.to_owned(),
+            },
         }
     }
 }
@@ -39,7 +59,7 @@ impl Named<'_> {
 /// files have a name of a form nobody else uses, so whichever server is named, the file is meant.
 /// A file of an organization is named without its server: with another one before it, it is that
 /// one's.
-const ADDRESS: &str = r"clarp-media://asset/(?P<own>asset_[A-Za-z0-9_-]+)|(?P<elsewhere>https?://[^\s\x22'`<>()\[\]{}|\\,;]*?)?(?:/v1/media/(?P<there>[A-Za-z0-9_-]+)|/media/(?P<here>asset_[A-Za-z0-9_-]+))";
+const ADDRESS: &str = r"clarp-media://asset/(?P<own>asset_[A-Za-z0-9_-]+)|(?P<elsewhere>https?://[^\s\x22'`<>()\[\]{}|\\,;]*?)?(?:/v1/media/(?P<there>[A-Za-z0-9_-]+)|/orgs/(?P<org>[A-Za-z0-9_.:-]+)/artifacts/(?P<artifact>[A-Za-z0-9_-]+)/media/(?P<through>[A-Za-z0-9_-]+)|/media/(?P<here>asset_[A-Za-z0-9_-]+))";
 
 static ADDRESSES: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(ADDRESS).ok());
 
@@ -53,6 +73,14 @@ pub fn files_in(text: &str) -> Vec<(Range<usize>, Named<'_>)> {
         let whole = found.get(0)?.range();
         if let Some(id) = found.name("own").or_else(|| found.name("here")) {
             return Some((whole, Named::Here(id.as_str())));
+        }
+        if let Some(media) = found.name("through") {
+            let through = Named::Through {
+                org_id: found.name("org")?.as_str(),
+                artifact_id: found.name("artifact")?.as_str(),
+                media_id: media.as_str(),
+            };
+            return Some((whole, through));
         }
         let id = found.name("there")?;
         // The end of a longer path is an address of its own.

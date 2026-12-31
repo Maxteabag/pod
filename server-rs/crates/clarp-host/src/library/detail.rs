@@ -191,19 +191,27 @@ impl DetailCache {
 /// submission, archive, pin or discard replaces the artifact even if its timestamp repeats.
 pub(super) struct Source {
     pub(super) artifact: Arc<Artifact>,
+    /// It is what others in an organization made of it, put together for this one read.
+    apart: bool,
     books: Arc<Books>,
     persona: String,
     library_name: String,
 }
 
 impl Source {
-    pub(super) fn find(app: &App, id: &str) -> Option<Self> {
+    /// The artifact as this one may read it.
+    pub(super) fn find(app: &App, id: &str, side: Side) -> Option<Self> {
         let directory = app.fleet.directory();
         directory.members.iter().find_map(|member| {
             let view = member.agent.view();
             let artifact = view.books.artifacts.shared(id)?;
+            let apart = side == Side::Owner && artifact.there.is_some();
+            let artifact = match apart {
+                true => Arc::new(artifact.as_shown().into_owned()),
+                false => Arc::clone(artifact),
+            };
             Some(Self {
-                artifact: Arc::clone(artifact),
+                apart,
                 books: Arc::clone(&view.books),
                 persona: member.record.persona.clone(),
                 library_name: libraries::name(
@@ -211,6 +219,7 @@ impl Source {
                     &artifact.effective_library_id(),
                     &member.record.persona,
                 ),
+                artifact,
             })
         })
     }
@@ -242,6 +251,10 @@ impl Source {
 
     // Plans and decisions may change as time passes. Render specs depend on negotiation.
     pub(super) fn large_static_body(&self) -> bool {
+        // An encoding is kept for as long as the book holds the artifact it was made of.
+        if self.apart {
+            return false;
+        }
         let art = &self.artifact;
         match art.kind.as_str() {
             // The Host binds a native layout on the write path. An edit
@@ -339,7 +352,7 @@ impl Source {
                 .details
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            if Self::find(app, &source.artifact.artifact_id).is_some_and(|live| {
+            if Self::find(app, &source.artifact.artifact_id, Side::Agent).is_some_and(|live| {
                 Arc::ptr_eq(&live.artifact, &source.artifact)
                     && live.names_key() == source.names_key()
             }) {

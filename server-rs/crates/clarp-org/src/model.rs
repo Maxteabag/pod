@@ -218,7 +218,40 @@ pub struct PolicyBundle {
     pub mcp_servers: Vec<OrgMcpServer>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub modules: std::collections::BTreeMap<String, clarp_protocol::module_policy::ModulePolicy>,
+    /// Whether e-mail addresses and phone numbers may stay in what a member shares in person.
+    #[serde(default, skip_serializing_if = "OwnerDecides::is_no")]
+    pub contact_details: OwnerDecides,
+    /// Whether an agent that works for its owner alone may read what the organization published.
+    #[serde(default, skip_serializing_if = "OwnerDecides::is_no")]
+    pub personal_agent_read: OwnerDecides,
     pub signature: String,
+}
+
+/// Whether an organization leaves a rule to the owner of each computer. One that is missing, or
+/// that says something not known here, leaves nothing: the strict value holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OwnerDecides(pub bool);
+
+const OWNER_DECIDES: &str = "owner_decides";
+
+impl OwnerDecides {
+    fn is_no(&self) -> bool {
+        !self.0
+    }
+}
+
+impl Serialize for OwnerDecides {
+    fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_str(if self.0 { OWNER_DECIDES } else { "never" })
+    }
+}
+
+impl<'de> Deserialize<'de> for OwnerDecides {
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        // A value of any other form is a rule not known here, and not a broken policy.
+        let said = serde_json::Value::deserialize(from)?;
+        Ok(Self(said == OWNER_DECIDES))
+    }
 }
 
 /// Outcome of polling `GET /v1/bundle` with `ETag` / `If-None-Match`.

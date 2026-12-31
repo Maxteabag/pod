@@ -470,6 +470,8 @@ pub(crate) async fn history(app: &App, reader: &Reader, asked: Asked) -> Result<
         }
         let view = holder.map(|member| member.agent.view());
         let artifact = view.as_ref().and_then(|view| view.books.artifacts.any(id));
+        let artifact = artifact.map(|artifact| artifact.for_side(side_of(reader)));
+        let artifact = artifact.as_deref();
         let title = artifact.map_or(&latest.artifact_title, |artifact| &artifact.title);
         if !title.to_lowercase().contains(&needle) {
             continue;
@@ -568,19 +570,24 @@ pub(super) async fn write(
         .artifacts
         .get(id)
         .ok_or_else(|| refused(StatusCode::NOT_FOUND, "artifact not found"))?;
-    let book = Book::of(artifact);
+    // The times are of what was played. The words are the artifact's own: its agent may read this
+    // history, and is given none of what others in an organization wrote.
+    let (book, own) = (Book::of(&artifact.as_shown()), Book::of(artifact));
     let now = app.clock.now_ms();
-    let sessions: Vec<Session> = reported
-        .into_iter()
-        .map(|stretch| Session {
+    let kept = |stretch: Reported| {
+        let stretch = stretch.kept(&book, now);
+        let chapter = own.chapter(stretch.chapter_index);
+        Session {
             device_id: device_id.clone(),
             client: client.clone(),
             artifact_id: id.to_owned(),
             artifact_title: artifact.title.clone(),
             agent_id: member.record.agent_id.clone(),
-            ..stretch.kept(&book, now)
-        })
-        .collect();
+            chapter_title: chapter.and_then(|chapter| chapter.title.clone()),
+            ..stretch
+        }
+    };
+    let sessions: Vec<Session> = reported.into_iter().map(kept).collect();
     let named: BTreeSet<_> = sessions.iter().map(|s| &s.session_id).collect();
     let recorded = named.len();
     app.listening

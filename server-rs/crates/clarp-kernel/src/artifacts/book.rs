@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use crate::goals::{GoalBook, Plan};
 
+use super::chapters::Files;
 use super::history::RevisionRecord;
 use super::*;
 
@@ -90,8 +91,8 @@ impl Artifact {
             native_ui::redact(&mut item["payload"]);
             item["revision"] = item["payload"]["revision"].clone();
         }
-        if let Some(sync) = &self.org_sync {
-            item[ORG_SYNC] = sync.clone();
+        if let Some(link) = self.link() {
+            item[ORG_SYNC] = link;
         }
         // A render spec's row is its columns alone: whoever answers with it adds what the
         // client may see ([`render_spec::marked`], [`render_spec::opened`]).
@@ -312,8 +313,9 @@ impl ArtifactBook {
         } else {
             payload(new.payload.as_ref(), &kind)?
         };
-        chapters::normalize(&kind, &mut payload, ctx.published)?;
-        require_payload(&kind, &payload, ctx.published)?;
+        let files = Files::Published(ctx.published);
+        chapters::normalize(&kind, &mut payload, files)?;
+        require_payload(&kind, &payload, files)?;
         let opening = Opening {
             kind,
             status,
@@ -382,6 +384,7 @@ impl ArtifactBook {
             taken_back: Vec::new(),
             source_trace_id: new.source_trace_id.clone(),
             org_sync: None,
+            there: None,
         })
     }
 
@@ -439,8 +442,9 @@ impl ArtifactBook {
         }
         let payload_changed = whole.is_some() || patch.is_some();
         if payload_changed {
-            chapters::normalize(&current.kind, &mut new_payload, ctx.published)?;
-            require_payload(&current.kind, &new_payload, ctx.published)?;
+            let files = Files::Kept(ctx.published, &current.payload);
+            chapters::normalize(&current.kind, &mut new_payload, files)?;
+            require_payload(&current.kind, &new_payload, files)?;
         }
         if let Some(given) = part {
             chapters::keep_files(&current.kind, &current.payload, &new_payload, given)?;
@@ -498,26 +502,6 @@ impl ArtifactBook {
         }
         let changed = Artifact {
             pinned_at: pinned.then_some(now),
-            ..current.clone()
-        };
-        Ok((changed, true))
-    }
-
-    /// Writes down where an artifact is shared in an organization, or that it is no longer. Like
-    /// a pin it is no edit: when the artifact last changed stays what it was.
-    pub fn org_synced(
-        &self,
-        artifact_id: &str,
-        sync: Option<Value>,
-    ) -> Result<(Artifact, bool), Refused> {
-        let Some(current) = self.get(artifact_id) else {
-            return refuse("artifact not found");
-        };
-        if current.org_sync == sync {
-            return Ok((current.clone(), false));
-        }
-        let changed = Artifact {
-            org_sync: sync,
             ..current.clone()
         };
         Ok((changed, true))

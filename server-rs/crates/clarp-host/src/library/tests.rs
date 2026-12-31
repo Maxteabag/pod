@@ -154,6 +154,7 @@ fn wire_artifact_row_matches_reference_public_and_represented_across_representat
         taken_back: Vec::new(),
         source_trace_id: "tr-1".to_owned(),
         org_sync: Some(json!({ "org_id": "org-alpha", "org_artifact_id": "art_1" })),
+        there: None,
     };
     for repr in ["", "flat-v1", "summary-v1"] {
         let mut expected = html_artifact.public("Maximus", &goals, 1_700_000_005_000);

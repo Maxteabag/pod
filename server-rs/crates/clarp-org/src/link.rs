@@ -1,0 +1,402 @@
+//! Where an artifact of this computer is shared, and how far it and the organization's record of
+//! it are apart.
+//!
+//! The organization's record is the one that counts: this computer shows a revision of it, and at
+//! most one change of its own that is not there yet. How the two stand is one [`State`], so that
+//! no link says two things at once.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::said::TakenOut;
+
+/// The field of a written link that is only for this computer. What is told of a link leaves it
+/// out.
+pub const INTERNAL: &str = "kept";
+
+/// What this member may do with it there.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    /// It is theirs: they also say who can read it.
+    #[default]
+    Owner,
+    Edit,
+    View,
+}
+
+/// A change made here that the organization does not have yet. What it says is what is shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pending {
+    /// The revision it was made from.
+    pub base_revision: u64,
+    /// `human`, or `agent:<name>`.
+    pub author: String,
+    /// When the first change was made that is not there yet.
+    pub since: i64,
+    /// The revision here that was sent last. An answer that came late, or never, is known by it:
+    /// the organization has what this revision says, whatever was written since.
+    #[serde(skip)]
+    pub sent: Option<u64>,
+}
+
+/// A change made there that does not go together with the one that waits here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Conflict {
+    /// The revision the organization has.
+    pub org_revision: u64,
+    /// What both changed, each in its own way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<String>,
+}
+
+/// The request that shares it for the first time.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Begun {
+    pub since: i64,
+    /// Who is to read it.
+    pub asked: Map<String, Value>,
+}
+
+/// How what is shown here and what the organization has stand to each other.
+#[derive(Debug, Clone, PartialEq)]
+pub enum State {
+    /// They say the same.
+    Live,
+    /// A change made here is not there yet.
+    Sending(Pending),
+    /// A change made here and one made there do not go together. Both are kept, and a person says
+    /// which of the two stands.
+    Conflict(Pending, Conflict),
+    /// It is to be shared, and is not known to be there.
+    Beginning(Begun),
+    /// Its owner ended that it is shared. `private`: nobody else can read it any more, and only
+    /// the record there is still to be removed.
+    Stopping { private: bool },
+    /// This member cannot read it there any more.
+    Revoked,
+    /// An older Host wrote this link. What the two say was never compared.
+    Uncompared { conflict: Option<u64> },
+}
+
+/// A file of it that the organization has.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Upload {
+    pub media_id: String,
+    /// What was taken out of it on its way, where it is a text.
+    pub taken_out: TakenOut,
+}
+
+/// Where an artifact is shared.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "Row", into = "Row")]
+pub struct OrgLink {
+    pub org_id: String,
+    /// Empty while it is on its way there for the first time.
+    pub org_artifact_id: String,
+    /// Whether a change made here is sent on its own.
+    pub auto_push: bool,
+    /// The revision there that what is shown here is made from.
+    pub revision: u64,
+    pub role: Role,
+    pub sharing_revision: u64,
+    pub state: State,
+    /// What the others do not see of what is shown here.
+    pub taken_out: TakenOut,
+    /// Why the organization could not be asked the last time, by its code.
+    pub failed: Option<String>,
+    /// The owner shared it in person, and no agent on its own.
+    pub by_owner: bool,
+    /// The files of it the organization has, by the id each has here: none is sent twice.
+    pub files: BTreeMap<String, Upload>,
+}
+
+impl OrgLink {
+    /// One that is about to be shared.
+    pub fn begun(org_id: &str, auto_push: bool, by_owner: bool, begun: Begun) -> Self {
+        Self {
+            org_id: org_id.to_owned(),
+            org_artifact_id: String::new(),
+            auto_push,
+            revision: 0,
+            role: Role::Owner,
+            sharing_revision: 0,
+            state: State::Beginning(begun),
+            taken_out: TakenOut::default(),
+            failed: None,
+            by_owner,
+            files: BTreeMap::new(),
+        }
+    }
+
+    /// What is shown here was changed here. The change waits on the revision it was made from,
+    /// together with one that waits already.
+    pub fn edited(&mut self, author: &str, now: i64) {
+        match &mut self.state {
+            State::Live => {
+                self.state = State::Sending(Pending {
+                    base_revision: self.revision,
+                    author: author.to_owned(),
+                    since: now,
+                    sent: None,
+                });
+            }
+            State::Sending(pending) | State::Conflict(pending, _) => {
+                author.clone_into(&mut pending.author);
+            }
+            State::Beginning(_)
+            | State::Stopping { .. }
+            | State::Revoked
+            | State::Uncompared { .. } => {}
+        }
+    }
+
+    /// What waits here was made from this revision there, and not from what others made of it since.
+    pub fn based_on(&mut self, revision: u64) {
+        if let State::Sending(pending) | State::Conflict(pending, _) = &mut self.state {
+            pending.base_revision = revision;
+            pending.sent = None;
+        }
+    }
+
+    /// This revision here is being sent.
+    pub fn sends(&mut self, shown: u64) {
+        if let State::Sending(pending) | State::Conflict(pending, _) = &mut self.state {
+            pending.sent = Some(shown);
+        }
+    }
+
+    /// The organization has what was sent last, as this revision. `shown` is what is shown here
+    /// now: where it was written since, it waits on that one.
+    pub fn accepted(&mut self, revision: u64, shown: u64, now: i64) {
+        let since = match &self.state {
+            State::Sending(pending) | State::Conflict(pending, _) => Some(pending),
+            _ => None,
+        };
+        let since = since.filter(|pending| pending.sent != Some(shown));
+        let author = since.map(|pending| pending.author.clone());
+        self.taken(revision);
+        if let Some(author) = author {
+            self.edited(&author, now);
+        }
+    }
+
+    /// What is shown here is this revision there.
+    pub fn taken(&mut self, revision: u64) {
+        self.revision = revision;
+        self.state = State::Live;
+        self.failed = None;
+    }
+
+    /// What waits here does not go together with what the organization has.
+    pub fn conflicted(&mut self, org_revision: u64, places: Vec<String>) {
+        let conflict = Conflict {
+            org_revision,
+            places,
+        };
+        let state = std::mem::replace(&mut self.state, State::Live);
+        self.state = match state {
+            State::Sending(pending) | State::Conflict(pending, _) => {
+                State::Conflict(pending, conflict)
+            }
+            other => other,
+        };
+    }
+
+    /// The change that waits, where one does.
+    pub fn pending(&self) -> Option<&Pending> {
+        match &self.state {
+            State::Sending(pending) | State::Conflict(pending, _) => Some(pending),
+            _ => None,
+        }
+    }
+
+    /// Whether others can still read it there, as far as is known.
+    pub fn is_shared(&self) -> bool {
+        !matches!(
+            self.state,
+            State::Revoked | State::Stopping { private: true }
+        )
+    }
+
+    fn told(&self) -> &'static str {
+        match &self.state {
+            State::Live if self.failed.is_some() => "unreachable",
+            State::Live => "live",
+            State::Sending(_) | State::Beginning(_) => "sending",
+            State::Conflict(..) | State::Uncompared { conflict: Some(_) } => "conflict",
+            State::Stopping { .. } => "stopping",
+            State::Revoked => "revoked",
+            State::Uncompared { conflict: None } => "unreachable",
+        }
+    }
+}
+
+/// A link as it is written down, and as it is told but for [`Kept`].
+#[derive(Serialize, Deserialize)]
+struct Row {
+    org_id: String,
+    org_artifact_id: String,
+    auto_push: bool,
+    #[serde(default)]
+    revision: u64,
+    /// The name `revision` had, which apps of before read.
+    #[serde(default)]
+    last_pushed_revision: u64,
+    #[serde(default)]
+    role: Role,
+    #[serde(default)]
+    sharing_revision: u64,
+    #[serde(default)]
+    state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pending: Option<Pending>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    conflict: Option<Conflict>,
+    #[serde(default)]
+    taken_out: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    failed: Option<String>,
+    /// As an older Host wrote it.
+    #[serde(default, skip_serializing)]
+    media: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kept: Option<Kept>,
+}
+
+/// What of a link only this computer reads.
+#[derive(Default, Serialize, Deserialize)]
+struct Kept {
+    /// The two were never compared.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    uncompared: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    private: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    by_owner: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    begun: Option<Begun>,
+    /// [`Pending::sent`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sent: Option<u64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    files: BTreeMap<String, UploadRow>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct UploadRow {
+    media_id: String,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    taken_out: Value,
+}
+
+impl From<OrgLink> for Row {
+    fn from(link: OrgLink) -> Self {
+        let mut kept = Kept {
+            by_owner: link.by_owner,
+            ..Kept::default()
+        };
+        let told = link.told().to_owned();
+        kept.sent = link.pending().and_then(|pending| pending.sent);
+        let (mut pending, mut conflict) = (None, None);
+        match link.state {
+            State::Live | State::Revoked => {}
+            State::Sending(waits) => pending = Some(waits),
+            State::Conflict(waits, theirs) => (pending, conflict) = (Some(waits), Some(theirs)),
+            State::Beginning(begun) => kept.begun = Some(begun),
+            State::Stopping { private } => kept.private = private,
+            State::Uncompared { conflict: theirs } => {
+                kept.uncompared = true;
+                conflict = theirs.map(|org_revision| Conflict {
+                    org_revision,
+                    places: Vec::new(),
+                });
+            }
+        }
+        let files = link.files.into_iter().map(|(id, upload)| {
+            let taken_out = match upload.taken_out.count {
+                0 => Value::Null,
+                _ => upload.taken_out.row(),
+            };
+            let media_id = upload.media_id;
+            (id, UploadRow { media_id, taken_out })
+        });
+        kept.files = files.collect();
+        Self {
+            org_id: link.org_id,
+            org_artifact_id: link.org_artifact_id,
+            auto_push: link.auto_push,
+            revision: link.revision,
+            last_pushed_revision: link.revision,
+            role: link.role,
+            sharing_revision: link.sharing_revision,
+            state: told,
+            pending,
+            conflict,
+            taken_out: link.taken_out.row(),
+            failed: link.failed,
+            media: BTreeMap::new(),
+            kept: Some(kept),
+        }
+    }
+}
+
+impl From<Row> for OrgLink {
+    fn from(row: Row) -> Self {
+        // An older Host wrote no state.
+        let old = row.kept.is_none();
+        let kept = row.kept.unwrap_or_default();
+        let pending = row.pending.map(|pending| Pending {
+            sent: kept.sent,
+            ..pending
+        });
+        let state = match (row.state.as_str(), pending, row.conflict) {
+            (_, _, conflict) if old || kept.uncompared => State::Uncompared {
+                conflict: conflict.map(|conflict| conflict.org_revision),
+            },
+            ("stopping", ..) => State::Stopping {
+                private: kept.private,
+            },
+            ("revoked", ..) => State::Revoked,
+            (_, Some(pending), Some(conflict)) => State::Conflict(pending, conflict),
+            (_, Some(pending), None) => State::Sending(pending),
+            _ => match kept.begun {
+                Some(begun) => State::Beginning(begun),
+                None => State::Live,
+            },
+        };
+        let older = row.media.into_iter().map(|(id, media_id)| {
+            let upload = Upload {
+                media_id,
+                taken_out: TakenOut::default(),
+            };
+            (id, upload)
+        });
+        let files = kept.files.into_iter().map(|(id, upload)| {
+            let upload = Upload {
+                media_id: upload.media_id,
+                taken_out: TakenOut::read(&upload.taken_out),
+            };
+            (id, upload)
+        });
+        Self {
+            org_id: row.org_id,
+            org_artifact_id: row.org_artifact_id,
+            auto_push: row.auto_push,
+            revision: if old {
+                row.last_pushed_revision
+            } else {
+                row.revision
+            },
+            role: row.role,
+            sharing_revision: row.sharing_revision,
+            state,
+            taken_out: TakenOut::read(&row.taken_out),
+            failed: row.failed,
+            by_owner: kept.by_owner,
+            files: older.chain(files).collect(),
+        }
+    }
+}

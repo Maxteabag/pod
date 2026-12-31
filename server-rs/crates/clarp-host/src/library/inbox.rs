@@ -1,6 +1,8 @@
 //! One page of the attention inbox: what is shown, in which order, under which revision, and
 //! the cursor that continues it.
 
+use std::borrow::Cow;
+
 use super::*;
 
 struct Sha256Writer(Sha256);
@@ -144,6 +146,7 @@ pub(super) struct SelectedInboxPage {
 
 pub(super) fn select_inbox_page(
     fleet: &Fleet,
+    side: Side,
     limit: i64,
     cursor: &str,
     now_ms: i64,
@@ -152,7 +155,7 @@ pub(super) fn select_inbox_page(
     if cursor.chars().count() > 2048 {
         return Err(InboxCursorError::Invalid);
     }
-    let mut shown: Vec<(&Arc<Member>, &Arc<View>, &Artifact, &'static str)> = fleet
+    let mut shown: Vec<(&Arc<Member>, &Arc<View>, Cow<'_, Artifact>, &'static str)> = fleet
         .0
         .iter()
         .flat_map(|(member, view)| {
@@ -161,7 +164,7 @@ pub(super) fn select_inbox_page(
             book.artifacts().filter_map(move |artifact| {
                 let asked = asked.contains(artifact.artifact_id.as_str());
                 let bucket = updates::bucket(artifact, asked, now_ms)?;
-                Some((member, view, artifact, bucket))
+                Some((member, view, artifact.for_side(side), bucket))
             })
         })
         .collect();
@@ -179,7 +182,7 @@ pub(super) fn select_inbox_page(
         let rev_rows: Vec<(&str, &Artifact, &'static str)> = shown
             .iter()
             .map(|(member, _, artifact, bucket)| {
-                (member.record.persona.as_str(), *artifact, *bucket)
+                (member.record.persona.as_str(), artifact.as_ref(), *bucket)
             })
             .collect();
         inbox_snapshot_revision(&rev_rows)
@@ -194,15 +197,8 @@ pub(super) fn select_inbox_page(
         .skip(offset)
         .take(limit)
         .map(|(member, view, artifact, bucket)| PreparedArtifact {
-            member: Arc::clone(member),
-            view: Arc::clone(view),
-            artifact_id: artifact.artifact_id.clone(),
-            page_content: None,
-            page_lost: false,
-            library_name: None,
             attention_bucket: Some(bucket),
-            hydrated_plan: None,
-            playback: None,
+            ..PreparedArtifact::of(member, view, artifact)
         })
         .collect();
     let end = offset.saturating_add(items.len());

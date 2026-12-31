@@ -119,6 +119,8 @@ fn sample_bundle(classification: &str, revision: u64) -> PolicyBundle {
             },
         ],
         modules: Default::default(),
+        contact_details: Default::default(),
+        personal_agent_read: Default::default(),
         signature: String::new(),
     }
 }
