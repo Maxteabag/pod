@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -246,8 +247,9 @@ def is_ignored_whatsapp_message(msg: dict[str, Any]) -> bool:
 
 def open_private(path: str):
     """The log of what came in, for its owner alone whatever the umask: it holds every message."""
-    log = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-    os.fchmod(log, 0o600)
+    log = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    if stat.S_ISREG(os.fstat(log).st_mode):  # /dev/null stays as it is
+        os.fchmod(log, 0o600)
     return open(log, "a", encoding="utf-8")
 
 

@@ -131,6 +131,15 @@ def test_a_registration_the_host_does_not_answer_is_given_up(tmp_path, host):
     assert time.monotonic() - began < 15
 
 
+def test_the_limit_holds_for_a_helper_that_runs_another_program(tmp_path, host):
+    programs, _ = plain_machine(tmp_path)
+    (programs / "pod-agent-bg").write_text("#!/bin/sh\nsleep 12\necho never\n")
+    began = time.monotonic()
+    done, _ = launch(tmp_path, programs, host, "true", CLARP_JOB_REGISTER_WAIT="1")
+    assert "did not answer within 1 s" in done.stderr
+    assert time.monotonic() - began < 8
+
+
 def test_a_cancelled_job_stops_its_command(tmp_path, host):
     programs, _ = plain_machine(tmp_path, active=1)
     done, log = launch(tmp_path, programs, host, "sleep 60", CLARP_JOB_HEARTBEAT_SEC="1")
@@ -155,7 +164,7 @@ def test_a_script_starts_on_a_python_without_tomllib(name):
 @pytest.mark.parametrize("skill", ["pod-status-fork", "pod-adopt"])
 def test_the_small_toml_reader_reads_what_the_installer_writes(skill, tmp_path):
     read = load("small_toml_" + skill.replace("-", "_"), f"{skill}/scripts/small_toml.py").loads
-    text = ('kind = "x"  # a note\n[server]\nbind_addr = "127.0.0.1"\nport = 7690\n'
+    text = ('kind = "x"  # a note\n[server]\nbind_addr = "127.0.0.1"\nport = 7_690\n'
             'auth_token = "a#b\\"c"\non = true\n\n[model_providers.own]\nname = "Own"\n'
             '[model_providers."my.own"]\nname = \'lit\\eral\'\n')
     assert read(text) == {
@@ -244,11 +253,26 @@ def test_the_message_log_is_its_owners_alone(tmp_path, before):
     assert stat.S_IMODE(log.stat().st_mode) == 0o600
 
 
+@pytest.mark.parametrize("kind", ["device", "link"])
+def test_the_message_log_may_be_a_device_or_a_link(tmp_path, kind):
+    watch = load("watch_messages_under_test", "pod-message-watch/scripts/watch_messages.py")
+    kept = tmp_path / "kept.log"
+    path = Path(os.devnull)
+    if kind == "link":
+        path = tmp_path / "link.log"
+        path.symlink_to(kept)
+    before = os.stat(os.devnull).st_mode
+    with watch.open_private(str(path)) as log:
+        log.write("x\n")
+    assert os.stat(os.devnull).st_mode == before
+    assert kind == "device" or stat.S_IMODE(kept.stat().st_mode) == 0o600
+
+
 # --- what the skills say -------------------------------------------------------------------------
 
 DECISION = re.compile(r"\bdecision-[0-9a-f]{24}\b")
 # Whose things a description may name; any other capitalised possessive is a person's.
-THINGS = {"Pod", "Host", "Claude", "Codex"}
+THINGS = {"Pod", "Host", "Claude", "Codex", "Grok", "Antigravity", "Apple", "Google"}
 
 
 @pytest.mark.parametrize("path", TEXTS, ids=lambda p: str(p.relative_to(SKILLS)))

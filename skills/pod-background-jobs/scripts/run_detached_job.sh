@@ -133,14 +133,17 @@ report() {  # the receipt must not be lost to a busy database
 
 bounded() {  # bounded SECONDS COMMAND...: exit 124 when it took longer (macOS has no timeout)
   python3 -c '
-import subprocess, sys
+import os, signal, subprocess, sys
 try:
-    sys.exit(subprocess.run(sys.argv[2:], timeout=float(sys.argv[1])).returncode)
-except subprocess.TimeoutExpired:
-    sys.exit(124)
+    asked = subprocess.Popen(sys.argv[2:], start_new_session=True)
 except FileNotFoundError as error:
     print(error, file=sys.stderr)
     sys.exit(127)
+try:
+    sys.exit(asked.wait(float(sys.argv[1])))
+except subprocess.TimeoutExpired:
+    os.killpg(asked.pid, signal.SIGKILL)  # and what it started, which holds the output open
+    sys.exit(124)
 ' "$@"
 }
 

@@ -17,7 +17,7 @@ _PATH = rf"{_NAME}(?:\s*\.\s*{_NAME})*"
 _TABLE = re.compile(rf"\[\s*({_PATH})\s*\]\s*(?:#.*)?")
 _TABLES = re.compile(rf"\[\[\s*{_PATH}\s*\]\]\s*(?:#.*)?")
 _PAIR = re.compile(rf"({_PATH})\s*=\s*(.+)")
-_VALUE = re.compile(r"""("(?:[^"\\]|\\.)*"|'[^']*'|[+-]?\d+|true|false)\s*(?:#.*)?""")
+_VALUE = re.compile(r"""("(?:[^"\\]|\\.)*"|'[^']*'|[+-]?\d+(?:_\d+)*|true|false)\s*(?:#.*)?""")
 _QUOTED = re.compile(r'''"(?:[^"\\]|\\.)*"|'[^']*'|#.*''')
 
 
