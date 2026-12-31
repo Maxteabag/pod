@@ -38,7 +38,7 @@ fn an_address_is_told_from_what_only_has_its_sign() {
             "mailto:[REDACTED:EMAIL]?subject=Hello",
         ),
         ("ALICE@EXAMPLE.TEST", "[REDACTED:EMAIL]"),
-        ("kari_1@post.example.test", "[REDACTED:EMAIL]"),
+        ("carol_1@post.example.test", "[REDACTED:EMAIL]"),
         // What follows it without a space does not hide it.
         ("alice@example.test.2", "[REDACTED:EMAIL].2"),
         ("alice@example.test.Next", "[REDACTED:EMAIL]"),
