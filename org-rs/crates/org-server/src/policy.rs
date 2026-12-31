@@ -299,18 +299,48 @@ async fn put_org_policy(
             "call_transcription is 'allowed' or 'off'",
         ));
     }
+    for (rule, said, strict) in [
+        ("contact_details", &policy.contact_details, OrgPolicy::SCRUB),
+        (
+            "personal_agent_read",
+            &policy.personal_agent_read,
+            OrgPolicy::NEVER,
+        ),
+    ] {
+        let known = [strict, OrgPolicy::OWNER_DECIDES];
+        if !said.as_deref().is_none_or(|said| known.contains(&said)) {
+            return Err(ApiError::bad_request(
+                format!("invalid_{rule}"),
+                format!("{rule} is '{strict}' or 'owner_decides'"),
+            ));
+        }
+    }
 
     let rev = state.db.write(|conn| {
         org_core::control::recheck(conn, &headers, &principal)?;
+        let previous: OrgPolicy = get_meta_conn(conn, "org_policy")?
+            .map(|raw| serde_json::from_str(&raw))
+            .transpose()?
+            .unwrap_or_default();
+        let left = |policy: &OrgPolicy| (policy.contact_details(), policy.personal_agent_read());
+        let left_before = left(&previous);
         // A console that does not know of something leaves it out, and does not mean to change it.
-        if policy.modules.is_none() || policy.call_transcription.is_none() {
-            let previous: OrgPolicy = get_meta_conn(conn, "org_policy")?
-                .map(|raw| serde_json::from_str(&raw))
-                .transpose()?
-                .unwrap_or_default();
-            policy.modules = policy.modules.take().or(previous.modules);
-            let kept = policy.call_transcription.take();
-            policy.call_transcription = kept.or(previous.call_transcription);
+        policy.modules = policy.modules.take().or(previous.modules);
+        let kept = policy.call_transcription.take();
+        policy.call_transcription = kept.or(previous.call_transcription);
+        let kept = policy.contact_details.take();
+        policy.contact_details = kept.or(previous.contact_details);
+        let kept = policy.personal_agent_read.take();
+        policy.personal_agent_read = kept.or(previous.personal_agent_read);
+        if left(&policy) != left_before {
+            // Neither an administrator nor an agent opens the organization's own words to more.
+            Session::require_app(principal.clone())?;
+            if !principal.is_org_owner() {
+                return Err(ApiError::forbidden(
+                    "owner_required",
+                    "only an owner of the organization decides this",
+                ));
+            }
         }
         set_meta_conn(conn, "org_policy", &serde_json::to_string(&policy)?)?;
         let rev = bump_policy_revision_conn(conn)?;
@@ -325,6 +355,8 @@ async fn put_org_policy(
                 "data_classification": policy.data_classification,
                 "require_local_stt": policy.require_local_stt,
                 "call_transcription": policy.call_transcription,
+                "contact_details": policy.contact_details(),
+                "personal_agent_read": policy.personal_agent_read(),
                 "rules_count": policy.rules.len(),
             }),
         )?;

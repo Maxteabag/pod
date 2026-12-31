@@ -12,11 +12,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 /// What is made anew each time. Only that there is something is compared.
-const MADE: [&str; 6] = [
+const MADE: [&str; 7] = [
     "access_token",
     "refresh_token",
     "token",
     "org_signature",
+    "signature",
     "public_key",
     "next_after",
 ];

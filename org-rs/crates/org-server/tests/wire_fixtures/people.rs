@@ -99,6 +99,28 @@ pub async fn member_profiles(wire: &mut Wire) {
     wire.heard("event-member-updated-left").await;
 }
 
+/// carol leaves it to the members what their own Hosts do, and nobody else decides that for her.
+pub async fn the_owner_leaves_it_to_them(wire: &mut Wire) {
+    let carol = found(wire).await;
+    let groups = json!({"groups":["engineering"]});
+    let alice = wire.org.join(&carol, "alice", groups).await;
+    wire.name("usr_alice", &alice.id);
+    wire.sign_in("alice-host", &wire.org.host(&alice).await);
+    let admin = json!({"role":"org_admin"});
+    wire.sign_in("erin", &wire.org.join(&carol, "erin", admin).await);
+    for step in [
+        "bundle",
+        "policy-put",
+        "bundle-owner-decides",
+        "policy-put-by-admin",
+        "policy-put-unknown",
+    ] {
+        wire.exchange(step).await;
+    }
+    wire.sign_in("carol-host-session", &wire.org.as_host(&carol).await);
+    wire.exchange("policy-put-by-host").await;
+}
+
 /// Signing in at an identity provider answers in the same words.
 #[tokio::test]
 async fn a_sign_in_at_the_provider_answers_as_joining_does() {

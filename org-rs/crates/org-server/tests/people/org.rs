@@ -220,6 +220,18 @@ impl Org {
         new
     }
 
+    /// Goes on with this session on a Host.
+    pub async fn as_host(&self, person: &Person) -> Person {
+        let body = json!({"refresh_token":person.refresh,"device_kind":"host"});
+        let fresh = self.post("/v1/auth/refresh", &Person::nobody(), body).await;
+        let fresh = fresh.is(200);
+        Person {
+            token: text(&fresh["access_token"]),
+            refresh: text(&fresh["refresh_token"]),
+            ..person.clone()
+        }
+    }
+
     pub async fn approve(&self, by: &Person, device: &Person) -> Reply {
         let path = format!("{DEVICES}/{}/approve", device.device);
         self.post(&path, by, json!({})).await

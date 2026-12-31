@@ -1,0 +1,17 @@
+{
+  "as": "carol-host-session",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/policies/org",
+    "body": {
+      "contact_details": "scrub"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "person_required",
+      "message": "only a person's own app can do this"
+    }
+  }
+}

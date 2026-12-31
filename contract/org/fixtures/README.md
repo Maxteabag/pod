@@ -1,8 +1,9 @@
 # Wire fixtures
 
 One file for each request, answer, refusal, push and event of member profiles and direct messages
-(`people-v1/`), of calls (`calls-v1/`), and of artifacts that people share, change together and
-restore (`artifact-refs-v1/`). [SPEC.md](../SPEC.md) says what they mean. A client builds and tests
+(`people-v1/`), of calls (`calls-v1/`), of artifacts that people share, change together and
+restore (`artifact-refs-v1/`), and of what the owner of an organization leaves to its members
+(`policy-v1/`). [SPEC.md](../SPEC.md) says what they mean. A client builds and tests
 against these files alone; no server is needed.
 
 `org-rs/crates/org-server/tests/wire_fixtures.rs` sends every request in here to the real server and
@@ -25,7 +26,8 @@ An exchange:
   its Host token, with an agent of hers in the conversation, and `alice-host-session` that Host with
   a sign-in of its member. `bob-host` is the Host of bob. `carol` owns the
   organization and is in none of these conversations. `dave` is a member in `calls-v1`, and an
-  external guest elsewhere. `nobody` sends no token.
+  external guest elsewhere. `erin` administers the organization and does not own it, and
+  `carol-host-session` is a Host with a sign-in of its owner. `nobody` sends no token.
 - `file` in a request is a file of the same directory that is sent as the body, and `bytes` a body of
   that many zero bytes. Without either, `body` is sent as JSON. In it `{"$repeat": ["x", 3]}` stands
   for the text `xxx`.

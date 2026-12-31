@@ -462,10 +462,7 @@ impl Session {
 /// The member is not wrong about who they are. The device has to say what it is, or somebody has to
 /// speak for it, so both are told apart from having no right.
 pub fn app_update_required() -> ApiError {
-    ApiError::forbidden(
-        "app_update_required",
-        "update the app to read direct messages",
-    )
+    ApiError::forbidden("app_update_required", "update the app to do this")
 }
 
 pub fn device_not_approved() -> ApiError {

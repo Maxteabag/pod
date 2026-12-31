@@ -1,0 +1,40 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "GET",
+    "path": "/v1/bundle"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "ETag": "\"etag_bundle\""
+    },
+    "body": {
+      "org_id": "org_alpha",
+      "revision": 3,
+      "issued_at": 1767225600000,
+      "user_id": "usr_alice",
+      "groups": [
+        "engineering"
+      ],
+      "effective_classification": "internal",
+      "require_local_stt": false,
+      "contact_details": "owner_decides",
+      "personal_agent_read": "owner_decides",
+      "managed_mode": false,
+      "routing": {
+        "managed_mode": false,
+        "gateway_url": "",
+        "allow_raw_models": false,
+        "profiles": []
+      },
+      "org_rules": [],
+      "group_rules": [],
+      "denied_tools": [],
+      "denied_domains": [],
+      "skills": [],
+      "mcp_servers": [],
+      "signature": "c2lnbmF0dXJl"
+    }
+  }
+}

@@ -178,6 +178,8 @@ struct BundleData {
     revision: u64,
     effective_classification: String,
     require_local_stt: bool,
+    contact_details: &'static str,
+    personal_agent_read: &'static str,
     org_rules: Vec<org_core::PolicyRule>,
     group_rules: Vec<GroupPolicyRule>,
     denied_tools: Vec<String>,
@@ -199,6 +201,8 @@ async fn get_bundle(
             revision,
             effective_classification,
             require_local_stt,
+            contact_details,
+            personal_agent_read,
             org_rules,
             group_rules,
             denied_tools,
@@ -222,6 +226,8 @@ async fn get_bundle(
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
 
+        let contact_details = org_policy.contact_details();
+        let personal_agent_read = org_policy.personal_agent_read();
         let modules = resolve_modules(conn, &principal, &state.org_name)?;
         let mut effective_class = org_policy.data_classification.clone();
         let mut require_local_stt = org_policy.require_local_stt;
@@ -274,6 +280,8 @@ async fn get_bundle(
                 revision,
                 effective_classification: effective_class,
                 require_local_stt,
+                contact_details,
+                personal_agent_read,
                 org_rules: org_policy.rules,
                 group_rules,
                 denied_tools: denied_tools.into_iter().collect(),
@@ -293,6 +301,8 @@ async fn get_bundle(
         "groups": principal.groups,
         "effective_classification": effective_classification,
         "require_local_stt": require_local_stt,
+        "contact_details": contact_details,
+        "personal_agent_read": personal_agent_read,
         "managed_mode": routing.managed_mode,
         "routing": routing,
         "org_rules": org_rules,

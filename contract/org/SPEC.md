@@ -90,15 +90,28 @@ Roles: `org_owner`, `org_admin`, `group_admin`, `member`, `external_guest`.
 - **RBAC invariant:** `group_admin` of `sales` CAN publish rules/skills/MCP bindings for `sales`, CANNOT mutate `engineering` (`403`) or org-level mandatory rules (`403`). `member` CANNOT publish mandatory rules (`403`). `external_guest` CANNOT list org directory, skills, or MCP catalog (`403`) — only access explicitly assigned Room(s) and Artifact(s).
 
 ### 3-Layer Mandatory Rules & Signed Policy Bundle
-- `PUT /v1/policies/org` (org_owner/org_admin): `{"rules":[{"id":"no-external-email","text":"...","enforcement":"approval_required|deny|instruction"}],"denied_tools":["..."],"denied_domains":["..."],"data_classification":"internal","require_local_stt":false,"call_transcription":"allowed|off"}` -> increments monotonic `policy_revision` and returns `200`. [`call_transcription`](#consent-to-transcription) is `allowed` where nobody has set it.
+- `PUT /v1/policies/org` (org_owner/org_admin): `{"rules":[{"id":"no-external-email","text":"...","enforcement":"approval_required|deny|instruction"}],"denied_tools":["..."],"denied_domains":["..."],"data_classification":"internal","require_local_stt":false,"call_transcription":"allowed|off","contact_details":"scrub|owner_decides","personal_agent_read":"never|owner_decides"}` -> increments monotonic `policy_revision` and returns `200`. [`call_transcription`](#consent-to-transcription) is `allowed` where nobody has set it. The last two are [left to owners](#what-is-left-to-the-owner-of-a-host).
 - `PUT /v1/groups/:slug/policy` (org_owner/org_admin/group_admin of `:slug`): group-level rules & skills list (cannot remove org denials or weaken `data_classification`!).
 - `GET /v1/policies/org` (org_owner/org_admin) -> `{"policy":{...},"policy_revision":N}`: the stored organization policy in the shape `PUT` takes, without any group's limits.
 - `GET /v1/groups/:slug/policy` (org_owner/org_admin/group_admin of `:slug`) -> `{"group_slug":"...","data_classification":"...","policy":{...},"policy_revision":N}`: that group's own policy, required skills included. `data_classification` beside it is the group's setting. Unknown group: 404.
-  - Both reads are `no-store` and carry an `ETag`. A `PUT` replaces the whole policy (only an omitted `modules` or `call_transcription` is kept), so an editor starts from this read and sends its tag as `If-Match`; a change made meanwhile gives 412 `stale_revision`. Older servers answer these reads with 405.
+  - Both reads are `no-store` and carry an `ETag`. A `PUT` replaces the whole policy (only an omitted `modules`, `call_transcription`, `contact_details` or `personal_agent_read` is kept), so an editor starts from this read and sends its tag as `If-Match`; a change made meanwhile gives 412 `stale_revision`. Older servers answer these reads with 405.
 - `POST /v1/skills` (org_owner/org_admin for `scope:"org"`, or group_admin for `scope:"group:<slug>"`): `{"name":"sales-rfp","version":"1.0.0","scope":"group:sales","content":"...","sha256":"<hex>"}` -> verifies SHA-256 matches `content` (`400` on mismatch!), stores versioned skill -> `201`.
 - `GET /v1/bundle` (authenticated user or joined `pod-host`): returns the caller's effective merged **Ed25519-signed Policy & Skill Bundle**:
-  - `{"org_id":"...","revision":N,"issued_at":MS,"user_id":"...","groups":[...],"effective_classification":"...","require_local_stt":bool,"org_rules":[...],"group_rules":[...],"denied_tools":[...],"denied_domains":[...],"skills":[...],"mcp_servers":[...],"signature":"<base64-ed25519-over-canonical-payload>"}`
+  - `{"org_id":"...","revision":N,"issued_at":MS,"user_id":"...","groups":[...],"effective_classification":"...","require_local_stt":bool,"contact_details":"scrub|owner_decides","personal_agent_read":"never|owner_decides","org_rules":[...],"group_rules":[...],"denied_tools":[...],"denied_domains":[...],"skills":[...],"mcp_servers":[...],"signature":"<base64-ed25519-over-canonical-payload>"}`
   - Supports `If-None-Match` / `ETag` (`304 Not Modified` when unchanged).
+
+### What is left to the owner of a Host
+
+Two rules say what a member may choose on their own Host. The strict value holds where nobody has decided, where a word is unknown, and on a server or in a bundle that does not have the rule.
+
+| Rule | Strict | `owner_decides` |
+|---|---|---|
+| `contact_details` | `scrub`: a Host takes email addresses and phone numbers out of what its owner shares | The owner may turn that off |
+| `personal_agent_read` | `never`: agents that work for the member alone read nothing of the organization | The owner may let them read what has the scope `org` or `group:<slug>`. Rooms, direct messages, calls and transcripts always need a seat |
+
+- Only an `org_owner` changes them, in an app of their own: `403 owner_required` for an administrator, `403 person_required` for a Host, `400 invalid_contact_details` or `invalid_personal_agent_read` for another word. Whoever else saves the policy with them unchanged, or without them, changes neither.
+- The signed bundle always has both, so nobody on the way can loosen them. A change is in the audit log.
+- A Host refuses its owner the choice while the rule is strict (`409 org_policy_forbids`), and goes back to strict as soon as the organization does.
 
 ### Opt-in skill proposals
 

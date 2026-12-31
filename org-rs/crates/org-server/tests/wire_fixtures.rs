@@ -43,6 +43,13 @@ async fn the_examples_of_people_and_direct_messages() {
 }
 
 #[tokio::test]
+async fn the_examples_of_what_the_owner_leaves_to_the_members() {
+    let mut wire = Wire::new("policy-v1");
+    people::the_owner_leaves_it_to_them(&mut wire).await;
+    wire.is_complete();
+}
+
+#[tokio::test]
 async fn the_examples_of_calls() {
     let mut wire = Wire::new("calls-v1");
     wire.has_calls(Some(Locality::Local));
