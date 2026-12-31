@@ -47,8 +47,10 @@ export component ArtifactCard inherits Rectangle {
     // A decision is headed by what it asks; its title only stands in.
     property <string> heading: root.decision && root.artifact.question != "" ? root.artifact.question : root.artifact.title;
     property <bool> inline-file-info: root.artifact.file-info != "" && root.artifact.action != "";
+    // Its keys work now.
+    property <bool> reached: root.focused || (root.artifact.selected && Focus.mode == "pane");
     property <bool> show-hints: root.artifact.hints.length > 0
-        && (root.artifact.kind == "native_ui" || (root.artifact.selected && Focus.mode == "pane"));
+        && (root.artifact.kind == "native_ui" || root.reached);
     property <bool> footer-hints: root.show-hints && root.artifact.kind != "audio";
     property <bool> html: root.artifact.kind == "html_form" || root.artifact.kind == "html_report";
     property <bool> previewable: root.artifact.html-key != "";
@@ -74,7 +76,7 @@ export component ArtifactCard inherits Rectangle {
         : root.decision ? "decision-card:" + root.artifact.id : "";
     accessible-label: root.artifact.label + " " + root.heading;
     accessible-description: root.artifact.action;
-    public function activate-card() {
+    function activate-card() {
         if (root.measuring || root.artifact.action == "") { return; }
         if (root.previewable) {
             ArtifactBridge.html-action(root.pane-id, root.artifact.id, root.artifact.html-key, true);
@@ -162,7 +164,7 @@ export component ArtifactCard inherits Rectangle {
                 accessible-description: root.artifact.title;
                 // i18n: chat audio and video card button
                 tip: @tr("Open in floating player");
-                shortcut-action: root.artifact.selected ? "artifact-expand" : "";
+                shortcut-action: root.artifact.selected || root.focused ? "artifact-expand" : "";
                 clicked => { ArtifactBridge.media-action(root.pane-id, root.artifact.id, root.artifact.player-key, "expand"); }
             }
             if root.html && root.artifact.action != "": Text {
@@ -334,8 +336,9 @@ export component ArtifactCard inherits Rectangle {
             pane-id: root.pane-id;
             measuring: root.measuring;
             show-hints: root.show-hints;
+            reached: root.reached;
         }
-        if root.artifact.kind == "video": VideoBody { artifact: root.artifact; tint: root.tint; pane-id: root.pane-id; measuring: root.measuring; }
+        if root.artifact.kind == "video": VideoBody { artifact: root.artifact; tint: root.tint; pane-id: root.pane-id; measuring: root.measuring; reached: root.reached; }
         if root.artifact.kind == "plan" || root.artifact.kind == "workflow_run": ProgressBody { artifact: root.artifact; tint: root.tint; }
         // One elided line so compact cards stay tight while still keeping a
         // constant height if an active card's summary grows in place.
@@ -364,7 +367,7 @@ export component ArtifactCard inherits Rectangle {
         if !root.decision && (root.footer-hints || root.artifact.status-text != "" || root.interactive): HorizontalLayout {
             min-height: Grid.u9 * ChatText.scale;
             spacing: Space.room;
-            if root.footer-hints: HintRow { artifact: root.artifact; pane-id: root.pane-id; measuring: root.measuring; }
+            if root.footer-hints: HintRow { artifact: root.artifact; pane-id: root.pane-id; measuring: root.measuring; live: root.reached; }
             Text {
                 text: root.artifact.status-text;
                 color: root.artifact.status-tone == "danger" ? Palette.danger : root.artifact.status-tone == "success" ? Palette.success : Palette.muted;

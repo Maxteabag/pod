@@ -53,6 +53,61 @@ pub fn content_type(file_name: &str, head: &[u8]) -> String {
     .into()
 }
 
+/// The extension files of a MIME type go by, for the types a viewer opens.
+pub fn extension_for_mime(mime: &str) -> Option<&'static str> {
+    Some(match plain_type(mime).as_str() {
+        "application/pdf" => "pdf",
+        "text/html" | "application/xhtml+xml" => "html",
+        "image/svg+xml" => "svg",
+        "image/png" => "png",
+        "image/jpeg" | "image/jpg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        "image/bmp" => "bmp",
+        "application/json" | "text/json" => "json",
+        "text/csv" => "csv",
+        "text/tab-separated-values" => "tsv",
+        "text/markdown" | "text/x-markdown" => "md",
+        "application/yaml" | "text/yaml" | "application/x-yaml" => "yaml",
+        "application/xml" | "text/xml" => "xml",
+        "text/plain" => "txt",
+        _ => return None,
+    })
+}
+
+/// The type alone, without what comes after it ("; charset=utf-8").
+pub(crate) fn plain_type(mime: &str) -> String {
+    mime.split(';').next().unwrap_or_default().trim().to_ascii_lowercase()
+}
+
+/// What a file is called that has only a title: the title, with the extension
+/// of its type unless it ends with one.
+pub fn file_name(title: &str, mime: &str) -> String {
+    let title = title.trim();
+    let title = if title.is_empty() { "artifact" } else { title };
+    let mime = plain_type(mime);
+    let extension = extension_for_mime(&mime).or(match mime.as_str() {
+        "audio/mpeg" | "audio/mp3" => Some("mp3"),
+        "audio/mp4" | "audio/x-m4a" => Some("m4a"),
+        "audio/wav" | "audio/x-wav" | "audio/wave" => Some("wav"),
+        "audio/ogg" => Some("ogg"),
+        "audio/opus" => Some("opus"),
+        "audio/flac" | "audio/x-flac" => Some("flac"),
+        "audio/aac" => Some("aac"),
+        "video/mp4" => Some("mp4"),
+        "video/quicktime" => Some("mov"),
+        "video/webm" => Some("webm"),
+        "video/x-matroska" => Some("mkv"),
+        "application/zip" => Some("zip"),
+        _ => None,
+    });
+    let given = title.rsplit_once('.').map(|(_, given)| given.to_ascii_lowercase()).unwrap_or_default();
+    match extension {
+        Some(extension) if given != extension && content_type(title, &[]) != mime => format!("{title}.{extension}"),
+        _ => title.to_owned(),
+    }
+}
+
 fn ready(attachment: &Value) -> bool {
     let path = attachment.get("path").and_then(Value::as_str).unwrap_or_default();
     let status = attachment.get("status").and_then(Value::as_str).unwrap_or("ready");

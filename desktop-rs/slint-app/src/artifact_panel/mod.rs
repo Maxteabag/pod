@@ -789,7 +789,7 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
     }
 }
 
-pub(crate) use document::{PanelDocument, document_org, refresh_document, show_document, shows_document};
+pub(crate) use document::{PanelDocument, document_org, show_document, shows_document};
 pub(crate) use canvas::text_blocks;
 pub(crate) use viewer::{current_id, kept_scope, open_item};
 pub use viewer::{close, on_overlay_closed, open_list, open_message, show_block, show_report, toggle};
@@ -797,5 +797,5 @@ pub(crate) use viewer::{
     can_refresh_report, report_is_current, report_owner_current,
     show_sourced_report, ReportSource,
 };
-pub(crate) use external::{extension_for_mime, open_panel_browser};
+pub(crate) use external::open_panel_browser;
 use viewer::{find_artifact, mark_panel_open, open_list_item, show_list, step_item};

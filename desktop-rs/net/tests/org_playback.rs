@@ -361,3 +361,35 @@ async fn a_player_holds_few_whole_files() {
     drop(player);
     assert_eq!(chapter(&files.into(), 2).await, 5);
 }
+
+/// A text that was too long for a request lies in a file. Once it was read
+/// from there, nobody takes that for another file beside it.
+#[tokio::test]
+async fn a_text_that_was_read_from_its_file_has_no_file_beside_it() {
+    let words = "# Plan\n\nLong";
+    let org = Org::start(move |request, _| {
+        let content = if request.line.contains("art_short") { "# Plan" } else { "" };
+        let artifact = serde_json::json!({
+            "artifact_id": "art_1", "title": "Plan", "content_type": "text/markdown", "artifact_kind": "document", "media_id": "med_1",
+            "content": content, "revision": 1,
+        });
+        match request.line.split(' ').nth(1).unwrap() {
+            FILE if request.headers["authorization"] == "Bearer access-alice" => part(request, words.as_bytes(), &tag_of(words.as_bytes())),
+            FILE => Reply::new(404, "application/json", r#"{"error": "media_not_found"}"#),
+            _ => Reply::new(200, "application/json", artifact.to_string()),
+        }
+    })
+    .await;
+    let read = |member: &'static str, id: &'static str| {
+        let client = OrgHttpClient::new(org.base.clone(), member);
+        async move { client.artifact_to_read(id).await.unwrap() }
+    };
+    let (long, text) = read("access-alice", "art_1").await;
+    assert!(text.is_ok() && long.content == words);
+    assert_eq!(long.summary.media_id, None);
+    // It stays where it is to be read once more, or lies beside another text.
+    let (unread, text) = read("access-bob", "art_1").await;
+    assert!(unread.content.is_empty() && unread.summary.media_id.as_deref() == Some("med_1") && text.is_err());
+    let (short, text) = read("access-alice", "art_short").await;
+    assert!(text.is_ok() && short.content == "# Plan" && short.summary.media_id.as_deref() == Some("med_1"));
+}

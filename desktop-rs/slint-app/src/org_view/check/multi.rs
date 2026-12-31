@@ -24,8 +24,8 @@ const STAGES: [&str; 26] = [
     "a command fills in an invitation and leaves the joining to the member",
     "org-beta is joined beside org-alpha, with nothing of it on the page",
     "the artifact with the same ID is org-beta's own",
-    "an open artifact follows its organization in place, and the other one is marked",
-    "so does the same artifact in the side panel",
+    "what somebody reads stays until they ask for the new version, and the other organization is marked",
+    "so it does in the side panel",
     "a file is shown and saved",
     "a picture in a text is drawn there, and stays while the text changes",
     "so it is in the side panel",
@@ -144,6 +144,10 @@ impl Walk {
         std::fs::write(self.control.join(name), []).unwrap();
     }
 
+    fn asked(&self, name: &str) -> bool {
+        self.control.join(name).exists()
+    }
+
     fn shot(&self, name: &str) {
         headless::save_frame(&format!("{}/{name}.png", self.out)).unwrap();
     }
@@ -258,35 +262,57 @@ impl Walk {
             }
             7 => {
                 let alpha = organization(&b, "Org Alpha");
-                if b.get_selected_artifact_content() != "The beta plan, second draft" || alpha.unseen == 0 {
+                if alpha.unseen == 0 {
                     return false;
                 }
                 assert_eq!(b.get_selected_artifact_id(), "plan", "it stays open");
-                assert_eq!(b.get_selected_artifact_title(), "Org Beta plan, revised");
                 let listed = b.get_artifacts().iter().find(|row| row.artifact_id == "plan").unwrap();
-                assert!(listed.selected && listed.title == "Org Beta plan, revised");
-                assert_eq!((alpha.unseen, organization(&b, "Org Beta").unseen), (1, 0));
-                nothing_of(w, "alpha");
+                assert!(listed.selected);
+                if b.get_selected_artifact_content() == "The beta plan, first draft" {
+                    let there = b.get_selected_artifact_newer() && item(w, "pub-newer").is_some();
+                    if there && listed.title == "Org Beta plan, revised" {
+                        assert_eq!(b.get_selected_artifact_title(), "Org Beta plan", "nothing jumps under who reads it");
+                        assert_eq!((alpha.unseen, organization(&b, "Org Beta").unseen), (1, 0));
+                        nothing_of(w, "alpha");
+                        self.shot("newer");
+                        click(w, "pub-newer");
+                    }
+                    return false;
+                }
+                assert_eq!(b.get_selected_artifact_content(), "The beta plan, second draft");
+                assert_eq!(b.get_selected_artifact_title(), "Org Beta plan, revised");
+                if item(w, "pub-newer").is_some() {
+                    return false;
+                }
+                assert!(!b.get_selected_artifact_newer());
                 self.shot("updated");
                 click(w, "pub-inspect");
             }
             8 => {
                 let panel = w.global::<ArtifactPanelBridge>();
-                if first {
-                    assert_eq!(w.get_overlay(), "report");
-                    assert_eq!(panel.get_source_text(), "The beta plan, second draft");
-                    self.ask("panel");
+                if w.get_overlay() != "report" {
                     return false;
                 }
-                if panel.get_source_text() != "The beta plan, third draft"
-                    || !painted(w, "artifact-panel-organization", self.color)
-                {
+                if panel.get_source_text() == "The beta plan, second draft" {
+                    if !self.asked("panel") {
+                        self.ask("panel");
+                    } else if panel.get_newer() && item(w, "artifact-panel-newer").is_some() {
+                        self.shot("side-panel-newer");
+                        click(w, "artifact-panel-newer");
+                    }
+                    return false;
+                }
+                assert_eq!(panel.get_source_text(), "The beta plan, third draft");
+                if panel.get_newer() || !painted(w, "artifact-panel-organization", self.color) {
                     return false;
                 }
                 assert!(label(w, "artifact-panel-organization").contains("Org Beta"));
                 assert!(panel.get_open() && panel.get_title() == "Org Beta plan, revised");
-                assert_eq!(b.get_selected_artifact_content(), "The beta plan, third draft");
+                assert_eq!(b.get_selected_artifact_content(), "The beta plan, second draft", "the page beside it is read, too");
                 self.shot("side-panel");
+                // Choosing the open one again is as good as the button.
+                click(w, "pub-row:plan");
+                assert_eq!(b.get_selected_artifact_content(), "The beta plan, third draft");
                 panel.invoke_close();
                 assert!(w.get_overlay().is_empty() && panel.get_title().is_empty() && !panel.get_from_organization());
                 b.invoke_dismiss_banner();
@@ -305,22 +331,25 @@ impl Walk {
                 }
                 let size = b.get_selected_artifact_image().size();
                 assert_eq!((size.width, size.height), (6, 4));
-                assert!(!b.get_selected_artifact_file().is_empty());
+                // It has the card that it has in a chat, and that says how saving it goes.
+                let Some(card) = b.get_selected_artifact_card().row_data(0) else { return false };
+                assert_eq!((card.title.as_str(), card.kind.as_str()), ("Org Beta photo", "file"));
+                assert!(b.get_selected_artifact_file().is_empty());
                 let folder = self.control.join("Downloads");
-                let saved = std::fs::read_dir(&folder).unwrap().count();
-                if saved == 0 {
-                    if item(w, "pub-download").is_some() && b.get_status_message().is_empty() && !self.control.join("asked").exists() {
+                let saved: Vec<_> = std::fs::read_dir(&folder).unwrap().map(|file| file.unwrap().file_name()).collect();
+                if saved.is_empty() {
+                    if item(w, "pub-download").is_some() && !self.asked("download") {
                         self.shot("file");
                         click(w, "pub-download");
-                        self.ask("asked");
+                        self.ask("download");
                     }
                     return false;
                 }
-                if b.get_status_message().is_empty() {
+                if !card.status_text.contains("Org Beta photo.png") {
                     return false;
                 }
-                assert_eq!(saved, 1);
-                b.invoke_dismiss_banner();
+                assert_eq!(saved, ["Org Beta photo.png"]);
+                self.shot("saved");
             }
             10 => {
                 // The list moves up where the banner was once it is drawn again.
@@ -339,9 +368,13 @@ impl Walk {
                 assert_eq!(size, (10, 5));
                 assert_eq!(saying(w, "/v1/media/"), Vec::<String>::new());
                 let color = slint::Color::from_rgb_u8(170, 40, 140);
-                if !revised && !self.control.join("picture").exists() && painted(w, "photo:::0", color) {
+                if !revised && !self.asked("picture") && painted(w, "photo:::0", color) {
                     self.shot("picture");
                     self.ask("picture");
+                }
+                if b.get_selected_artifact_newer() && item(w, "pub-newer").is_some() {
+                    click(w, "pub-newer");
+                    return false;
                 }
                 if !revised {
                     return false;
@@ -350,7 +383,7 @@ impl Walk {
             }
             11 => {
                 let panel = w.global::<ArtifactPanelBridge>();
-                if first {
+                if first || w.get_overlay() != "report" {
                     return false;
                 }
                 assert_eq!((panel.get_title().as_str(), picture(&panel.get_blocks())), ("Org Beta guide, revised", Some((10, 5))));
@@ -365,6 +398,10 @@ impl Walk {
                 if b.get_selected_artifact_id() == "guide" {
                     click(w, "pub-row:plan");
                     self.ask("expire");
+                    return false;
+                }
+                if b.get_selected_artifact_newer() && item(w, "pub-newer").is_some() {
+                    click(w, "pub-newer");
                     return false;
                 }
                 if b.get_selected_artifact_content() != "The beta plan, fourth draft"

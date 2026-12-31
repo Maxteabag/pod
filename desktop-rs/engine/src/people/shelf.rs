@@ -88,6 +88,7 @@ impl People {
         for user in concerned.map(|(user, _)| user.clone()).collect::<Vec<_>>() {
             self.read_shelf(at, &user);
         }
+        self.named_changed(at, &change.artifact_id);
         self.read_opened(at, &change.artifact_id);
     }
 

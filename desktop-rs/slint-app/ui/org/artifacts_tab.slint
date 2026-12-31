@@ -1,7 +1,7 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText, Palette, Look } from "../theme.slint";
-import { ScrollView } from "std-widgets.slint";
 import { TextButton } from "../kit/buttons.slint";
+import { KeyButton } from "../kit/focus.slint";
 import { Chip } from "../kit/chips.slint";
 import { Field, Editor } from "../fields.slint";
 import { SelectBox, FollowSelect } from "../agent_controls.slint";
@@ -10,6 +10,7 @@ import { Block } from "../transcript.slint";
 import { OrgGroupSelect } from "picks.slint";
 import { OrgBridge, FormLabel, OrgArtifactItem } from "models.slint";
 import { OrgTag } from "switcher.slint";
+import { SharedCard, FollowView } from "things.slint";
 
 export component OrgArtifactsTab inherits Rectangle {
     min-width: 0px;
@@ -17,7 +18,8 @@ export component OrgArtifactsTab inherits Rectangle {
     property <bool> compact: root.height < Grid.u170;
     property <bool> selected: OrgBridge.selected-artifact-id != "";
     // A file can be all there is, or come with a text.
-    property <bool> filed: root.selected && OrgBridge.selected-artifact-file != "";
+    property <bool> filed: root.selected && OrgBridge.selected-artifact-filed;
+    property <bool> carded: root.selected && OrgBridge.selected-artifact-card.length > 0;
     property <bool> written: root.selected && OrgBridge.selected-artifact-content != "";
     property <bool> grouped: OrgBridge.artifacts-group-scope != "";
 
@@ -250,11 +252,26 @@ export component OrgArtifactsTab inherits Rectangle {
                 background: Palette.raised;
                 border-width: Grid.pixel;
                 border-color: Palette.rule;
-                ScrollView {
+                // Tab reaches the list, the arrows move in it, and Enter opens.
+                keys := FocusScope {
+                    property <int> at;
+                    property <int> rows: Math.min(OrgBridge.artifacts.length, more.shown);
+                    focus-on-click: false;
+                    key-pressed(event) => {
+                        if (event.text == Key.DownArrow) { self.at = Math.min(self.rows - 1, self.at + 1); return accept; }
+                        if (event.text == Key.UpArrow) { self.at = Math.max(0, self.at - 1); return accept; }
+                        if (event.text == Key.Home) { self.at = 0; return accept; }
+                        if (event.text == Key.End) { self.at = Math.max(0, self.rows - 1); return accept; }
+                        if (event.text == Key.Return || event.text == " ") {
+                            if (!event.repeat && self.at < self.rows) { OrgBridge.select-artifact(OrgBridge.artifacts[self.at].artifact-id); }
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+                list := FollowView {
                     width: parent.width;
                     height: parent.height;
-                    horizontal-scrollbar-policy: always-off;
-                    content-width: self.visible-width;
                     content-height: results.preferred-height;
                     results := VerticalLayout {
                         width: parent.width;
@@ -270,13 +287,19 @@ export component OrgArtifactsTab inherits Rectangle {
                         }
                         for i in Math.min(OrgBridge.artifacts.length, more.shown): tile := Rectangle {
                             property <OrgArtifactItem> art: OrgBridge.artifacts[i];
+                            property <bool> marked: keys.has-focus && keys.at == i;
+                            changed marked => {
+                                if (self.marked) { list.reveal(self.absolute-position.y - list.top, self.height); }
+                            }
                             accessible-role: groupbox;
                             accessible-id: "pub-row:" + tile.art.artifact-id;
                             border-radius: Look.r-control;
+                            border-width: tile.marked ? Grid.u1 : 0px;
+                            border-color: Palette.accent;
                             background: tile.art.selected ? Palette.accent.with-alpha(0.18) : art-touch.has-hover ? Palette.hover : transparent;
                             art-touch := TouchArea {
                                 mouse-cursor: pointer;
-                                clicked => { OrgBridge.select-artifact(tile.art.artifact-id); }
+                                clicked => { keys.at = i; OrgBridge.select-artifact(tile.art.artifact-id); }
                             }
                             VerticalLayout {
                                 padding: Space.normal;
@@ -314,19 +337,16 @@ export component OrgArtifactsTab inherits Rectangle {
                     height: parent.height;
                     padding: Space.normal;
                     spacing: Space.small;
-                    ScrollView {
+                    shown := FollowView {
                         vertical-stretch: 1;
-                        min-height: 0px;
-                        min-width: 0px;
-                        horizontal-scrollbar-policy: always-off;
-                        content-width: self.visible-width;
                         content-height: detail.preferred-height;
                         detail := VerticalLayout {
                             width: parent.width;
                             height: self.preferred-height;
                             padding-right: Space.small;
                             spacing: Space.small;
-                            Text {
+                            // A card has the title in it.
+                            if !root.carded: Text {
                                 // i18n: Shared artifacts, prompt when nothing is selected
                                 text: !root.selected ? @tr("Choose an artifact")
                                     : OrgBridge.selected-artifact-title != "" ? OrgBridge.selected-artifact-title : OrgBridge.selected-artifact-id;
@@ -360,7 +380,13 @@ export component OrgArtifactsTab inherits Rectangle {
                                     accessible-label: OrgBridge.selected-artifact-title;
                                 }
                             }
-                            if root.filed: Text {
+                            for card in root.selected ? OrgBridge.selected-artifact-card : []: SharedCard {
+                                artifact: card;
+                                view-top: shown.top;
+                                view-bottom: shown.bottom;
+                                reached(top, span) => { shown.reveal(top, span); }
+                            }
+                            if OrgBridge.selected-artifact-file != "": Text {
                                 accessible-role: text;
                                 accessible-id: "pub-file";
                                 accessible-label: self.text;
@@ -377,13 +403,10 @@ export component OrgArtifactsTab inherits Rectangle {
                                 viewer: false;
                                 link-clicked(url) => { OrgBridge.link-clicked(url); }
                             }
-                            if root.selected && OrgBridge.selected-artifact-blocks.length == 0 && (root.written || !root.filed): Text {
+                            if root.selected && !root.carded && OrgBridge.selected-artifact-blocks.length == 0 && (root.written || !root.filed): Text {
                                 // i18n: Shared artifacts, selected item without a text preview
-                                text: OrgBridge.selected-artifact-content == "" ? @tr("No content to display.")
-                                    // i18n: Shared artifacts, the selected item is a web page, which this preview does not show
-                                    : OrgBridge.selected-artifact-kind == "page" ? @tr("This is a web page. Open it in the side panel to see it.")
-                                    : OrgBridge.selected-artifact-content;
-                                color: OrgBridge.selected-artifact-content == "" || OrgBridge.selected-artifact-kind == "page" ? Palette.muted : Palette.text;
+                                text: OrgBridge.selected-artifact-content == "" ? @tr("No content to display.") : OrgBridge.selected-artifact-content;
+                                color: OrgBridge.selected-artifact-content == "" ? Palette.muted : Palette.text;
                                 font-family: Palette.body-family;
                                 font-size: ChromeText.hint;
                                 wrap: word-wrap;
@@ -393,15 +416,21 @@ export component OrgArtifactsTab inherits Rectangle {
                     if root.selected: HorizontalLayout {
                         alignment: end;
                         spacing: Space.normal;
-                        if root.filed: TextButton {
-                            accessible-id: "pub-download";
+                        if OrgBridge.selected-artifact-newer: KeyButton {
+                            button-id: "pub-newer";
+                            // i18n: button under a shared text that somebody else changed while it is being read: shows the newest version (verb phrase)
+                            text: @tr("Show new version");
+                            clicked => { OrgBridge.show-newer-artifact(); }
+                        }
+                        if root.filed: KeyButton {
+                            button-id: "pub-download";
                             // i18n: Shared artifacts, button that saves the artifact's file on this computer (verb)
                             text: @tr("Download");
                             enabled: !OrgBridge.busy;
                             clicked => { OrgBridge.download-artifact(); }
                         }
-                        if root.written || !root.filed: TextButton {
-                            accessible-id: "pub-inspect";
+                        KeyButton {
+                            button-id: "pub-inspect";
                             // i18n: Shared artifacts, show the selected item in the workspace side panel
                             text: @tr("Open in side panel");
                             clicked => { OrgBridge.open-artifact-in-panel(); }

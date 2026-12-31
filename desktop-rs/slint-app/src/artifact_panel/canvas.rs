@@ -343,26 +343,6 @@ pub(crate) fn text_blocks(text: &str, html: bool, org: Option<&OrgKey>) -> Vec<M
     })
 }
 
-/// Whether the panel shows what was last put there: no earlier version, and
-/// nothing the user edits or has saved over it.
-pub(super) fn shows_newest(bridge: &ArtifactPanelBridge<'_>, key: &CanvasKey) -> bool {
-    let versions = CANVAS_REVISIONS.with_borrow(|history| history.versions(key));
-    let after = bridge.get_active_version_index() + 1;
-    !bridge.get_dirty()
-        && !bridge.get_editing()
-        && versions.last().is_none_or(|last| last.marker.is_some() && after == versions.len() as i32)
-}
-
-/// Lists a new version and leaves the one that is read, and its draft, alone.
-pub(super) fn add_version(bridge: &ArtifactPanelBridge<'_>, key: &CanvasKey, text: SharedString, html: bool) {
-    let numbers = || CANVAS_REVISIONS.with_borrow(|history| history.versions(key).iter().map(|v| v.number).collect::<Vec<_>>());
-    let read = usize::try_from(bridge.get_active_version_index()).ok().and_then(|index| numbers().get(index).copied());
-    CANVAS_REVISIONS.with_borrow_mut(|history| history.record(key, Some(String::new()), text, html));
-    let index = numbers().iter().position(|number| Some(*number) == read).unwrap_or(0);
-    let draft = bridge.get_dirty().then(|| bridge.get_edit_text());
-    sync_version_bridge(bridge, key, index, draft.as_deref());
-}
-
 fn apply_canvas_text_to_view(window: &AppWindow, text: SharedString, html: bool, live: bool) {
     let bridge = window.global::<ArtifactPanelBridge>();
     super::external::retire();

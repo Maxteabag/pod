@@ -2,6 +2,7 @@
 //! Only a visible card requests rendering. It looks up the finished image by
 //! revision so a late worker cannot overwrite a different row or a new theme.
 
+use crate::org_view::cards as page;
 use crate::people_view::things;
 use crate::{ArtifactBridge, control::bindings::*, model_sync::LruCache};
 use clarp_core::artifact_summary as summary;
@@ -127,15 +128,14 @@ fn action(pane: SharedString, id: SharedString, stamp: SharedString, open: bool)
         return;
     }
     let shared = names_shared(&id);
-    let Some(session) = app
-        .pane_state
-        .borrow()
-        .iter()
-        .find(|p| p.id == pane.as_str() && p.is_shown())
-        .map(|p| if shared { id.to_string() } else { p.session.to_string() })
-    else {
-        return;
+    let session = if pane == page::PLACE {
+        page::drawn(&app, &window, &id).map(|card| card.id.to_string())
+    } else {
+        let panes = app.pane_state.borrow();
+        let pane = panes.iter().find(|p| p.id == pane.as_str() && p.is_shown());
+        pane.map(|p| if shared { id.to_string() } else { p.session.to_string() })
     };
+    let Some(session) = session else { return };
     let mut engine = app.engine.borrow_mut();
     let Some((row, state, _)) = engine.selected_report_row(&session, &id) else {
         return;

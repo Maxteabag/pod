@@ -3,7 +3,7 @@
 //! reader of its files.
 
 use clarp_core::chat_key::ChatKey;
-use clarp_core::org_client::{OrgArtifactSummary, OrgKey, artifact_row, artifact_scope};
+use clarp_core::org_client::{OrgKey, artifact_row, artifact_scope};
 use clarp_engine::Keeper;
 use clarp_engine::people::PeopleChange;
 use serde_json::{Value, json};
@@ -11,10 +11,10 @@ use serde_json::{Value, json};
 use super::names;
 use crate::{App, artifact_panel, playback};
 
-/// Puts artifact `id` in its row as it was read last, by a chat, by a page
-/// that lists it (`listed`) or by whoever opened it. False when nothing is
-/// known of it, or the person may not read it any more.
-pub(crate) fn put(app: &App, org: &OrgKey, id: &str, listed: Option<&OrgArtifactSummary>) -> bool {
+/// Puts artifact `id` in its row as it was read last, whoever wanted to see
+/// it. False when nothing is known of it, or the person may not read it any
+/// more.
+pub(crate) fn put(app: &App, org: &OrgKey, id: &str) -> bool {
     let mut people = app.people.borrow_mut();
     if people.artifact_closed(org, id) {
         return false;
@@ -22,8 +22,7 @@ pub(crate) fn put(app: &App, org: &OrgKey, id: &str, listed: Option<&OrgArtifact
     let files = people.files(org, id);
     let Some(me) = people.organization(org).map(|organization| organization.me()) else { return false };
     let scope = artifact_scope(org, me, id);
-    let known = people.known_artifact(org, id).into_iter().chain(listed).max_by_key(|artifact| artifact.revision);
-    let Some(artifact) = known else { return false };
+    let Some(artifact) = people.known_artifact(org, id) else { return false };
     let opened = people.opened_artifact(org, id);
     // The text of an older version is not this one's.
     let read = opened.and_then(|opened| opened.detail.as_ref()).filter(|read| read.summary.revision >= artifact.revision);
@@ -36,11 +35,11 @@ pub(crate) fn put(app: &App, org: &OrgKey, id: &str, listed: Option<&OrgArtifact
     true
 }
 
-/// The card of an artifact, which a page may have listed. One that the person
-/// may not see any more says so. None for one that nothing is known of yet.
-pub(crate) fn card(app: &App, org: &OrgKey, id: &str, listed: Option<&OrgArtifactSummary>) -> Option<Value> {
+/// The card of an artifact. One that the person may not see any more says so.
+/// None for one that nothing is known of yet.
+pub(crate) fn card(app: &App, org: &OrgKey, id: &str) -> Option<Value> {
     let name = names::name(org, id);
-    if !put(app, org, id, listed) {
+    if !put(app, org, id) {
         let gone = app.people.borrow().artifact_closed(org, id);
         return gone.then(|| json!({"artifact_id": name, "type": "document", "title": super::things::gone()}));
     }
@@ -122,9 +121,9 @@ pub(super) fn follow(app: &App, changes: &[PeopleChange]) -> Vec<(OrgKey, String
 fn put_again(app: &App, org: &OrgKey, id: &str) -> bool {
     let known = app.people.borrow().known_artifact(org, id).is_some();
     if known {
-        return put(app, org, id, None);
+        return put(app, org, id);
     }
-    // One that only a page listed stays as it was, with today's reader.
+    // One that nobody looks at now stays as it was, with today's reader.
     let mut people = app.people.borrow_mut();
     let files = people.files(org, id);
     let Some(me) = people.organization(org).filter(|_| !people.artifact_closed(org, id)).map(|organization| organization.me()) else { return false };

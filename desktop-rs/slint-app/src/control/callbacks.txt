@@ -307,6 +307,7 @@ NativeBridge toggle_media void bool,string,string,string,string,int
 OrchestratorBridge close void -
 OrchestratorBridge save void -
 OrgBridge add_group_member void -
+OrgBridge card_key bool string,string,bool,bool,bool
 OrgBridge check_health void -
 OrgBridge choose_policy_scope void string
 OrgBridge connector_action void string
@@ -342,6 +343,7 @@ OrgBridge select_room void string
 OrgBridge select_tab void string
 OrgBridge send_agent_turn void -
 OrgBridge send_room_message void -
+OrgBridge show_newer_artifact void -
 OrgBridge sign_out void -
 OrgBridge start_device_flow void -
 OrgBridge submit_bootstrap void -

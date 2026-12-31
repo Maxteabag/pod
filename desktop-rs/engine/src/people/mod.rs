@@ -21,6 +21,7 @@ mod files;
 mod find;
 mod invite;
 mod look_up;
+mod named;
 mod opened;
 mod outgoing;
 mod pictures;
@@ -181,6 +182,7 @@ pub struct Organization {
     asked_for: HashMap<UserId, Once>,
     talks: HashMap<UserId, Open>,
     opened: HashMap<String, Opened>,
+    named: named::Named,
     /// The readers of the artifacts whose files were asked for.
     files: HashMap<String, SharedFiles>,
     /// Artifacts this person may not read any more, whatever showed them.
@@ -458,6 +460,7 @@ impl People {
             self.read_named(at, &user, false);
         }
         self.read_all_opened(at);
+        self.read_all_named(at);
         self.try_pictures_again(at);
     }
 
@@ -647,6 +650,7 @@ impl Organization {
             asked_for: HashMap::new(),
             talks: HashMap::new(),
             opened: HashMap::new(),
+            named: Default::default(),
             files: HashMap::new(),
             closed: HashSet::new(),
             own: Default::default(),

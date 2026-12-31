@@ -95,7 +95,9 @@ fn needs_clock(app: &App) -> bool {
     let Ok(panes) = app.pane_state.try_borrow() else {
         return true;
     };
-    crate::handoff_view::is_open(app) || panes.iter().any(|pane| pane.is_shown() && pane.has_clock_artifact)
+    crate::handoff_view::is_open(app)
+        || panes.iter().any(|pane| pane.is_shown() && pane.has_clock_artifact)
+        || crate::org_view::cards::tick()
 }
 
 thread_local! {

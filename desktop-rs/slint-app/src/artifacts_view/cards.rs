@@ -11,7 +11,7 @@ use slint::Model;
 use super::actions::Question;
 use super::browser::opens_in_browser;
 use super::{ARMED_DELETE, html_preview, posters, sync_clock};
-use crate::{App, ArtifactItem, ArtifactOption, CardHint};
+use crate::{App, ArtifactItem, ArtifactOption, CardHint, org_view};
 
 /// Maps pure [`presenter::ArtifactCardVm`] into a Slint [`ArtifactItem`].
 pub fn artifact_item(artifact: &Value) -> ArtifactItem {
@@ -202,26 +202,52 @@ pub(crate) fn refresh_audio_cards(app: &App) {
     for pane in app.pane_state.borrow_mut().iter_mut() {
         let mut clock = false;
         for model in pane.card_models() {
-            for (index, mut item) in model.iter().enumerate() {
-                clock |= item.kind == "countdown" || item.handoff_active;
-                if item.kind != "audio" || item.player_key.is_empty() { continue; }
-                let old = item.clone();
-                media_fields(&mut item);
-                clock |= item.media_started >= 0;
-                if old.action != item.action {
-                    item.hints = slint::ModelRc::new(slint::VecModel::from(card_hints(&item, &overrides)));
-                    hints_changed |= item.selected;
-                }
-                if item != old {
-                    model.set_row_data(index, item);
-                }
-            }
+            let (ticks, hints) = follow_player(model, &overrides);
+            clock |= ticks;
+            hints_changed |= hints;
         }
         pane.has_clock_artifact = clock;
+    }
+    for model in org_view::cards::models() {
+        follow_player(&model, &overrides);
     }
     sync_clock(app);
     if hints_changed && let Some(window) = crate::window() {
         crate::commands::show_hints(app, &window);
+    }
+}
+
+/// Brings the audio cards of `model` up to date with the player: whether one
+/// of its cards shows how the time goes by, and whether the keys of the
+/// selected one changed.
+fn follow_player(model: &slint::VecModel<ArtifactItem>, overrides: &crate::keymap::Overrides) -> (bool, bool) {
+    let (mut clock, mut hints_changed) = (false, false);
+    for (index, mut item) in model.iter().enumerate() {
+        clock |= item.kind == "countdown" || item.handoff_active;
+        if item.kind != "audio" || item.player_key.is_empty() { continue; }
+        let old = item.clone();
+        media_fields(&mut item);
+        clock |= item.media_started >= 0;
+        if old.action != item.action {
+            item.hints = slint::ModelRc::new(slint::VecModel::from(card_hints(&item, overrides)));
+            hints_changed |= item.selected;
+        }
+        if item != old {
+            model.set_row_data(index, item);
+        }
+    }
+    (clock, hints_changed)
+}
+
+/// Makes the cards of artifacts in which nobody chooses or writes anything.
+pub(crate) fn plain_cards<'a>(engine: &'a Engine, cursor: &'a str) -> impl Fn(&[Value]) -> Vec<ArtifactItem> + 'a {
+    use std::collections::{HashMap, HashSet};
+    let overrides = crate::commands::overrides_of(engine);
+    move |things| {
+        let state = CardState {
+            cursor, choices: &HashMap::new(), drafts: &HashMap::new(), editing: "", seen_pending: &HashSet::new(),
+        };
+        things.iter().map(|thing| card_with_overrides(thing, engine, &state, &overrides)).collect()
     }
 }
 

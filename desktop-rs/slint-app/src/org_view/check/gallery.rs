@@ -73,19 +73,14 @@ pub(crate) fn gallery_publications(
     selected: Option<clarp_core::org_client::OrgArtifactDetail>,
 ) {
     super::super::STATE.with(|state| state.borrow_mut().artifacts = rows);
-    let b = w.global::<OrgBridge>();
     if let Some(detail) = selected {
-        super::super::artifacts::show_detail(w, detail);
+        super::super::artifacts::show_detail(&crate::app().unwrap(), w, detail);
     } else {
         super::super::STATE.with(|state| state.borrow_mut().selected_artifact = None);
-        b.set_selected_artifact_id("".into());
-        b.set_selected_artifact_title("".into());
-        b.set_selected_artifact_meta("".into());
-        b.set_selected_artifact_content("".into());
-        super::super::media::show(w, None);
+        super::super::artifacts::close_detail(w);
         super::super::artifacts::sync_list(w);
     }
-    b.set_active_tab("artifacts".into());
+    w.global::<OrgBridge>().set_active_tab("artifacts".into());
 }
 
 pub(crate) fn gallery_rooms(

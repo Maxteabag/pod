@@ -36,16 +36,13 @@ impl FileSource {
         if !row["deleted_at"].is_null() {
             return None;
         }
-        let name = [text(row, "file_name"), text(row, "title")]
-            .into_iter()
-            .find(|n| !n.is_empty())
-            .unwrap_or_default();
+        let file = clarp_presenter::artifact_panel::artifact_file_url(row).or_else(|| row["beside"]["url"].as_str())?;
         Some(Self {
             session: session.to_owned(),
             pairing,
             scope: scope.map(str::to_owned),
-            name,
-            url: kept_path(engine, id, clarp_presenter::artifact_panel::artifact_file_url(row)?)?.to_owned(),
+            name: name_of_file(row),
+            url: kept_path(engine, id, file)?.to_owned(),
             revision: [
                 "type",
                 "agent_id",
@@ -85,6 +82,21 @@ struct OpenFile {
 
 thread_local! {
     static FETCHING: std::cell::RefCell<std::collections::HashMap<String, OpenFile>> = std::cell::RefCell::default();
+}
+
+/// What the file of an artifact is called on this computer. One that an
+/// organization keeps can lie beside a text, or have only a title: then its
+/// type says which extension it gets.
+pub(super) fn name_of_file(row: &Value) -> String {
+    let told = [&row["file_name"], &row["beside"]["file_name"]].into_iter().filter_map(Value::as_str).find(|name| !name.is_empty());
+    let title = row["title"].as_str().unwrap_or_default();
+    match told {
+        Some(name) => name.to_owned(),
+        None if row["artifact_id"].as_str().is_some_and(names_shared) => {
+            clarp_core::attachments::file_name(title, row["mime_type"].as_str().unwrap_or_default())
+        }
+        None => title.to_owned(),
+    }
 }
 
 /// Give every explicit revision a separate transport key. A fragment never
@@ -138,7 +150,11 @@ pub(crate) fn settle_files(app: &App) {
                 }
                 TranscriptImageReply::Received(Err(error)) => {
                     // i18n: artifact card status: the file could not be downloaded from the computer; {} is the reason
-                    engine.set_artifact_status(id, &tr!("Couldn't download it: {}", error));
+                    let said = tr!("Couldn't download it: {}", error);
+                    engine.set_artifact_status(id, &said);
+                    if let Some(window) = crate::window().filter(|_| file.save) {
+                        crate::artifact_panel::show_save_toast(&window, &said);
+                    }
                     false
                 }
                 TranscriptImageReply::Received(Ok(bytes)) => {

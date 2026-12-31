@@ -9,6 +9,7 @@ import { OrgHead, OrgField, OrgFact } from "parts.slint";
 import { OrgGroupSelect, OrgPickMany } from "picks.slint";
 import { OrgBridge, OrgCard } from "models.slint";
 import { OrgTag } from "switcher.slint";
+import { SharedCard, FollowView } from "things.slint";
 
 // Pausing can be undone, so it reads as a plain state.
 component RoomListStatus inherits Text {
@@ -232,12 +233,8 @@ export component OrgRoomsTab inherits HorizontalLayout {
             }
             if root.selected: Rectangle { height: Grid.pixel; background: Palette.rule; }
 
-            ScrollView {
+            said := FollowView {
                 vertical-stretch: 1;
-                min-height: 0px;
-                min-width: 0px;
-                horizontal-scrollbar-policy: always-off;
-                content-width: self.visible-width;
                 content-height: timeline.preferred-height;
                 timeline := VerticalLayout {
                     width: parent.width;
@@ -311,6 +308,12 @@ export component OrgRoomsTab inherits HorizontalLayout {
                             default-font-family: Palette.body-family;
                             link-color: Palette.link;
                             link-clicked(url) => { OrgBridge.link-clicked(url); }
+                        }
+                        for card in msg.artifacts: SharedCard {
+                            artifact: card;
+                            view-top: said.top;
+                            view-bottom: said.bottom;
+                            reached(top, span) => { said.reveal(top, span); }
                         }
                     }
                 }

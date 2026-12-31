@@ -1,6 +1,7 @@
 import { CardFrame } from "../kit/cards.slint";
 import { Glass } from "../glass.slint";
 import { MessageBlock } from "../transcript/models.slint";
+import { ArtifactItem } from "../artifacts/models.slint";
 import { SettingRow } from "../settings.slint";
 import { NavEntry } from "../kit/side_nav.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -70,6 +71,8 @@ export struct OrgRoomMessageItem {
     body-styled: styled-text,
     hop-count: int,
     time-label: string,
+    // What was shared with it.
+    artifacts: [ArtifactItem],
 }
 
 export struct OrgSharedAgentItem {
@@ -280,13 +283,15 @@ export global OrgBridge {
     in property <string> selected-artifact-meta;
     in property <string> selected-artifact-content;
     // Markdown is drawn as the chat draws it, plain text as it was written.
-    // A web page opens in the side panel.
-    in property <string> selected-artifact-kind;
     in property <[MessageBlock]> selected-artifact-blocks;
-    // The file it comes with: what it is or why it is not there, and the
-    // picture when it is one.
+    // Everything that is no text has the card that it has in a chat.
+    in property <[ArtifactItem]> selected-artifact-card;
+    // It has a file, and how saving that goes where no card says so.
+    in property <bool> selected-artifact-filed;
     in property <string> selected-artifact-file;
     in property <image> selected-artifact-image;
+    // Somebody changed the text that is being read here.
+    in property <bool> selected-artifact-newer;
     in-out property <bool> show-publish-artifact;
     in-out property <string> pub-art-title;
     in-out property <string> pub-art-summary;
@@ -393,6 +398,10 @@ export global OrgBridge {
     callback select-artifact(string);
     callback publish-artifact();
     callback open-artifact-in-panel();
+    callback show-newer-artifact();
+    // A key that was pressed on card `id`, with Ctrl, Alt and Shift. False
+    // when it is for nothing there.
+    callback card-key(string, string, bool, bool, bool) -> bool;
     callback download-artifact();
 
     pure callback index-of([string], string) -> int;

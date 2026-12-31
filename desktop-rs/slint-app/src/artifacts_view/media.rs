@@ -6,9 +6,11 @@ use clarp_engine::{Engine, publications::{Publication, published_path}};
 use slint::{Model, SharedString};
 use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
 
+use crate::org_view::cards as page;
+use crate::people_view::{rows, things};
 use crate::{App, playback};
 
-use super::{card_item, unavailable};
+use super::{card_item, name_of_file, unavailable};
 
 struct PendingVideo {
     id: String,
@@ -153,7 +155,7 @@ pub(crate) fn publication_key(
 
 pub(crate) fn current(engine: &Engine, id: &str) -> Option<playback::Request> {
     if names_shared(id) {
-        return request_for_row(engine, &*engine.artifact_row(&crate::people_view::rows::shown(id))?);
+        return request_for_row(engine, &*engine.artifact_row(&rows::shown(id))?);
     }
     // Only the current list can authorize a card. A book can still hold
     // the old publication after removal from the transcript.
@@ -181,7 +183,7 @@ pub(super) fn request_for_row(engine: &Engine, row: &serde_json::Value) -> Optio
         },
         path,
         title: row["title"].as_str().unwrap_or_default().to_owned(),
-        filename: row["file_name"].as_str().filter(|name| !name.is_empty()).or_else(|| row["title"].as_str()).unwrap_or_default().to_owned(),
+        filename: name_of_file(row),
         poster: None,
         duration_ms: row["duration_ms"].as_i64().unwrap_or_default(),
         autoplay: true,
@@ -202,12 +204,16 @@ fn displayed(app: &App, card: &crate::ArtifactItem) -> Option<playback::Request>
 pub(crate) fn expand_selected(app: &App) -> bool {
     let Some(card) = super::selected(app).and_then(|id| card_item(app, &id))
         .filter(|c| !c.player_key.is_empty()) else { return false };
-    expand(app, &card);
+    if app.overlay.borrow().is_empty() {
+        expand(app, &card);
+    } else {
+        unavailable(app);
+    }
     true
 }
 
 fn expand(app: &App, card: &crate::ArtifactItem) {
-    let Some(request) = displayed(app, card).filter(|_| app.overlay.borrow().is_empty()) else {
+    let Some(request) = displayed(app, card) else {
         unavailable(app);
         return;
     };
@@ -220,11 +226,36 @@ fn expand(app: &App, card: &crate::ArtifactItem) {
     }
 }
 
+/// Does what a button or a key of a playable card is for. False when it is
+/// no such card, or shows something else by now.
+pub(crate) fn use_player(app: &App, window: &crate::AppWindow, card: &crate::ArtifactItem, action: &str) -> bool {
+    if displayed(app, card).is_none() {
+        return false;
+    }
+    match action {
+        "expand" => expand(app, card),
+        "open" => super::open(app, window, &card.id),
+        "seek" if controls(app, card, false) => playback::seek_by(10.0),
+        "back" if controls(app, card, false) => playback::seek_by(-10.0),
+        "stop" if controls(app, card, true) => playback::close(),
+        "newer" => things::play_newer(app, window, &card.id),
+        _ => {}
+    }
+    true
+}
+
 /// A click or accessible action may originate in an inactive split. Check
 /// the issuing pane before moving focus, then verify again after its pump.
 pub(super) fn clicked(
     app: &App, window: &crate::AppWindow, pane: &str, id: &str, key: &str, action: &str,
 ) {
+    if pane == page::PLACE {
+        let card = page::drawn(app, window, id).filter(|card| card.player_key == key);
+        if !card.is_some_and(|card| use_player(app, window, &card, action)) {
+            unavailable(app);
+        }
+        return;
+    }
     let drawn = app.pane_state.borrow().iter().any(|p| {
         p.is_shown() && p.id == pane && p.card_models().any(|cards| {
             cards.iter().any(|c| c.id == id && c.player_key == key)
@@ -236,20 +267,13 @@ pub(super) fn clicked(
     }
     window.invoke_pane_activated(pane.into());
     let Some(card) = card_item(app, id).filter(|c| {
-        app.active_id() == pane && c.player_key == key && displayed(app, c).is_some()
+        app.active_id() == pane && c.player_key == key && app.overlay.borrow().is_empty() && displayed(app, c).is_some()
     }) else {
         unavailable(app);
         return;
     };
     app.focus_transcript();
-    match action {
-        "expand" => expand(app, &card),
-        "open" => super::open(app, window, id),
-        "seek" if controls(app, &card, false) => playback::seek_by(10.0),
-        "stop" if controls(app, &card, true) => playback::close(),
-        "newer" => crate::people_view::things::play_newer(app, window, id),
-        _ => {}
-    }
+    use_player(app, window, &card, action);
 }
 
 // The quick player uses the primary audio output. A peer must use its

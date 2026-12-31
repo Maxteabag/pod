@@ -1,48 +1,25 @@
-//! What members share: the list, the artifact that is open, and the one on the
-//! side panel. When somebody changes one, it changes where it is read.
-
-use std::cell::RefCell;
+//! What members share: the list, and the artifact that is open. The list is
+//! this page's own. What is open is read by the source that the chats have,
+//! too, and opens in the same viewers and players.
 
 use crate::control::bindings::*;
 use clarp_core::org_client::{
-    OrgArtifactChange, OrgArtifactDetail, OrgArtifactSummary, OrgConnection, OrgKey, OrgPublishArtifact,
+    OrgArtifactChange, OrgArtifactDetail, OrgArtifactSummary, OrgKey, OrgPublishArtifact, artifact_row, media_id,
 };
 use clarp_core::tr;
+use clarp_engine::people::PeopleChange;
 use slint::{ComponentHandle, SharedString};
 
-use crate::artifact_panel::{self, PanelDocument};
-use crate::{AppWindow, MessageBlock, OrgArtifactItem, OrgBridge, model_sync};
+use crate::people_view::{rows, things};
+use crate::{App, AppWindow, MessageBlock, OrgArtifactItem, OrgBridge, artifacts_view, model_sync};
 
 use super::{
-    OrgState, STATE, ask_sign_in, current_client, day_and_time, media, pictures, set_busy, set_error, set_status,
-    switcher, workspace,
+    OrgState, STATE, ask_sign_in, cards, current_client, day_and_time, media, pictures, set_busy, set_error, set_status,
+    workspace,
 };
 
 /// The audience and the words a list was asked for.
 pub(super) type Filter = (String, String);
-
-/// The artifact that was opened on the side panel last.
-#[derive(Clone)]
-struct Opened {
-    org: OrgKey,
-    user: String,
-    id: String,
-    revision: u64,
-}
-
-impl Opened {
-    fn scope(&self) -> [&str; 5] {
-        ["organization", &self.org.org_id, &self.org.origin, &self.user, &self.id]
-    }
-
-    fn belongs_to(&self, org: &OrgConnection) -> bool {
-        self.org == org.key() && self.user == org.user_id
-    }
-}
-
-thread_local! {
-    static PANEL: RefCell<Option<Opened>> = const { RefCell::new(None) };
-}
 
 impl OrgState {
     /// Takes a list that was read. Answers overtake each other, and an artifact
@@ -116,39 +93,50 @@ pub(super) fn sync_list(window: &AppWindow) {
     model_sync::sync_model_rc(&bridge.get_artifacts(), rows, |m| bridge.set_artifacts(m));
 }
 
-/// Shows an artifact on the page: its text, its file or both. One that is on
-/// the page already changes in place.
-pub(super) fn show_detail(window: &AppWindow, detail: OrgArtifactDetail) {
+/// Shows an artifact on the page. A text is read there. Everything else has
+/// the card that it has in a chat, and a picture is seen above it, too.
+pub(super) fn show_detail(app: &App, window: &AppWindow, detail: OrgArtifactDetail) {
     let b = window.global::<OrgBridge>();
+    let org = STATE.with_borrow(|st| st.orgs.active.key());
     let summary = &detail.summary;
+    let row = artifact_row(&things::name(&org, &summary.artifact_id), summary, Some(&detail.content));
+    let kind = row["type"].as_str().unwrap_or_default();
+    let text = matches!(kind, "document" | "research");
+    let words = row["content"].as_str().filter(|_| text).unwrap_or_default();
+
     b.set_selected_artifact_id(summary.artifact_id.clone().into());
     b.set_selected_artifact_title(summary.title.clone().into());
     let changed = if summary.updated_at > 0 { summary.updated_at } else { summary.created_at };
     let mut parts = vec![audience(window, &summary.scope), day_and_time(changed)];
     parts.retain(|part| !part.trim().is_empty());
-    let kind = if is_html(summary) {
-        "page"
-    } else if summary.content_type.to_ascii_lowercase().contains("markdown") {
-        "markdown"
-    } else {
-        "text"
-    };
-    let blocks: Vec<MessageBlock> = if kind == "markdown" {
-        let org = STATE.with_borrow(|st| st.orgs.active.key());
-        pictures::document_blocks(&org, &clarp_engine::blocks::blocks(&detail.content))
-    } else {
-        Vec::new()
-    };
-    b.set_selected_artifact_kind(kind.into());
-    model_sync::sync_model_rc(&b.get_selected_artifact_blocks(), blocks, |m| b.set_selected_artifact_blocks(m));
     b.set_selected_artifact_meta(parts.join(clarp_core::text::list_comma()).into());
-    b.set_selected_artifact_content(detail.content.clone().into());
-    media::show(window, summary.media_id.as_deref());
+    b.set_selected_artifact_content(words.into());
+    let blocks: Vec<MessageBlock> = if words.is_empty() || !formatted(summary, kind) && row["beside"].is_null() {
+        Vec::new()
+    } else {
+        pictures::document_blocks(&org, &clarp_engine::blocks::blocks(words))
+    };
+    model_sync::sync_model_rc(&b.get_selected_artifact_blocks(), blocks, |m| b.set_selected_artifact_blocks(m));
+    b.set_selected_artifact_filed(row["url"].is_string() || !row["beside"].is_null());
+    b.set_selected_artifact_newer(false);
+    // A drawing made of shapes can name files of its own, so it is only saved.
+    let seen = row["mime_type"].as_str().is_some_and(|mime| mime.starts_with("image/") && mime != "image/svg+xml");
+    media::show(window, row["url"].as_str().filter(|_| kind == "file" && seen).and_then(media_id));
+    cards::open(Some((&summary.artifact_id, text)));
     STATE.with_borrow_mut(|st| {
         st.take_artifact(&detail.summary);
         st.selected_artifact = Some(detail);
     });
     sync_list(window);
+    cards::refresh(app, window);
+}
+
+/// Whether the words of an artifact are Markdown. Whoever shares something
+/// that this app doesn't know says in Markdown what it is.
+fn formatted(artifact: &OrgArtifactSummary, kind: &str) -> bool {
+    let written = artifact.content_type.to_ascii_lowercase();
+    let unknown = !artifact.kind.is_empty() && artifact.kind != kind;
+    unknown || written.contains("markdown") || (!artifact.kind.is_empty() && !written.starts_with("text/plain"))
 }
 
 /// The page shows no artifact.
@@ -157,15 +145,14 @@ pub(super) fn close_detail(window: &AppWindow) {
     b.set_selected_artifact_id("".into());
     b.set_selected_artifact_title("".into());
     b.set_selected_artifact_meta("".into());
-    b.set_selected_artifact_kind("".into());
     b.set_selected_artifact_content("".into());
     b.set_selected_artifact_blocks(Default::default());
     b.set_selected_artifact_file("".into());
+    b.set_selected_artifact_filed(false);
+    b.set_selected_artifact_newer(false);
     b.set_selected_artifact_image(Default::default());
-}
-
-fn is_html(summary: &OrgArtifactSummary) -> bool {
-    summary.content_type.to_ascii_lowercase().contains("html")
+    media::forget();
+    cards::open(None);
 }
 
 pub(super) fn filter_scope(bridge: &OrgBridge<'_>) -> String {
@@ -225,65 +212,65 @@ fn list(filter: Filter, told: bool) {
     });
 }
 
-/// The organization is heard from now on. What was read before that may have
-/// changed in between.
-pub(super) fn catch_up(window: &AppWindow) {
-    let (filter, open) = STATE.with_borrow(|st| {
-        (st.artifacts_filter.clone(), st.open_artifact().map(|open| open.artifact_id.clone()))
-    });
-    if let Some(filter) = filter {
+/// The organization is heard from now on. The list was read before that, and
+/// may have changed in between.
+pub(super) fn catch_up() {
+    if let Some(filter) = STATE.with_borrow(|st| st.artifacts_filter.clone()) {
         list(filter, false);
-    }
-    let beside = on_panel(window).filter(|id| Some(id) != open.as_ref());
-    for id in open.into_iter().chain(beside) {
-        read_again(&id);
     }
 }
 
 /// An artifact was shared or changed. Its row takes what the event says at
-/// once. The rest of it is read where it is listed or open.
+/// once, and the rest of it is read.
 pub(super) fn follow(window: &AppWindow, change: &OrgArtifactChange) {
     let id = &change.artifact_id;
-    let (moved, listed, open) = STATE.with_borrow_mut(|st| {
+    let (moved, listed) = STATE.with_borrow_mut(|st| {
         let row = st.artifacts.iter_mut().find(|a| a.artifact_id == *id);
         let listed = row.is_some();
-        let moved = row.is_some_and(|row| row.follow(change));
-        let open = st.open_artifact().is_some_and(|open| open.artifact_id == *id);
-        (moved, listed || st.lists_new(), open)
+        (row.is_some_and(|row| row.follow(change)), listed || st.lists_new())
     });
     if moved {
         sync_list(window);
     }
-    if listed || open || on_panel(window).as_ref() == Some(id) {
+    if listed {
         read_again(id);
     }
 }
 
-/// The member may read an artifact from now on, or no longer. What they
-/// cannot read any more leaves the page and the side panel.
+/// The member may read an artifact from now on, or no longer.
 pub(super) fn access_changed(window: &AppWindow, id: &str, readable: bool) {
     if readable {
         read_again(id);
-        return;
+    } else {
+        ended(window, id);
     }
-    if on_panel(window).as_deref() == Some(id)
-        && let Some(app) = crate::app()
-    {
-        artifact_panel::close(&app, window);
-    }
-    let open = STATE.with_borrow_mut(|st| {
+}
+
+/// What the member cannot read any more leaves the page.
+fn ended(window: &AppWindow, id: &str) {
+    let (open, wanted) = STATE.with_borrow_mut(|st| {
         st.artifacts.retain(|a| a.artifact_id != id);
-        st.selected_artifact.take_if(|open| open.summary.artifact_id == id).is_some()
+        let wanted = st.wanted_artifact == id;
+        if wanted {
+            st.wanted_artifact.clear();
+        }
+        (st.selected_artifact.take_if(|open| open.summary.artifact_id == id).is_some(), wanted)
     });
     if open {
         close_detail(window);
     }
+    if open || wanted {
+        set_error(window, things::gone());
+    }
     sync_list(window);
 }
 
-/// Reads one artifact again, and shows it where the old one is. While it is
-/// read, another change only makes it read once more.
+/// Reads one artifact of the list again. While it is read, another change
+/// only makes it read once more. The one that is open is followed anyway.
 fn read_again(id: &str) {
+    if STATE.with_borrow(|st| st.wanted_artifact == id) {
+        return;
+    }
     let Some((runtime, client, _)) = current_client() else { return };
     let workspace = workspace::mark();
     let id = id.to_owned();
@@ -299,7 +286,8 @@ fn read_again(id: &str) {
             if workspace != workspace::mark() { return; }
             let changed = STATE.with_borrow_mut(|st| st.artifacts_reading.remove(&id)) == Some(true);
             if let Ok(detail) = res {
-                take(&window, detail);
+                STATE.with_borrow_mut(|st| st.take_artifact(&detail.summary));
+                sync_list(&window);
             }
             if changed {
                 read_again(&id);
@@ -308,43 +296,105 @@ fn read_again(id: &str) {
     });
 }
 
-fn take(window: &AppWindow, detail: OrgArtifactDetail) {
-    refresh_panel(window, &detail);
-    let summary = &detail.summary;
-    let behind = STATE.with_borrow_mut(|st| {
-        st.take_artifact(summary);
-        st.open_artifact().is_some_and(|open| open.artifact_id == summary.artifact_id && open.revision < summary.revision)
+/// Opens an artifact on the page. Choosing the one that is open again shows
+/// what is new in it.
+fn select(app: &App, window: &AppWindow, id: &str) {
+    let (org, shown) = STATE.with_borrow_mut(|st| {
+        id.clone_into(&mut st.wanted_artifact);
+        (st.orgs.active.key(), st.open_artifact().is_some_and(|open| open.artifact_id == id))
     });
-    if behind {
-        show_detail(window, detail);
-    } else {
-        sync_list(window);
+    set_busy(window, !shown);
+    if shown && window.global::<OrgBridge>().get_selected_artifact_newer() {
+        return show_newest(app, window);
+    }
+    things::look_at(app, &org, id);
+    // It is listed, so it may have been shared again since it was taken away.
+    // The answer tells.
+    if !app.people.borrow().artifact_closed(&org, id) {
+        changed(app, window, &org, id);
     }
 }
 
-/// Opens an artifact on the page.
-fn select(window: &AppWindow, id: &str) {
-    let Some((runtime, client, _)) = current_client() else { return };
-    let id = id.to_owned();
-    STATE.with_borrow_mut(|st| st.wanted_artifact.clone_from(&id));
-    set_busy(window, true);
-    let workspace = workspace::mark();
-    runtime.spawn(async move {
-        let res = client.get_artifact(&id).await;
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(window) = crate::window() else { return };
-            if workspace != workspace::mark() { return; }
-            if STATE.with_borrow(|st| st.wanted_artifact != id) { return; }
-            match res {
-                Ok(detail) => {
-                    refresh_panel(&window, &detail);
-                    show_detail(&window, detail);
-                    set_busy(&window, false);
+/// Shows the newest version of a text, which waited while somebody read.
+fn show_newest(app: &App, window: &AppWindow) {
+    let Some((org, id)) = open_artifact() else { return };
+    let newest = app.people.borrow().opened_artifact(&org, &id).and_then(|read| read.detail.clone());
+    if let Some(newest) = newest {
+        show_detail(app, window, newest);
+    }
+}
+
+/// The artifact that is open, or about to be.
+pub(crate) fn open_artifact() -> Option<(OrgKey, String)> {
+    STATE.with_borrow(|st| (!st.wanted_artifact.is_empty()).then(|| (st.orgs.active.key(), st.wanted_artifact.clone())))
+}
+
+/// Shows what was read of the organization on screen: the artifact that is
+/// open, and what came with the messages of a room.
+pub(crate) fn people_changed(app: &App, window: &AppWindow, changes: &[PeopleChange]) {
+    let org = STATE.with_borrow(|st| st.orgs.active.key());
+    if app.people.borrow().organization(&org).is_none() {
+        return;
+    }
+    let mut concerned = false;
+    for change in changes {
+        match change {
+            PeopleChange::Artifact(of, id) if *of == org => changed(app, window, &org, id),
+            PeopleChange::Account => {
+                // It may not have been known yet when somebody asked for these.
+                let wanted = open_artifact().map(|(_, id)| id);
+                let unread = |id: &String| app.people.borrow().opened_artifact(&org, id).is_none();
+                if let Some(id) = wanted.filter(unread) {
+                    things::look_at(app, &org, &id);
                 }
-                Err(err) => set_error(&window, err),
+                cards::look(app);
             }
-        });
-    });
+            _ => continue,
+        }
+        concerned = true;
+    }
+    if concerned {
+        cards::refresh(app, window);
+    }
+}
+
+/// Artifact `id` was read, or is not the member's to read any more.
+fn changed(app: &App, window: &AppWindow, org: &OrgKey, id: &str) {
+    if app.people.borrow().organization(org).is_none() {
+        // It is known in a moment, and then the artifact is read.
+        return;
+    }
+    if app.people.borrow().artifact_closed(org, id) {
+        return ended(window, id);
+    }
+    if STATE.with_borrow(|st| st.wanted_artifact != id) {
+        return;
+    }
+    let shown = STATE.with_borrow(|st| st.open_artifact().filter(|open| open.artifact_id == id).map(|open| open.revision));
+    let (detail, problem) = {
+        let people = app.people.borrow();
+        let Some(read) = people.opened_artifact(org, id) else { return };
+        let same = STATE.with_borrow(|st| st.selected_artifact == read.detail);
+        ((!same).then(|| read.detail.clone()).flatten(), read.problem.clone())
+    };
+    let found = detail.is_some();
+    match detail {
+        // Nothing jumps under somebody who reads.
+        Some(detail) if cards::reads() && shown.is_some_and(|shown| shown < detail.summary.revision) => {
+            STATE.with_borrow_mut(|st| st.take_artifact(&detail.summary));
+            sync_list(window);
+            window.global::<OrgBridge>().set_selected_artifact_newer(true);
+        }
+        Some(detail) => show_detail(app, window, detail),
+        None => {}
+    }
+    match problem {
+        // What is on the page already stays there.
+        _ if shown.is_some() => {}
+        Some(problem) => set_error(window, problem),
+        None if found => set_busy(window, false),
+        None => {}
+    }
 }
 
 /// Shares an artifact in the organization on screen, and says how it went.
@@ -380,81 +430,6 @@ pub(super) fn publish(window: &AppWindow, request: OrgPublishArtifact, form: boo
     });
 }
 
-// ---- The side panel
-
-pub(super) fn document<'a>(scope: &'a [&'a str], key: &'a OrgKey, org: &'a str, detail: &'a OrgArtifactDetail) -> PanelDocument<'a> {
-    let summary = &detail.summary;
-    PanelDocument {
-        scope,
-        org: key,
-        title: if summary.title.is_empty() { &summary.artifact_id } else { &summary.title },
-        summary: &summary.summary,
-        kind: org,
-        html: is_html(summary),
-        text: &detail.content,
-    }
-}
-
-/// Opens the artifact that is on the page. It is a standalone document: its ID
-/// can also name a chat artifact, which must never supply a page or grants.
-fn open_on_panel() {
-    let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
-    let open = STATE.with_borrow(|st| st.selected_artifact.clone().map(|detail| (st.orgs.active.clone(), detail)));
-    let Some((org, detail)) = open else { return };
-    let opened = Opened {
-        org: org.key(),
-        user: org.user_id.clone(),
-        id: detail.summary.artifact_id.clone(),
-        revision: detail.summary.revision,
-    };
-    // The panel asks whose it is while it opens.
-    PANEL.set(Some(opened.clone()));
-    artifact_panel::show_document(&app, &window, &document(&opened.scope(), &opened.org, &switcher::name(&org), &detail));
-    super::live::sync(&window);
-}
-
-/// The artifact on the side panel, if it is one of the organization on screen.
-pub(super) fn on_panel(window: &AppWindow) -> Option<String> {
-    panel_shows(window, |opened, active| opened.belongs_to(active).then(|| opened.id.clone())).flatten()
-}
-
-/// Whether the side panel shows an artifact this member was given there.
-pub(super) fn panel_belongs_to(window: &AppWindow, org: &OrgConnection) -> bool {
-    panel_shows(window, |opened, _| opened.belongs_to(org)).unwrap_or(false)
-}
-
-fn panel_shows<T>(window: &AppWindow, look: impl FnOnce(&Opened, &OrgConnection) -> T) -> Option<T> {
-    PANEL.with_borrow(|opened| {
-        let opened = opened.as_ref().filter(|opened| artifact_panel::shows_document(window, &opened.scope()))?;
-        Some(STATE.with_borrow(|st| look(opened, &st.orgs.active)))
-    })
-}
-
-fn refresh_panel(window: &AppWindow, detail: &OrgArtifactDetail) {
-    if on_panel(window).as_ref() != Some(&detail.summary.artifact_id) {
-        return;
-    }
-    let org = STATE.with_borrow(|st| switcher::name(&st.orgs.active));
-    let behind = PANEL.with_borrow_mut(|opened| {
-        let opened = opened.as_mut().filter(|opened| opened.revision < detail.summary.revision)?;
-        opened.revision = detail.summary.revision;
-        Some(opened.clone())
-    });
-    if let Some(opened) = behind {
-        artifact_panel::refresh_document(window, &document(&opened.scope(), &opened.org, &org, detail));
-    }
-}
-
-/// Another organization or account is on screen. The side panel does not keep
-/// an artifact that was shared with somebody else.
-pub(super) fn leave_panel(window: &AppWindow) {
-    if panel_shows(window, |opened, active| !opened.belongs_to(active)).unwrap_or(false)
-        && let Some(app) = crate::app()
-    {
-        artifact_panel::close(&app, window);
-    }
-}
-
 pub(super) fn wire(bridge: &OrgBridge<'_>) {
     bridge.bind_refresh_artifacts(|| {
         if let Some(window) = crate::window() {
@@ -462,10 +437,19 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         }
     });
 
-    bridge.bind_select_artifact(|id| {
-        if let Some(window) = crate::window() {
-            select(&window, &id);
-        }
+    bridge.bind_select_artifact(|id| crate::with_window(|app, window| select(app, window, &id)));
+
+    bridge.bind_show_newer_artifact(|| crate::with_window(|app, window| show_newest(app, window)));
+
+    bridge.bind_download_artifact(|| crate::with_window(|app, _| {
+        let Some((org, id)) = open_artifact().filter(|(org, id)| rows::put(app, org, id)) else { return };
+        artifacts_view::save_artifact_file(app, &things::name(&org, &id));
+        crate::pump_now(app);
+    }));
+
+    bridge.bind_card_key(|id, text, control, alt, shift| {
+        let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return false };
+        crate::keymap::chord(&text, control, alt, shift).is_some_and(|chord| cards::key(&app, &window, &id, &chord))
     });
 
     bridge.bind_publish_artifact(|| {
@@ -492,7 +476,12 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         publish(&window, request, true);
     });
 
-    bridge.bind_open_artifact_in_panel(open_on_panel);
+    bridge.bind_open_artifact_in_panel(|| crate::with_window(|app, window| {
+        if let Some((org, id)) = open_artifact() {
+            things::open_beside(app, window, &things::name(&org, &id));
+        }
+    }));
+    cards::wire(bridge);
 }
 
 #[cfg(test)]

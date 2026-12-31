@@ -17,7 +17,7 @@ pub(crate) use clarp_presenter::artifacts::{badge, card_label, host_path, is_rep
 pub use clarp_presenter::artifacts::{clock_now, countdown};
 
 use crate::form_server::FormContext;
-use crate::{App, AppWindow, ArtifactBridge, ArtifactItem};
+use crate::{App, AppWindow, ArtifactBridge, ArtifactItem, org_view};
 
 // i18n-screen: artifacts
 
@@ -29,7 +29,7 @@ mod html_preview;
 mod keeper;
 pub(crate) use keeper::{kept_media, kept_path, media_of};
 mod media;
-pub(crate) use media::{cancel_video_open, current as current_media, expand_selected, publication_key};
+pub(crate) use media::{cancel_video_open, current as current_media, expand_selected, publication_key, use_player};
 mod navigation;
 mod pictures;
 mod posters;
@@ -47,7 +47,7 @@ pub(crate) use browser::{
     cancel_hidden_open, open_report_in_browser, open_row, open_version, open_version_in_browser, unavailable,
 };
 pub use downloads::settle_downloads;
-pub(crate) use cards::refresh_audio_cards;
+pub(crate) use cards::{plain_cards, refresh_audio_cards};
 pub use cards::{CardState, artifact_item, card_with_overrides, media_changed, update_cards};
 pub(crate) use downloads::{open_artifact_externally, save_artifact_file, save_new_file, settle_files, settle_shared};
 pub use navigation::{
@@ -68,6 +68,7 @@ pub(crate) use pictures::{INLINE_PICTURE_SIDE, PICTURES_MAX_BYTES, give_back_fre
 
 use browser::opens_in_browser;
 use cards::card_key;
+use downloads::name_of_file;
 use navigation::{SEEK, card_shown, hint_clicked};
 
 thread_local! {
@@ -417,6 +418,9 @@ pub fn bind(window: &AppWindow) {
     bridge.bind_link_clicked(|url| crate::open_link(&url));
     bridge.bind_hint(|id, action| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            if org_view::cards::act(&app, &window, &id, &action) {
+                return;
+            }
             if matches!(action.as_str(), "open" | "browser")
                 && open_split_card(&app, &window, &id, action == "browser")
             {

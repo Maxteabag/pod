@@ -29,7 +29,8 @@ impl People {
     pub fn known_artifact(&self, org: &OrgKey, id: &str) -> Option<&OrgArtifactSummary> {
         let org = &self.orgs[self.at(org)?];
         let read = org.opened.get(id).and_then(|open| open.detail.as_ref()).map(|detail| &detail.summary);
-        org.talks.values().filter_map(|open| open.shelf.known(id)).chain(read).max_by_key(|artifact| artifact.revision)
+        // The last of the newest: whoever opened it knows most of it.
+        org.talks.values().filter_map(|open| open.shelf.known(id)).chain(org.named.known(id)).chain(read).max_by_key(|artifact| artifact.revision)
     }
 
     /// Whether this person may not read it any more.
@@ -104,6 +105,7 @@ impl People {
         } else {
             self.orgs[at].closed.remove(&change.artifact_id);
             self.on_the_shelves_again(at, &change.artifact_id);
+            self.named_changed(at, &change.artifact_id);
             self.read_opened(at, &change.artifact_id);
         }
     }
@@ -125,17 +127,19 @@ impl People {
         }
         self.orgs[at].closed.insert(id.to_owned());
         self.orgs[at].close_files_of(id);
+        self.orgs[at].named.end(id);
         self.off_the_shelves(at, id);
     }
 
     /// The organization has taken the person out.
     pub(super) fn close_all_opened(&mut self, at: usize) {
+        self.orgs[at].named = Default::default();
         for id in std::mem::take(&mut self.orgs[at].opened).into_keys() {
             self.artifact_told(at, &id);
         }
     }
 
-    fn artifact_told(&mut self, at: usize, id: &str) {
+    pub(super) fn artifact_told(&mut self, at: usize, id: &str) {
         self.tell(PeopleChange::Artifact(self.orgs[at].key.clone(), id.to_owned()));
     }
 }

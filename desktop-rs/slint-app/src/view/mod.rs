@@ -257,6 +257,9 @@ pub(crate) fn open_page(url: &str) {
 fn open_url(url: &str, own_window: bool) {
     let openable = url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:");
     if !openable {
+        if crate::people_view::things::save_beside(url) {
+            return;
+        }
         eprintln!("clarp-slint: not opening {url}: only web and mail links open");
         return;
     }

@@ -24,7 +24,7 @@ pub(crate) enum ReportSource<'a> {
     Direct(&'a str),
     Native(&'a str),
     Message(MessageContext),
-    /// One that another page keeps, by its scope: `refresh_document`.
+    /// Something without a row, by its scope: `show_document`.
     Document(&'a [&'a str]),
 }
 

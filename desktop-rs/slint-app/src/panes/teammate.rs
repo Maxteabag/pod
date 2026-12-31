@@ -14,7 +14,7 @@ use serde_json::Value;
 use slint::{ComponentHandle, Model, ModelRc, SharedString};
 
 use super::{PaneState, PresentationKey, open_days, row_signature};
-use crate::artifacts_view::{self, CardState};
+use crate::artifacts_view;
 use crate::view::{self, Shown, sync_rows};
 use crate::{App, AppWindow, Attachment, MessageRow, PaneView, people_view};
 
@@ -152,9 +152,8 @@ impl App {
 
         let cursor = self.artifact_cursor.borrow().clone();
         self.show_card_cursor(&cursor);
-        let (engine, none) = (self.engine.borrow(), (HashMap::new(), HashMap::new(), HashSet::new()));
-        let state = CardState { cursor: &cursor, choices: &none.0, drafts: &none.1, editing: "", seen_pending: &none.2 };
-        let overrides = crate::commands::overrides_of(&engine);
+        let engine = self.engine.borrow();
+        let make_cards = artifacts_view::plain_cards(&engine, &cursor);
         // A chat opened again: cards that changed while it was away have
         // another height than the one kept with them.
         let returned = pane.shown.is_empty();
@@ -178,9 +177,8 @@ impl App {
             let things = things.remove(id.as_str()).unwrap_or_default();
             let model = pane.cards.remove(&id);
             if !things.is_empty() || model.is_some() {
-                let cards = things.iter().map(|thing| artifacts_view::card_with_overrides(thing, &engine, &state, &overrides)).collect();
                 let model = model.unwrap_or_default();
-                if artifacts_view::update_cards(&model, cards) && returned {
+                if artifacts_view::update_cards(&model, make_cards(&things)) && returned {
                     pane.book.invalidate(&id);
                 }
                 shown.artifacts = ModelRc::from(model.clone());
@@ -190,6 +188,7 @@ impl App {
             fresh.push((row, false, signature, id));
             rows.push(shown);
         }
+        drop(make_cards);
         drop((engine, people));
         (pane.cards, pane.unsent) = (kept, unsent);
         if stamps {
@@ -221,7 +220,7 @@ impl App {
         };
         let mut cards = HashMap::<String, Vec<Value>>::new();
         for (row, id) in shared {
-            if let Some(card) = people_view::rows::card(self, org, &id, None) {
+            if let Some(card) = people_view::rows::card(self, org, &id) {
                 artifacts_view::settle_shared(self, &people_view::things::name(org, &id));
                 cards.entry(row).or_default().push(card);
             }

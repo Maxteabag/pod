@@ -10,6 +10,7 @@ pub(crate) mod account;
 mod agents;
 mod artifacts;
 mod auth;
+pub(crate) mod cards;
 pub(crate) mod commands;
 mod console;
 mod credentials;
@@ -31,6 +32,7 @@ mod rooms;
 mod switcher;
 mod workspace;
 
+pub(crate) use artifacts::{open_artifact, people_changed};
 pub(crate) use credentials::finish as finish_saving;
 pub(crate) use live::again as listen_again;
 pub(crate) use members::begin as know_members;
@@ -110,8 +112,9 @@ struct OrgState {
     /// Artifacts that are being read again, and whether another change arrived
     /// meanwhile.
     artifacts_reading: HashMap<String, bool>,
+    /// What the page shows of an artifact, and the one that was chosen last:
+    /// the page may still wait for that.
     selected_artifact: Option<OrgArtifactDetail>,
-    /// The file chosen last: an earlier one may answer after it.
     wanted_artifact: String,
     /// Newest first, as many as `audit_limit` allows.
     audit: Vec<OrgAuditEntry>,
@@ -247,7 +250,6 @@ fn show_connection(window: &AppWindow) {
     }
     picks::sync_skills(window);
     switcher::sync(window);
-    artifacts::leave_panel(window);
 }
 
 fn apply_profile_to_bridge(window: &AppWindow, profile: &OrgUserProfile) {
@@ -331,7 +333,6 @@ pub fn wire(window: &AppWindow) {
     rooms::wire(&bridge);
     agents::wire(&bridge);
     artifacts::wire(&bridge);
-    media::wire(&bridge);
     governance::wire(&bridge);
     policy_editor::wire(&bridge);
     let gov = window.global::<OrgGovBridge>();
@@ -396,8 +397,8 @@ fn load_tab(window: &AppWindow, tab: &str) {
     }
 }
 
-/// Stops listening when the Organization page is left. The open room ends
-/// with it, and the organizations unless the side panel shows a file of one.
+/// The open room is not listened to any more when the Organization page is
+/// left. The organizations are, as long as the app runs.
 pub fn clear_if_hidden(window: &AppWindow) {
     live::sync(window);
     if window.get_surface() == "organization" {
@@ -449,6 +450,7 @@ fn open_surface(app: &Rc<App>, window: &AppWindow, sign_in: bool) {
 
     let wanted = read_connections(app);
     show_connection(window);
+    cards::refresh(app, window);
     let waits = STATE.with_borrow_mut(|st| {
         st.sign_in = sign_in;
         st.reading.contains(&st.orgs.active.key())

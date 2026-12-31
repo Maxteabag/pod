@@ -8447,10 +8447,6 @@ msgstr "Dette skjemaet er lukket."
 msgid "This form needs a newer version of Pod."
 msgstr "Dette skjemaet krever en nyere versjon av Pod."
 
-#. Shared artifacts, the selected item is a web page, which this preview does not show
-msgid "This is a web page. Open it in the side panel to see it."
-msgstr "Dette er en nettside. Åpne den i sidepanelet for å se den."
-
 #. error on any page: the file or text sent is larger than allowed
 msgid "This is too large to send."
 msgstr "Dette er for stort til å sendes."

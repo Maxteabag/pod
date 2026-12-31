@@ -131,6 +131,51 @@ fn a_text_is_not_mistaken_for_what_its_fields_say_in_words() {
     assert_eq!(row(&picture, "The north shore")["content"], "The north shore");
 }
 
+/// A text can have a file beside it: something that this app has no viewer
+/// for, or a plan that somebody described in words. The file is below them.
+#[test]
+fn the_file_beside_a_text_is_below_it() {
+    let shown = |kind: &str, content_type: &str, payload: Value| {
+        let mut it = artifact(kind, content_type, payload);
+        it.media_id = Some("med_1".into());
+        let row = row(&it, "In words\n");
+        assert_eq!(row["type"], "document", "{kind}");
+        assert!(row.get("url").is_none(), "its viewer shows a text");
+        (row["content"].as_str().unwrap().to_owned(), row["beside"].clone())
+    };
+    let beside = |name: &str| json!({"url": "/v1/media/med_1", "file_name": name});
+    let link = |name: &str| format!("In words\n\n[{name}](/v1/media/med_1)");
+    assert_eq!(shown("hologram", "application/x-hologram", json!({})), (link("Lake survey"), beside("Lake survey")));
+    assert_eq!(shown("hologram", "application/pdf", json!({})), (link("Lake survey.pdf"), beside("Lake survey.pdf")));
+    let named = json!({"file_name": "survey [2].holo", "mime_type": "application/x-hologram"});
+    assert_eq!(shown("hologram", "text/markdown", named), (link("survey \\[2\\].holo"), beside("survey [2].holo")));
+    assert_eq!(shown("document", "text/markdown", json!({})), (link("Lake survey"), beside("Lake survey")));
+    // A picture is seen there.
+    let picture = "In words\n\n![Lake survey](/v1/media/med_1)".to_owned();
+    assert_eq!(shown("hologram", "image/png", json!({})), (picture.clone(), beside("Lake survey.png")));
+    assert_eq!(shown("document", "text/markdown", json!({"mime_type": "image/png"})), (picture, beside("Lake survey.png")));
+    let drawing = shown("hologram", "image/svg+xml", json!({})).0;
+    assert_eq!(drawing, link("Lake survey.svg"), "one made of shapes can name files of its own");
+}
+
+/// The file that a long text lies in is not another one, and a page has no
+/// place for a file.
+#[test]
+fn a_text_has_no_file_below_it_where_there_is_none() {
+    let mut plan = artifact("document", "text/markdown", json!({}));
+    plan.media_id = Some("med_1".into());
+    let unread = artifact_row("shared:4", &plan, None);
+    assert!(unread.get("beside").is_none() && unread.get("content").is_none(), "nobody knows yet what the file is");
+    let empty = row(&plan, "");
+    assert!(empty.get("beside").is_none() && empty["content"] == "", "the text is in it");
+    plan.media_id = None;
+    assert!(row(&plan, "In words").get("beside").is_none());
+    let mut page = artifact("html_form", "text/html", json!({}));
+    page.media_id = Some("med_1".into());
+    let page = row(&page, "<p>Page</p>");
+    assert_eq!((&page["content"], &page["beside"]["url"]), (&json!("<p>Page</p>"), &json!("/v1/media/med_1")));
+}
+
 /// A page is read and answers nobody.
 #[test]
 fn a_page_is_only_read() {

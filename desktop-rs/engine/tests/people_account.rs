@@ -42,7 +42,11 @@ fn a_profile_is_saved_against_the_one_that_was_shown() {
     desk.settle(Duration::from_millis(200));
     assert_eq!(desk.people.organizations()[0].profile.as_ref().unwrap().member.bio, "Release planning");
     desk.people.save_profile(&key, change("alice a.", "Mine"));
-    desk.until("the second time", |people| people.organizations()[0].profile.as_ref().unwrap().member.bio == "Mine");
+    // The event about it can be faster than the answer.
+    desk.until("the second time", |people| {
+        let mine = &people.organizations()[0];
+        !mine.account.saving && mine.profile.as_ref().unwrap().member.bio == "Mine"
+    });
     assert!(desk.people.organizations()[0].account.problem.is_none());
 
     desk.people.save_profile(&key, change("  ", "Mine"));

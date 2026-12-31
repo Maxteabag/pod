@@ -170,6 +170,10 @@ msgid ""
 "None of your other devices can open your older direct messages. If you sign in again, you start without them."
 msgstr "你的其他设备都无法打开较早的私信。如果你重新登录，将不再包含这些私信。"
 
+#. card under a message in an organization's room, in place of an artifact that this member may not see (nobody took anything away)
+msgid "Not shared with you"
+msgstr "未与你共享"
+
 #. colleague's profile, under "Shared in this chat" while there is nothing (sentence)
 msgid "Nothing yet."
 msgstr "暂无内容。"
@@ -259,6 +263,7 @@ msgid "Show more people"
 msgstr "显示更多人员"
 
 #. accessible name and tooltip of the button beside "New version" (verb phrase)
+#. button under a shared text that somebody else changed while it is being read: shows the newest version (verb phrase)
 #. key hint on the card of a recording that plays while a newer version of it came: goes on in the new version (verb phrase)
 #. Keys help (?), on a card in the chat: what a key does (verb phrase), beside the keys of `newer-version`
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes on in the newest version of what is being read or played (verb phrase)

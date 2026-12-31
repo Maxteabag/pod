@@ -227,6 +227,7 @@ Settings.moved int void ui.report.image_view_moved
 Settings.reset string,bool void ui.appwindow.setting_reset
 Settings.scope_chosen string void ui.appwindow.settings_scope_chosen
 Settings.searched string void ui.appwindow.settings_searched
+SharedCard.reached length,length void window.pointer
 SideNav.chosen string void window.pointer
 Sidebar.archive_more - void ui.appwindow.archive_more
 Sidebar.archive_toggled bool void ui.appwindow.archive_toggled

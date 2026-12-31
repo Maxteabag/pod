@@ -78,7 +78,7 @@ pub(crate) fn extension_for_artifact(
         }
     }
 
-    if let Some(ext) = mime_type.and_then(extension_for_mime) {
+    if let Some(ext) = mime_type.and_then(clarp_core::attachments::extension_for_mime) {
         return ext;
     }
 
@@ -116,28 +116,6 @@ pub(crate) fn extension_for_artifact(
         },
         _ => "txt",
     }
-}
-
-/// The extension files of a MIME type go by, for the types a viewer opens.
-pub(crate) fn extension_for_mime(mime: &str) -> Option<&'static str> {
-    Some(match mime.split(';').next().unwrap_or(mime).trim().to_ascii_lowercase().as_str() {
-        "application/pdf" => "pdf",
-        "text/html" | "application/xhtml+xml" => "html",
-        "image/svg+xml" => "svg",
-        "image/png" => "png",
-        "image/jpeg" | "image/jpg" => "jpg",
-        "image/gif" => "gif",
-        "image/webp" => "webp",
-        "image/bmp" => "bmp",
-        "application/json" | "text/json" => "json",
-        "text/csv" => "csv",
-        "text/tab-separated-values" => "tsv",
-        "text/markdown" | "text/x-markdown" => "md",
-        "application/yaml" | "text/yaml" | "application/x-yaml" => "yaml",
-        "application/xml" | "text/xml" => "xml",
-        "text/plain" => "txt",
-        _ => return None,
-    })
 }
 
 /// Builds a sanitized filename ending with `.{ext}` for cache materialization.

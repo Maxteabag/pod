@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 
 use clarp_core::chat_key::ChatKey;
-use clarp_core::org_client::OrgKey;
+use clarp_core::org_client::{OrgKey, media_id};
 use clarp_core::tr;
 use clarp_engine::{Change, Hydration};
 use clarp_engine::people::PeopleChange;
@@ -13,7 +13,7 @@ use slint::{ComponentHandle, SharedString};
 
 use super::{names, rows};
 use crate::artifact_panel::{self, PanelDocument};
-use crate::{App, AppWindow, ArtifactPanelBridge, artifacts_view, form_server, playback};
+use crate::{App, AppWindow, ArtifactPanelBridge, artifacts_view, form_server, org_view, playback};
 
 pub(crate) use names::name;
 
@@ -84,6 +84,40 @@ pub(crate) fn open_in_browser(app: &App, name: &str) -> bool {
     crate::window().is_some_and(|window| want(app, &window, name, artifacts_view::open_version_in_browser))
 }
 
+/// Opens it on the side panel, also when its card would play it.
+pub(crate) fn open_beside(app: &App, window: &AppWindow, name: &str) {
+    want(app, window, name, beside);
+}
+
+fn beside(app: &App, window: &AppWindow, _: &str, version: &str) {
+    artifact_panel::open_item(app, window, version, version, None);
+}
+
+/// Artifact `id` is on the Organization page. It is read again now and
+/// whenever it changes.
+pub(crate) fn look_at(app: &App, org: &OrgKey, id: &str) {
+    follow_it(app, org, id);
+    let_go(app);
+}
+
+/// The link of a text to the file that its organization keeps beside it. The
+/// file is saved. False when no text on screen has such a file.
+pub(crate) fn save_beside(url: &str) -> bool {
+    if media_id(url).is_none() {
+        return false;
+    }
+    let Some(app) = crate::app() else { return false };
+    let page = org_view::open_artifact().map(|(org, id)| names::name(&org, &id)).unwrap_or_default();
+    let texts = [artifact_panel::current_id(), crate::updates_view::current_report(), page];
+    let text = texts.into_iter().find(|name| {
+        names::named(name).is_some() && app.engine.borrow().artifact_row(name).is_some_and(|row| row["beside"]["url"] == url)
+    });
+    let Some(text) = text else { return false };
+    artifacts_view::save_artifact_file(&app, &text);
+    crate::pump_now(&app);
+    true
+}
+
 fn want(app: &App, window: &AppWindow, name: &str, then: Then) -> bool {
     let Some((org, id)) = names::named(name) else { return false };
     // Something of an older version is opened from what shows it.
@@ -92,7 +126,7 @@ fn want(app: &App, window: &AppWindow, name: &str, then: Then) -> bool {
         return true;
     }
     follow_it(app, &org, &id);
-    rows::put(app, &org, &id, None);
+    rows::put(app, &org, &id);
     let (surface, overlay) = (window.get_surface(), window.get_overlay());
     WANTED.set(Some(Wanted { org, id, then, surface, overlay, pane: app.active_id(), chat: app.active_chat() }));
     arrived(app, window);
@@ -194,8 +228,9 @@ fn let_go(app: &App) {
     let used = [artifact_panel::current_id(), playback::playing_session()].map(|name| names::named(&name));
     let wanted = WANTED.with_borrow(|wanted| wanted.as_ref().map(|wanted| (wanted.org.clone(), wanted.id.clone())));
     let (handed, awaited) = (HANDED.with_borrow(Clone::clone), AWAITED.with_borrow(Clone::clone));
+    let page = org_view::open_artifact();
     let left: Vec<_> = FOLLOWED.with_borrow_mut(|followed| {
-        followed.extract_if(.., |artifact| !used.iter().chain([&wanted, &handed, &awaited]).any(|used| used.as_ref() == Some(artifact))).collect()
+        followed.extract_if(.., |artifact| !used.iter().chain([&wanted, &handed, &awaited, &page]).any(|used| used.as_ref() == Some(artifact))).collect()
     });
     let mut people = app.people.borrow_mut();
     for (org, id) in left {
@@ -237,7 +272,7 @@ fn say_newer(app: &App, window: &AppWindow) {
 /// The person asked for the newest version of what the side panel shows.
 pub(crate) fn show_newer(app: &App, window: &AppWindow) {
     if let Some(card) = names::of_card(&artifact_panel::current_id()) {
-        want(app, window, &card, |app, window, _, version| artifact_panel::open_item(app, window, version, version, None));
+        want(app, window, &card, beside);
     }
 }
 
@@ -318,12 +353,14 @@ fn over(app: &App, window: &AppWindow, org: &OrgKey, id: &str) {
     if read {
         artifact_panel::close(app, window);
     }
-    if read || played {
+    // Whoever signed out or left knows why.
+    let member = app.people.borrow().organization(org).is_some();
+    if member && (read || played) {
         app.engine.borrow_mut().report_error(&gone());
     }
 }
 
-pub(super) fn gone() -> String {
+pub(crate) fn gone() -> String {
     // i18n: card in a chat between people, in place of an artifact that the person may not see any more
     tr!("No longer shared with you")
 }

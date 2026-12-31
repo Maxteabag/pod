@@ -1,0 +1,58 @@
+import { ScrollView } from "std-widgets.slint";
+import { Grid } from "@beauty/tokens.slint";
+import { ArtifactCard } from "../artifacts.slint";
+import { ArtifactItem } from "../artifacts/models.slint";
+import { OrgBridge } from "models.slint";
+
+// What an organization shares, on its own pages.
+
+// The card that an artifact has in a chat. Tab reaches it, Enter does what a
+// click on it does, and the keys of a chat's card work on it.
+export component SharedCard inherits FocusScope {
+    in property <ArtifactItem> artifact;
+    // The visible band around it, in window coordinates.
+    in property <length> view-top;
+    in property <length> view-bottom;
+    // The keyboard came to it, so many pixels below the top of the band.
+    callback reached(length, length);
+    focus-on-click: false;
+    vertical-stretch: 0;
+    changed has-focus => {
+        if (self.has-focus) { root.reached(root.absolute-position.y - root.view-top, root.height); }
+    }
+    key-pressed(event) => {
+        // A key that is held down opens it once.
+        if (event.repeat && (event.text == Key.Return || event.text == " ")) { return accept; }
+        if (OrgBridge.card-key(root.artifact.id, event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift)) { return accept; }
+        reject
+    }
+    VerticalLayout {
+        ArtifactCard {
+            pane-id: "organization";
+            apart: true;
+            focused: root.has-focus;
+            artifact: root.artifact;
+            view-top: root.view-top;
+            view-bottom: root.view-bottom;
+        }
+    }
+}
+
+// A scrolling part that follows the keyboard.
+export component FollowView inherits ScrollView {
+    out property <length> top: root.absolute-position.y;
+    out property <length> bottom: root.absolute-position.y + root.height;
+    min-height: 0px;
+    min-width: 0px;
+    horizontal-scrollbar-policy: always-off;
+    content-width: self.visible-width;
+    // Brings something into view that is drawn so far below the visible top.
+    public function reveal(top: length, span: length) {
+        if (top < 0px) {
+            root.content-y = Math.min(0px, root.content-y - top + Grid.u4);
+        } else if (top + span > root.visible-height) {
+            root.content-y = Math.max(Math.min(0px, root.visible-height - root.content-height),
+                root.content-y - (top + span - root.visible-height) - Grid.u4);
+        }
+    }
+}

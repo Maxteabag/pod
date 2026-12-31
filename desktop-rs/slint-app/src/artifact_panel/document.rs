@@ -1,15 +1,15 @@
-//! A document that another page keeps, such as one an organization shares. No
-//! Host has a row for it, so its page brings it up to date here.
+//! A document that has no row, such as what a teammate wrote, and whose the
+//! document on the panel is.
 
 use std::cell::RefCell;
 
 use clarp_core::org_client::OrgKey;
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 
+use super::CURRENT_CANVAS_KEY;
 use super::canvas::{self, CanvasKey};
 use super::viewer::{ReportSource, show_sourced_report};
-use super::{CURRENT_CANVAS_KEY, CURRENT_IS_HTML};
-use crate::{App, AppWindow, ArtifactPanelBridge, model_sync};
+use crate::{App, AppWindow, ArtifactPanelBridge};
 
 pub(crate) struct PanelDocument<'a> {
     /// Names it among all documents, whoever they belong to.
@@ -64,37 +64,4 @@ pub(crate) fn show_document(app: &App, window: &AppWindow, document: &PanelDocum
 pub(crate) fn shows_document(window: &AppWindow, scope: &[&str]) -> bool {
     window.global::<ArtifactPanelBridge>().get_open()
         && CURRENT_CANVAS_KEY.with_borrow(|key| key.as_ref() == Some(&CanvasKey::scoped(scope, None)))
-}
-
-/// Changes the document where it is read. The keyboard and the place in the
-/// text stay. So does an earlier version somebody went back to, and a text
-/// they are editing: then the new one waits in the list of versions.
-pub(crate) fn refresh_document(window: &AppWindow, document: &PanelDocument<'_>) {
-    if !shows_document(window, document.scope) {
-        return;
-    }
-    let bridge = window.global::<ArtifactPanelBridge>();
-    bridge.set_title(document.title.into());
-    bridge.set_subtitle(document.summary.into());
-    bridge.set_kind(document.kind.into());
-    let key = CanvasKey::scoped(document.scope, None);
-    let text = SharedString::from(document.text);
-    if !canvas::shows_newest(&bridge, &key) {
-        canvas::add_version(&bridge, &key, text, document.html);
-        return;
-    }
-    if bridge.get_source_text() == text && CURRENT_IS_HTML.get() == document.html {
-        return;
-    }
-    super::external::retire();
-    super::reader::reset(&bridge);
-    CURRENT_IS_HTML.set(document.html);
-    bridge.set_has_source(!text.is_empty());
-    bridge.set_can_open_external(!text.is_empty());
-    bridge.set_read_only(document.html);
-    bridge.set_source_text(text.clone());
-    bridge.set_copy_text(text);
-    let blocks = canvas::text_blocks(document.text, document.html, Some(document.org));
-    model_sync::sync_model_rc(&bridge.get_blocks(), blocks, |blocks| bridge.set_blocks(blocks));
-    canvas::init_canvas_content(&bridge, key, String::new(), document.html);
 }

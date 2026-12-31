@@ -76,3 +76,24 @@ fn invalid_paths_are_never_openable() {
         assert!(uploaded_file(&text).is_none());
     }
 }
+
+#[test]
+fn a_file_that_has_only_a_title_is_called_by_it_with_the_extension_of_its_type() {
+    for (title, kind, name) in [
+        ("Floor plan", "image/png", "Floor plan.png"),
+        ("Floor plan.PNG", "image/png", "Floor plan.PNG"),
+        ("Harbour.jpeg", "image/jpeg", "Harbour.jpeg"),
+        ("Version 1.2", "application/pdf", "Version 1.2.pdf"),
+        ("notes.txt", "application/pdf", "notes.txt.pdf"),
+        ("Table", "text/csv; charset=utf-8", "Table.csv"),
+        ("Harbour walk", "audio/mpeg", "Harbour walk.mp3"),
+        ("Harbour walk.opus", "audio/ogg", "Harbour walk.opus"),
+        ("Film", "VIDEO/MP4", "Film.mp4"),
+        ("model.bin", "application/octet-stream", "model.bin"),
+        ("Model", "", "Model"),
+        ("  ", "image/png", "artifact.png"),
+        (" Plan ", "text/markdown", "Plan.md"),
+    ] {
+        assert_eq!(file_name(title, kind), name, "{title}");
+    }
+}

@@ -75,7 +75,7 @@ fn read(kept: Kept) {
     let member = account::member_of(&kept.0);
     runtime.spawn(async move {
         let picture = match media::read(&client, &kept.1, INLINE_PICTURE_SIDE).await {
-            Ok((_, picture)) => picture,
+            Ok(picture) => picture,
             Err(error) => {
                 eprintln!("Organization: a picture in a text was not read: {error}");
                 None

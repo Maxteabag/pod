@@ -226,3 +226,69 @@ fn an_answer_that_was_under_way_brings_nothing_back() {
     }
     assert!(desk.people.opened_artifact(&key, &id).unwrap().gone && desk.people.artifact_gone(&bob, &id));
 }
+
+/// A message in a group room has only the IDs of what came with it. The page
+/// that shows them asks what they are, one after the other.
+#[test]
+fn what_a_page_names_is_read_and_followed_until_it_names_something_else() {
+    let org = org("artifact-named", &[]);
+    let (mine, his) = (shared(&org, "marigold"), theirs(&org, "larkspur"));
+    let mut desk = Desk::at(&org);
+    let key = connection(&org, "org-alpha").key();
+    desk.until("the connection", |people| people.organizations()[0].link == Link::Connected);
+    for id in [&mine, &his] {
+        org.control("/__control/hold", json!({"path": format!("/artifacts/{id}")}));
+    }
+    let under_way = |id: &str| org.requests("GET", &format!("/v1/artifacts/{id}")).len();
+    desk.people.look_at_named(&key, [mine.clone(), his.clone(), "art_none".into()]);
+    desk.until("the latest is known", |people| people.artifact_closed(&key, "art_none") && under_way(&his) == 1);
+    desk.settle(Duration::from_millis(200));
+    assert_eq!(under_way(&mine), 0, "one waits for the other");
+    org.control("/__control/release", json!({}));
+    let called = |people: &People, id: &str, title: &str| people.known_artifact(&key, id).is_some_and(|known| known.title == title);
+    desk.until("what they are", |people| called(people, &mine, "Plan") && called(people, &his, "Plan"));
+    assert!(desk.changes.contains(&PeopleChange::Artifact(key.clone(), mine.clone())));
+
+    org.control("/__control/rename_artifact", json!({"id": his, "title": "Plan for Friday"}));
+    desk.until("its new title", |people| called(people, &his, "Plan for Friday"));
+    share(&org, &his, None);
+    desk.until("it is taken back", |people| people.artifact_closed(&key, &his) && people.known_artifact(&key, &his).is_none());
+    share(&org, &his, Some("view"));
+    desk.until("it is there again", |people| called(people, &his, "Plan for Friday"));
+
+    // Something changes while nobody is there to hear of it.
+    org.control("/__control/offline", json!({}));
+    org.control("/__control/rename_artifact", json!({"id": mine, "title": "Plan for Monday"}));
+    desk.settle(Duration::from_millis(300));
+    org.control("/__control/online", json!({}));
+    desk.until("what was missed", |people| called(people, &mine, "Plan for Monday"));
+
+    // Another room is open.
+    desk.people.look_at_named(&key, [his.clone()]);
+    let before = reads(&org, &mine).len();
+    org.control("/__control/rename_artifact", json!({"id": mine, "title": "Plan for later"}));
+    desk.settle(Duration::from_millis(300));
+    assert!(desk.people.known_artifact(&key, &mine).is_none() && called(&desk.people, &his, "Plan for Friday"));
+    assert_eq!(reads(&org, &mine).len(), before, "nobody looks at it any more");
+}
+
+/// It was asked for while it could be read, and the answer comes after it
+/// can't be.
+#[test]
+fn what_a_page_names_does_not_come_back_with_a_late_answer() {
+    let org = org("artifact-named-late", &[]);
+    let (mine, his) = (shared(&org, "marigold"), theirs(&org, "larkspur"));
+    let mut desk = Desk::at(&org);
+    let key = connection(&org, "org-alpha").key();
+    desk.until("the connection", |people| people.organizations()[0].link == Link::Connected);
+    org.control("/__control/hold", json!({"path": format!("/artifacts/{his}")}));
+    desk.people.look_at_named(&key, [mine.clone(), his.clone()]);
+    desk.until("it is under way", |_| org.requests("GET", &format!("/v1/artifacts/{his}")).len() == 1);
+    share(&org, &his, None);
+    desk.until("it is taken back", |people| people.artifact_closed(&key, &his));
+    org.control("/__control/release", json!({}));
+    desk.until("the other one", |people| {
+        assert!(people.known_artifact(&key, &his).is_none() && people.artifact_closed(&key, &his), "it came back");
+        people.known_artifact(&key, &mine).is_some()
+    });
+}

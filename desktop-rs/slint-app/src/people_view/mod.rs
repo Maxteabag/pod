@@ -97,6 +97,7 @@ fn show(app: &Rc<App>, window: &AppWindow, changes: &[PeopleChange]) {
     crate::launch_view::people_changed(app, window, changes);
     crate::find_view::people_changed(app, window, changes);
     things::follow(app, window, changes);
+    org_view::people_changed(app, window, changes);
     // What the engine was told of it is drawn with the rest.
     let told = app.engine.borrow_mut().pump();
     if !told.is_empty() {

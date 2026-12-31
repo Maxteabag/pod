@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 
 use super::{OrgArtifactSummary, OrgKey, media_id};
 use crate::artifact_summary::sha256_hex;
+use crate::attachments::{file_name, plain_type};
 use crate::chat_key::UserId;
 
 /// What a field may hold.
@@ -109,8 +110,8 @@ fn shown_as(artifact: &OrgArtifactSummary, content: Option<&str>) -> (&'static s
     if let Some(found) = known(&artifact.kind) {
         return found;
     }
-    let plain = artifact.content_type.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
-    let words = matches!(plain.as_str(), "text/markdown" | "text/html" | "text/plain");
+    let plain = plain_type(&artifact.content_type);
+    let words = is_words(&plain);
     let told = !artifact.kind.is_empty() && content.is_some_and(|text| !text.trim().is_empty());
     let kind = match plain.split_once('/') {
         _ if plain == "text/html" => "html_form",
@@ -120,6 +121,11 @@ fn shown_as(artifact: &OrgArtifactSummary, content: Option<&str>) -> (&'static s
         _ => "file",
     };
     known(kind).unwrap_or(("document", &[]))
+}
+
+/// The types that a text is written in.
+fn is_words(plain: &str) -> bool {
+    matches!(plain, "text/markdown" | "text/html" | "text/plain")
 }
 
 /// The file that the text of this artifact lies in, where it was too long to
@@ -132,6 +138,27 @@ pub fn text_in<'a>(artifact: &'a OrgArtifactSummary, content: &str) -> Option<&'
 /// The text that stands among the fields.
 fn within(artifact: &OrgArtifactSummary) -> Option<&str> {
     artifact.payload.get("content").and_then(Value::as_str).filter(|text| !text.is_empty())
+}
+
+/// Another file than its text, which lies beside that, and how the text shows
+/// it: a picture is seen, any other file is saved by its link.
+fn beside(artifact: &OrgArtifactSummary, file: &str) -> (Value, String) {
+    let path = format!("/v1/media/{file}");
+    let told = |field: &str| artifact.payload.get(field).and_then(Value::as_str).filter(|told| !told.trim().is_empty());
+    let of_the_text = is_words(&plain_type(&artifact.content_type));
+    let mime = plain_type(told("mime_type").unwrap_or(if of_the_text { "" } else { &artifact.content_type }));
+    let name = told("file_name").map_or_else(|| file_name(&artifact.title, &mime), str::to_owned);
+    // One made of shapes can name files of its own.
+    let seen = mime.starts_with("image/") && mime != "image/svg+xml";
+    let mut words = String::new();
+    for letter in if seen { &artifact.title } else { &name }.chars() {
+        if matches!(letter, '\\' | '[' | ']' | '*' | '_' | '`' | '<' | '~') {
+            words.push('\\');
+        }
+        words.push(letter);
+    }
+    let mark = if seen { "!" } else { "" };
+    (json!({"url": path, "file_name": name}), format!("{mark}[{words}]({path})"))
 }
 
 /// Names an artifact of `org` for good, for what this computer keeps about
@@ -179,6 +206,15 @@ pub fn artifact_row(name: &str, artifact: &OrgArtifactSummary, content: Option<&
     // its kind say, for an app that does not know the kind.
     let text = content.filter(|text| is_text(kind) || (artifact.kind.is_empty() && !text.is_empty()));
     if let Some(text) = text.map(|text| if text.is_empty() { within(artifact).unwrap_or_default() } else { text }) {
+        let mut text = text.to_owned();
+        // Without a word of its own, its text is in the file.
+        if let Some(file) = artifact.media_id.as_deref().filter(|_| is_text(kind) && !text.is_empty()) {
+            let (beside, link) = beside(artifact, file);
+            if kind != "html_form" && !text.contains(&format!("](/v1/media/{file}")) {
+                text = format!("{}\n\n{link}", text.trim_end());
+            }
+            row.insert("beside".to_owned(), beside);
+        }
         row.insert("content".to_owned(), json!(text));
     }
     // It stays when the text was read, so that a card knows its page again.

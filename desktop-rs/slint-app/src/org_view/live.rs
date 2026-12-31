@@ -151,7 +151,7 @@ pub(super) fn sync(window: &AppWindow) {
     if opened {
         // The page kept what it showed last, and did not follow since.
         seen(&shown);
-        artifacts::catch_up(window);
+        artifacts::catch_up();
     }
 }
 
@@ -171,11 +171,10 @@ fn heard(key: &OrgKey, run: u64, signal: OrgEventSignal) {
         return;
     }
     app.people.borrow_mut().heard(key, signal.clone());
-    let active = STATE.with_borrow(|st| st.orgs.active.clone());
-    let on_screen = active.key() == *key && (OPEN.get() || artifacts::panel_belongs_to(&window, &active));
+    let on_screen = OPEN.get() && STATE.with_borrow(|st| st.orgs.active.key() == *key);
     let told = LINES.with_borrow_mut(|lines| lines.get_mut(key)?.take(run, on_screen, signal));
     match told {
-        Some(Told::Page(OrgEventSignal::Connected(true))) => artifacts::catch_up(&window),
+        Some(Told::Page(OrgEventSignal::Connected(true))) => artifacts::catch_up(),
         Some(Told::Page(OrgEventSignal::Event(OrgEvent::Artifact(change)))) => artifacts::follow(&window, &change),
         Some(Told::Page(OrgEventSignal::Event(OrgEvent::ArtifactAccess(change)))) => {
             artifacts::access_changed(&window, &change.artifact_id, change.role.is_some());
@@ -204,7 +203,7 @@ pub(super) fn seen(key: &OrgKey) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clarp_core::org_client::{OrgArtifactChange, OrgRoomNotice};
+    use clarp_core::org_client::{ArtifactRole, OrgArtifactChange, OrgRoomNotice};
 
     fn artifact(id: &str) -> OrgEventSignal {
         OrgEventSignal::Event(OrgEvent::Artifact(OrgArtifactChange { artifact_id: id.into(), ..Default::default() }))
@@ -226,6 +225,27 @@ mod tests {
 
         assert!(matches!(line.take(4, true, artifact("notes")), Some(Told::Page(_))));
         assert_eq!(line.unseen.len(), 2, "what is on screen is not new");
+    }
+
+    #[test]
+    fn what_is_shared_with_the_member_elsewhere_is_new_until_it_is_taken_back() {
+        let access = |role: Option<ArtifactRole>| {
+            OrgEventSignal::Event(OrgEvent::ArtifactAccess(OrgArtifactAccess { artifact_id: "plan".into(), role, sharing_revision: 2 }))
+        };
+        let gone = |id: &str| OrgEventSignal::Event(OrgEvent::ArtifactGone(id.into()));
+        let mut line = Line { run: 1, ..Default::default() };
+        assert!(matches!(line.take(1, false, access(Some(ArtifactRole::View))), Some(Told::Elsewhere)));
+        assert!(line.take(1, false, access(Some(ArtifactRole::Edit))).is_none(), "it is new already");
+        assert_eq!(line.unseen.len(), 1);
+        assert!(matches!(line.take(1, false, access(None)), Some(Told::Elsewhere)), "the mark goes");
+        assert!(line.unseen.is_empty());
+        assert!(line.take(1, false, access(None)).is_none(), "nothing of it was new");
+
+        line.take(1, false, artifact("notes"));
+        assert!(matches!(line.take(1, false, gone("notes")), Some(Told::Elsewhere)), "it was deleted");
+        assert!(line.take(1, false, gone("plan")).is_none() && line.unseen.is_empty());
+
+        assert!(matches!(line.take(1, true, access(None)), Some(Told::Page(_))), "the page itself has to know");
     }
 
     #[test]

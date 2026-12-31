@@ -50,6 +50,7 @@ impl App {
         if route_changed || changes.contains(&Change::Updates) || changes.contains(&Change::Connection) {
             crate::uploads::reconcile(self, &window);
             crate::artifacts_view::settle_files(self);
+            crate::org_view::cards::refresh(self, &window);
         }
         if route_changed {
             crate::artifacts_view::settle_hydration(self);

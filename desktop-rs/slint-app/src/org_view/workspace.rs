@@ -7,7 +7,7 @@
 use clarp_core::org_client::{OrgRoomMessage, OrgRoomSummary};
 use slint::ComponentHandle;
 
-use super::{OrgState, STATE, pictures};
+use super::{OrgState, STATE, cards, pictures};
 use crate::{AppWindow, OrgBridge};
 
 /// Which workspace a request was made in. An answer with an older number is
@@ -25,13 +25,14 @@ impl OrgState {
             return;
         }
         // An older sign-in stored neither ID. The first answers bring them.
-        let (org, user) = &self.owner;
-        let named = org.origin == owner.0.origin
-            && (org.org_id.is_empty() || org.org_id == owner.0.org_id)
-            && (user.is_empty() || *user == owner.1);
-        self.owner = owner;
+        let (org, user) = std::mem::replace(&mut self.owner, owner);
+        let (now, member) = &self.owner;
+        let named = org.origin == now.origin
+            && (org.org_id.is_empty() || org.org_id == now.org_id)
+            && (user.is_empty() || user == *member);
         if !named {
             self.clear_workspace(w);
+            cards::leave(&org);
         }
     }
 

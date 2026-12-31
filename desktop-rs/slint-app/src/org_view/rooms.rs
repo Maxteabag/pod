@@ -11,7 +11,7 @@ use slint::{ComponentHandle, SharedString};
 use crate::{AppWindow, OrgBridge, OrgRoomItem, OrgRoomMessageItem, model_sync};
 
 use super::{
-    OrgState, STATE, ask_sign_in, current_client, day_and_time, set_busy, set_error, set_status,
+    OrgState, STATE, ask_sign_in, cards, current_client, day_and_time, set_busy, set_error, set_status,
     short_hash, workspace,
 };
 
@@ -76,8 +76,9 @@ pub(super) fn sync_rooms_model(window: &AppWindow) {
 
 pub(super) fn sync_room_messages_model(window: &AppWindow) {
     let rows: Vec<OrgRoomMessageItem> = STATE.with(|s| {
-        s.borrow()
-            .room_messages
+        let st = s.borrow();
+        cards::said(&st.room_messages);
+        st.room_messages
             .iter()
             .map(|m| OrgRoomMessageItem {
                 id: m.id.clone().into(),
@@ -89,6 +90,7 @@ pub(super) fn sync_room_messages_model(window: &AppWindow) {
                 body_styled: crate::view::styled(&m.body, false),
                 hop_count: m.hop_count as i32,
                 time_label: day_and_time(m.ts_ms).into(),
+                artifacts: cards::of_message(&m.id),
             })
             .collect()
     });
@@ -96,8 +98,11 @@ pub(super) fn sync_room_messages_model(window: &AppWindow) {
     model_sync::sync_model_rc(&bridge.get_room_messages(), rows, |m| {
         bridge.set_room_messages(m)
     });
+    crate::with_window(|app, window| {
+        cards::look(app);
+        cards::refresh(app, window);
+    });
 }
-
 
 pub(super) fn run_refresh_rooms(window: &AppWindow) {
     let Some((runtime, client, cfg)) = current_client() else {
