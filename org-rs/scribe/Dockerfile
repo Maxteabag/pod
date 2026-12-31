@@ -16,10 +16,27 @@ RUN apt-get update && \
         clang-21 libc++-21-dev libc++abi-21-dev libclang-21-dev lld-21 && \
     rm -rf /var/lib/apt/lists/*
 ENV CC=clang-21 CXX=clang++-21 LIBCLANG_PATH=/usr/lib/llvm-21/lib
+
+# The library itself. Cargo.lock says nothing of it, and the crate that needs it would fetch
+# whatever is at this address.
+ARG TARGETARCH
+RUN case "$TARGETARCH" in \
+        amd64) arch=x64; sum=f132b5744dc5b3d0a4a5cf5e06b8331a0a71fc955e73901cacb9f0ca027031fa ;; \
+        arm64) arch=arm64; sum=a64d2f14e125e51ceb7a855527401df0d3fce21772c67e2aef95afff0caebdf3 ;; \
+        *) echo "there is no such library for $TARGETARCH" >&2; exit 1 ;; \
+    esac && \
+    curl -fsSL -o /tmp/webrtc.zip "https://github.com/livekit/rust-sdks/releases/download/webrtc-a6e4448/webrtc-linux-$arch-release.zip" && \
+    echo "$sum  /tmp/webrtc.zip" | sha256sum -c - && \
+    unzip -q /tmp/webrtc.zip -d /opt && \
+    mv "/opt/linux-$arch-release" /opt/webrtc && \
+    rm /tmp/webrtc.zip
+ENV LK_CUSTOM_WEBRTC=/opt/webrtc
 WORKDIR /src/org-rs/scribe
 
 FROM tools AS builder
 COPY org-rs/scribe/Cargo.toml org-rs/scribe/Cargo.lock ./
+# Another version of this crate may want another library: the one that its WEBRTC_TAG names.
+RUN grep -A1 '^name = "webrtc-sys-build"$' Cargo.lock | grep -qx 'version = "0.3.22"'
 COPY org-rs/scribe/src ./src
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/org-rs/scribe/target \
