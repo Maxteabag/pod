@@ -1,5 +1,7 @@
 //! What was written in a chat before an agent came: it may ask for that, and its owner chooses.
 
+use std::slice;
+
 use super::chats::CHATS;
 use super::two::{CHAT, between_two, to};
 use super::*;
@@ -54,7 +56,7 @@ async fn an_agent_asks_for_what_was_said_before_and_its_owner_chooses() {
     org.answers(CHAT, HERS, true);
     until("its seat", async || scene.kept_here().await == [HERS]).await;
     let after = org.say(CHAT, to(&[], "Said after."))["seq"].clone();
-    assert_eq!(scene.read_by_hers().await, [after.clone()]);
+    assert_eq!(scene.read_by_hers().await, slice::from_ref(&after));
     until("it to be told", async || {
         scene
             .told(HERS)
@@ -72,7 +74,7 @@ async fn an_agent_asks_for_what_was_said_before_and_its_owner_chooses() {
     assert_eq!(told, (200, &json!(false), &json!("new")), "{again}");
     assert!(again["note"].as_str().unwrap().contains("dm remove"));
     assert!(org.waiting(CHAT).is_empty());
-    assert_eq!(scene.read_by_hers().await, [after.clone()]);
+    assert_eq!(scene.read_by_hers().await, slice::from_ref(&after));
 
     // Its owner is asked again once it has left, and lets it read all of it.
     scene.leaves().await;
