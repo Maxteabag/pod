@@ -9,7 +9,7 @@ macro_rules! words {
         pub enum $name { $($(#[$inner])* $variant),* }
 
         impl $name {
-            pub fn as_str(self) -> &'static str {
+            pub const fn as_str(self) -> &'static str {
                 match self { $(Self::$variant => $word),* }
             }
 
@@ -109,7 +109,7 @@ pub enum Consent {
 }
 
 impl Consent {
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Unasked => "unasked",
             Self::Yes { .. } => "yes",

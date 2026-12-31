@@ -288,14 +288,41 @@ async fn another_run_takes_over_from_one_that_is_gone() {
     let job = s.ends(&id, &second).await;
     let windows = job["windows"].as_array().unwrap();
     assert_eq!(windows.len(), 2, "{job}");
-    s.hands_in(&job, json!([]), json!([])).await.is(200);
+    // The first may have recorded for as long as it had the job. What it has of that is used.
+    let time = |window: usize, end: &str| windows[window][end].as_i64().unwrap();
+    let long = time(0, "end_ms") - time(0, "start_ms");
+    assert!((19_000..20_000).contains(&long), "{long}");
+    // It was gone earlier than that, and the next one sees it from what is on the disk.
+    let gone = time(0, "start_ms") + 13_000;
+    let lost = json!([{"start_ms":gone,"end_ms":time(0, "end_ms")}]);
+    s.hands_in(&job, json!([]), lost).await.is(200);
     // What was said in between is missing, and that is not kept quiet.
     assert_eq!(s.transcript(&id).await.0, "partial");
     let whole = s
         .org
         .get(&format!("/v1/calls/{id}/transcript"), &s.bob)
         .await;
-    assert_eq!(whole["gaps"][0]["reason"], "transcriber_restarted");
+    let start = whole["started_at"].as_i64().unwrap();
+    let gap = json!([{"start_ms":gone - start,"end_ms":time(1, "start_ms") - start,
+        "reason":"transcriber_restarted","speaker":null}]);
+    assert_eq!(whole["gaps"], gap);
+}
+
+#[tokio::test]
+async fn it_is_answered_long_before_it_would_have_to_stop() {
+    let s = Scene::new().await;
+    let id = s.agreed().await;
+    let job = s.records(&id).await;
+    let told = s.beat(&job, true).await.is(200);
+    let at = std::time::Instant::now();
+    let path = format!("/{id}/heartbeat");
+    let body = json!({"run":job["run"],"ready":true,"revision":told["revision"],"wait_ms":60_000});
+    let told = s.scribe(&path, body).await.is(200);
+    assert_eq!(told["recording"], true);
+    // It counts from when it asked. So two answers in a row have to come within this time.
+    let waited = at.elapsed().as_millis() as u64;
+    let lease = job["lease_ms"].as_u64().unwrap();
+    assert!(waited * 3 < lease, "{waited} of {lease}");
 }
 
 #[tokio::test]
@@ -367,6 +394,12 @@ async fn it_cannot_hand_in_what_it_could_not_have_heard() {
         segment(&s.alice, start, start + 1_000, " "),
     ] {
         let reply = s.hands_in(&job, json!([bad]), json!([])).await;
+        reply.refused(400, "invalid_transcript");
+    }
+    for (who, start, end) in [(&s.carol, start, end), (&s.bob, end, start)] {
+        let away = json!([{"speaker":who.id,"start_ms":start,"end_ms":end}]);
+        let heard = json!({"run":job["run"],"segments":[],"away":away});
+        let reply = s.scribe(&format!("/{id}/transcript"), heard).await;
         reply.refused(400, "invalid_transcript");
     }
     assert_eq!(s.transcript(&id).await.0, "processing");
@@ -464,17 +497,21 @@ async fn what_cannot_be_read_is_said_to_be_lost() {
     s.pass(60_000);
     let job = s.ends(&id, &run).await;
     let start = job["windows"][0]["start_ms"].as_i64().unwrap();
-    let lost = json!([{"start_ms":start + 5_000,"end_ms":start + 9_000}]);
+    // Nobody can read the file of the one, nor that of the other, and it is one time.
+    let lost = json!([{"start_ms":start + 5_000,"end_ms":start + 9_000},
+        {"start_ms":start + 7_000,"end_ms":start + 12_000}]);
     let done = s.hands_in(&job, json!([]), lost).await.is(200);
     assert_eq!(done["state"], "partial");
     let whole = s
         .org
         .get(&format!("/v1/calls/{id}/transcript"), &s.bob)
         .await;
-    let gap = &whole["gaps"][0];
+    let [gap] = &whole["gaps"].as_array().unwrap()[..] else {
+        panic!("{whole}");
+    };
     assert_eq!(gap["reason"], "recording_lost");
     let long = gap["end_ms"].as_i64().unwrap() - gap["start_ms"].as_i64().unwrap();
-    assert_eq!(long, 4_000);
+    assert_eq!(long, 7_000);
 }
 
 #[tokio::test]

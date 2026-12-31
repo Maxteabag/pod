@@ -14,6 +14,11 @@ use std::io::ErrorKind;
 
 const KIND: &str = "call_transcript";
 const SCHEMA: &str = "pod.call-transcript/1";
+/// Why something is missing.
+const PAUSED: &str = Pause::Paused.as_str();
+const RESTARTED: &str = Pause::TranscriberRestarted.as_str();
+const CUT_OFF: &str = "connection_lost";
+const LOST: &str = "recording_lost";
 
 /// Something that somebody said. The times are those of this server's clock.
 #[derive(Deserialize)]
@@ -31,13 +36,23 @@ struct Span {
     end_ms: i64,
 }
 
+/// A time in which nothing came from somebody whose microphone was on.
+#[derive(Deserialize)]
+struct Away {
+    speaker: String,
+    start_ms: i64,
+    end_ms: i64,
+}
+
 /// What the transcriber hands in.
 #[derive(Deserialize)]
 pub(crate) struct Heard {
     segments: Vec<Segment>,
-    /// The times of which there was a recording that could not be read.
+    /// The times that were to be recorded and of which it has nothing, or nothing it can read.
     #[serde(default)]
     lost: Vec<Span>,
+    #[serde(default)]
+    away: Vec<Away>,
 }
 
 /// As a reader sees it, with times since the two were in the call.
@@ -75,8 +90,10 @@ impl Heard {
                 && recorded(said.start_ms, said.end_ms)
                 && !said.text.trim().is_empty()
         };
+        let gone = |away: &Away| spoke(&away.speaker) && away.start_ms <= away.end_ms;
         if self.segments.iter().all(good)
             && self.lost.iter().all(|span| span.start_ms <= span.end_ms)
+            && self.away.iter().all(gone)
         {
             return Ok(());
         }
@@ -87,8 +104,54 @@ impl Heard {
     }
 }
 
+/// When somebody was cut off while the call was recorded.
+fn cut_off<'a>(
+    call: &'a Call,
+    heard: &'a Heard,
+    end: i64,
+) -> impl Iterator<Item = (&'a str, i64, i64)> {
+    let seen = call.absences.iter().map(move |away| {
+        let back = away.end_ms.unwrap_or(end);
+        (away.user_id.as_str(), away.start_ms, back)
+    });
+    let noticed = heard.away.iter();
+    let noticed = noticed.map(|away| (away.speaker.as_str(), away.start_ms, away.end_ms));
+    seen.chain(noticed).filter(move |&(_, from, until)| {
+        call.windows.iter().any(|window| {
+            let stopped = window.end.map_or(end, |(stopped, _)| stopped);
+            window.start_ms < until && from < stopped
+        })
+    })
+}
+
+/// Makes one of what is one time for a reader. The media server notices late that somebody was cut
+/// off, and the transcriber at once. Of a transcriber that is gone, the server knows only since when
+/// it does not answer, and the next one knows since when nothing was recorded.
+fn joined(mut gaps: Vec<Gap>) -> Vec<Gap> {
+    let is_pause = |gap: &Gap| gap.reason == PAUSED;
+    gaps.sort_by_key(|gap| (gap.speaker, gap.start_ms));
+    let mut joined: Vec<Gap> = Vec::new();
+    for gap in gaps {
+        match joined.last_mut() {
+            Some(last)
+                if last.speaker == gap.speaker
+                    && gap.start_ms <= last.end_ms
+                    && is_pause(last) == is_pause(&gap) =>
+            {
+                last.end_ms = last.end_ms.max(gap.end_ms);
+                if gap.reason == RESTARTED {
+                    last.reason = RESTARTED;
+                }
+            }
+            _ => joined.push(gap),
+        }
+    }
+    joined.sort_by_key(|gap| gap.start_ms);
+    joined
+}
+
 /// The times that are missing, by when they begin.
-fn gaps<'a>(call: &'a Call, lost: &[Span], (start, end): (i64, i64)) -> Vec<Gap<'a>> {
+fn gaps<'a>(call: &'a Call, heard: &'a Heard, (start, end): (i64, i64)) -> Vec<Gap<'a>> {
     let gap = |from: i64, until: i64, reason, speaker| Gap {
         start_ms: from.clamp(start, end) - start,
         end_ms: until.clamp(start, end) - start,
@@ -105,24 +168,12 @@ fn gaps<'a>(call: &'a Call, lost: &[Span], (start, end): (i64, i64)) -> Vec<Gap<
             gaps.push(gap(until, next, reason.as_str(), None));
         }
     }
-    for away in &call.absences {
-        let back = away.end_ms.unwrap_or(end);
-        let recorded = call.windows.iter().any(|window| {
-            let until = window.end.map_or(end, |(until, _)| until);
-            window.start_ms < back && away.start_ms < until
-        });
-        if recorded {
-            let who = Some(away.user_id.as_str());
-            gaps.push(gap(away.start_ms, back, "connection_lost", who));
-        }
-    }
-    gaps.extend(
-        lost.iter()
-            .map(|span| gap(span.start_ms, span.end_ms, "recording_lost", None)),
-    );
+    let cut_off = cut_off(call, heard, end);
+    gaps.extend(cut_off.map(|(who, from, until)| gap(from, until, CUT_OFF, Some(who))));
+    let lost = heard.lost.iter();
+    gaps.extend(lost.map(|span| gap(span.start_ms, span.end_ms, LOST, None)));
     gaps.retain(|gap| gap.start_ms < gap.end_ms);
-    gaps.sort_by_key(|gap| gap.start_ms);
-    gaps
+    joined(gaps)
 }
 
 /// The words as they were said. What means something in Markdown means nothing here.
@@ -191,9 +242,9 @@ fn page(
         all.push((
             *start_ms,
             match (*reason, speaker) {
-                ("paused", _) => format!("_Transcription paused {span}_"),
-                ("connection_lost", Some(who)) => format!("_{} was cut off {span}_", named(who)),
-                ("recording_lost", _) => format!("_What was said {span} is missing_"),
+                (PAUSED, _) => format!("_Transcription paused {span}_"),
+                (CUT_OFF, Some(who)) => format!("_{} was cut off {span}_", named(who)),
+                (LOST, _) => format!("_What was said {span} is missing_"),
                 _ => format!("_Transcription was interrupted {span}_"),
             },
         ));
@@ -239,8 +290,8 @@ pub(crate) fn publish(
         })
         .collect();
     lines.sort_by_key(|line| (line.start_ms, line.end_ms));
-    let gaps = gaps(&call, &heard.lost, (start, end));
-    let missing = |gap: &Gap| matches!(gap.reason, "transcriber_restarted" | "recording_lost");
+    let gaps = gaps(&call, &heard, (start, end));
+    let missing = |gap: &Gap| matches!(gap.reason, RESTARTED | LOST);
     let word = if gaps.iter().any(missing) {
         TranscriptState::Partial
     } else {

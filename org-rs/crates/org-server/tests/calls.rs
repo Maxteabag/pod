@@ -171,8 +171,7 @@ impl Scene {
                  consent_at = consent_at - {ms};
              UPDATE call_windows SET start_ms = start_ms - {ms}, end_ms = end_ms - {ms};
              UPDATE call_absences SET start_ms = start_ms - {ms}, end_ms = end_ms - {ms};
-             UPDATE call_jobs SET lease_until = lease_until - {ms}, seen_at = seen_at - {ms},
-                 due_ms = due_ms - {ms};
+             UPDATE call_jobs SET lease_until = lease_until - {ms}, due_ms = due_ms - {ms};
              UPDATE push_queue SET due_ms = due_ms - {ms};"
         ));
     }

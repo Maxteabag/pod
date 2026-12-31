@@ -216,11 +216,10 @@ fn claim(
     };
     let run = format!("run_{}", uuid::Uuid::new_v4().simple());
     conn.prepare_cached(
-        "UPDATE call_jobs SET run = ?2, ready = 0, lease_until = ?3 + ?4, seen_at = ?3,
-                attempts = ?5, due_ms = ?6
+        "UPDATE call_jobs SET run = ?2, ready = 0, lease_until = ?3, attempts = ?4, due_ms = ?5
          WHERE call_id = ?1",
     )?
-    .execute(params![call_id, run, now, LEASE_MS, attempts, due_ms])?;
+    .execute(params![call_id, run, now + LEASE_MS, attempts, due_ms])?;
     described(state, &kept, job.phase, &run, now).map(Some)
 }
 
@@ -338,10 +337,9 @@ async fn heartbeat(
         let job = Job::load(conn, &id)?;
         if job.is_some_and(|job| job.taken_by() == Some(&beat.run)) {
             conn.prepare_cached(
-                "UPDATE call_jobs SET lease_until = ?2 + ?3, seen_at = ?2, ready = ?4
-                 WHERE call_id = ?1",
+                "UPDATE call_jobs SET lease_until = ?2, ready = ?3 WHERE call_id = ?1",
             )?
-            .execute(params![id, now, LEASE_MS, beat.ready])?;
+            .execute(params![id, now + LEASE_MS, beat.ready])?;
             errands.extend(store::look_again(conn, &state, &mut kept, now)?);
         }
         let answer = told(conn, &kept, &beat.run, now)?;
@@ -357,8 +355,9 @@ async fn heartbeat(
     if is_new(&answer) {
         return Ok(Json(answer));
     }
-    // It has the job for as long as it says so, and so it is not kept waiting for that long.
-    let wait = beat.wait_ms.min(LEASE_MS.unsigned_abs() / 2);
+    // What it is told now holds for as long as the lease is from when it asked. The next answer has
+    // to come before that is over, also if this server is slow.
+    let wait = beat.wait_ms.min(LEASE_MS.unsigned_abs() / 4);
     let later = wait_for(&state, wait, || {
         let answer = state.db.with_conn(|conn| {
             let kept = store::find(conn, &id)?.ok_or_else(job_lost)?;

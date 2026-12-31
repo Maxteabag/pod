@@ -192,7 +192,7 @@ pub struct Around {
 /// Where the transcriber is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scribe {
-    /// Not in the call. If it was, this is when it was last heard of.
+    /// Not in the call. If it was, this is until when it may have recorded.
     Away(Option<i64>),
     Ready,
 }

@@ -88,7 +88,6 @@ CREATE TABLE IF NOT EXISTS call_jobs (
     -- 1 once that run is in the call and ready.
     ready INTEGER NOT NULL DEFAULT 0,
     lease_until INTEGER NOT NULL DEFAULT 0,
-    seen_at INTEGER NOT NULL DEFAULT 0,
     due_ms INTEGER NOT NULL DEFAULT 0,
     attempts INTEGER NOT NULL DEFAULT 0,
     last_error TEXT

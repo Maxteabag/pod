@@ -395,16 +395,15 @@ fn rule(conn: &Connection, call: &Call, user_id: &str, current: Terms) -> Result
 }
 
 fn scribe(conn: &Connection, call_id: &str, now: i64) -> Result<Scribe, ApiError> {
-    let found: Option<(bool, i64, i64)> = conn
+    let found: Option<(bool, i64)> = conn
         .prepare_cached(
-            "SELECT ready, lease_until, seen_at FROM call_jobs
-             WHERE call_id = ?1 AND phase = 'capture'",
+            "SELECT ready, lease_until FROM call_jobs WHERE call_id = ?1 AND phase = 'capture'",
         )?
-        .query_row([call_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .query_row([call_id], |row| Ok((row.get(0)?, row.get(1)?)))
         .optional()?;
     Ok(match found {
-        Some((true, lease_until, _)) if lease_until > now => Scribe::Ready,
-        Some((true, _, seen_at)) => Scribe::Away(Some(seen_at)),
+        Some((true, lease_until)) if lease_until > now => Scribe::Ready,
+        Some((true, lease_until)) => Scribe::Away(Some(lease_until)),
         _ => Scribe::Away(None),
     })
 }
@@ -717,7 +716,7 @@ fn give(conn: &Connection, call_id: &str, phase: Phase, due_ms: i64) -> Result<(
     conn.prepare_cached(
         "INSERT INTO call_jobs (call_id, phase, due_ms) VALUES (?1, ?2, ?3)
          ON CONFLICT (call_id) DO UPDATE SET phase = excluded.phase, due_ms = excluded.due_ms,
-             ready = 0, lease_until = 0, seen_at = 0, attempts = 0, last_error = NULL",
+             ready = 0, lease_until = 0, attempts = 0, last_error = NULL",
     )?
     .execute(params![call_id, phase.as_str(), due_ms])?;
     Ok(())

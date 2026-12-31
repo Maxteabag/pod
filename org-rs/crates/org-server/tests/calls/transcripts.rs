@@ -129,6 +129,45 @@ async fn a_transcript_says_who_said_what_and_when() {
 }
 
 #[tokio::test]
+async fn somebody_who_was_cut_off_for_a_moment_is_missing_from_the_text() {
+    let s = Scene::new().await;
+    let (id, job) = s.recorded().await;
+    // The media server notices it late, and not at all if it was short. The transcriber does.
+    s.org.sql(&format!(
+        "UPDATE call_windows SET end_ms = {NEW_YEAR} + 250000, reason = 'paused';
+         INSERT INTO call_windows (call_id, start_ms, end_ms, reason, locality)
+         VALUES ('{id}', {NEW_YEAR} + 272000, {NEW_YEAR} + 720000, 'ended', 'local');
+         INSERT INTO call_absences (call_id, user_id, start_ms, end_ms)
+         VALUES ('{id}', '{}', {NEW_YEAR} + 301000, {NEW_YEAR} + 309000);",
+        s.bob.id
+    ));
+    let away = |who: &Person, start_ms: i64, end_ms: i64| json!({"speaker":who.id,"start_ms":NEW_YEAR + start_ms,"end_ms":NEW_YEAR + end_ms});
+    let heard = json!({
+        "run": job["run"],
+        "segments": s.words(),
+        "away": [
+            away(&s.bob, 299_000, 303_000),
+            away(&s.alice, 299_500, 302_000),
+            away(&s.bob, 100_000, 108_000),
+            // Nothing was recorded then anyway.
+            away(&s.bob, 255_000, 265_000),
+        ],
+    });
+    let done = s.scribe(&format!("/{id}/transcript"), heard).await.is(200);
+    assert_eq!(done["state"], "ready");
+    let path = format!("/v1/calls/{id}/transcript");
+    let whole = s.org.get(&path, &s.bob).await;
+    let gap = |start_ms: i64, end_ms: i64, reason: &str, who: Value| json!({"start_ms":start_ms,"end_ms":end_ms,"reason":reason,"speaker":who});
+    let expected = json!([
+        gap(100_000, 108_000, "connection_lost", json!(s.bob.id)),
+        gap(250_000, 272_000, "paused", Value::Null),
+        gap(299_000, 309_000, "connection_lost", json!(s.bob.id)),
+        gap(299_500, 302_000, "connection_lost", json!(s.alice.id)),
+    ]);
+    assert_eq!(whole["gaps"], expected);
+}
+
+#[tokio::test]
 async fn what_was_said_is_words_and_nothing_else() {
     let s = Scene::new().await;
     s.org
