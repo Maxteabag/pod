@@ -2,6 +2,7 @@
 
 use super::run_loop::pass;
 use super::*;
+use crate::start::Stage;
 
 pub(super) fn next_sleep(has_active_work: bool, every: Duration, idle_cap: Duration) -> Duration {
     if every < FAST_TEST_THRESHOLD || has_active_work {
@@ -44,6 +45,9 @@ pub fn run(app: &App) {
     let app = app.clone();
     let every = Duration::from_millis(app.config.goals_kept_every_ms.max(50));
     tokio::spawn(async move {
+        // What is kept of a goal that is not open any more is given up, and an agent that is still
+        // being opened shows no goal at all.
+        app.start.reached(Stage::Agents).await;
         let mut events = app.hub.resume(None).live;
         let mut wait = every;
         let mut checks = HashMap::new();
