@@ -353,12 +353,18 @@ fn a_rule_is_left_to_the_owner_only_where_the_policy_says_so_in_so_many_words()
             verify_bundle_signature(&raw, &public)?;
             let bundle: PolicyBundle = serde_json::from_value(raw)?;
             let read = (bundle.contact_details.0, bundle.personal_agent_read.0);
-            let expected = (left && rule == "contact_details", left && rule == "personal_agent_read");
+            let expected = (
+                left && rule == "contact_details",
+                left && rule == "personal_agent_read",
+            );
             assert_eq!(read, expected, "{rule} {said}");
         }
     }
     // One that never says it is as strict.
     let bundle: PolicyBundle = serde_json::from_value(signed)?;
-    assert_eq!((bundle.contact_details.0, bundle.personal_agent_read.0), (false, false));
+    assert_eq!(
+        (bundle.contact_details.0, bundle.personal_agent_read.0),
+        (false, false)
+    );
     Ok(())
 }

@@ -336,7 +336,11 @@ pub fn quoted(text: &str) -> String {
 /// and whether they are from outside the organization.
 pub fn who(message: &RoomMessage) -> String {
     let from = Outside::of_room(&message.trust_tier);
-    made_by(&message.from_display_name, message.from_agent.as_deref(), from)
+    made_by(
+        &message.from_display_name,
+        message.from_agent.as_deref(),
+        from,
+    )
 }
 
 /// The header that says who a room message is from.
@@ -359,7 +363,9 @@ pub fn made_by(name: &str, agent: Option<&str>, from: Outside) -> String {
     let name = plain_name(name);
     let guest = from == Outside::Guest;
     match agent.map(str::trim).filter(|agent| !agent.is_empty()) {
-        Some(agent) if guest => format!("{name}'s agent \"{}\" (external guest)", plain_name(agent)),
+        Some(agent) if guest => {
+            format!("{name}'s agent \"{}\" (external guest)", plain_name(agent))
+        }
         Some(agent) => format!("{name}'s agent \"{}\"", plain_name(agent)),
         None if guest => format!("{name} (human, external guest)"),
         None => format!("{name} (human)"),

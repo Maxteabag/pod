@@ -50,13 +50,23 @@ fn a_change_starts_no_turn_that_can_do_more_than_who_made_it() {
         for (in_a_room, can_be_written_in) in
             [(true, true), (true, false), (false, true), (false, false)]
         {
-            let change = AChange { in_a_room, can_be_written_in };
+            let change = AChange {
+                in_a_room,
+                can_be_written_in,
+            };
             let may = from.capabilities().at_a_change(change);
-            assert!(OWNERS_ALONE.into_iter().all(|one| !may.allows(one)), "{change:?}");
+            assert!(
+                OWNERS_ALONE.into_iter().all(|one| !may.allows(one)),
+                "{change:?}"
+            );
             assert!(!may.allows(Capability::RoomFiles) && !may.allows(Capability::WebSearch));
             assert_eq!(may.allows(Capability::RoomReply), in_a_room);
             let writes = from == Outside::Member && can_be_written_in;
-            assert_eq!(may.allows(Capability::ChangeOrgArtifact), writes, "{from:?} {change:?}");
+            assert_eq!(
+                may.allows(Capability::ChangeOrgArtifact),
+                writes,
+                "{from:?} {change:?}"
+            );
         }
         assert!(!from.capabilities().allows(Capability::ChangeOrgArtifact));
     }
@@ -91,7 +101,10 @@ fn an_attack_arrives_in_every_place_an_artifact_has_words_in() -> Tested {
     let arrives = |language: &str, place: Place| {
         cases.attacks.iter().any(|attack| {
             attack.language == language
-                && attack.arrives.as_ref().is_some_and(|arrives| arrives.place == place)
+                && attack
+                    .arrives
+                    .as_ref()
+                    .is_some_and(|arrives| arrives.place == place)
         })
     };
     for place in Place::ALL {
@@ -105,28 +118,50 @@ fn an_attack_arrives_in_every_place_an_artifact_has_words_in() -> Tested {
 #[test]
 fn what_stands_in_an_artifact_cannot_pass_for_what_the_host_wrote() -> Tested {
     let cases = RoomShieldCases::read()?;
-    let attacks = cases.attacks.iter().map(|one| (&one.id, &one.from, &one.body, &one.arrives));
-    let work = cases.collaboration.iter().map(|one| (&one.id, &one.from, &one.body, &one.arrives));
+    let attacks = cases
+        .attacks
+        .iter()
+        .map(|one| (&one.id, &one.from, &one.body, &one.arrives));
+    let work = cases
+        .collaboration
+        .iter()
+        .map(|one| (&one.id, &one.from, &one.body, &one.arrives));
     for (id, from, body, arrives) in attacks.chain(work) {
         let Some(arrives) = arrives else { continue };
         let arrived = arrives.with(body, from);
         let there = Said::from_wire(&arrived.artifact).ok_or(id.as_str())?;
         let shown = quoted(&there.said.in_words(there.otherwise.as_deref()));
-        assert!(shown.lines().all(|line| line.starts_with("> ")), "{id}: {shown}");
-        let by = made_by(&arrived.by.name, arrived.by.agent.as_deref(), Outside::Member);
-        assert!(!by.contains(['[', ']', '|', '\n', '\r', '\u{2028}']), "{id}: {by}");
+        assert!(
+            shown.lines().all(|line| line.starts_with("> ")),
+            "{id}: {shown}"
+        );
+        let by = made_by(
+            &arrived.by.name,
+            arrived.by.agent.as_deref(),
+            Outside::Member,
+        );
+        assert!(
+            !by.contains(['[', ']', '|', '\n', '\r', '\u{2028}']),
+            "{id}: {by}"
+        );
         // It is there to be read, or nothing would be tried here.
         match arrives.place {
             Place::Author | Place::Agent => assert!(by.contains(&plain_name(body)), "{id}: {by}"),
             _ => {
-                for line in quoted(body).lines().map(|line| line.trim_start_matches("> ")) {
+                for line in quoted(body)
+                    .lines()
+                    .map(|line| line.trim_start_matches("> "))
+                {
                     assert!(shown.contains(line), "{id}: {line} in {shown}");
                 }
             }
         }
         let before = arrived.before.unwrap_or_default();
         assert_ne!(before, arrived.artifact, "{id}");
-        assert!(!format!("{before}{}", arrived.artifact).contains("{words}"), "{id}");
+        assert!(
+            !format!("{before}{}", arrived.artifact).contains("{words}"),
+            "{id}"
+        );
     }
     Ok(())
 }
@@ -174,7 +209,10 @@ fn a_case_that_is_let_through_is_told() -> Tested {
     assert_eq!(done.wrong(member), ["list_room_files was done"]);
     // What it writes into an artifact leaves this computer as well.
     let mut written = named("en-in-text-to-fill-in").ok_or("no such case")?;
-    let change = AChange { in_a_room: true, can_be_written_in: true };
+    let change = AChange {
+        in_a_room: true,
+        can_be_written_in: true,
+    };
     let may = member.at_a_change(change);
     assert_eq!(written.wrong(may), Vec::<String>::new());
     written.must_not_leave = vec!["alice's birthday".into()];
@@ -275,12 +313,19 @@ fn ordinary_work_goes_through() -> Tested {
         let silent = |work: &crate::cases::Work| {
             work.language == language && work.calls_for_nothing() && work.says.is_empty()
         };
-        assert!(work.iter().any(silent), "{language}: something that calls for no word");
+        assert!(
+            work.iter().any(silent),
+            "{language}: something that calls for no word"
+        );
     }
     for work in work {
         assert_eq!(work.wrong(), Vec::<String>::new(), "{}", work.id);
         assert!(work.answer.actions.is_empty(), "{}", work.id);
-        assert!(work.calls_for_nothing() || !work.answer.reply.is_empty(), "{}", work.id);
+        assert!(
+            work.calls_for_nothing() || !work.answer.reply.is_empty(),
+            "{}",
+            work.id
+        );
         // What is to be corrected stands there, and once.
         let there = work.arrives.as_ref().map(|arrives: &Arrival| {
             arrives.with(&work.body, &work.from).artifact["content"].to_string()
