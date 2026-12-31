@@ -12,6 +12,7 @@ pub mod gate;
 pub mod link;
 pub mod merge;
 pub mod model;
+pub mod people;
 pub mod policy;
 pub mod room;
 pub mod said;
@@ -30,6 +31,7 @@ pub use model::{
     PolicyBundle, RoutingPolicy,
 };
 pub use link::{Begun, Conflict, First, OrgLink, Pending, Role, State as LinkState, Upload};
+pub use people::{chosen_bio, chosen_name};
 pub use policy::{EffectivePolicy, ToolDecision};
 pub use room::{
     DEFAULT_MAX_HOPS, Heard, NotTaken, Quiet, RoomMemory, RoomMessage, Seat, Stopped, StoppedBy,
@@ -37,7 +39,7 @@ pub use room::{
 };
 pub use said::{Followed, Incoming, Said, TakenOut};
 pub use shield::{
-    Capability, CapabilityProfile, Outside, TrustTier, audit_signals, envelope, envelope_header,
+    AChange, Capability, CapabilityProfile, Outside, TrustTier, audit_signals, envelope, envelope_header,
     format_attributed_turn, frame_tool_output, made_by, plain_name, quoted, who,
 };
 
@@ -53,6 +55,9 @@ mod link_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod merge_tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod records_tests;
 #[cfg(test)]
 mod room_tests;
 #[cfg(test)]

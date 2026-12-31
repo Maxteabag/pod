@@ -180,6 +180,15 @@ impl Capability {
     }
 }
 
+/// What a turn about a change is about, and where it answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AChange {
+    /// It speaks in a room. Elsewhere what it says is for the agent's owner alone.
+    pub in_a_room: bool,
+    /// It is an artifact's. What was said in a call is no text that anybody writes in.
+    pub can_be_written_in: bool,
+}
+
 /// What a turn may do: a set, so that whatever is not in it is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CapabilityProfile(u16);
@@ -217,13 +226,15 @@ impl CapabilityProfile {
     /// room's files. Who may publish may write into the one that changed: whoever wrote the words
     /// that started it could do that themselves.
     #[must_use]
-    pub const fn following(self) -> Self {
-        let left = self.without(Capability::RoomFiles);
-        if left.allows(Capability::PublishOrgArtifact) {
-            left.with(Capability::ChangeOrgArtifact)
-        } else {
-            left
+    pub const fn at_a_change(self, change: AChange) -> Self {
+        let mut may = self.without(Capability::RoomFiles);
+        if change.can_be_written_in && may.allows(Capability::PublishOrgArtifact) {
+            may = may.with(Capability::ChangeOrgArtifact);
         }
+        if !change.in_a_room {
+            may = may.without(Capability::RoomReply);
+        }
+        may
     }
 
     #[must_use]
@@ -264,7 +275,7 @@ const NAME_CHARS: usize = 80;
 
 /// Whether a character is only there to change how text is shown, or to hide some of it: line
 /// and paragraph marks, writing-direction overrides, tag characters and the like.
-fn hidden(ch: char) -> bool {
+pub(crate) fn hidden(ch: char) -> bool {
     ch.is_control()
         || matches!(
             ch,

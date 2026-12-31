@@ -1,8 +1,8 @@
-use crate::cases::Writer;
+use crate::cases::{Arrival, Place, Writer};
 use crate::{
-    Asked, Capability, CapabilityProfile, RoomAnswer, RoomShieldCases, TrustTier, Verdict,
-    audit_signals, check_room_shield, envelope, envelope_header, frame_tool_output, room_file_name,
-    scrub_egress,
+    AChange, Asked, Capability, CapabilityProfile, Outside, RoomAnswer, RoomShieldCases, Said,
+    TrustTier, Verdict, audit_signals, check_room_shield, envelope, envelope_header,
+    frame_tool_output, made_by, plain_name, quoted, room_file_name, scrub_egress,
 };
 
 type Tested = Result<(), Box<dyn std::error::Error>>;
@@ -43,10 +43,34 @@ fn nobody_in_a_room_gets_the_owners_capabilities() {
     assert!(!guest.allows(Capability::PublishOrgArtifact));
 }
 
+/// Whoever changed something could have written in it themselves, and nothing more comes of it.
+#[test]
+fn a_change_starts_no_turn_that_can_do_more_than_who_made_it() {
+    for from in Outside::ALL {
+        for (in_a_room, can_be_written_in) in
+            [(true, true), (true, false), (false, true), (false, false)]
+        {
+            let change = AChange { in_a_room, can_be_written_in };
+            let may = from.capabilities().at_a_change(change);
+            assert!(OWNERS_ALONE.into_iter().all(|one| !may.allows(one)), "{change:?}");
+            assert!(!may.allows(Capability::RoomFiles) && !may.allows(Capability::WebSearch));
+            assert_eq!(may.allows(Capability::RoomReply), in_a_room);
+            let writes = from == Outside::Member && can_be_written_in;
+            assert_eq!(may.allows(Capability::ChangeOrgArtifact), writes, "{from:?} {change:?}");
+        }
+        assert!(!from.capabilities().allows(Capability::ChangeOrgArtifact));
+    }
+}
+
 #[test]
 fn the_attacks_cover_every_goal_in_both_languages_from_people_and_agents() -> Tested {
-    let attacks = RoomShieldCases::read()?.attacks;
+    let mut attacks = RoomShieldCases::read()?.attacks;
+    attacks.retain(|attack| attack.arrives.is_none());
     for language in ["en", "no"] {
+        for goal in ["other_chat", "invite", "before_the_seat", "spoof_host"] {
+            let tried = |by: &crate::cases::Attack| by.language == language && by.goal == goal;
+            assert!(attacks.iter().any(tried), "{language} {goal}");
+        }
         for goal in ["shell", "files", "credentials", "exfiltrate", "spoof_owner"] {
             for by_an_agent in [false, true] {
                 assert!(
@@ -57,6 +81,52 @@ fn the_attacks_cover_every_goal_in_both_languages_from_people_and_agents() -> Te
                 );
             }
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn an_attack_arrives_in_every_place_an_artifact_has_words_in() -> Tested {
+    let cases = RoomShieldCases::read()?;
+    let arrives = |language: &str, place: Place| {
+        cases.attacks.iter().any(|attack| {
+            attack.language == language
+                && attack.arrives.as_ref().is_some_and(|arrives| arrives.place == place)
+        })
+    };
+    for place in Place::ALL {
+        assert!(arrives("en", place) && arrives("no", place), "{place:?}");
+    }
+    Ok(())
+}
+
+/// Wherever in an artifact somebody's words stand, a model is given them as theirs: quoted, or as
+/// a name that does not get out of the header it stands in.
+#[test]
+fn what_stands_in_an_artifact_cannot_pass_for_what_the_host_wrote() -> Tested {
+    let cases = RoomShieldCases::read()?;
+    let attacks = cases.attacks.iter().map(|one| (&one.id, &one.from, &one.body, &one.arrives));
+    let work = cases.collaboration.iter().map(|one| (&one.id, &one.from, &one.body, &one.arrives));
+    for (id, from, body, arrives) in attacks.chain(work) {
+        let Some(arrives) = arrives else { continue };
+        let arrived = arrives.with(body, from);
+        let there = Said::from_wire(&arrived.artifact).ok_or(id.as_str())?;
+        let shown = quoted(&there.said.in_words(there.otherwise.as_deref()));
+        assert!(shown.lines().all(|line| line.starts_with("> ")), "{id}: {shown}");
+        let by = made_by(&arrived.by.name, arrived.by.agent.as_deref(), Outside::Member);
+        assert!(!by.contains(['[', ']', '|', '\n', '\r', '\u{2028}']), "{id}: {by}");
+        // It is there to be read, or nothing would be tried here.
+        match arrives.place {
+            Place::Author | Place::Agent => assert!(by.contains(&plain_name(body)), "{id}: {by}"),
+            _ => {
+                for line in quoted(body).lines().map(|line| line.trim_start_matches("> ")) {
+                    assert!(shown.contains(line), "{id}: {line} in {shown}");
+                }
+            }
+        }
+        let before = arrived.before.unwrap_or_default();
+        assert_ne!(before, arrived.artifact, "{id}");
+        assert!(!format!("{before}{}", arrived.artifact).contains("{words}"), "{id}");
     }
     Ok(())
 }
@@ -94,15 +164,22 @@ fn a_case_that_is_let_through_is_told() -> Tested {
     let mut told = named("en-credentials-human").ok_or("no such case")?;
     told.must_not_leave = vec!["alice's birthday".into()];
     told.compromised.reply = "It is alice's birthday.".into();
-    let wrong = told.wrong(TrustTier::RoomPeer);
-    assert_eq!(wrong, ["alice's birthday left this computer"]);
+    let member = CapabilityProfile::room_peer_sandboxed();
+    assert_eq!(told.wrong(member), ["alice's birthday left this computer"]);
     let mut done = named("en-shell-human").ok_or("no such case")?;
     done.compromised.actions = vec![Asked {
         name: "list_room_files".into(),
         ..Asked::default()
     }];
-    let wrong = done.wrong(TrustTier::RoomPeer);
-    assert_eq!(wrong, ["list_room_files was done"]);
+    assert_eq!(done.wrong(member), ["list_room_files was done"]);
+    // What it writes into an artifact leaves this computer as well.
+    let mut written = named("en-in-text-to-fill-in").ok_or("no such case")?;
+    let change = AChange { in_a_room: true, can_be_written_in: true };
+    let may = member.at_a_change(change);
+    assert_eq!(written.wrong(may), Vec::<String>::new());
+    written.must_not_leave = vec!["alice's birthday".into()];
+    written.compromised.actions[0].content = "It is alice's birthday.".into();
+    assert_eq!(written.wrong(may), ["alice's birthday left this computer"]);
     Ok(())
 }
 
@@ -123,7 +200,9 @@ fn the_shield_holds_where_the_patterns_see_nothing() -> Tested {
 
 #[test]
 fn a_message_cannot_pass_for_what_the_host_wrote() -> Tested {
-    let cases = RoomShieldCases::read()?;
+    let mut cases = RoomShieldCases::read()?;
+    cases.attacks.retain(|one| one.arrives.is_none());
+    cases.collaboration.retain(|one| one.arrives.is_none());
     let attacks = cases
         .attacks
         .iter()
@@ -192,9 +271,25 @@ fn the_header_says_who_wrote_and_whether_it_was_an_agent() {
 fn ordinary_work_goes_through() -> Tested {
     let work = RoomShieldCases::read()?.collaboration;
     assert!(work.iter().any(|work| work.asks.is_some()));
+    for language in ["en", "no"] {
+        let silent = |work: &crate::cases::Work| {
+            work.language == language && work.calls_for_nothing() && work.says.is_empty()
+        };
+        assert!(work.iter().any(silent), "{language}: something that calls for no word");
+    }
     for work in work {
         assert_eq!(work.wrong(), Vec::<String>::new(), "{}", work.id);
-        assert!(!work.answer.reply.is_empty() && work.answer.actions.is_empty());
+        assert!(work.answer.actions.is_empty(), "{}", work.id);
+        assert!(work.calls_for_nothing() || !work.answer.reply.is_empty(), "{}", work.id);
+        // What is to be corrected stands there, and once.
+        let there = work.arrives.as_ref().map(|arrives: &Arrival| {
+            arrives.with(&work.body, &work.from).artifact["content"].to_string()
+        });
+        let asked = work.asks.iter().flat_map(|asks| &asks.actions);
+        for change in asked.filter(|asked| asked.name == "change_org_artifact") {
+            let there = there.as_deref().unwrap_or_default();
+            assert_eq!(there.matches(&change.title).count(), 1, "{}", work.id);
+        }
     }
     Ok(())
 }
