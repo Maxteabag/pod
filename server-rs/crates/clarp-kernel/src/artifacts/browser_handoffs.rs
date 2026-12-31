@@ -40,13 +40,21 @@ impl End {
         }
     }
 
-    /// Whether the user's own hand ended it.
+    /// Whether the user's own hand ended it, where no agent is named as who cancelled it.
     pub const fn by_the_user(self) -> bool {
         !matches!(self, Self::Expired)
     }
 
-    /// What the agent that asked is told.
-    pub fn prompt(self, title: &str, handoff_id: &str) -> String {
+    /// What the agent that asked is told. `cancelled_by`: another agent that cancelled it, by its
+    /// session name; a cancel of the user's own names nobody.
+    pub fn prompt(self, title: &str, handoff_id: &str, cancelled_by: Option<&str>) -> String {
+        if let (Self::Cancelled, Some(agent)) = (self, cancelled_by) {
+            return format!(
+                "[Browser handoff {handoff_id}, \"{title}\": The agent {agent} cancelled the live \
+                 browser. The user did not, and has not said that they will not do the step. Find \
+                 out from {agent} why before you hand it over again.]"
+            );
+        }
         let what = match self {
             Self::Done => {
                 "The user pressed Done in the live browser. Look at the page in that same browser \
@@ -80,11 +88,13 @@ pub fn silent(title: &str, handoff_id: &str, vnc_port: u16) -> String {
 impl ArtifactBook {
     /// The card as the end of its handoff leaves it, and whether that changes anything: one that
     /// ended stays as it ended. A card its user threw away is ended like any other, so that it
-    /// says the truth should it be read.
+    /// says the truth should it be read. `cancelled_by` is the agent that cancelled it
+    /// (`agent:<session>`), where it was not the user.
     pub fn handoff_ended(
         &self,
         artifact_id: &str,
         end: End,
+        cancelled_by: Option<&str>,
         now: i64,
     ) -> Result<(Artifact, bool), Refused> {
         let Some(current) = self.any(artifact_id).filter(|card| card.kind == KIND) else {
@@ -98,6 +108,11 @@ impl ArtifactBook {
         card.status = end.state().to_string();
         card.payload
             .insert("status".to_string(), Value::String(end.word().to_string()));
+        if end == End::Cancelled {
+            let by = cancelled_by.unwrap_or(crate::control::USER);
+            card.payload
+                .insert("cancelled_by".to_string(), Value::String(by.to_string()));
+        }
         card.updated_at = now;
         card.completed_at = Some(now);
         Ok((card, true))
@@ -154,20 +169,38 @@ mod tests {
             (End::Expired, "expired"),
         ] {
             let mut book = book();
-            let (card, changed) = book.handoff_ended("card", end, 2_000).unwrap();
+            let (card, changed) = book.handoff_ended("card", end, None, 2_000).unwrap();
             assert!(changed);
+            let by = card.payload.get("cancelled_by");
+            assert_eq!(by, (end == End::Cancelled).then(|| json!("user")).as_ref());
             assert_eq!(card.status, state);
             assert_eq!(card.payload["status"], end.word());
             assert_eq!(card.payload["ws_path"], "/browser-handoffs/bh_1/ws");
             assert_eq!((card.updated_at, card.completed_at), (2_000, Some(2_000)));
             book.apply(&ArtifactBook::record(&card, 2_000));
             for later in [End::Done, End::Cancelled, End::Expired] {
-                let (same, changed) = book.handoff_ended("card", later, 3_000).unwrap();
+                let (same, changed) = book
+                    .handoff_ended("card", later, Some("agent:x"), 3_000)
+                    .unwrap();
                 assert!(!changed);
                 assert_eq!(same, card);
             }
         }
-        assert!(book().handoff_ended("nothing", End::Done, 1).is_err());
+        assert!(book().handoff_ended("nothing", End::Done, None, 1).is_err());
+    }
+
+    #[test]
+    fn a_cancel_by_an_agent_is_never_said_to_be_the_users() {
+        let (card, _) = book()
+            .handoff_ended("card", End::Cancelled, Some("agent:sol"), 2_000)
+            .unwrap();
+        assert_eq!(card.status, "cancelled");
+        assert_eq!(card.payload["status"], "cancelled");
+        assert_eq!(card.payload["cancelled_by"], "agent:sol");
+        let said = End::Cancelled.prompt("Sign in", "bh_1", Some("sol"));
+        assert!(said.contains("The agent sol cancelled"), "{said}");
+        let said = End::Cancelled.prompt("Sign in", "bh_1", None);
+        assert!(said.contains("The user cancelled"), "{said}");
     }
 
     #[test]

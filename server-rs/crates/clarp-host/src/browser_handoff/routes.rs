@@ -6,23 +6,58 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use clarp_kernel::artifacts::browser_handoffs::End;
+use clarp_kernel::control::USER;
 use serde_json::{Value, json};
 
-use super::{Record, Status, create, end, gone, record, stream};
+use super::{Record, Status, create, end, gone, record, stream, unknown};
+use crate::controls::{MutationCaller, owner_or_agent};
 use crate::edge::{ApiError, App, Principal};
 use crate::line::Socket;
 
-/// Refuses whoever is not the owner: an agent, an agent of another Host, a device an agent made,
-/// and anybody at all on a Host without a token, where nobody has said who they are.
-fn owner(app: &App, principal: &Principal, headers: &HeaderMap) -> Result<(), ApiError> {
+/// Refuses anybody at all on a Host without a token, where nobody has said who they are.
+fn known(app: &App) -> Result<(), ApiError> {
     if app.config.auth_token.is_empty() {
         let why = "a live browser requires authenticated full-device access";
         return Err(ApiError::new(StatusCode::UNAUTHORIZED, why));
     }
+    Ok(())
+}
+
+fn owner_only() -> ApiError {
+    ApiError::new(StatusCode::FORBIDDEN, "owner_only")
+}
+
+/// Refuses whoever is not the owner: an agent, an agent of another Host, a device an agent made,
+/// and whoever [`known`] refuses.
+fn owner(app: &App, principal: &Principal, headers: &HeaderMap) -> Result<(), ApiError> {
+    known(app)?;
     if principal.is_agent_request(headers) || !principal.connector_owner(app) {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "owner_only"));
+        return Err(owner_only());
     }
     Ok(())
+}
+
+/// Who cancels a handoff: the owner (`None`), or an agent in its own name (`agent:<session>`,
+/// [`crate::controls::acting`]) where it may read the agent that opened it. One whose agent is
+/// gone is no agent's to cancel: nobody can say any more who may read it.
+async fn canceller(
+    app: &App,
+    principal: &Principal,
+    headers: &HeaderMap,
+    handoff_id: &str,
+) -> Result<Option<String>, ApiError> {
+    known(app)?;
+    let (what, owner) = ("cancel a browser handoff", principal.connector_owner(app));
+    let by = owner_or_agent(app, principal, headers, what, owner, owner_only).await?;
+    if by == USER {
+        return Ok(None);
+    }
+    let caller = MutationCaller::from_request(app, principal, headers).await?;
+    let record = record(app, handoff_id).await?;
+    let directory = app.fleet.directory();
+    let opener = directory.anyone(&record.agent_id).ok_or_else(unknown)?;
+    caller.require_readable(&opener.record)?;
+    Ok(Some(by))
 }
 
 /// What the owner is told where the browser itself is gone. `code` is for the app, which says it
@@ -131,17 +166,16 @@ async fn watch(
         }))
 }
 
+/// Ends a handoff for whoever may: `agent` is the agent that cancels it, where the owner does not.
 async fn ended(
     app: App,
-    principal: Principal,
     handoff_id: String,
-    headers: HeaderMap,
     how: End,
+    agent: Option<String>,
 ) -> Result<Json<Value>, ApiError> {
-    owner(&app, &principal, &headers)?;
-    // It is ended whole, also where the owner's app is gone before it is answered.
+    // It is ended whole, also where whoever asked is gone before it is answered.
     let doing = tokio::spawn(async move {
-        let record = end(&app, &handoff_id, how).await?;
+        let record = end(&app, &handoff_id, how, agent.as_deref()).await?;
         Ok(Json(record.shown(app.clock.now_ms())))
     });
     doing.await.map_err(|_| {
@@ -158,7 +192,8 @@ async fn done(
     Path(handoff_id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    ended(app, principal, handoff_id, headers, End::Done).await
+    owner(&app, &principal, &headers)?;
+    ended(app, handoff_id, End::Done, None).await
 }
 
 async fn cancel(
@@ -167,7 +202,8 @@ async fn cancel(
     Path(handoff_id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    ended(app, principal, handoff_id, headers, End::Cancelled).await
+    let agent = canceller(&app, &principal, &headers, &handoff_id).await?;
+    ended(app, handoff_id, End::Cancelled, agent).await
 }
 
 pub fn routes() -> Router<App> {

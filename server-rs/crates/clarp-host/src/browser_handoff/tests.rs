@@ -79,6 +79,7 @@ fn kept(host: &str, port: u16) -> Record {
         created_at_ms: 0,
         expires_at_ms: 1_000,
         resolved_at_ms: None,
+        cancelled_by: None,
         vnc_host: host.parse().unwrap(),
         vnc_port: port,
         told: false,

@@ -15,8 +15,11 @@
 //! - The Host carries bytes to this machine's own loopback and nowhere else. The address is judged
 //!   when it is given and again when it is dialled ([`Record::address`]): a record is a file.
 //! - An agent opens a handoff and reads how it stands. Only the owner looks at the browser, works
-//!   it, or says that it is over: they may be signed in there. The relay, where one is used, can
+//!   it, or says that they are done: they may be signed in there. The relay, where one is used, can
 //!   read what it carries, so this is no way to hand over a password.
+//! - An agent may cancel a handoff in its own name, where it may read the agent that opened it and
+//!   no organization manages the Host. The record, the card and the agent that waits are told that
+//!   an agent did, and never that the user did ([`Record::cancelled_by`]).
 //! - A browser that is gone is said to be gone, to the owner who came for it and to its agent,
 //!   which can show it at the same port again ([`dialled`]).
 //! - A handoff has a time. Its end, by the owner's word or by the clock, ends every stream of it at
@@ -35,6 +38,7 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use clarp_kernel::artifacts::browser_handoffs::{self, End};
+use clarp_kernel::control;
 use clarp_kernel::conversation::Message;
 use clarp_kernel::turn::{Admission, Origin};
 use serde::{Deserialize, Serialize};
@@ -122,6 +126,10 @@ pub(crate) struct Record {
     pub created_at_ms: i64,
     pub expires_at_ms: i64,
     pub resolved_at_ms: Option<i64>,
+    /// The agent that cancelled it (`agent:<session>`); `None` where the user did, or where it
+    /// was not cancelled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cancelled_by: Option<String>,
     vnc_host: IpAddr,
     vnc_port: u16,
     /// The card and the agent have been told how it ended.
@@ -160,6 +168,8 @@ impl Record {
             "created_at_ms": self.created_at_ms,
             "expires_at_ms": self.expires_at_ms,
             "resolved_at_ms": self.resolved_at_ms,
+            "cancelled_by": (self.status == Status::Cancelled)
+                .then(|| self.cancelled_by.as_deref().unwrap_or(control::USER)),
             "ws_path": self.ws_path(),
         })
     }
@@ -442,6 +452,7 @@ async fn create(
         created_at_ms: now,
         expires_at_ms: now + i64::try_from(asked.stands_secs * 1000).unwrap_or(i64::MAX - now),
         resolved_at_ms: None,
+        cancelled_by: None,
         vnc_host: asked.vnc_host,
         vnc_port: asked.vnc_port,
         told: false,
@@ -468,8 +479,14 @@ async fn create(
 }
 
 /// Ends a handoff: written, its streams ended, its card and its agent told, in that order. The
-/// same end asked for again is answered as it was; another one is refused.
-async fn end(app: &App, handoff_id: &str, end: End) -> Result<Record, ApiError> {
+/// same end asked for again is answered as it was; another one is refused. `agent`: the agent that
+/// cancels it, where neither the user nor the clock ends it.
+async fn end(
+    app: &App,
+    handoff_id: &str,
+    end: End,
+    agent: Option<&str>,
+) -> Result<Record, ApiError> {
     let mut ended = {
         let _one = app.handoffs.ending.lock().await;
         let mut kept = record(app, handoff_id).await?;
@@ -481,12 +498,16 @@ async fn end(app: &App, handoff_id: &str, end: End) -> Result<Record, ApiError> 
                 over => over,
             };
             kept.resolved_at_ms = Some(now);
+            if kept.status == Status::Cancelled {
+                kept.cancelled_by = agent.map(str::to_owned);
+            }
             let written = keep(app, &kept).await;
             // The streams end also where the disk refuses: whoever said it is over is not looked
             // at any longer.
             app.handoffs.closed(handoff_id);
             if written.is_err() {
-                again(app.clone(), handoff_id.to_owned(), end);
+                let agent = agent.map(str::to_owned);
+                again(app.clone(), handoff_id.to_owned(), end, agent);
             }
             written?;
         }
@@ -499,7 +520,8 @@ async fn end(app: &App, handoff_id: &str, end: End) -> Result<Record, ApiError> 
                 eprintln!(
                     "clarp-host: the end of browser handoff {handoff_id} is told later: {why}"
                 );
-                again(app.clone(), handoff_id.to_owned(), end);
+                let agent = agent.map(str::to_owned);
+                again(app.clone(), handoff_id.to_owned(), end, agent);
             }
         }
     }
@@ -519,7 +541,8 @@ async fn tell(app: &App, record: &Record) -> Result<(), String> {
     let directory = app.fleet.directory();
     if let Some(member) = directory.by_id(&record.agent_id) {
         let (card, id) = (&record.artifact_id, &record.handoff_id);
-        let told = crate::library::handoffs::end_handoff(member, card, id, end).await;
+        let by = record.cancelled_by.as_deref();
+        let told = crate::library::handoffs::end_handoff(member, card, id, end, by).await;
         // A refusal is a card that was never made: the Host stopped before it was shown.
         let _ = told.map_err(|why| why.0)?;
     }
@@ -533,13 +556,13 @@ async fn tell(app: &App, record: &Record) -> Result<(), String> {
 }
 
 /// Tries again to write and to tell the end of a handoff, until it is.
-fn again(app: App, handoff_id: String, how: End) {
+fn again(app: App, handoff_id: String, how: End, agent: Option<String>) {
     tokio::spawn(async move {
         tokio::time::sleep(AGAIN_AFTER).await;
-        if let Err(why) = end(&app, &handoff_id, how).await
+        if let Err(why) = end(&app, &handoff_id, how, agent.as_deref()).await
             && why.status().is_server_error()
         {
-            again(app, handoff_id, how);
+            again(app, handoff_id, how, agent);
         }
     });
 }
@@ -561,10 +584,10 @@ fn watched(app: App, record: Record, mut over: watch::Receiver<()>) {
                 () = tokio::time::sleep(look) => {}
             }
         }
-        if let Err(why) = end(&app, &record.handoff_id, End::Expired).await
+        if let Err(why) = end(&app, &record.handoff_id, End::Expired, None).await
             && why.status().is_server_error()
         {
-            again(app, record.handoff_id, End::Expired);
+            again(app, record.handoff_id, End::Expired, None);
         }
     });
 }
@@ -590,8 +613,8 @@ pub async fn recover(app: &App) {
             Some(how) if !record.told => {
                 let (app, id) = (app.clone(), record.handoff_id);
                 tokio::spawn(async move {
-                    // What the end was is written: this only tells it.
-                    let _ = end(&app, &id, how).await;
+                    // What the end was, and whose, is written: this only tells it.
+                    let _ = end(&app, &id, how, None).await;
                 });
             }
             Some(_) if record.resolved_at_ms.is_some_and(|at| at < now - KEPT_MS) => {

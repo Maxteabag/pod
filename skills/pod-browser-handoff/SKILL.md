@@ -75,8 +75,10 @@ pod-admin browser-handoff wait bh_... --timeout 300
 
 - exit `0`: the user pressed Done. Look at the page to see what they did; Done
   means they are finished, not that it worked.
-- exit `3`: they cancelled, or the time ran out. Do not open it again at once.
-  Say what is blocked and let them choose.
+- exit `3`: it was cancelled, or the time ran out. Do not open it again at once.
+  Say what is blocked and let them choose. On a Host with contract 343,
+  `cancelled_by` in the JSON is `user` or the agent that did it (`agent:<session>`):
+  another agent's cancel is not the user's no.
 - exit `4`: your `--timeout` passed first. The handoff may still be open. Without
   `--timeout` it waits for as long as the card stands.
 - exit `5`: they came, and your browser was not there. See below.
@@ -90,11 +92,29 @@ your browser has closed, and you get a message. Start the browser again at the
 page that needs them, show it at **the same port**, and tell them it is ready.
 The same card works again; do not make another one.
 
+## Cancel a card nobody needs any more
+
+On a Host with `agent_browser_handoff_cancel` (contract 343) that no organization
+manages, you can cancel from your own turn:
+
+```bash
+pod-admin browser-handoff cancel bh_...
+```
+
+Do it when the step is no longer needed: you got past the gate another way, or
+the task was dropped. It closes the browser for a user who is in it at that
+moment, so don't cancel while they may be working there, and don't cancel only
+to make a new card. You get no message about your own cancel.
+
+You can cancel another agent's handoff too, if the user asks for it or that agent
+does; it is told that you did it. A private agent's that you may not read is
+refused (`bound_conversation`). On an older Host only the user can cancel.
+
 ## Afterwards
 
 Carry on in the same browser; its session and cookies are as the user left them.
 Stop the VNC server when no handoff needs it. Never ask what they typed, and
 don't read, log or photograph the page while they are typing in it.
 
-Only the user can open the browser, press Done or Cancel. The same is refused to
-an agent's own token.
+Only the user can open the live browser, work in it or press Done. All three are
+refused to an agent (`owner_only`), with or without a verified turn.

@@ -5,6 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // `POST /browser-handoffs/{id}/cancel` by an agent in its own name, and `cancelled_by`.
+    ("agent_browser_handoff_cancel", 343),
     // The rest of the owner's settings and actions, by an agent in its own name: an intention's
     // action, a Live Agent's switch, dismiss and undo, what another agent made, managed speech.
     ("agent_all_settings", 342),

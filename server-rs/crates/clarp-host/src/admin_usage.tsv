@@ -135,9 +135,10 @@ chats show	--session	usage: pod-admin chats show [-h] [--session SESSION] chat_i
 chats new	--session --when	usage: pod-admin chats new [-h] [--session SESSION] [--compacted] [--when {now,turn_end}]
 chats restore	--session --when	usage: pod-admin chats restore [-h] [--session SESSION] [--when {now,turn_end}] chat_id
 chats delete	--session	usage: pod-admin chats delete [-h] [--session SESSION] chat_id
-browser-handoff		usage: pod-admin browser-handoff [-h] {create,wait} ...
+browser-handoff		usage: pod-admin browser-handoff [-h] {create,wait,cancel} ...
 browser-handoff create	--session --title --reason --vnc-port --vnc-host --expires-in	usage: pod-admin browser-handoff create [-h] [--session SESSION] --title TITLE --reason REASON --vnc-port PORT [--vnc-host {127.0.0.1,::1}] [--expires-in SECONDS]
 browser-handoff wait	--timeout	usage: pod-admin browser-handoff wait [-h] [--timeout SECONDS] handoff_id
+browser-handoff cancel		usage: pod-admin browser-handoff cancel [-h] handoff_id
 decision		usage: pod-admin decision [-h] {answer,snooze} ...
 decision answer	--revision --answer	usage: pod-admin decision answer [-h] --revision N (--accept | --reject | --answer JSON) decision_id
 decision snooze	--minutes --until-ms	usage: pod-admin decision snooze [-h] (--minutes N | --until-ms MS | --clear) decision_id

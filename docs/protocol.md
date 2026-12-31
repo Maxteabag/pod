@@ -4953,7 +4953,8 @@ often.
 | `GET /browser-handoffs/{id}` | agent or owner | the handoff |
 | `POST /browser-handoffs/{id}/ticket` | owner | `{ticket, expires_at_ms, ws_path}` |
 | `GET /browser-handoffs/{id}/ws` | owner | WebSocket |
-| `POST /browser-handoffs/{id}/done`, `/cancel` | owner | the handoff, ended |
+| `POST /browser-handoffs/{id}/done` | owner | the handoff, ended |
+| `POST /browser-handoffs/{id}/cancel` | owner; from Host 343 a verified agent | the handoff, ended |
 
 The body of the first is `{session, title, reason, vnc_port, vnc_host?,
 expires_in_secs?}`. `vnc_host` is `127.0.0.1` (the default) or `::1`, and nothing
@@ -4961,10 +4962,19 @@ else: any other address is `400`. `vnc_port` is 1024 or higher.
 `expires_in_secs` is 30 to 3600, and 3600 when left out: people come to such a card
 half an hour later and more. A handoff is
 `{handoff_id, artifact_id, session, title, reason, status, created_at_ms,
-expires_at_ms, resolved_at_ms, ws_path}`; it never names the VNC address.
+expires_at_ms, resolved_at_ms, cancelled_by, ws_path}`; it never names the VNC address.
 
 "Owner" is the administrator or a device with full access. An agent's token, and
-any request with an agent's turn beside it, gets `403` for the last four.
+any request with an agent's turn beside it, gets `403 owner_only` for the ticket, the
+socket and `done`.
+
+**An agent's cancel** (feature `agent_browser_handoff_cancel`, Host 343; before, `403
+owner_only`). An agent cancels in its own name: with the proof of its turn (`403
+verified_turn_required` without it), on a Host that no organization manages (`403
+organization_managed`), and only a handoff of an agent it may read (`403
+bound_conversation`). `cancelled_by` is `agent:<session>` then, `user` where the owner
+cancelled, and `null` while the handoff is open or when it ended otherwise. `status` is
+`cancelled` in both cases, so a client that does not read `cancelled_by` needs no change.
 
 **The card.** The Host makes an artifact of type `browser_handoff` in the agent's
 chat, with `{handoff_id, title, reason, status, expires_at_ms, ws_path}` as its
@@ -4973,7 +4983,8 @@ chat, with `{handoff_id, title, reason, status, expires_at_ms, ws_path}` as its
 there is no `payload`. Only the Host makes or changes artifacts of this type
 (`409` otherwise). When the handoff ends, `payload.status` becomes `done`, `cancelled`
 or `expired` and the artifact's own `status` `completed`, `cancelled` or
-`expired`, with the usual `artifact-updated` event.
+`expired`, with the usual `artifact-updated` event. From Host 343 the `payload` of a
+cancelled one has `cancelled_by` too.
 
 **The socket.** Binary frames carry the bytes of the RFB protocol as they are, in
 both directions; frame borders mean nothing. Several clients may look at once. A
@@ -4996,13 +5007,16 @@ to try again.
 **The end.** `done`, `cancel` or the time running out closes every socket (code
 1000) and its VNC connection at once, and everything but `GET` answers `410` from
 then on. Repeating the same end answers as it did the first time. The agent is
-told in its conversation, as with an answered question.
+told in its conversation, as with an answered question. Where another agent cancelled,
+that message names it and says that the user did not; an agent that cancelled its own
+handoff gets none.
 
 An agent uses `pod-admin browser-handoff create --session S --title T --reason R
 --vnc-port P [--expires-in 3600]` and `pod-admin browser-handoff wait <id>
 [--timeout 300]`, which exits 0 on done, 3 on cancelled or expired, 4 when its own
 time is up (without `--timeout` it waits as long as the handoff stands) and 5 when
-the owner came and the browser was gone.
+the owner came and the browser was gone. `pod-admin browser-handoff cancel <id>` (Host
+343) cancels one and prints it.
 
 ## Conversation branches
 
@@ -5130,6 +5144,8 @@ what it leaves behind names the agent wherever the record has a field for it.
       own, and nobody else changes a private agent's.
     - Managed speech, which spends the owner's Audio Central allowance: choosing it in
       `POST /tts/providers`, its previews, transcribing with it, and a spoken answer to a send.
+  - From Host 343 (feature `agent_browser_handoff_cancel`): `POST /browser-handoffs/{id}/cancel`, which
+    leaves `cancelled_by: "agent:<session>"` ([Browser handoffs](#browser-handoffs)).
 - **Agents**: whether coordination between agents is shown (`POST /coordination-settings`,
   `/agent-coordination`), a chat's view, the settings of sends and lanes, `GET /modules`, `GET /modules/{id}`, `GET /proactive-audit`, and as before the name, mute,
   snooze, model, tools (`/agent-mcp`), proactive and notification choices of an agent, its saved chats,
@@ -5142,14 +5158,13 @@ what it leaves behind names the agent wherever the record has a field for it.
 - **Closed to agents**:
   - who may read a private agent, and what cannot say whose words it serves while one exists;
   - the user's own word: the words of a recording's Live Agent (`pauses`) and the `confirm` of what it cannot
-    take back, waiving a criterion of a goal, and the live view of a browser handed to the user with its Done
-    and Cancel;
+    take back, waiving a criterion of a goal, and the live view of a browser handed to the user with its Done;
   - what only a device can say of itself: `/e2e/device-key`, the socket of a ringing phone
     (`/calls/ring/live`), a call's `/call-thinking/sessions*`, `/application-activity` and registering for
     pushes.
 
 The commands are `pod-admin agent {branch,rename,mute,snooze,archived,cost,diff,tools,proactive}`,
-`artifact-export`, `audio-central`, `backup`, `bridge`, `chats`, `coordination`, `decision {answer,snooze}`,
+`artifact-export`, `audio-central`, `backup`, `bridge`, `browser-handoff cancel`, `chats`, `coordination`, `decision {answer,snooze}`,
 `host-activity`, `lockdown`, `modules`, `notifications`, `oracle meta-key`, `pair`, `peers`,
 `persona {list,edit,delete}`, `picture delete`, `playback-history`, `playback-report`, `proactive`,
 `recording delete`, `schedule edit`, and `pod-agent-artifacts library`. Each asks its route in the

@@ -166,7 +166,16 @@ pub fn carry_out(
             artifact_id,
             handoff_id,
             end,
-        } => return handoff_ended(actor, record, artifact_id, handoff_id, *end, outs, now),
+            cancelled_by,
+        } => {
+            let ended = HandoffEnd {
+                artifact_id,
+                handoff_id,
+                end: *end,
+                cancelled_by: cancelled_by.as_deref(),
+            };
+            return handoff_ended(actor, record, ended, outs, now);
+        }
         _ => {}
     }
     let maker = Maker {
@@ -514,19 +523,36 @@ pub fn carry_out(
     })
 }
 
+/// How a live browser ended, and whose card it is.
+struct HandoffEnd<'a> {
+    artifact_id: &'a str,
+    handoff_id: &'a str,
+    end: browser_handoffs::End,
+    /// The agent that cancelled it, where the user did not.
+    cancelled_by: Option<&'a str>,
+}
+
 /// Ends the card of a live browser and tells its agent, in one write: an agent that waits for its
 /// user is never left with a card that is over and no word of it, whatever stops the Host between
-/// the two. Asked again it changes nothing and tells nothing.
+/// the two. Asked again it changes nothing and tells nothing. An agent that cancelled its own
+/// handoff knows that it did, and is not told.
 fn handoff_ended(
     actor: &mut Actor,
     record: &AgentRecord,
-    artifact_id: &str,
-    handoff_id: &str,
-    end: browser_handoffs::End,
+    ended: HandoffEnd,
     mut outs: Vec<Outputs>,
     now: i64,
 ) -> Result<Carried, ActorError> {
-    let (card, changed) = match actor.artifacts().handoff_ended(artifact_id, end, now) {
+    let HandoffEnd {
+        artifact_id,
+        handoff_id,
+        end,
+        cancelled_by,
+    } = ended;
+    let planned = actor
+        .artifacts()
+        .handoff_ended(artifact_id, end, cancelled_by, now);
+    let (card, changed) = match planned {
         Ok(ended) => ended,
         Err(refused) => {
             return Ok(Carried {
@@ -538,13 +564,15 @@ fn handoff_ended(
     };
     if changed {
         let all = [card.clone()];
+        let agent = cancelled_by.map(|by| by.strip_prefix("agent:").unwrap_or(by));
+        let its_own = agent == Some(record.session.as_str());
         // An agent that moved to another Host is spoken to there; its card here still ends.
-        if actor.moved().is_some() {
+        if its_own || actor.moved().is_some() {
             outs.push(actor.keep(&kept(&all), now)?);
         } else {
             let message = Message {
                 id: format!("browser-handoff-{handoff_id}"),
-                text: end.prompt(&card.title, handoff_id),
+                text: end.prompt(&card.title, handoff_id, agent),
                 origin: Origin::Trigger {
                     name: "automation".to_string(),
                 },
@@ -553,8 +581,9 @@ fn handoff_ended(
                 client: None,
                 ..Message::default()
             };
-            // The user's own word goes ahead of what else waits, as an approval does.
-            let (admission, user_word) = if end.by_the_user() {
+            // The user's own word goes ahead of what else waits, as an approval does. An agent's
+            // cancel is not that word.
+            let (admission, user_word) = if end.by_the_user() && agent.is_none() {
                 (Admission::Queue, true)
             } else {
                 (Admission::Background, false)

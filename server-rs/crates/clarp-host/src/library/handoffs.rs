@@ -34,17 +34,20 @@ pub(crate) async fn publish_handoff(
     ask_agent(member, want).await.map(|_| ())
 }
 
-/// Ends that card and tells its agent, once.
+/// Ends that card and tells its agent, once. `cancelled_by`: the agent that cancelled it, where
+/// the user did not.
 pub(crate) async fn end_handoff(
     member: &Member,
     artifact_id: &str,
     handoff_id: &str,
     end: browser_handoffs::End,
+    cancelled_by: Option<&str>,
 ) -> Result<Result<Done, Refused>, crate::agent::Unavailable> {
     let want = Want::EndHandoff {
         artifact_id: artifact_id.to_owned(),
         handoff_id: handoff_id.to_owned(),
         end,
+        cancelled_by: cancelled_by.map(str::to_owned),
     };
     member.agent.artifact(want).await
 }

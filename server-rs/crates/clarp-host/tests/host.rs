@@ -73,6 +73,8 @@ mod bound_privacy;
 mod bounded_close;
 #[path = "host/browser_handoff.rs"]
 mod browser_handoff;
+#[path = "host/browser_handoff_cancel.rs"]
+mod browser_handoff_cancel;
 #[path = "host/call_hangup_drain.rs"]
 mod call_hangup_drain;
 #[path = "host/call_live_thinking.rs"]

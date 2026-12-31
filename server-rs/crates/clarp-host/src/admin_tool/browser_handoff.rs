@@ -1,9 +1,11 @@
-//! `pod-admin browser-handoff`: an agent shows its private browser to its user, and waits for them.
+//! `pod-admin browser-handoff`: an agent shows its private browser to its user, waits for them, or
+//! takes the card back.
 //!
-//! Its `create` is the route the Host has for it (`POST /browser-handoffs`), asked in the agent's
-//! own name; its `wait` answers when the user is done, as `pod-agent-artifacts wait` does for a
-//! question: exit 0 when they said Done, 3 when it ended without it, 4 when the wait's own time is
-//! up and the handoff may still be open, 5 when they came and the browser was not there.
+//! Its `create` and `cancel` are the routes the Host has for them (`POST /browser-handoffs` and
+//! `/browser-handoffs/{id}/cancel`), asked in the agent's own name; its `wait` answers when the user
+//! is done, as `pod-agent-artifacts wait` does for a question: exit 0 when they said Done, 3 when it
+//! ended without it, 4 when the wait's own time is up and the handoff may still be open, 5 when they
+//! came and the browser was not there.
 
 use axum::http::Method;
 use clarp_backend::SESSION_ENV;
@@ -12,7 +14,7 @@ use serde_json::{Map, Value, json};
 use super::{left_out, misread, refused_by_host, shown, usage_of};
 use crate::artifact_tool::{Parsed, parse};
 use crate::browser_handoff::{Status, is_gone, record};
-use crate::edge::{App, own_ask};
+use crate::edge::{App, own_ask, path_segment};
 use crate::tools::{ToolAnswer, ToolCall};
 
 /// How often a tool that waits asks again.
@@ -27,6 +29,7 @@ pub(super) async fn run(
     match rest.split_first() {
         Some((command, rest)) if command == "create" => create(app, call, rest, owner_token).await,
         Some((command, rest)) if command == "wait" => wait(app, call, rest).await,
+        Some((command, rest)) if command == "cancel" => cancel(app, call, rest, owner_token).await,
         _ => {
             let line = usage_of("browser-handoff").map_or("", |(_, line)| line);
             ToolAnswer::said(2, line)
@@ -86,6 +89,21 @@ async fn create(app: &App, call: &ToolCall, rest: &[String], owner_token: bool) 
     let path = "/browser-handoffs";
     let (status, answer) = own_ask(app, call, owner_token, Method::POST, path, Some(body)).await;
     if status == 201 {
+        shown(&answer)
+    } else {
+        refused_by_host(status, &answer)
+    }
+}
+
+async fn cancel(app: &App, call: &ToolCall, rest: &[String], owner_token: bool) -> ToolAnswer {
+    let handoff_id = match parse(rest, &[], &[], &["handoff_id"]) {
+        Ok(parsed) => parsed.positional[0].clone(),
+        Err(why) => return misread("browser-handoff cancel", "handoff_id", &why),
+    };
+    let path = format!("/browser-handoffs/{}/cancel", path_segment(&handoff_id));
+    let body = Some(json!({}));
+    let (status, answer) = own_ask(app, call, owner_token, Method::POST, &path, body).await;
+    if status == 200 {
         shown(&answer)
     } else {
         refused_by_host(status, &answer)

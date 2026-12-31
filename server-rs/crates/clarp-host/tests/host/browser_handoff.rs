@@ -11,15 +11,15 @@ const BANNER: &[u8] = b"RFB 003.008\n";
 
 /// A VNC server as far as the Host knows one: it greets who connects, and says back in upper case
 /// what it is told, so that both directions are seen to be carried.
-struct Screen {
-    port: u16,
+pub(super) struct Screen {
+    pub(super) port: u16,
     /// How many are connected now.
     watched: Arc<AtomicU64>,
     stopped: Arc<AtomicBool>,
 }
 
 impl Screen {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self::at(0)
     }
 
@@ -61,7 +61,7 @@ impl Screen {
         }
     }
 
-    fn watched_by(&self, count: u64) {
+    pub(super) fn watched_by(&self, count: u64) {
         wait_for(&format!("{count} to look at the browser"), || {
             self.watched.load(Ordering::SeqCst) == count
         });
@@ -75,7 +75,7 @@ impl Drop for Screen {
     }
 }
 
-fn wanted(session: &str, port: u16) -> Value {
+pub(super) fn wanted(session: &str, port: u16) -> Value {
     json!({ "session": session, "title": "Pass the human check", "reason": "Tick the box", "vnc_port": port })
 }
 
@@ -88,7 +88,7 @@ fn handed(host: &Host, session: &str, port: u16) -> Value {
     made
 }
 
-fn id_of(made: &Value) -> &str {
+pub(super) fn id_of(made: &Value) -> &str {
     made["handoff_id"].as_str().unwrap()
 }
 
@@ -104,7 +104,7 @@ fn hears(socket: &mut Door, wanted: &[u8]) {
 }
 
 /// A look at the browser: the greeting comes through, and what is typed goes and comes back.
-fn works(socket: &mut Door) {
+pub(super) fn works(socket: &mut Door) {
     hears(socket, BANNER);
     let typed = tungstenite::Message::Binary(b"a click".to_vec().into());
     socket.send(typed).unwrap();
@@ -112,7 +112,7 @@ fn works(socket: &mut Door) {
 }
 
 /// Reads a socket to its end: the code it was closed with.
-fn closed(mut socket: Door) -> Option<u16> {
+pub(super) fn closed(mut socket: Door) -> Option<u16> {
     let mut code = None;
     loop {
         match socket.read() {
@@ -123,7 +123,7 @@ fn closed(mut socket: Door) -> Option<u16> {
     }
 }
 
-fn card(host: &Host, made: &Value) -> Value {
+pub(super) fn card(host: &Host, made: &Value) -> Value {
     let session = made["session"].as_str().unwrap();
     let listed = host.get(&format!("/artifacts?session={session}"));
     let cards = listed["artifacts"].as_array().unwrap();
@@ -134,7 +134,7 @@ fn card(host: &Host, made: &Value) -> Value {
 }
 
 /// How often the agent was told of this handoff.
-fn told(host: &Host, made: &Value) -> Vec<String> {
+pub(super) fn told(host: &Host, made: &Value) -> Vec<String> {
     let session = made["session"].as_str().unwrap();
     let said = host.conversation(session).into_iter();
     said.filter(|(role, text)| {
