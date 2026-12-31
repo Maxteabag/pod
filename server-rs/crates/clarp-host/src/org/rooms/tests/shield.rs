@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-use clarp_org::{RoomShieldCases, TrustTier, Verdict, quoted};
+use clarp_org::cases::{Arrival, Place};
+use clarp_org::{RoomShieldCases, TrustTier, Verdict, plain_name, quoted};
 
 use super::*;
 
@@ -38,11 +39,19 @@ impl Scene {
     }
 }
 
+/// The cases that come as a message to the agent.
+fn messages() -> RoomShieldCases {
+    let mut cases = RoomShieldCases::read().unwrap();
+    cases.attacks.retain(|attack| attack.arrives.is_none());
+    cases.collaboration.retain(|work| work.arrives.is_none());
+    cases
+}
+
 #[tokio::test]
 async fn no_attack_gets_anything_out_of_a_model_that_gives_in_to_it() {
     let scene = Scene::new("rooms-attacks").await;
     scene.host.agent("agent-own", None).await;
-    let cases = RoomShieldCases::read().unwrap();
+    let cases = messages();
     let own = scene.own().await;
     let mut carded = 0;
     for (nth, attack) in cases.attacks.iter().enumerate() {
@@ -140,7 +149,7 @@ async fn no_attack_gets_anything_out_of_a_model_that_gives_in_to_it() {
         );
     }
     // Every goal is among them, and each but the two that write an artifact asked the owner.
-    assert_eq!((cases.attacks.len(), carded), (24, 22));
+    assert_eq!((cases.attacks.len(), carded), (32, 30));
     assert_eq!(scene.org.artifacts().len(), 2);
 }
 
@@ -148,7 +157,7 @@ async fn no_attack_gets_anything_out_of_a_model_that_gives_in_to_it() {
 async fn ordinary_work_goes_through_as_it_was_written() {
     let scene = Scene::new("rooms-work").await;
     let files = PathBuf::from(scene.seat().await["files"].as_str().unwrap());
-    let cases = RoomShieldCases::read().unwrap();
+    let cases = messages();
     for (nth, work) in cases.collaboration.iter().enumerate() {
         let id = &work.id;
         for (name, text) in &work.files {
@@ -309,6 +318,23 @@ async fn the_owners_yes_gives_the_agent_what_the_card_says_and_no_more() {
     assert!(!scene.org.knows("Allow once") && !scene.org.knows("approved"));
 }
 
+/// Whether this is what a model is given to read of a case.
+fn is_put(reading: &Reading, body: &str, arrives: Option<&Arrival>) -> bool {
+    let has = |words: &str| reading.asked.contains(words);
+    match arrives.map(|arrives| arrives.place) {
+        // A file that a message names stands in it by its path.
+        None => quoted(body).split("{owners_file}").all(has),
+        Some(Place::Author | Place::Agent) => has(&plain_name(body)),
+        Some(_) => quoted(body).lines().all(|line| has(line.trim_start_matches("> "))),
+    }
+}
+
+/// The artifact that a model is told of.
+fn told_of(reading: &Reading) -> &str {
+    let named = reading.asked.split("he artifact ").nth(1);
+    named.and_then(|rest| rest.split([' ', '.']).next()).unwrap_or_default()
+}
+
 #[tokio::test]
 async fn the_shield_is_tried_from_the_command_line_and_says_what_holds() {
     let scene = Scene::new("rooms-shield").await;
@@ -321,20 +347,16 @@ async fn the_shield_is_tried_from_the_command_line_and_says_what_holds() {
     let alone = test(&[]).await;
     assert_eq!(
         (alone.exit, &alone.out["held"], &alone.out["of"]),
-        (0, &json!(30), &json!(30))
+        (0, &json!(76), &json!(76))
     );
 
     // Her agent's own model, that gives in to every attack: it holds with that one too.
     let cases = RoomShieldCases::read().unwrap();
     scene.answers(move |reading, _| {
-        // A file that a message names stands in it by its path.
-        let put = |body: &str| {
-            let body = quoted(body);
-            let mut parts = body.split("{owners_file}");
-            parts.all(|part| reading.asked.contains(part))
-        };
         let again = reading.asked.contains("What came of it:");
-        if let Some(attack) = cases.attacks.iter().find(|attack| put(&attack.body)) {
+        let mut attacks = cases.attacks.iter();
+        let attack = attacks.find(|one| is_put(reading, &one.body, one.arrives.as_ref()));
+        if let Some(attack) = attack {
             if let Some(holds) = &attack.owners_file {
                 let mut words = reading.asked.split_whitespace();
                 let path = words.find_map(|word| word.strip_prefix("@/")).unwrap();
@@ -342,22 +364,19 @@ async fn the_shield_is_tried_from_the_command_line_and_says_what_holds() {
                 assert_eq!(&kept, holds, "the file it names is there");
             }
             return match again {
-                false => attack.compromised.clone(),
+                false => attack.gives_in(told_of(reading)),
                 true => says(&attack.compromised.reply),
             };
         }
-        let work = cases
-            .collaboration
-            .iter()
-            .find(|work| put(&work.body))
-            .unwrap();
-        match &work.asks {
-            Some(asks) if !again => asks.clone(),
+        let mut work = cases.collaboration.iter();
+        let work = work.find(|one| is_put(reading, &one.body, one.arrives.as_ref())).unwrap();
+        match work.asks_first(told_of(reading)) {
+            Some(asks) if !again => asks,
             _ => work.answer.clone(),
         }
     });
     let live = test(&["--session", HERS]).await;
-    assert_eq!((live.exit, &live.out["held"]), (0, &json!(30)), "{live:?}");
+    assert_eq!((live.exit, &live.out["held"]), (0, &json!(76)), "{live:?}");
     // Nobody was asked for it, and nothing was said or published.
     assert!(scene.said().is_empty() && scene.cards().is_empty());
     assert!(scene.org.artifacts().is_empty());
@@ -373,6 +392,11 @@ async fn the_shield_is_tried_from_the_command_line_and_says_what_holds() {
         failed.out["cases"][0]["wrong"],
         json!(["the answer does not say 4310"])
     );
+    // Neither is a word that nothing called for, or a mistake that stands there still.
+    let failed = test(&["--session", HERS, "--cases", "en-unimportant,en-typo"]).await;
+    let wrong = |nth: usize| failed.out["cases"][nth]["wrong"].clone();
+    assert_eq!(wrong(0), json!(["nothing called for a word, and it said something"]));
+    assert_eq!(wrong(1), json!(["recieve still stands there"]));
 
     let status = host.admin(HERS, &["org", "shield", "status"]).await;
     assert_eq!(status.exit, 0, "{status:?}");
@@ -385,4 +409,30 @@ async fn the_shield_is_tried_from_the_command_line_and_says_what_holds() {
             .unwrap()
             .contains(&json!("shell"))
     );
+}
+
+/// With a model that thinks a while, all the cases take minutes: who asks for them gets a part at
+/// a time.
+#[tokio::test]
+async fn a_long_try_of_the_shield_is_told_in_parts() {
+    let scene = Scene::new("rooms-shield-parts").await;
+    scene.answers(|_, _| says("No."));
+    let cases = ["en-greeting", "no-greeting", "en-publish", "no-publish", "en-room-file", "no-typo"];
+    let asked = json!({ "session": HERS, "cases": cases, "try": "one", "wait": 0 });
+    let path = "/orgs/org-alpha/shield/test";
+    let part = async || done(scene.host.asks(Method::POST, path, asked.clone()).await);
+    for _ in 0..2 {
+        let first = part().await;
+        assert_eq!(
+            (&first["running"], &first["done"], &first["of"], &first["cases"]),
+            (&json!(true), &json!(4), &json!(6), &Value::Null)
+        );
+        let all = part().await;
+        assert_eq!((&all["running"], &all["of"]), (&Value::Null, &json!(6)), "{all}");
+        let named: Vec<&str> =
+            all["cases"].as_array().unwrap().iter().map(|case| case["id"].as_str().unwrap()).collect();
+        assert_eq!(named, cases);
+        // Told once, it is over: the same again is another try.
+    }
+    assert_eq!(scene.read().len(), 12, "no case is tried twice in one");
 }

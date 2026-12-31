@@ -24,7 +24,7 @@ use crate::org::lately::Heard;
 use crate::org::listener::News;
 use crate::org::members::Membership;
 use crate::org::rooms;
-use crate::org::routes::beside;
+use crate::org::routes::{beside, org_of};
 use crate::org::server::OrgRefusal;
 use crate::org::who::{Asker, Wants};
 
@@ -56,7 +56,7 @@ pub(super) async fn changes(
     asker: Asker,
 ) -> Result<Json<Value>, ApiError> {
     asker.may(&app, Wants::Out(&org_id))?;
-    let org = app.org.reach(&org_id).ok_or_else(|| OrgRefusal::not_joined(&org_id))?;
+    let org = org_of(&app, &org_id)?;
     let mut watched = Watched {
         reads: Reads::of(&app, &asker, &org_id)?,
         app: &app,

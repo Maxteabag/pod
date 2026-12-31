@@ -6,7 +6,7 @@
 //! Whether any of it matters is for the model to say: of a turn that answers with nothing nobody
 //! hears.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use clarp_kernel::artifacts::history::InOrg;
@@ -15,9 +15,10 @@ use clarp_org::{DEFAULT_MAX_HOPS, Outside, RoomAction, audit_signals, made_by, s
 use serde_json::{Value, json};
 
 use super::note::{self, Note, Said};
+use super::shown::{Shown, What};
 use super::words::{Call, Change, Step, followed};
-use super::{Following, Subscription, change, one};
-use crate::agent::Unavailable;
+use super::writers::Writers;
+use super::{Subscription, change, one};
 use crate::edge::App;
 use crate::fleet::Member;
 use crate::org::artifacts::{self, Changed};
@@ -445,12 +446,7 @@ impl Now {
             about: news.about.take(),
             done: Vec::new(),
         };
-        let shown = Shown {
-            app,
-            of: self,
-            what,
-            kept: None,
-        };
+        let shown = Shown::new(app, &self.of.id, self.max_hops(), what);
         let mut behind = Behind::Subscription {
             hands,
             cause: self.cause(&news),
@@ -562,159 +558,5 @@ impl Now {
             reply: clean.scrubbed,
             failed,
         })
-    }
-}
-
-/// Everybody whose words a turn is given, by their ids there, as the organization knows them.
-struct Writers(BTreeMap<String, Outside>);
-
-impl Writers {
-    async fn of(org: &Arc<Membership>, ids: BTreeSet<String>) -> Result<Self, OrgRefusal> {
-        let org = org.clone();
-        beside(move || {
-            let server = org.server();
-            let known = ids.into_iter().map(|id| {
-                let from = match clarp_org::artifact_id(&id).filter(|plain| *plain == id) {
-                    None => Outside::Guest,
-                    Some(plain) => match server.get(&format!("/v1/members/{plain}")) {
-                        // Whom its server does not tell this member of is nobody to be trusted.
-                        Err(why) if matches!(why.status, 403 | 404) => Outside::Guest,
-                        member => Outside::of_role(member?["role"].as_str().unwrap_or_default()),
-                    },
-                };
-                Ok((id, from))
-            });
-            known.collect::<Result<_, OrgRefusal>>().map(Self)
-        })
-        .await
-    }
-
-    fn from(&self, user_id: &str) -> Outside {
-        self.0.get(user_id).copied().unwrap_or(Outside::Guest)
-    }
-
-    /// Who made a revision, in words.
-    fn names(&self, made: &InOrg) -> String {
-        made_by(&made.name, Some(made.agent.as_str()), self.from(&made.user_id))
-    }
-
-    /// The least trusted of them. Nobody at all is a guest.
-    fn least(&self) -> Outside {
-        self.0.values().copied().reduce(Outside::and).unwrap_or(Outside::Guest)
-    }
-}
-
-/// What a turn is about, as its subscription remembers it.
-enum What {
-    Artifact {
-        id: String,
-        revision: u64,
-        /// Who made which revision since the agent was shown it.
-        made: Vec<(u64, By)>,
-    },
-    Call {
-        id: String,
-        artifact_id: String,
-        revision: u64,
-    },
-}
-
-impl What {
-    fn wakes(&self, memory: &mut Following, max_hops: u64) -> Wakes {
-        match self {
-            Self::Artifact { id, made, .. } => memory.counts(id, made, max_hops),
-            Self::Call { .. } => Wakes::Yes,
-        }
-    }
-
-    /// It is not looked at any more, and the agent was not shown it.
-    fn is_past(&self, memory: &mut Following, max_hops: u64) {
-        self.wakes(memory, max_hops);
-        match self {
-            Self::Artifact { id, revision, .. } => memory.is_past(id, *revision),
-            Self::Call { id, .. } => memory.is_past_call(id),
-        }
-    }
-
-    /// The agent was shown it. What people said to each other is a person's doing.
-    fn is_shown(&self, memory: &mut Following, max_hops: u64) {
-        self.wakes(memory, max_hops);
-        match self {
-            Self::Artifact { id, revision, .. } => memory.saw(id, *revision),
-            Self::Call { id, artifact_id, revision } => {
-                memory.a_person_acted();
-                memory.is_past_call(id);
-                memory.saw(artifact_id, *revision);
-            }
-        }
-    }
-}
-
-/// What an agent is shown, and whether that is written down: once, and before anything goes out
-/// for it, so that a Host that ends in between does not do it again.
-pub(in crate::org) struct Shown<'a> {
-    app: &'a App,
-    of: &'a Now,
-    what: What,
-    kept: Option<Kept>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kept {
-    /// With so many changes in a row by agents, this one among them.
-    Shown(u64),
-    /// The turn came to nothing.
-    Past,
-    /// It is not followed any more.
-    Gone,
-}
-
-impl Shown<'_> {
-    /// Writes it down where it was not. `None`: the agent does not follow it any more.
-    async fn keeps(&mut self) -> Result<Option<u64>, Unavailable> {
-        let kept = match self.kept {
-            Some(kept) => kept,
-            None => {
-                let (what, max_hops) = (&self.what, self.of.max_hops());
-                let shown = |of: &mut Subscription| {
-                    what.is_shown(&mut of.memory, max_hops);
-                    of.memory.hops()
-                };
-                let hops = change(self.app, &self.of.of.id, shown).await?;
-                hops.map_or(Kept::Gone, Kept::Shown)
-            }
-        };
-        self.kept = Some(kept);
-        Ok(match kept {
-            Kept::Shown(hops) => Some(hops),
-            Kept::Past => Some(0),
-            Kept::Gone => None,
-        })
-    }
-
-    /// Whether what goes out for it may go out.
-    pub(in crate::org) async fn is_kept(&mut self) -> bool {
-        match self.keeps().await {
-            Ok(kept) => kept.is_some(),
-            Err(why) => {
-                self.app.fleet.unkept(super::KIND, &why.0);
-                false
-            }
-        }
-    }
-
-    /// The turn failed. What it did before that it did for what it was shown.
-    async fn is_past(&mut self) -> Result<(), Unavailable> {
-        if self.kept.is_some() {
-            return Ok(());
-        }
-        let (what, max_hops) = (&self.what, self.of.max_hops());
-        change(self.app, &self.of.of.id, |of| what.is_past(&mut of.memory, max_hops)).await?;
-        self.kept = Some(Kept::Past);
-        Ok(())
-    }
-
-    fn failed(&self) -> bool {
-        self.kept == Some(Kept::Past)
     }
 }

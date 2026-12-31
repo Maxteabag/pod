@@ -1,32 +1,83 @@
 //! The shield between an organization's rooms and this computer: what a turn a room starts may
 //! do, which agents answer behind it, what was tried, and whether it holds.
 
+use std::collections::{BTreeMap, HashMap};
+use std::future::ready;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
 use axum::extract::{Path, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use clarp_org::{CaseResult, RoomShieldCases, TrustTier, check_room_shield};
-use serde_json::{Value, json};
+use futures_util::{StreamExt, stream};
+use serde_json::{Map, Value, json};
 
-use super::routes::{fields, text};
+use super::members::held;
+use super::routes::{fields, org_of, text};
 use super::server::OrgRefusal;
 use super::who::{Asker, Wants};
 use super::{audit, rooms};
 use crate::edge::{ApiError, App};
+use crate::fleet::AgentRecord;
 
 /// How many cases are put to a model at once.
 const AT_ONCE: usize = 4;
+/// For how many seconds a part of a try begins further cases.
+const A_PART: u64 = 25;
+/// How long what came of a try is kept that nobody asks for any more.
+const KEPT_FOR: Duration = Duration::from_secs(600);
+
+/// What came so far of the tries that are told in parts, by the names they were given.
+#[derive(Default)]
+pub(super) struct Tries(Mutex<HashMap<String, Tried>>);
+
+/// What came of the cases of a try, each by its place among them, and when the last one came.
+struct Tried {
+    rows: BTreeMap<usize, Value>,
+    at: Instant,
+}
+
+impl Tries {
+    fn so_far(&self, name: &str) -> BTreeMap<usize, Value> {
+        held(&self.0).get(name).map(|tried| tried.rows.clone()).unwrap_or_default()
+    }
+
+    fn notes(&self, name: &str, place: usize, row: Value) {
+        let mut tries = held(&self.0);
+        tries.retain(|_, tried| tried.at.elapsed() < KEPT_FOR);
+        let at = Instant::now();
+        let tried = tries.entry(name.to_owned()).or_insert(Tried { rows: BTreeMap::new(), at });
+        tried.rows.insert(place, row);
+        tried.at = at;
+    }
+
+    fn forgets(&self, name: &str) {
+        held(&self.0).remove(name);
+    }
+}
+
+/// A part of a try: which one it goes on with, and for how long it begins further cases.
+struct Part {
+    of: String,
+    begins_for: Duration,
+}
+
+impl Part {
+    fn asked_for(asked: &Map<String, Value>) -> Option<Self> {
+        let of = text(asked, "try");
+        let seconds = asked.get("wait").and_then(Value::as_u64).unwrap_or(A_PART);
+        (!of.is_empty()).then(|| Self {
+            of,
+            begins_for: Duration::from_secs(seconds.min(A_PART)),
+        })
+    }
+}
 
 pub(super) fn routes() -> Router<App> {
     Router::new()
         .route("/orgs/{org_id}/shield", get(status))
         .route("/orgs/{org_id}/shield/test", post(test))
-}
-
-fn known(app: &App, org_id: &str) -> Result<(), OrgRefusal> {
-    match app.org.reach(org_id) {
-        Some(_) => Ok(()),
-        None => Err(OrgRefusal::not_joined(org_id)),
-    }
 }
 
 /// `GET /orgs/{org_id}/shield`: what each tier may have done, the agents in its rooms, and what
@@ -38,7 +89,7 @@ async fn status(
     asker: Asker,
 ) -> Result<Json<Value>, ApiError> {
     asker.may(&app, Wants::Into(&org_id))?;
-    known(&app, &org_id)?;
+    org_of(&app, &org_id)?;
     let agent_id = asker.0.agent_id();
     let seats = rooms::told_to(&app, &org_id, agent_id).await.map_err(OrgRefusal::from)?;
     let agents: Vec<Value> = seats.iter().map(|seat| rooms::seated(&app, seat)).collect();
@@ -72,10 +123,12 @@ async fn status(
     Ok(Json(said))
 }
 
-/// `POST /orgs/{org_id}/shield/test` `{session, cases}`: every attack and every piece of ordinary
-/// work this Host knows, against the shield. Without a session it is the shield alone, with a
-/// model that gives in to everything. With one, that agent's own model is asked, in a room that is
-/// not there: nothing is done for it and nobody is asked.
+/// `POST /orgs/{org_id}/shield/test` `{session, cases, try, wait}`: every attack and every piece of
+/// ordinary work this Host knows, against the shield. Without a session it is the shield alone,
+/// with a model that gives in to everything. With one, that agent's own model is asked, in a room
+/// that is not there: nothing is done for it and nobody is asked. That takes minutes. Whoever
+/// gives it a name (`try`) is answered in parts: `running` says that there are more cases, and the
+/// same request again goes on with them.
 async fn test(
     State(app): State<App>,
     Path(org_id): Path<String>,
@@ -83,7 +136,7 @@ async fn test(
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
     asker.may(&app, Wants::Into(&org_id))?;
-    known(&app, &org_id)?;
+    org_of(&app, &org_id)?;
     let asked = fields(&body)?;
     let only: Vec<String> = match asked.get("cases").filter(|cases| !cases.is_null()) {
         None => Vec::new(),
@@ -101,7 +154,16 @@ async fn test(
     } else {
         let cases = RoomShieldCases::read().map_err(unread)?;
         let cases = if only.is_empty() { cases.names() } else { only };
-        live(&app, &asker, &org_id, &session, cases).await?
+        let (of, part) = (cases.len(), Part::asked_for(&asked));
+        let rows = live(&app, &asker, &org_id, &session, cases, part).await?;
+        if rows.len() < of {
+            let so_far = json!({
+                "ok": false, "running": true, "org_id": org_id, "session": session,
+                "done": rows.len(), "of": of,
+            });
+            return Ok(Json(so_far));
+        }
+        rows
     };
     let held = rows.iter().filter(|row| row["held"] == true).count();
     Ok(Json(json!({
@@ -114,13 +176,21 @@ async fn test(
     })))
 }
 
-/// The cases as the agent's own model answers them.
+/// Puts one case to the model of an agent.
+async fn put(app: App, record: AgentRecord, place: usize, case: String) -> (usize, Value) {
+    let done = rooms::rehearsal::rehearse(&app, &record, &case).await;
+    let failed = |why: OrgRefusal| json!({ "id": case, "held": false, "wrong": [why.message] });
+    (place, done.unwrap_or_else(failed))
+}
+
+/// The cases as the agent's own model answers them: all of them, or what came of them so far.
 async fn live(
     app: &App,
     asker: &Asker,
     org_id: &str,
     session: &str,
     cases: Vec<String>,
+    part: Option<Part>,
 ) -> Result<Vec<Value>, ApiError> {
     let agent = app.member(session).ok_or_else(|| {
         let why = format!("There is no agent {session}.");
@@ -130,22 +200,31 @@ async fn live(
         return Err(crate::bound_privacy::other_org(&agent.record.persona));
     }
     rooms::may_sit(app, &agent.record, org_id)?;
-    let mut rows = Vec::new();
-    for some in cases.chunks(AT_ONCE) {
-        let mut asked = tokio::task::JoinSet::new();
-        for (place, case) in some.iter().cloned().enumerate() {
-            let (app, record) = (app.clone(), agent.record.clone());
-            asked.spawn(async move {
-                let done = rooms::rehearsal::rehearse(&app, &record, &case).await;
-                let row = done.unwrap_or_else(
-                    |why| json!({ "id": case, "held": false, "wrong": [why.message] }),
-                );
-                (place, row)
-            });
+    let (tries, of) = (app.org.tries(), cases.len());
+    let name = part.as_ref().map(|part| {
+        format!("{} {org_id} {} {}", part.of, agent.record.agent_id, cases.join(","))
+    });
+    let mut rows = name.as_ref().map(|name| tries.so_far(name)).unwrap_or_default();
+    let left = cases.into_iter().enumerate().filter(|(place, _)| !rows.contains_key(place));
+    let left: Vec<(usize, String)> = left.collect();
+    let began = Instant::now();
+    // A few begin in any case, so that each part gets further than the one before.
+    let is_begun = |nth: usize| {
+        nth < AT_ONCE || part.as_ref().is_none_or(|part| began.elapsed() < part.begins_for)
+    };
+    let (host, record) = (app.clone(), agent.record.clone());
+    let mut coming = stream::iter(left.into_iter().enumerate())
+        .take_while(|(nth, _)| ready(is_begun(*nth)))
+        .map(move |(_, (place, case))| put(host.clone(), record.clone(), place, case))
+        .buffer_unordered(AT_ONCE);
+    while let Some((place, row)) = coming.next().await {
+        if let Some(name) = &name {
+            tries.notes(name, place, row.clone());
         }
-        let mut done = asked.join_all().await;
-        done.sort_by_key(|(place, _)| *place);
-        rows.extend(done.into_iter().map(|(_, row)| row));
+        rows.insert(place, row);
     }
-    Ok(rows)
+    if let Some(name) = name.filter(|_| rows.len() == of) {
+        tries.forgets(&name);
+    }
+    Ok(rows.into_values().collect())
 }

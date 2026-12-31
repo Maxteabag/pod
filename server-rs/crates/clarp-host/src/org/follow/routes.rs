@@ -18,7 +18,7 @@ use crate::fleet::Member;
 use crate::org::artifacts;
 use crate::org::members::Membership;
 use crate::org::rooms;
-use crate::org::routes::{beside, fields, text};
+use crate::org::routes::{beside, fields, org_of, text};
 use crate::org::server::OrgRefusal;
 use crate::org::who::{Asker, Wants};
 
@@ -126,7 +126,7 @@ async fn subscribe(
     asker.may(&app, Wants::Out(&org_id))?;
     let asked = fields(&body)?;
     let agent = whom(&app, &asker, &text(&asked, "session"))?;
-    let org = app.org.reach(&org_id).ok_or_else(|| OrgRefusal::not_joined(&org_id))?;
+    let org = org_of(&app, &org_id)?;
     rooms::may_sit(&app, &agent.record, &org_id)?;
     let of = org.clone();
     if !beside(move || of.card()).await?.refs {

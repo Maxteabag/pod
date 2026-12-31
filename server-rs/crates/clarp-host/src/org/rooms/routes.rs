@@ -17,6 +17,7 @@ use super::{
 };
 use crate::edge::{ApiError, App};
 use crate::fleet::{AgentRecord, Member};
+use crate::org::artifacts;
 use crate::org::audit::{self, Entry};
 use crate::org::follow;
 use crate::org::members::Membership;
@@ -420,7 +421,8 @@ async fn leave(
 }
 
 /// `POST …/send` `{text, session, reply_to, mentions, artifacts}`: says something in a room. An
-/// agent says it as itself; the owner as themselves, or as an agent they name.
+/// agent says it as itself; the owner as themselves, or as an agent they name. The artifacts are
+/// named by the ids they have there or here.
 async fn send(
     State(app): State<App>,
     Path((org_id, room_id)): Path<(String, String)>,
@@ -455,6 +457,8 @@ async fn send(
         let org = reach(&app, &org_id)?;
         two::may_put_into(&app, &org, &room_id, &agent.record).await?;
     }
+    let shows = names(&asked, "artifacts")?;
+    let shows = artifacts::in_message(&app, &asker, (&org_id, &room_id), shows).await?;
     let clean = scrub_egress(&said);
     let mut mentions = turn::mentioned(&clean.scrubbed);
     for named in names(&asked, "mentions")? {
@@ -466,7 +470,7 @@ async fn send(
         "body": clean.scrubbed,
         "from_agent": agent.as_ref().map(|agent| agent.record.persona.as_str()),
         "mentions": mentions,
-        "artifacts": names(&asked, "artifacts")?,
+        "artifacts": shows,
     });
     let answers = text(&asked, "reply_to");
     let by_agent = agent.is_some();

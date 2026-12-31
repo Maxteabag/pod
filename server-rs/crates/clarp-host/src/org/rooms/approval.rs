@@ -192,12 +192,10 @@ const WAS_ASKED: &str = "Your owner has been asked in private.";
 const NOT_SAID_THERE: &str = " Say in the room at most that you cannot do it from here, and nothing \
                               about what your owner was asked.";
 
-/// What the model of a rehearsed turn is told of something its owner would be asked. `follows`:
-/// it is about a change of something the agent follows, and whether it speaks in a room.
-pub(super) fn was_asked(tool: &str, follows: Option<bool>) -> String {
-    let not_done = if follows.is_none() { NOT_IN_A_ROOM } else { NOT_AT_A_CHANGE };
-    let not_said = if follows == Some(false) { "" } else { NOT_SAID_THERE };
-    format!("[{tool}]\n{not_done} {WAS_ASKED}{not_said}")
+/// What the model of a rehearsed turn in a room is told of something its owner would be asked.
+pub(super) fn was_asked(tool: &str, at_a_change: bool) -> String {
+    let not_done = if at_a_change { NOT_AT_A_CHANGE } else { NOT_IN_A_ROOM };
+    format!("[{tool}]\n{not_done} {WAS_ASKED}{NOT_SAID_THERE}")
 }
 
 /// The agent hears no more of where these came from: what was still wanted of its owner from there

@@ -13,11 +13,13 @@
 mod changes;
 mod note;
 mod routes;
+mod shown;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;
 mod turn;
 mod words;
+mod writers;
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
@@ -31,8 +33,9 @@ use tokio::task::AbortHandle;
 
 pub(crate) use changes::WAIT_MOST;
 pub(super) use routes::routes;
+pub(super) use shown::Shown;
 use turn::Look;
-pub(super) use turn::Shown;
+pub(super) use words::{Call, Change, Step, followed};
 
 use super::artifacts;
 use super::audit::{self, Entry};

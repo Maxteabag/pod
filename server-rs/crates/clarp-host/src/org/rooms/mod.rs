@@ -31,7 +31,7 @@ pub(super) use stream::{AGAIN_LATEST, AGAIN_SOONEST, SILENT_MOST, look_again};
 pub(super) use turns::Pace;
 use turns::{ToAnswer, Turns};
 pub(crate) use two::LetIn;
-pub(super) use two::may_put_into;
+pub(super) use two::{is_between_two, may_put_into, other_of};
 
 use super::audit::{self, Entry};
 use super::follow;

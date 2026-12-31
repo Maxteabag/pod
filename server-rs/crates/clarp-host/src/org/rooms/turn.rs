@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use clarp_org::{
-    Capability, CapabilityProfile, Outside, OwnerRequest, RoomAction, Verdict, envelope, plain_name,
+    AChange, Capability, CapabilityProfile, Outside, OwnerRequest, RoomAction, Verdict, envelope, plain_name,
     scrub_egress,
 };
 use serde_json::json;
@@ -185,24 +185,18 @@ pub(in crate::org) enum Behind<'a> {
 impl Behind<'_> {
     /// What a turn that these words started may do here.
     fn may(&self, from: Outside) -> CapabilityProfile {
-        let (in_a_room, about_an_artifact) = match self {
-            Self::Room { .. } => return from.capabilities(),
-            Self::Subscription { hands, .. } => {
-                (hands.among.room_id.is_some(), hands.about.is_some())
-            }
-            Self::Rehearsal(rehearsal) => match rehearsal.follows {
-                None => return from.capabilities(),
-                Some(in_a_room) => (in_a_room, true),
-            },
+        let change = match self {
+            Self::Room { .. } => None,
+            Self::Subscription { hands, .. } => Some(AChange {
+                in_a_room: hands.among.room_id.is_some(),
+                can_be_written_in: hands.about.is_some(),
+            }),
+            Self::Rehearsal(rehearsal) => rehearsal.change(),
         };
-        let mut may = from.capabilities().following();
-        if !in_a_room {
-            may = may.without(Capability::RoomReply);
+        match change {
+            None => from.capabilities(),
+            Some(change) => from.capabilities().at_a_change(change),
         }
-        if !about_an_artifact {
-            may = may.without(Capability::ChangeOrgArtifact);
-        }
-        may
     }
 
     async fn carry_out(&mut self, action: RoomAction) -> String {

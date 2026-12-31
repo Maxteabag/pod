@@ -15,7 +15,7 @@ use crate::edge::App;
 use crate::fleet::AgentRecord;
 use crate::org::members::{Joined, Membership};
 use crate::org::routes::beside;
-use crate::org::server::OrgRefusal;
+use crate::org::server::{OrgRefusal, Server};
 
 /// What let an agent into a chat, and from where on it reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,6 +85,28 @@ fn is_ours(seat: &Value, joined: &Joined) -> bool {
         && joined.host_id.as_deref().is_none_or(here)
 }
 
+/// Who the other one of a chat between two people is, by their id. `None`: this room is no such
+/// chat, or this computer may not enter it. Blocks.
+pub(in crate::org) fn other_of(org: &Membership, room_id: &str) -> Result<Option<String>, OrgRefusal> {
+    if !org.card()?.dms {
+        return Ok(None);
+    }
+    let server = org.server();
+    let said = server.get("/v1/dms")?;
+    let unreadable = || OrgRefusal::unreadable(server.base());
+    let mut chats = said["dms"].as_array().ok_or_else(unreadable)?.iter();
+    let Some(chat) = chats.find(|chat| chat["room_id"] == room_id) else {
+        return Ok(None);
+    };
+    let other = chat["peer"]["user_id"].as_str().ok_or_else(unreadable)?;
+    Ok(Some(other.to_owned()))
+}
+
+/// Whether a room of this member's is a chat between two people. Blocks.
+pub(in crate::org) fn is_between_two(server: &Server, room_id: &str) -> Result<bool, OrgRefusal> {
+    Ok(stream::room(server, room_id)?.is_some_and(|room| is_chat(&room)))
+}
+
 /// What a chat is called to an agent in it. Its server calls it what the other one of the two is
 /// called.
 pub(super) fn called(room: &Value, joined: &Joined) -> Option<String> {
@@ -113,8 +135,7 @@ pub(in crate::org) async fn may_put_into(
         return Ok(());
     }
     let (server, id) = (org.server(), room_id.to_owned());
-    let room = beside(move || stream::room(&server, &id)).await?;
-    match room.is_some_and(|room| is_chat(&room)) {
+    match beside(move || is_between_two(&server, &id)).await? {
         true => Err(not_let_in()),
         // One that is not listed is refused by its server.
         false => Ok(()),

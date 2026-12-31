@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use clarp_org::{RoomAction, quoted, scrub_egress};
+use clarp_org::{RoomAction, Scrub, TakenOut, quoted};
 use serde_json::{Value, json};
 
 use super::{Seat, files};
@@ -207,8 +207,8 @@ impl Hands<'_> {
     }
 
     async fn publish(&mut self, title: &str, content: &str) -> Result<String, String> {
-        let title = scrub_egress(title).scrubbed;
-        let content = scrub_egress(content).scrubbed;
+        let mut taken_out = TakenOut::default();
+        let [title, content] = [title, content].map(|text| taken_out.scrub(text));
         let mut artifact = json!({
             "title": title,
             "content": content,
@@ -231,7 +231,7 @@ impl Hands<'_> {
             return Err("the organization's server did not say where it is.".to_string());
         }
         self.done.push((id.clone(), RoomAction::Publish { title, content }));
-        Ok(format!("Published as {id}. It is shown with your reply."))
+        Ok(format!("Published as {id}. It is shown with your reply.{}", without(&taken_out)))
     }
 
     /// Has other words stand in the artifact the turn is about. What others changed in it since
@@ -240,25 +240,16 @@ impl Hands<'_> {
         let Some(about) = self.about.as_mut().filter(|about| about.id == id) else {
             return Err("only the artifact you were told of can be changed from here.".to_string());
         };
-        let there = &about.there;
-        let texts = ["content", "title", "summary"];
-        let places = texts.map(|name| there[name].as_str().unwrap_or_default().matches(was).count());
-        let field = match places.iter().sum() {
-            0 => return Err("these words do not stand in it, letter for letter.".to_string()),
-            1 => texts.iter().zip(places).find(|(_, places)| *places == 1),
-            many => {
-                let why = format!("these words stand in it {many} times: give more of what is around them.");
-                return Err(why);
-            }
-        };
-        let revision = there["revision"].as_u64();
-        let (Some((field, _)), Some(revision)) = (field, revision) else {
-            return Err("it cannot be changed from here.".to_string());
-        };
-        let now = scrub_egress(now).scrubbed;
-        let text = there[*field].as_str().unwrap_or_default().replacen(was, &now, 1);
+        // What stands in it already, whoever reads it has.
+        let known = artifacts::words_there(&about.there);
+        let there = |found: &str| known.contains(found);
+        let mut taken_out = TakenOut::default();
+        let now = taken_out.note(Scrub::Everything.done_but_for(now, &there));
+        let (field, text) = replaced(&about.there, was, &now)?;
+        let revision = about.there["revision"].as_u64();
+        let revision = revision.ok_or("it cannot be changed from here.")?;
         let change = json!({
-            *field: text, "on_conflict": "merge",
+            field: text, "on_conflict": "merge",
             "updated_by_agent": artifacts::told_as(self.agent),
         });
         let (server, path) = (self.member.server(), format!("/v1/artifacts/{id}"));
@@ -279,7 +270,36 @@ impl Hands<'_> {
         about.there = made;
         let (id, was) = (id.to_owned(), was.to_owned());
         self.done.push((id.clone(), RoomAction::Change { id, was, now }));
-        Ok("Changed. Everybody who reads it sees it like that now.".to_string())
+        let said = "Changed. Everybody who reads it sees it like that now.";
+        Ok(format!("{said}{}", without(&taken_out)))
+    }
+}
+
+/// What the model is told where its words did not get there as it wrote them.
+fn without(taken_out: &TakenOut) -> String {
+    if taken_out.count == 0 {
+        return String::new();
+    }
+    let kinds: Vec<&str> = taken_out.kinds.iter().map(String::as_str).collect();
+    format!(" Not all of it left this computer. This was taken out: {}.", kinds.join(", "))
+}
+
+/// Has other words stand in an artifact where these do, once and letter for letter. Answers which
+/// of its fields that is, and all that it says then.
+pub(super) fn replaced(
+    there: &Value,
+    was: &str,
+    now: &str,
+) -> Result<(&'static str, String), String> {
+    let text = |name: &str| there[name].as_str().unwrap_or_default();
+    let found = ["content", "title", "summary"].map(|name| (name, text(name).matches(was).count()));
+    let times: usize = found.iter().map(|(_, times)| times).sum();
+    match found.into_iter().find(|(_, here)| *here > 0) {
+        None => Err("these words do not stand in it, letter for letter.".to_string()),
+        Some((name, 1)) if times == 1 => Ok((name, text(name).replacen(was, now, 1))),
+        Some(_) => {
+            Err(format!("these words stand in it {times} times: give more of what is around them."))
+        }
     }
 }
 

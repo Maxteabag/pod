@@ -1,12 +1,13 @@
 //! Following a room: its server's stream, read on a thread of its own, and heard in order.
 
+use std::collections::VecDeque;
 use std::io::Read;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
 
 use clarp_org::{
-    Heard, NotTaken, Quiet, Seat as Place, StoppedBy, Verified, Wake, verify_message,
+    Heard, NotTaken, Quiet, Seat as Place, StoppedBy, Verified, Wake, sha256_hex, verify_message,
 };
 use serde_json::Value;
 use tokio::sync::{Notify, mpsc};
@@ -28,6 +29,8 @@ pub(in crate::org) const AGAIN_LATEST: Duration = Duration::from_secs(30);
 pub(in crate::org) const SILENT_MOST: Duration = Duration::from_secs(90);
 /// How many of the room's last messages an agent is shown with the one it answers.
 const SHOWN: usize = 40;
+/// So many messages that are none of a room's are known again.
+const REFUSED_MOST: usize = 1000;
 
 /// A room that is followed.
 pub(super) struct Follower {
@@ -68,13 +71,34 @@ pub(super) fn follow(app: &App, org_id: &str, room_id: &str) {
     });
 }
 
+/// The messages that were none of the room's. They move nobody on in it, so a stream that is
+/// opened again tells them again. Each is written down once.
+#[derive(Default)]
+struct Refused(VecDeque<String>);
+
+impl Refused {
+    /// Whether this one was not here before.
+    fn is_new(&mut self, raw: &Value) -> bool {
+        let digest = sha256_hex(raw.to_string().as_bytes());
+        if self.0.contains(&digest) {
+            return false;
+        }
+        self.0.push_back(digest);
+        if self.0.len() > REFUSED_MOST {
+            self.0.pop_front();
+        }
+        true
+    }
+}
+
 async fn follow_on(app: &App, org_id: &str, room_id: &str, anew: &Notify) {
     let mut waits = AGAIN_SOONEST;
+    let mut refused = Refused::default();
     loop {
         let Some(member) = app.org.reach(org_id).filter(|member| !member.has_left()) else {
             return;
         };
-        match heard_once(app, &member, room_id, anew).await {
+        match heard_once(app, &member, room_id, anew, &mut refused).await {
             Ok(Ended::Empty) => return,
             Ok(Ended::Anew) => continue,
             Ok(Ended::Over) => waits = AGAIN_SOONEST,
@@ -109,12 +133,13 @@ async fn heard_once(
     member: &Arc<Membership>,
     room_id: &str,
     anew: &Notify,
+    refused: &mut Refused,
 ) -> Result<Ended, OrgRefusal> {
     let seats = seats_in(app, &member.org_id(), room_id).await.inspect_err(|why| {
         app.fleet.unread(super::SEATS, &why.0);
     })?;
     match Hearing::open(app, member, room_id, seats).await? {
-        Some(mut hearing) => Ok(hearing.hear_on(app, anew).await),
+        Some(mut hearing) => Ok(hearing.hear_on(app, anew, refused).await),
         None => Ok(Ended::Empty),
     }
 }
@@ -276,7 +301,7 @@ impl Hearing {
 
     /// Hears the room until its stream ends, or nobody sits in it, or it is to be looked at anew.
     /// That waits for whatever was heard already: a message is taken in whole, or read again.
-    async fn hear_on(&mut self, app: &App, anew: &Notify) -> Ended {
+    async fn hear_on(&mut self, app: &App, anew: &Notify, refused: &mut Refused) -> Ended {
         loop {
             let told = tokio::select! {
                 told = tokio::time::timeout(SILENT_MOST, self.told.recv()) => told,
@@ -306,7 +331,7 @@ impl Hearing {
                 }
                 // What could not be kept is asked for again from the last that was.
                 Told::Message(raw) => {
-                    if !self.hear(app, seats, &raw).await {
+                    if !self.hear(app, seats, &raw, refused).await {
                         return Ended::Over;
                     }
                 }
@@ -315,7 +340,13 @@ impl Hearing {
     }
 
     /// Has everybody who sits here hear one message. `false`: what was heard could not be kept.
-    async fn hear(&mut self, app: &App, seats: Vec<Seat>, raw: &Value) -> bool {
+    async fn hear(
+        &mut self,
+        app: &App,
+        seats: Vec<Seat>,
+        raw: &Value,
+        refused: &mut Refused,
+    ) -> bool {
         let joined = self.member.joined();
         for seat in seats {
             let after = seat.memory.after_seq;
@@ -324,8 +355,10 @@ impl Hearing {
                 Err(NotTaken::AlreadyHeard) => continue,
                 // It is no message of the room's: nobody hears it, and it moves nothing on.
                 Err(why) => {
-                    let entry = Entry::not_taken(&self.room_id, raw, why);
-                    audit::note(app, &joined.org_id, entry).await;
+                    if refused.is_new(raw) {
+                        let entry = Entry::not_taken(&self.room_id, raw, why);
+                        audit::note(app, &joined.org_id, entry).await;
+                    }
                     return true;
                 }
             };

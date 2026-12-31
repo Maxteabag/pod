@@ -3,6 +3,7 @@
 
 mod limits;
 mod rooms;
+mod shield;
 mod watching;
 
 use std::sync::mpsc::{Sender, channel};
@@ -471,6 +472,27 @@ async fn it_can_change_what_changed_and_publish_and_nothing_else() {
     assert!(!note.contains(KEY));
     // His last words in it are looked at too, and its own are no reason to look again.
     scene.reads(6).await;
+}
+
+/// It puts a line right in which somebody left how to reach them. That stays, nothing new of the
+/// kind gets there, and the model is told what did not.
+#[tokio::test]
+async fn it_corrects_a_line_with_an_address_in_it_and_adds_none() {
+    let scene = Scene::new("follow-contact").await;
+    let id = scene.org.publish("usr-bob", "org", "The plan", &plan("Friday"));
+    let about = id.clone();
+    scene.answers(move |_, before| match before {
+        0 => wants("change_org_artifact", &about, "Aks bob@example.test.",
+                   "Ask bob@example.test, not carol@example.test."),
+        _ => says("I corrected a word."),
+    });
+    scene.follows(json!({ "artifact_id": id })).await;
+    scene.org.revise("usr-bob", &id, "Aks bob@example.test.");
+    scene.noted(1).await;
+    let now = scene.org.artifact(&id).unwrap();
+    assert_eq!(now["content"], "Ask bob@example.test, not [REDACTED:EMAIL].");
+    let asked = scene.read()[1].asked.clone();
+    assert!(asked.contains("Not all of it left this computer. This was taken out: email_address."), "{asked}");
 }
 
 #[tokio::test]
