@@ -1,0 +1,29 @@
+# Run the organization in a container
+
+Build from the repository root. The build needs BuildKit, which current Docker uses by default.
+
+```bash
+docker build -f org-rs/deploy/Dockerfile -t pod-org-host:local .
+docker run -d --name pod-org-host --restart unless-stopped --stop-timeout 15 \
+  -p 127.0.0.1:8789:8789 -v pod_org_data:/data \
+  -e POD_ORG_NAME="My Organization" pod-org-host:local
+curl -fsS http://127.0.0.1:8789/healthz
+docker logs pod-org-host   # the first start prints BOOTSTRAP_TOKEN
+```
+
+Or use the [compose file](../deploy/docker-compose.yml). Terminate HTTPS in front of the port.
+
+| Variable | In the image | Meaning |
+| --- | --- | --- |
+| `POD_ORG_DATA` | `/data` | Data directory |
+| `POD_ORG_LISTEN` | `0.0.0.0:8789` | Address and port. The health check follows the port |
+| `POD_ORG_NAME` | unset | Organization name |
+| `POD_ORG_BOOTSTRAP_TOKEN` | unset | First owner's token. Set it to keep the token out of the log |
+
+## Data
+
+`/data` holds the SQLite database and its write-ahead log, the organization's signing key and uploaded files. The process runs as uid and gid 999, so a bind mount must be writable by them. Use a local disk and one container per directory. Network and object-store mounts, Cloud Storage FUSE among them, cannot give SQLite the locks it needs.
+
+To move an organization, stop it, copy the whole directory and start it in the new place. Never run both copies.
+
+An older image kept its data in `/var/lib/pod-org-host` and listened on 8787. Mount the same volume at `/data` and publish 8789.

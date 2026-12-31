@@ -34,18 +34,11 @@ services:
     container_name: pod-org-server
     restart: unless-stopped
     ports:
-      - "${POD_ORG_BIND:-127.0.0.1:8787}:8787"
+      - "${POD_ORG_BIND:-127.0.0.1:8787}:8789"
     volumes:
-      - pod_org_data:/var/lib/pod-org-host
-    command:
-      - serve
-      - --data
-      - /var/lib/pod-org-host
-      - --listen
-      - 0.0.0.0:8787
-      - --org-name
-      - ${POD_ORG_NAME:-Acme Enterprise}
+      - pod_org_data:/data
     environment:
+      POD_ORG_NAME: ${POD_ORG_NAME:-Acme Enterprise}
       POD_ORG_BOOTSTRAP_TOKEN: ${POD_ORG_BOOTSTRAP_TOKEN:?supply a private initial owner token}
       RUST_LOG: ${RUST_LOG:-info}
     networks:
@@ -53,7 +46,7 @@ services:
     security_opt:
       - no-new-privileges:true
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/healthz"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8789/healthz"]
       interval: 15s
       timeout: 3s
       retries: 3
@@ -111,7 +104,7 @@ services:
       - pod_host_user1_workspace:/workspace
     environment:
       POD_HOST_MODE: managed
-      POD_ORG_URL: http://pod-org-server:8787
+      POD_ORG_URL: http://pod-org-server:8789
       POD_ORG_HOST_TOKEN: ${PILOT_USER1_HOST_TOKEN:-replace-with-scoped-host-token}
       # Route all LLM calls through private Bifrost; never pass cloud provider keys into Pod Hosts.
       POD_AI_GATEWAY_URL: http://bifrost:8080/v1

@@ -7,23 +7,17 @@ services:
     container_name: pod-org-host
     restart: unless-stopped
     ports:
-      - "${POD_ORG_PORT:-8787}:8787"
+      - "${POD_ORG_PORT:-8787}:8789"
     volumes:
-      - pod_org_data:/var/lib/pod-org-host
-    command:
-      - serve
-      - --data
-      - /var/lib/pod-org-host
-      - --listen
-      - 0.0.0.0:8787
-      - --org-name
-      - ${POD_ORG_NAME:-My Organization}
+      - pod_org_data:/data
     environment:
+      POD_ORG_NAME: ${POD_ORG_NAME:-My Organization}
       RUST_LOG: ${RUST_LOG:-info}
     security_opt:
       - no-new-privileges:true
+    stop_grace_period: 15s
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/healthz"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8789/healthz"]
       interval: 15s
       timeout: 3s
       retries: 3

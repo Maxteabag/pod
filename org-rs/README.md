@@ -26,6 +26,7 @@ Keep `managed_mode` true and `allow_raw_models` explicitly false in organization
 
 ## Administration
 
+- [Run the organization in a container](docs/container.md)
 - [Compliance profiles, live settings checks and signed evidence](docs/compliance.md)
 - [MCP connector catalogs, individual consent and write approvals](../docs/connectors.md)
 - [Declarative administration, compliance evidence and usage value](docs/pod-ctl.md)

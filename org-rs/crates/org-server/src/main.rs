@@ -14,8 +14,15 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn print_usage() {
     eprintln!(
-        "Usage:\n  pod-org-host --version\n  pod-org-host skill-draft --help\n  pod-org-host front-desk --help\n  pod-org-host serve --data <DIR> --listen <HOST:PORT> [--org-name <NAME>] [--bootstrap-token <TOKEN>]"
+        "Usage:\n  pod-org-host --version\n  pod-org-host skill-draft --help\n  pod-org-host front-desk --help\n  pod-org-host serve --data <DIR> --listen <HOST:PORT> [--org-name <NAME>] [--bootstrap-token <TOKEN>]\n\nserve reads POD_ORG_DATA, POD_ORG_LISTEN, POD_ORG_NAME and POD_ORG_BOOTSTRAP_TOKEN for flags left out."
     );
+}
+
+/// A container is configured through its environment. A flag that was given wins.
+fn from_env(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .filter(|value| !value.trim().is_empty())
 }
 
 /// What a stop leaves the requests under way. A room's event stream stays open for as long as
@@ -108,11 +115,14 @@ async fn main() -> ExitCode {
         i += 1;
     }
 
-    let Some(data_dir) = data_dir else {
-        eprintln!("missing required flag: --data <DIR>");
+    let Some(data_dir) = data_dir.or_else(|| from_env("POD_ORG_DATA").map(PathBuf::from)) else {
+        eprintln!("missing required flag: --data <DIR> (or POD_ORG_DATA)");
         return ExitCode::from(2);
     };
-    let listen_addr = listen_addr.unwrap_or_else(|| "127.0.0.1:8080".to_string());
+    let listen_addr = listen_addr
+        .or_else(|| from_env("POD_ORG_LISTEN"))
+        .unwrap_or_else(|| "127.0.0.1:8080".to_string());
+    let org_name = org_name.or_else(|| from_env("POD_ORG_NAME"));
 
     // Opening an unclaimed Org can rotate its bootstrap token. A competing
     // process that cannot serve must not invalidate the live instance's token.
@@ -130,11 +140,7 @@ async fn main() -> ExitCode {
 
     // Keep platform-injected credentials out of process arguments and logs.
     // The CLI flag remains available for existing deployments.
-    let bootstrap_token = bootstrap_token.or_else(|| {
-        std::env::var("POD_ORG_BOOTSTRAP_TOKEN")
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-    });
+    let bootstrap_token = bootstrap_token.or_else(|| from_env("POD_ORG_BOOTSTRAP_TOKEN"));
     let (state, plain_bootstrap) =
         match AppState::open(&data_dir, org_name.as_deref(), bootstrap_token.as_deref()) {
             Ok(pair) => pair,

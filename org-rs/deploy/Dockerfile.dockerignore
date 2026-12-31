@@ -2,7 +2,9 @@
 !org-rs/Cargo.toml
 !org-rs/Cargo.lock
 !org-rs/crates/**/Cargo.toml
-!org-rs/crates/**/src/**/*.rs
-!org-rs/crates/**/src/**/*.sql
+!org-rs/crates/**/src/**
 !contract/pod-ui-v1/Cargo.toml
-!contract/pod-ui-v1/src/**/*.rs
+!contract/pod-ui-v1/src/**
+!server-rs/Cargo.toml
+!server-rs/crates/clarp-protocol/Cargo.toml
+!server-rs/crates/clarp-protocol/src/**
