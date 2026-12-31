@@ -133,6 +133,8 @@ struct State {
     before_chats: bool,
     /// It is from before anybody could look for the people there.
     before_people: bool,
+    /// Whoever is asked for an agent says yes at once.
+    yes_at_once: bool,
     /// Grows when every open stream is to end.
     cut: u64,
 }
@@ -249,6 +251,7 @@ impl OrgServer {
             before_refs: false,
             before_chats: false,
             before_people: false,
+            yes_at_once: false,
             cut: 0,
         };
         let world = Arc::new(World {
@@ -598,8 +601,9 @@ impl State {
         json!({
             "id": person.id, "user_id": person.id, "kind": "human", "email": person.email,
             "display_name": person.name, "bio": person.bio, "role": person.role,
-            "status": "active", "groups": person.groups, "avatar_media_id": null,
-            "avatar_url": null, "profile_revision": person.profile,
+            "status": "active", "groups": person.groups, "admin_groups": [],
+            "group_admin_group_ids": [], "avatar_media_id": null, "avatar_url": null,
+            "profile_revision": person.profile, "device_id": null,
         })
     }
 

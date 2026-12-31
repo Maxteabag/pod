@@ -40,7 +40,9 @@ pub(super) struct Call {
 
 impl State {
     fn is_chat(&self, room_id: &str) -> bool {
-        self.rooms.get(room_id).is_some_and(|room| room.kind == "dm")
+        self.rooms
+            .get(room_id)
+            .is_some_and(|room| room.kind == "dm")
     }
 
     /// The agents of this person's Host that sit in a chat.
@@ -51,7 +53,8 @@ impl State {
     }
 
     fn sits(&self, by: By<'_>, room_id: &str, agent: &str) -> bool {
-        self.seats_of(by.person, room_id).any(|seat| seat.agent == agent)
+        self.seats_of(by.person, room_id)
+            .any(|seat| seat.agent == agent)
     }
 
     /// Whether somebody may enter a room by what they ask with, and what they see of it. A Host
@@ -63,7 +66,10 @@ impl State {
             return Ok(Since::default());
         }
         let seats = self.seats_of(by.person, room_id);
-        let since = seats.map(|seat| Since { seq: seat.from_seq, ms: seat.from_ms });
+        let since = seats.map(|seat| Since {
+            seq: seat.from_seq,
+            ms: seat.from_ms,
+        });
         let widest = since.reduce(|one, other| Since {
             seq: one.seq.min(other.seq),
             ms: one.ms.min(other.ms),
@@ -77,7 +83,12 @@ impl State {
     }
 
     /// Between two people a person writes as themselves, and a Host as an agent that sits there.
-    pub(super) fn voice(&self, by: By<'_>, room_id: &str, agent: Option<&str>) -> Result<(), Refused> {
+    pub(super) fn voice(
+        &self,
+        by: By<'_>,
+        room_id: &str,
+        agent: Option<&str>,
+    ) -> Result<(), Refused> {
         if self.before_chats || !self.is_chat(room_id) {
             return Ok(());
         }
@@ -91,7 +102,10 @@ impl State {
 
     /// Everybody who enters a room.
     pub(super) fn in_room(&self, room_id: &str) -> To {
-        let people = self.people.keys().filter(|who| self.enters(who, room_id).is_ok());
+        let people = self
+            .people
+            .keys()
+            .filter(|who| self.enters(who, room_id).is_ok());
         To::These(people.cloned().collect())
     }
 
@@ -110,7 +124,10 @@ impl State {
         if self.before_chats {
             return Err(refused(404, "not_found"));
         }
-        let mine = self.rooms.keys().filter(|id| self.is_chat(id) && self.since(by, id).is_ok());
+        let mine = self
+            .rooms
+            .keys()
+            .filter(|id| self.is_chat(id) && self.since(by, id).is_ok());
         let row = |room_id: &String| {
             let mut members = self.rooms[room_id].members.iter();
             let other = &self.people[members.find(|member| *member != by.person).unwrap()];
@@ -153,7 +170,9 @@ impl State {
             return Err(refused(400, "dm_required"));
         }
         let seats = self.seats.get(room_id).into_iter().flatten();
-        Ok(seats.map(|seat| self.seat_row(room_id, seat, "active")).collect())
+        Ok(seats
+            .map(|seat| self.seat_row(room_id, seat, "active"))
+            .collect())
     }
 
     pub(super) fn seat_row(&self, room_id: &str, seat: &Seat, state: &str) -> Value {
@@ -201,7 +220,12 @@ impl State {
     }
 
     /// Sends an agent away, as either of the two may, and the Host that it is of.
-    pub(super) fn sent_away(&mut self, by: By<'_>, room_id: &str, seat_id: &str) -> Result<(), Refused> {
+    pub(super) fn sent_away(
+        &mut self,
+        by: By<'_>,
+        room_id: &str,
+        seat_id: &str,
+    ) -> Result<(), Refused> {
         self.since(by, room_id)?;
         let own = |seat: &Seat| !by.host || self.host_ids.get(by.person) == Some(&seat.host);
         let mut seats = self.seats.get(room_id).into_iter().flatten();
@@ -209,7 +233,10 @@ impl State {
         if !found {
             return Err(refused(404, "seat_not_found"));
         }
-        self.seats.get_mut(room_id).unwrap().retain(|seat| seat.id != seat_id);
+        self.seats
+            .get_mut(room_id)
+            .unwrap()
+            .retain(|seat| seat.id != seat_id);
         self.chat_changed(room_id, "agents");
         Ok(())
     }
@@ -225,16 +252,26 @@ impl State {
         let unknown = || refused(404, "call_not_found");
         let call = self.calls.get(call_id).ok_or_else(unknown)?;
         let since = self.since(by, &call.room)?;
-        if call.at < since.ms { Err(unknown()) } else { Ok(call) }
+        if call.at < since.ms {
+            Err(unknown())
+        } else {
+            Ok(call)
+        }
     }
 
     /// The calls of a chat, the latest first.
     pub(super) fn calls_in(&self, by: By<'_>, room_id: &str) -> Result<Vec<Value>, Refused> {
         let since = self.since(by, room_id)?;
-        let these = self.calls.iter().filter(|(_, call)| call.room == room_id && call.at >= since.ms);
+        let these = self
+            .calls
+            .iter()
+            .filter(|(_, call)| call.room == room_id && call.at >= since.ms);
         let mut these: Vec<(&String, &Call)> = these.collect();
         these.sort_by_key(|(_, call)| std::cmp::Reverse(call.at));
-        Ok(these.into_iter().map(|(id, call)| self.call_row(id, call)).collect())
+        Ok(these
+            .into_iter()
+            .map(|(id, call)| self.call_row(id, call))
+            .collect())
     }
 
     pub(super) fn call(&self, by: By<'_>, call_id: &str) -> Result<Value, Refused> {
@@ -281,9 +318,7 @@ impl State {
         };
         let kept = self.artifacts.get(artifact);
         let kept = kept.ok_or_else(|| refused(410, "transcript_deleted"))?;
-        let speaker = |id: &String| {
-            json!({ "user_id": id, "display_name": self.people[id].name })
-        };
+        let speaker = |id: &String| json!({ "user_id": id, "display_name": self.people[id].name });
         let speakers: Vec<Value> = call.people.iter().map(speaker).collect();
         // Everybody says a line of it, in turns.
         let text = kept.now()["content"].as_str().unwrap();
@@ -336,7 +371,11 @@ impl OrgServer {
         let mut state = self.state();
         let seat = state.a_seat(room_id, person, agent, host, history);
         let id = seat.id.clone();
-        state.seats.entry(room_id.to_owned()).or_default().push(seat);
+        state
+            .seats
+            .entry(room_id.to_owned())
+            .or_default()
+            .push(seat);
         state.chat_changed(room_id, "agents");
         drop(state);
         self.told();
@@ -348,8 +387,13 @@ impl OrgServer {
         let mut state = self.state();
         let mut seats = state.seats[room_id].iter();
         let seat = seats.find(|seat| seat.agent == agent).unwrap().id.clone();
-        let by = By { person, host: false };
-        state.sent_away(by, room_id, &seat).unwrap_or_else(|why| panic!("{}", why.1));
+        let by = By {
+            person,
+            host: false,
+        };
+        state
+            .sent_away(by, room_id, &seat)
+            .unwrap_or_else(|why| panic!("{}", why.1));
         drop(state);
         self.told();
     }
@@ -396,6 +440,23 @@ impl OrgServer {
         drop(state);
         self.told();
         (call_id, artifact)
+    }
+
+    /// One of the two has what was said in a call be deleted. That is done by the call: its artifact
+    /// is nobody's to delete.
+    pub fn forgets(&self, person: &str, call_id: &str) {
+        let mut state = self.state();
+        let call = &state.calls[call_id];
+        let (room, (artifact, _)) = (call.room.clone(), call.transcript.clone().unwrap());
+        state.artifacts.remove(&artifact).unwrap();
+        let data = json!({
+            "org_id": state.org_id, "room_id": room, "artifact_id": artifact, "deleted_by": person,
+            "ts_ms": now_ms(),
+        });
+        let people = state.in_room(&room);
+        state.tells("artifact_deleted", data, people);
+        drop(state);
+        self.told();
     }
 
     /// The first of these called the other one, who did not answer. Answers the call's id.

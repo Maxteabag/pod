@@ -21,7 +21,9 @@ use futures_util::stream;
 use serde_json::{Value, json};
 
 use super::artifacts::By;
-use super::{Invitation, Received, Refused, SignIn, Told, World, artifacts, named, random, refused};
+use super::{
+    Invitation, Received, Refused, SignIn, Told, World, artifacts, named, random, refused,
+};
 
 type Answer = Result<Response, Refused>;
 type Asked = HashMap<String, String>;
@@ -82,8 +84,12 @@ async fn kept(In(world): In<Arc<World>>, request: Request, next: Next) -> Respon
     if away {
         return refused(503, "unavailable").into_response();
     }
-    let (path, asked) = (parts.uri.path().to_owned(), format!("{} {}", parts.method, parts.uri.path()));
-    let like = |known: &Option<String>| known.as_ref().is_some_and(|it| *it == path || *it == asked);
+    let (path, asked) = (
+        parts.uri.path().to_owned(),
+        format!("{} {}", parts.method, parts.uri.path()),
+    );
+    let like =
+        |known: &Option<String>| known.as_ref().is_some_and(|it| *it == path || *it == asked);
     let mut news = world.news.subscribe();
     while like(&world.state().held) {
         if news.changed().await.is_err() {
@@ -101,7 +107,11 @@ async fn kept(In(world): In<Arc<World>>, request: Request, next: Next) -> Respon
         lost
     };
     // Something between the two gave up.
-    if lost { StatusCode::BAD_GATEWAY.into_response() } else { answer }
+    if lost {
+        StatusCode::BAD_GATEWAY.into_response()
+    } else {
+        answer
+    }
 }
 
 /// Who asks, and whether they signed in themselves, and not a Host of theirs.
@@ -315,7 +325,10 @@ async fn invite(In(world): In<Arc<World>>, headers: HeaderMap, Json(asked): Json
 async fn rooms(In(world): In<Arc<World>>, headers: HeaderMap) -> Answer {
     let who = asks(&world, &headers)?;
     let state = world.state();
-    let mine = state.rooms.keys().filter(|id| state.since(who.by(), id).is_ok());
+    let mine = state
+        .rooms
+        .keys()
+        .filter(|id| state.since(who.by(), id).is_ok());
     let rows: Vec<Value> = mine.map(|id| state.room_row(&who.person, id)).collect();
     done(200, json!({ "rooms": rows }))
 }
@@ -371,24 +384,31 @@ async fn history(
     } else {
         messages.truncate(limit);
     }
-    done(200, json!({ "room_id": id, "messages": messages, "has_more": over > 0 }))
+    done(
+        200,
+        json!({ "room_id": id, "messages": messages, "has_more": over > 0 }),
+    )
 }
 
 async fn stop(In(world): In<Arc<World>>, Path(id): Path<String>, headers: HeaderMap) -> Answer {
-    let who = person(&world, &headers)?;
+    let who = asks(&world, &headers)?;
     {
         let mut state = world.state();
-        state.enters(&who, &id)?;
-        state.halted(&id, &who);
+        state.enters_as(who.by(), &id)?;
+        state.halted(&id, &who.person);
     }
     world.told();
     done(200, json!({ "ok": true, "room_id": id, "stopped": true }))
 }
 
 async fn resume(In(world): In<Arc<World>>, Path(id): Path<String>, headers: HeaderMap) -> Answer {
-    let who = person(&world, &headers)?;
+    let who = asks(&world, &headers)?;
     let mut state = world.state();
-    state.enters(&who, &id)?;
+    let is_chat = state.enters_as(who.by(), &id)?.kind == "dm" && !state.before_chats;
+    // That a chat between two people goes on is for one of the two to say.
+    if is_chat && who.host {
+        return Err(refused(403, "person_required"));
+    }
     state.rooms.get_mut(&id).unwrap().stopped = false;
     done(200, json!({ "ok": true, "room_id": id, "stopped": false }))
 }
@@ -407,7 +427,10 @@ async fn agent_gone(
     let who = asks(&world, &headers)?;
     world.state().sent_away(who.by(), &id, &seat)?;
     world.told();
-    done(200, json!({ "seat_id": seat, "room_id": id, "state": "removed" }))
+    done(
+        200,
+        json!({ "seat_id": seat, "room_id": id, "state": "removed" }),
+    )
 }
 
 /// A room's stream: what was said since the message named, and then what happens.

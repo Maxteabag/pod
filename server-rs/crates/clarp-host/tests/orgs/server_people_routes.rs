@@ -43,7 +43,11 @@ impl Person {
 impl State {
     /// Without the ways to people it is a server from before anybody could look for them.
     fn has_people(&self) -> Result<(), Refused> {
-        if self.before_people { Err(refused(404, "not_found")) } else { Ok(()) }
+        if self.before_people {
+            Err(refused(404, "not_found"))
+        } else {
+            Ok(())
+        }
     }
 
     /// Tells everybody that somebody goes by another name now, or says something else of
@@ -71,7 +75,10 @@ async fn members(
     if state.people[&who].role == "guest" {
         return Err(refused(403, "guest_forbidden"));
     }
-    let words = asked.get("q").map(|words| words.to_lowercase()).unwrap_or_default();
+    let words = asked
+        .get("q")
+        .map(|words| words.to_lowercase())
+        .unwrap_or_default();
     let mut found: Vec<&Person> = state.people.values().collect();
     found.retain(|person| person.name.to_lowercase().contains(&words));
     found.sort_by_key(|person| (&person.name, &person.id));
@@ -79,7 +86,9 @@ async fn members(
         let past = found.iter().position(|person| person.id == *after);
         found.drain(..=past.ok_or_else(|| refused(400, "invalid_paging"))?);
     }
-    let limit = asked.get("limit").map_or(200, |limit| limit.parse().unwrap());
+    let limit = asked
+        .get("limit")
+        .map_or(200, |limit| limit.parse().unwrap());
     let more = found.len() > limit;
     found.truncate(limit);
     let last = found.last().filter(|_| more).map(|person| &person.id);
@@ -92,7 +101,10 @@ async fn member(In(world): In<Arc<World>>, Path(id): Path<String>, headers: Head
     person(&world, &headers)?;
     let state = world.state();
     state.has_people()?;
-    let who = state.people.get(&id).ok_or_else(|| refused(404, "member_not_found"))?;
+    let who = state
+        .people
+        .get(&id)
+        .ok_or_else(|| refused(404, "member_not_found"))?;
     done(200, who.told())
 }
 
@@ -105,8 +117,15 @@ async fn change_me(
     let (who, true) = signed_in(&world, &headers)? else {
         return Err(refused(403, "forbidden"));
     };
-    let seen = headers.get(header::IF_MATCH).ok_or_else(|| refused(428, "revision_required"))?;
-    let seen = seen.to_str().unwrap().trim_matches('"').parse::<u64>().unwrap();
+    let seen = headers
+        .get(header::IF_MATCH)
+        .ok_or_else(|| refused(428, "revision_required"))?;
+    let seen = seen
+        .to_str()
+        .unwrap()
+        .trim_matches('"')
+        .parse::<u64>()
+        .unwrap();
     let mut state = world.state();
     state.has_people()?;
     let (name, bio) = (asked["display_name"].as_str(), asked["bio"].as_str());
@@ -143,11 +162,18 @@ impl State {
             room.kind == "dm" && [one, other].iter().all(|who| room.members.contains(*who))
         };
         let mut rooms = self.rooms.iter();
-        rooms.find(|(_, room)| theirs(room)).map(|(id, _)| id.clone())
+        rooms
+            .find(|(_, room)| theirs(room))
+            .map(|(id, _)| id.clone())
     }
 
     /// Asks the owner of a Host to let its agent in. To ask again changes nothing.
-    fn asks_in(&mut self, by: By<'_>, room_id: &str, agent: &str) -> Result<(Value, bool), Refused> {
+    fn asks_in(
+        &mut self,
+        by: By<'_>,
+        room_id: &str,
+        agent: &str,
+    ) -> Result<(Value, bool), Refused> {
         if self.before_chats {
             return Err(refused(404, "not_found"));
         }
@@ -162,13 +188,38 @@ impl State {
         if let Some(seat) = sits {
             return Ok((self.seat_row(room_id, seat, "active"), false));
         }
-        let asked = self.asked.get(room_id).into_iter().flatten().find(is_its).cloned();
+        let asked = self
+            .asked
+            .get(room_id)
+            .into_iter()
+            .flatten()
+            .find(is_its)
+            .cloned();
         let seat = asked.unwrap_or_else(|| {
             let seat = self.a_seat(room_id, by.person, agent, &host, "new");
-            self.asked.entry(room_id.to_owned()).or_default().push(seat.clone());
+            self.asked
+                .entry(room_id.to_owned())
+                .or_default()
+                .push(seat.clone());
             seat
         });
-        Ok((self.seat_row(room_id, &seat, "requested"), true))
+        let row = self.seat_row(room_id, &seat, "requested");
+        if self.yes_at_once {
+            self.answered(room_id, agent, true);
+        }
+        Ok((row, true))
+    }
+
+    /// The owner of an agent said this to its request.
+    fn answered(&mut self, room_id: &str, agent: &str, yes: bool) {
+        let asked = self.asked.get_mut(room_id).unwrap();
+        let at = asked.iter().position(|seat| seat.agent == agent).unwrap();
+        let seat = asked.remove(at);
+        if yes {
+            let seat = self.begun(room_id, seat);
+            self.seats.entry(room_id.to_owned()).or_default().push(seat);
+        }
+        self.chat_changed(room_id, "agents");
     }
 }
 
@@ -194,11 +245,17 @@ async fn open_chat(
         return Err(refused(403, "person_required"));
     }
     let other = text(&asked, "user_id").to_owned();
-    let agent = asked["agent_name"].as_str().ok_or_else(|| refused(400, "agent_name_required"))?;
+    let agent = asked["agent_name"]
+        .as_str()
+        .ok_or_else(|| refused(400, "agent_name_required"))?;
     if other == who.person {
         return Err(refused(400, "invalid_peer"));
     }
-    let peer = state.people.get(&other).cloned().ok_or_else(|| refused(404, "member_not_found"))?;
+    let peer = state
+        .people
+        .get(&other)
+        .cloned()
+        .ok_or_else(|| refused(404, "member_not_found"))?;
     if peer.role == "guest" {
         return Err(refused(403, "guest_forbidden"));
     }
@@ -218,6 +275,8 @@ async fn open_chat(
         "asked": is_asked, "room_id": room_id, "kind": "dm", "org_id": state.org_id,
         "peer": state.peer(&peer), "seat": seat,
     });
+    drop(state);
+    world.told();
     done(if is_asked { 202 } else { 200 }, answer)
 }
 
@@ -228,7 +287,10 @@ async fn ask_in(
     Json(asked): Json<Value>,
 ) -> Answer {
     let who = asks(&world, &headers)?;
-    let (seat, is_asked) = world.state().asks_in(who.by(), &id, text(&asked, "agent_name"))?;
+    let (seat, is_asked) = world
+        .state()
+        .asks_in(who.by(), &id, text(&asked, "agent_name"))?;
+    world.told();
     done(if is_asked { 201 } else { 200 }, seat)
 }
 
@@ -297,16 +359,13 @@ impl OrgServer {
     pub fn answers(&self, room_id: &str, agent: &str, yes: bool) {
         // What was said just now was said before, by whatever clock.
         std::thread::sleep(std::time::Duration::from_millis(2));
-        let mut state = self.state();
-        let asked = state.asked.get_mut(room_id).unwrap();
-        let at = asked.iter().position(|seat| seat.agent == agent).unwrap();
-        let seat = asked.remove(at);
-        if yes {
-            let seat = state.begun(room_id, seat);
-            state.seats.entry(room_id.to_owned()).or_default().push(seat);
-        }
-        state.chat_changed(room_id, "agents");
-        drop(state);
+        self.state().answered(room_id, agent, yes);
         self.told();
+    }
+
+    /// Has whoever is asked for an agent say yes at once, before the Host that asked for it hears
+    /// that they were asked.
+    pub fn says_yes_at_once(&self) {
+        self.state().yes_at_once = true;
     }
 }
