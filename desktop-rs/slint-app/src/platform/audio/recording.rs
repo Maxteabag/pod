@@ -25,7 +25,7 @@ impl Audio {
         }
         self.quiet();
         let live_pipe = match (self.base.clone(), self.live_path.clone()) {
-            (Some(base), Some(path)) if !self.token.is_empty() => Some(self.live.start(
+            (Some(base), Some(path)) if !self.token.is_empty() && self.dictations.written_down() => Some(self.live.start(
                 base,
                 self.token.clone(),
                 path,
@@ -58,7 +58,9 @@ impl Audio {
         let (pcm, format) = capture.finish();
         let (recording, target) = self.release_microphone();
         self.notices.push(Notice::Changed);
-        let wav = clarp_core::audio::encode_wav(&pcm, format);
+        // A teammate may get the recording itself.
+        let encode = if names_teammate(&target) { clarp_core::audio::speech_wav } else { clarp_core::audio::encode_wav };
+        let wav = encode(&pcm, format);
         if wav.len() <= clarp_core::audio::MIN_WAV_BYTES {
             self.dictations.cancel(&recording);
             self.live.cancel_recording();

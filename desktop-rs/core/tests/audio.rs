@@ -1,4 +1,4 @@
-use clarp_core::audio::{Effect, Output, PcmFormat, Playback, Player, RecordingLease, Transcriptions, encode_wav, hls_artifacts};
+use clarp_core::audio::{Effect, Output, PcmFormat, Playback, Player, RecordingLease, Transcriptions, encode_wav, hls_artifacts, speech_wav};
 use clarp_core::json::Object;
 use clarp_core::protocol::voice_delivery_session;
 use serde_json::{Value, json};
@@ -41,6 +41,23 @@ fn wav_encoding_produces_a_valid_pcm_header() {
     assert_eq!(&wav[36..40], b"data");
     assert_eq!(u32::from_le_bytes(wav[24..28].try_into().unwrap()), 16_000);
     assert!(encode_wav(&[], PcmFormat::DICTATION).is_empty());
+}
+
+#[test]
+fn a_recording_that_is_sent_is_as_small_as_speech_needs() {
+    // One second in stereo at the rate of a common microphone.
+    let tone = (0..48_000).map(|at| ((at as f32 * 0.05).sin() * 8_000.0) as i16);
+    let pcm: Vec<u8> = tone.flat_map(|sample| [sample, sample]).flat_map(i16::to_le_bytes).collect();
+    let wav = speech_wav(&pcm, PcmFormat { sample_rate: 48_000, channels: 2, ..PcmFormat::DICTATION });
+    let number = |at: usize| u32::from_le_bytes(wav[at..at + 4].try_into().unwrap());
+    assert_eq!((wav[22], number(24), number(40) as usize), (1, 16_000, wav.len() - 44));
+    assert!(wav.len().abs_diff(44 + 32_000) <= 8, "{} bytes", wav.len());
+    let loudest = wav[44..].chunks(2).map(|b| i16::from_le_bytes([b[0], b[1]]).unsigned_abs()).max().unwrap();
+    assert!((7_000..=8_100).contains(&loudest), "as loud as it was: {loudest}");
+
+    let already = &pcm[..3_200];
+    assert_eq!(speech_wav(already, PcmFormat::DICTATION), encode_wav(already, PcmFormat::DICTATION));
+    assert!(speech_wav(&[], PcmFormat::DICTATION).is_empty());
 }
 
 #[test]

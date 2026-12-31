@@ -26,15 +26,7 @@ impl People {
 
     /// Attaches what is no file yet, as a pasted picture.
     pub fn attach_bytes(&mut self, chat: &ChatKey, name: &str, content_type: &str, bytes: Vec<u8>) -> Option<String> {
-        self.keep(chat, name.into(), content_type.into(), move |to, most| {
-            if bytes.len() as u64 > most {
-                return Err(OrgFailure::too_large());
-            }
-            disk::write(to, &bytes, true).map_err(|error| {
-                eprintln!("Teammates: a pasted file was not kept: {}", error.kind());
-                OrgFailure::no_file()
-            })
-        })
+        self.keep(chat, name.into(), content_type.into(), move |to, most| disk::keep(to, &bytes, most))
     }
 
     fn keep(

@@ -1,3 +1,5 @@
+use clarp_core::chat_key::{ChatKey, Handles, Session, UserId};
+use clarp_core::org_client::OrgKey;
 use clarp_core::transcription::{
     DEFAULT_LIVE_PATH, ENGINE_GEMINI_LIVE, ENGINE_GEMINI_SMART, ENGINE_GEMINI_VERBATIM,
     LIVE_CHUNK_BYTES, LiveAction, LivePhase, LiveServerFrame, LiveSessionState, LiveStart,
@@ -83,9 +85,21 @@ fn canonical_gemini_engine_display_names() {
     assert_eq!(engine_display_name("local:base", ""), "local:base");
 }
 
+/// The person's own computer writes down what they say to a teammate, and has
+/// no need to know that it is for one.
+#[test]
+fn a_computer_is_not_told_that_a_dictation_is_for_a_teammate() {
+    let bob = ChatKey::Teammate { org: OrgKey::new("org-alpha", "http://127.0.0.1:0"), user: UserId::new("usr_bob").unwrap() };
+    let handle = Handles::default().text(&bob);
+    let start = LiveStart::for_dictation(&Session::new(&handle), "tx-123").to_json_text();
+    let parsed: Value = serde_json::from_str(&start).unwrap();
+    assert!(parsed.get("session").is_none() && !start.contains(&handle), "{start}");
+    assert_eq!(parsed["transcription_id"], "tx-123");
+}
+
 #[test]
 fn live_start_frame_matches_wire_contract() {
-    let start = LiveStart::for_dictation("mike", "tx-123");
+    let start = LiveStart::for_dictation(&Session::new("mike"), "tx-123");
     let parsed: Value = serde_json::from_str(&start.to_json_text()).expect("valid start json");
     assert_eq!(parsed["type"], "start");
     assert_eq!(parsed["sample_rate"], 16_000);

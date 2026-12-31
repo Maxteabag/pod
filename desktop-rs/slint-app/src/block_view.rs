@@ -81,7 +81,10 @@ pub fn bind(window: &AppWindow) {
         Default::default()
     });
     bridge.bind_plan_approve(|pane_id, _plan_id, edited_steps| {
-        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+        // What a teammate wrote never speaks to one's own agent.
+        if let (Some(app), Some(window)) = (crate::app(), crate::window())
+            && crate::people_view::with(&app, &pane_id).is_none()
+        {
             let session = app.session_of(&pane_id);
             let session = if session.is_empty() { app.active_session() } else { session };
             if !session.is_empty() {
@@ -94,7 +97,7 @@ pub fn bind(window: &AppWindow) {
         }
     });
     bridge.bind_plan_request_changes(|pane_id, _plan_id, edited_steps| {
-        if let Some(app) = crate::app() {
+        if let Some(app) = crate::app().filter(|app| crate::people_view::with(app, &pane_id).is_none()) {
             let target_pane = if pane_id.is_empty() {
                 app.active_id().to_string()
             } else {

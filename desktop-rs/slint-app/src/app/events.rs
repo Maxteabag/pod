@@ -237,14 +237,20 @@ pub fn audio_notices(notices: Vec<platform::audio::Notice>) {
             Notice::Undelivered(words) => app.engine.borrow_mut().report_undelivered(
                 &clarp_core::tr!("Could not send. Check the connection and try again."), &words),
             Notice::Dictation(tag) => {
-                let session = {
+                let chat = {
                     let mut engine = app.engine.borrow_mut();
-                    let Some((target, transcript)) =
-                        platform::audio::with(|audio| audio.take_dictation(&engine, &tag)).flatten()
-                    else { continue };
-                    if transcript.cut_short {
+                    let Some(said) = platform::audio::with(|audio| audio.take_dictation(&engine, &tag)).flatten() else { continue };
+                    if let Some(chat) = app.teammate(&said.target) {
                         drop(engine);
-                        app.add_to_draft(&ChatKey::Agent(Session::new(&target)), &transcript.text);
+                        with_window(|app, window| crate::people_view::voice::deliver(app, window, &chat, said));
+                        continue;
+                    }
+                    let session = Session::new(&said.target);
+                    let platform::audio::Said::Words(transcript) = said.what else { continue };
+                    let chat = ChatKey::Agent(session.clone());
+                    if said.to_draft {
+                        drop(engine);
+                        app.add_to_draft(&chat, &transcript.text);
                         continue;
                     }
                     engine.send_dictation(
@@ -252,11 +258,11 @@ pub fn audio_notices(notices: Vec<platform::audio::Notice>) {
                         &transcript.trace,
                         &transcript.transcription,
                         transcript.hands_free,
-                        &Session::new(&target),
+                        &session,
                     );
-                    target
+                    chat
                 };
-                app.scroll_after_send_for_session(&session);
+                app.scroll_after_send_in(&chat);
             }
             Notice::Changed => {
                 app.voice_state();

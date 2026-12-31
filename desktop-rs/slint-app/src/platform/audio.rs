@@ -8,6 +8,7 @@ use std::cell::RefCell;
 use std::time::Duration;
 
 use clarp_core::audio::{Effect, Output, PENDING_PLAYBACK_MS, PLAYBACK_RATE, Playback, Player, RecordingLease};
+use clarp_core::chat_key::names_teammate;
 use clarp_core::json::{self, Object};
 use clarp_net::{ApiClient, ApiReply};
 use serde_json::Value;
@@ -20,6 +21,7 @@ use super::live_dictation::{FINAL_TIMEOUT, FinishOutcome, LiveDictation, LiveOut
 mod dictation;
 mod recording;
 use dictation::{Dictations, Stage, Transcript};
+pub(crate) use dictation::{Delivery, Said};
 
 /// What the audio asks of the window.
 #[derive(Debug, Clone, PartialEq)]
@@ -405,12 +407,15 @@ impl Audio {
     /// A different Host or account drops pending dictations.
     pub fn set_endpoint(&mut self, base: Option<Url>, token: &str) {
         if self.base != base || self.token != token {
-            let recording = self.recording;
-            self.cancel_recording();
+            // What is said to a teammate goes on without a computer.
+            let recording = self.recording && !names_teammate(&self.recording_session);
+            if recording {
+                self.cancel_recording();
+            }
             self.live.cancel_all();
             self.live_path = None;
             let words = self.dictations.words();
-            if self.dictations.clear() || recording {
+            if self.dictations.clear(&mut self.notices) || recording {
                 self.notices.extend([Notice::Undelivered(words), Notice::Changed]);
             }
             let effects = self.player.reset();
@@ -679,7 +684,6 @@ impl Audio {
                         trace: result.trace_id,
                         transcription: result.transcription_id,
                         hands_free: false,
-                        cut_short: false,
                     }), &mut self.notices);
                 } else {
                     self.nothing_heard(tag);
@@ -712,8 +716,12 @@ impl Audio {
         let Some((target, id)) = self.dictations.posted(tag) else { return };
         match result {
             Err(error) => {
-                self.dictations.cancel(tag);
                 self.notices.push(Notice::Error(error));
+                if self.dictations.failed(tag) {
+                    self.notices.push(Notice::Dictation(tag.to_owned()));
+                } else {
+                    self.dictations.cancel(tag);
+                }
             }
             Ok(object) => {
                 let text = json::string(object, "text").trim().to_owned();
@@ -726,7 +734,6 @@ impl Audio {
                         trace: json::string(object, "trace_id"),
                         transcription: if returned.is_empty() { id } else { returned },
                         hands_free: object.get("hands_free").and_then(Value::as_bool).unwrap_or(false),
-                        cut_short: false,
                     }), &mut self.notices);
                 }
             }

@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use clarp_core::chat_key::{ChatKey, names_teammate};
 use clarp_core::panes::Content;
 use clarp_core::tr;
 use clarp_engine::Change;
@@ -533,15 +534,24 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             if !app.features.borrow().is_command_allowed(action) {
                 return false;
             }
-            let agent = !selected.is_empty() && !selected.starts_with("pair:");
-            let recording = crate::platform::audio::with(|audio| audio.recording()).unwrap_or(false);
-            if recording || (agent && !crate::launch_view::is_instant_open()) {
+            let teammate = crate::control::composer_chat(app).filter(ChatKey::is_teammate);
+            let chat = teammate.as_ref().map_or_else(|| selected.to_string(), |chat| app.name_for(chat));
+            let one = !chat.is_empty() && !chat.starts_with("pair:");
+            let target = crate::platform::audio::with(|audio| audio.recording().then(|| audio.recording_target())).flatten();
+            // Only the person speaks to a teammate, and says when it is enough.
+            if names_teammate(target.as_deref().unwrap_or(&chat)) && !crate::control::by_a_person() {
+                return false;
+            }
+            if target.is_some() || (one && !crate::launch_view::is_instant_open()) {
                 let started = crate::platform::audio::with(|audio| {
-                    audio.toggle_recording_for_session(&selected);
+                    audio.toggle_recording_for_session(&chat);
                     audio.recording()
                 });
-                if started == Some(true) && !recording {
-                    app.engine.borrow_mut().record_interaction(&selected);
+                if started == Some(true) && target.is_none() {
+                    match teammate {
+                        Some(chat) => crate::people_view::visited(app, &chat),
+                        None => app.engine.borrow_mut().record_interaction(&selected),
+                    }
                 }
             }
         }

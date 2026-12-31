@@ -587,7 +587,8 @@ impl crate::App {
         let mut panes = self.pane_state.borrow_mut();
         for index in 0..panes.len() {
             let pane = &mut panes[index];
-            let session = pane.session.clone();
+            // As the window names it, a teammate's chat too.
+            let session = pane.view.session.clone();
             let (transcribing, live_preview) = crate::platform::audio::with(|audio| {
                 (
                     audio.transcriptions_for_session(&session),

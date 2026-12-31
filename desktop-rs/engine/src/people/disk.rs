@@ -48,6 +48,17 @@ impl Disk {
     }
 }
 
+/// What is no file yet is kept as one until it is sent.
+pub(super) fn keep(to: &Path, bytes: &[u8], most: u64) -> Result<(), OrgFailure> {
+    if bytes.len() as u64 > most {
+        return Err(OrgFailure::too_large());
+    }
+    write(to, bytes, true).map_err(|error| {
+        eprintln!("Teammates: a file to send was not kept: {}", error.kind());
+        OrgFailure::no_file()
+    })
+}
+
 /// Whole or not at all.
 pub(super) fn write(path: &Path, bytes: &[u8], lasts: bool) -> io::Result<()> {
     folder_of(path)?;

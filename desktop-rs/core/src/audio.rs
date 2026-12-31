@@ -13,6 +13,7 @@ use url::Url;
 
 use crate::json::Object;
 use crate::protocol::AudioClip;
+use crate::transcription::Pcm16kChunker;
 
 /// A clip file shorter than this is a click, not speech.
 pub const MIN_WAV_BYTES: usize = 1_068;
@@ -55,6 +56,21 @@ pub fn encode_wav(pcm: &[u8], format: PcmFormat) -> Vec<u8> {
     wav.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
     wav.extend_from_slice(pcm);
     wav
+}
+
+/// A recording as it is sent to somebody who listens to it: one channel at
+/// the rate of [`PcmFormat::DICTATION`], whatever the microphone gave.
+pub fn speech_wav(pcm: &[u8], format: PcmFormat) -> Vec<u8> {
+    if format == PcmFormat::DICTATION || format.bytes_per_sample != 2 || format.float {
+        return encode_wav(pcm, format);
+    }
+    let samples: Vec<f32> = pcm.chunks_exact(2).map(|pair| f32::from(i16::from_le_bytes([pair[0], pair[1]])) / 32_767.0).collect();
+    let mut speech = Vec::new();
+    let mut chunker = Pcm16kChunker::new(format.sample_rate, format.channels);
+    let mut take = |chunk: Vec<u8>| speech.extend(chunk);
+    chunker.push_f32(&samples, &mut take);
+    chunker.flush(&mut take);
+    encode_wav(&speech, PcmFormat::DICTATION)
 }
 
 // ---- microphone lease -----------------------------------------------------------

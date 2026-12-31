@@ -85,6 +85,34 @@ fn a_message_takes_along_what_is_attached_and_leaves_no_copy() {
 }
 
 #[test]
+fn a_recording_goes_as_a_message_of_its_own() {
+    let org = org("voice-message", &[]);
+    say(&org, "bob", "Call me?");
+    let mut desk = Desk::at(&org);
+    let bob = desk.open("bob");
+    desk.people.attach(&bob, file(&org.dir, "notes.txt", "not sent yet"));
+    desk.until("it is kept", |people| ready(people, &bob));
+    org.control("/__control/offline", json!({}));
+    desk.until("the connection is gone", |people| people.organizations()[0].link == Link::Offline);
+    assert!(desk.people.send_recording(&bob, "Voice message.wav", "audio/wav", b"RIFF what was said".to_vec()));
+    assert_eq!(rows(&desk.people, &bob).len(), 2, "at once");
+    assert_eq!(attached(&desk.people, &bob), ["notes.txt"], "what waits with the draft still does");
+    let folder = desk.folder.clone();
+    desk.close();
+    assert!(everything_in(&folder).contains("RIFF what was said"), "it is not lost with the app");
+
+    org.control("/__control/online", json!({}));
+    let mut desk = Desk::new(&folder);
+    desk.join(connection(&org, "org-alpha"));
+    desk.open("bob");
+    desk.until("it is there", |people| rows(people, &bob).len() == 2 && !rows(people, &bob)[1].pending);
+    let state = org.control_json("/__control/state", json!({}));
+    let message = &state["rooms"]["room_alice_bob"]["messages"][1];
+    assert_eq!((message["body"].as_str(), message["artifacts"].as_array().map(Vec::len)), (Some("Voice message.wav"), Some(1)));
+    assert_eq!(org.requests("POST", "/v1/media")[0]["type"], "audio/wav");
+}
+
+#[test]
 fn a_file_that_cannot_be_sent_says_so_and_holds_its_message_back() {
     let org = org("attach-problem", &[]);
     say(&org, "bob", "Send me the film");

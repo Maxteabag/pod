@@ -262,16 +262,13 @@ impl App {
         });
     }
 
-    /// Scrolls every pane currently showing `session` after a send delivered
+    /// Scrolls every pane currently showing `chat` after a send delivered
     /// without a pane id (such as voice dictation), applying the same rule as
     /// [`Self::scroll_after_send`].
-    pub fn scroll_after_send_for_session(&self, session: &str) {
-        if session.is_empty() {
-            return;
-        }
+    pub fn scroll_after_send_in(&self, chat: &ChatKey) {
         let scroll_on_send = clarp_core::prefs::flag(self.engine.borrow().settings(), "scrollonsend");
         let mut panes = self.pane_state.borrow_mut();
-        for (index, pane) in panes.iter_mut().enumerate().filter(|(_, p)| p.session == session) {
+        for (index, pane) in panes.iter_mut().enumerate().filter(|(_, p)| p.content.chat() == Some(chat)) {
             if scroll_on_send || pane.report.follows {
                 pane.to_latest += 1;
                 let view = self.pane_view(pane);

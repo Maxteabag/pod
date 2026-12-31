@@ -2,11 +2,20 @@
 //! layout and a draft tell them apart, and what an older version saved keeps
 //! loading as it was.
 
-use clarp_core::chat_key::{ChatKey, Handles, Session, UserId};
+use clarp_core::chat_key::{ChatKey, Handles, Session, UserId, names_teammate};
 use clarp_core::org_client::OrgKey;
 use clarp_core::panes::{Content, FileWorkspaceStore, PaneTree, WorkspaceStore};
 use clarp_core::settings::Settings;
 use serde_json::Value;
+
+#[test]
+fn text_that_names_a_teammate_is_told_from_an_agents() {
+    let mut handles = Handles::default();
+    assert!(names_teammate(&handles.text(&teammate("org-alpha", "usr_bob"))));
+    for other in ["", "agent-alice", "@peer/agent-alice", "pair:agent-alice:agent-bob", "artifact:panel", "teammate"] {
+        assert!(!names_teammate(other), "{other}");
+    }
+}
 
 const HOST: &str = "http://127.0.0.1:9";
 
@@ -143,9 +152,9 @@ fn an_organization_that_was_left_leaves_no_pane_behind() {
     panes.set_active_chat(&teammate("org-alpha", "usr_bob"));
     panes.split_active("vertical", &teammate("org-beta", "usr_bob"));
     panes.split_active("vertical", &agent("agent-alice"));
+    let first = panes.active_workspace().to_owned();
     panes.create_workspace("Second");
     panes.set_active_chat(&teammate("org-alpha", "usr_carol"));
-    let first = panes.workspaces()[0]["id"].as_str().unwrap().to_owned();
     let beta = OrgKey::new("org-beta", "https://org-beta.example.test");
     panes.take_signals();
     panes.leave_organizations(|_| true);

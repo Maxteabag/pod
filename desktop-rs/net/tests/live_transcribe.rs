@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use clarp_core::chat_key::Session;
 use clarp_core::transcription::{
     ENGINE_GEMINI_LIVE, LiveServerFrame, LiveStart,
 };
@@ -127,7 +128,7 @@ async fn live_transcribe_client_streams_pcm_and_receives_final() {
         base,
         "secret-token".into(),
         "/transcribe/live".into(),
-        LiveStart::for_dictation("mike", "tx-live-1"),
+        LiveStart::for_dictation(&Session::new("mike"), "tx-live-1"),
         move |event| {
             let _ = ev_tx.send(event);
         },
@@ -224,7 +225,7 @@ async fn live_transcribe_client_surfaces_cloud_speech_disabled_and_disconnect() 
         base,
         "tok".into(),
         "/transcribe/live".into(),
-        LiveStart::for_dictation("private-agent", "tx-priv"),
+        LiveStart::for_dictation(&Session::new("private-agent"), "tx-priv"),
         move |event| {
             let _ = ev_tx.send(event);
         },

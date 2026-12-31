@@ -3,6 +3,8 @@
 
 use serde_json::{Value, json};
 
+use crate::chat_key::Session;
+
 use crate::json::{self, Object};
 
 /// Feature advertised by `/server-info` when Gemini Transcribe 1 batch engines exist.
@@ -237,11 +239,12 @@ pub struct LiveStart {
 }
 
 impl LiveStart {
-    pub fn for_dictation(session: &str, transcription_id: &str) -> Self {
+    /// `session` is the agent's chat it is for, and empty for a teammate's.
+    pub fn for_dictation(session: &Session, transcription_id: &str) -> Self {
         Self {
             sample_rate: LIVE_SAMPLE_RATE,
             channels: LIVE_CHANNELS,
-            session: session.to_owned(),
+            session: session.to_string(),
             language: String::new(),
             transcription_id: transcription_id.to_owned(),
             hands_free: false,

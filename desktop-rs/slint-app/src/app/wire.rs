@@ -327,17 +327,17 @@ fn wire_workspace_and_composer(window: &AppWindow) {
     });
     window.bind_cancel_transcription(|pane| {
         with_window(|app, _| {
-            let session = app.session_of(&pane);
-            platform::audio::with(|audio| audio.cancel_transcriptions_for_session(&session));
+            let chat = app.pane_name(&pane).unwrap_or_default();
+            platform::audio::with(|audio| audio.cancel_transcriptions_for_session(&chat));
         })
     });
     // Cancel beside the recording notice: throw the recording away, but only
     // when it still records for this pane's chat.
     window.bind_cancel_recording(|pane| {
         with_window(|app, _| {
-            let session = app.session_of(&pane);
+            let chat = app.pane_name(&pane).unwrap_or_default();
             platform::audio::with(|audio| {
-                if audio.recording() && audio.recording_target() == session {
+                if audio.recording() && audio.recording_target() == chat {
                     audio.cancel_recording();
                 }
             });

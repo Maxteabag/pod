@@ -9,6 +9,7 @@ mod notify;
 pub(crate) mod person;
 mod pictures;
 mod things;
+pub(crate) mod voice;
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -23,7 +24,7 @@ use slint::SharedString;
 
 use crate::{App, AppWindow, Attachment, org_view, view};
 
-pub(crate) use list::Teammates;
+pub(crate) use list::{Teammates, visited};
 pub(crate) use notify::clicked as notice_clicked;
 pub(crate) use pictures::{of as picture_of, portrait, trim_caches};
 pub(crate) use things::card;

@@ -111,7 +111,7 @@ pub(crate) fn pin(app: &App, chat: &ChatKey, pinned: bool) {
 }
 
 /// The person opened the chat, or wrote in it.
-pub(super) fn visited(app: &App, chat: &ChatKey) {
+pub(crate) fn visited(app: &App, chat: &ChatKey) {
     let mut kept = kept(app);
     kept.visit(chat, now_ms());
     app.engine.borrow_mut().settings_mut().set(Kept::SETTING, kept.save());

@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use clarp_core::audio::Transcriptions;
+use clarp_core::chat_key::Session;
 use clarp_core::transcription::{
     LiveAction, LiveFinal, LiveSessionState, LiveStart, format_live_preview,
 };
@@ -149,7 +150,7 @@ impl LiveDictation {
     ) -> Arc<LiveAudioPipe> {
         self.cancel_recording();
         let transcription_id = uuid::Uuid::new_v4().to_string();
-        let start = LiveStart::for_dictation(&session, &transcription_id);
+        let start = LiveStart::for_dictation(&Session::new(&session), &transcription_id);
         let pipe = LiveAudioPipe::new();
         let event_tag = tag.clone();
         let handle = LiveTranscribeHandle::start(

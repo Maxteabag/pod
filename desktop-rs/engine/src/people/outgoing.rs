@@ -2,7 +2,7 @@
 //! each step of it done once.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -29,6 +29,14 @@ pub struct NewFile {
     pub content_type: String,
 }
 
+/// A file of a message, and how this computer's copy of it comes to be: at
+/// this path, with no more bytes than this.
+struct Making {
+    name: String,
+    content_type: String,
+    make: Box<dyn FnOnce(&Path, u64) -> Result<(), OrgFailure> + Send>,
+}
+
 #[derive(Default)]
 pub(super) struct Going {
     /// Messages whose files are still being copied.
@@ -46,6 +54,21 @@ impl People {
     /// Sends `text` with these files, now or when the organization can be
     /// reached. False when it cannot be sent, so that it stays with the person.
     pub fn send(&mut self, chat: &ChatKey, text: &str, files: Vec<NewFile>) -> bool {
+        let files = files.into_iter().map(|file| {
+            let from = file.path;
+            Making { name: file.name, content_type: file.content_type, make: Box::new(move |to, most| disk::copy(&from, to, most)) }
+        });
+        self.send_with(chat, text, files.collect())
+    }
+
+    /// Sends what was recorded as a message of its own. What is written to
+    /// the person and waits with it stays there.
+    pub fn send_recording(&mut self, chat: &ChatKey, name: &str, content_type: &str, bytes: Vec<u8>) -> bool {
+        let make = Box::new(move |to: &Path, most| disk::keep(to, &bytes, most));
+        self.send_with(chat, "", vec![Making { name: name.into(), content_type: content_type.into(), make }])
+    }
+
+    fn send_with(&mut self, chat: &ChatKey, text: &str, files: Vec<Making>) -> bool {
         let Some((at, user)) = self.find(chat) else { return false };
         let org = &self.orgs[at];
         if text.trim().is_empty() && files.is_empty() || !org.takes_messages_to(&user) {
@@ -106,17 +129,17 @@ impl People {
     }
 
     /// A file is sent as it was when it was attached, whatever happens to it.
-    fn keep_files(&mut self, at: usize, user: &UserId, message: &Outgoing, files: Vec<NewFile>) {
+    fn keep_files(&mut self, at: usize, user: &UserId, message: &Outgoing, files: Vec<Making>) {
         if files.is_empty() {
             return;
         }
         let org = &mut self.orgs[at];
         org.out.copying.insert(message.client_id.clone());
         let most = most(org);
-        let copies: Vec<_> = files.into_iter().zip(&message.files).map(|(file, kept)| (file.path, PathBuf::from(&kept.path))).collect();
+        let copies: Vec<_> = files.into_iter().zip(&message.files).map(|(file, kept)| (file.make, PathBuf::from(&kept.path))).collect();
         let (back, user, client_id) = (self.back(at), user.clone(), message.client_id.clone());
         self.disk.run(move || {
-            let copied = copies.iter().try_for_each(|(from, to)| disk::copy(from, to, most));
+            let copied = copies.into_iter().try_for_each(|(make, to)| make(&to, most));
             back.send(move |people, at| {
                 people.orgs[at].out.copying.remove(&client_id);
                 match copied {

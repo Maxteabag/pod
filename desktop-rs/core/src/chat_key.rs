@@ -38,6 +38,11 @@ use crate::panes::Content;
 /// nothing outside this run of the app ([`Handles`]).
 const HANDLE: &str = "teammate:";
 
+/// Whether the window's text names a teammate's chat: what no Host is told.
+pub fn names_teammate(text: &str) -> bool {
+    text.starts_with(HANDLE)
+}
+
 /// How the window names the pane that holds the artifact panel.
 const ARTIFACT: &str = "artifact:panel";
 
@@ -52,7 +57,7 @@ impl Session {
     /// Empty for text that names a teammate's chat, so that it opens and
     /// sends nothing.
     pub fn new(text: &str) -> Self {
-        Self(if text.starts_with(HANDLE) { "" } else { text }.into())
+        Self(if names_teammate(text) { "" } else { text }.into())
     }
 
     pub fn as_str(&self) -> &str {

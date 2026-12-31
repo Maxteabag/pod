@@ -3,6 +3,7 @@
 
 use super::*;
 use clarp_core::artifact_summary::scope;
+use clarp_core::audio::RecordingLease;
 
 const CHAT: &str = "@peer/x";
 const BASE: &str = "https://peer.invalid";
@@ -14,7 +15,7 @@ fn primary(id: &str) -> Route {
         connection: CLIENT.get_or_init(pairing).clone(),
         unnamed: false,
         peer: None,
-        agent: DictationAgent::Id("agent-x".into()),
+        agent: Some(DictationAgent::Id("agent-x".into())),
     }
 }
 
@@ -58,13 +59,12 @@ fn ready(d: &mut Dictations, session: &str, tag: &str) {
         trace: "trace".into(),
         transcription: "id".into(),
         hands_free: false,
-        cut_short: false,
     }), &mut notices);
     assert_eq!(notices, [Notice::Dictation(tag.into())]);
 }
 
 fn notice(d: &mut Dictations, tag: &str, route: Route) -> Option<String> {
-    d.take(tag, |_| Some(route), |_, _| panic!("unexpected upload")).map(|(target, _)| target)
+    d.take(tag, |_| Some(route), |_, _| panic!("unexpected upload")).map(|said| said.target)
 }
 
 #[test]
@@ -146,7 +146,7 @@ fn an_unnamed_host_cannot_transfer_a_result_to_another_connection() {
 fn a_qualified_name_cannot_authorize_a_rebuilt_repaired_or_rotated_peer() {
     let (a, b) = (pairing(), pairing());
     let mut changed_agent = peer(&a, "key");
-    changed_agent.agent = DictationAgent::Id("other".into());
+    changed_agent.agent = Some(DictationAgent::Id("other".into()));
     let mut changed_primary = peer(&a, "key");
     changed_primary.primary = primary("B").primary;
     for now in [
@@ -233,7 +233,7 @@ fn cancellation_and_unverified_capture_cannot_adopt_a_future_route() {
     let mut notices = Vec::new();
     d.stage("active", "x", Stage::Upload { wav: vec![1], id: "duplicate".into() }, &mut notices);
     assert!(notices.is_empty());
-    assert!(d.clear());
+    assert!(d.clear(&mut vec![]));
     assert_eq!(notice(&mut d, "active", primary("A")), None);
     assert_eq!(d.requests.in_flight(), 0);
 }
@@ -263,15 +263,15 @@ fn a_dictation_the_microphone_cut_short_says_so_when_it_is_delivered() {
             d.cut_short("one");
         }
         ready(&mut d, "x", "one");
-        let (_, transcript) = d.take("one", |_| Some(primary("A")), |_, _| unreachable!()).unwrap();
-        assert_eq!(transcript.cut_short, cut);
+        let said = d.take("one", |_| Some(primary("A")), |_, _| unreachable!()).unwrap();
+        assert_eq!(said.to_draft, cut);
     }
 }
 
 #[test]
 fn a_reverified_peer_waits_for_its_agent_and_checks_again_at_delivery() {
     let a = pairing();
-    let pending = || Route { agent: DictationAgent::Pending, ..peer(&a, "key") };
+    let pending = || Route { agent: Some(DictationAgent::Pending), ..peer(&a, "key") };
     let mut d = Dictations::default();
     capture(&mut d, CHAT, "unverified", pending());
     assert!(d.pending.is_empty());
@@ -289,7 +289,7 @@ fn a_reverified_peer_waits_for_its_agent_and_checks_again_at_delivery() {
         Notice::Dictation("same".into()), Notice::Dictation("changed".into()),
         Notice::Dictation("missing".into()), Notice::Changed,
     ]);
-    let changed = Route { agent: DictationAgent::Id("agent-y".into()), ..peer(&a, "key") };
+    let changed = Route { agent: Some(DictationAgent::Id("agent-y".into())), ..peer(&a, "key") };
     assert_eq!(notice(&mut d, "changed", changed), None);
     assert!(d.take("missing", |_| None, |_, _| unreachable!()).is_none());
     assert_eq!(notice(&mut d, "same", peer(&a, "key")).as_deref(), Some(CHAT));
@@ -297,16 +297,10 @@ fn a_reverified_peer_waits_for_its_agent_and_checks_again_at_delivery() {
     assert!(d.pending.is_empty());
 }
 
-#[test]
-fn an_early_final_releases_only_its_own_lease_before_a_roster_refresh() {
-    use crate::platform::{audio_output::Unavailable, live_dictation::LiveOutcome};
-    use clarp_core::{audio::RecordingLease, transcription::LiveFinal};
-
-    let engine = engine();
-    let route = || Route { connection: engine.media_pairing_for("").unwrap(), ..primary("A") };
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("mic");
-    let mut audio = Audio {
+/// A recorder without a sound device or a network.
+fn audio(engine: &Engine, path: &std::path::Path) -> Audio {
+    use crate::platform::audio_output::Unavailable;
+    Audio {
         speech_rate: clarp_core::audio::PLAYBACK_RATE,
         auto_play: true,
         player: Default::default(),
@@ -320,7 +314,7 @@ fn an_early_final_releases_only_its_own_lease_before_a_roster_refresh() {
         download_tag: String::new(),
         next_tag: 0,
         dictations: Dictations::default(),
-        lease: RecordingLease::new(Some(path.clone())),
+        lease: RecordingLease::new(Some(path.to_owned())),
         capture: None,
         recording: false,
         recording_session: String::new(),
@@ -330,7 +324,19 @@ fn an_early_final_releases_only_its_own_lease_before_a_roster_refresh() {
         media: None,
         ended: None,
         retrying: false,
-    };
+    }
+}
+
+#[test]
+fn an_early_final_releases_only_its_own_lease_before_a_roster_refresh() {
+    use crate::platform::live_dictation::LiveOutcome;
+    use clarp_core::transcription::LiveFinal;
+
+    let engine = engine();
+    let route = || Route { connection: engine.media_pairing_for("").unwrap(), ..primary("A") };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mic");
+    let mut audio = audio(&engine, &path);
     let commit = |text: &str| LiveOutcome::Committed {
         target_session: "x".into(),
         result: LiveFinal {
@@ -360,12 +366,160 @@ fn an_early_final_releases_only_its_own_lease_before_a_roster_refresh() {
         assert_eq!(errors, usize::from(tag == "empty"), "only silence is mentioned");
         if tag == "words" {
             assert_eq!(audio.notices, [Notice::Dictation(tag.into()), Notice::Changed]);
-            let (target, result) = audio.dictations.take(tag, |_| Some(route()), |_, _| unreachable!()).unwrap();
-            assert_eq!((target.as_str(), result.text.as_str(), result.transcription.as_str()), ("x", "hello", "original"));
+            let said = audio.dictations.take(tag, |_| Some(route()), |_, _| unreachable!()).unwrap();
+            let Said::Words(result) = said.what else { panic!("words") };
+            assert_eq!((said.target.as_str(), result.text.as_str(), result.transcription.as_str()), ("x", "hello", "original"));
         } else {
             assert!(matches!(audio.notices[..], [Notice::Error(_), Notice::Changed]));
         }
         assert!(audio.dictations.pending.is_empty());
         assert_eq!(audio.transcriptions_in_flight(), 0);
     }
+}
+
+// ---- to a teammate
+
+/// How the window names a teammate's chat.
+const BOB: &str = "teammate:0";
+
+/// Only the computer that writes it down.
+fn own(id: &str) -> Route {
+    Route { agent: None, ..primary(id) }
+}
+
+fn upload(d: &mut Dictations, tag: &str, wav: &[u8]) {
+    d.stage(tag, BOB, Stage::Upload { wav: wav.to_vec(), id: tag.into() }, &mut vec![]);
+}
+
+fn sound(said: Option<Delivery>) -> (Vec<u8>, bool) {
+    let said = said.expect("it is delivered");
+    assert_eq!(said.target, BOB);
+    let Said::Sound(wav) = said.what else { panic!("the recording itself") };
+    (wav, said.to_draft)
+}
+
+#[test]
+fn ones_own_computer_writes_down_what_is_said_to_a_teammate() {
+    let engine = engine();
+    let route = Route::read(&engine, BOB).expect("it has an address and a key");
+    assert!(route.agent.is_none() && route.peer.is_none() && !route.verified(), "nothing has answered there yet");
+
+    let mut d = Dictations::default();
+    capture(&mut d, BOB, "one", own("A"));
+    upload(&mut d, "one", &[1, 2]);
+    let mut posted = Vec::new();
+    assert!(d.take("one", |_| Some(own("A")), |wav, id| posted.push((wav, id.to_owned()))).is_none());
+    assert_eq!(posted, [(vec![1, 2], "one".to_owned())]);
+    ready(&mut d, BOB, "one");
+    let said = d.take("one", |_| Some(own("A")), |_, _| unreachable!()).unwrap();
+    assert_eq!((said.target.as_str(), said.to_draft), (BOB, false));
+    assert!(matches!(said.what, Said::Words(words) if words.text == "fixture"));
+    assert_eq!(d.requests.in_flight(), 0);
+}
+
+#[test]
+fn without_a_computer_a_teammate_gets_the_recording_itself() {
+    for route in [None, Some(own(""))] {
+        let mut d = Dictations { recording: "active".into(), ..Default::default() };
+        d.capture("x", None);
+        assert!(!d.capturing(), "an agent can only read");
+        d.capture(BOB, route);
+        assert!(d.capturing() && !d.written_down());
+        d.recording.clear();
+        upload(&mut d, "active", &[7]);
+        assert_eq!(sound(d.take("active", |_| None, |_, _| panic!("there is no computer"))), (vec![7], false));
+        assert_eq!(d.requests.in_flight(), 0);
+        assert!(d.pending.is_empty());
+    }
+}
+
+/// What was said to an agent is dropped with the computer it was for. A
+/// teammate is somewhere else, and can hear what nobody wrote down.
+#[test]
+fn nothing_said_to_a_teammate_is_lost_with_the_computer_that_writes_it_down() {
+    let other = |d: &mut Dictations, notices: &mut Vec<Notice>| d.observe(|_| Some(own("B")), &[Change::ServerInfo], notices);
+    let none = |d: &mut Dictations, notices: &mut Vec<Notice>| d.observe(|_| None, &[Change::ServerInfo], notices);
+    let cleared = |d: &mut Dictations, notices: &mut Vec<Notice>| assert!(!d.clear(notices), "nothing is dropped");
+    let ways: [&dyn Fn(&mut Dictations, &mut Vec<Notice>); 3] = [&other, &none, &cleared];
+    for leave in ways {
+        let mut d = Dictations::default();
+        for tag in ["ready", "posted", "stopped", "speaking"] {
+            capture(&mut d, BOB, tag, own("A"));
+        }
+        d.recording = "speaking".into();
+        ready(&mut d, BOB, "ready");
+        for tag in ["posted", "stopped"] {
+            upload(&mut d, tag, tag.as_bytes());
+        }
+        d.take("posted", |_| Some(own("A")), |_, _| {});
+
+        let mut notices = Vec::new();
+        leave(&mut d, &mut notices);
+        let mut told: Vec<_> = notices.iter().filter(|notice| matches!(notice, Notice::Dictation(_))).collect();
+        told.sort_by_key(|notice| format!("{notice:?}"));
+        assert_eq!(told, [&Notice::Dictation("posted".into()), &Notice::Dictation("stopped".into())]);
+        assert!(!notices.iter().any(|notice| matches!(notice, Notice::Undelivered(_))), "{notices:?}");
+
+        assert!(d.capturing() && !d.written_down(), "the person is still speaking");
+        let nobody = |_: Vec<u8>, _: &str| panic!("the other computer is not asked");
+        assert!(matches!(d.take("ready", |_| Some(own("B")), nobody).unwrap().what, Said::Words(_)));
+        assert_eq!(sound(d.take("stopped", |_| Some(own("B")), nobody)), (b"stopped".to_vec(), false));
+        // Words were expected of this one, so the person looks at it first.
+        assert_eq!(sound(d.take("posted", |_| Some(own("B")), nobody)), (b"posted".to_vec(), true));
+        assert_eq!(d.requests.in_flight(), 0);
+    }
+}
+
+#[test]
+fn a_computer_that_is_away_when_the_person_stops_is_not_waited_for() {
+    let mut d = Dictations::default();
+    capture(&mut d, BOB, "one", own("A"));
+    d.observe(|_| Some(own("")), &[Change::Connection], &mut vec![]);
+    upload(&mut d, "one", &[3]);
+    assert_eq!(sound(d.take("one", |_| Some(own("")), |_, _| unreachable!())), (vec![3], false));
+}
+
+#[test]
+fn a_recording_that_could_not_be_written_down_waits_with_the_draft() {
+    let engine = engine();
+    let dir = tempfile::tempdir().unwrap();
+    let mut audio = audio(&engine, &dir.path().join("mic"));
+    capture(&mut audio.dictations, BOB, "one", own("A"));
+    upload(&mut audio.dictations, "one", &[9]);
+    audio.dictations.take("one", |_| Some(own("A")), |_, _| {});
+    audio.transcribed("one", Err("It has no speech model.".into()));
+    assert_eq!(audio.notices, [
+        Notice::Error("It has no speech model.".into()), Notice::Dictation("one".into()), Notice::Changed,
+    ]);
+    assert_eq!(sound(audio.dictations.take("one", |_| Some(own("A")), |_, _| panic!("it was asked"))), (vec![9], true));
+    assert_eq!(audio.transcriptions_in_flight(), 0);
+}
+
+#[test]
+fn another_computer_ends_what_is_said_to_an_agent_and_not_to_a_teammate() {
+    let engine = engine();
+    let dir = tempfile::tempdir().unwrap();
+    for (target, route, stays) in [("x", primary("A"), false), (BOB, own("A"), true)] {
+        let mut audio = audio(&engine, &dir.path().join("mic"));
+        assert!(audio.lease.acquire(target));
+        audio.recording = true;
+        audio.recording_session = target.into();
+        audio.dictations.recording = "one".into();
+        audio.dictations.capture(target, Some(route));
+        audio.base = Some("http://127.0.0.1:9".parse().unwrap());
+        audio.set_endpoint(None, "");
+        assert_eq!((audio.recording(), audio.dictations.capturing(), audio.lease.active()), (stays, stays, stays), "{target}");
+        assert_eq!(audio.notices.iter().any(|notice| matches!(notice, Notice::Undelivered(_))), !stays);
+    }
+}
+
+#[test]
+fn cancelling_throws_away_what_was_said_to_a_teammate_too() {
+    let mut d = Dictations::default();
+    capture(&mut d, BOB, "one", own("A"));
+    upload(&mut d, "one", &[1]);
+    d.take("one", |_| Some(own("A")), |_, _| {});
+    assert!(d.cancel_session(BOB));
+    assert!(d.pending.is_empty() && d.posted("one").is_none());
+    assert_eq!(d.requests.in_flight(), 0);
 }

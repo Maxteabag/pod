@@ -1,7 +1,7 @@
 //! One slot per recording, from Talk through the last UI turn. A response
 //! can supply the transcript, never a new destination for it.
 
-use clarp_core::{all_hosts, audio::Transcriptions};
+use clarp_core::{all_hosts, audio::Transcriptions, chat_key::names_teammate};
 use clarp_engine::{Change, DictationAgent, Engine, MediaPairing};
 
 use super::{Audio, Notice};
@@ -19,7 +19,9 @@ struct Route {
     // on the connection that actually answered /server-info.
     unnamed: bool,
     peer: Option<Peer>,
-    agent: DictationAgent,
+    /// None when it is for a teammate. The computer that writes it down has
+    /// no part in that, and is not told.
+    agent: Option<DictationAgent>,
 }
 
 struct Peer {
@@ -40,19 +42,21 @@ impl Route {
         } else {
             None
         };
-        let primary = engine.verified_artifact_scope();
+        let teammate = names_teammate(session);
+        // An agent waits for its computer to be back. A teammate does not.
+        let primary = engine.verified_artifact_scope().filter(|_| !teammate || engine.connected());
         Some(Self {
             primary: primary.map(str::to_owned),
             connection,
             unnamed: engine.server_id().trim().is_empty(),
             peer,
-            agent: engine.dictation_agent(session)?,
+            agent: if teammate { None } else { Some(engine.dictation_agent(session)?) },
         })
     }
 
     fn verified(&self) -> bool {
         self.primary.is_some() && self.peer.as_ref().is_none_or(|p| p.scope.is_some())
-            && self.agent != DictationAgent::Pending
+            && self.agent != Some(DictationAgent::Pending)
     }
 
     fn check(&self, now: Option<Self>, changes: &[Change]) -> Decision {
@@ -60,7 +64,7 @@ impl Route {
         if !self.connection.same_client(&now.connection)
             || self.unnamed && self.connection != now.connection
             || now.primary.is_some() && self.primary != now.primary
-            || now.agent != DictationAgent::Pending && self.agent != now.agent
+            || now.agent != Some(DictationAgent::Pending) && self.agent != now.agent
         {
             return Decision::Retire;
         }
@@ -93,15 +97,32 @@ pub(crate) struct Transcript {
     pub trace: String,
     pub transcription: String,
     pub hands_free: bool,
-    /// The microphone went away while it was spoken: the end is missing.
-    pub cut_short: bool,
+}
+
+pub(crate) enum Said {
+    Words(Transcript),
+    /// Nobody wrote it down. Only a teammate can listen to it.
+    Sound(Vec<u8>),
+}
+
+/// What was said, and to whom.
+pub(crate) struct Delivery {
+    /// The chat, as the window names it.
+    pub target: String,
+    pub what: Said,
+    /// The end is missing, or words were expected and none came: whoever said
+    /// it decides what becomes of it.
+    pub to_draft: bool,
 }
 
 pub(super) enum Stage {
     Recording,
     Upload { wav: Vec<u8>, id: String },
-    Posted(String),
+    /// `wav` is what a teammate gets when no words come of it, and empty for
+    /// an agent.
+    Posted { id: String, wav: Vec<u8> },
     Ready(Transcript),
+    Sound(Vec<u8>),
 }
 
 impl Stage {
@@ -116,10 +137,34 @@ impl Stage {
 struct Pending {
     tag: String,
     target: String,
-    route: Route,
+    /// None when no computer writes it down, and a teammate gets the
+    /// recording itself.
+    route: Option<Route>,
     stage: Stage,
     waiting: bool,
-    cut_short: bool,
+    to_draft: bool,
+}
+
+impl Pending {
+    fn for_teammate(&self) -> bool {
+        names_teammate(&self.target)
+    }
+
+    /// Nobody writes it down any more. Words that are there stay words. True
+    /// when they were still expected, and the recording can be delivered.
+    fn as_it_was_said(&mut self) -> bool {
+        self.route = None;
+        let (stage, expected) = match std::mem::replace(&mut self.stage, Stage::Recording) {
+            Stage::Upload { wav, .. } => (Stage::Sound(wav), true),
+            Stage::Posted { wav, .. } => {
+                self.to_draft = true;
+                (Stage::Sound(wav), true)
+            }
+            stage => (stage, false),
+        };
+        self.stage = stage;
+        expected
+    }
 }
 
 #[derive(Default)]
@@ -145,29 +190,35 @@ impl Dictations {
         self.pending.iter().any(|p| p.tag == self.recording && matches!(p.stage, Stage::Recording))
     }
 
+    /// Whether a computer writes down what is being recorded.
+    pub fn written_down(&self) -> bool {
+        self.pending.iter().any(|p| p.tag == self.recording && p.route.is_some())
+    }
+
     fn capture(&mut self, session: &str, route: Option<Route>) {
-        if session.is_empty() { return; }
-        let Some(route) = route.filter(Route::verified) else { return };
+        let route = route.filter(Route::verified);
+        // An agent can only read what it is told.
+        if session.is_empty() || route.is_none() && !names_teammate(session) { return; }
         self.pending.push(Pending {
             tag: self.recording.clone(),
             target: session.to_owned(),
             route,
             stage: Stage::Recording,
             waiting: false,
-            cut_short: false,
+            to_draft: false,
         });
     }
 
     /// The recording `tag` ended without its speaker ending it.
     pub fn cut_short(&mut self, tag: &str) {
         if let Some(p) = self.pending.iter_mut().find(|p| p.tag == tag) {
-            p.cut_short = true;
+            p.to_draft = true;
         }
     }
 
     pub fn posted(&self, tag: &str) -> Option<(String, String)> {
         let p = self.pending.iter().find(|p| p.tag == tag)?;
-        let Stage::Posted(id) = &p.stage else { return None };
+        let Stage::Posted { id, .. } = &p.stage else { return None };
         Some((p.target.clone(), id.clone()))
     }
 
@@ -182,14 +233,31 @@ impl Dictations {
         self.requests.cancel_session(session)
     }
 
-    /// What was said and is written down, but not delivered yet.
+    /// What was said to agents and is written down, but not delivered yet.
     pub fn words(&self) -> String {
-        self.pending.iter().filter_map(|p| p.stage.words()).collect::<Vec<_>>().join("\n")
+        self.pending.iter().filter(|p| !p.for_teammate()).filter_map(|p| p.stage.words()).collect::<Vec<_>>().join("\n")
     }
 
-    pub fn clear(&mut self) -> bool {
-        self.pending.clear();
-        self.requests.cancel_all()
+    /// No words come of it. True when a teammate can have the recording.
+    pub fn failed(&mut self, tag: &str) -> bool {
+        self.pending.iter_mut().find(|p| p.tag == tag && p.for_teammate()).is_some_and(Pending::as_it_was_said)
+    }
+
+    /// The computer is another one now. What was said to agents went with it:
+    /// true when there was any.
+    pub fn clear(&mut self, notices: &mut Vec<Notice>) -> bool {
+        let (mut dropped, recording) = (false, &self.recording);
+        self.pending.retain_mut(|p| {
+            // A live transcript that ends has the sound, and went too.
+            let gone = !p.for_teammate() || p.tag != *recording && matches!(p.stage, Stage::Recording);
+            if gone {
+                dropped |= self.requests.finish(&p.tag).is_some();
+            } else if p.as_it_was_said() {
+                notices.push(Notice::Dictation(p.tag.clone()));
+            }
+            !gone
+        });
+        dropped
     }
 
     // Live final, live fallback and direct batch all carry the original
@@ -198,13 +266,16 @@ impl Dictations {
         let Some(index) = self.pending.iter().position(|p| p.tag == tag && p.target == target) else { return };
         match (&self.pending[index].stage, &stage) {
             (Stage::Recording, Stage::Upload { .. } | Stage::Ready(_)) => self.requests.start(tag, target),
-            (Stage::Posted(_), Stage::Ready(_)) => {}
+            (Stage::Posted { .. }, Stage::Ready(_)) => {}
             _ => return,
         }
         // Resume suspended results in arrival order, using their existing
         // request slots. No recording begun without a verified route can join.
         let mut pending = self.pending.remove(index);
         pending.stage = stage;
+        if pending.route.is_none() {
+            pending.as_it_was_said();
+        }
         self.pending.push(pending);
         notices.push(Notice::Dictation(tag.to_owned()));
     }
@@ -214,7 +285,14 @@ impl Dictations {
     fn observe(&mut self, current: impl Fn(&str) -> Option<Route>, changes: &[Change], notices: &mut Vec<Notice>) {
         let (mut changed, mut lost) = (false, false);
         let mut words = Vec::new();
-        self.pending.retain_mut(|p| match p.route.check(current(&p.target), changes) {
+        self.pending.retain_mut(|p| match p.route.as_ref().map_or(Decision::Current, |route| route.check(current(&p.target), changes)) {
+            Decision::Retire if p.for_teammate() => {
+                if p.as_it_was_said() {
+                    notices.push(Notice::Dictation(p.tag.clone()));
+                    changed = true;
+                }
+                true
+            }
             Decision::Retire => {
                 // The recording in progress has no request yet; its end is
                 // reported with the microphone's.
@@ -242,11 +320,14 @@ impl Dictations {
     fn take(
         &mut self, tag: &str, current: impl FnOnce(&str) -> Option<Route>,
         upload: impl FnOnce(Vec<u8>, &str),
-    ) -> Option<(String, Transcript)> {
+    ) -> Option<Delivery> {
         let index = self.pending.iter().position(|p| p.tag == tag)?;
         let p = &mut self.pending[index];
-        if matches!(p.stage, Stage::Recording | Stage::Posted(_)) { return None; }
-        match p.route.check(current(&p.target), &[]) {
+        if matches!(p.stage, Stage::Recording | Stage::Posted { .. }) { return None; }
+        match p.route.as_ref().map_or(Decision::Current, |route| route.check(current(&p.target), &[])) {
+            Decision::Wait | Decision::Retire if p.for_teammate() => {
+                p.as_it_was_said();
+            }
             Decision::Wait => {
                 p.waiting = true;
                 return None;
@@ -258,22 +339,31 @@ impl Dictations {
             }
             Decision::Current => p.waiting = false,
         }
+        let teammate = p.for_teammate();
         if let Stage::Upload { wav, id } = &mut p.stage {
+            let kept = if teammate { wav.clone() } else { Vec::new() };
             upload(std::mem::take(wav), id);
-            p.stage = Stage::Posted(std::mem::take(id));
+            p.stage = Stage::Posted { id: std::mem::take(id), wav: kept };
             return None;
         }
         let pending = self.pending.remove(index);
         let session = self.requests.finish(tag)?;
-        let Stage::Ready(mut transcript) = pending.stage else { return None };
-        transcript.cut_short = pending.cut_short;
-        (session == pending.target).then_some((session, transcript))
+        let what = match pending.stage {
+            Stage::Ready(transcript) => Said::Words(transcript),
+            Stage::Sound(wav) => Said::Sound(wav),
+            _ => return None,
+        };
+        (session == pending.target).then_some(Delivery { target: session, what, to_draft: pending.to_draft })
     }
 }
 
 impl Audio {
     pub(crate) fn recheck_dictations(&mut self, engine: &Engine, changes: &[Change]) {
         self.dictations.observe(|s| Route::read(engine, s), changes, &mut self.notices);
+        if self.recording && !self.dictations.written_down() {
+            // It goes on for a teammate, and nobody writes it down.
+            self.live.cancel_recording();
+        }
         if self.recording && !self.dictations.capturing() {
             // The original destination disappeared. Do not keep a microphone
             // lease or stream audio that can no longer be delivered there.
@@ -284,7 +374,7 @@ impl Audio {
     }
 
     /// The caller keeps the same engine borrow through the send.
-    pub(crate) fn take_dictation(&mut self, engine: &Engine, tag: &str) -> Option<(String, Transcript)> {
+    pub(crate) fn take_dictation(&mut self, engine: &Engine, tag: &str) -> Option<Delivery> {
         let taken = self.dictations.take(tag, |s| Route::read(engine, s), |wav, id| {
             self.api.post_bytes(tag, "/transcribe", wav, "audio/wav", &[("X-Hands-Free", "0"), ("X-Transcription-ID", id)]);
         });
