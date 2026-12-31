@@ -40,5 +40,12 @@ page marks (`after_…`) and the text of `message` are examples, and only their 
 Fields may be added to an answer. A client passes over what it does not know, and over a `change`,
 `state` or `reason` that it has no word for.
 
-`calls-v1/speech/` is no wire: it is what simulated callers say to each other. Its
+`merge-v1/` is no wire. It says what two versions of an artifact that were made from the same
+one come to, for the server and for every Host that puts texts together itself: `texts.json` for
+texts by their lines, and `versions.json` for whole versions, where `mine`, `theirs` and `merged` name
+only what is another than in `base`. `merged: null` and `conflicts` mean that both changed the same
+place, so that somebody has to choose. With `replaced` both had changed the files, and those of
+`mine`, the last one to be written, stand.
+
+`calls-v1/speech/` is what simulated callers say to each other. Its
 [README](calls-v1/speech/README.md) says how it was made.

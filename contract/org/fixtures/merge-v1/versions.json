@@ -1,0 +1,162 @@
+[
+  {
+    "name": "a title from one and a text from the other",
+    "base": {"artifact_kind": "document", "title": "Plan", "content_type": "text/markdown", "content": "a\nb\nc\n"},
+    "mine": {"title": "Release plan"},
+    "theirs": {"content": "a\nb\nC\n"},
+    "merged": {"title": "Release plan", "content": "a\nb\nC\n"}
+  },
+  {
+    "name": "a text by its lines, and a summary and a label each by itself",
+    "base": {"artifact_kind": "document", "title": "Plan", "content_type": "text/markdown", "content": "a\nb\nc\n"},
+    "mine": {"summary": "What we do", "content": "A\nb\nc\n"},
+    "theirs": {"version_label": "v2", "content": "a\nb\nC\n"},
+    "merged": {"summary": "What we do", "version_label": "v2", "content": "A\nb\nC\n"}
+  },
+  {
+    "name": "both made the same of it",
+    "base": {"artifact_kind": "document", "title": "Plan", "content_type": "text/markdown", "content": "a\nb\nc\n"},
+    "mine": {"title": "Release plan", "content": "a\nB\nc\n"},
+    "theirs": {"title": "Release plan", "content": "a\nB\nc\n"},
+    "merged": {"title": "Release plan", "content": "a\nB\nc\n"}
+  },
+  {
+    "name": "two titles",
+    "base": {"artifact_kind": "document", "title": "Plan", "content_type": "text/markdown", "content": "a\nb\nc\n"},
+    "mine": {"title": "Release plan"},
+    "theirs": {"title": "Our plan", "content": "a\nb\nC\n"},
+    "conflicts": ["title"]
+  },
+  {
+    "name": "everything in two ways",
+    "base": {"artifact_kind": "document", "title": "Plan", "summary": "What we do", "version_label": "v1", "content_type": "text/markdown", "content": "a\nb\nc\n", "payload": {"tags": ["a"]}},
+    "mine": {"title": "Release plan", "summary": "", "version_label": null, "content": "a\nB\nc\n", "payload": {"tags": ["b"]}},
+    "theirs": {"title": "Our plan", "summary": "What we did", "version_label": "v2", "content": "a\nc\n", "payload": {"tags": []}},
+    "conflicts": ["title", "summary", "version_label", "content", "payload"]
+  },
+  {
+    "name": "another kind of text from one and other words from the other",
+    "base": {"artifact_kind": "document", "title": "Plan", "content_type": "text/plain", "content": "a\nb\nc\n"},
+    "mine": {"content_type": "text/markdown", "content": "# a\nb\nc\n"},
+    "theirs": {"content": "a\nb\nC\n"},
+    "conflicts": ["content"]
+  },
+  {
+    "name": "other fields of the payload",
+    "base": {"artifact_kind": "data", "title": "Numbers", "content_type": "text/plain", "payload": {"unit": "km", "rows": [1, 2], "note": "old"}},
+    "mine": {"payload": {"unit": "m", "rows": [1, 2], "note": "old"}},
+    "theirs": {"payload": {"unit": "km", "rows": [1, 2], "source": "the archive"}},
+    "merged": {"payload": {"unit": "m", "rows": [1, 2], "source": "the archive"}}
+  },
+  {
+    "name": "one field of the payload in two ways, however deep",
+    "base": {"artifact_kind": "data", "title": "Numbers", "content_type": "text/plain", "payload": {"chart": {"x": "day", "y": "km"}}},
+    "mine": {"payload": {"chart": {"x": "week", "y": "km"}}},
+    "theirs": {"payload": {"chart": {"x": "day", "y": "m"}}},
+    "conflicts": ["payload"]
+  },
+  {
+    "name": "one takes out a field that the other changes",
+    "base": {"artifact_kind": "data", "title": "Numbers", "content_type": "text/plain", "payload": {"unit": "km", "note": "old"}},
+    "mine": {"payload": {"unit": "km"}},
+    "theirs": {"payload": {"unit": "km", "note": "new"}},
+    "conflicts": ["payload"]
+  },
+  {
+    "name": "the first fields from each",
+    "base": {"artifact_kind": "data", "title": "Numbers", "content_type": "text/plain"},
+    "mine": {"payload": {"unit": "km"}},
+    "theirs": {"payload": {"note": null}},
+    "merged": {"payload": {"unit": "km", "note": null}}
+  },
+  {
+    "name": "a file of another server is a text like any other",
+    "base": {"artifact_kind": "link", "title": "Elsewhere", "content_type": "text/plain", "payload": {"url": "https://org-beta.example.test/v1/media/med_1"}},
+    "mine": {"payload": {"url": "https://org-beta.example.test/v1/media/med_2"}},
+    "theirs": {"payload": {"url": "https://org-beta.example.test/v1/media/med_1", "note": "new"}},
+    "merged": {"payload": {"url": "https://org-beta.example.test/v1/media/med_2", "note": "new"}}
+  },
+  {
+    "name": "a new recording from one and a title from the other",
+    "base": {"artifact_kind": "audio", "title": "Update", "content_type": "audio/mpeg", "media_id": "med_1", "payload": {"chapters": [{"title": "Opening", "start_ms": 0}]}},
+    "mine": {"title": "Weekly update"},
+    "theirs": {"media_id": "med_2", "payload": {"chapters": [{"title": "Start", "start_ms": 0}]}},
+    "merged": {"title": "Weekly update", "media_id": "med_2", "payload": {"chapters": [{"title": "Start", "start_ms": 0}]}}
+  },
+  {
+    "name": "two new recordings",
+    "base": {"artifact_kind": "audio", "title": "Update", "summary": "This week", "content_type": "audio/mpeg", "media_id": "med_1", "payload": {"chapters": [{"title": "Opening", "start_ms": 0}]}},
+    "mine": {"title": "Update, by alice", "media_id": "med_2"},
+    "theirs": {"title": "Update, by bob", "summary": "Last week", "media_id": "med_3", "content_type": "audio/mp4", "payload": {"chapters": []}},
+    "merged": {"title": "Update, by alice", "summary": "Last week", "media_id": "med_2"},
+    "replaced": true
+  },
+  {
+    "name": "chapters belong to their recording",
+    "base": {"artifact_kind": "audio", "title": "Update", "content_type": "audio/mpeg", "media_id": "med_1", "payload": {"chapters": [{"title": "Opening", "start_ms": 0}]}},
+    "mine": {"payload": {"chapters": [{"title": "Start", "start_ms": 0}]}},
+    "theirs": {"media_id": "med_2"},
+    "merged": {"payload": {"chapters": [{"title": "Start", "start_ms": 0}]}},
+    "replaced": true
+  },
+  {
+    "name": "a payload that names a file is one thing with it, wherever it does",
+    "base": {"artifact_kind": "media_gallery", "title": "Pictures", "content_type": "text/plain", "payload": {"note": "old", "rows": [{"cells": [{"image": "/v1/media/med_1"}]}]}},
+    "mine": {"payload": {"note": "new", "rows": [{"cells": [{"image": "/v1/media/med_1"}]}]}},
+    "theirs": {"payload": {"note": "old", "rows": [{"cells": [{"image": "/v1/media/med_2"}]}]}},
+    "merged": {"payload": {"note": "new", "rows": [{"cells": [{"image": "/v1/media/med_1"}]}]}},
+    "replaced": true
+  },
+  {
+    "name": "two new covers of a text that both go on writing",
+    "base": {"artifact_kind": "document", "title": "Plan", "content_type": "text/markdown", "content": "a\nb\nc\n", "payload": {"thumbnail_url": "/v1/media/med_1"}},
+    "mine": {"content": "A\nb\nc\n", "payload": {"thumbnail_url": "/v1/media/med_2"}},
+    "theirs": {"content": "a\nb\nC\n", "payload": {"thumbnail_url": "/v1/media/med_3"}},
+    "merged": {"content": "A\nb\nC\n", "payload": {"thumbnail_url": "/v1/media/med_2"}},
+    "replaced": true
+  },
+  {
+    "name": "two new covers, and one line in two ways",
+    "base": {"artifact_kind": "document", "title": "Plan", "content_type": "text/markdown", "content": "a\nb\nc\n", "payload": {"thumbnail_url": "/v1/media/med_1"}},
+    "mine": {"title": "Our plan", "content": "a\nB\nc\n", "payload": {"thumbnail_url": "/v1/media/med_2"}},
+    "theirs": {"title": "The plan", "content": "a\nbb\nc\n", "payload": {"thumbnail_url": "/v1/media/med_3"}},
+    "conflicts": ["content"]
+  },
+  {
+    "name": "one makes a recording of a text that the other goes on writing",
+    "base": {"artifact_kind": "document", "title": "Plan", "content_type": "text/markdown", "content": "a\nb\nc\n"},
+    "mine": {"artifact_kind": "audio", "content_type": "audio/mpeg", "content": "", "media_id": "med_1"},
+    "theirs": {"content": "a\nb\nC\n"},
+    "merged": {"artifact_kind": "audio", "content_type": "audio/mpeg", "content": "", "media_id": "med_1"},
+    "replaced": true
+  },
+  {
+    "name": "a page that is a file is not read",
+    "base": {"artifact_kind": "html", "title": "Report", "content_type": "text/html", "media_id": "med_1"},
+    "mine": {"media_id": "med_2"},
+    "theirs": {"media_id": "med_3"},
+    "merged": {"media_id": "med_2"},
+    "replaced": true
+  },
+  {
+    "name": "a page in two places",
+    "base": {"artifact_kind": "html", "title": "Report", "content_type": "text/html; charset=utf-8", "content": "<p>One</p>\n<p>Two</p>\n<p>Three</p>\n<p>Four</p>\n"},
+    "mine": {"content": "<div>\n<p>One</p>\n</div>\n<p>Two</p>\n<p>Three</p>\n<p>Four</p>\n"},
+    "theirs": {"content": "<p>One</p>\n<p>Two</p>\n<p>Three</p>\n<section>\n<p>Four</p>\n</section>\n"},
+    "merged": {"content": "<div>\n<p>One</p>\n</div>\n<p>Two</p>\n<p>Three</p>\n<section>\n<p>Four</p>\n</section>\n"}
+  },
+  {
+    "name": "a page whose two halves do not fit into each other",
+    "base": {"artifact_kind": "html", "title": "Report", "content_type": "text/html", "content": "<p>One</p>\n<p>Two</p>\n<p>Three</p>\n<p>Four</p>\n"},
+    "mine": {"content": "<div>\n<p>One</p>\n<p>Two</p>\n</div>\n<p>Three</p>\n<p>Four</p>\n"},
+    "theirs": {"content": "<p>One</p>\n<section>\n<p>Two</p>\n<p>Three</p>\n</section>\n<p>Four</p>\n"},
+    "conflicts": ["content"]
+  },
+  {
+    "name": "a page that was never whole",
+    "base": {"artifact_kind": "html", "title": "Report", "content_type": "text/html", "content": "<div>\n<p>One</p>\n<p>Two</p>\n<p>Three</p>\n"},
+    "mine": {"content": "<div>\n<p>1</p>\n<p>Two</p>\n<p>Three</p>\n"},
+    "theirs": {"content": "<div>\n<p>One</p>\n<p>Two</p>\n<p>3</p>\n"},
+    "merged": {"content": "<div>\n<p>1</p>\n<p>Two</p>\n<p>3</p>\n"}
+  }
+]
